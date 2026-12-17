@@ -5,7 +5,8 @@
 config/economy.jsonc  tiers, goods, recipes, business set-ups, homes, the outside world
 config/settings.jsonc behaviour settings: households, prices, decisions, shocks
 config/town.jsonc     the starting town
-src/core.js           the simulation (no browser code; runs in Node for tests, where it reads config/ itself)
+src/sim/*.js          the simulation, one file per part, in the order of src/sim/manifest.json (no browser code;
+                      src/core.js loads the same files in Node for the tests)
 src/ui.js             drawing, inspector, controls
 src/shell.html        page structure and styles, with /*CORE*/ and /*UI*/ placeholders
 
@@ -54,7 +55,8 @@ def parse_jsonc(text):
 
 
 config = {name: parse_jsonc((here / 'config' / f'{name}.jsonc').read_text()) for name in ('economy', 'settings', 'town')}
-core = 'const TOWN_CONFIG = ' + json.dumps(config, ensure_ascii=False) + ';\n' + (here / 'src/core.js').read_text()
+sim_files = json.loads((here / 'src/sim/manifest.json').read_text())
+core = 'const TOWN_CONFIG = ' + json.dumps(config, ensure_ascii=False) + ';\n' + '\n'.join((here / 'src/sim' / f).read_text() for f in sim_files)
 shell = (here / 'src/shell.html').read_text()
 page = shell.replace('/*CORE*/', core).replace('/*UI*/', (here / 'src/ui.js').read_text())
 (here / 'tiny-town.html').write_text(page)
