@@ -537,7 +537,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     <p><b>Quality levels.</b> Shelter, food, produce, timber and furniture come in qualities: Poor (−) meets 60% of a need per unit, Standard 75%, Good (+) 90% and Enhanced (++) 100%. Power, water, oil and labour have no quality. Each quality has its own price.</p>
     <p><b>Businesses.</b> Every kind of business is an entry in a catalogue, and runs one or more <b>production lines</b>: a café has a kitchen (chefs, making meals) and a coffee bar (baristas, making coffee). Each line follows a recipe at the business’s one quality, written as a batch in whole numbers: one worker packs 30 Standard bags from 30 baskets, a Standard chair takes 3 logs. Better qualities pack more input into each unit. A line hires up to its <b>crew cap</b> and makes the smaller of its <b>output cap</b> and what its staff can make; it hires, sets its wage and sets its price on its own, but all the lines share one till. Its <b>efficiency</b> is its staff’s wellbeing × an input quality factor (inputs a level better than the recipe expects give +10%, a level worse −50%), and every input of the recipe, labour included, is divided by it. Power and water are businesses like any other, delivered through the network to every lot on a road; the outside world also sells them, with haulage on top.</p>
     <p><b>People.</b> A household is one adult or a couple (45% and 55% of new households), sharing one budget and one home. Each adult can work, and the household earns its members’ wages; a second adult looks for work like anyone else. Needs belong to people: each person has their own appetite (portions, meals out), their own tastes and their own wellbeing, and the household pays for everyone from one purse. The home’s needs (shelter, power, water) are shared.</p>
-    <p><b>The clock.</b> Time runs in game minutes: at the standard speed a day takes 8 real minutes (a setting). At 03:00 the economy runs the whole day at once: buying, making, prices, wages and hiring. Then everyone’s day is planned, and you can watch it on the map: workers walk the roads to arrive just before their line opens (each line has opening hours) and go home at closing, stopping for coffee on the way if their household drinks it; whoever works through 11:30–14:00 walks to the household’s usual place for a 30-minute lunch at a time of their own; one adult does the grocery run; everyone ends the day at home. People walk slowly on purpose (0.35 km/h, so you can follow them), on roads only. For now the walking only shows the day the economy has settled; soon shops will sell to whoever arrives.</p>
+    <p><b>The clock.</b> Time runs in game minutes: at the standard speed a day takes 8 real minutes (a setting), and everything happens on one schedule in game time, so the town comes out the same at any speed. There are four clocks. <b>Traffic</b> moves every minute. <b>The fast economy</b> runs every 30 minutes: what each business has made so far is settled, and everyone whose visit fell in the last half hour buys what their household planned, from what the place has at that moment. <b>The slow economy</b> runs once a day for each household, business and rented home, each at its own minute of the day, so decisions are spread out: prices, wages, hiring and layoffs, closing; jobs, homes and leaving town. <b>Tendencies</b>, such as the outside culture drifting, move about once a week. At 03:00, a quiet hour when every business is shut, the day <b>rolls over</b>: the day just ended is added up (what was made, wasted and billed, the 30-day averages, the money check, how well everyone’s needs were met), and the new day starts with wages, rent and bills, each business working out what it can make, and each household planning its shopping.</p>
+    <p><b>A day on the map.</b> Each household’s plan sends its people out: workers walk the roads to arrive just before their line opens (each line has opening hours), leaving as early as the walk needs, and go home at closing, stopping for coffee on the way if they drink it; whoever works through 11:30–14:00 walks to their usual place for a 30-minute lunch at a time of their own, or, if it’s too far to get there and back in the break, eats there after work instead; one adult does the household’s grocery run; everyone ends the day at home. People walk slowly on purpose (0.35 km/h, so you can follow them), on roads only. A purchase no trip fits into still happens, at the place’s middle hour, unseen.</p>
+    <p><b>Making and selling through the day.</b> Each business makes things at a steady rate while it’s open, from what its staff and inputs allow. A grocery sells from its stock, which fills as it makes more, so it can run out by evening: later shoppers are turned away and their household plans again (another place, or going without). A kitchen or coffee bar cooks to order while it’s open, up to what it planned that morning; what’s left of the plan at closing is wasted. Farms, the logging camp, the workshop and the utilities sell to businesses and the outside world, settled once a day. A business’s card shows its day so far (made, sold, turned away, in stock now) next to its last full day.</p>
     <p><b>Buying.</b> Businesses buy each input from whichever source makes their own output cheapest, yield included. Households need a night of shelter, 2–4 portions of food per adult, and power and water for their home (its bedrooms × 3 to 10 units of each a day, more in a better home): their basic needs. A home has 1 to 3 bedrooms, and its upkeep, rent and bills grow with them. Everyone walks, so there are no fares.</p>
     <p><b>Needs and wants.</b> Every need and want is one entry in a list (<code>config/needs.jsonc</code>): what counts towards it, how much each person (or the home) wants on average, a day or a week, how much it matters, and whether it feeds basic wellbeing or contentment. Goods carry tags (a meal is food eaten out; a bag of groceries is food cooked at home), and a production line can add a property to what it makes (a bistro’s meals are French), so a need counts any unit with its tag or property. Beyond being fed, each household wants, in order of how much they matter: cooking at home, eating out, coffee, Good food, then Asian or French food a few times a week. How much comes from each person’s own traits and attitudes (each person draws their own once, from the town’s culture, which drifts slowly as people come and go). Higher wants unlock with time in town and income, once the ones below are met, and grow as each person tries them. One unit can meet several needs at once: a noodle-bar meal is a portion, a meal out and the Asian want; better quality counts for more, by less and less. Each want is worth less and less as it fills, so hunger matters far more than missing Asian food, and Poor Asian beats no Asian.</p>
     <p><b>Shopping.</b> A household has its home, buys its utilities, then shops for all its people with one rule: it meets everyone’s must-meet needs (every portion) first at the cheapest, taking turns (everyone’s 1st portion, then everyone’s 2nd), so when money runs short everyone goes without about the same and the household’s card says who went without what; then it makes whatever upgrade (a Poor bag to a Standard one, or to a meal out) or extra (a coffee for someone) adds the most per extra dollar, while that beats what a dollar is worth to it (richer households upgrade more readily). Each unit counts only for the person it was bought for. Wellbeing, which is also how fast someone works, is each person’s own: mostly the basic needs plus a little contentment from their wants. A household’s wellbeing is its people’s average.</p>
@@ -2904,6 +2906,19 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     } else {
       line.madeSoFar = line.servedT || 0;
     }
+  }
+  function madeSoFarAt(town, line, clock) {
+    if (!makingToday(town, line)) {
+      return null;
+    }
+    return Math.max(line.madeSoFar || 0, unitsMadeBy(line, clock));
+  }
+  function stockAt(town, line, clock) {
+    const stock = line.stock || 0;
+    if (!makingToday(town, line) || !sellsFromStock(line)) {
+      return stock;
+    }
+    return stock + Math.max(0, unitsMadeBy(line, clock) - (line.madeSoFar || 0));
   }
 
   // src/engine/economy/shopping.js
@@ -5435,6 +5450,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       openingCost: entry.openingCost,
       profitEMA: 0,
       age: 0,
+      openedOnDay: town.day,
       ...businessOptions,
       quality,
       taste
@@ -6824,7 +6840,51 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       updateAverages(town, node);
     }
     recordHistory(town, today.moneyBefore);
+    keepLastDay(today.lines);
+    town.lastDayGoods = town.goods;
+    town.lastDayTransfers = town.transfers;
     town.today = null;
+  }
+  var LAST_DAY_FIELDS = [
+    "made",
+    "servedT",
+    "unmetT",
+    "wasteT",
+    "partLostT",
+    "inputWasteT",
+    "exportT",
+    "revT",
+    "atCap",
+    "capT",
+    "capWork",
+    "capPlan",
+    "staffCap",
+    "speed",
+    "eff",
+    "qualityF",
+    "inputScale",
+    "ingredientFactors",
+    "limitBy",
+    "from",
+    "inputs",
+    "meterT",
+    "plan",
+    "onHand",
+    "cr",
+    "stockStart",
+    "targetStock",
+    "stock",
+    "exportPays",
+    "exportInputs"
+  ];
+  function keepLastDay(lines) {
+    for (const line of lines) {
+      const kept = {};
+      for (const field of LAST_DAY_FIELDS) {
+        kept[field] = line[field];
+      }
+      line.lastDay = kept;
+    }
   }
   function resetDailyCounters(sellers2) {
     for (const seller of sellers2) {
@@ -8788,6 +8848,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   var earlierOpen = false;
   var splitLedger = false;
   var NEW_DAYS = 30;
+  function lastDayOf(line) {
+    if (!line.lastDay) {
+      return line;
+    }
+    return Object.assign(Object.create(line), line.lastDay);
+  }
   function decisionList(node, show = 3) {
     const decisions = node.decisions || [];
     if (!decisions.length) {
@@ -9234,7 +9300,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       staffWord = roleName(line);
     }
     return `<div class="cap"><div class="capbar" aria-hidden="true"><span class="now" style="width:${widthOf(canMakeToday)}%"></span><span class="made" style="width:${widthOf(made)}%"></span></div>
-    <div class="capkey"><span><i class="sw made"></i><b>${shortNumber(made)}</b> made</span><span><i class="sw now"></i><b>${shortNumber(canMakeToday)}</b> can make today <small>(${staffCount2} ${staffWord})</small></span><span><i class="sw max"></i><b>${shortNumber(outputCap)}</b> output cap</span></div>
+    <div class="capkey"><span><i class="sw made"></i><b>${shortNumber(made)}</b> made</span><span><i class="sw now"></i><b>${shortNumber(canMakeToday)}</b> could make <small>(${staffCount2} ${staffWord})</small></span><span><i class="sw max"></i><b>${shortNumber(outputCap)}</b> output cap</span></div>
     ${chain}</div>`;
   }
   function personIcon(served) {
@@ -9275,9 +9341,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const peopleIcons = people2.join("") || none;
     let plan = "";
     if (line.targetStock != null && SHOP_GOODS.includes(product)) {
-      plan = `<p class="facts">Had ${shortNumber(line.stockStart || 0)} in stock this morning and made ${shortNumber(line.plan || 0)} towards a target of ${shortNumber(line.targetStock)} (a forecast of ${shortNumber(line.demEMA)} customers, covering demand on ${percentText(line.cr)} of days; leftovers are kept) · ${shortNumber(line.stock || 0)} kept tonight</p>`;
+      plan = `<p class="facts">Had ${shortNumber(line.stockStart || 0)} in stock that morning and made ${shortNumber(line.plan || 0)} through the day towards a target of ${shortNumber(line.targetStock)} (a forecast of ${shortNumber(line.demEMA)} customers, covering demand on ${percentText(line.cr)} of days; leftovers are kept) · ${shortNumber(line.stock || 0)} kept that night</p>`;
     } else if (line.plan != null && SHOP_GOODS.includes(product)) {
-      plan = `<p class="facts">Planned ${shortNumber(line.plan)} this morning from a forecast of ${shortNumber(line.demEMA)} customers · aims to cover demand on ${percentText(line.cr)} of days (its margin)</p>`;
+      plan = `<p class="facts">Planned ${shortNumber(line.plan)} that morning from a forecast of ${shortNumber(line.demEMA)} customers, cooked to order · aims to cover demand on ${percentText(line.cr)} of days (its margin)</p>`;
     }
     let wasteText = "";
     if (waste > 0.05) {
@@ -9291,7 +9357,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (perIcon > 1) {
       perIconText = ` · each icon = ${perIcon}`;
     }
-    return `<h4 class="lh">Supply and demand <small class="muted">today${perIconText}</small></h4>
+    return `<h4 class="lh">Supply and demand <small class="muted">yesterday, the last full day${perIconText}</small></h4>
     <div class="sd"><div><div class="sdh">Supply</div><div class="icons">${unitIcons}</div><div class="sdb"><b>${shortNumber(made)}</b> made${wasteText}</div></div>
     <div><div class="sdh">Demand</div><div class="icons">${peopleIcons}</div><div class="sdb"><b>${shortNumber(sold)}</b> served${awayText}</div></div></div>${plan}`;
   }
@@ -9399,7 +9465,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         side[category].town += amount;
       }
     }
-    for (const transfer of town.transfers) {
+    for (const transfer of town.lastDayTransfers || []) {
       if (transfer.from === line.id) {
         addMoney(moneyOut, transfer.cat, transfer.to, transfer.amt);
       }
@@ -9409,7 +9475,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     const unitsIn = {};
     const unitsOut = { town: 0, world: 0 };
-    for (const shipment of town.goods) {
+    for (const shipment of town.lastDayGoods || []) {
       if (shipment.good === "labour") {
         continue;
       }
@@ -9529,7 +9595,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function lineNetYesterday(line) {
     let net = 0;
-    for (const transfer of app.town.transfers) {
+    for (const transfer of app.town.lastDayTransfers || []) {
       if (transfer.to === line.id) {
         net += transfer.amt;
       }
@@ -9585,6 +9651,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return sections.join("");
   }
   function lineSummary(business) {
+    const town = app.town;
     const rows = business.lines.map(function(line) {
       const product = productOf(line);
       const profit = line.profitEMA || 0;
@@ -9592,14 +9659,15 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (profit < 0) {
         profitClass = "num bad";
       }
-      return `<tr><td>${goodIcon(product)} ${line.profile.label}</td><td class="num">${shortNumber(line.made || 0)}</td><td class="num">${priceText(line.price)}</td><td class="${profitClass}">${signedMoney(profit)}</td></tr>`;
+      const madeSoFar = madeSoFarAt(town, line, town.clock) ?? 0;
+      return `<tr><td>${goodIcon(product)} ${line.profile.label}</td><td class="num">${shortNumber(madeSoFar)}</td><td class="num">${priceText(line.price)}</td><td class="${profitClass}">${signedMoney(profit)}</td></tr>`;
     });
-    return `<table class="grid lines"><tr><th>Line</th><th class="num">made today</th><th class="num">price</th><th class="num" title="30-day average">profit a day</th></tr>${rows.join("")}</table>`;
+    return `<table class="grid lines"><tr><th>Line</th><th class="num" title="Made so far today, at ${timeOfDayText(town.clock)}">made so far today</th><th class="num">price</th><th class="num" title="30-day average">profit a day</th></tr>${rows.join("")}</table>`;
   }
   function lineStatuses(business) {
     let html = "";
     for (const line of business.lines) {
-      const [tone, text] = lineStatus(line);
+      const [tone, text] = lineStatus(lastDayOf(line));
       if (!text) {
         continue;
       }
@@ -9637,16 +9705,45 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (away > 0.05) {
       awayText = ` · <span class="bad">${shortNumber(away)} turned away</span>`;
     }
-    return `<p class="facts">Customers today: <b>${shortNumber(sold)}</b> served${awayText}</p>`;
+    return `<p class="facts">Customers so far today: <b>${shortNumber(sold)}</b> served${awayText}</p>`;
+  }
+  function todaySoFar(line) {
+    const town = app.town;
+    const product = productOf(line);
+    const hours = openingMinutes(line);
+    const hoursText = `open ${timeOfDayText(hours.open)}–${timeOfDayText(hours.close)}`;
+    const made = madeSoFarAt(town, line, town.clock);
+    if (made === null) {
+      return `<p class="facts"><b>Today so far:</b> nothing yet; it opened after this morning's rollover and starts tomorrow (${hoursText}).</p>`;
+    }
+    const parts = [];
+    if (cooksToOrder(line)) {
+      parts.push(`cooked <b>${shortNumber(made)}</b> to order of ${shortNumber(line.plan || 0)} planned`);
+    } else if (isUtility(line)) {
+      parts.push(`supplied <b>${unitsOf(line.servedT || 0, product)}</b> through the network`);
+    } else {
+      parts.push(`made <b>${unitsOf(made, product)}</b> of ${shortNumber(line.makeTarget || 0)}`);
+    }
+    if (!isUtility(line)) {
+      parts.push(`sold <b>${shortNumber(line.servedT || 0)}</b>`);
+    }
+    if ((line.unmetT || 0) > 0.05) {
+      parts.push(`<span class="bad">${shortNumber(line.unmetT)} turned away</span>`);
+    }
+    if (sellsFromStock(line)) {
+      parts.push(`<b>${shortNumber(stockAt(town, line, town.clock))}</b> in stock now`);
+    }
+    return `<p class="facts"><b>Today so far</b> <small class="muted">(${timeOfDayText(town.clock)}, ${hoursText})</small>: ${parts.join(" · ")}</p>`;
   }
   function lineWorkers(line) {
     return staffBlock(line) + customersToday(line) + `<p class="debug"><button data-dbg="addWorker" data-id="${line.id}">Debug: spawn a ${roleName(line)}</button></p>`;
   }
   function lineProduction(line) {
-    return recipeFlow(line) + supplyDemand(line);
+    const lastDay = lastDayOf(line);
+    return todaySoFar(line) + recipeFlow(lastDay) + supplyDemand(lastDay);
   }
   function lineFinances(line) {
-    return priceLine(line) + lineLedger(line);
+    return priceLine(line) + lineLedger(lastDayOf(line));
   }
   function stockLevel(units, cap) {
     let width = 0;
@@ -9655,14 +9752,16 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return `<span class="capbar stockbar" aria-hidden="true"><span class="now" style="width:${width}%"></span></span> <b>${shortNumber(units)}</b> <span class="muted">/ ${shortNumber(cap)}</span>`;
   }
-  function lineStock(line) {
+  function lineStock(liveLine) {
     const town = app.town;
+    const line = lastDayOf(liveLine);
     const product = productOf(line);
     const recipe = recipeOf(line);
     const productBadge = goodBadge(product, line.quality);
     const kept = [];
     if (isStorable(product)) {
-      kept.push(`<tr><td>${productBadge} ${goodName(product, line.quality)}</td><td class="num">${stockLevel(line.stock || 0, storageCap(line.profile, product))}</td></tr>`);
+      const now = stockAt(town, liveLine, town.clock);
+      kept.push(`<tr><td>${productBadge} ${goodName(product, line.quality)}</td><td class="num">${stockLevel(now, storageCap(line.profile, product))}</td></tr>`);
     }
     for (const good of Object.keys(recipe.inputs)) {
       if (!isStorable(good)) {
@@ -9670,9 +9769,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       let total = 0;
       const byQuality = [];
-      for (const key in line.inputStock || {}) {
+      for (const key in liveLine.inputStock || {}) {
         const [stockGood, quality] = key.split("|");
-        const units = line.inputStock[key];
+        const units = liveLine.inputStock[key];
         if (stockGood !== good) {
           continue;
         }
@@ -9693,7 +9792,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     const delivered = {};
     const order = [];
-    for (const shipment of town.goods) {
+    for (const shipment of town.lastDayGoods || []) {
       if (shipment.to !== line.id || shipment.good === "labour") {
         continue;
       }
@@ -9748,10 +9847,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         rows.push(`<tr><td>thrown away</td><td class="bad">${GOODS[good].label.toLowerCase()} over its storage cap</td><td class="num bad">${unitsOf(line.inputWasteT[good], good)}</td></tr>`);
       }
     }
-    return `<h4 class="lh">Kept overnight</h4>${keptHtml}<h4 class="lh">Today</h4><table class="ledger stock">${rows.join("")}</table>`;
+    return `<h4 class="lh">In stock now <small class="muted">${timeOfDayText(town.clock)}</small></h4>${keptHtml}<h4 class="lh">Yesterday <small class="muted">the last full day</small></h4><table class="ledger stock">${rows.join("")}</table>`;
   }
   function businessStock(business) {
-    const note = '<p class="facts">Goods are bought, made and sold in whole units. Storable goods are kept overnight up to each line’s storage cap; anything over it is thrown away. <span class="gb service"><span class="gbi">⚡</span></span> Services are used when bought, so they’re never stored: power and water come through one meter for the building, billed in whole units.</p>';
+    const note = '<p class="facts">Goods are bought, made and sold in whole units, and made at a steady rate through each line’s opening hours. Storable goods are kept up to each line’s storage cap; anything over it is thrown away at night. <span class="gb service"><span class="gbi">⚡</span></span> Services are used when bought, so they’re never stored: power and water come through one meter for the building, billed in whole units.</p>';
     return note + lineSections(business, lineStock);
   }
   function renderBusiness(business) {
@@ -9763,8 +9862,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     } else if (business.owner) {
       owner = link(business.owner);
     }
-    const openedDay = town.day - (business.age || 0);
-    let opened = `open ${business.age || 0} days`;
+    let openedDay = business.openedOnDay;
+    if (openedDay == null) {
+      openedDay = town.day - (business.age || 0);
+    }
+    let opened = `open ${town.day - openedDay} days`;
     if (openedDay > 0) {
       opened = `opened on day ${openedDay}`;
     }
@@ -9857,7 +9959,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const moneyIn = household.yIn || {};
     const moneyOut = household.yOut || {};
     const units = {};
-    for (const shipment of town.goods) {
+    for (const shipment of town.lastDayGoods || []) {
       if (shipment.to === household.id && shipment.good !== "labour") {
         const key = shipment.good + "|" + shipment.from;
         units[key] = (units[key] || 0) + shipment.units;
@@ -9939,7 +10041,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       previousLabel = row.label;
       return `<tr><td>${label}</td><td>${row.detail}</td><td class="num">${row.amount}</td></tr>`;
     });
-    return `<h3>Today</h3><table class="ledger">${html.join("")}<tr class="net"><td>net</td><td></td><td class="num">${signedMoney(net)}</td></tr></table>`;
+    return `<h3>Yesterday <small class="muted">the last full day</small></h3><table class="ledger">${html.join("")}<tr class="net"><td>net</td><td></td><td class="num">${signedMoney(net)}</td></tr></table>`;
   }
   function rateText(perDay) {
     if (perDay < 1 - 1e-9) {
@@ -10057,7 +10159,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (later.length) {
       laterText = `<p class="facts">Not yet: ${later.join(" · ")}</p>`;
     }
-    return `<h3>Wants <small class="muted">contentment ${percentText(household.contentmentToday ?? 1)}</small></h3><table class="ledger wants">${rows}</table>${laterText}`;
+    return `<h3>Wants <small class="muted">yesterday, the last full day · contentment ${percentText(household.contentmentToday ?? 1)}</small></h3><table class="ledger wants">${rows}</table>${laterText}`;
   }
   function mustMeetGotFor(shopping, needKey) {
     const gotByRow = shopping.mustMeetGot || {};
@@ -11792,17 +11894,27 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     ];
   }
   function clockRows() {
+    const clock = SETTINGS.clock;
     const traffic = SETTINGS.traffic;
     const lunch = traffic.lunch;
     const errands = traffic.errands;
     const secondsATile = shortNumber(minutesPerTile() * 60);
+    let trafficStep2 = `${clock.trafficStepMinutes} game minutes`;
+    if (clock.trafficStepMinutes === 1) {
+      trafficStep2 = "game minute";
+    }
     return [
       ["The clock", `at the standard speed (1×) a game minute passes every ${(1 / SETTINGS.clock.standardMinutesPerSecond).toFixed(2)} real seconds (a day in ${Math.round(1440 / SETTINGS.clock.standardMinutesPerSecond / 60)} real minutes); ⅛× and ½× slow it down to watch people walk, 4×, 16× and 60× speed it up, and Fast runs whole days`, "people are drawn below 60× and when zoomed in; buildings show how many people are inside"],
-      ["The economy’s day", `runs at ${timeOfDayText(SETTINGS.clock.rolloverAtHour * 60)} on the whole day at once`, "buying, making, prices, wages and hiring; people’s days are planned straight after"],
+      ["Traffic", `moves every ${trafficStep2}`, "people’s walks are worked out from each day’s plan for now"],
+      ["Fast economy", `every ${clock.fastEconomyStepMinutes} game minutes`, "what each business has made so far is settled, and the purchases of everyone whose visit fell in the last step are settled against what the place has then"],
+      ["Slow economy", "once a day for each household, business and rented home, at its own minute of the day (from its id)", "prices, wages, hiring and layoffs, closing; jobs, homes, leaving; the town has its own minute for newcomers, new businesses and repairs; nothing is decided on a town’s first day"],
+      ["Tendencies", `about every ${clock.tendenciesEveryDays} days, on a day and minute of their own`, "the outside culture’s drift (a week’s worth at once)"],
+      ["The rollover", `at ${timeOfDayText(clock.rolloverAtHour * 60)}, when every business is shut`, "bookkeeping only: the day is added up (made, wasted, billed in whole units, averages, history, the money check, needs scored) and the next begins (wages, rent and bills, what each line can make, each household’s plan, everyone’s walk)"],
+      ["Making", "at a steady rate through each line’s opening hours", "a grocery sells from stock as it fills, so it can run out; a kitchen or coffee bar cooks to order up to its morning plan"],
       ["Walking", `${traffic.walkKmPerHour} km/h on roads only, ${secondsATile} game seconds a ${traffic.tileMetres} m tile`, "from entrance to entrance, the shortest way"],
-      ["Work", `in ${traffic.arriveEarlyMinutes} minutes before the line opens; home at closing`, "each line’s hours are in the business catalogue above"],
-      ["Lunch", `${lunch.minutes} minutes at the household’s meal place, at each person’s own time between ${timeOfDayText(lunch.from * 60)} and ${timeOfDayText(lunch.to * 60)}`, "for workers whose shift covers that window, and adults without work"],
-      ["Coffee", `${traffic.coffeeMinutes} minutes at the household’s coffee bar on the way to work`, "when it’s open then"],
+      ["Work", `in ${traffic.arriveEarlyMinutes} minutes before the line opens, leaving as early as the walk needs; home at closing`, "each line’s hours are in the business catalogue above"],
+      ["Lunch", `${lunch.minutes} minutes at their meal place, at each person’s own time between ${timeOfDayText(lunch.from * 60)} and ${timeOfDayText(lunch.to * 60)}`, `for workers whose shift runs across noon for ${lunch.minShiftHours} hours or more, and adults without work; a lunch trip that doesn’t fit the break becomes ${2 * lunch.minutes} minutes there after work`],
+      ["Coffee", `${traffic.coffeeMinutes} minutes at their coffee bar on the way to work`, "when it’s open then"],
       ["Groceries", `one adult a household, ${traffic.shopMinutes} minutes at its grocery`, `an adult without work goes between ${timeOfDayText(errands.from * 60)} and ${timeOfDayText(errands.to * 60)}; otherwise a worker after work`]
     ];
   }
@@ -12409,7 +12521,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       daysRun = advanceMinutes(app.town, seconds * STANDARD_MINUTES_A_SECOND * app.speed);
     }
     if (daysRun > 0 && app.view === "graph") {
-      for (const shipment of app.town.goods) spawnGraphGood(shipment);
+      for (const shipment of app.town.lastDayGoods || []) spawnGraphGood(shipment);
     }
   }
   function frame(now) {
@@ -12477,7 +12589,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     document.querySelector("#zoom-out").addEventListener("click", () => zoomBy(1 / 1.5));
     document.querySelector("#fit").addEventListener("click", frameVillage);
     window.addEventListener("resize", positionCard);
-    window.tinyTown = { app, anchorRect, selectNode, setSpeed, drawnPeople, advanceMinutes };
+    window.tinyTown = { app, anchorRect, selectNode, setSpeed, drawnPeople, advanceMinutes, stockAt };
     startOver();
     requestAnimationFrame(function(time) {
       loop.last = time;

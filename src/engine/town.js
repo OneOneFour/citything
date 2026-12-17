@@ -299,7 +299,7 @@ export function newBusiness(town, type, options) {
     name: entry.names[(nameCount - 1) % entry.names.length],
     emoji: entry.icons[(nameCount - 1) % entry.icons.length],
     open: true, owner: null, openingCost: entry.openingCost,
-    profitEMA: 0, age: 0,
+    profitEMA: 0, age: 0, openedOnDay: town.day,
     ...businessOptions, quality, taste,
   });
   for (const lineSetup of entry.lines) {

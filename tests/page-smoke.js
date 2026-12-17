@@ -2,7 +2,8 @@
 // JavaScript errors plus a few numbers read off the top bar (time, day, households, people). Then it checks people are
 // drawn walking on the map and move between two frames, clicks a building on the map and checks its inspector card
 // opens with content, clicks the card's Production tab and checks it shows (and stays chosen through the card's
-// redraws and for the next business), and opens a couple's card, chooses its People tab and checks it lists both people.
+// redraws and for the next business), opens a couple's card, chooses its People tab and checks it lists both people,
+// and at ⅛× watches a grocery's card show its stock through a day.
 // Fails if there was an error, the day didn't advance, nobody walked or moved, or a card didn't open as it should.
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
@@ -164,6 +165,54 @@ async function clickATab(client) {
   return Object.assign({ found: true }, JSON.parse(first.result.value), JSON.parse(later.result.value));
 }
 
+// At ⅛× speed with the grocery's card open on its Store / Stockpile tab, moves the clock on hour by hour through one
+// day (the page keeps running at ⅛× in between) and reads the stock the card shows each time, after the card has
+// refreshed by itself: it should change through the day and fall at least once (shoppers buying), and match the
+// engine's own figure.
+async function watchGroceryStock(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const town = page.app.town;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const grocery = town.nodes.find(node => node.kind === 'firm' && node.type === 'grocery' && node.open && !node.gone);
+      if (!grocery) return JSON.stringify({ found: false });
+      page.setSpeed('0.125');
+      page.app.playing = true;
+      page.app.inspectorTabs.business = 'stock';
+      page.selectNode(grocery);
+      // to the next 07:30, then hour by hour to 20:30
+      const toNext = minuteOfDay => ((minuteOfDay - town.clock % 1440) % 1440 + 1440) % 1440;
+      page.advanceMinutes(town, toNext(7.5 * 60));
+      const readings = [];
+      for (let hour = 0; hour <= 13; hour++) {
+        if (hour > 0) page.advanceMinutes(town, 60);
+        await wait(700);
+        const cell = document.querySelector('#card .card-panel .ledger.kept td.num b');
+        const shown = cell ? Number(cell.textContent.replace(/[^0-9.]/g, '')) : null;
+        const line = grocery.lines[0];
+        readings.push({ time: document.querySelector('#s-time').textContent, shown, engine: Math.round(page.stockAt(town, line, town.clock)) });
+      }
+      page.setSpeed('1');
+      page.app.inspectorTabs.business = 'overview';
+      return JSON.stringify({ found: true, name: grocery.name, readings });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  const result = JSON.parse(read.result.value);
+  if (!result.found) {
+    return result;
+  }
+  const shown = result.readings.map(reading => reading.shown);
+  result.changes = new Set(shown).size > 1;
+  result.falls = shown.some((value, i) => i > 0 && value < shown[i - 1]);
+  // the card was drawn at its last refresh, a moment before the engine is read: a unit may have been made in between
+  result.matches = result.readings.every(reading => Math.abs(reading.shown - reading.engine) <= 1);
+  result.readings = result.readings.map(reading => `${reading.time} ${reading.shown}`).join(', ');
+  return result;
+}
+
 // Selects a household of two people, chooses its People tab and reads its card: whether it shows the "People" list
 // with both names.
 async function openACouple(client) {
@@ -225,6 +274,8 @@ try {
   await sleep(300);
   const couple = await openACouple(client);
   console.log('couple:', couple);
+  const stock = await watchGroceryStock(client);
+  console.log('grocery stock at ⅛×:', stock);
   client.close();
   if (errors.length) {
     console.log('JavaScript errors:\n  ' + errors.join('\n  '));
@@ -247,8 +298,11 @@ try {
   } else if (!couple.found || !couple.people || !couple.bothNamed) {
     console.log('A couple’s card did not list both of its people.');
     process.exitCode = 1;
+  } else if (stock.found && (!stock.changes || !stock.falls || !stock.matches)) {
+    console.log('At ⅛× the grocery’s card did not show its stock changing and falling through the day, as the engine has it.');
+    process.exitCode = 1;
   } else {
-    console.log('OK: no errors, the town is running, people walk the roads, a building’s card opens, its tabs work, and a couple’s card lists its people.');
+    console.log('OK: no errors, the town is running, people walk the roads, a building’s card opens, its tabs work, a couple’s card lists its people, and at ⅛× a grocery’s card shows its stock rise and fall through the day.');
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

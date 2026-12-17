@@ -862,23 +862,33 @@ function homeRows() {
 }
 
 /**
- * The rows for the minutes clock and people's days on the map: when the economy runs, walking, and the timings of
- * work, lunch, coffee and shopping.
+ * The rows for the minutes clock and people's days on the map: the four clocks and the rollover, making through the
+ * day, walking, and the timings of work, lunch, coffee and shopping.
  *
  * @returns {Array<Array<string>>} the rows
  */
 function clockRows() {
+  const clock = SETTINGS.clock;
   const traffic = SETTINGS.traffic;
   const lunch = traffic.lunch;
   const errands = traffic.errands;
   const secondsATile = shortNumber(minutesPerTile() * 60);
+  let trafficStep = `${clock.trafficStepMinutes} game minutes`;
+  if (clock.trafficStepMinutes === 1) {
+    trafficStep = 'game minute';
+  }
   return [
     ['The clock', `at the standard speed (1×) a game minute passes every ${(1 / SETTINGS.clock.standardMinutesPerSecond).toFixed(2)} real seconds (a day in ${Math.round(1440 / SETTINGS.clock.standardMinutesPerSecond / 60)} real minutes); ⅛× and ½× slow it down to watch people walk, 4×, 16× and 60× speed it up, and Fast runs whole days`, 'people are drawn below 60× and when zoomed in; buildings show how many people are inside'],
-    ['The economy’s day', `runs at ${timeOfDayText(SETTINGS.clock.rolloverAtHour * 60)} on the whole day at once`, 'buying, making, prices, wages and hiring; people’s days are planned straight after'],
+    ['Traffic', `moves every ${trafficStep}`, 'people’s walks are worked out from each day’s plan for now'],
+    ['Fast economy', `every ${clock.fastEconomyStepMinutes} game minutes`, 'what each business has made so far is settled, and the purchases of everyone whose visit fell in the last step are settled against what the place has then'],
+    ['Slow economy', 'once a day for each household, business and rented home, at its own minute of the day (from its id)', 'prices, wages, hiring and layoffs, closing; jobs, homes, leaving; the town has its own minute for newcomers, new businesses and repairs; nothing is decided on a town’s first day'],
+    ['Tendencies', `about every ${clock.tendenciesEveryDays} days, on a day and minute of their own`, 'the outside culture’s drift (a week’s worth at once)'],
+    ['The rollover', `at ${timeOfDayText(clock.rolloverAtHour * 60)}, when every business is shut`, 'bookkeeping only: the day is added up (made, wasted, billed in whole units, averages, history, the money check, needs scored) and the next begins (wages, rent and bills, what each line can make, each household’s plan, everyone’s walk)'],
+    ['Making', 'at a steady rate through each line’s opening hours', 'a grocery sells from stock as it fills, so it can run out; a kitchen or coffee bar cooks to order up to its morning plan'],
     ['Walking', `${traffic.walkKmPerHour} km/h on roads only, ${secondsATile} game seconds a ${traffic.tileMetres} m tile`, 'from entrance to entrance, the shortest way'],
-    ['Work', `in ${traffic.arriveEarlyMinutes} minutes before the line opens; home at closing`, 'each line’s hours are in the business catalogue above'],
-    ['Lunch', `${lunch.minutes} minutes at the household’s meal place, at each person’s own time between ${timeOfDayText(lunch.from * 60)} and ${timeOfDayText(lunch.to * 60)}`, 'for workers whose shift covers that window, and adults without work'],
-    ['Coffee', `${traffic.coffeeMinutes} minutes at the household’s coffee bar on the way to work`, 'when it’s open then'],
+    ['Work', `in ${traffic.arriveEarlyMinutes} minutes before the line opens, leaving as early as the walk needs; home at closing`, 'each line’s hours are in the business catalogue above'],
+    ['Lunch', `${lunch.minutes} minutes at their meal place, at each person’s own time between ${timeOfDayText(lunch.from * 60)} and ${timeOfDayText(lunch.to * 60)}`, `for workers whose shift runs across noon for ${lunch.minShiftHours} hours or more, and adults without work; a lunch trip that doesn’t fit the break becomes ${2 * lunch.minutes} minutes there after work`],
+    ['Coffee', `${traffic.coffeeMinutes} minutes at their coffee bar on the way to work`, 'when it’s open then'],
     ['Groceries', `one adult a household, ${traffic.shopMinutes} minutes at its grocery`, `an adult without work goes between ${timeOfDayText(errands.from * 60)} and ${timeOfDayText(errands.to * 60)}; otherwise a worker after work`],
   ];
 }

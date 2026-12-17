@@ -181,7 +181,35 @@ export function finishDay(town) {
     updateAverages(town, node);
   }
   recordHistory(town, today.moneyBefore);
+  keepLastDay(today.lines);
+  // the day's payments and shipments, for the card's ledgers (the next day starts them afresh)
+  town.lastDayGoods = town.goods;
+  town.lastDayTransfers = town.transfers;
   town.today = null;
+}
+
+// a line's figures for its day, kept at the rollover as its last full day (line.lastDay), since the next day starts
+// them afresh: the card shows the last full day next to what's happened so far today
+const LAST_DAY_FIELDS = [
+  'made', 'servedT', 'unmetT', 'wasteT', 'partLostT', 'inputWasteT', 'exportT', 'revT', 'atCap', 'capT', 'capWork',
+  'capPlan', 'staffCap', 'speed', 'eff', 'qualityF', 'inputScale', 'ingredientFactors', 'limitBy', 'from', 'inputs',
+  'meterT', 'plan', 'onHand', 'cr', 'stockStart', 'targetStock', 'stock', 'exportPays', 'exportInputs',
+];
+
+/**
+ * Keeps each line's figures for the day just closed (line.lastDay), for the card.
+ *
+ * @param {Array<ProductionLine>} lines - the lines that made and sold today
+ * @returns {void}
+ */
+function keepLastDay(lines) {
+  for (const line of lines) {
+    const kept = {};
+    for (const field of LAST_DAY_FIELDS) {
+      kept[field] = line[field];
+    }
+    line.lastDay = kept;
+  }
 }
 
 /**
