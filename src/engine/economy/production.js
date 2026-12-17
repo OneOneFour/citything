@@ -6,8 +6,8 @@
 // one good at one quality, e.g. "6 Standard baskets", each sourced on its own.
 
 import {
-  LOCAL_MATERIALS, UTILITIES, WORLD, inputYield, isMaterial, isStorable, isUtilityGood, ingredientsOf, productOf,
-  materialOf, qualityIndex, recipeOf, staffSpeed,
+  LOCAL_MATERIALS, SETTINGS, UTILITIES, WORLD, inputYield, isMaterial, isStorable, isUtilityGood, ingredientsOf,
+  productOf, materialOf, qualityIndex, recipeOf, staffSpeed, storageCap,
 } from '../core/config.js';
 import { exportPrice, worldQualities, importPrice } from './market.js';
 import {
@@ -486,9 +486,9 @@ function fillIngredients(entries, speed, units, factor, commit) {
  */
 export function reserveMaterial(town, good) {
   const material = LOCAL_MATERIALS[good];
-  // a supplier has the whole units it can make today
+  // a supplier has the whole units it can make today and any it kept from before
   for (const supplier of linesMaking(town, good)) {
-    supplier.left = supplier.capT || 0;
+    supplier.left = (supplier.capT || 0) + (supplier.stock || 0);
   }
   const buyers = material.usedFor.flatMap(product => linesMaking(town, product));
   for (const buyer of buyers) {
@@ -618,6 +618,53 @@ export function planProduction(town, line) {
   const target = line.demEMA + z * Math.sqrt(Math.max(0, line.demVar));
   line.plan = Math.max(0, Math.min(line.capT, Math.round(target)));
   line.atCap = line.plan >= line.capT - 1e-6;
+  line.onHand = line.plan;
+}
+
+/**
+ * A line selling a storable good to households (a grocery) plans to a target stock rather than making fresh each day:
+ * the forecast (a week's average of customers, served or turned away) plus a margin for the day's ups and downs,
+ * chosen to cover demand on stock.cover of days (leftovers are kept, so it aims high), at most its storage cap. Each
+ * morning it makes what tops its stock up to the target, as far as it can. Sets cr, stockStart, targetStock, plan
+ * (what it makes today), onHand (what it can sell today) and atCap.
+ *
+ * @param {ProductionLine} line - the production line (a grocery's)
+ * @returns {void}
+ */
+export function planStockedProduction(line) {
+  const coverRatio = SETTINGS.stock.cover;
+  if (line.demEMA == null) {
+    line.demEMA = line.capT * 0.6;
+    line.demVar = Math.pow(line.capT * 0.15, 2);
+  }
+  const z = 4.91 * (Math.pow(coverRatio, 0.14) - Math.pow(1 - coverRatio, 0.14));
+  const cap = storageCap(line.profile, productOf(line));
+  const target = Math.min(cap, Math.round(line.demEMA + z * Math.sqrt(Math.max(0, line.demVar))));
+  const stock = line.stock || 0;
+  line.cr = coverRatio;
+  line.stockStart = stock;
+  line.targetStock = target;
+  line.plan = Math.max(0, Math.min(line.capT, target - stock));
+  line.onHand = stock + line.plan;
+  line.atCap = line.plan >= line.capT - 1e-6;
+}
+
+/**
+ * Keeps a line's unsold output as stock for tomorrow, up to its storage cap; anything above the cap is thrown away
+ * (added to wasteT). A service keeps nothing.
+ *
+ * @param {ProductionLine} line - the production line
+ * @param {number} unsold - whole units left unsold today (its stock included)
+ * @returns {void}
+ */
+export function keepUnsold(line, unsold) {
+  const product = productOf(line);
+  let kept = 0;
+  if (isStorable(product)) {
+    kept = Math.min(storageCap(line.profile, product), Math.max(0, unsold));
+  }
+  line.stock = kept;
+  line.wasteT = (line.wasteT || 0) + Math.max(0, unsold - kept);
 }
 
 /**
@@ -661,6 +708,40 @@ function wholeUnitsToBuy(line, key, needed) {
 function keepLeftover(line, key, bought, stillNeeded) {
   const left = (line.inputStock[key] || 0) + bought - stillNeeded;
   line.inputStock[key] = Math.max(0, left);
+  capInputStock(line, key.split('|')[0]);
+}
+
+/**
+ * Keeps a line's input stock of a good (all its qualities together) within its storage cap: anything above it is
+ * thrown away, from the stock just added to first (recorded in inputWasteT, by good).
+ *
+ * @param {ProductionLine} line - the production line
+ * @param {string} good - the input, e.g. 'produce'
+ * @returns {void}
+ */
+function capInputStock(line, good) {
+  const cap = storageCap(line.profile, good);
+  let total = 0;
+  const keys = [];
+  for (const key in line.inputStock) {
+    if (key.split('|')[0] === good) {
+      total += line.inputStock[key];
+      keys.push(key);
+    }
+  }
+  let excess = total - cap;
+  if (excess <= 1e-9) {
+    return;
+  }
+  if (!line.inputWasteT) {
+    line.inputWasteT = {};
+  }
+  line.inputWasteT[good] = (line.inputWasteT[good] || 0) + excess;
+  for (const key of keys.reverse()) {
+    const removed = Math.min(excess, line.inputStock[key]);
+    line.inputStock[key] -= removed;
+    excess -= removed;
+  }
 }
 
 /**
@@ -697,7 +778,7 @@ export function deliverMaterial(town, buyer, made) {
     let fromWorld = toBuy;
     if (reservation.id !== 'world' && toBuy > 0) {
       const supplier = town.byId[reservation.id];
-      const supplierHas = wholeUnitsIn((supplier.capT || 0) - (supplier.servedT || 0));
+      const supplierHas = wholeUnitsIn((supplier.capT || 0) + (supplier.stock || 0) - (supplier.servedT || 0));
       const fromSupplier = Math.min(toBuy, supplierHas);
       if (fromSupplier > 0) {
         sell(town, supplier, buyer.id, good, fromSupplier, reservation.price, reservation.quality);
@@ -756,8 +837,8 @@ export function noteExportPays(town, line) {
 }
 
 /**
- * A line that can export makes all it can; the outside world buys whatever the town didn't, at the world price less
- * haulage.
+ * A line that can export makes all it can; the outside world buys whatever the town didn't (its stock included, so
+ * an exporter keeps none), at the world price less haulage.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the exporting production line
@@ -766,7 +847,8 @@ export function noteExportPays(town, line) {
  */
 export function exportOutput(town, line, made) {
   const good = productOf(line);
-  const toWorld = Math.max(0, made - (line.servedT || 0));
+  const toWorld = Math.max(0, (line.stock || 0) + made - (line.servedT || 0));
+  line.stock = 0;
   line.made = made;
   if (toWorld > 0) {
     sell(town, line, 'world', good, toWorld, exportPrice(town, good, line.quality), line.quality);

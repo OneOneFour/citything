@@ -1,7 +1,7 @@
 // day.js: One day: step() runs the day's phases in order, then slowLayer() makes the decisions. Making and selling are
 // done by production lines (each business's lines, in business order); money paid out to owners is the business's.
 
-import { LOCAL_MATERIALS, SETTINGS, UTILITIES, isExporter, materialOf, productOf, recipeOf } from './core/config.js';
+import { LOCAL_MATERIALS, SETTINGS, UTILITIES, isExporter, isStorable, materialOf, productOf, recipeOf } from './core/config.js';
 import { SHOP_GOODS } from './economy/needs.js';
 import { updateWorld } from './economy/market.js';
 import { updateCulture } from './town.js';
@@ -10,8 +10,8 @@ import {
 } from './core/queries.js';
 import { pay, ship, updateAverages } from './core/ledger.js';
 import {
-  buyRecipe, deliverMaterial, exportOutput, noteExportPays, planCapacity, planProduction, reserveMaterial,
-  settleUtilities, settleWholeUnits, billMeter, splitMeterBills,
+  buyRecipe, deliverMaterial, exportOutput, keepUnsold, noteExportPays, planCapacity, planProduction,
+  planStockedProduction, reserveMaterial, settleUtilities, settleWholeUnits, billMeter, splitMeterBills,
 } from './economy/production.js';
 import { maintainHomes, renovations } from './economy/homes.js';
 import { arrivals, householdDay, householdDecisions } from './economy/households.js';
@@ -61,7 +61,7 @@ export function step(town) {
   // 4. households buy shelter, services and food; shops sell up to their capacity
   const room = {};
   for (const line of openLines) {
-    if (SHOP_GOODS.includes(productOf(line))) room[line.id] = line.plan;
+    if (SHOP_GOODS.includes(productOf(line))) room[line.id] = line.onHand;
   }
   const shuffled = [...allHouseholds].sort(() => town.rng() - 0.5);
   for (const household of shuffled) {
@@ -109,6 +109,7 @@ function resetDailyCounters(sellers) {
     seller.exportT = 0;
     seller.unmetT = 0;
     seller.wasteT = 0;
+    seller.inputWasteT = {};
     seller.capT = 0;
     seller.made = 0;
     seller.revT = 0;
@@ -140,7 +141,12 @@ function planToday(town, openLines) {
     reserveMaterial(town, good);
   }
   for (const line of openLines) {
-    if (SHOP_GOODS.includes(productOf(line))) planProduction(town, line);
+    if (!SHOP_GOODS.includes(productOf(line))) continue;
+    if (isStorable(productOf(line))) {
+      planStockedProduction(line);
+    } else {
+      planProduction(town, line);
+    }
   }
 }
 
@@ -169,8 +175,9 @@ function startExports(town, exporters) {
 }
 
 /**
- * Phase 5: what each line that sells in town made (shops made their plan, and what didn't sell is wasted; others made
- * what they sold), with delivery of the material used; then exporters send what the town didn't buy abroad.
+ * Phase 5: what each line that sells in town made (shops made their plan; others made what they sold), with delivery
+ * of the material used. What a shop didn't sell is kept as stock if it's storable (up to its cap), otherwise wasted.
+ * Then exporters send what the town didn't buy abroad (or, when exporting doesn't pay, keep it).
  *
  * @param {Town} town - the simulation state
  * @param {Array<ProductionLine>} sellsInTown - open lines (not utilities) that can't export
@@ -185,7 +192,8 @@ function finishMaking(town, sellsInTown, exporters) {
       } else {
         line.made = line.servedT;
       }
-      line.wasteT = Math.max(0, line.made - line.servedT);
+      // what's left: a storable good is kept up to the cap; a service's leftovers are thrown away at closing
+      keepUnsold(line, (line.onHand ?? line.made) - line.servedT);
       deliverMaterial(town, line, line.made);
     }
   }
@@ -193,13 +201,15 @@ function finishMaking(town, sellsInTown, exporters) {
     if (!materialOf(recipeOf(line))) line.made = line.servedT;
   }
   for (const line of exporters) {
-    let made;
     if (line.exportPays) {
-      made = line.capT;
+      exportOutput(town, line, line.capT);
     } else {
-      made = Math.min(line.capT, Math.ceil((line.servedT || 0) - 1e-9));
+      // exporting doesn't pay: it sells from its stock first and makes only the rest of what the town bought
+      const stock = line.stock || 0;
+      const made = Math.min(line.capT, Math.max(0, Math.ceil((line.servedT || 0) - 1e-9) - stock));
+      line.made = made;
+      keepUnsold(line, stock + made - (line.servedT || 0));
     }
-    exportOutput(town, line, made);
   }
 }
 

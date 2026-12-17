@@ -117,6 +117,18 @@ for (const type in BUSINESS_TYPES) {
 }
 
 /**
+ * The most of a good a line keeps overnight (its catalogue entry's storage), in units: 0 if it lists none.
+ *
+ * @param {object} lineSetup - a line of the business catalogue (a production line's profile)
+ * @param {string} good - e.g. 'produce'
+ * @returns {number} the cap, in units
+ */
+export function storageCap(lineSetup, good) {
+  const storage = lineSetup.storage || {};
+  return storage[good] || 0;
+}
+
+/**
  * Checks a line's opening hours from the config: [open, close] in hours of the day, with 0 ≤ open < close ≤ 24.
  *
  * @param {*} hours - the hours as written in the config
@@ -543,6 +555,34 @@ for (const recipeKey in RECIPES) {
     const materialCount = Object.keys(qualityRecipe(recipeKey, quality).inputs).filter(isMaterial).length;
     if (materialCount > 1) {
       throw new Error(`Recipe ${recipeKey}/${quality} uses ${materialCount} local materials; at most one is supported`);
+    }
+  }
+}
+
+// every storable good a line of the catalogue makes or uses (at any quality it has a recipe for) needs a storage cap,
+// and a cap may only name a storable good it makes or uses, as a whole number of units
+for (const type in BUSINESS_TYPES) {
+  for (const lineSetup of BUSINESS_TYPES[type].lines) {
+    const where = `Business "${type}", line "${lineSetup.key}"`;
+    const handled = new Set([RECIPES[lineSetup.recipe].makes]);
+    for (const quality of recipeQualities(lineSetup.recipe)) {
+      for (const good in qualityRecipe(lineSetup.recipe, quality).inputs) {
+        handled.add(good);
+      }
+    }
+    const storage = lineSetup.storage || {};
+    for (const good of handled) {
+      if (isStorable(good) && storage[good] == null) {
+        throw new Error(`${where}: needs a "storage" cap for ${good} (it makes or uses it, and it's storable)`);
+      }
+    }
+    for (const good in storage) {
+      if (!handled.has(good) || !isStorable(good)) {
+        throw new Error(`${where}: "storage" names ${good}, which isn't a storable good it makes or uses`);
+      }
+      if (!Number.isInteger(storage[good]) || storage[good] < 0) {
+        throw new Error(`${where}: the storage cap for ${good} must be a whole number of units, 0 or more`);
+      }
     }
   }
 }
