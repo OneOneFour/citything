@@ -1,6 +1,6 @@
 // Traffic and the clock: routes keep to the roads, workers are in by opening, positions are always sensible, the same
-// seed gives the same positions, and running the minutes clock gives exactly the same economy as calling step() a day
-// at a time. Positions are worked out from each day's plan, so any minute of the day can be checked without moving the
+// seed gives the same positions, and the clock gives exactly the same town whether it moves a day, a minute or odd
+// chunks at a time (with money adding up after every chunk). Positions are worked out from each day's plan, so any minute of the day can be checked without moving the
 // clock there.
 //   node tests/traffic.js [days=120]
 import crypto from 'node:crypto';
@@ -220,40 +220,76 @@ function addState(town, hash) {
 }
 
 /**
- * Checks that the minutes clock runs the economy exactly as calling step() does: one step a day, at 03:00, and nothing
- * the traffic does changes it.
+ * Moves a town's clock on by one day in chunks of the sizes given (cycled), stopping exactly at the day's end, and
+ * checks the money after every chunk: what the town holds has changed by exactly what came in from and went out to
+ * the outside world since the day began.
+ *
+ * @param {Town} town - the simulation state
+ * @param {function(number): number} chunkSize - the size of the nth chunk, in game minutes
+ * @param {string} where - which run, for messages
+ * @returns {void}
+ */
+function advanceOneDayInChunks(town, chunkSize, where) {
+  let moved = 0;
+  let chunk = 0;
+  while (moved < 1440 - 1e-9) {
+    const minutes = Math.min(1440 - moved, chunkSize(chunk));
+    C.advanceMinutes(town, minutes);
+    moved += minutes;
+    chunk++;
+    if (town.today) {
+      let worldIn = 0;
+      let worldOut = 0;
+      for (const category in town.worldToday.in) worldIn += town.worldToday.in[category];
+      for (const category in town.worldToday.out) worldOut += town.worldToday.out[category];
+      const error = (C.townMoney(town) - town.today.moneyBefore) - (worldIn - worldOut);
+      check(Math.abs(error) < 1e-6, 'money', `${where}: money check off by ${error} at clock ${town.clock}`);
+    }
+  }
+}
+
+/**
+ * Checks that the clock gives the same town however it is moved: a whole day at a time, a minute at a time, or in odd
+ * chunks with fractions (as the page's frames do), with the player's actions at the same moments; and that money adds
+ * up after every chunk.
  *
  * @param {string} townKey - which starting town
  * @param {number} seed - the seed
+ * @param {number} days - how many days to run
  * @returns {void}
  */
-function checkSameEconomy(townKey, seed) {
-  const stepped = C.createTown(seed, townKey);
-  const clocked = C.createTown(seed, townKey);
-  const steppedHash = crypto.createHash('sha1');
-  const clockedHash = crypto.createHash('sha1');
-  for (let day = 1; day <= DAYS; day++) {
-    if (ACTIONS[day]) {
-      C.actions[ACTIONS[day]](stepped);
-      C.actions[ACTIONS[day]](clocked);
-    }
-    C.step(stepped);
-    C.advanceMinutes(clocked, 1440);
-    addState(stepped, steppedHash);
-    addState(clocked, clockedHash);
+function checkSameTownAnyChunks(townKey, seed, days) {
+  const runs = [
+    { name: 'whole days', chunkSize: () => 1440 },
+    { name: 'minute by minute', chunkSize: () => 1 },
+    { name: 'odd chunks', chunkSize: chunk => 7.3 + (chunk % 5) * 3.9 },
+  ];
+  for (const run of runs) {
+    run.town = C.createTown(seed, townKey);
+    run.hash = crypto.createHash('sha1');
   }
-  check(stepped.day === clocked.day, 'economy', `${townKey}: ${stepped.day} days stepped but ${clocked.day} on the clock`);
-  check(steppedHash.digest('hex') === clockedHash.digest('hex'), 'economy', `${townKey} s${seed}: the clock's economy differs from step()'s`);
-  console.log(`${townKey} s${seed}: the clock runs the same economy as step() for ${DAYS} days`);
+  for (let day = 1; day <= days; day++) {
+    for (const run of runs) {
+      if (ACTIONS[day]) C.actions[ACTIONS[day]](run.town);
+      advanceOneDayInChunks(run.town, run.chunkSize, `${townKey} s${seed} ${run.name} day ${day}`);
+      addState(run.town, run.hash);
+    }
+  }
+  const first = runs[0].hash.digest('hex');
+  for (const run of runs.slice(1)) {
+    check(run.town.day === runs[0].town.day, 'chunks', `${townKey}: ${run.name} reached day ${run.town.day}, whole days ${runs[0].town.day}`);
+    check(run.hash.digest('hex') === first, 'chunks', `${townKey} s${seed}: ${run.name} gives a different town from whole days`);
+  }
+  console.log(`${townKey} s${seed}: the same town for ${days} days whether the clock moves a day, a minute or odd chunks at a time; money adds up after every chunk`);
 }
 
 for (const [townKey, seed] of [['riverside', 5], ['tiny', 9]]) {
   runAndCheck(townKey, seed);
   checkSameSeedSamePositions(townKey, seed);
-  checkSameEconomy(townKey, seed);
+  checkSameTownAnyChunks(townKey, seed, Math.min(DAYS, 60));
 }
 if (failures) {
   console.log(`${failures} traffic checks failed`);
   process.exit(1);
 }
-console.log('OK: routes keep to the roads, workers are in by opening, positions are sensible and repeatable, and the clock runs the same economy as step().');
+console.log('OK: routes keep to the roads, workers are in by opening, positions are sensible and repeatable, and the clock gives the same town however it is moved.');

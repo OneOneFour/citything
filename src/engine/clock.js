@@ -13,8 +13,9 @@
 // orchestrates engines: it asks the traffic engine when people arrive and tells the economy.
 
 import { SETTINGS } from './core/config.js';
-import { step } from './day.js';
-import { planDay } from './traffic/schedule.js';
+import { fastStep, finishDay, startDay } from './day.js';
+import { plannedVisits, queueVisits } from './economy/visits.js';
+import { firstStayAt, planDay } from './traffic/schedule.js';
 
 /** Minutes in a game day. */
 export const MINUTES_A_DAY = 1440;
@@ -64,12 +65,68 @@ function runMinute(town, minute) {
   if (happensAt(minute, clock.trafficStepMinutes)) {
     town.trafficMinute = minute;
   }
+  if (happensAt(minute, clock.fastEconomyStepMinutes)) {
+    fastStep(town, minute);
+  }
   if (minuteOfDay(minute) === rolloverMinute()) {
-    step(town);
-    planDay(town, minute - rolloverMinute());
-    daysDone = 1;
+    daysDone = rollover(town, minute);
   }
   return daysDone;
+}
+
+// what a visit is, on the map: a stay of one of these activities at the place (the first one counts)
+const VISIT_ACTIVITIES = {
+  groceries: ['shopping'],
+  meals: ['lunch'],
+  coffee: ['shopping', 'working'],
+};
+
+/**
+ * The day's rollover: closes the day being lived (if any), opens the next, plans everyone's day on the map from their
+ * households' plans, and tells the economy when each visit happens: the first matching stay on the map (who goes, or
+ * for a grocery run anyone in the household), or the place's middle hour if no trip fits.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} minute - the clock reading of the rollover
+ * @returns {number} how many days were completed (1, or 0 for the town's first rollover)
+ */
+function rollover(town, minute) {
+  let daysDone = 0;
+  if (town.today) {
+    finishDay(town);
+    daysDone = 1;
+  }
+  const midnight = minute - rolloverMinute();
+  startDay(town, midnight);
+  planDay(town, midnight);
+  const visits = plannedVisits(town, town.today.households, midnight);
+  for (const visit of visits) {
+    let goers = [visit.person];
+    if (!visit.person) {
+      goers = town.byId[visit.household].members;
+    }
+    const arrival = firstStayAt(town, goers, visit.place, VISIT_ACTIVITIES[visit.good]);
+    if (arrival !== null) {
+      visit.minute = arrival;
+    }
+  }
+  queueVisits(town, visits);
+  return daysDone;
+}
+
+/**
+ * Runs the clock to the end of the economic day being lived (the next rollover), or, for a town that hasn't started
+ * its first day yet, through its first whole day: one day of the economy, for the tests, the fingerprint and the
+ * balance report.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {void}
+ */
+export function step(town) {
+  let daysDone = 0;
+  while (daysDone === 0) {
+    daysDone = advanceMinutes(town, nextRollover(town.clock) - town.clock);
+  }
 }
 
 /**

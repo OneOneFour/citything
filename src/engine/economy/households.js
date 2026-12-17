@@ -17,25 +17,22 @@ import { categoryTotal, pay, withdraw } from '../core/ledger.js';
 import { appeal, choose } from './choice.js';
 import { buyService } from './production.js';
 import { affordableHomes, homeCostADay, takeShelter } from './homes.js';
-import { householdScore, shop } from './shopping.js';
+import { finishShoppingDay, householdScore, planShoppingDay } from './shopping.js';
 import { affordableWage } from './business.js';
 
-// ----- A household's day: its home, its utilities, shopping, then wellbeing ------------------------------------------
+// ----- A household's day: its home and utilities and its plan at the rollover, then wellbeing at the next ----------
 
 /**
- * A household's day, need by need (needs.jsonc): it keeps some cash in hand, has its home (needs met by the home),
- * buys its utilities (each must-meet utility need's amount for the home), then shops for everything else with one
- * planner, for each of its people, then updates everyone's wellbeing. Each unit counts by its quality's satisfaction
- * (utilities, which have no quality, count fully). A person's wellbeing is a smoothed average of their basic needs
- * (the home's, shared, and their own food), blended with a share of their contentment (their other wants); the
- * household's wellbeing and contentment are its people's means.
+ * The start of a household's day, at the rollover (needs.jsonc): it keeps some cash in hand, has its home (needs met
+ * by the home: a night's rent), buys its utilities (each must-meet utility need's amount for the home), and plans its
+ * shopping for everyone (planShoppingDay), which is bought on its people's visits through the day. Utilities have no
+ * quality, so they count fully.
  *
  * @param {Town} town - the simulation state
- * @param {Household} household - the household living its day
- * @param {Object<string, number>} room - what each line selling to households can still serve today, by line id (shopping uses it up)
+ * @param {Household} household - the household starting its day
  * @returns {void}
  */
-export function householdDay(town, household, room) {
+export function startHouseholdDay(town, household) {
   const home = town.byId[household.home];
   const met = {};
   // keep some cash in hand while there are savings in the bank
@@ -65,8 +62,25 @@ export function householdDay(town, household, room) {
   const dividends = categoryTotal(household.inByCategory, 'dividends');
   const rentIncome = categoryTotal(household.inByCategory, 'shelter');
   household.incomeEMA += (wage + dividends + rentIncome - household.incomeEMA) / SETTINGS.pricing.averagingDays;
-  const shopping = shop(town, household, home, room, utilities);
   household.needs = met;
+  household.basket = planShoppingDay(town, household, home, utilities);
+  household.basket.homeAmounts = amounts;
+}
+
+/**
+ * The end of a household's day, at the next rollover: its shopping is scored (finishShoppingDay) and everyone's
+ * wellbeing updated. Each unit counts by its quality's satisfaction. A person's wellbeing is a smoothed average of
+ * their basic needs (the home's, shared, and their own food), blended with a share of their contentment (their other
+ * wants); the household's wellbeing and contentment are its people's means.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household ending its day (it planned its day at the last rollover)
+ * @returns {void}
+ */
+export function finishHouseholdDay(town, household) {
+  const met = household.needs;
+  const amounts = household.basket.homeAmounts;
+  const shopping = finishShoppingDay(town, household);
   household.shopping = shopping;
 
   // the home's needs, scored once: everyone living there shares them
@@ -87,7 +101,7 @@ export function householdDay(town, household, room) {
 
   // each person: every need scored, in order (the home's and their own), then their wellbeing: basic wellbeing (the
   // needs that feed it: food by their portions × quality) and a share of contentment (the needs that feed it)
-  const members = membersOf(town, household);
+  const members = membersOf(town, household).filter(person => rowsByPerson[person.id]);
   const contentmentShare = SETTINGS.wellbeing.contentmentShare;
   const smoothingDays = SETTINGS.wellbeing.smoothingDays;
   for (const person of members) {

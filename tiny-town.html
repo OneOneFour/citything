@@ -2818,6 +2818,943 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return `${trait.range[0]}–${trait.range[1]}, log-uniform`;
   }
 
+  // src/engine/economy/making.js
+  function openingHours(line) {
+    const [openHour, closeHour] = line.profile.hours;
+    return { open: openHour * 60, close: closeHour * 60 };
+  }
+  function sellsFromStock(line) {
+    const product = productOf(line);
+    return SHOP_GOODS.includes(product) && isStorable(product);
+  }
+  function cooksToOrder(line) {
+    const product = productOf(line);
+    return SHOP_GOODS.includes(product) && !isStorable(product);
+  }
+  function startMaking(town, lines, midnight) {
+    for (const line of lines) {
+      const hours = openingHours(line);
+      line.plannedDay = town.day;
+      line.openAt = midnight + hours.open;
+      line.closeAt = midnight + hours.close;
+      const work = line.capWork || 0;
+      line.workStart = Math.min(work, carriedProgress(line));
+      line.workRate = Math.max(0, work - line.workStart) / Math.max(1, line.closeAt - line.openAt);
+      if (SHOP_GOODS.includes(productOf(line))) {
+        line.makeTarget = line.plan || 0;
+      } else {
+        line.makeTarget = line.capT || 0;
+      }
+      line.madeSoFar = 0;
+    }
+  }
+  function makingToday(town, line) {
+    return line.plannedDay === town.day && isOpen(line);
+  }
+  function workDoneBy(line, clock) {
+    const until = Math.min(Math.max(clock, line.openAt), line.closeAt);
+    return line.workStart + line.workRate * (until - line.openAt);
+  }
+  function unitsMadeBy(line, clock) {
+    if (cooksToOrder(line)) {
+      return line.servedT || 0;
+    }
+    return Math.min(line.makeTarget, wholeUnitsIn(workDoneBy(line, clock)));
+  }
+  function settleMaking(town, line, clock) {
+    if (!makingToday(town, line)) {
+      return;
+    }
+    const made = unitsMadeBy(line, clock);
+    const added = made - (line.madeSoFar || 0);
+    if (added <= 0) {
+      return;
+    }
+    if (sellsFromStock(line)) {
+      line.stock = (line.stock || 0) + added;
+    }
+    line.madeSoFar = made;
+  }
+  function unitsOnSale(town, line, clock) {
+    if (!makingToday(town, line) || clock < line.openAt || clock >= line.closeAt) {
+      return 0;
+    }
+    if (sellsFromStock(line)) {
+      settleMaking(town, line, clock);
+      return wholeUnitsIn(line.stock || 0);
+    }
+    return wholeUnitsIn((line.plan || 0) - (line.servedT || 0));
+  }
+  function takeSold(line, units) {
+    if (sellsFromStock(line)) {
+      line.stock = (line.stock || 0) - units;
+    } else {
+      line.madeSoFar = line.servedT || 0;
+    }
+  }
+
+  // src/engine/economy/shopping.js
+  function slotNeedOf(option, wants) {
+    for (const want of wants) {
+      if (want.need.mustMeet && countsTowards(option, want.need)) {
+        return want.key;
+      }
+    }
+    return null;
+  }
+  function shopOptions(town, household) {
+    const options = [];
+    for (const good of SHOP_GOODS) {
+      const kinds = /* @__PURE__ */ new Map();
+      for (const line of linesMaking(town, good)) {
+        const kindKey = line.quality + "|" + line.addsKey;
+        if (!kinds.has(kindKey)) {
+          kinds.set(kindKey, { quality: line.quality, adds: line.adds, addsKey: line.addsKey });
+        }
+      }
+      for (const kind of kinds.values()) {
+        const place = usualFirm(town, household, good, kind.quality, kind.addsKey);
+        if (!place) {
+          continue;
+        }
+        options.push({
+          key: usualKey(good, kind.quality, kind.addsKey),
+          good,
+          quality: kind.quality,
+          adds: kind.adds,
+          addsKey: kind.addsKey,
+          firm: place,
+          price: place.price,
+          q: satisfaction(kind.quality)
+        });
+      }
+    }
+    for (const good of SHOP_GOODS) {
+      for (const quality of worldQualities("sells", good)) {
+        options.push({
+          key: "outside:" + good + ":" + quality,
+          good,
+          quality,
+          adds: {},
+          addsKey: "",
+          firm: null,
+          price: importPrice(town, good, quality),
+          q: satisfaction(quality)
+        });
+      }
+    }
+    return options.filter((option) => option.price > 0);
+  }
+  function shoppingBudget(town, household, home, wants, options, utilities) {
+    const shopping = SETTINGS.shopping;
+    let utilitiesCost = 0;
+    for (const utility of utilities) {
+      utilitiesCost = utilitiesCost + town.svcPrice[utility.good] * utility.amount;
+    }
+    const rent = home.tenure === "rent" ? home.price : 0;
+    const fixed = rent + utilitiesCost;
+    let basic = 0;
+    const basicByPerson = {};
+    for (const want of wants) {
+      if (!(want.person in basicByPerson)) {
+        basicByPerson[want.person] = 0;
+      }
+      if (!want.need.mustMeet) {
+        continue;
+      }
+      const forIt = options.filter((option) => slotNeedOf(option, wants) === want.key);
+      let pool = forIt;
+      const floor = want.need.budgetFloor;
+      if (floor) {
+        const floorOptions = forIt.filter((option) => matchesCounts(option.good, option.quality, option.adds, floor));
+        if (floorOptions.length) {
+          pool = floorOptions;
+        }
+      }
+      if (pool.length) {
+        const cheapest = Math.min(...pool.map((option) => want.amount * option.price));
+        basic += cheapest;
+        basicByPerson[want.person] += cheapest;
+      }
+    }
+    const fromIncome = shopping.budgetShareOfSpare * Math.max(0, household.incomeEMA - fixed - basic);
+    const fromSavings = shopping.budgetShareOfSavings * Math.max(0, household.cash - shopping.savingsReserve);
+    const total = Math.min(Math.max(0, household.cash), basic + fromIncome + fromSavings);
+    return { total, basic, basicByPerson, fromIncome, fromSavings, fixed };
+  }
+  function planShopping(wants, had, options, mustMeetLeft, budget, moneyValue) {
+    const activeRows = wants.filter((want) => want.amount > 1e-9);
+    const people2 = [];
+    for (const want of wants) {
+      if (!people2.includes(want.person)) {
+        people2.push(want.person);
+      }
+    }
+    const choices = [];
+    for (const person of people2) {
+      options.forEach(function(option, optionIndex) {
+        const adds = [];
+        activeRows.forEach(function(row, rowIndex) {
+          if (row.person !== person) {
+            return;
+          }
+          const perUnit2 = option.q * countsTowards(option, row.need);
+          if (perUnit2 > 0) {
+            adds.push({ rowIndex, perUnit: perUnit2 });
+          }
+        });
+        choices.push({ optionIndex, person, adds });
+      });
+    }
+    const gotPerRow = activeRows.map((row) => had[row.rowKey] || 0);
+    const valuePerRow = activeRows.map((row, rowIndex) => rowValue(rowIndex, gotPerRow[rowIndex]));
+    const unitsPerChoice = choices.map(() => 0);
+    let moneySpent = 0;
+    function rowValue(rowIndex, got) {
+      const row = activeRows[rowIndex];
+      return row.need.weight * row.amount * curveOf(row.need.curve, got / row.amount);
+    }
+    function sumOf(values) {
+      let total = 0;
+      for (const value of values) {
+        total += value;
+      }
+      return total;
+    }
+    const slotChoices = {};
+    const extraChoices = [];
+    const slotNeedByOption = options.map((option) => slotNeedOf(option, wants));
+    choices.forEach(function(choice, choiceIndex) {
+      const slotNeed = slotNeedByOption[choice.optionIndex];
+      if (!slotNeed) {
+        extraChoices.push(choiceIndex);
+        return;
+      }
+      if (!slotChoices[choice.person]) {
+        slotChoices[choice.person] = {};
+      }
+      if (!slotChoices[choice.person][slotNeed]) {
+        slotChoices[choice.person][slotNeed] = [];
+      }
+      slotChoices[choice.person][slotNeed].push(choiceIndex);
+    });
+    function totalCost() {
+      return moneySpent;
+    }
+    function addUnits(choiceIndex, units2) {
+      const choice = choices[choiceIndex];
+      unitsPerChoice[choiceIndex] += units2;
+      moneySpent += units2 * options[choice.optionIndex].price;
+      for (const add of choice.adds) {
+        const rowIndex = add.rowIndex;
+        gotPerRow[rowIndex] += units2 * add.perUnit;
+        valuePerRow[rowIndex] = rowValue(rowIndex, gotPerRow[rowIndex]);
+      }
+    }
+    function tryChange(steps) {
+      const newGot = /* @__PURE__ */ new Map();
+      let extraCost = 0;
+      for (const step of steps) {
+        const choice = choices[step.choiceIndex];
+        extraCost += step.units * options[choice.optionIndex].price;
+        for (const add of choice.adds) {
+          let got = gotPerRow[add.rowIndex];
+          if (newGot.has(add.rowIndex)) {
+            got = newGot.get(add.rowIndex);
+          }
+          newGot.set(add.rowIndex, got + step.units * add.perUnit);
+        }
+      }
+      let valueGained = 0;
+      for (const [rowIndex, got] of newGot) {
+        valueGained += rowValue(rowIndex, got) - valuePerRow[rowIndex];
+      }
+      return { valueGained, extraCost };
+    }
+    function cheapestToAdd(candidates, units2) {
+      const costBefore = totalCost();
+      let best = -1;
+      let bestCost = Infinity;
+      let bestValue = -Infinity;
+      for (const choiceIndex of candidates) {
+        const trial = tryChange([{ choiceIndex, units: units2 }]);
+        const extraCost = trial.extraCost;
+        if (costBefore + extraCost > budget + 1e-9) {
+          continue;
+        }
+        const cheaper = extraCost < bestCost - 1e-9;
+        const sameCostButBetter = Math.abs(extraCost - bestCost) <= 1e-9 && trial.valueGained > bestValue;
+        if (cheaper || sameCostButBetter) {
+          bestCost = extraCost;
+          bestValue = trial.valueGained;
+          best = choiceIndex;
+        }
+      }
+      return best;
+    }
+    function cheapestAffordablePart(candidates, units2, costBefore) {
+      const byPrice = [...candidates].sort(function(a, b) {
+        return options[choices[a].optionIndex].price - options[choices[b].optionIndex].price;
+      });
+      const cheapest = byPrice[0];
+      const price = options[choices[cheapest].optionIndex].price;
+      const wholeUnits = Math.floor(Math.max(0, budget - costBefore) / price + 1e-9);
+      return { choiceIndex: cheapest, units: Math.min(units2, wholeUnits) };
+    }
+    const mustMeetNeeds = [];
+    for (const want of wants) {
+      if (want.need.mustMeet && !mustMeetNeeds.includes(want.key)) {
+        mustMeetNeeds.push(want.key);
+      }
+    }
+    const unitsLeft = {};
+    for (const want of wants) {
+      if (want.need.mustMeet) {
+        unitsLeft[want.rowKey] = mustMeetLeft[want.rowKey] || 0;
+      }
+    }
+    const unaffordable = /* @__PURE__ */ new Set();
+    const slots = [];
+    let filledOne = true;
+    while (filledOne) {
+      filledOne = false;
+      for (const person of people2) {
+        for (const needKey of mustMeetNeeds) {
+          const candidates = (slotChoices[person] || {})[needKey];
+          const rowKey = wantRowKey(person, needKey);
+          if (unaffordable.has(needKey) || !candidates || !(unitsLeft[rowKey] > 1e-6)) {
+            continue;
+          }
+          const units2 = Math.min(1, unitsLeft[rowKey]);
+          const best = cheapestToAdd(candidates, units2);
+          if (best < 0) {
+            const part = cheapestAffordablePart(candidates, units2, totalCost());
+            if (part.units > 1e-6) {
+              addUnits(part.choiceIndex, part.units);
+              slots.push({ choiceIndex: part.choiceIndex, units: part.units, candidates });
+            }
+            unaffordable.add(needKey);
+            continue;
+          }
+          addUnits(best, units2);
+          slots.push({ choiceIndex: best, units: units2, candidates });
+          unitsLeft[rowKey] -= units2;
+          filledOne = true;
+        }
+      }
+    }
+    function makeSteps(steps) {
+      for (const step of steps) {
+        addUnits(step.choiceIndex, step.units);
+      }
+    }
+    function scoreChange(steps) {
+      const trial = tryChange(steps);
+      const valueGained = trial.valueGained;
+      const extraCost = trial.extraCost;
+      const netGain = valueGained - moneyValue * extraCost;
+      if (totalCost() + extraCost > budget + 1e-9 || netGain <= 1e-9) {
+        return null;
+      }
+      if (extraCost <= 1e-9) {
+        return 1e9 + netGain;
+      }
+      return valueGained / extraCost;
+    }
+    for (let round = 0; round < 4 * slots.length + 8; round++) {
+      let consider = function(change) {
+        const score = scoreChange(change.steps);
+        if (score !== null && score > bestScore) {
+          bestScore = score;
+          bestChange = change;
+        }
+      };
+      let bestChange = null;
+      let bestScore = -Infinity;
+      const triedSlots = /* @__PURE__ */ new Set();
+      for (const slot of slots) {
+        const slotKind = slot.choiceIndex + "|" + slot.units;
+        if (triedSlots.has(slotKind)) {
+          continue;
+        }
+        triedSlots.add(slotKind);
+        for (const other of slot.candidates) {
+          if (other === slot.choiceIndex) {
+            continue;
+          }
+          consider({
+            steps: [{ choiceIndex: slot.choiceIndex, units: -slot.units }, { choiceIndex: other, units: slot.units }],
+            slot,
+            newChoice: other
+          });
+        }
+      }
+      for (const extra of extraChoices) {
+        consider({ steps: [{ choiceIndex: extra, units: 1 }] });
+        if (unitsPerChoice[extra] >= 1 - 1e-9) {
+          consider({ steps: [{ choiceIndex: extra, units: -1 }] });
+        }
+      }
+      if (!bestChange) {
+        break;
+      }
+      makeSteps(bestChange.steps);
+      if (bestChange.slot) {
+        bestChange.slot.choiceIndex = bestChange.newChoice;
+      }
+    }
+    const units = {};
+    const byPerson = {};
+    for (const person of people2) {
+      byPerson[person] = {};
+    }
+    choices.forEach(function(choice, choiceIndex) {
+      const choiceUnits = unitsPerChoice[choiceIndex];
+      if (choiceUnits > 1e-9) {
+        const key = options[choice.optionIndex].key;
+        units[key] = (units[key] || 0) + choiceUnits;
+        byPerson[choice.person][key] = (byPerson[choice.person][key] || 0) + choiceUnits;
+      }
+    });
+    const handOut2 = [];
+    for (const slot of slots) {
+      const choice = choices[slot.choiceIndex];
+      handOut2.push({ person: choice.person, optionKey: options[choice.optionIndex].key, units: slot.units });
+    }
+    let mostOfAnExtra = 0;
+    for (const extra of extraChoices) {
+      mostOfAnExtra = Math.max(mostOfAnExtra, unitsPerChoice[extra]);
+    }
+    for (let unitNumber = 0; unitNumber < mostOfAnExtra - 1e-9; unitNumber++) {
+      for (const extra of extraChoices) {
+        const left = unitsPerChoice[extra] - unitNumber;
+        if (left > 1e-9) {
+          const choice = choices[extra];
+          handOut2.push({ person: choice.person, optionKey: options[choice.optionIndex].key, units: Math.min(1, left) });
+        }
+      }
+    }
+    return { units, byPerson, handOut: handOut2, cost: totalCost(), value: sumOf(valuePerRow) };
+  }
+  function moneyValueToday(household) {
+    return household.traits.moneyValue * 100 / Math.max(SETTINGS.shopping.incomeFloor, household.incomeEMA || 0);
+  }
+  function mustMeetAmounts(wants) {
+    const amounts = {};
+    for (const want of wants) {
+      if (want.need.mustMeet) {
+        amounts[want.rowKey] = want.amount;
+      }
+    }
+    return amounts;
+  }
+  function planShoppingDay(town, household, home, utilities) {
+    const rates = todaysWants(town, household);
+    const wants = drawTodaysWants(town, household, rates);
+    const options = shopOptions(town, household);
+    const budget = shoppingBudget(town, household, home, wants, options, utilities);
+    const moneyValue = moneyValueToday(household);
+    household.wantRates = rates;
+    household.wantsToday = wants;
+    const optionsByKey = {};
+    for (const option of options) {
+      optionsByKey[option.key] = option;
+    }
+    const mustMeetLeft = mustMeetAmounts(wants);
+    const mustMeetGot = {};
+    for (const rowKey in mustMeetLeft) {
+      mustMeetGot[rowKey] = 0;
+    }
+    const rowsByPerson = {};
+    for (const want of wants) {
+      if (!rowsByPerson[want.person]) {
+        rowsByPerson[want.person] = [];
+      }
+      rowsByPerson[want.person].push(want);
+    }
+    const plan = planShopping(wants, {}, options, mustMeetLeft, budget.total, moneyValue);
+    const items = [];
+    for (const personId of household.members) {
+      const planned = plan.byPerson[personId] || {};
+      for (const key in planned) {
+        if (planned[key] > 1e-9) {
+          items.push({ person: personId, key, units: planned[key], done: false });
+        }
+      }
+    }
+    return {
+      day: town.day,
+      wants,
+      options,
+      optionsByKey,
+      budget,
+      moneyValue,
+      plan,
+      items,
+      rowsByPerson,
+      places: placesOf(household, items, optionsByKey),
+      had: {},
+      counted: {},
+      bought: [],
+      outside: { units: 0, level: 0 },
+      turnedAway: {},
+      unitsBought: {},
+      unavailable: {},
+      mustMeetLeft,
+      mustMeetGot,
+      moneyLeft: budget.total,
+      plans: 1
+    };
+  }
+  function placesOf(household, items, optionsByKey) {
+    const places = { grocery: mostUnitsAt(items, optionsByKey, "groceries", null), meal: {}, coffee: {} };
+    for (const personId of household.members) {
+      const meal = mostUnitsAt(items, optionsByKey, "meals", personId);
+      if (meal) {
+        places.meal[personId] = meal;
+      }
+      const coffee = mostUnitsAt(items, optionsByKey, "coffee", personId);
+      if (coffee) {
+        places.coffee[personId] = coffee;
+      }
+    }
+    return places;
+  }
+  function mostUnitsAt(items, optionsByKey, good, personId) {
+    const unitsByLine = /* @__PURE__ */ new Map();
+    for (const item of items) {
+      const option = optionsByKey[item.key];
+      if (option.good !== good || !option.firm) continue;
+      if (personId && item.person !== personId) continue;
+      unitsByLine.set(option.firm.id, (unitsByLine.get(option.firm.id) || 0) + item.units);
+    }
+    let best = null;
+    let bestUnits = 0;
+    for (const [lineId, units] of unitsByLine) {
+      if (units > bestUnits) {
+        best = lineId;
+        bestUnits = units;
+      }
+    }
+    return best;
+  }
+  function countPurchase(basket, option, person, units) {
+    for (const want of basket.rowsByPerson[person] || []) {
+      const tag = countsTowards(option, want.need);
+      if (tag) {
+        basket.had[want.rowKey] = (basket.had[want.rowKey] || 0) + units * option.q * tag;
+        basket.counted[want.rowKey] = (basket.counted[want.rowKey] || 0) + units * tag;
+      }
+    }
+    const slotNeed = slotNeedOf(option, basket.wants);
+    if (slotNeed) {
+      const rowKey = wantRowKey(person, slotNeed);
+      if (rowKey in basket.mustMeetGot) {
+        basket.mustMeetGot[rowKey] += units;
+        basket.mustMeetLeft[rowKey] -= units;
+      }
+    }
+  }
+  function handOut(basket, plan, option, units, forPeople) {
+    basket.unitsBought[option.key] = (basket.unitsBought[option.key] || 0) + units;
+    let unitsLeft = units;
+    for (const entry of plan.handOut) {
+      if (unitsLeft <= 1e-9) {
+        break;
+      }
+      if (entry.optionKey !== option.key || forPeople && !forPeople.has(entry.person)) {
+        continue;
+      }
+      const given = Math.min(entry.units, unitsLeft);
+      countPurchase(basket, option, entry.person, given);
+      unitsLeft -= given;
+    }
+  }
+  function buyOption(town, household, basket, option, wanted, clock) {
+    const cashBefore = household.cash;
+    let units = 0;
+    if (!option.firm) {
+      units = Math.min(wanted, wholeUnitsFor(Math.max(0, household.cash), option.price));
+      trade(town, "world", household.id, option.good, units, option.price, option.quality);
+      basket.outside.units += units;
+      basket.outside.level += units * option.q;
+      if (units > 1e-6) {
+        basket.bought.push({ id: "world", good: option.good, quality: option.quality, units });
+      }
+    } else {
+      const purchase = buyFromPlaces(town, household, option, wanted, household.cash, clock);
+      units = purchase.bought;
+      basket.bought.push(...purchase.from);
+      if (purchase.turned) {
+        basket.turnedAway[option.key] = true;
+      }
+    }
+    basket.moneyLeft -= cashBefore - household.cash;
+    return units;
+  }
+  function buyOnVisit(town, household, visit) {
+    const basket = household.basket;
+    if (!basket || basket.day !== town.day || household.gone) {
+      return;
+    }
+    const byKey = /* @__PURE__ */ new Map();
+    for (const item of visit.items) {
+      if (item.done) continue;
+      item.done = true;
+      if (!byKey.has(item.key)) {
+        byKey.set(item.key, { units: 0, people: /* @__PURE__ */ new Set() });
+      }
+      const entry = byKey.get(item.key);
+      entry.units += item.units;
+      entry.people.add(item.person);
+    }
+    let missing = false;
+    for (const [key, entry] of byKey) {
+      const option = basket.optionsByKey[key];
+      const got = buyOption(town, household, basket, option, entry.units, visit.minute);
+      if (got > 1e-9) {
+        handOut(basket, basket.plan, option, got, entry.people);
+      }
+      if (got < entry.units - 1e-6) {
+        basket.unavailable[key] = true;
+        missing = true;
+      }
+    }
+    if (missing) {
+      replanAfterShortfall(town, household, basket, visit.minute);
+    }
+  }
+  function replanAfterShortfall(town, household, basket, clock) {
+    let missing = true;
+    while (missing && basket.plans < 3 && basket.moneyLeft > 1e-6) {
+      const coming = stillToCome(basket);
+      const covered = Object.keys(coming.mustMeetLeft).every((rowKey) => coming.mustMeetLeft[rowKey] <= 1e-6);
+      if (covered) {
+        return;
+      }
+      const available = basket.options.filter((option) => !basket.unavailable[option.key]);
+      const budget = basket.moneyLeft - coming.cost;
+      const plan = planShopping(basket.wants, coming.had, available, coming.mustMeetLeft, budget, basket.moneyValue);
+      basket.plans++;
+      missing = false;
+      for (const option of available) {
+        const wanted = plan.units[option.key] || 0;
+        if (wanted <= 1e-6) {
+          continue;
+        }
+        const got = buyOption(town, household, basket, option, wanted, clock);
+        if (got > 1e-9) {
+          handOut(basket, plan, option, got, null);
+        }
+        if (got < wanted - 1e-6) {
+          basket.unavailable[option.key] = true;
+          missing = true;
+        }
+      }
+    }
+  }
+  function stillToCome(basket) {
+    const had = { ...basket.had };
+    const mustMeetLeft = { ...basket.mustMeetLeft };
+    let cost = 0;
+    for (const item of basket.items) {
+      if (item.done) continue;
+      const option = basket.optionsByKey[item.key];
+      cost += item.units * option.price;
+      for (const want of basket.rowsByPerson[item.person] || []) {
+        const tag = countsTowards(option, want.need);
+        if (tag) {
+          had[want.rowKey] = (had[want.rowKey] || 0) + item.units * option.q * tag;
+        }
+      }
+      const slotNeed = slotNeedOf(option, basket.wants);
+      if (slotNeed) {
+        const rowKey = wantRowKey(item.person, slotNeed);
+        if (rowKey in mustMeetLeft) {
+          mustMeetLeft[rowKey] -= item.units;
+        }
+      }
+    }
+    return { had, mustMeetLeft, cost };
+  }
+  function finishShoppingDay(town, household) {
+    const basket = household.basket;
+    const wants = basket.wants;
+    for (const key in household.usual) {
+      const turnedAwayToday = basket.turnedAway[key] ? 1 : 0;
+      household.away[key] = (household.away[key] || 0) + (turnedAwayToday - (household.away[key] || 0)) / 10;
+    }
+    household.usedMost = {};
+    for (const good of SHOP_GOODS) {
+      const unitsByLine = {};
+      for (const purchase of basket.bought) {
+        if (purchase.id !== "world" && purchase.good === good) {
+          unitsByLine[purchase.id] = (unitsByLine[purchase.id] || 0) + purchase.units;
+        }
+      }
+      const mostUsed = Object.entries(unitsByLine).sort((a, b) => b[1] - a[1])[0];
+      household.usedMost[good] = mostUsed ? mostUsed[0] : null;
+    }
+    for (const want of wants) {
+      const person = town.byId[want.person];
+      const today = basket.had[want.rowKey] || 0;
+      if (want.need.unlock && today > 1e-9) {
+        const strengthBefore = person.strength[want.key] ?? EXPOSURE.start;
+        const gained = EXPOSURE.perUnit * today / Math.max(1e-9, satisfaction("standard"));
+        person.strength[want.key] = Math.min(1, strengthBefore + gained);
+      }
+    }
+    const scored = scoreWants(town, wants, basket.had, basket.counted, basket.options, basket.turnedAway);
+    return {
+      wants: scored,
+      mustMeetGot: basket.mustMeetGot,
+      wentWithout: wentWithoutOf(wants, basket.mustMeetGot, scored),
+      budget: basket.budget,
+      plan: basket.plan,
+      bought: basket.bought,
+      outside: basket.outside,
+      units: basket.unitsBought
+    };
+  }
+  function wentWithoutOf(wants, mustMeetGot, scored) {
+    const whyByRow = {};
+    for (const entry of scored) {
+      whyByRow[entry.rowKey] = entry.why;
+    }
+    const list = [];
+    for (const want of wants) {
+      if (!want.need.mustMeet || !want.on) {
+        continue;
+      }
+      const got = mustMeetGot[want.rowKey] || 0;
+      if (got >= want.amount * 0.95) {
+        continue;
+      }
+      let why = "money ran short";
+      if (whyByRow[want.rowKey] === "sold out") {
+        why = "sold out";
+      } else if (whyByRow[want.rowKey] === "nobody in town sells it") {
+        why = "nobody sells it";
+      }
+      list.push({ person: want.person, need: want.key, got, amount: want.amount, why });
+    }
+    return list;
+  }
+  function scoreWants(town, wants, had, counted, options, turnedAway) {
+    const scored = [];
+    for (const want of wants) {
+      const got = had[want.rowKey] || 0;
+      const units = counted[want.rowKey] || 0;
+      const score = needPoints(want.need, want.amount, got);
+      let why = "";
+      if (want.on && want.amount > 1e-9 && units < want.amount * 0.95) {
+        const optionsForIt = options.filter((option) => countsTowards(option, want.need) > 0);
+        if (!optionsForIt.length) {
+          why = "nobody in town sells it";
+        } else if (optionsForIt.some((option) => turnedAway[option.key])) {
+          why = "sold out";
+        } else {
+          const cheapest = Math.min(...optionsForIt.map((option) => option.price));
+          why = `not worth $${cheapest.toFixed(2)} to them`;
+        }
+      }
+      const person = town.byId[want.person];
+      scored.push({
+        key: want.key,
+        person: want.person,
+        rowKey: want.rowKey,
+        label: want.need.label,
+        level: want.need.level,
+        per: want.need.per,
+        feeds: want.need.feeds,
+        buying: want.need.buying,
+        on: want.on,
+        strength: want.strength,
+        unlocked: person.unlocked[want.key] ?? null,
+        amount: want.amount,
+        rate: want.rate,
+        got,
+        n: units,
+        quality: units > 1e-9 ? got / units : 0,
+        points: score.points,
+        max: score.max,
+        why
+      });
+    }
+    return scored;
+  }
+  function householdScore(need, rows) {
+    const merged = {
+      key: need.key,
+      person: null,
+      rowKey: need.key,
+      label: need.label,
+      level: need.level,
+      per: need.per,
+      feeds: need.feeds,
+      buying: need.buying,
+      on: false,
+      strength: 0,
+      unlocked: null,
+      amount: 0,
+      rate: 0,
+      got: 0,
+      n: 0,
+      quality: 0,
+      points: 0,
+      max: 0,
+      why: ""
+    };
+    for (const row of rows) {
+      merged.on = merged.on || row.on;
+      merged.strength = Math.max(merged.strength, row.strength);
+      merged.amount += row.amount;
+      merged.rate += row.rate || 0;
+      merged.got += row.got;
+      merged.n += row.n;
+      merged.points += row.points;
+      merged.max += row.max;
+      if (!merged.why && row.why) {
+        merged.why = row.why;
+      }
+    }
+    if (merged.n > 1e-9) {
+      merged.quality = merged.got / merged.n;
+    }
+    return merged;
+  }
+  function wholeUnitsFor(money2, price) {
+    if (!(price > 0)) {
+      return 0;
+    }
+    return Math.max(0, Math.floor(money2 / price + 1e-9));
+  }
+  function buyFromPlaces(town, household, option, units, maxSpend, clock) {
+    const usualPlace = option.firm;
+    const optionSatisfaction = option.q;
+    function usualThenMostAppealing(a, b) {
+      const usualFirst = Number(b === usualPlace) - Number(a === usualPlace);
+      if (usualFirst) {
+        return usualFirst;
+      }
+      return appeal(town, household, b, optionSatisfaction) - appeal(town, household, a, optionSatisfaction);
+    }
+    const places = linesMaking(town, option.good).filter((place) => sameKind(place, option.quality, option.addsKey)).sort(usualThenMostAppealing);
+    let unitsLeft = units;
+    let cash = Math.max(0, Math.min(maxSpend, household.cash));
+    let turned = false;
+    const from = [];
+    for (const place of places) {
+      if (unitsLeft <= 1e-6 || cash <= 1e-6) {
+        break;
+      }
+      const affordable = Math.min(unitsLeft, wholeUnitsFor(cash, place.price));
+      const onSale = unitsOnSale(town, place, clock);
+      if (place === usualPlace && onSale < affordable - 1e-6) {
+        turned = true;
+        place.unmetT += affordable - onSale;
+      }
+      const canBuy = Math.min(affordable, onSale);
+      if (canBuy > 0) {
+        unitsLeft -= canBuy;
+        cash -= sell(town, place, household.id, option.good, canBuy, place.price, place.quality);
+        takeSold(place, canBuy);
+        from.push({ id: place.id, good: option.good, quality: place.quality, units: canBuy });
+      }
+    }
+    return { bought: units - unitsLeft, from, turned };
+  }
+
+  // src/engine/economy/visits.js
+  var NOON = 12 * 60;
+  function hoursToday(line, midnight) {
+    const hours = openingHours(line);
+    return {
+      open: midnight + hours.open,
+      close: midnight + hours.close,
+      middle: midnight + Math.round((hours.open + hours.close) / 2)
+    };
+  }
+  function plannedVisits(town, dayHouseholds, midnight) {
+    const visits = [];
+    for (const household of dayHouseholds) {
+      const basket = household.basket;
+      if (!basket || basket.day !== town.day) continue;
+      const groceryLine = town.byId[basket.places.grocery] || null;
+      let groceryRun = null;
+      const byPersonAndPlace = /* @__PURE__ */ new Map();
+      for (const item of basket.items) {
+        const option = basket.optionsByKey[item.key];
+        if (option.good === "groceries" || !option.firm) {
+          if (!groceryRun) {
+            groceryRun = newVisit(household, null, groceryLine, "groceries", midnight);
+            visits.push(groceryRun);
+          }
+          groceryRun.items.push(item);
+          continue;
+        }
+        const key = item.person + "|" + option.firm.business.id + "|" + option.good;
+        let visit = byPersonAndPlace.get(key);
+        if (!visit) {
+          visit = newVisit(household, item.person, option.firm, option.good, midnight);
+          byPersonAndPlace.set(key, visit);
+          visits.push(visit);
+        }
+        visit.items.push(item);
+      }
+    }
+    visits.forEach(function(visit, index) {
+      visit.order = index;
+    });
+    return visits;
+  }
+  function newVisit(household, personId, line, good, midnight) {
+    let place = null;
+    let opensAt = midnight;
+    let fallback = midnight + NOON;
+    if (line) {
+      const hours = hoursToday(line, midnight);
+      place = line.business.id;
+      opensAt = hours.open;
+      fallback = hours.middle;
+    }
+    return {
+      household: household.id,
+      person: personId,
+      place,
+      good,
+      items: [],
+      opensAt,
+      fallback,
+      minute: fallback,
+      order: 0
+    };
+  }
+  function queueVisits(town, visits) {
+    for (const visit of visits) {
+      visit.minute = Math.max(visit.minute, visit.opensAt);
+    }
+    visits.sort(function(a, b) {
+      return a.minute - b.minute || a.order - b.order;
+    });
+    town.today.visits = visits;
+    town.today.nextVisit = 0;
+  }
+  function settleVisitsBefore(town, clock) {
+    const today = town.today;
+    let settled = 0;
+    while (today.nextVisit < today.visits.length && today.visits[today.nextVisit].minute < clock) {
+      const visit = today.visits[today.nextVisit];
+      today.nextVisit++;
+      const household = town.byId[visit.household];
+      if (household && !household.gone) {
+        buyOnVisit(town, household, visit);
+        settled++;
+      }
+    }
+    return settled;
+  }
+
   // src/engine/world/space.js
   var TILES = { land: 0, road: 1, water: 2, forest: 3 };
   var TILE_NAMES = ["land", "road", "water", "forest"];
@@ -3071,655 +4008,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return { x: within(0.45 + across, 0.04, 0.86), y: within(0.5 + down, 0.06, 0.94) };
   }
 
-  // src/engine/economy/shopping.js
-  function slotNeedOf(option, wants) {
-    for (const want of wants) {
-      if (want.need.mustMeet && countsTowards(option, want.need)) {
-        return want.key;
-      }
-    }
-    return null;
-  }
-  function shopOptions(town, household) {
-    const options = [];
-    for (const good of SHOP_GOODS) {
-      const kinds = /* @__PURE__ */ new Map();
-      for (const line of linesMaking(town, good)) {
-        const kindKey = line.quality + "|" + line.addsKey;
-        if (!kinds.has(kindKey)) {
-          kinds.set(kindKey, { quality: line.quality, adds: line.adds, addsKey: line.addsKey });
-        }
-      }
-      for (const kind of kinds.values()) {
-        const place = usualFirm(town, household, good, kind.quality, kind.addsKey);
-        if (!place) {
-          continue;
-        }
-        options.push({
-          key: usualKey(good, kind.quality, kind.addsKey),
-          good,
-          quality: kind.quality,
-          adds: kind.adds,
-          addsKey: kind.addsKey,
-          firm: place,
-          price: place.price,
-          q: satisfaction(kind.quality)
-        });
-      }
-    }
-    for (const good of SHOP_GOODS) {
-      for (const quality of worldQualities("sells", good)) {
-        options.push({
-          key: "outside:" + good + ":" + quality,
-          good,
-          quality,
-          adds: {},
-          addsKey: "",
-          firm: null,
-          price: importPrice(town, good, quality),
-          q: satisfaction(quality)
-        });
-      }
-    }
-    return options.filter((option) => option.price > 0);
-  }
-  function shoppingBudget(town, household, home, wants, options, utilities) {
-    const shopping = SETTINGS.shopping;
-    let utilitiesCost = 0;
-    for (const utility of utilities) {
-      utilitiesCost = utilitiesCost + town.svcPrice[utility.good] * utility.amount;
-    }
-    const rent = home.tenure === "rent" ? home.price : 0;
-    const fixed = rent + utilitiesCost;
-    let basic = 0;
-    const basicByPerson = {};
-    for (const want of wants) {
-      if (!(want.person in basicByPerson)) {
-        basicByPerson[want.person] = 0;
-      }
-      if (!want.need.mustMeet) {
-        continue;
-      }
-      const forIt = options.filter((option) => slotNeedOf(option, wants) === want.key);
-      let pool = forIt;
-      const floor = want.need.budgetFloor;
-      if (floor) {
-        const floorOptions = forIt.filter((option) => matchesCounts(option.good, option.quality, option.adds, floor));
-        if (floorOptions.length) {
-          pool = floorOptions;
-        }
-      }
-      if (pool.length) {
-        const cheapest = Math.min(...pool.map((option) => want.amount * option.price));
-        basic += cheapest;
-        basicByPerson[want.person] += cheapest;
-      }
-    }
-    const fromIncome = shopping.budgetShareOfSpare * Math.max(0, household.incomeEMA - fixed - basic);
-    const fromSavings = shopping.budgetShareOfSavings * Math.max(0, household.cash - shopping.savingsReserve);
-    const total = Math.min(Math.max(0, household.cash), basic + fromIncome + fromSavings);
-    return { total, basic, basicByPerson, fromIncome, fromSavings, fixed };
-  }
-  function planShopping(wants, had, options, mustMeetLeft, budget, moneyValue) {
-    const activeRows = wants.filter((want) => want.amount > 1e-9);
-    const people2 = [];
-    for (const want of wants) {
-      if (!people2.includes(want.person)) {
-        people2.push(want.person);
-      }
-    }
-    const choices = [];
-    for (const person of people2) {
-      options.forEach(function(option, optionIndex) {
-        const adds = [];
-        activeRows.forEach(function(row, rowIndex) {
-          if (row.person !== person) {
-            return;
-          }
-          const perUnit2 = option.q * countsTowards(option, row.need);
-          if (perUnit2 > 0) {
-            adds.push({ rowIndex, perUnit: perUnit2 });
-          }
-        });
-        choices.push({ optionIndex, person, adds });
-      });
-    }
-    const gotPerRow = activeRows.map((row) => had[row.rowKey] || 0);
-    const valuePerRow = activeRows.map((row, rowIndex) => rowValue(rowIndex, gotPerRow[rowIndex]));
-    const unitsPerChoice = choices.map(() => 0);
-    let moneySpent = 0;
-    function rowValue(rowIndex, got) {
-      const row = activeRows[rowIndex];
-      return row.need.weight * row.amount * curveOf(row.need.curve, got / row.amount);
-    }
-    function sumOf(values) {
-      let total = 0;
-      for (const value of values) {
-        total += value;
-      }
-      return total;
-    }
-    const slotChoices = {};
-    const extraChoices = [];
-    const slotNeedByOption = options.map((option) => slotNeedOf(option, wants));
-    choices.forEach(function(choice, choiceIndex) {
-      const slotNeed = slotNeedByOption[choice.optionIndex];
-      if (!slotNeed) {
-        extraChoices.push(choiceIndex);
-        return;
-      }
-      if (!slotChoices[choice.person]) {
-        slotChoices[choice.person] = {};
-      }
-      if (!slotChoices[choice.person][slotNeed]) {
-        slotChoices[choice.person][slotNeed] = [];
-      }
-      slotChoices[choice.person][slotNeed].push(choiceIndex);
-    });
-    function totalCost() {
-      return moneySpent;
-    }
-    function addUnits(choiceIndex, units2) {
-      const choice = choices[choiceIndex];
-      unitsPerChoice[choiceIndex] += units2;
-      moneySpent += units2 * options[choice.optionIndex].price;
-      for (const add of choice.adds) {
-        const rowIndex = add.rowIndex;
-        gotPerRow[rowIndex] += units2 * add.perUnit;
-        valuePerRow[rowIndex] = rowValue(rowIndex, gotPerRow[rowIndex]);
-      }
-    }
-    function tryChange(steps) {
-      const newGot = /* @__PURE__ */ new Map();
-      let extraCost = 0;
-      for (const step2 of steps) {
-        const choice = choices[step2.choiceIndex];
-        extraCost += step2.units * options[choice.optionIndex].price;
-        for (const add of choice.adds) {
-          let got = gotPerRow[add.rowIndex];
-          if (newGot.has(add.rowIndex)) {
-            got = newGot.get(add.rowIndex);
-          }
-          newGot.set(add.rowIndex, got + step2.units * add.perUnit);
-        }
-      }
-      let valueGained = 0;
-      for (const [rowIndex, got] of newGot) {
-        valueGained += rowValue(rowIndex, got) - valuePerRow[rowIndex];
-      }
-      return { valueGained, extraCost };
-    }
-    function cheapestToAdd(candidates, units2) {
-      const costBefore = totalCost();
-      let best = -1;
-      let bestCost = Infinity;
-      let bestValue = -Infinity;
-      for (const choiceIndex of candidates) {
-        const trial = tryChange([{ choiceIndex, units: units2 }]);
-        const extraCost = trial.extraCost;
-        if (costBefore + extraCost > budget + 1e-9) {
-          continue;
-        }
-        const cheaper = extraCost < bestCost - 1e-9;
-        const sameCostButBetter = Math.abs(extraCost - bestCost) <= 1e-9 && trial.valueGained > bestValue;
-        if (cheaper || sameCostButBetter) {
-          bestCost = extraCost;
-          bestValue = trial.valueGained;
-          best = choiceIndex;
-        }
-      }
-      return best;
-    }
-    function cheapestAffordablePart(candidates, units2, costBefore) {
-      const byPrice = [...candidates].sort(function(a, b) {
-        return options[choices[a].optionIndex].price - options[choices[b].optionIndex].price;
-      });
-      const cheapest = byPrice[0];
-      const price = options[choices[cheapest].optionIndex].price;
-      const wholeUnits = Math.floor(Math.max(0, budget - costBefore) / price + 1e-9);
-      return { choiceIndex: cheapest, units: Math.min(units2, wholeUnits) };
-    }
-    const mustMeetNeeds = [];
-    for (const want of wants) {
-      if (want.need.mustMeet && !mustMeetNeeds.includes(want.key)) {
-        mustMeetNeeds.push(want.key);
-      }
-    }
-    const unitsLeft = {};
-    for (const want of wants) {
-      if (want.need.mustMeet) {
-        unitsLeft[want.rowKey] = mustMeetLeft[want.rowKey] || 0;
-      }
-    }
-    const unaffordable = /* @__PURE__ */ new Set();
-    const slots = [];
-    let filledOne = true;
-    while (filledOne) {
-      filledOne = false;
-      for (const person of people2) {
-        for (const needKey of mustMeetNeeds) {
-          const candidates = (slotChoices[person] || {})[needKey];
-          const rowKey = wantRowKey(person, needKey);
-          if (unaffordable.has(needKey) || !candidates || !(unitsLeft[rowKey] > 1e-6)) {
-            continue;
-          }
-          const units2 = Math.min(1, unitsLeft[rowKey]);
-          const best = cheapestToAdd(candidates, units2);
-          if (best < 0) {
-            const part = cheapestAffordablePart(candidates, units2, totalCost());
-            if (part.units > 1e-6) {
-              addUnits(part.choiceIndex, part.units);
-              slots.push({ choiceIndex: part.choiceIndex, units: part.units, candidates });
-            }
-            unaffordable.add(needKey);
-            continue;
-          }
-          addUnits(best, units2);
-          slots.push({ choiceIndex: best, units: units2, candidates });
-          unitsLeft[rowKey] -= units2;
-          filledOne = true;
-        }
-      }
-    }
-    function makeSteps(steps) {
-      for (const step2 of steps) {
-        addUnits(step2.choiceIndex, step2.units);
-      }
-    }
-    function scoreChange(steps) {
-      const trial = tryChange(steps);
-      const valueGained = trial.valueGained;
-      const extraCost = trial.extraCost;
-      const netGain = valueGained - moneyValue * extraCost;
-      if (totalCost() + extraCost > budget + 1e-9 || netGain <= 1e-9) {
-        return null;
-      }
-      if (extraCost <= 1e-9) {
-        return 1e9 + netGain;
-      }
-      return valueGained / extraCost;
-    }
-    for (let round = 0; round < 4 * slots.length + 8; round++) {
-      let consider = function(change) {
-        const score = scoreChange(change.steps);
-        if (score !== null && score > bestScore) {
-          bestScore = score;
-          bestChange = change;
-        }
-      };
-      let bestChange = null;
-      let bestScore = -Infinity;
-      const triedSlots = /* @__PURE__ */ new Set();
-      for (const slot of slots) {
-        const slotKind = slot.choiceIndex + "|" + slot.units;
-        if (triedSlots.has(slotKind)) {
-          continue;
-        }
-        triedSlots.add(slotKind);
-        for (const other of slot.candidates) {
-          if (other === slot.choiceIndex) {
-            continue;
-          }
-          consider({
-            steps: [{ choiceIndex: slot.choiceIndex, units: -slot.units }, { choiceIndex: other, units: slot.units }],
-            slot,
-            newChoice: other
-          });
-        }
-      }
-      for (const extra of extraChoices) {
-        consider({ steps: [{ choiceIndex: extra, units: 1 }] });
-        if (unitsPerChoice[extra] >= 1 - 1e-9) {
-          consider({ steps: [{ choiceIndex: extra, units: -1 }] });
-        }
-      }
-      if (!bestChange) {
-        break;
-      }
-      makeSteps(bestChange.steps);
-      if (bestChange.slot) {
-        bestChange.slot.choiceIndex = bestChange.newChoice;
-      }
-    }
-    const units = {};
-    const byPerson = {};
-    for (const person of people2) {
-      byPerson[person] = {};
-    }
-    choices.forEach(function(choice, choiceIndex) {
-      const choiceUnits = unitsPerChoice[choiceIndex];
-      if (choiceUnits > 1e-9) {
-        const key = options[choice.optionIndex].key;
-        units[key] = (units[key] || 0) + choiceUnits;
-        byPerson[choice.person][key] = (byPerson[choice.person][key] || 0) + choiceUnits;
-      }
-    });
-    const handOut = [];
-    for (const slot of slots) {
-      const choice = choices[slot.choiceIndex];
-      handOut.push({ person: choice.person, optionKey: options[choice.optionIndex].key, units: slot.units });
-    }
-    let mostOfAnExtra = 0;
-    for (const extra of extraChoices) {
-      mostOfAnExtra = Math.max(mostOfAnExtra, unitsPerChoice[extra]);
-    }
-    for (let unitNumber = 0; unitNumber < mostOfAnExtra - 1e-9; unitNumber++) {
-      for (const extra of extraChoices) {
-        const left = unitsPerChoice[extra] - unitNumber;
-        if (left > 1e-9) {
-          const choice = choices[extra];
-          handOut.push({ person: choice.person, optionKey: options[choice.optionIndex].key, units: Math.min(1, left) });
-        }
-      }
-    }
-    return { units, byPerson, handOut, cost: totalCost(), value: sumOf(valuePerRow) };
-  }
-  function moneyValueToday(household) {
-    return household.traits.moneyValue * 100 / Math.max(SETTINGS.shopping.incomeFloor, household.incomeEMA || 0);
-  }
-  function mustMeetAmounts(wants) {
-    const amounts = {};
-    for (const want of wants) {
-      if (want.need.mustMeet) {
-        amounts[want.rowKey] = want.amount;
-      }
-    }
-    return amounts;
-  }
-  function shop(town, household, home, room, utilities) {
-    const rates = todaysWants(town, household);
-    const wants = drawTodaysWants(town, household, rates);
-    const options = shopOptions(town, household);
-    const budget = shoppingBudget(town, household, home, wants, options, utilities);
-    const moneyValue = moneyValueToday(household);
-    household.wantRates = rates;
-    household.wantsToday = wants;
-    const had = {};
-    const counted = {};
-    const bought = [];
-    const outside = { units: 0, level: 0 };
-    const turnedAway = {};
-    const unitsBought = {};
-    const unavailable = /* @__PURE__ */ new Set();
-    const mustMeetLeft = mustMeetAmounts(wants);
-    const mustMeetGot = {};
-    for (const rowKey in mustMeetLeft) {
-      mustMeetGot[rowKey] = 0;
-    }
-    const rowsByPerson = {};
-    for (const want of wants) {
-      if (!rowsByPerson[want.person]) {
-        rowsByPerson[want.person] = [];
-      }
-      rowsByPerson[want.person].push(want);
-    }
-    let moneyLeft = budget.total;
-    let firstPlan = null;
-    function countPurchase(option, person, units) {
-      for (const want of rowsByPerson[person] || []) {
-        const tag = countsTowards(option, want.need);
-        if (tag) {
-          had[want.rowKey] = (had[want.rowKey] || 0) + units * option.q * tag;
-          counted[want.rowKey] = (counted[want.rowKey] || 0) + units * tag;
-        }
-      }
-      const slotNeed = slotNeedOf(option, wants);
-      if (slotNeed) {
-        const rowKey = wantRowKey(person, slotNeed);
-        if (rowKey in mustMeetGot) {
-          mustMeetGot[rowKey] += units;
-          mustMeetLeft[rowKey] -= units;
-        }
-      }
-    }
-    function handOut(plan, option, units) {
-      unitsBought[option.key] = (unitsBought[option.key] || 0) + units;
-      let unitsLeft = units;
-      for (const entry of plan.handOut) {
-        if (unitsLeft <= 1e-9) {
-          break;
-        }
-        if (entry.optionKey !== option.key) {
-          continue;
-        }
-        const given = Math.min(entry.units, unitsLeft);
-        countPurchase(option, entry.person, given);
-        unitsLeft -= given;
-      }
-    }
-    function allMustMeetBought() {
-      return Object.values(mustMeetLeft).every((units) => units <= 1e-6);
-    }
-    for (let round = 0; round < 3 && moneyLeft > 1e-6; round++) {
-      const available = options.filter((option) => !unavailable.has(option.key));
-      const plan = planShopping(wants, had, available, mustMeetLeft, moneyLeft, moneyValue);
-      if (!firstPlan) {
-        firstPlan = plan;
-      }
-      let missing = false;
-      for (const option of available) {
-        const wanted = plan.units[option.key] || 0;
-        if (wanted <= 1e-6) {
-          continue;
-        }
-        const cashBefore = household.cash;
-        let units = 0;
-        if (!option.firm) {
-          units = Math.min(wanted, wholeUnitsFor(Math.max(0, household.cash), option.price));
-          trade(town, "world", household.id, option.good, units, option.price, option.quality);
-          outside.units += units;
-          outside.level += units * option.q;
-          if (units > 1e-6) {
-            bought.push({ id: "world", good: option.good, quality: option.quality, units });
-          }
-        } else {
-          const purchase = buyFromPlaces(town, household, option, wanted, moneyLeft, room);
-          units = purchase.bought;
-          bought.push(...purchase.from);
-          if (purchase.turned) {
-            turnedAway[option.key] = true;
-          }
-        }
-        if (units > 1e-9) {
-          handOut(plan, option, units);
-        }
-        moneyLeft -= cashBefore - household.cash;
-        if (units < wanted - 1e-6) {
-          unavailable.add(option.key);
-          missing = true;
-        }
-      }
-      if (!missing || allMustMeetBought()) {
-        break;
-      }
-    }
-    for (const key in household.usual) {
-      const turnedAwayToday = turnedAway[key] ? 1 : 0;
-      household.away[key] = (household.away[key] || 0) + (turnedAwayToday - (household.away[key] || 0)) / 10;
-    }
-    household.usedMost = {};
-    for (const good of SHOP_GOODS) {
-      const unitsByLine = {};
-      for (const purchase of bought) {
-        if (purchase.id !== "world" && purchase.good === good) {
-          unitsByLine[purchase.id] = (unitsByLine[purchase.id] || 0) + purchase.units;
-        }
-      }
-      const mostUsed = Object.entries(unitsByLine).sort((a, b) => b[1] - a[1])[0];
-      household.usedMost[good] = mostUsed ? mostUsed[0] : null;
-    }
-    for (const want of wants) {
-      const person = town.byId[want.person];
-      const today = had[want.rowKey] || 0;
-      if (want.need.unlock && today > 1e-9) {
-        const strengthBefore = person.strength[want.key] ?? EXPOSURE.start;
-        const gained = EXPOSURE.perUnit * today / Math.max(1e-9, satisfaction("standard"));
-        person.strength[want.key] = Math.min(1, strengthBefore + gained);
-      }
-    }
-    const scored = scoreWants(town, wants, had, counted, options, turnedAway);
-    return {
-      wants: scored,
-      mustMeetGot,
-      wentWithout: wentWithoutOf(wants, mustMeetGot, scored),
-      budget,
-      plan: firstPlan,
-      bought,
-      outside,
-      units: unitsBought
-    };
-  }
-  function wentWithoutOf(wants, mustMeetGot, scored) {
-    const whyByRow = {};
-    for (const entry of scored) {
-      whyByRow[entry.rowKey] = entry.why;
-    }
-    const list = [];
-    for (const want of wants) {
-      if (!want.need.mustMeet || !want.on) {
-        continue;
-      }
-      const got = mustMeetGot[want.rowKey] || 0;
-      if (got >= want.amount * 0.95) {
-        continue;
-      }
-      let why = "money ran short";
-      if (whyByRow[want.rowKey] === "sold out") {
-        why = "sold out";
-      } else if (whyByRow[want.rowKey] === "nobody in town sells it") {
-        why = "nobody sells it";
-      }
-      list.push({ person: want.person, need: want.key, got, amount: want.amount, why });
-    }
-    return list;
-  }
-  function scoreWants(town, wants, had, counted, options, turnedAway) {
-    const scored = [];
-    for (const want of wants) {
-      const got = had[want.rowKey] || 0;
-      const units = counted[want.rowKey] || 0;
-      const score = needPoints(want.need, want.amount, got);
-      let why = "";
-      if (want.on && want.amount > 1e-9 && units < want.amount * 0.95) {
-        const optionsForIt = options.filter((option) => countsTowards(option, want.need) > 0);
-        if (!optionsForIt.length) {
-          why = "nobody in town sells it";
-        } else if (optionsForIt.some((option) => turnedAway[option.key])) {
-          why = "sold out";
-        } else {
-          const cheapest = Math.min(...optionsForIt.map((option) => option.price));
-          why = `not worth $${cheapest.toFixed(2)} to them`;
-        }
-      }
-      const person = town.byId[want.person];
-      scored.push({
-        key: want.key,
-        person: want.person,
-        rowKey: want.rowKey,
-        label: want.need.label,
-        level: want.need.level,
-        per: want.need.per,
-        feeds: want.need.feeds,
-        buying: want.need.buying,
-        on: want.on,
-        strength: want.strength,
-        unlocked: person.unlocked[want.key] ?? null,
-        amount: want.amount,
-        rate: want.rate,
-        got,
-        n: units,
-        quality: units > 1e-9 ? got / units : 0,
-        points: score.points,
-        max: score.max,
-        why
-      });
-    }
-    return scored;
-  }
-  function householdScore(need, rows) {
-    const merged = {
-      key: need.key,
-      person: null,
-      rowKey: need.key,
-      label: need.label,
-      level: need.level,
-      per: need.per,
-      feeds: need.feeds,
-      buying: need.buying,
-      on: false,
-      strength: 0,
-      unlocked: null,
-      amount: 0,
-      rate: 0,
-      got: 0,
-      n: 0,
-      quality: 0,
-      points: 0,
-      max: 0,
-      why: ""
-    };
-    for (const row of rows) {
-      merged.on = merged.on || row.on;
-      merged.strength = Math.max(merged.strength, row.strength);
-      merged.amount += row.amount;
-      merged.rate += row.rate || 0;
-      merged.got += row.got;
-      merged.n += row.n;
-      merged.points += row.points;
-      merged.max += row.max;
-      if (!merged.why && row.why) {
-        merged.why = row.why;
-      }
-    }
-    if (merged.n > 1e-9) {
-      merged.quality = merged.got / merged.n;
-    }
-    return merged;
-  }
-  function wholeUnitsFor(money2, price) {
-    if (!(price > 0)) {
-      return 0;
-    }
-    return Math.max(0, Math.floor(money2 / price + 1e-9));
-  }
-  function buyFromPlaces(town, household, option, units, maxSpend, room) {
-    const usualPlace = option.firm;
-    const optionSatisfaction = option.q;
-    function usualThenMostAppealing(a, b) {
-      const usualFirst = Number(b === usualPlace) - Number(a === usualPlace);
-      if (usualFirst) {
-        return usualFirst;
-      }
-      return appeal(town, household, b, optionSatisfaction) - appeal(town, household, a, optionSatisfaction);
-    }
-    const places = linesMaking(town, option.good).filter((place) => sameKind(place, option.quality, option.addsKey)).sort(usualThenMostAppealing);
-    let unitsLeft = units;
-    let cash = Math.max(0, Math.min(maxSpend, household.cash));
-    let turned = false;
-    const from = [];
-    for (const place of places) {
-      if (unitsLeft <= 1e-6 || cash <= 1e-6) {
-        break;
-      }
-      const affordable = Math.min(unitsLeft, wholeUnitsFor(cash, place.price));
-      const roomFor = Math.floor((room[place.id] || 0) + 1e-9);
-      if (place === usualPlace && roomFor < affordable - 1e-6) {
-        turned = true;
-        place.unmetT += affordable - roomFor;
-      }
-      const canBuy = Math.min(affordable, roomFor);
-      if (canBuy > 0) {
-        room[place.id] -= canBuy;
-        unitsLeft -= canBuy;
-        cash -= sell(town, place, household.id, option.good, canBuy, place.price, place.quality);
-        from.push({ id: place.id, good: option.good, quality: place.quality, units: canBuy });
-      }
-    }
-    return { bought: units - unitsLeft, from, turned };
-  }
-
   // src/engine/economy/households.js
-  function householdDay(town, household, room) {
+  function startHouseholdDay(town, household) {
     const home = town.byId[household.home];
     const met = {};
     if (household.cash < SETTINGS.savings.cashInHand) {
@@ -3746,8 +4036,14 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const dividends = categoryTotal(household.inByCategory, "dividends");
     const rentIncome = categoryTotal(household.inByCategory, "shelter");
     household.incomeEMA += (wage + dividends + rentIncome - household.incomeEMA) / SETTINGS.pricing.averagingDays;
-    const shopping = shop(town, household, home, room, utilities);
     household.needs = met;
+    household.basket = planShoppingDay(town, household, home, utilities);
+    household.basket.homeAmounts = amounts;
+  }
+  function finishHouseholdDay(town, household) {
+    const met = household.needs;
+    const amounts = household.basket.homeAmounts;
+    const shopping = finishShoppingDay(town, household);
     household.shopping = shopping;
     const homeScores = {};
     for (const need of NEEDS) {
@@ -3762,7 +4058,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       rowsByPerson[row.person][row.key] = row;
     }
-    const members = membersOf(town, household);
+    const members = membersOf(town, household).filter((person) => rowsByPerson[person.id]);
     const contentmentShare = SETTINGS.wellbeing.contentmentShare;
     const smoothingDays = SETTINGS.wellbeing.smoothingDays;
     for (const person of members) {
@@ -5937,9 +6233,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       let index = from;
       let heading = null;
       while (index !== to) {
-        const step2 = downhillStep(map, field, index, heading);
-        heading = step2.heading;
-        index = step2.index;
+        const step = downhillStep(map, field, index, heading);
+        heading = step.heading;
+        index = step.index;
         route.push(index);
       }
     }
@@ -5982,8 +6278,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return rng;
   }
   function openingMinutes(line) {
-    const [openHour, closeHour] = line.profile.hours;
-    return { open: openHour * 60, close: closeHour * 60 };
+    return openingHours(line);
   }
   function openThroughout(line, from, to) {
     const hours = openingMinutes(line);
@@ -6007,9 +6302,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     town.traffic = plan;
     return plan;
   }
-  function placeFor(town, household, good) {
-    const usedMost = household.usedMost || {};
-    const line = town.byId[usedMost[good]];
+  function placeOnMap(town, lineId) {
+    const line = town.byId[lineId];
     if (!line || !isOpen(line) || !line.business.lot) {
       return null;
     }
@@ -6018,19 +6312,28 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return line;
   }
+  function plannedPlaces(town, household) {
+    const basket = household.basket;
+    if (!basket || basket.day !== town.day) {
+      return { grocery: null, meal: {}, coffee: {} };
+    }
+    return basket.places;
+  }
   function planHousehold(town, plan, household, rng) {
     const home = town.byId[household.home];
     if (!home || !home.lot) {
       return;
     }
-    const places = {
-      meal: placeFor(town, household, "meals"),
-      coffee: placeFor(town, household, "coffee"),
-      grocery: placeFor(town, household, "groceries")
-    };
+    const planned = plannedPlaces(town, household);
+    const grocery = placeOnMap(town, planned.grocery);
     const members = membersOf(town, household);
-    const shopper = groceryShopper(town, plan, home, members, places.grocery);
+    const shopper = groceryShopper(town, plan, home, members, grocery);
     for (const person of members) {
+      const places = {
+        meal: placeOnMap(town, planned.meal[person.id]),
+        coffee: placeOnMap(town, planned.coffee[person.id]),
+        grocery
+      };
       const day = newDay(town, plan, person, home);
       const line = jobToday(town, person);
       if (line) {
@@ -6146,16 +6449,34 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const lunch = traffic.lunch;
     const acrossNoon = hours.open < 12 * 60 && hours.close > 12 * 60;
     const longEnough = hours.close - hours.open >= lunch.minShiftHours * 60;
+    let hadLunch = true;
     if (acrossNoon && longEnough && places.meal) {
-      takeLunch(town, day, places.meal, line, rng);
+      hadLunch = takeLunch(town, day, places.meal, line, rng);
+    }
+    endStay(day, hours.close);
+    if (!hadLunch) {
+      eatAfterWork(town, day, places.meal);
     }
     if (isShopper) {
-      const reached = walkTo(day, places.grocery.business, hours.close, "shopping", "shopping");
-      if (reached !== null) {
-        endStay(day, reached + traffic.shopMinutes);
+      const walk = walkMinutes(town, day.plan, day.place, places.grocery.business);
+      if (openThroughout(places.grocery, day.time + walk, day.time + walk + traffic.shopMinutes)) {
+        const reached = walkTo(day, places.grocery.business, day.time, "shopping", "shopping");
+        if (reached !== null) {
+          endStay(day, reached + traffic.shopMinutes);
+        }
       }
-    } else {
-      endStay(day, hours.close);
+    }
+  }
+  function eatAfterWork(town, day, meal) {
+    const minutes = 2 * SETTINGS.traffic.lunch.minutes;
+    const walk = walkMinutes(town, day.plan, day.place, meal.business);
+    const sitDown = day.time + walk;
+    if (!Number.isFinite(walk) || !openThroughout(meal, sitDown, sitDown + minutes)) {
+      return;
+    }
+    const arrival = walkTo(day, meal.business, day.time, "lunch", "lunch");
+    if (arrival !== null) {
+      endStay(day, arrival + minutes);
     }
   }
   function stopForCoffee(town, day, work, arriveBy, coffee) {
@@ -6184,22 +6505,23 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       const sitDown = drawnTime(rng, windowFrom, windowTo - minutes);
       switchActivity(day, sitDown, "lunch", null);
       switchActivity(day, sitDown + minutes, "working", line.id);
-      return;
+      return true;
     }
     const walk = walkMinutes(town, day.plan, work, meal.business);
     const latestLeave = windowTo - minutes - 2 * walk;
     if (latestLeave < windowFrom) {
-      return;
+      return false;
     }
     const leave = drawnTime(rng, windowFrom, latestLeave);
     if (!openThroughout(meal, leave + walk, leave + walk + minutes)) {
-      return;
+      return false;
     }
     const arrival = walkTo(day, meal.business, leave, "lunch", "lunch");
     if (arrival === null) {
-      return;
+      return false;
     }
     walkTo(day, work, arrival + minutes, "toWork", "working", line.id);
+    return true;
   }
   function planDayOff(town, day, places, isShopper, rng) {
     const traffic = SETTINGS.traffic;
@@ -6242,6 +6564,28 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       return earliest;
     }
     return Math.round(earliest + draw * (latest - earliest));
+  }
+  function firstStayAt(town, personIds, placeId, activities) {
+    const traffic = town.traffic;
+    if (!traffic || !placeId) {
+      return null;
+    }
+    let earliest = null;
+    for (const personId of personIds) {
+      const plan = traffic.plans.get(personId);
+      if (!plan) continue;
+      for (const leg of plan.legs) {
+        if (leg.kind !== "stay" || leg.place !== placeId || !activities.includes(leg.activity)) continue;
+        if (earliest === null || leg.start < earliest) {
+          earliest = leg.start;
+        }
+        break;
+      }
+    }
+    if (earliest === null) {
+      return null;
+    }
+    return traffic.midnight + earliest;
   }
 
   // src/engine/traffic/movement.js
@@ -6361,7 +6705,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
 
   // src/engine/day.js
-  function step(town) {
+  function startDay(town, midnight) {
     town.day++;
     town.transfers = [];
     town.goods = [];
@@ -6372,7 +6716,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     for (const good of UTILITIES) {
       town.svcDemandT[good] = 0;
     }
-    const allHouseholds = households(town);
     const openBusinesses = businesses(town).filter(isOpen);
     const openLines = productionLines(town).filter(isOpen);
     resetDailyCounters([...openLines, ...residences(town)]);
@@ -6384,15 +6727,51 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     const exporters = openLines.filter((line) => !isUtility(line) && isExporter(line));
     startExports(town, exporters);
-    const room = {};
-    for (const line of openLines) {
-      if (SHOP_GOODS.includes(productOf(line))) room[line.id] = line.onHand;
+    startMaking(town, openLines, midnight);
+    const dayHouseholds = [...households(town)].sort(() => town.rng() - 0.5);
+    for (const household of dayHouseholds) {
+      startHouseholdDay(town, household);
     }
-    const shuffled = [...allHouseholds].sort(() => town.rng() - 0.5);
-    for (const household of shuffled) {
-      householdDay(town, household, room);
+    town.today = {
+      day: town.day,
+      midnight,
+      moneyBefore,
+      lines: openLines,
+      openAtStart: new Set(openBusinesses.map((business) => business.id)),
+      households: dayHouseholds,
+      visits: [],
+      nextVisit: 0
+    };
+  }
+  function fastStep(town, clock) {
+    if (!town.today) {
+      return;
+    }
+    settleVisitsBefore(town, clock);
+    for (const line of town.today.lines) {
+      settleMaking(town, line, clock);
+    }
+  }
+  function finishDay(town) {
+    const today = town.today;
+    settleVisitsBefore(town, Infinity);
+    for (const household of today.households) {
+      if (!household.gone && household.basket && household.basket.day === today.day) {
+        finishHouseholdDay(town, household);
+      }
+    }
+    const openLines = today.lines.filter(isOpen);
+    for (const line of openLines) {
+      settleMaking(town, line, Infinity);
+    }
+    const openBusinesses = [];
+    for (const line of openLines) {
+      if (!openBusinesses.includes(line.business)) {
+        openBusinesses.push(line.business);
+      }
     }
     const sellsInTown = openLines.filter((line) => !isUtility(line) && !isExporter(line));
+    const exporters = openLines.filter((line) => !isUtility(line) && isExporter(line));
     finishMaking(town, sellsInTown, exporters);
     buyRestOfRecipes(town, openLines);
     for (const good of UTILITIES) {
@@ -6400,12 +6779,16 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     settleWholeUnits(openLines);
     maintainHomes(town);
-    payDividendsAndSavings(town, openBusinesses, allHouseholds);
+    payDividendsAndSavings(town, openBusinesses, households(town));
     for (const node of town.nodes) {
+      if (node.kind === "firm" && isOpen(node) && !today.openAtStart.has(node.id)) {
+        continue;
+      }
       updateAverages(town, node);
     }
     slowLayer(town);
-    recordHistory(town, moneyBefore);
+    recordHistory(town, today.moneyBefore);
+    town.today = null;
   }
   function resetDailyCounters(sellers2) {
     for (const seller of sellers2) {
@@ -6574,11 +6957,40 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (happensAt(minute, clock.trafficStepMinutes)) {
       town.trafficMinute = minute;
     }
+    if (happensAt(minute, clock.fastEconomyStepMinutes)) {
+      fastStep(town, minute);
+    }
     if (minuteOfDay(minute) === rolloverMinute()) {
-      step(town);
-      planDay(town, minute - rolloverMinute());
+      daysDone = rollover(town, minute);
+    }
+    return daysDone;
+  }
+  var VISIT_ACTIVITIES = {
+    groceries: ["shopping"],
+    meals: ["lunch"],
+    coffee: ["shopping", "working"]
+  };
+  function rollover(town, minute) {
+    let daysDone = 0;
+    if (town.today) {
+      finishDay(town);
       daysDone = 1;
     }
+    const midnight = minute - rolloverMinute();
+    startDay(town, midnight);
+    planDay(town, midnight);
+    const visits = plannedVisits(town, town.today.households, midnight);
+    for (const visit of visits) {
+      let goers = [visit.person];
+      if (!visit.person) {
+        goers = town.byId[visit.household].members;
+      }
+      const arrival = firstStayAt(town, goers, visit.place, VISIT_ACTIVITIES[visit.good]);
+      if (arrival !== null) {
+        visit.minute = arrival;
+      }
+    }
+    queueVisits(town, visits);
     return daysDone;
   }
   function advanceMinutes(town, minutes) {
@@ -7424,8 +7836,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     zoomAt(point.x, point.y, Math.exp(-delta * 18e-4));
   }
   function onKeyDown(event) {
-    const step2 = 60;
-    const moves = { ArrowLeft: [-step2, 0], ArrowRight: [step2, 0], ArrowUp: [0, -step2], ArrowDown: [0, step2] };
+    const step = 60;
+    const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
     if (moves[event.key]) {
       event.preventDefault();
       panBy(moves[event.key][0], moves[event.key][1]);
@@ -11308,8 +11720,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const qualityRows = QUALITIES.map((quality) => `<tr><td>${quality.label}</td><td>${percentPrecise(quality.satisfaction)}</td></tr>`).join("");
     const qualitiesTable = `<table class="grid"><tr><th>Quality</th><th>Satisfaction per unit</th></tr>${qualityRows}</table>`;
     const steps = Object.keys(ECONOMY.inputQualityYield).sort((a, b) => a - b);
-    const stepHeads = steps.map((step2) => `<th>${Number(step2) > 0 ? "+" + step2 : step2}</th>`).join("");
-    const stepCells = steps.map((step2) => `<td>${percentPrecise(ECONOMY.inputQualityYield[step2])}</td>`).join("");
+    const stepHeads = steps.map((step) => `<th>${Number(step) > 0 ? "+" + step : step}</th>`).join("");
+    const stepCells = steps.map((step) => `<td>${percentPrecise(ECONOMY.inputQualityYield[step])}</td>`).join("");
     const yieldTable = `<table class="grid"><tr><th>Input quality vs. expected</th>${stepHeads}</tr><tr><td>Quality factor</td>${stepCells}</tr></table>`;
     element2.innerHTML = `<p class="muted">Every number here is read from <code>config/economy.jsonc</code>, <code>config/settings.jsonc</code>, <code>config/needs.jsonc</code> and <code>config/town.jsonc</code>.</p><h4>Quality levels</h4><div class="wide">${qualitiesTable}</div><p class="muted">Input quality factor in efficiency, by how far an input's quality is from the one the recipe expects:</p><div class="wide">${yieldTable}</div><h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make. Every business of a kind is set up the same.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Hours</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Storage cap</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${catalogueRows()}</table></div><h4>Recipes</h4><p class="muted">Every recipe is in the <b>Recipe book</b> on the Prices tab, searchable. Each line, labour included, is divided by efficiency.</p>` + settingsSection("Businesses: caps and efficiency", [
       ["Caps", "each line hires up to its crew cap and makes up to its output cap a day", "both set in the business catalogue; a line makes the smaller of its output cap and what its staff can make"],
@@ -11497,17 +11909,17 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         showView(tab.dataset.view);
       });
       tab.addEventListener("keydown", function(event) {
-        let step2 = 0;
+        let step = 0;
         if (event.key === "ArrowRight") {
-          step2 = 1;
+          step = 1;
         } else if (event.key === "ArrowLeft") {
-          step2 = -1;
+          step = -1;
         }
-        if (!step2) {
+        if (!step) {
           return;
         }
         event.preventDefault();
-        const next = tabs[(tabs.indexOf(tab) + step2 + tabs.length) % tabs.length];
+        const next = tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length];
         next.focus();
         showView(next.dataset.view);
       });

@@ -1,5 +1,7 @@
-// day.js: One day: step() runs the day's phases in order, then slowLayer() makes the decisions. Making and selling are
-// done by production lines (each business's lines, in business order); money paid out to owners is the business's.
+// day.js: The economy's day, in the pieces the clock (clock.js) runs at their times: the ROLLOVER closes one day
+// (finishDay) and opens the next (startDay); the FAST STEP settles the visits that have come due and what lines have
+// made so far (fastStep); and the slow layer makes the decisions (slowLayer). Making and selling are done by
+// production lines (each business's lines, in business order); money paid out to owners is the business's.
 
 import { LOCAL_MATERIALS, SETTINGS, UTILITIES, isExporter, isStorable, materialOf, productOf, recipeOf } from './core/config.js';
 import { SHOP_GOODS } from './economy/needs.js';
@@ -13,20 +15,39 @@ import {
   buyRecipe, deliverMaterial, exportOutput, keepUnsold, noteExportPays, planCapacity, planProduction,
   planStockedProduction, reserveMaterial, settleUtilities, settleWholeUnits, billMeter, splitMeterBills,
 } from './economy/production.js';
+import { settleMaking, startMaking } from './economy/making.js';
+import { settleVisitsBefore } from './economy/visits.js';
 import { maintainHomes, renovations } from './economy/homes.js';
-import { arrivals, householdDay, householdDecisions } from './economy/households.js';
+import { arrivals, finishHouseholdDay, householdDecisions, startHouseholdDay } from './economy/households.js';
 import { setPrice } from './economy/pricing.js';
 import { businessDecisions, openNewBusinesses } from './economy/business.js';
 import { recordHistory } from './economy/history.js';
 
 /**
- * Runs one day of the town: the day's phases in order (planning, wages, making, shopping, deliveries, exports, inputs,
- * upkeep, dividends and savings), then the slow layer's decisions, then a row of history.
+ * The day being lived: town.today, from one rollover to the next.
+ *
+ * @typedef {object} EconomicDay
+ * @property {number} day - the economic day (town.day)
+ * @property {number} midnight - the clock reading of the midnight its minutes count from
+ * @property {number} moneyBefore - the money held inside the town when it began (for the money check)
+ * @property {Array<ProductionLine>} lines - the lines open at its start (only they make and sell today)
+ * @property {Set<string>} openAtStart - the ids of the businesses open at its start
+ * @property {Array<Household>} households - the households that planned their day at its start, in the day's order
+ * @property {Array<Visit>} visits - the day's visits in order of time (visits.js)
+ * @property {number} nextVisit - the first visit not yet settled
+ */
+
+/**
+ * Opens a new day, the second half of the rollover: the day's counters start afresh, the outside world's prices move,
+ * each line plans what it can make (output cap, staff × speed, inputs × yield) and shops plan how much to make, wages
+ * are paid, exporters start, every line starts making through its hours, and each household (in a shuffled order)
+ * pays its rent and utilities and plans its shopping, which is bought on visits through the day.
  *
  * @param {Town} town - the simulation state
+ * @param {number} midnight - the clock reading of the midnight the day's minutes count from
  * @returns {void}
  */
-export function step(town) {
+export function startDay(town, midnight) {
   town.day++;
   town.transfers = [];
   town.goods = [];
@@ -37,7 +58,6 @@ export function step(town) {
   for (const good of UTILITIES) {
     town.svcDemandT[good] = 0;
   }
-  const allHouseholds = households(town);
   const openBusinesses = businesses(town).filter(isOpen);
   const openLines = productionLines(town).filter(isOpen);
   resetDailyCounters([...openLines, ...residences(town)]);
@@ -57,20 +77,78 @@ export function step(town) {
   // make only what the town buys); those that use a local material take delivery of it first
   const exporters = openLines.filter(line => !isUtility(line) && isExporter(line));
   startExports(town, exporters);
+  startMaking(town, openLines, midnight);
 
-  // 4. households buy shelter, services and food; shops sell up to their capacity
-  const room = {};
-  for (const line of openLines) {
-    if (SHOP_GOODS.includes(productOf(line))) room[line.id] = line.onHand;
+  // 4. households pay for shelter and utilities and plan their shopping (bought on visits through the day)
+  const dayHouseholds = [...households(town)].sort(() => town.rng() - 0.5);
+  for (const household of dayHouseholds) {
+    startHouseholdDay(town, household);
   }
-  const shuffled = [...allHouseholds].sort(() => town.rng() - 0.5);
-  for (const household of shuffled) {
-    householdDay(town, household, room);
+
+  town.today = {
+    day: town.day,
+    midnight,
+    moneyBefore,
+    lines: openLines,
+    openAtStart: new Set(openBusinesses.map(business => business.id)),
+    households: dayHouseholds,
+    visits: [],
+    nextVisit: 0,
+  };
+}
+
+/**
+ * The fast step: settles every visit that has come due (in order of time, each at its own minute), then what every
+ * line has made up to now.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} clock - the step's moment, as a clock reading
+ * @returns {void}
+ */
+export function fastStep(town, clock) {
+  if (!town.today) {
+    return;
+  }
+  settleVisitsBefore(town, clock);
+  for (const line of town.today.lines) {
+    settleMaking(town, line, clock);
+  }
+}
+
+/**
+ * Closes the day, the first half of the rollover: households' days are scored, lines finish what they made (stock
+ * kept up to its cap, services' leftovers wasted, materials delivered, exports sent), buy the rest of their recipes
+ * (power and water billed in whole units on each building's meter), part-made units carry over or are lost, homes are
+ * kept up, profits go to owners and savings to banks, the day folds into the 30-day averages, the slow layer decides,
+ * and a row of history is written with the day's money check.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {void}
+ */
+export function finishDay(town) {
+  const today = town.today;
+  // any visit left (none should be: every place shuts before the rollover)
+  settleVisitsBefore(town, Infinity);
+  for (const household of today.households) {
+    if (!household.gone && household.basket && household.basket.day === today.day) {
+      finishHouseholdDay(town, household);
+    }
+  }
+  const openLines = today.lines.filter(isOpen);
+  for (const line of openLines) {
+    settleMaking(town, line, Infinity);
+  }
+  const openBusinesses = [];
+  for (const line of openLines) {
+    if (!openBusinesses.includes(line.business)) {
+      openBusinesses.push(line.business);
+    }
   }
 
   // 5. lines that sell in town take delivery of the materials they actually used; then their suppliers know what they
   // sold. Exporters send whatever the town didn't buy to the outside world.
   const sellsInTown = openLines.filter(line => !isUtility(line) && !isExporter(line));
+  const exporters = openLines.filter(line => !isUtility(line) && isExporter(line));
   finishMaking(town, sellsInTown, exporters);
 
   // 6. every line buys the rest of its recipe for what it made: utility units, and qualityless imports
@@ -83,14 +161,19 @@ export function step(town) {
   maintainHomes(town);
 
   // 7. profits to owners; big savings to banks out of town
-  payDividendsAndSavings(town, openBusinesses, allHouseholds);
+  payDividendsAndSavings(town, openBusinesses, households(town));
 
-  // 8. fold today into the 30-day averages, then the slow layer decides
+  // 8. fold today into the 30-day averages (a business that opened during the day starts its averages tomorrow),
+  // then the slow layer decides
   for (const node of town.nodes) {
+    if (node.kind === 'firm' && isOpen(node) && !today.openAtStart.has(node.id)) {
+      continue;
+    }
     updateAverages(town, node);
   }
   slowLayer(town);
-  recordHistory(town, moneyBefore);
+  recordHistory(town, today.moneyBefore);
+  town.today = null;
 }
 
 /**
