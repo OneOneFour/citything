@@ -56,7 +56,23 @@
   // counter-offer a worker leaving for better pay when they could pay all the staff they employ or want that much and
   // still make money. Each line's baseWage (the business catalogue in economy.jsonc) is only the starting town's wage and a
   // first guess for estimates before anyone in town has a job.
-  "wages": {"startBelowLowest": 0.25, "raiseStep": 0.1, "raiseAfterVacantDays": 5, "cutShare": 0.1, "cutEveryDays": 30, "giveUpAfterDays": 60, "poachPremium": 0.12, "keepShare": 0.15},
+  "wages": {
+    "startBelowLowest": 0.25, "raiseStep": 0.1, "raiseAfterVacantDays": 5, "cutShare": 0.1, "cutEveryDays": 30, "giveUpAfterDays": 60, "poachPremium": 0.12, "keepShare": 0.15,
+    // REBALANCE PROTOTYPES (each off by default):
+    // startAnchor: what a new line's first offer, and the floor on pay cuts, is measured from. "lowest" (as above:
+    // startBelowLowest under the lowest wage in town, which can ratchet down) or "median" (startBelowMedian under the
+    // median wage of workers at the same education, which moves much more slowly).
+    "startAnchor": "lowest",
+    "startBelowMedian": 0.25,
+    // livingWageFloor: no first offer or pay cut goes below this share of a typical adult's cost of living (the median,
+    // over households, of rent + utilities + the cheapest full diet, shared over its adults). 0 = no such floor.
+    "livingWageFloor": 0,
+    // raises: a line with all the staff it wants, making more than profitShareOfWage of a wage a day per worker, whose
+    // staff would be hard to replace (nobody out of work would take the job at its wage, and no newcomer could move in
+    // for it), raises its wage by step, at most once every everyDays, never above what it can afford or upToMedian ×
+    // the median wage.
+    "raises": {"enabled": false, "step": 0.05, "everyDays": 30, "profitShareOfWage": 0.25, "upToMedian": 1.0}
+  },
 
   // A business hires when its staff are the limit, it isn't losing money, it could afford one more worker at its wage (see
   // wages), and the extra output would sell: in town, only
@@ -94,7 +110,18 @@
     // chance dailyChance × (1 − savings ÷ (cushionDays × its daily cost of living)), but never less than minDailyChance.
     // So a broke household usually goes within a few weeks; one with two months of savings stays much longer. A discontented
     // household (contentment under 50%) is up to discontentBoost more likely to go.
-    "leaving": {"graceDays": 20, "dailyChance": 0.04, "minDailyChance": 0.004, "cushionDays": 60, "discontentBoost": 0.5},
+    // REBALANCE PROTOTYPE: shape "linear" (as above) or "power": dailyChance × (savings shortfall)^power, where the
+    // shortfall is 1 − savings ÷ (cushionDays of living), so the chance stays near minDailyChance while savings last
+    // and rises quickly as they run out.
+    "leaving": {"graceDays": 20, "dailyChance": 0.04, "minDailyChance": 0.004, "cushionDays": 60, "discontentBoost": 0.5, "shape": "linear", "power": 2},
+    // REBALANCE PROTOTYPE: reservation wages (off by default: anyone out of work takes the best-paid open job, however
+    // little it pays). When enabled, a person takes a job only if it pays at least a share of their part of their
+    // household's cost of living (rent + utilities + the cheapest full diet, shared over its adults): topShare when
+    // the household's savings cover leaving.cushionDays of living and they have just started looking, falling in a
+    // straight line to floorShare as savings run out or as their days out of work reach patienceDays. A worker whose
+    // wage falls below floorShare of their part quits (they'd rather leave town than work for that). A household moves
+    // in only for a job paying newcomerShare of a typical adult's cost of living.
+    "reservation": {"enabled": false, "floorShare": 0.8, "topShare": 1.5, "patienceDays": 60, "newcomerShare": 1.0},
     // when a home is free, each open job has this chance a day of drawing a newcomer in (at most one a day)
     "arriveChance": 0.08,
     "arriveCash": 250,
@@ -115,7 +142,10 @@
     "newQualityDailyChance": 0.005,
     "newQualityMinProfitShareOfWage": 0.25,
     "localInvestorWealthMultiple": 1.2,
-    "minHouseholds": 3
+    "minHouseholds": 3,
+    // REBALANCE PROTOTYPE: which missing kind opens when several look profitable enough: "best" (the most profitable)
+    // or "any" (any that clears the bar, each as likely, so a modest one such as a Poor noodle bar gets a turn)
+    "newQualityPick": "best"
   },
 
   "world": {
