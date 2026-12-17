@@ -1,7 +1,11 @@
-// town.js: Building a town: createSim from config/town.jsonc, and constructors for businesses, homes and households (with their attitudes).
+// town.js: Building a town: createSim from config/town.jsonc, and constructors for businesses, homes and households
+// (with their attitudes).
 
 import { makeRng } from './util.js';
-import { HOMES, QUALITY_KEYS, RECIPES, SECTORS, SERVICES, SETTINGS, SPECS, STARTING_TOWNS, STARTING_WELLBEING, WORLD, canExport, qualityIndex } from './config.js';
+import {
+  HOMES, QUALITY_KEYS, RECIPES, SECTORS, SERVICES, SETTINGS, SPECS, STARTING_TOWNS, STARTING_WELLBEING, WORLD,
+  canExport, qualityIndex,
+} from './config.js';
 import { TownIndex, makeEntity } from './entities.js';
 import { INDEX_KEYS, worldBuyPrice, worldSellPrice } from './world.js';
 import { firms, households, isService, log, residences, sectorFirms, staffOf } from './queries.js';
@@ -9,116 +13,458 @@ import { resetFlows } from './ledger.js';
 import { WANT_KEYS } from './food.js';
 import { estimateCost, unitCost } from './pricing.js';
 
-export function createSim(seed,townKey){
-  const TOWN=STARTING_TOWNS.towns[townKey||STARTING_TOWNS.default];
-  const rng=makeRng(seed||7);
-  const W={idx:{}, mean:{}, depth:{}, netImports:{}}; for(const k of INDEX_KEYS){ W.idx[k]=1; W.mean[k]=1; }
-  for(const g in WORLD.depth){ const [lo,hi]=WORLD.depth[g]; W.depth[g]=lo+(hi-lo)*rng(); W.netImports[g]=0; }   // each run draws how deep each outside market is
-  const S={ town:TOWN, day:0, nodes:[], byId:{}, rng, log:[], culture:newCulture(), transfers:[], goods:[], history:[], nextId:1, world:W, worldHist:[], 
-            worldToday:{in:{},out:{}}, priceHist:[], nameUse:{}, avail:{}, svcPrice:{}, svcSellers:{}, svcDemand:{}, svcDemandT:{} };
-  for(const g of SERVICES){ S.avail[g]=1; S.svcPrice[g]=worldSellPrice(S,g)??10; S.svcSellers[g]=[]; S.svcDemandT[g]=0; }
-  S.index=new TownIndex();
-  S.add=o=>{ const n=makeEntity(S.index,o); n.id=n.id||('n'+(S.nextId++)); n.cash=n.cash??0; resetFlows(n); n.inE={}; n.outE={}; n.decisions=[];
-             S.nodes.push(n); S.byId[n.id]=n; S.index.invalidate(); return n; };
-  S.add({id:'world', kind:'world', name:'Outside world', emoji:'🌍', x:0.93, y:0.5, cash:Infinity});
+/**
+ * Build a new town from one of the starting towns in config/town.jsonc: the outside world, the town's businesses, homes
+ * and households, who owns what, and everyone's opening prices.
+ *
+ * @param {number} [seed] - the seed for the town's random numbers (7 if not given)
+ * @param {string} [townKey] - which starting town to build (the file's default if not given)
+ * @returns {Town} the new simulation state
+ */
+export function createSim(seed, townKey) {
+  const townConfig = STARTING_TOWNS.towns[townKey || STARTING_TOWNS.default];
+  const rng = makeRng(seed || 7);
 
-  const ref={}, homes={};
-  for(const o of TOWN.firms){ const {ref:r, sector, owner, ...rest}=o; ref[r]=newFirm(S,sector,rest); }
-  for(const r of TOWN.homes){ const {landlord, ...rest}=r; homes[r.name]=newHome(S,rest); }
-  const names=TOWN.householdNames; let ni=0;
-  S.newName=()=>{ const n=names[ni%names.length]+(ni>=names.length?' '+(Math.floor(ni/names.length)+1):''); ni++; return n; };
-  const H=TOWN.households.map(x=>newHousehold(S, homes[x.home].id, x.job?ref[x.job].id:null, x.cash));
-  for(const h of H){ h.since=-ATTITUDES.startingDaysInTown; for(const k of WANT_KEYS) h.strength[k]=1; }   // the starting town is settled: its wants are full strength
+  const world = { idx: {}, mean: {}, depth: {}, netImports: {} };
+  for (const key of INDEX_KEYS) {
+    world.idx[key] = 1;
+    world.mean[key] = 1;
+  }
+  // each run draws how deep each outside market is
+  for (const good in WORLD.depth) {
+    const [low, high] = WORLD.depth[good];
+    world.depth[good] = low + (high - low) * rng();
+    world.netImports[good] = 0;
+  }
 
-  // who owns what: 'world', 'occupant' or 'household:N'
-  const resolve=(who,home)=> who==null ? null : who==='world' ? 'world'
-    : who==='occupant' ? (households(S).find(h=>h.home===home.id)?.id||null) : H[+who.split(':')[1]].id;
-  for(const o of TOWN.firms) ref[o.ref].owner=resolve(o.owner);
-  for(const r of TOWN.homes) homes[r.name].landlord=resolve(r.landlord, homes[r.name]);
-  for(const f of firms(S)) f.wanted=staffOf(S,f).length;
+  const town = {
+    town: townConfig, day: 0, nodes: [], byId: {}, rng, log: [], culture: newCulture(), transfers: [], goods: [],
+    history: [], nextId: 1, world, worldHist: [], worldToday: { in: {}, out: {} }, priceHist: [], nameUse: {},
+    avail: {}, svcPrice: {}, svcSellers: {}, svcDemand: {}, svcDemandT: {},
+  };
+  for (const service of SERVICES) {
+    town.avail[service] = 1;
+    town.svcPrice[service] = worldSellPrice(town, service) ?? 10;
+    town.svcSellers[service] = [];
+    town.svcDemandT[service] = 0;
+  }
+  town.index = new TownIndex();
+
+  /**
+   * Add a node to the town, made from a plain description ({kind, ...}), giving it an id (unless it has one) and the
+   * fields every node has: cash, today's flows, their averages and a decision log.
+   *
+   * @param {object} description - the node's fields, including kind ('household', 'firm', 'residence' or 'world')
+   * @returns {Entity} the new node
+   */
+  town.add = function (description) {
+    const node = makeEntity(town.index, description);
+    if (!node.id) {
+      node.id = 'n' + town.nextId;
+      town.nextId++;
+    }
+    node.cash = node.cash ?? 0;
+    resetFlows(node);
+    node.inE = {};
+    node.outE = {};
+    node.decisions = [];
+    town.nodes.push(node);
+    town.byId[node.id] = node;
+    town.index.invalidate();
+    return node;
+  };
+  town.add({ id: 'world', kind: 'world', name: 'Outside world', emoji: '🌍', x: 0.93, y: 0.5, cash: Infinity });
+
+  const firmsByRef = {};
+  const homesByName = {};
+  for (const firmConfig of townConfig.firms) {
+    const { ref, sector, owner, ...rest } = firmConfig;
+    firmsByRef[ref] = newFirm(town, sector, rest);
+  }
+  for (const homeConfig of townConfig.homes) {
+    const { landlord, ...rest } = homeConfig;
+    homesByName[homeConfig.name] = newHome(town, rest);
+  }
+
+  const names = townConfig.householdNames;
+  let namesGiven = 0;
+  /**
+   * The next household's name: the town's list of names in turn, and once it runs out, round again as "Name 2" and so
+   * on.
+   *
+   * @returns {string} the name
+   */
+  town.newName = function () {
+    let name = names[namesGiven % names.length];
+    if (namesGiven >= names.length) {
+      name += ' ' + (Math.floor(namesGiven / names.length) + 1);
+    }
+    namesGiven++;
+    return name;
+  };
+
+  const startingHouseholds = townConfig.households.map(function (householdConfig) {
+    const homeId = homesByName[householdConfig.home].id;
+    const jobId = householdConfig.job ? firmsByRef[householdConfig.job].id : null;
+    return newHousehold(town, homeId, jobId, householdConfig.cash);
+  });
+  // the starting town is settled: its wants are full strength
+  for (const household of startingHouseholds) {
+    household.since = -ATTITUDES.startingDaysInTown;
+    for (const key of WANT_KEYS) household.strength[key] = 1;
+  }
+
+  /**
+   * Who owns a business or home, from the town file's owner field: 'world', 'occupant' (whoever lives in the home) or
+   * 'household:N' (the Nth starting household).
+   *
+   * @param {string} [who] - the owner as written in the town file
+   * @param {Home} [home] - the home being resolved, when who is 'occupant'
+   * @returns {string|null} the owner's node id, or null for no owner
+   */
+  function ownerIdFor(who, home) {
+    if (who == null) {
+      return null;
+    }
+    if (who === 'world') {
+      return 'world';
+    }
+    if (who === 'occupant') {
+      return households(town).find(household => household.home === home.id)?.id || null;
+    }
+    return startingHouseholds[+who.split(':')[1]].id;
+  }
+
+  for (const firmConfig of townConfig.firms) {
+    firmsByRef[firmConfig.ref].owner = ownerIdFor(firmConfig.owner);
+  }
+  for (const homeConfig of townConfig.homes) {
+    homesByName[homeConfig.name].landlord = ownerIdFor(homeConfig.landlord, homesByName[homeConfig.name]);
+  }
+  for (const business of firms(town)) {
+    business.wanted = staffOf(town, business).length;
+  }
+
   // opening prices: services' come from the town file; everyone else opens at its estimated cost plus markup
-  for(const g of SERVICES) S.svcDemand[g]=households(S).length*1.6;
-  for(const f of firms(S)) if(f.price==null) f.price=f.priceLogged=openingPrice(S,f);
-  for(const r of residences(S)) r.price=r.priceLogged=unitCost(S,r,r.cap).total*(1+r.profile.markup);
-  log(S,TOWN.welcome||'Welcome to town.');
-  return S;
-}
-
-// A business's set-up: its sector's typical profile, varied for new businesses unless created 'exact'
-export function makeProfile(S,sector,exact){
-  const T=SECTORS[sector], pf={...T.profile};
-  if(T.vary && !exact){
-    const v=(x,share)=>x*(1-share+2*share*S.rng());
-    if(pf.size) pf.size=Math.max(1,Math.round(v(pf.size,SETTINGS.variation.share)));
-    pf.baseWage=Math.round(v(pf.baseWage,SETTINGS.variation.share));
-    pf.markup=Math.round(v(pf.markup,SETTINGS.variation.share)*100)/100;
+  for (const service of SERVICES) {
+    town.svcDemand[service] = households(town).length * 1.6;
   }
-  return pf;
+  for (const business of firms(town)) {
+    if (business.price == null) {
+      const price = openingPrice(town, business);
+      business.priceLogged = price;
+      business.price = price;
+    }
+  }
+  for (const home of residences(town)) {
+    const price = unitCost(town, home, home.cap).total * (1 + home.profile.markup);
+    home.priceLogged = price;
+    home.price = price;
+  }
+  log(town, townConfig.welcome || 'Welcome to town.');
+  return town;
 }
 
-export function newFirm(S,sector,o){
-  const T=SECTORS[sector], spec=o.spec||null, N=spec?SPECS[spec]:T, nk=spec?sector+'|'+spec:sector, k=S.nameUse[nk]=(S.nameUse[nk]||0)+1;
-  const pf=o.profile ? {...o.profile} : makeProfile(S,sector,o.exact);
-  const quality=T.service ? null : (o.quality || T.qualities[0]);
-  const taste=o.taste ?? (S.rng()*2-1)*SETTINGS.choice.placeTasteSpread;
-  const {profile, exact, ...rest}=o;
-  return S.add({kind:'firm', sector, spec, name:N.names?N.names[(k-1)%N.names.length]:N.label, emoji:(N.emojis?N.emojis[(k-1)%N.emojis.length]:(N.emoji||T.emoji)),
-    open:true, owner:null, wanted:0, price:null, wage:pf.baseWage,
-    profitEMA:0, revEMA:0, age:0, lossDays:0, vacantDays:0, servedEMA:0, capEMA:0, unmetEMA:0, made:0, from:[],
-    ...rest, profile:pf, quality, taste, speed:1, eff:1, qualityF:1, inputScale:1,
-    priceLogged:rest.price??null});
+/**
+ * A business's set-up: its sector's typical profile, varied for new businesses (size, base wage and markup, each by up
+ * to ± the variation share) unless created 'exact' or the sector doesn't vary.
+ *
+ * @param {Town} town - the simulation state (for its random numbers)
+ * @param {string} sector - the business's sector
+ * @param {boolean} [exact] - true to take the sector's profile as it is
+ * @returns {object} the profile: size, baseWage, markup and the sector's other set-up numbers
+ */
+export function makeProfile(town, sector, exact) {
+  /**
+   * A value moved by a random share of itself, up to ± share.
+   *
+   * @param {number} value - the typical value
+   * @param {number} share - the most it can move, as a share of the value
+   * @returns {number} the varied value
+   */
+  function vary(value, share) {
+    return value * (1 - share + 2 * share * town.rng());
+  }
+
+  const sectorConfig = SECTORS[sector];
+  const profile = { ...sectorConfig.profile };
+  if (sectorConfig.vary && !exact) {
+    const share = SETTINGS.variation.share;
+    if (profile.size) profile.size = Math.max(1, Math.round(vary(profile.size, share)));
+    profile.baseWage = Math.round(vary(profile.baseWage, share));
+    profile.markup = Math.round(vary(profile.markup, share) * 100) / 100;
+  }
+  return profile;
 }
-export function openingPrice(S,f){
-  const E=estimateCost(S,f.sector,f.quality,f.profile,Math.max(1,f.wanted),f.spec);
-  let est=E.price;
+
+/**
+ * Add a new business to the town. Its name and emoji come from its sector (or speciality) in turn; its profile is
+ * given or drawn (makeProfile), and it draws a taste (how much households like it beyond price and quality) unless
+ * given one.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} sector - the business's sector
+ * @param {object} options - any of its fields to set (x, y, cash, quality, spec, price...), plus profile (a set-up to
+ *   use as it is) and exact (true to take the sector's profile unvaried)
+ * @returns {Business} the new business
+ */
+export function newFirm(town, sector, options) {
+  const sectorConfig = SECTORS[sector];
+  const spec = options.spec || null;
+  const naming = spec ? SPECS[spec] : sectorConfig;
+  const nameKey = spec ? sector + '|' + spec : sector;
+  town.nameUse[nameKey] = (town.nameUse[nameKey] || 0) + 1;
+  const nameCount = town.nameUse[nameKey];
+
+  let profile;
+  if (options.profile) {
+    profile = { ...options.profile };
+  } else {
+    profile = makeProfile(town, sector, options.exact);
+  }
+  let quality = null;
+  if (!sectorConfig.service) {
+    quality = options.quality || sectorConfig.qualities[0];
+  }
+  const taste = options.taste ?? (town.rng() * 2 - 1) * SETTINGS.choice.placeTasteSpread;
+  const { profile: givenProfile, exact, ...rest } = options;
+
+  let name = naming.label;
+  if (naming.names) {
+    name = naming.names[(nameCount - 1) % naming.names.length];
+  }
+  let emoji = naming.emoji || sectorConfig.emoji;
+  if (naming.emojis) {
+    emoji = naming.emojis[(nameCount - 1) % naming.emojis.length];
+  }
+
+  return town.add({
+    kind: 'firm', sector, spec, name, emoji,
+    open: true, owner: null, wanted: 0, price: null, wage: profile.baseWage,
+    profitEMA: 0, revEMA: 0, age: 0, lossDays: 0, vacantDays: 0, servedEMA: 0, capEMA: 0, unmetEMA: 0, made: 0,
+    from: [],
+    ...rest, profile, quality, taste, speed: 1, eff: 1, qualityF: 1, inputScale: 1,
+    priceLogged: rest.price ?? null,
+  });
+}
+
+/**
+ * A new business's opening price: its estimated cost plus markup. A utility pays whole workers however little it
+ * sells, so it opens priced for its share of the town's demand. A business that can export never opens below what the
+ * outside world pays.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business} business - the business opening
+ * @returns {number} its opening price
+ */
+export function openingPrice(town, business) {
+  const estimate = estimateCost(town, business.sector, business.quality, business.profile, Math.max(1, business.wanted),
+    business.spec);
+  let price = estimate.price;
   // a utility pays whole workers however little it sells, so it opens priced for its share of the town's demand
-  if(isService(f)){
-    const rivals=Math.max(1,sectorFirms(S,f.sector).length), units=Math.max(1,Math.min(E.capacity,(S.svcDemand[f.sector]||0)/rivals));
-    const idle=Math.max(0, Math.max(1,f.wanted)*f.wage/units - E.labour);
-    est+=idle*(1+f.profile.markup);
+  if (isService(business)) {
+    const rivals = Math.max(1, sectorFirms(town, business.sector).length);
+    const units = Math.max(1, Math.min(estimate.capacity, (town.svcDemand[business.sector] || 0) / rivals));
+    const idle = Math.max(0, Math.max(1, business.wanted) * business.wage / units - estimate.labour);
+    price += idle * (1 + business.profile.markup);
   }
-  return canExport(f.sector,f.quality) ? Math.max(est, worldBuyPrice(S,RECIPES[f.sector].makes,f.quality)) : est;
+  if (canExport(business.sector, business.quality)) {
+    return Math.max(price, worldBuyPrice(town, RECIPES[business.sector].makes, business.quality));
+  }
+  return price;
 }
 
-// A home is built to a quality (its quality cap). Its condition can drop it below that: one level below each threshold in qualityDrops.
-export const homeQuality=(built,cond)=>QUALITY_KEYS[Math.max(0, qualityIndex(built)-HOMES.qualityDrops.filter(c=>cond<c-1e-12).length)];
-export function setHomeQuality(r){ r.quality=homeQuality(r.built,r.condition); }
-export function newHome(S,r){
-  const flat=r.tenure==='rent';
-  const home=S.add({kind:'residence', built:'standard', condition:1, ...r, landlord:null, price:null, priceLogged:null,
-    profile:{homes:r.cap, markup:flat?HOMES.markupFlat:HOMES.markupHouse},
-    profitEMA:0, servedEMA:0, capEMA:r.cap, unmetEMA:0, revEMA:0});
+/**
+ * A home's quality: it is built to a quality (its quality cap), and its condition can drop it below that, one level
+ * below each threshold in qualityDrops.
+ *
+ * @param {string} built - the quality the home was built to
+ * @param {number} condition - its condition, from 0 to 1
+ * @returns {string} its quality now
+ */
+export function homeQuality(built, condition) {
+  const drops = HOMES.qualityDrops.filter(threshold => condition < threshold - 1e-12).length;
+  return QUALITY_KEYS[Math.max(0, qualityIndex(built) - drops)];
+}
+
+/**
+ * Set a home's quality from what it was built to and its condition (after either changes).
+ *
+ * @param {Home} home - the home
+ * @returns {void}
+ */
+export function setHomeQuality(home) {
+  home.quality = homeQuality(home.built, home.condition);
+}
+
+/**
+ * Add a new home (a house or a block of flats) to the town, with no landlord or price yet.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} details - its fields from the town file or the builder: name, tenure ('rent' or owned), cap (how
+ *   many homes it holds), and optionally built, condition, x, y
+ * @returns {Home} the new home
+ */
+export function newHome(town, details) {
+  const flat = details.tenure === 'rent';
+  const home = town.add({
+    kind: 'residence', built: 'standard', condition: 1, ...details, landlord: null, price: null, priceLogged: null,
+    profile: { homes: details.cap, markup: flat ? HOMES.markupFlat : HOMES.markupHouse },
+    profitEMA: 0, servedEMA: 0, capEMA: details.cap, unmetEMA: 0, revEMA: 0,
+  });
   setHomeQuality(home);
   return home;
 }
 
-// --- attitudes (settings.attitudes): each household draws a liking in [0,1] per item, logistic(m + spread·normal), where m
-// blends the outside culture with the town's residents. The outside culture random-walks slowly (updateCulture).
-export const ATTITUDES=SETTINGS.attitudes, ATTITUDE_KEYS=Object.keys(ATTITUDES.mean);
-export const logit=p=>Math.log(Math.max(1e-6,p)/Math.max(1e-6,1-p)), logistic=x=>1/(1+Math.exp(-x));
-export const gauss=S=>Math.sqrt(-2*Math.log(S.rng()+1e-12))*Math.cos(2*Math.PI*S.rng());
-export function newCulture(){ const c={}; for(const k of ATTITUDE_KEYS) c[k]=logit(ATTITUDES.mean[k]); return {outside:c, base:{...c}}; }
-export function updateCulture(S){
-  const C=S.culture; for(const k of ATTITUDE_KEYS) C.outside[k]+=ATTITUDES.drift*gauss(S)+ATTITUDES.revert*(C.base[k]-C.outside[k]);
+// --- attitudes (settings.attitudes): each household draws a liking in [0,1] per item, logistic(m + spread·normal),
+// where m blends the outside culture with the town's residents. The outside culture random-walks slowly
+// (updateCulture).
+export const ATTITUDES = SETTINGS.attitudes;
+export const ATTITUDE_KEYS = Object.keys(ATTITUDES.mean);
+
+/**
+ * The log-odds of a probability (kept away from 0 and 1 so it stays finite).
+ *
+ * @param {number} probability - a probability, from 0 to 1
+ * @returns {number} its log-odds
+ */
+export function logit(probability) {
+  return Math.log(Math.max(1e-6, probability) / Math.max(1e-6, 1 - probability));
 }
-// the town's residents' mean liking for each item, and the mean of its logit (the residents' typical liking, which newcomers
-// blend in; blending the logit of the plain mean would ratchet medians towards ½ generation after generation)
-export function residentMeans(S,inLogits){ const hh=households(S); if(!hh.length || S.day===0) return null;   // the starting town draws from the outside culture
-  const m={}; for(const k of ATTITUDE_KEYS) m[k]=hh.reduce((a,h)=>a+(inLogits?logit(h.att[k]):h.att[k]),0)/hh.length; return m; }
-export function drawAttitudes(S){
-  const res=residentMeans(S,true), a={};
-  for(const k of ATTITUDE_KEYS){
-    const m=res ? (1-ATTITUDES.residentsPull)*S.culture.outside[k]+ATTITUDES.residentsPull*res[k] : S.culture.outside[k];
-    a[k]=logistic(m+ATTITUDES.spread[k]*gauss(S));
+
+/**
+ * The logistic function, the inverse of logit: turns log-odds back into a probability.
+ *
+ * @param {number} x - log-odds
+ * @returns {number} the probability, from 0 to 1
+ */
+export function logistic(x) {
+  return 1 / (1 + Math.exp(-x));
+}
+
+/**
+ * A random draw from the standard normal distribution (Box-Muller), using two of the town's random numbers.
+ *
+ * @param {Town} town - the simulation state (for its random numbers)
+ * @returns {number} the draw
+ */
+export function gauss(town) {
+  const first = town.rng();
+  const second = town.rng();
+  return Math.sqrt(-2 * Math.log(first + 1e-12)) * Math.cos(2 * Math.PI * second);
+}
+
+/**
+ * The outside culture at the start: each item's mean liking as log-odds, both now (outside, which drifts) and as the
+ * level it drifts back towards (base).
+ *
+ * @returns {{outside: Object<string, number>, base: Object<string, number>}} the culture, by attitude
+ */
+export function newCulture() {
+  const logOdds = {};
+  for (const key of ATTITUDE_KEYS) {
+    logOdds[key] = logit(ATTITUDES.mean[key]);
   }
-  return a;
+  return { outside: logOdds, base: { ...logOdds } };
 }
-// each household draws how many portions it eats a day; each portion is one it would eat out with chance att.eatOut
-export const drawInt=(S,[lo,hi])=>lo+Math.floor(S.rng()*(hi-lo+1));
-export function newHousehold(S,home,job,cash){
-  const portions=drawInt(S,SETTINGS.food.portions), att=drawAttitudes(S);
-  let mealsOut=0; for(let i=0;i<portions;i++) if(S.rng()<att.eatOut) mealsOut++;
-  const [mlo,mhi]=SETTINGS.food.moneyValue, moneyValue=mlo*Math.pow(mhi/mlo,S.rng());   // log-uniform: as many thrifty as lavish
-  return S.add({kind:'household', name:S.newName(), cash, home, job, usual:{}, away:{}, shop:null, eat:null, needs:{}, wb:STARTING_WELLBEING, unempDays:0,
-                portions, mealsOut, moneyValue, att, since:S.day, unlocked:{}, strength:{}, recent:{}, levelFill:{}, contentment:1, incomeEMA: job?S.byId[job].wage:0});
+
+/**
+ * A day of the outside culture's slow random walk: each item drifts randomly and is pulled back towards its base.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {void}
+ */
+export function updateCulture(town) {
+  const culture = town.culture;
+  for (const key of ATTITUDE_KEYS) {
+    const pullBack = ATTITUDES.revert * (culture.base[key] - culture.outside[key]);
+    culture.outside[key] += ATTITUDES.drift * gauss(town) + pullBack;
+  }
+}
+
+/**
+ * The town's residents' mean liking for each item, or the mean of its logit (the residents' typical liking, which
+ * newcomers blend in; blending the logit of the plain mean would ratchet medians towards ½ generation after
+ * generation). The starting town (day 0) draws from the outside culture instead.
+ *
+ * @param {Town} town - the simulation state
+ * @param {boolean} [inLogits] - true for the mean of the logits, false for the plain mean
+ * @returns {Object<string, number>|null} the mean per attitude, or null on day 0 or with no residents
+ */
+export function residentMeans(town, inLogits) {
+  const residents = households(town);
+  // the starting town draws from the outside culture
+  if (!residents.length || town.day === 0) return null;
+  const means = {};
+  for (const key of ATTITUDE_KEYS) {
+    let total = 0;
+    for (const household of residents) {
+      if (inLogits) {
+        total += logit(household.att[key]);
+      } else {
+        total += household.att[key];
+      }
+    }
+    means[key] = total / residents.length;
+  }
+  return means;
+}
+
+/**
+ * A newcomer's attitudes: for each item, a liking drawn around a blend of the outside culture and the residents'
+ * typical liking (residentsPull), spread by the item's spread.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {Object<string, number>} the liking for each item, from 0 to 1
+ */
+export function drawAttitudes(town) {
+  const residents = residentMeans(town, true);
+  const attitudes = {};
+  for (const key of ATTITUDE_KEYS) {
+    let centre = town.culture.outside[key];
+    if (residents) {
+      centre = (1 - ATTITUDES.residentsPull) * town.culture.outside[key] + ATTITUDES.residentsPull * residents[key];
+    }
+    attitudes[key] = logistic(centre + ATTITUDES.spread[key] * gauss(town));
+  }
+  return attitudes;
+}
+
+/**
+ * A random whole number in a range, both ends included.
+ *
+ * @param {Town} town - the simulation state (for its random numbers)
+ * @param {number[]} range - [lowest, highest]
+ * @returns {number} the draw
+ */
+export function drawInt(town, range) {
+  const [low, high] = range;
+  return low + Math.floor(town.rng() * (high - low + 1));
+}
+
+/**
+ * Add a new household to the town. It draws how many portions it eats a day (each one it would eat out with chance
+ * att.eatOut), its attitudes, and how much it values money (log-uniform: as many thrifty as lavish).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} home - the id of the home it lives in
+ * @param {string|null} job - the id of the business it works at, or null
+ * @param {number} cash - the cash it starts with
+ * @returns {Household} the new household
+ */
+export function newHousehold(town, home, job, cash) {
+  const portions = drawInt(town, SETTINGS.food.portions);
+  const att = drawAttitudes(town);
+  let mealsOut = 0;
+  for (let i = 0; i < portions; i++) {
+    if (town.rng() < att.eatOut) mealsOut++;
+  }
+  // log-uniform: as many thrifty as lavish
+  const [lowest, highest] = SETTINGS.food.moneyValue;
+  const moneyValue = lowest * Math.pow(highest / lowest, town.rng());
+  return town.add({
+    kind: 'household', name: town.newName(), cash, home, job, usual: {}, away: {}, shop: null, eat: null, needs: {},
+    wb: STARTING_WELLBEING, unempDays: 0, portions, mealsOut, moneyValue, att, since: town.day, unlocked: {},
+    strength: {}, recent: {}, levelFill: {}, contentment: 1, incomeEMA: job ? town.byId[job].wage : 0,
+  });
 }
