@@ -1,12 +1,15 @@
 // town.js: Building a town: createTown from config/town.jsonc, and constructors for businesses (with their production
-// lines), homes and households (with their attitudes).
+// lines), homes and households (singles and couples, with their attitudes, and their people with their traits).
 
 import { makeRng } from './core/util.js';
 import {
   BUSINESS_TYPES, HOMES, HOME_TYPES, QUALITY_KEYS, SETTINGS, STARTING_TOWNS, STARTING_WELLBEING, UTILITIES, WORLD, canExport,
   lineAdds, productOf, propertiesKey, qualityIndex, typeHasQuality,
 } from './core/config.js';
-import { ATTITUDES, ATTITUDE_KEYS, CULTURE, NEED_KEYS, TRAITS, TRAIT_KEYS, UNLOCKING } from './economy/needs.js';
+import {
+  ATTITUDES, ATTITUDE_KEYS, CULTURE, HOUSEHOLD_KINDS, HOUSEHOLD_MIX, NEED_KEYS, TRAITS, TRAIT_KEYS, UNLOCKING,
+  combinedTraits,
+} from './economy/needs.js';
 import { ProductionLine, TownIndex, makeEntity } from './core/entities.js';
 import { WORLD_INDEX_NAMES, exportPrice, importPrice } from './economy/market.js';
 import { households, isUtility, linesMaking, log, productionLines, residences, staffOf } from './core/queries.js';
@@ -16,7 +19,8 @@ import { estimateCost, unitCost } from './economy/pricing.js';
 
 /**
  * Build a new town from one of the starting towns in config/town.jsonc: its map, the outside world, the town's
- * businesses and homes (each on its lot), households, who owns what, and everyone's opening prices.
+ * businesses and homes (each on its lot), households (each a single or a couple, drawn from the mix in needs.jsonc),
+ * who owns what, and everyone's opening prices.
  *
  * @param {number} [seed] - the seed for the town's random numbers (7 if not given)
  * @param {string} [townKey] - which starting town to build (the file's default if not given)
@@ -55,7 +59,8 @@ export function createTown(seed, townKey) {
    * Add a node to the town, made from a plain description ({kind, ...}), giving it an id (unless it has one) and the
    * fields every node has: cash, today's flows, their averages and a decision log.
    *
-   * @param {object} description - the node's fields, including kind ('household', 'firm', 'residence' or 'world')
+   * @param {object} description - the node's fields, including kind ('person', 'household', 'firm', 'residence' or
+   *   'world')
    * @returns {Entity} the new node
    */
   town.add = function (description) {
@@ -100,7 +105,7 @@ export function createTown(seed, townKey) {
   const names = townConfig.householdNames;
   let namesGiven = 0;
   /**
-   * The next household's name: the town's list of names in turn, and once it runs out, round again as "Name 2" and so
+   * The next person's name: the town's list of names in turn, and once it runs out, round again as "Name 2" and so
    * on.
    *
    * @returns {string} the name
@@ -114,7 +119,8 @@ export function createTown(seed, townKey) {
     return name;
   };
 
-  // a job in the town file names a business; the household works at its first production line
+  // each listed household is a single or a couple (drawn from the mix); a job in the town file names a business, and
+  // the household's first adult works at its first production line (a second adult starts out looking for work)
   const startingHouseholds = townConfig.households.map(function (householdConfig) {
     const homeId = homesByName[householdConfig.home].id;
     const jobId = householdConfig.job ? firmsByRef[householdConfig.job].lines[0].id : null;
@@ -480,23 +486,13 @@ export function randomWholeNumber(town, range) {
 }
 
 /**
- * Whether drawing a trait needs the household's attitudes (a count whose chance is a liking).
- *
- * @param {object} trait - a trait from needs.jsonc
- * @returns {boolean} true if it uses an attitude
- */
-function traitUsesAttitudes(trait) {
-  return Boolean(trait.chance && trait.chance.attitude);
-}
-
-/**
- * Draws one of a household's traits (needs.jsonc traits): a whole number in a range, a count of another trait's units
- * that come up with a chance (an attitude), or a log-uniform number in a range.
+ * Draws one of a person's traits (needs.jsonc traits): a whole number in a range, a count of another trait's units
+ * that come up with a chance (their household's attitude), or a log-uniform number in a range.
  *
  * @param {Town} town - the simulation state (for its random numbers)
  * @param {object} trait - the trait's entry in needs.jsonc
- * @param {Object<string, number>} traits - the traits drawn so far
- * @param {Object<string, number>} attitudes - the household's attitudes (when the trait uses one)
+ * @param {Object<string, number>} traits - the person's traits drawn so far
+ * @param {Object<string, number>} attitudes - their household's attitudes (when the trait uses one)
  * @returns {number} the draw
  */
 export function drawTrait(town, trait, traits, attitudes) {
@@ -517,31 +513,86 @@ export function drawTrait(town, trait, traits, attitudes) {
 }
 
 /**
- * Add a new household to the town. It draws its traits (needs.jsonc: how many portions it eats a day, how many of
- * them it eats out, how much it values money...) in order, and its attitudes just before the first trait that uses
- * one.
+ * How many adults a new household has: a kind drawn from the household mix in needs.jsonc (each kind's share is its
+ * chance).
+ *
+ * @param {Town} town - the simulation state (for its random numbers)
+ * @returns {number} 1 or 2
+ */
+export function drawHouseholdSize(town) {
+  const roll = town.rng();
+  let shareSoFar = 0;
+  for (const kind of HOUSEHOLD_KINDS) {
+    shareSoFar += HOUSEHOLD_MIX[kind].share;
+    if (roll < shareSoFar) {
+      return HOUSEHOLD_MIX[kind].adults;
+    }
+  }
+  return HOUSEHOLD_MIX[HOUSEHOLD_KINDS[HOUSEHOLD_KINDS.length - 1]].adults;
+}
+
+/**
+ * A household's name, from its members' names: "Ada" for a single, "Ada & Ben" for a couple.
+ *
+ * @param {Array<Person>} members - the household's people
+ * @returns {string} the name
+ */
+export function householdName(members) {
+  return members.map(person => person.name).join(' & ');
+}
+
+/**
+ * Add a new person to the town, in a household. They draw their traits (needs.jsonc: how many portions they eat a day,
+ * how many of them they eat out, how much they value money) in order; a trait drawn with a chance uses their
+ * household's attitudes.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household they belong to (its attitudes already drawn)
+ * @param {string|null} job - the id of the production line they work at, or null while looking for work
+ * @returns {Person} the new person
+ */
+export function newPerson(town, household, job) {
+  const traits = {};
+  for (const key of TRAIT_KEYS) {
+    traits[key] = drawTrait(town, TRAITS[key], traits, household.att);
+  }
+  const person = town.add({ kind: 'person', name: town.newName(), household: household.id, job, traits });
+  if (job) {
+    person.jobSince = town.day;
+  }
+  return person;
+}
+
+/**
+ * Add a new household to the town: one or two adults (drawn from the household mix unless given). The household draws
+ * its attitudes (shared tastes), then each adult is added with their own traits; the household's traits are theirs
+ * combined. The first adult takes the job given; a second adult starts out looking for work.
  *
  * @param {Town} town - the simulation state
  * @param {string} home - the id of the home it lives in
- * @param {string|null} job - the id of the production line it works at, or null
+ * @param {string|null} job - the id of the production line its first adult works at, or null
  * @param {number} cash - the cash it starts with
+ * @param {number} [adults] - how many adults (1 or 2); drawn from the mix if not given
  * @returns {Household} the new household
  */
-export function newHousehold(town, home, job, cash) {
-  const traits = {};
-  let att = null;
-  for (const key of TRAIT_KEYS) {
-    if (!att && traitUsesAttitudes(TRAITS[key])) {
-      att = drawAttitudes(town);
-    }
-    traits[key] = drawTrait(town, TRAITS[key], traits, att);
-  }
-  if (!att) {
-    att = drawAttitudes(town);
-  }
-  return town.add({
-    kind: 'household', name: town.newName(), cash, home, job, usual: {}, away: {}, usedMost: {}, needs: {},
-    wb: STARTING_WELLBEING, unempDays: 0, traits, att, since: town.day, unlocked: {},
+export function newHousehold(town, home, job, cash, adults) {
+  const size = adults || drawHouseholdSize(town);
+  const att = drawAttitudes(town);
+  const household = town.add({
+    kind: 'household', name: '', cash, home, members: [], usual: {}, away: {}, usedMost: {}, needs: {},
+    wb: STARTING_WELLBEING, unempDays: 0, traits: {}, att, since: town.day, unlocked: {},
     strength: {}, recent: {}, levelFill: {}, contentment: 1, incomeEMA: job ? town.byId[job].wage : 0,
   });
+  const members = [];
+  for (let i = 0; i < size; i++) {
+    let personJob = null;
+    if (i === 0) {
+      personJob = job;
+    }
+    members.push(newPerson(town, household, personJob));
+  }
+  household.members = members.map(person => person.id);
+  household.name = householdName(members);
+  household.traits = combinedTraits(members);
+  return household;
 }

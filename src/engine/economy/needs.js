@@ -1,5 +1,6 @@
-// needs.js: What households need and want, read from config/needs.jsonc: each need (what counts towards it, how much,
-// how it's valued, what it feeds), households' traits and attitudes, and the rules that turn them into today's wants.
+// needs.js: What households need and want, read from config/needs.jsonc: the mix of households (singles and couples),
+// each need (what counts towards it, how much, how it's valued, what it feeds), people's traits (combined into their
+// household's) and households' attitudes, and the rules that turn them into today's wants.
 //
 // A NEED counts units of goods: those with a tag (goods carry tags in economy.jsonc), one good, or those whose
 // production line added a property (the catalogue's 'adds', e.g. a bistro kitchen's cuisine). Each unit counts by its
@@ -17,6 +18,8 @@ import {
   qualityIndex, qualityLabel,
 } from '../core/config.js';
 
+export const HOUSEHOLD_MIX = NEEDS_CONFIG.households.mix;
+export const HOUSEHOLD_KINDS = Object.keys(HOUSEHOLD_MIX);
 export const TRAITS = NEEDS_CONFIG.traits;
 export const TRAIT_KEYS = Object.keys(TRAITS);
 export const ATTITUDES = NEEDS_CONFIG.attitudes;
@@ -364,7 +367,23 @@ TRAIT_KEYS.forEach(function (key, index) {
   } else {
     configError(`${where}: draw must be "wholeNumber", "count" or "logUniform"`);
   }
+  if (trait.combine !== 'sum' && trait.combine !== 'average') {
+    configError(`${where}: combine must be "sum" or "average" (how a household combines its members' traits)`);
+  }
 });
+
+// the household mix: each kind has 1 or 2 adults and a share, and the shares add up to 1
+let householdShares = 0;
+for (const kind of HOUSEHOLD_KINDS) {
+  const entry = HOUSEHOLD_MIX[kind];
+  const where = `households.mix "${kind}"`;
+  if (entry.adults !== 1 && entry.adults !== 2) configError(`${where}: adults must be 1 or 2`);
+  if (!(entry.share >= 0)) configError(`${where}: needs a share (its chance, 0 to 1)`);
+  householdShares += entry.share;
+}
+if (Math.abs(householdShares - 1) > 1e-9) {
+  configError(`households.mix: the shares add up to ${householdShares}, not 1`);
+}
 if (!TRAITS.moneyValue) {
   configError('traits must include moneyValue (the planner uses it)');
 }
@@ -384,6 +403,31 @@ for (const type in BUSINESS_TYPES) {
   if (fills != null && !NEED_BY_KEY[fills]) {
     throw new Error(`economy.jsonc: business "${type}" fills "${fills}", which isn't a need in needs.jsonc`);
   }
+}
+
+// ----- people and their households ---------------------------------------------------------------------------------
+
+/**
+ * A household's traits, from its members' (each person draws their own): each trait summed or averaged over the
+ * members, as its "combine" in needs.jsonc says.
+ *
+ * @param {Array<object>} members - the household's people (each with their traits)
+ * @returns {Object<string, number>} the household's traits, by trait key
+ */
+export function combinedTraits(members) {
+  const traits = {};
+  for (const key of TRAIT_KEYS) {
+    let total = 0;
+    for (const person of members) {
+      total += person.traits[key];
+    }
+    if (TRAITS[key].combine === 'average') {
+      traits[key] = total / Math.max(1, members.length);
+    } else {
+      traits[key] = total;
+    }
+  }
+  return traits;
 }
 
 // ----- amounts, unlocks and values --------------------------------------------------------------------------------
@@ -420,7 +464,8 @@ export function periodDays(need) {
 /**
  * The full amount of each need for a household (before unlocks and strength), from its amount in needs.jsonc: a
  * number, a trait, an attitude × a maximum, a share of another need (shares of one need scaled down together if they
- * add up to more than it), or one need less another.
+ * add up to more than it), or one need less another. A trait is the household's (its members' combined, see
+ * combinedTraits), so a need whose amount is a summed trait is the sum of its members' amounts.
  *
  * @param {object} household - the household (its traits and att)
  * @returns {Object<string, number>} each need's full amount per its period, by need key
@@ -681,7 +726,7 @@ export function traitInWords(key) {
     return `${trait.range[0]}–${trait.range[1]}, all equally likely`;
   }
   if (trait.draw === 'count') {
-    return `each of its ${TRAITS[trait.of].label.toLowerCase()} with a chance of its liking for ${ATTITUDES[trait.chance.attitude].label}`;
+    return `each of their ${TRAITS[trait.of].label.toLowerCase()} with a chance of their household's liking for ${ATTITUDES[trait.chance.attitude].label}`;
   }
   return `${trait.range[0]}–${trait.range[1]}, log-uniform`;
 }

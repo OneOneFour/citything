@@ -2,7 +2,8 @@
 // and every setting in plain words (Numbers), plus the outside market's inertia for the debug tool.
 
 import {
-  ATTITUDES, BUSINESS_TYPES, CULTURE, ECONOMY, EXPOSURE, GOODS, HOMES, NEEDS, NEED_BY_KEY, QUALITIES, QUALITY_KEYS,
+  ATTITUDES, BUSINESS_TYPES, CULTURE, ECONOMY, EXPOSURE, GOODS, HOMES, HOUSEHOLD_KINDS, HOUSEHOLD_MIX, NEEDS,
+  NEED_BY_KEY, QUALITIES, QUALITY_KEYS,
   RECIPES, ROLES, SETTINGS, SHOP_GOODS, TRAITS, TRAIT_KEYS, UNLOCKING, WORLD, amountInWords, countsInWords,
   exportPrice, goodsCountedBy, importPrice, isLocalOnly, isUtility, isUtilityGood, lineAdds, linesMaking, needPhrase,
   propertiesLabel, qualityLabel, qualityRecipe, recipeQualities, residences, selfOpeningQualities, traitInWords,
@@ -758,7 +759,8 @@ function needsRows() {
 }
 
 /**
- * The rows for the households section: traits, budget, savings, wellbeing, leaving, arriving and choosing.
+ * The rows for the households section: who households are (singles and couples) and their jobs, people's traits,
+ * budget, savings, wellbeing, leaving, arriving and choosing.
  *
  * @returns {Array<Array<string>>} the rows
  */
@@ -766,13 +768,23 @@ function householdRows() {
   const shopping = SETTINGS.shopping;
   const choice = SETTINGS.choice;
   const migration = SETTINGS.migration;
-  const rows = TRAIT_KEYS.map(function (key) {
-    let note = 'a trait, drawn once when it arrives';
+  const mix = HOUSEHOLD_KINDS.map(function (kind) {
+    const entry = HOUSEHOLD_MIX[kind];
+    const adults = entry.adults === 1 ? '1 adult' : `${entry.adults} adults`;
+    return `${percentPrecise(entry.share)} ${entry.label.toLowerCase()} (${adults})`;
+  }).join(', ');
+  const rows = [
+    ['Households', mix, 'drawn for each new household; adults only for now (children and seniors come with the school)'],
+    ['Jobs', 'each adult can work; a household’s income is its members’ wages', 'a newcomer household comes for one open job; a second adult looks for work like anyone else'],
+  ];
+  for (const key of TRAIT_KEYS) {
+    const combine = TRAITS[key].combine === 'average' ? 'the household takes its members’ average' : 'the household’s is its members’ added up';
+    let note = `a trait, drawn once for each person when they arrive; ${combine}`;
     if (key === 'moneyValue') {
-      note = `a trait, drawn once; an upgrade must buy at least this many points per extra dollar × $100 ÷ its income (never under ${money(shopping.incomeFloor)}), so richer households upgrade more readily`;
+      note = `a trait, drawn once for each person, averaged over the household; an upgrade must buy at least this many points per extra dollar × $100 ÷ its income (never under ${money(shopping.incomeFloor)}), so richer households upgrade more readily`;
     }
-    return [TRAITS[key].label, traitInWords(key), note];
-  });
+    rows.push([TRAITS[key].label, traitInWords(key), note]);
+  }
   const floors = NEEDS.filter(need => need.budgetFloor).map(function (need) {
     const goods = goodsCountedBy(need.budgetFloor).map(good => GOODS[good].label.toLowerCase()).join(' or ');
     return `${need.label.toLowerCase()} in full from the cheapest ${goods}`;
@@ -784,9 +796,9 @@ function householdRows() {
   const contentmentShare = SETTINGS.wellbeing.contentmentShare;
   rows.push(['Wellbeing', `${percentPrecise(1 - contentmentShare)} basic wellbeing (the average of ${basicNeeds}) + ${percentPrecise(contentmentShare)} contentment, smoothed over about ${SETTINGS.wellbeing.smoothingDays} days`, 'each basic need by units × quality ÷ amount, at most 1']);
   const leaving = migration.leaving;
-  rows.push(['Leaves town', `after ${leaving.graceDays} days out of work: a ${percentPrecise(leaving.dailyChance)} chance a day when broke, falling as savings cover more days of living costs, to ${percentPrecise(leaving.minDailyChance)} once they cover ${leaving.cushionDays}`, 'owners never leave for want of a job']);
-  rows.push(['Moves in', `when a job and a home are both free (${percentPrecise(migration.arriveChance)} chance a day for each open job)`, `arrives with ${money(migration.arriveCash)}`]);
-  rows.push(['Reconsiders', `${percentPrecise(choice.reconsiderShare)} of households a day`, 'where to shop, eat and live, and whether a better-paid job is open']);
+  rows.push(['Leaves town', `after ${leaving.graceDays} days with nobody in it working: a ${percentPrecise(leaving.dailyChance)} chance a day when broke, falling as savings cover more days of living costs, to ${percentPrecise(leaving.minDailyChance)} once they cover ${leaving.cushionDays}`, 'owners never leave for want of a job']);
+  rows.push(['Moves in', `a household (a single or a couple) when a job and a home are both free (${percentPrecise(migration.arriveChance)} chance a day for each open job)`, `arrives with ${money(migration.arriveCash)}; one adult takes the job`]);
+  rows.push(['Reconsiders', `${percentPrecise(choice.reconsiderShare)} of households a day`, 'where to shop, eat and live, and whether a better-paid job is open for each of its workers']);
   rows.push(['Choosing a place', `appeal = −${choice.priceWeight}·log(price) + ${choice.satisfactionWeight}·satisfaction + tastes − ${choice.busyWeight}·(how often too busy)`, `switching costs: shop or restaurant ${choice.switchCost}, home ${choice.moveCost}`]);
   return rows;
 }

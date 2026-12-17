@@ -1,11 +1,16 @@
 // households.js: Households: a day's needs and wellbeing, and their slow decisions (jobs, shops, homes, leaving town),
-// plus newcomers. A household works at a business's production line: household.job is the line's id.
+// plus newcomers. A household is one or two people; each person may work at a business's production line (person.job
+// is the line's id), and the household's income is the sum of its members' wages. Decisions about a person's job are
+// written to their household's decision log, under the person's name.
 
 import { formatPrice } from '../core/util.js';
 import { SETTINGS, qualityGoodLabel, qualityLabel, satisfaction } from '../core/config.js';
 import { NEEDS, NEED_BY_KEY, fullAmounts, scoreMetNeed, wellbeingParts } from './needs.js';
 import { newHousehold } from '../town.js';
-import { decide, freeHomes, isOpen, isOwner, log, occupants, rentals, staffOf, vacancies, wealth } from '../core/queries.js';
+import {
+  decide, freeHomes, hasWork, householdOf, householdWages, isOpen, isOwner, log, membersOf, occupants, rentals, staffOf,
+  vacancies, wealth,
+} from '../core/queries.js';
 import { categoryTotal, pay, withdraw } from '../core/ledger.js';
 import { appeal, choose } from './choice.js';
 import { buyService } from './production.js';
@@ -52,7 +57,7 @@ export function householdDay(town, household, room) {
       };
     }
   }
-  const wage = household.job ? town.byId[household.job].wage : 0;
+  const wage = householdWages(town, household);
   const dividends = categoryTotal(household.inByCategory, 'dividends');
   const rentIncome = categoryTotal(household.inByCategory, 'shelter');
   household.incomeEMA += (wage + dividends + rentIncome - household.incomeEMA) / SETTINGS.pricing.averagingDays;
@@ -134,8 +139,27 @@ export function leaveChance(household) {
 }
 
 /**
- * A household's slow decisions for the day: the unemployed look for work, a few reconsider where they shop, work and
- * live, and those out of work for a while may leave town.
+ * A person out of work looks for a job: with jobFindChance a day, they take the best-paid open job (a production line
+ * with a vacancy; ties: the first listed).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Person} person - the person looking for work
+ * @returns {void}
+ */
+export function lookForWork(town, person) {
+  const openJobs = vacancies(town);
+  if (!openJobs.length || town.rng() >= SETTINGS.migration.jobFindChance) return;
+  const employer = openJobs.sort((a, b) => b.wage - a.wage)[0];
+  person.job = employer.id;
+  person.jobSince = town.day;
+  decide(town, householdOf(town, person),
+    `${person.name} started at ${employer.name}: the best-paid open job, $${employer.wage.toFixed(0)} a day`);
+  log(town, `${person.name} starts work at ${employer.name}.`, 'good');
+}
+
+/**
+ * A household's slow decisions for the day: each member out of work looks for work, a few households reconsider where
+ * they shop, work and live, and those where nobody has worked for a while may leave town.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household deciding
@@ -144,36 +168,36 @@ export function leaveChance(household) {
 export function householdDecisions(town, household) {
   const rng = town.rng;
   const migration = SETTINGS.migration;
+  const members = membersOf(town, household);
 
-  // the unemployed take the best-paid open job (a production line with a vacancy)
-  if (!household.job) {
+  // each member out of work looks for a job; the household counts the days nobody in it has had one
+  for (const person of members) {
+    if (!person.job) lookForWork(town, person);
+  }
+  if (hasWork(town, household)) {
+    household.unempDays = 0;
+  } else {
     household.unempDays++;
-    const openJobs = vacancies(town).sort((a, b) => b.wage - a.wage);
-    if (openJobs.length && rng() < migration.jobFindChance) {
-      // like anyone looking for work, they take the best-paid open job (ties: the first listed)
-    const employer = openJobs.slice().sort((a, b) => b.wage - a.wage)[0];
-      household.job = employer.id;
-      household.jobSince = town.day;
-      household.unempDays = 0;
-      decide(town, household,
-        `Started at ${employer.name}: the best-paid open job, $${employer.wage.toFixed(0)} a day`);
-      log(town, `${household.name} starts work at ${employer.name}.`, 'good');
-    }
   }
 
   // a few households a day reconsider where they shop, eat, work and live
   if (rng() < SETTINGS.choice.reconsiderShare) {
     reconsiderShops(town, household);
-    reconsiderJob(town, household);
+    for (const person of members) {
+      reconsiderJob(town, person);
+    }
     reconsiderHome(town, household);
   }
 
-  // out of work for a while: each day a chance to leave town (taking any cash and leaving any debt), higher the less
-  // of a cushion their savings give them. Owners (of an open business, or of homes they rent out) live off that and
-  // stay.
-  const outOfWork = !household.job && !isOwner(town, household);
+  // nobody working for a while: each day a chance to leave town (taking any cash and leaving any debt), higher the
+  // less of a cushion their savings give them. Owners (of an open business, or of homes they rent out) live off that
+  // and stay.
+  const outOfWork = !hasWork(town, household) && !isOwner(town, household);
   if (outOfWork && household.unempDays > migration.leaving.graceDays && rng() < leaveChance(household)) {
     household.gone = true;
+    for (const person of members) {
+      person.gone = true;
+    }
     if (household.cash > 0) {
       pay(town, household.id, 'world', household.cash, 'leaves');
     } else {
@@ -221,39 +245,42 @@ export function reconsiderShops(town, household) {
 }
 
 /**
- * Take an open job (at another production line) that pays enough more (by betterJobPremium). The employer (the line
- * they work at) counter-offers if it can pay everyone it employs or wants to the new wage and still make money, unless
- * it has just cut wages.
+ * A person takes an open job (at another production line) that pays enough more (by betterJobPremium). The employer
+ * (the line they work at) counter-offers if it can pay everyone it employs or wants to the new wage and still make
+ * money, unless it has just cut wages.
  *
  * @param {Town} town - the simulation state
- * @param {Household} household - the household reconsidering its job
- * @param {boolean} [justCut] - true when its employer has just cut wages (so it won't counter-offer)
+ * @param {Person} person - the person reconsidering their job
+ * @param {boolean} [justCut] - true when their employer has just cut wages (so it won't counter-offer)
  * @returns {void}
  */
-export function reconsiderJob(town, household, justCut) {
-  if (!household.job) return;
-  const currentWage = town.byId[household.job].wage;
+export function reconsiderJob(town, person, justCut) {
+  if (!person.job) return;
+  const household = householdOf(town, person);
+  const currentWage = town.byId[person.job].wage;
   const better = vacancies(town)
     .filter(line => line.wage >= (1 + SETTINGS.migration.betterJobPremium) * currentWage)
     .sort((a, b) => b.wage - a.wage)[0];
   if (!better) return;
 
   // the employer counter-offers if it can pay everyone it employs or wants to the new wage and still make money
-  const employer = town.byId[household.job];
+  const employer = town.byId[person.job];
   const staff = Math.max(staffOf(town, employer).length, employer.wanted);
   const raise = (better.wage - employer.wage) * staff;
   if (!justCut && employer.profitEMA - raise >= 0 && better.wage <= affordableWage(town, employer)) {
     employer.wage = better.wage;
     decide(town, employer,
-      `Matched ${household.name}'s offer from ${better.name}: wage now $${employer.wage.toFixed(0)}`);
-    decide(town, household, `Stayed at ${employer.name}, which matched ${better.name}'s $${better.wage.toFixed(0)}`);
+      `Matched ${person.name}'s offer from ${better.name}: wage now $${employer.wage.toFixed(0)}`);
+    decide(town, household,
+      `${person.name} stayed at ${employer.name}, which matched ${better.name}'s $${better.wage.toFixed(0)}`);
     return;
   }
   decide(town, household,
-    `Left ${employer.name} for ${better.name}: $${better.wage.toFixed(0)} a day instead of $${currentWage.toFixed(0)}`);
-  decide(town, employer, `${household.name} left for better pay at ${better.name}`);
-  household.job = better.id;
-  household.jobSince = town.day;
+    `${person.name} left ${employer.name} for ${better.name}: $${better.wage.toFixed(0)} a day instead of ` +
+    `$${currentWage.toFixed(0)}`);
+  decide(town, employer, `${person.name} left for better pay at ${better.name}`);
+  person.job = better.id;
+  person.jobSince = town.day;
 }
 
 /**
@@ -297,8 +324,9 @@ export function reconsiderHome(town, household) {
 }
 
 /**
- * Newcomers: jobs pull people in, at most one a day, into the free home with the best quality for its price. If every
- * home is full while there are jobs, landlords see that as unmet demand.
+ * Newcomers: jobs pull people in, at most one household a day (a single or a couple, drawn from the mix), into the free
+ * home with the best quality for its price. One adult takes the best-paid open job; a second adult looks for work like
+ * anyone else. If every home is full while there are jobs, landlords see that as unmet demand.
  *
  * @param {Town} town - the simulation state
  * @returns {void}
@@ -321,7 +349,6 @@ export function arrivals(town) {
     const employer = openJobs.slice().sort((a, b) => b.wage - a.wage)[0];
     const newcomer = newHousehold(town, home.id, employer.id, 0);
     pay(town, 'world', newcomer.id, migration.arriveCash, 'arrives');
-    newcomer.jobSince = town.day;
     decide(town, newcomer, `Moved to ${home.name} from outside for a job at ${employer.name}`);
     log(town, `${newcomer.name} moves into ${home.name} for a job at ${employer.name}.`, 'good');
   }

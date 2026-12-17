@@ -6,7 +6,7 @@ import { SHOP_GOODS } from './economy/needs.js';
 import { updateWorld } from './economy/market.js';
 import { updateCulture } from './town.js';
 import {
-  businesses, households, isOpen, isUtility, productionLines, residences, sellers, staffOf, townMoney,
+  businesses, households, isOpen, isUtility, people, productionLines, residences, sellers, staffOf, townMoney,
 } from './core/queries.js';
 import { pay, ship, updateAverages } from './core/ledger.js';
 import {
@@ -43,12 +43,13 @@ export function step(town) {
   resetDailyCounters([...openLines, ...residences(town)]);
 
   // 1. what each line can make today (output cap, staff × speed, inputs × yield), and its yield
-  planToday(town, allHouseholds, openLines);
+  planToday(town, openLines);
 
-  // 2. wages: the price of labour, each line paying its own staff its own wage (from the business's till)
+  // 2. wages: the price of labour, each line paying its own staff its own wage (from the business's till), into each
+  // worker's household's budget
   for (const line of openLines) {
-    for (const household of staffOf(town, line)) {
-      pay(town, line.id, household.id, line.wage, 'wages');
+    for (const person of staffOf(town, line)) {
+      pay(town, line.id, person.household, line.wage, 'wages');
     }
   }
 
@@ -111,18 +112,18 @@ function resetDailyCounters(sellers) {
 }
 
 /**
- * Phase 1: workers turn up, utilities are settled together, every other line plans its capacity, local materials are
+ * Phase 1: workers turn up (a worker-day of labour from each person with a job at an open business, drawn as coming
+ * from their household), utilities are settled together, every other line plans its capacity, local materials are
  * reserved, and shops' and restaurants' lines plan how much to make.
  *
  * @param {Town} town - the simulation state
- * @param {Array<Household>} allHouseholds - the town's households
  * @param {Array<ProductionLine>} openLines - the open businesses' production lines
  * @returns {void}
  */
-function planToday(town, allHouseholds, openLines) {
-  for (const household of allHouseholds) {
-    if (household.job && isOpen(town.byId[household.job])) {
-      ship(town, household.id, household.job, 'labour', 1, null);
+function planToday(town, openLines) {
+  for (const person of people(town)) {
+    if (person.job && isOpen(town.byId[person.job])) {
+      ship(town, person.household, person.job, 'labour', 1, null);
     }
   }
   settleUtilities(town);

@@ -1,5 +1,5 @@
-// queries.js: Queries over the town (households, businesses and their production lines, staff, vacancies, free homes),
-// the event log, and input prices.
+// queries.js: Queries over the town (people, households, businesses and their production lines, staff, vacancies, free
+// homes), the event log, and input prices.
 //
 // Every query is cached in the town's index until a node is added or a tracked field changes (entities.js), so asking
 // again is free. Results that callers may sort or edit (staff, vacancies, free homes) are handed out as copies. The
@@ -54,6 +54,66 @@ export function households(town) {
   return cachedQuery(town, 'households', function () {
     return town.nodes.filter(node => node.kind === 'household' && !node.gone);
   });
+}
+
+/**
+ * People still living in town (the members of the households still here), in the order they arrived.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {Array<Person>} people still in town (shared; don't edit)
+ */
+export function people(town) {
+  return cachedQuery(town, 'people', function () {
+    return town.nodes.filter(node => node.kind === 'person' && !node.gone);
+  });
+}
+
+/**
+ * A household's members: its people, in order.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - a household
+ * @returns {Array<Person>} its people (a new list)
+ */
+export function membersOf(town, household) {
+  return household.members.map(id => town.byId[id]);
+}
+
+/**
+ * The household a person belongs to.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Person} person - a person
+ * @returns {Household} their household
+ */
+export function householdOf(town, person) {
+  return town.byId[person.household];
+}
+
+/**
+ * Whether anyone in a household has a job.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - a household
+ * @returns {boolean} true if at least one member has a job
+ */
+export function hasWork(town, household) {
+  return membersOf(town, household).some(person => Boolean(person.job));
+}
+
+/**
+ * A household's wages today: the sum of its members' wages.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - a household
+ * @returns {number} the daily wages of everyone in it with a job, in $
+ */
+export function householdWages(town, household) {
+  let total = 0;
+  for (const person of membersOf(town, household)) {
+    if (person.job) total += town.byId[person.job].wage;
+  }
+  return total;
 }
 
 /**
@@ -167,15 +227,15 @@ export function linesMaking(town, good) {
 // --- jobs and homes
 
 /**
- * Households grouped by the production line they work at, in household order.
+ * People grouped by the production line they work at, in the order they arrived.
  *
  * @param {Town} town - the simulation state
- * @returns {Map<string, Array<Household>>} staff by line id
+ * @returns {Map<string, Array<Person>>} staff by line id
  */
 export function staffByLine(town) {
   return cachedQuery(town, 'staff', function () {
-    const employed = households(town).filter(household => household.job);
-    return groupBy(employed, household => household.job);
+    const employed = people(town).filter(person => person.job);
+    return groupBy(employed, person => person.job);
   });
 }
 
@@ -192,18 +252,18 @@ export function staffCount(town, line) {
 }
 
 /**
- * A production line's staff, in household order; or, given a business, the staff of all its lines (line by line). A
- * copy, so callers may edit the list.
+ * A production line's staff (people), in the order they arrived; or, given a business, the staff of all its lines (line
+ * by line). A copy, so callers may edit the list.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine|Business} lineOrBusiness - a production line, or a business
- * @returns {Array<Household>} its staff, as a copy
+ * @returns {Array<Person>} its staff, as a copy
  */
 export function staffOf(town, lineOrBusiness) {
   if (lineOrBusiness.lines) {
     const everyone = [];
     for (const line of lineOrBusiness.lines) {
-      for (const household of staffOf(town, line)) everyone.push(household);
+      for (const person of staffOf(town, line)) everyone.push(person);
     }
     return everyone;
   }
@@ -254,14 +314,26 @@ export function freeHomes(town) {
 }
 
 /**
- * How many households in town have no job.
+ * The people in town without a job (looking for work).
  *
  * @param {Town} town - the simulation state
- * @returns {number} households with no job
+ * @returns {Array<Person>} people with no job (shared; don't edit)
  */
-export function unemployedCount(town) {
-  return cachedQuery(town, 'unemployed', function () {
-    return households(town).filter(household => !household.job).length;
+export function peopleOutOfWork(town) {
+  return cachedQuery(town, 'peopleOutOfWork', function () {
+    return people(town).filter(person => !person.job);
+  });
+}
+
+/**
+ * The households in town where nobody has a job: out of work, for leaving town and the unemployment numbers.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {Array<Household>} households with nobody working (shared; don't edit)
+ */
+export function householdsOutOfWork(town) {
+  return cachedQuery(town, 'householdsOutOfWork', function () {
+    return households(town).filter(household => !hasWork(town, household));
   });
 }
 

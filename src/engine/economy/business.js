@@ -10,8 +10,8 @@ import {
 import { exportPrice } from './market.js';
 import { newBusiness, openingPrice } from '../town.js';
 import {
-  cachedQuery, decide, businesses, freeHomes, households, isOpen, isUtility, linesMaking, localInvestor, log,
-  occupants, productionLines, staffCount, staffOf, unemployedCount, vacancies, wealth,
+  cachedQuery, decide, businesses, freeHomes, householdOf, households, isOpen, isUtility, linesMaking, localInvestor, log,
+  occupants, people, peopleOutOfWork, productionLines, staffCount, staffOf, vacancies, wealth,
 } from '../core/queries.js';
 import { pay, spend } from '../core/ledger.js';
 import { reconsiderJob } from './households.js';
@@ -45,13 +45,14 @@ export function lowestWage(town, education) {
  * The typical (median) wage a worker in town earns, or null if nobody works here.
  *
  * @param {Town} town - the simulation state
- * @returns {number|null} the median daily wage over every worker, in $, or null if nobody works here
+ * @returns {number|null} the median daily wage over every worker (each person with a job), in $, or null if nobody
+ *   works here
  */
 export function typicalWage(town) {
   return cachedQuery(town, 'typicalWage', function () {
     const wages = [];
-    for (const household of households(town)) {
-      const employer = household.job && town.byId[household.job];
+    for (const person of people(town)) {
+      const employer = person.job && town.byId[person.job];
       if (employer) wages.push(employer.wage);
     }
     if (!wages.length) return null;
@@ -209,7 +210,7 @@ export function businessDecisions(town, business) {
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line deciding
- * @param {Array<Household>} staff - its staff today; edited in place as people leave
+ * @param {Array<Person>} staff - its staff today; edited in place as people leave
  * @returns {void}
  */
 export function lineDecisions(town, line, staff) {
@@ -278,7 +279,7 @@ function decideWhileClosed(town, business) {
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - a production line that wants more staff than it has
- * @param {Array<Household>} staff - its staff today
+ * @param {Array<Person>} staff - its staff today
  * @returns {void}
  */
 function setWageWhileHiring(town, line, staff) {
@@ -299,7 +300,7 @@ function setWageWhileHiring(town, line, staff) {
 
   // a line with no staff at all, when the only way to find someone is to tempt them from another job (nobody is out of
   // work and there's no free home for a newcomer), offers a premium over the town's median wage, if it can afford it
-  if (staff.length === 0 && unemployedCount(town) === 0 && !freeHomes(town).length) {
+  if (staff.length === 0 && peopleOutOfWork(town).length === 0 && !freeHomes(town).length) {
     const medianWage = typicalWage(town) ?? line.wage;
     const offer = Math.min(affordableWage(town, line), medianWage * (1 + wages.poachPremium));
     if (offer > line.wage * 1.001) {
@@ -323,7 +324,7 @@ function setWageWhileHiring(town, line, staff) {
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - a production line with all the staff it wants
- * @param {Array<Household>} staff - its staff today; refilled in place with whoever stays after a cut
+ * @param {Array<Person>} staff - its staff today; refilled in place with whoever stays after a cut
  * @returns {void}
  */
 function cutPayIfNeeded(town, line, staff) {
@@ -349,9 +350,9 @@ function cutPayIfNeeded(town, line, staff) {
     }
     const change = `$${oldWage.toFixed(0)} → $${line.wage.toFixed(0)} a day`;
     decide(town, line, `Cut the wage ${percent(wages.cutShare)}, ${change}: ${reason}`);
-    for (const household of staff) {
-      decide(town, household, `Pay cut at ${line.name}: ${change}`);
-      reconsiderJob(town, household, true);
+    for (const person of staff) {
+      decide(town, householdOf(town, person), `${person.name}'s pay cut at ${line.name}: ${change}`);
+      reconsiderJob(town, person, true);
     }
     staff.splice(0, staff.length, ...staffOf(town, line));
   }
@@ -378,7 +379,7 @@ function townIsShortOf(town, line) {
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line deciding
- * @param {Array<Household>} staff - its staff today
+ * @param {Array<Person>} staff - its staff today
  * @param {boolean} short - whether the town is short of what it makes (townIsShortOf)
  * @returns {void}
  */
@@ -422,7 +423,7 @@ function considerHiring(town, line, staff, short) {
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line deciding
- * @param {Array<Household>} staff - its staff today
+ * @param {Array<Person>} staff - its staff today
  * @returns {string|null} the reason, for its decision log, or null if it should keep everyone
  */
 function reasonToMakeLess(town, line, staff) {
@@ -450,13 +451,12 @@ function reasonToMakeLess(town, line, staff) {
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line employing them
- * @param {Array<Household>} staff - today's staff list for this line; edited in place
- * @returns {Household} the worker who was let go
+ * @param {Array<Person>} staff - today's staff list for this line; edited in place
+ * @returns {Person} the worker who was let go
  */
 function letLastWorkerGo(town, line, staff) {
   const worker = staff[staff.length - 1];
   worker.job = null;
-  worker.unempDays = 0;
   line.wanted = staff.length - 1;
   staff.pop();
   return worker;
@@ -468,7 +468,7 @@ function letLastWorkerGo(town, line, staff) {
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line deciding
- * @param {Array<Household>} staff - its staff today; the worker let go is removed from the end
+ * @param {Array<Person>} staff - its staff today; the worker let go is removed from the end
  * @returns {void}
  */
 function considerMakingLess(town, line, staff) {
@@ -476,7 +476,7 @@ function considerMakingLess(town, line, staff) {
   if (why && town.rng() < SETTINGS.layoffs.dailyChance) {
     const worker = letLastWorkerGo(town, line, staff);
     decide(town, line, `Let ${worker.name} go: ${why}`);
-    decide(town, worker, `Let go by ${line.name}: it is making less`);
+    decide(town, householdOf(town, worker), `${worker.name} was let go by ${line.name}: it is making less`);
     log(town, `${line.name} lets ${worker.name} go to make less.`, 'warn');
   }
 }
@@ -487,7 +487,7 @@ function considerMakingLess(town, line, staff) {
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line deciding
- * @param {Array<Household>} staff - its staff today; the worker laid off is removed from the end
+ * @param {Array<Person>} staff - its staff today; the worker laid off is removed from the end
  * @param {boolean} short - whether the town is short of what it makes (townIsShortOf)
  * @returns {void}
  */
@@ -502,7 +502,7 @@ function considerLayoff(town, line, staff, short) {
   ) {
     const worker = letLastWorkerGo(town, line, staff);
     decide(town, line, `Laid off ${worker.name}: losing $${Math.round(-line.profitEMA)} a day`);
-    decide(town, worker, `Laid off by ${line.name}, which was losing money`);
+    decide(town, householdOf(town, worker), `${worker.name} was laid off by ${line.name}, which was losing money`);
     log(town, `${line.name} lays off ${worker.name}.`, 'warn');
     if (staff.length === 0) pauseLine(town, line);
   }
@@ -592,14 +592,14 @@ function considerClosing(town, business) {
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line
- * @param {Array<Household>} staff - its staff
+ * @param {Array<Person>} staff - its staff
  * @returns {string} the status text
  */
 function statusOf(town, line, staff) {
   if (!line.open) return 'Closed';
   if (staff.length === 0) return 'No staff, so it can’t make anything';
   if (line.wanted > staff.length) {
-    if (unemployedCount(town) > 0 || freeHomes(town).length) return 'Hiring';
+    if (peopleOutOfWork(town).length > 0 || freeHomes(town).length) return 'Hiring';
     return 'Wants to hire, but no one is free and there are no empty homes';
   }
   if (line.profitEMA < 0) return 'Losing money';
@@ -628,7 +628,7 @@ export const SELF_OPENED_GOODS = [...new Set(SELF_OPENING_TYPES.flatMap(type => 
  */
 export function openNewBusinesses(town) {
   // only if someone could work there: people out of work plus room for newcomers, beyond the jobs already open
-  const outOfWork = households(town).filter(household => !household.job).length;
+  const outOfWork = peopleOutOfWork(town).length;
   const roomForNewcomers = freeHomes(town).reduce((total, home) => total + home.cap - occupants(town, home), 0);
   const free = outOfWork + roomForNewcomers;
   const openJobs = vacancies(town)
@@ -786,10 +786,9 @@ export function closeBusiness(town, business, why) {
   for (const line of business.lines) {
     line.wanted = 0;
   }
-  for (const household of staff) {
-    household.job = null;
-    household.unempDays = 0;
-    decide(town, household, `Lost job: ${business.name} closed`);
+  for (const person of staff) {
+    person.job = null;
+    decide(town, householdOf(town, person), `${person.name} lost their job: ${business.name} closed`);
   }
   // debts: a local owner pays what they can (cash, then bank savings); outside creditors write off the rest
   let owner = null;

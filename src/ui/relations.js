@@ -2,22 +2,23 @@
 // eat; owners to what they own; businesses to their suppliers and the outside world. The graph draws every edge; the
 // map draws the selected building's.
 
-import { GOODS, households, isOpen, isUtilityGood } from '../engine/index.js';
+import { GOODS, households, isOpen, isUtilityGood, membersOf } from '../engine/index.js';
 import { app } from './state.js';
 
 /**
- * Whether a node is still part of the town (households that left and businesses closed for good are gone).
+ * Whether a node is drawn and listed: still part of the town (households that left and businesses closed for good are
+ * gone), and not a person (people show as their household until they walk the map).
  *
  * @param {object} node - any node
  * @returns {boolean} true if it should be drawn
  */
 export function isVisible(node) {
-  return !node.gone;
+  return !node.gone && node.kind !== 'person';
 }
 
 /**
  * The node to draw or inspect for an id. Jobs, purchases, shipments and flows can name a business's production line
- * ('n12:kitchen'); the views show the business.
+ * ('n12:kitchen'); the views show the business. A person shows as their household.
  *
  * @param {string} id - a node's or a production line's id
  * @returns {object|undefined} the node
@@ -26,6 +27,9 @@ export function mapNode(id) {
   const node = app.town.byId[id];
   if (node && node.business) {
     return node.business;
+  }
+  if (node && node.kind === 'person') {
+    return app.town.byId[node.household];
   }
   return node;
 }
@@ -42,8 +46,10 @@ export function edges() {
   const list = [];
   for (const household of households(town)) {
     list.push({ a: household, b: town.byId[household.home], type: 'home' });
-    if (household.job) {
-      list.push({ a: household, b: mapNode(household.job), type: 'work' });
+    for (const person of membersOf(town, household)) {
+      if (person.job) {
+        list.push({ a: household, b: mapNode(person.job), type: 'work' });
+      }
     }
     const usedIds = Object.values(household.usedMost || {}).filter(Boolean);
     const places = new Set(usedIds.map(mapNode));

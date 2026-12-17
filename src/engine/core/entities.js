@@ -1,6 +1,9 @@
 // entities.js: The things in a town, as classes. Every node shares Entity (an id, a name, cash, flows and a decision log);
-// Household, Business, Home and Outside add their own defaults. `kind` stays a plain field ('household', 'firm',
-// 'residence', 'world') because the page and the config files use it.
+// Person, Household, Business, Home and Outside add their own defaults. `kind` stays a plain field ('person',
+// 'household', 'firm', 'residence', 'world') because the page and the config files use it.
+//
+// A household is one or two PEOPLE (Person) sharing one budget, one home and one set of attitudes. Money is the
+// household's: a person holds no cash, and their wage is paid to their household. A job belongs to a person.
 //
 // A business runs one or more PRODUCTION LINES (ProductionLine): each makes one product by one recipe, with its own staff, wage,
 // price, capacity and daily tallies. The business holds what the lines share: one till (cash), one owner, one quality,
@@ -11,7 +14,7 @@
 // TRACKED fields are the ones the town's queries depend on (who works where, who lives where, which businesses are open,
 // how many staff each line wants, what it pays, who owns what). Setting one to a new value tells the town's index, which
 // drops its cached query results (queries.js). So queries are computed once per change instead of once per call, and
-// code can keep assigning `household.job = line.id` as before.
+// code can simply assign `person.job = line.id`.
 
 /**
  * The whole simulation state for one town, made by createTown() (town.js). Every sim function takes it first.
@@ -19,7 +22,8 @@
  * @typedef {object} Town
  * @property {number} day - days since the start
  * @property {function(): number} rng - the town's random numbers in [0, 1); every random draw goes through it
- * @property {Array<Entity>} nodes - every household, business, home and the outside world, in the order they were added
+ * @property {Array<Entity>} nodes - every person, household, business, home and the outside world, in the order they
+ *   were added
  * @property {Object<string, Entity>} byId - the same nodes by id ('world' is the outside world)
  * @property {TownIndex} index - cached query results (queries.js)
  * @property {function(object): Entity} add - adds a node made from a plain description ({kind, ...})
@@ -34,7 +38,10 @@
  */
 
 /** Fields of a node the town's cached queries depend on; setting one to a new value drops the cache. */
-export const TRACKED_FIELDS = ['job', 'home', 'gone', 'open', 'owner', 'landlord'];
+export const TRACKED_FIELDS = ['home', 'gone', 'open', 'owner', 'landlord'];
+
+/** Fields of a person the town's cached queries depend on (who works where), on top of TRACKED_FIELDS. */
+export const PERSON_TRACKED_FIELDS = ['job'];
 
 /** Fields of a production line the town's cached queries depend on (vacancies, wages). */
 export const LINE_TRACKED_FIELDS = ['wanted', 'wage'];
@@ -92,11 +99,22 @@ export class Entity extends Tracked {}
 defineTrackedFields(Entity.prototype, TRACKED_FIELDS);
 
 /**
- * A household: shares a budget, a home and a job; meets its needs (needs.jsonc) each day. Its traits and att (attitudes)
- * are drawn once; needs (what its home and utilities gave it today), shopping (today's shopping) and needsToday (every
- * need, scored) are filled in each day. kind 'household'.
+ * A household: one or two adults (members: their ids, in order) sharing a budget, a home and their attitudes; meets
+ * its needs (needs.jsonc) each day. Its income is the sum of its members' wages. Its att (attitudes) are drawn once,
+ * and its traits are its members' combined (combinedTraits in needs.js); needs (what its home and utilities gave it
+ * today), shopping (today's shopping) and needsToday (every need, scored) are filled in each day. unempDays counts
+ * the days nobody in it has had a job. kind 'household'.
  */
 export class Household extends Entity {}
+
+/**
+ * A person: an adult in a household (household: its id), with their own traits (needs.jsonc, drawn once) and a job
+ * (job: a production line's id, or null while looking for work; jobSince: the day they started). A person holds no
+ * cash: their wage goes to their household. kind 'person'.
+ */
+export class Person extends Entity {}
+
+defineTrackedFields(Person.prototype, PERSON_TRACKED_FIELDS);
 
 /**
  * A business (shop, restaurant, farm, utility, exporter) of one kind from the business catalogue (its type): runs one
@@ -116,7 +134,7 @@ export class Business extends Entity {
 /**
  * A production line inside a business: one recipe (its recipeKey, adds: the properties it adds to what it makes, such
  * as a cuisine, with addsKey naming them, and profile: its set-up from the business catalogue), its own staff
- * (households whose job is its id), wage, price, capacity and today's tallies. Lines of one business hire, set wages
+ * (people whose job is its id), wage, price, capacity and today's tallies. Lines of one business hire, set wages
  * and set prices separately, but share the business's till, owner, quality and open/closed state
  * (FORWARDED_TO_BUSINESS). A line that let its last worker go while losing money is paused: it doesn't hire
  * until one worker would pay for themselves again.
@@ -169,13 +187,13 @@ export class Home extends Entity {}
 export class Outside extends Entity {}
 
 /** The class for each kind of node. */
-export const ENTITY_CLASSES = { household: Household, firm: Business, residence: Home, world: Outside };
+export const ENTITY_CLASSES = { person: Person, household: Household, firm: Business, residence: Home, world: Outside };
 
 /**
  * Create a node of the right class from a plain description.
  *
  * @param {TownIndex} index - the town's query cache
- * @param {object} props - the node's fields, including kind ('household', 'firm', 'residence' or 'world')
+ * @param {object} props - the node's fields, including kind ('person', 'household', 'firm', 'residence' or 'world')
  * @returns {Entity} the new node (not yet added to the town; town.add does that)
  */
 export function makeEntity(index, props) {

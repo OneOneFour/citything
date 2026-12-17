@@ -2,7 +2,7 @@
 // graph positions, each relationship an edge, goods moving along the edges as icons marked by their quality. Tap a
 // node to select it.
 
-import { GOODS, households, productOf, qualityLabel, staffOf } from '../engine/index.js';
+import { GOODS, hasWork, households, productOf, qualityLabel, staffOf } from '../engine/index.js';
 import { app } from './state.js';
 import { EDGE_COLOR, edges, isVisible, mapNode, relatedIds, shipmentShows } from './relations.js';
 import { QUALITY_STYLE, BODY_FONT, drawEmoji, drawGoodBadge } from './canvas-kit.js';
@@ -591,7 +591,8 @@ function drawNodeLabels(node, x, y, radius, small, closed) {
 }
 
 /**
- * Draws a household: a dot (filled if it has a job, hollow and red-rimmed if not) with a ring for its wellbeing.
+ * Draws a household: a dot (filled if anyone in it has a job, hollow and red-rimmed if not) with a ring for its
+ * wellbeing.
  *
  * @param {Household} household - the household
  * @param {boolean} dimmed - whether it's outside the selection's neighbourhood
@@ -620,7 +621,7 @@ function drawHousehold(household, dimmed) {
   context.stroke();
   context.fillStyle = colors.panel;
   context.strokeStyle = colors.bad;
-  if (household.job) {
+  if (hasWork(app.town, household)) {
     context.fillStyle = colors.ink;
     context.strokeStyle = colors.ink;
   }

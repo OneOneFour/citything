@@ -4,7 +4,7 @@ import { sum } from '../core/util.js';
 import { GOODS, QUALITY_KEYS, SETTINGS, WORLD, productOf } from '../core/config.js';
 import { exportPrice, importPrice } from './market.js';
 import { logistic, residentMeans } from '../town.js';
-import { households, sellers, townMoney } from '../core/queries.js';
+import { households, householdsOutOfWork, people, peopleOutOfWork, sellers, townMoney } from '../core/queries.js';
 import { ATTITUDE_KEYS, NEED_BY_KEY, TRAIT_KEYS } from './needs.js';
 
 // --- the money check and the history used by the charts
@@ -34,7 +34,6 @@ export function recordHistory(town, moneyBefore) {
     exports = exports + (town.worldToday.in[good] || 0);
   }
 
-  const unemployed = allHouseholds.filter(household => !household.job).length;
   let totalWellbeing = 0;
   for (const household of allHouseholds) {
     totalWellbeing = totalWellbeing + household.wb;
@@ -44,7 +43,9 @@ export function recordHistory(town, moneyBefore) {
     day: town.day,
     money: moneyAfter,
     pop: allHouseholds.length,
-    unemp: unemployed,
+    people: people(town).length,
+    unemp: peopleOutOfWork(town).length,
+    unempHouseholds: householdsOutOfWork(town).length,
     wIn: sum(town.worldToday.in),
     wOut: sum(town.worldToday.out),
     exports,
@@ -134,7 +135,7 @@ export function recordPrices(town) {
 /**
  * For the harness and the town panel: how well each need is met on average (units had ÷ units wanted, over the
  * households that have it), what share of households have each unlockable need, the residents' mean attitudes (plus
- * the outside culture's mean, which newcomers half draw from) and their mean traits.
+ * the outside culture's mean, which newcomers half draw from) and people's mean traits (each person's own).
  *
  * @param {Town} town - the simulation state
  * @returns {{needs: Object<string, number>, attitudes: Object<string, number>}} average fill by need key (plus
@@ -190,12 +191,13 @@ export function wantsReport(town) {
   for (const key of ATTITUDE_KEYS) {
     attitudes[key] = residents[key] ?? NaN;
   }
+  const everyone = people(town);
   for (const traitKey of TRAIT_KEYS) {
     let total = 0;
-    for (const household of allHouseholds) {
-      total = total + household.traits[traitKey];
+    for (const person of everyone) {
+      total = total + person.traits[traitKey];
     }
-    attitudes[traitKey] = total / Math.max(1, allHouseholds.length);
+    attitudes[traitKey] = total / Math.max(1, everyone.length);
   }
   for (const key of ATTITUDE_KEYS) {
     attitudes['outside_' + key] = logistic(town.culture.outside[key]);

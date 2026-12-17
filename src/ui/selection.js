@@ -1,4 +1,4 @@
-// selection.js: Selecting a node (a business, home, household or the outside world). The map, the graph and the
+// selection.js: Selecting a node (a business, home, household or the outside world; a person selects their household). The map, the graph and the
 // inspector card each listen, so a click anywhere (on the map, on the graph, or on a link in the card or a panel) does
 // the same thing everywhere.
 
@@ -17,8 +17,8 @@ export function onSelect(listener) {
 }
 
 /**
- * Selects a node. A production line selects its business. Options say what else to do: pan the map to it ({pan:
- * true}), and which view the click came from.
+ * Selects a node. A production line selects its business, and a person their household (people have no card of their
+ * own yet). Options say what else to do: pan the map to it ({pan: true}), and which view the click came from.
  *
  * @param {object|null} node - the node to select, or null to clear the selection
  * @param {{pan?: boolean, from?: string}} [options] - what else to do
@@ -28,6 +28,9 @@ export function selectNode(node, options) {
   let target = node || null;
   if (target && target.business) {
     target = target.business;
+  }
+  if (target && target.kind === 'person') {
+    target = app.town.byId[target.household];
   }
   app.selected = target;
   for (const listener of listeners) {

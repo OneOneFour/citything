@@ -2,8 +2,10 @@
  // Starting towns. 'default' is the one the page opens with. In each town, owners and landlords are 'world', 'occupant'
  // (an owner-occupier) or 'household:N' (the Nth household, counting from 0); businesses name an entry of the business
  // catalogue (type, in economy.jsonc); homes name a home type (homeType, in economy.jsonc homeTypes) and their cap must
- // be that type's number of homes; jobs name a business by its ref (the household works on its first production line).
- // x and y place each building in the graph view (0 to 1 across and down).
+ // be that type's number of homes; jobs name a business by its ref. Each listed household becomes a single or a couple
+ // (drawn from the mix in needs.jsonc with the town's seed): its first adult takes the listed job (on the business's
+ // first production line) and a second adult starts out looking for work. x and y place each building in the graph
+ // view (0 to 1 across and down).
  "default": "riverside",
  "towns": {
   "riverside": {

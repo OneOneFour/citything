@@ -16,8 +16,8 @@ import {
 import { sell, trade } from '../core/ledger.js';
 
 /**
- * How fast a production line's staff work on average (each worker's speed comes from their wellbeing). A line with no
- * staff counts as full speed.
+ * How fast a production line's staff work on average (each worker's speed comes from their household's wellbeing). A
+ * line with no staff counts as full speed.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line whose staff to average
@@ -27,8 +27,8 @@ export function averageStaffSpeed(town, line) {
   const staff = staffOf(town, line);
   if (!staff.length) return 1;
   let totalSpeed = 0;
-  for (const household of staff) {
-    totalSpeed = totalSpeed + staffSpeed(household.wb);
+  for (const person of staff) {
+    totalSpeed = totalSpeed + staffSpeed(town.byId[person.household].wb);
   }
   return totalSpeed / staff.length;
 }

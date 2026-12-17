@@ -1,7 +1,7 @@
 // Page smoke test: opens tiny-town.html in headless Chrome at 1400×900, lets it run for a few seconds, and reports any
-// JavaScript errors plus a few numbers read off the top bar (day, households). Then it clicks a building on the map and
-// checks its inspector card opens with content. Fails if there was an error, the day didn't advance or the card didn't
-// open.
+// JavaScript errors plus a few numbers read off the top bar (day, households, people). Then it clicks a building on the
+// map and checks its inspector card opens with content, and opens a couple's card and checks it lists both people.
+// Fails if there was an error, the day didn't advance or a card didn't open as it should.
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
 
@@ -85,6 +85,26 @@ async function clickABuilding(client) {
   return Object.assign({ clicked: target.name }, JSON.parse(read.result.value));
 }
 
+// Selects a household of two people and reads its card: whether it shows the "People" list with both names.
+async function openACouple(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(() => {
+      const page = window.tinyTown;
+      const town = page.app.town;
+      const couple = town.nodes.find(node => node.kind === 'household' && !node.gone && node.members.length === 2);
+      if (!couple) return JSON.stringify({ found: false });
+      page.selectNode(couple);
+      const body = document.querySelector('#card .card-body');
+      const html = body ? body.innerHTML : '';
+      const names = couple.members.map(id => town.byId[id].name);
+      return JSON.stringify({ found: true, name: couple.name, people: html.includes('<h3>People</h3>'),
+                              bothNamed: names.every(name => html.includes(name)) });
+    })()`,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
 const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiny-town-chrome-'));
 const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', `--remote-debugging-port=${PORT}`,
   `--user-data-dir=${profileDir}`, 'about:blank'], { stdio: 'ignore' });
@@ -108,6 +128,7 @@ try {
   const read = await client.send('Runtime.evaluate', {
     expression: `JSON.stringify({ day: document.querySelector('#s-day')?.textContent,
                                   households: document.querySelector('#s-pop')?.textContent,
+                                  people: document.querySelector('#s-people')?.textContent,
                                   title: document.title })`,
     returnByValue: true,
   });
@@ -115,6 +136,9 @@ try {
   console.log('page:', numbers);
   const card = await clickABuilding(client);
   console.log('card:', card);
+  await sleep(300);
+  const couple = await openACouple(client);
+  console.log('couple:', couple);
   client.close();
   if (errors.length) {
     console.log('JavaScript errors:\n  ' + errors.join('\n  '));
@@ -125,8 +149,11 @@ try {
   } else if (!card.open || !card.title || card.length < 200) {
     console.log('Clicking a building on the map did not open its card with content.');
     process.exitCode = 1;
+  } else if (!couple.found || !couple.people || !couple.bothNamed) {
+    console.log('A couple’s card did not list both of its people.');
+    process.exitCode = 1;
   } else {
-    console.log('OK: no errors, the town is running, and a building’s card opens.');
+    console.log('OK: no errors, the town is running, a building’s card opens, and a couple’s card lists its people.');
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

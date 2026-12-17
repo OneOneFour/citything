@@ -1,6 +1,18 @@
-// What households need and want, what each household is like (its traits) and how much it likes things (its attitudes).
+// Who households are (their mix of adults), what they need and want, what each person is like (their traits) and how
+// much each household likes things (its attitudes).
 // This is JSON with comments (// and /* */) and trailing commas allowed. A new need or want needs no code: add an entry.
 {
+  // HOUSEHOLDS: one or two adults sharing one budget, one home, one stock of groceries and one set of attitudes. Each
+  // new household (a newcomer, or each household listed in a starting town) draws its kind from this mix: share = its
+  // chance, adults = how many adults it has. Every adult can work; a household leaves town only when nobody in it has
+  // a job. Children and seniors come with the school (Phase 3).
+  "households": {
+    "mix": {
+      "single": {"label": "Single", "adults": 1, "share": 0.45},
+      "couple": {"label": "Couple", "adults": 2, "share": 0.55}
+    }
+  },
+
   // NEEDS, in order: the order they're counted and shown. Each day a household first has its home (needs metBy "home"),
   // then buys its utilities (must-meet needs that count a good marked utility in economy.jsonc: that amount each day,
   // from local utilities first, then the outside world), then shops for everything else with one planner.
@@ -63,22 +75,24 @@
                     "level": 5, "feeds": "contentment", "weight": 0.7, "curve": 1.5, "unlock": {"afterDays": 120, "minIncome": 90}}
   },
 
-  // TRAITS: each household draws these once, when it arrives, in this order. Draws:
+  // TRAITS: each person draws these once, when they arrive, in this order. The household's trait combines its members'
+  // ("combine"): "sum" adds them up (a couple eating 3 and 2 portions wants 5, so a need whose amount is a trait is the
+  // sum of its members' amounts), "average" takes their mean (one value of money for the shared budget). Draws:
   //   "wholeNumber"  a whole number in range, both ends included, all equally likely
   //   "count"        how many of 'of' (another trait) come up, each with chance 'chance' (an attitude: its liking)
   //   "logUniform"   between the two values in range, log-uniform (as many at the low end as at the high)
-  // Its attitudes are drawn just before the first trait that uses one.
+  // A count's chance uses the household's attitudes, which are drawn before its members' traits.
   "traits": {
-    "portions":   {"label": "Portions a day",  "draw": "wholeNumber", "range": [2, 4]},
-    "mealsOut":   {"label": "Meals out a day", "draw": "count", "of": "portions", "chance": {"attitude": "eatOut"}},
+    "portions":   {"label": "Portions a day",  "draw": "wholeNumber", "range": [2, 4], "combine": "sum"},
+    "mealsOut":   {"label": "Meals out a day", "draw": "count", "of": "portions", "chance": {"attitude": "eatOut"}, "combine": "sum"},
     // the least value an extra dollar must buy for it to spend it, at $100 a day of income (scaled by $100 ÷ its income;
     // see shopping in settings.jsonc). The planner uses this trait.
-    "moneyValue": {"label": "Value of money",  "draw": "logUniform", "range": [0.006, 0.06]}
+    "moneyValue": {"label": "Value of money",  "draw": "logUniform", "range": [0.006, 0.06], "combine": "average"}
   },
 
-  // ATTITUDES: each household draws, once, a liking between 0 and 1 for each: liking = logistic(m + spread × a standard
-  // normal), where m is the logit of the culture's typical (median) liking; 'mean' is that median at the start. label:
-  // what it's a liking for, as it reads in a sentence ("its liking for eating out").
+  // ATTITUDES: shared tastes. Each household (not each person) draws, once, a liking between 0 and 1 for each: liking =
+  // logistic(m + spread × a standard normal), where m is the logit of the culture's typical (median) liking; 'mean' is
+  // that median at the start. label: what it's a liking for, as it reads in a sentence ("its liking for eating out").
   "attitudes": {
     "eatOut":   {"label": "eating out",  "mean": 0.45, "spread": 1.0},
     "asian":    {"label": "Asian food",  "mean": 0.25, "spread": 1.2},

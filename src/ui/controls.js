@@ -3,8 +3,8 @@
 // tool opens a small panel (a flyout) next to the palette.
 
 import {
-  BUSINESS_TYPES, HOMES, HOME_TYPES, QUALITY_KEYS, STARTING_TOWNS, actions, businesses, households, townMoney,
-  typeQualities,
+  BUSINESS_TYPES, HOMES, HOME_TYPES, QUALITY_KEYS, STARTING_TOWNS, actions, businesses, households, people,
+  peopleOutOfWork, townMoney, typeQualities,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { money, percentText, qualityName } from './format.js';
@@ -90,8 +90,8 @@ function initClock() {
 }
 
 /**
- * Shows the town's key numbers in the top bar: day, households, out of work, money in town, net from outside a day,
- * average wellbeing (30-day averages), and a warning if the money check ever failed.
+ * Shows the town's key numbers in the top bar: day, households, people, people out of work, money in town, net from
+ * outside a day, average wellbeing (30-day averages), and a warning if the money check ever failed.
  *
  * @returns {void}
  */
@@ -114,7 +114,8 @@ export function renderStats() {
   }
   element('#s-day').textContent = town.day;
   element('#s-pop').textContent = all.length;
-  element('#s-unemp').textContent = all.filter(household => !household.job).length;
+  element('#s-people').textContent = people(town).length;
+  element('#s-unemp').textContent = peopleOutOfWork(town).length;
   element('#s-money').textContent = money(townMoney(town));
   const net = average('wIn') - average('wOut');
   let sign = '+';

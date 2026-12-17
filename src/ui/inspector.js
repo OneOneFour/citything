@@ -1,13 +1,13 @@
 // inspector.js: The inspector's views, as HTML: a business (its money, then one block per production line), a
-// household, a home and the outside world. Every view has the same shape: name → one subtitle line → key numbers → one
+// household (and its people), a home and the outside world. Every view has the same shape: name → one subtitle line → key numbers → one
 // status sentence → details → recent decisions. The floating card (card.js) shows them.
 
 import {
   BUSINESS_TYPES, GOODS, HOMES, LOCAL_MATERIALS, NEED_BY_KEY, QUALITY_KEYS, ROLES, SETTINGS, SHOP_GOODS, UTILITIES,
   WORLD, actions, affordableWage, amountInWords, basicLevel, closingChance, countsInWords, educationLabel,
-  exportPrice, freeHomes, households, importPrice, isExporter, isLocalOnly, isUtility, isUtilityGood, leaveChance,
-  linesMaking, livingCost, materialOf, maxWorkersOf, productOf, propertiesLabel, qualityIndex, recipeOf, staffOf,
-  staffSpeed, sum, vacancies, wealth,
+  exportPrice, freeHomes, hasWork, householdOf, householdWages, households, importPrice, isExporter, isLocalOnly,
+  isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, materialOf, maxWorkersOf, membersOf,
+  peopleOutOfWork, productOf, propertiesLabel, qualityIndex, recipeOf, staffOf, staffSpeed, sum, vacancies, wealth,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -190,7 +190,7 @@ function lineStatus(line) {
     }
   }
   let action = '';
-  const someoneFree = households(town).some(household => !household.job) || freeHomes(town).length;
+  const someoneFree = peopleOutOfWork(town).length > 0 || freeHomes(town).length;
   const wages = SETTINGS.wages;
   const product = productOf(line);
   const madeLess = isFinite(line.capT) && (line.made || 0) < 0.97 * line.capT;
@@ -288,7 +288,7 @@ function efficiencyBreakdown(line, recipe) {
   const parts = [];
   let faces = '👷';
   if (staff.length) {
-    faces = staff.map(worker => face(worker.wb)).join('');
+    faces = staff.map(worker => face(householdOf(app.town, worker).wb)).join('');
   }
   parts.push(`<span class="ef" title="Staff wellbeing: each worker gets that share of a worker-day done">${faces} <b>${percentText(speed)}</b></span>`);
   if (material) {
@@ -643,7 +643,8 @@ function supplyDemand(line) {
 
 /**
  * A line's workers: a slot for each job up to its crew cap (filled = staff, outline = an open job, red = a job it isn't
- * hiring for), named by the role ("Baristas"); a face per worker; and what each makes a day.
+ * hiring for), named by the role ("Baristas"); a row per worker (a person, linked to their household's card, with a face
+ * for their household's wellbeing); and what each makes a day.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
@@ -672,7 +673,8 @@ function staffBlock(line) {
     if (isNew) {
       newTag = ' <span class="new">new</span>';
     }
-    return `<li><span class="face" title="wellbeing ${percentText(worker.wb)}">${face(worker.wb)}</span><span class="nm">${link(worker.id)}${newTag}</span><span class="muted">${money(line.wage)}/day · ${percentText(worker.wb)} wellbeing</span></li>`;
+    const wellbeing = householdOf(town, worker).wb;
+    return `<li><span class="face" title="wellbeing ${percentText(wellbeing)}">${face(wellbeing)}</span><span class="nm">${link(worker.id)}${newTag}</span><span class="muted">${money(line.wage)}/day · ${percentText(wellbeing)} wellbeing</span></li>`;
   }).join('');
   const hiringRows = [];
   for (let i = staff.length; i < wanted; i++) {
@@ -683,7 +685,7 @@ function staffBlock(line) {
   if (efficiency == null) {
     efficiency = 1;
     if (staff.length) {
-      efficiency = staff.reduce((total, worker) => total + staffSpeed(worker.wb), 0) / staff.length;
+      efficiency = staff.reduce((total, worker) => total + staffSpeed(householdOf(town, worker).wb), 0) / staff.length;
     }
   }
   let perWorker = 0;
@@ -1325,8 +1327,8 @@ function shortWhy(household, entry) {
 }
 
 /**
- * A household's status sentence: an owner, looking for work (and how soon it might leave), doing well, or short of
- * its worst basic need.
+ * A household's status sentence: an owner, looking for work with nobody in it working (and how soon it might leave),
+ * doing well, or short of its worst basic need.
  *
  * @param {Household} household - the household
  * @param {Array<object>} basics - its basic needs' scores today
@@ -1334,7 +1336,7 @@ function shortWhy(household, entry) {
  */
 function householdStatus(household, basics) {
   const town = app.town;
-  const job = household.job && town.byId[household.job];
+  const working = hasWork(town, household);
   const ownsBusiness = town.nodes.some(function (node) {
     if (node.gone) {
       return false;
@@ -1343,10 +1345,10 @@ function householdStatus(household, basics) {
     const letsHomes = node.kind === 'residence' && node.tenure === 'rent' && node.landlord === household.id;
     return ownsFirm || letsHomes;
   });
-  if (!job && ownsBusiness) {
+  if (!working && ownsBusiness) {
     return ['good', 'An owner: lives off profits and rent, and won’t leave town for want of a job.'];
   }
-  if (!job) {
+  if (!working) {
     const openJobs = vacancies(town);
     let look = 'Looking for work: no open jobs.';
     if (openJobs.length) {
@@ -1451,8 +1453,28 @@ function basicNeedBars(household, basics) {
 }
 
 /**
- * A household's view: where it works and lives, its wellbeing, contentment, wage and savings, its status, its basic
- * needs, its wants, where its money goes, today's ledger and its recent decisions.
+ * A household's people, one row each: their name, then their job and wage, or "looking for work".
+ *
+ * @param {Household} household - the household
+ * @returns {string} the HTML
+ */
+function membersBlock(household) {
+  const town = app.town;
+  const rows = membersOf(town, household).map(function (person) {
+    let work = '<span class="muted">looking for work</span>';
+    if (person.job) {
+      const line = town.byId[person.job];
+      work = `<span class="muted">${roleName(line)} at ${link(line.business.id)} · ${money(line.wage)}/day</span>`;
+    }
+    return `<li><span class="face">🧑</span><span class="nm">${person.name}</span>${work}</li>`;
+  }).join('');
+  return `<h3>People</h3><ul class="wk">${rows}</ul>`;
+}
+
+/**
+ * A household's view: who it is (a single or a couple) and where it lives, its wellbeing, contentment, wages and
+ * savings, its status, its people (and their jobs), its basic needs, its wants, where its money goes, today's ledger
+ * and its recent decisions.
  *
  * @param {Household} household - the household
  * @returns {string} the HTML
@@ -1460,15 +1482,22 @@ function basicNeedBars(household, basics) {
 function renderHousehold(household) {
   const town = app.town;
   const home = town.byId[household.home];
-  const job = household.job && town.byId[household.job];
+  const members = membersOf(town, household);
+  const workers = members.filter(person => person.job);
   const scored = household.needsToday || [];
   const basics = scored.filter(entry => entry.feeds === 'basic');
   const owns = town.nodes.filter(function (node) {
     return isVisible(node) && node !== home && (node.owner === household.id || node.landlord === household.id);
   });
-  let work = `Out of work for ${household.unempDays} days`;
-  if (job) {
-    work = `Works as a ${roleName(job)} at ${link(job.business.id)}`;
+  let who = 'A single adult';
+  if (members.length === 2) {
+    who = 'A couple';
+  }
+  let work = `nobody working for ${household.unempDays} days`;
+  if (workers.length === members.length) {
+    work = 'all working';
+  } else if (workers.length) {
+    work = `${workers.length} of ${members.length} working`;
   }
   let living;
   if (home.tenure === 'own') {
@@ -1479,7 +1508,7 @@ function renderHousehold(household) {
       living += ` · owns ${owns.map(node => link(node.id)).join(', ')}`;
     }
   }
-  let html = `<h2>${household.name}</h2><p class="sub">${work} · ${living}</p>`;
+  let html = `<h2>${household.name}</h2><p class="sub">${who}, ${work} · ${living}</p>`;
   const contentmentShare = SETTINGS.wellbeing.contentmentShare;
   let wellbeingTone = 'bad';
   if (household.wb >= 0.8) {
@@ -1497,8 +1526,10 @@ function renderHousehold(household) {
   const split = `${percentText(1 - contentmentShare)} basic needs + ${percentText(contentmentShare)} contentment`;
   const splitShort = `(${percentText(1 - contentmentShare)} basics + ${percentText(contentmentShare)} contentment)`;
   let wageTile = ['—', 'out of work'];
-  if (job) {
-    wageTile = [money(job.wage), 'wage a day'];
+  if (workers.length === 1) {
+    wageTile = [money(householdWages(town, household)), 'wage a day'];
+  } else if (workers.length > 1) {
+    wageTile = [money(householdWages(town, household)), 'wages a day'];
   }
   let savingsLabel = 'savings';
   if (household.bank > 1) {
@@ -1512,6 +1543,7 @@ function renderHousehold(household) {
   ]);
   const [tone, text] = householdStatus(household, basics);
   html += statusLine(tone, text);
+  html += membersBlock(household);
   html += basicNeedBars(household, basics);
   html += wantsBlock(household);
   html += moneyBar(household) + householdLedger(household);

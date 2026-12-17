@@ -209,8 +209,9 @@ export const actions = {
   },
 
   /**
-   * Debug: brings in a new worker from outside to work on one of a business's production lines. They move into the
-   * free home with the best satisfaction for its rent and arrive with some cash.
+   * Debug: brings in a new household from outside (a single or a couple, drawn from the mix), one of whom works on one
+   * of a business's production lines. They move into the free home with the best satisfaction for its rent and arrive
+   * with some cash.
    *
    * @param {Town} town - the simulation state
    * @param {string} id - a production line's id, or a business's (for its first line)
@@ -236,7 +237,6 @@ export const actions = {
     }
     const household = newHousehold(town, home.id, line.id, 0);
     pay(town, 'world', household.id, SETTINGS.migration.arriveCash, 'arrives');
-    household.jobSince = town.day;
     line.wanted = Math.max(line.wanted, staffOf(town, line).length);
     decide(town, household, `Moved to ${home.name} to work at ${business.name} (added by the player)`);
     decide(town, business, `${household.name} joined (added by the player)`);
