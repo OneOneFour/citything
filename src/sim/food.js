@@ -12,7 +12,7 @@
 // Basic wellbeing counts the portions want (like the old food need); CONTENTMENT = points of all the other wants ÷ the most
 // they could be. Worker speed = (1 − share) × basic wellbeing + share × contentment (settings wellbeing.contentmentShare).
 
-const WANTS=P.food.wants, WANT_KEYS=Object.keys(WANTS), EXPO=P.food.exposure;
+const WANTS=SETTINGS.food.wants, WANT_KEYS=Object.keys(WANTS), EXPOSURE=SETTINGS.food.exposure;
 const curveOf=(c,x)=>{ x=Math.max(0,Math.min(1,x)); return c>1e-6 ? (1-Math.exp(-c*x))/(1-Math.exp(-c)) : x; };
 const periodDays=w=>w.per==='week'?7:1;
 // what an option gives towards a want, per unit (before quality)
@@ -33,17 +33,17 @@ function tagOf(o,w){
 //   Its STRENGTH starts at exposure.start (starting households: 1) and grows by exposure.perUnit for each unit they
 //   consume, up to 1: you come to want what you've tried. Amount = strength × the household's own amount for it.
 function wantsOf(S,h){
-  const list=[], mo=h.mealsOut, base={portions:h.portions, home:Math.max(0,h.portions-mo), out:mo, coffee:h.att.coffee*P.food.mostCoffee};
+  const list=[], mo=h.mealsOut, base={portions:h.portions, home:Math.max(0,h.portions-mo), out:mo, coffee:h.att.coffee*SETTINGS.food.mostCoffee};
   const cuisine={}; let ctot=0;
   for(const k of WANT_KEYS) if(WANTS[k].fills==='cuisine'){ cuisine[k]=h.att[k]*mo*7; ctot+=cuisine[k]; }
   if(ctot>mo*7) for(const k in cuisine) cuisine[k]*=mo*7/ctot;            // cuisines share the meals out
   for(const k of WANT_KEYS){
     const w=WANTS[k], u=w.unlock;
     if(u && h.unlocked[k]==null){
-      const met=Object.entries(h.levelFill||{}).every(([lv,f])=>+lv>=w.level || f>=P.food.levelsMetAt);
+      const met=Object.entries(h.levelFill||{}).every(([lv,f])=>+lv>=w.level || f>=SETTINGS.food.levelsMetAt);
       if(S.day-h.since>=u.afterDays && (h.incomeEMA||0)>=u.minIncome && met) h.unlocked[k]=S.day;
     }
-    const on=!u || h.unlocked[k]!=null, strength=!u ? 1 : Math.min(1, h.strength[k]??EXPO.start);
+    const on=!u || h.unlocked[k]!=null, strength=!u ? 1 : Math.min(1, h.strength[k]??EXPOSURE.start);
     const amt=(w.fills==='cuisine' ? cuisine[k] : w.fills==='quality' ? (h.att[k]??0)*h.portions*7 : base[w.fills==='portion'?'portions':w.fills])*strength;
     list.push({key:k, w, on, strength, amount:on?amt:0});
   }
@@ -73,7 +73,7 @@ function foodOptions(S,h){
 // The budget: enough for a basic diet (every portion from the cheapest food cooked at home), plus a share of the income left
 // after rent, services and that basic diet, plus a little of savings. Never more than the cash in hand.
 function foodBudget(S,h,home,opts){
-  const F=P.food, N=h.portions;
+  const F=SETTINGS.food, N=h.portions;
   const fixed=(home.tenure==='rent'?home.price:0)+SERVICES.reduce((a,s)=>a+S.svcPrice[s],0);
   const atHome=opts.filter(o=>o.portion&&!o.out), pool=atHome.length?atHome:opts.filter(o=>o.portion);
   const basic=pool.length ? Math.min(...pool.map(o=>N*o.price+o.trip)) : 0;
@@ -143,7 +143,7 @@ function planFood(W,had,opts,portions,budget,bar){
 }
 // The least value an extra dollar on food must buy for this household to pay it: its own draw (food.moneyValue, at
 // $100 a day of income), scaled by 100 ÷ its income, so a richer household upgrades more readily and a poorer one less.
-const foodBar=h=>h.moneyValue*100/Math.max(P.food.incomeFloor, h.incomeEMA||0);
+const foodBar=h=>h.moneyValue*100/Math.max(SETTINGS.food.incomeFloor, h.incomeEMA||0);
 // what counts already towards each want before today's shopping: the last 6 days for weekly wants
 function hadBefore(h,W){ const had={}; for(const x of W) if(x.w.per==='week') had[x.key]=(h.recent[x.key]||[]).reduce((a,b)=>a+b,0); return had; }
 // the same, counting units whatever their quality (for ✓/✗ and for unlocking: a want is met when enough units were had)
@@ -189,7 +189,7 @@ function eat(S,h,home,room){
   }
   // exposure: every unit tried strengthens that want (up to 1); and today's units join the weekly window
   for(const x of W){ const today=(had[x.key]||0)-(x.w.per==='week'?(hadBefore(h,[x])[x.key]||0):0);
-    if(x.w.unlock && today>1e-9) h.strength[x.key]=Math.min(1,(h.strength[x.key]??EXPO.start)+EXPO.perUnit*today/Math.max(1e-9,satisfaction('standard')));
+    if(x.w.unlock && today>1e-9) h.strength[x.key]=Math.min(1,(h.strength[x.key]??EXPOSURE.start)+EXPOSURE.perUnit*today/Math.max(1e-9,satisfaction('standard')));
     if(x.w.per==='week'){ const r=h.recent[x.key]||(h.recent[x.key]=[]); r.push(Math.max(0,today)); while(r.length>6) r.shift();
       const rn=(h.recentN||(h.recentN={}))[x.key]||(h.recentN[x.key]=[]); rn.push(Math.max(0,(cnt[x.key]||0)-(countBefore(h,[x])[x.key]||0))); while(rn.length>6) rn.shift(); } }
   return scoreWants(S,h,W,had,cnt,opts,turned,{eaten, budget, plan, bought, outside, units:got});

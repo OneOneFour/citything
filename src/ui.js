@@ -268,7 +268,7 @@ function decisionList(n,show=3){
 }
 
 // ---- businesses ----
-const isSoldOut = n => n.unmetEMA > P.pricing.soldOutAbove*Math.max(1,n.capEMA||0);
+const isSoldOut = n => n.unmetEMA > SETTINGS.pricing.soldOutAbove*Math.max(1,n.capEMA||0);
 function limitPhrase(n){
   const st=staffOf(S,n).length;
   if(n.kind==='firm' && !st) return 'limit: no staff';
@@ -281,7 +281,7 @@ function limitPhrase(n){
   return '';
 }
 function firmStatus(n){
-  const st=staffOf(S,n).length, Cl=P.closing;
+  const st=staffOf(S,n).length, Cl=SETTINGS.closing;
   if(!n.open){ const d=(n.decisions.find(x=>/^Closed/.test(x.text))||{}).day; return ['bad', `Closed${d?` on day ${d}`:''}: a month of losses and debt.`]; }
   let tone, s;
   if(!st){ tone='bad'; const mw=maxWageOf(S,n); s=`Idle: no staff. Offers $${Math.round(n.wage)} a day${isFinite(mw)?`, can afford up to $${Math.round(mw)}`:''}.`; }
@@ -290,14 +290,14 @@ function firmStatus(n){
   let a='';
   const free = households(S).some(h=>!h.job) || freeHomes(S).length;
   if(n.wanted>st){ const k=n.wanted-st;
-    a = free ? `Hiring ${k} at $${Math.round(n.wage)} a day${n.vacantDays>=P.wages.raiseAfterVacantDays?` (unfilled ${n.vacantDays} days; the offer rises ${pcs(P.wages.raiseStep)} every ${P.wages.raiseAfterVacantDays} days nobody takes it)`:''}.` : `Wants ${k} more worker${k>1?'s':''}, but no one is free.`; }
+    a = free ? `Hiring ${k} at $${Math.round(n.wage)} a day${n.vacantDays>=SETTINGS.wages.raiseAfterVacantDays?` (unfilled ${n.vacantDays} days; the offer rises ${pcs(SETTINGS.wages.raiseStep)} every ${SETTINGS.wages.raiseAfterVacantDays} days nobody takes it)`:''}.` : `Wants ${k} more worker${k>1?'s':''}, but no one is free.`; }
   else if(isExporter(n) && n.exportPays===false) a=`Not exporting: the outside pays ${priceStr(worldBuyPrice(S,makesOf(n),n.quality))}, less than a unit's inputs (${priceStr(n.exportInputs||0)}), so it makes only what the town buys.`;
   else if(st<maxWorkersOf(n) && isFinite(n.capT) && (n.made||0)<0.97*n.capT && !isExporter(n)) a=`Not hiring: customers buy ${n1(n.made||0)} of the ${n1(n.capT)} it can make.`;
-  else if(st<maxWorkersOf(n) && n.limitBy==='labour' && !isSoldOut(n) && n.profitEMA<P.hiring.profitShareOfWage*n.wage) a='Not hiring yet: it would need to sell out or earn more.';
+  else if(st<maxWorkersOf(n) && n.limitBy==='labour' && !isSoldOut(n) && n.profitEMA<SETTINGS.hiring.profitShareOfWage*n.wage) a='Not hiring yet: it would need to sell out or earn more.';
   else if(!isExporter(n)){
     const rivals=sectorFirms(S,n.sector).filter(f=>f!==n && f.quality===n.quality).length;
     if(isSoldOut(n)) a=`Sold out by about ${n1(n.unmetEMA)} a day, so raising its price.`;
-    else if(n.util!=null && n.util<P.pricing.underUsedBelow && rivals) a=`Only ${pc(n.util)} busy, so cutting its price.`;
+    else if(n.util!=null && n.util<SETTINGS.pricing.underUsedBelow && rivals) a=`Only ${pc(n.util)} busy, so cutting its price.`;
     else if(n.target && Math.abs(n.price/n.target-1)>0.01) a='Moving its price towards cost + markup.';
   }
   return [tone, `${s} ${a}`.trim()];
@@ -414,7 +414,7 @@ function inputSupply(n,R,g,line){
 // and its size, the most it can ever make. Whatever keeps "made" below capacity is named underneath.
 function capacityBar(n,made,now,cap){
   const R=recipeOf(n), st=staffOf(S,n).length, full=R.labour>0 ? Math.min(cap, st/R.labour) : cap;
-  const pct=x=>Math.max(0,Math.min(100,x/cap*100));
+  const percent=x=>Math.max(0,Math.min(100,x/cap*100));
   // the chain that gets from capacity to what it made: capacity × efficiency × supply (the scarcest input) → could make; customers may take less
   const eff=n.eff??1, sup=Object.keys(R.inputs).map(g=>({g,...inputSupply(n,R,g)})).sort((a,b)=>a.share-b.share)[0];
   const supShare=sup?Math.min(1,sup.share):1, could=Math.min(cap, full*eff*supShare), chips=[`<span class="ef" title="Current capacity: its staff at 100% efficiency">👷 <b>${n1(full)}</b></span>`];
@@ -422,7 +422,7 @@ function capacityBar(n,made,now,cap){
   if(supShare<0.995) chips.push(`<span class="ef short" title="Only ${pc(supShare)} of the ${GOODS[sup.g].label.toLowerCase()} it needs arrives">${gi(sup.g)} <b>${pc(supShare)}</b></span>`);
   const demandCut = made < could-0.05;
   const chain = `<div class="effk chain">${chips.join('<span class="x">×</span>')}<span class="x">=</span>${demandCut?`<span class="ef" title="What it could make today">${n1(could)}</span><span class="x">→</span><span class="ef" title="Customers took only this much">🧍 <b>${n1(made)}</b></span>`:`<b class="eftot">${n1(made)}</b>`}<span class="muted">made</span></div>`;
-  return `<div class="cap"><div class="capbar" aria-hidden="true"><span class="now" style="width:${pct(full)}%"></span><span class="made" style="width:${pct(made)}%"></span></div>
+  return `<div class="cap"><div class="capbar" aria-hidden="true"><span class="now" style="width:${percent(full)}%"></span><span class="made" style="width:${percent(made)}%"></span></div>
     <div class="capkey"><span><i class="sw made"></i><b>${n1(made)}</b> made</span><span><i class="sw now"></i><b>${n1(full)}</b> current capacity <small>(${st} staff)</small></span><span><i class="sw max"></i><b>${n1(cap)}</b> max ever <small>(size)</small></span></div>
     ${st?chain:''}</div>`;
 }
@@ -552,11 +552,11 @@ function renderHousehold(n){
   const rent=flowSum(n.outE,c=>c==='shelter'), food=flowSum(n.outE,c=>c==='meals'||c==='groceries'), bills=flowSum(n.outE,c=>SERVICES.includes(c)), upkeep=flowSum(n.outE,c=>c==='parts'||c==='repairs');
   const spend=rent+food+bills+upkeep, net=earn-spend;
   const wbTone=n.wb>=0.8?'good':n.wb>=0.6?'':'bad';
-  const cs=P.wellbeing.contentmentShare;
+  const cs=SETTINGS.wellbeing.contentmentShare;
   h+=tiles([[pc(n.wb),`wellbeing <small title="${pc(1-cs)} basic needs + ${pc(cs)} contentment">(${pc(1-cs)} basics + ${pc(cs)} contentment)</small>`,wbTone], [pc(n.contentment??1),'contentment',(n.contentment??1)>=0.7?'good':(n.contentment??1)>=0.4?'':'bad'],
             [job?money(job.wage):'—', job?'wage a day':'out of work'], [money(n.cash+(n.bank||0)), n.bank>1?`${money(n.bank)} in bank`:'savings']]);
   // status
-  const M=P.migration; let tone='good', s='';
+  const M=SETTINGS.migration; let tone='good', s='';
   const ownsBiz=S.nodes.some(m=>!m.gone&&((m.kind==='firm'&&m.open&&m.owner===n.id)||(m.kind==='residence'&&m.tenure==='rent'&&m.landlord===n.id)));
   if(!job && ownsBiz){ tone='good'; s='An owner: lives off profits and rent, and won’t leave town for want of a job.'; }
   else if(!job){ tone='bad'; const v=vacancies(S); const look = v.length ? `Looking for work: ${link(v[0].id)} is hiring at ${priceStr(v[0].wage)}.` : 'Looking for work: no open jobs.';
@@ -589,7 +589,7 @@ function renderHousehold(n){
 // a home is built to a quality (its cap); paid upkeep keeps it there, unpaid upkeep lets it slip below
 const nextDropAt = r => HOMES.qualityDrops.filter(c=>r.condition>=c-1e-12).sort((a,b)=>b-a)[0];
 function daysToDrop(r){
-  const c=nextDropAt(r), rate=P.homes.decayPerDay*(1-(r.upkeepShare??1));
+  const c=nextDropAt(r), rate=SETTINGS.homes.decayPerDay*(1-(r.upkeepShare??1));
   return c==null||rate<=0 || r.quality==='poor' ? null : Math.max(0,Math.round((r.condition-c)/rate));
 }
 const homeUpkeep = r => r.cap*recipeOf(r).inputs.parts*worldSellPrice(S,'parts');
@@ -745,7 +745,7 @@ function renderSettings(){
   const sec=(title,rows)=>`<h4>${title}</h4><table class="setup">${rows.map(([a,b,c])=>`<tr><td>${a}</td><td>${b}<small>${c}</small></td></tr>`).join('')}</table>`;
   const wl=w=>w==null?'':w;
   const qualitiesT=`<table class="grid"><tr><th>Quality</th><th>Satisfaction per unit</th></tr>${QUALITIES.map(t=>`<tr><td>${t.label}</td><td>${pcs(t.satisfaction)}</td></tr>`).join('')}</table>`;
-  const yieldT=`<table class="grid"><tr><th>Input quality vs. expected</th>${Object.keys(ECON.inputQualityYield).sort((a,b)=>a-b).map(k=>`<th>${+k>0?'+'+k:k}</th>`).join('')}</tr><tr><td>Quality factor</td>${Object.keys(ECON.inputQualityYield).sort((a,b)=>a-b).map(k=>`<td>${pcs(ECON.inputQualityYield[k])}</td>`).join('')}</tr></table>`;
+  const yieldT=`<table class="grid"><tr><th>Input quality vs. expected</th>${Object.keys(ECONOMY.inputQualityYield).sort((a,b)=>a-b).map(k=>`<th>${+k>0?'+'+k:k}</th>`).join('')}</tr><tr><td>Quality factor</td>${Object.keys(ECONOMY.inputQualityYield).sort((a,b)=>a-b).map(k=>`<td>${pcs(ECONOMY.inputQualityYield[k])}</td>`).join('')}</tr></table>`;
   const prof=Object.entries(SECTORS).map(([k,T])=>{ const p=T.profile, g=RECIPES[k].makes;
     return `<tr><td>${T.emoji} ${T.label}</td><td>${T.qualities?T.qualities.map(qualityLabel).join(', '):'none'}</td><td>${p.size?unitsOf(p.size,g):'no limit'}</td><td>${priceStr(p.baseWage)}</td><td>${WORLD.buys[g]?'world price':pcs(p.markup)}</td><td>${p.openingCost?money(p.openingCost):'—'}</td></tr>`; }).join('');
   const rec=Object.keys(RECIPES).flatMap(k=>{ const R0=RECIPES[k], name=k==='residence'?'🏠 A home':SECTORS[k].emoji+' '+SECTORS[k].label;
@@ -755,23 +755,23 @@ function renderSettings(){
       const ins=Object.entries(B.inputs).flatMap(([g,x])=> typeof x==='object' ? Object.entries(x).map(([q,a])=>`${gicon(g,q)} ${qty(a)}`) : [`${gi(g)} ${qty(x)}`]);
       return `<tr${unused?' class="muted"':''}><td>${name}</td><td>${t?qualityLabel(t):'—'}${unused?' (not used)':''}</td><td>${B.labour>0?qty(B.labour):'—'}</td><td>${ins.join(' ')} → ${gi(R0.makes)} ${qty(B.output)}</td></tr>`; }); }).join('');
   const ladder=side=>Object.keys(WORLD[side]).map(g=>`${gi(g)} ${worldQualities(side,g).map(t=>`${t?qualityLabel(t)+' ':''}${priceStr(typeof WORLD[side][g]==='number'?WORLD[side][g]:WORLD[side][g][t])}`).join(' / ')} ${per(g)}`).join(', ');
-  const F=P.food, Ch=P.choice, Pr=P.pricing, M=P.migration, Hm=P.homes, Rn=Hm.repair, E=P.entry;
+  const F=SETTINGS.food, Ch=SETTINGS.choice, Pr=SETTINGS.pricing, M=SETTINGS.migration, Hm=SETTINGS.homes, Rn=Hm.repair, E=SETTINGS.entry;
   el.innerHTML =
     `<p class="muted">Every number here is read from <code>config/economy.jsonc</code>, <code>config/settings.jsonc</code> and <code>config/town.jsonc</code>.</p>`+
     `<h4>Quality levels</h4><div class="wide">${qualitiesT}</div><p class="muted">Input quality factor in efficiency, by how far an input's quality is from the one the recipe expects:</p><div class="wide">${yieldT}</div>`+
-    `<h4>Typical business set-ups</h4><p class="muted">New businesses vary up to ${pcs(P.variation.share)} either way on size, wage and markup.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Opens by itself at</th><th>Size</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${prof}</table></div>`+
+    `<h4>Typical business set-ups</h4><p class="muted">New businesses vary up to ${pcs(SETTINGS.variation.share)} either way on size, wage and markup.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Opens by itself at</th><th>Size</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${prof}</table></div>`+
     `<h4>Recipes</h4><p class="muted">Every recipe is in the <b>Recipe book</b> below the price board, searchable. Each line, labour included, is divided by efficiency.</p>`+
     sec('Businesses: size and efficiency',[
       ['Size', 'the most units a day', 'also sets how many workers it can use: size × worker-days per unit'],
       ['Efficiency', 'staff wellbeing × input quality factor', 'every line of the recipe, labour included, is divided by it; no economies of scale for now']]) +
     sec('Households',[
       ['Food needed', `${F.portions[0]}–${F.portions[1]} portions a day`, 'each household draws its own, once; a meal or a bag of groceries is one portion; food satisfaction is their average quality'],
-      ['Meals out', `each portion is one it eats out with its own eat-out liking (town median ${pcs(P.attitudes.mean.eatOut)})`, 'each household draws its liking once; the rest it cooks at home'],
-      ['Value of money', `an upgrade must buy at least ${P.food.moneyValue[0]}–${P.food.moneyValue[1]} points per extra dollar (each household draws its own) × $100 ÷ its income`, 'richer households upgrade more readily'],
+      ['Meals out', `each portion is one it eats out with its own eat-out liking (town median ${pcs(SETTINGS.attitudes.mean.eatOut)})`, 'each household draws its liking once; the rest it cooks at home'],
+      ['Value of money', `an upgrade must buy at least ${SETTINGS.food.moneyValue[0]}–${SETTINGS.food.moneyValue[1]} points per extra dollar (each household draws its own) × $100 ÷ its income`, 'richer households upgrade more readily'],
       ['Food budget', `a basic diet + ${pcs(F.budgetShareOfSpare)} of spare income + ${pcs(F.budgetShareOfSavings)} of savings above ${money(F.savingsReserve)}`, 'basic diet = the cheapest way to cook every portion at home; spare income is what is left after rent, services and that'],
-      ['Cash in hand', `topped up to ${money(P.savings.cashInHand)} from bank savings`, ''],
-      ['Savings moved to a bank out of town', `${pcs(P.savings.bankShare)} a day of anything above ${money(P.savings.bankAbove)}`, 'can be drawn on to invest'],
-      ['Wellbeing', `average of the five needs, smoothed over about ${P.wellbeing.smoothingDays} days`, ''],
+      ['Cash in hand', `topped up to ${money(SETTINGS.savings.cashInHand)} from bank savings`, ''],
+      ['Savings moved to a bank out of town', `${pcs(SETTINGS.savings.bankShare)} a day of anything above ${money(SETTINGS.savings.bankAbove)}`, 'can be drawn on to invest'],
+      ['Wellbeing', `average of the five needs, smoothed over about ${SETTINGS.wellbeing.smoothingDays} days`, ''],
       ['Leaves town', `after ${M.leaving.graceDays} days out of work: a ${pcs(M.leaving.dailyChance)} chance a day when broke, falling as savings cover more days of living costs, to ${pcs(M.leaving.minDailyChance)} once they cover ${M.leaving.cushionDays}`, 'owners never leave for want of a job'],
       ['Moves in', `when a job and a home are both free (${pcs(M.arriveChance)} chance a day for each open job)`, `arrives with ${money(M.arriveCash)}`],
       ['Reconsiders', `${pcs(Ch.reconsiderShare)} of households a day`, 'where to shop, eat and live, and whether a better-paid job is open'],
@@ -779,10 +779,10 @@ function renderSettings(){
     sec('Wants (what households want, beyond being fed)',[
       ...Object.entries(WANTS).map(([k,w])=>[`${w.label}`, `level ${w.level} · weight ${w.weight} a ${w.per==='week'?'meal a week':'unit'} · filled by ${w.fills==='cuisine'?w.cuisine+' meals':w.fills==='portion'?'any meal or bag':w.fills==='home'?'groceries (cooked at home)':w.fills==='out'?'any meal out':w.fills==='quality'?`any ${qualityLabel(w.minQuality)}-or-better portion`:'cups of coffee'}`,
         (w.unlock?`unlocks after ${w.unlock.afterDays} days in town, at ${money(w.unlock.minIncome)}+ a day, with the levels below met; `:'always on; ')+`value flattens as it fills (curve ${w.curve})`]),
-      ['How much they want', `portions: their own; home cooking: the portions they don't eat out; meals out: their habit; coffee: liking × ${P.food.mostCoffee} a day; each cuisine: liking × meals out × 7 a week`, 'from each household\'s attitudes'],
-      ['Trying it', `a new want starts at ${pcs(P.food.exposure.start)} of its amount and grows ${pcs(P.food.exposure.perUnit)} per Standard unit tried, up to full`, 'starting households are settled: full strength'],
-      ['Contentment', `points from every want but portions ÷ the most they could be`, `wellbeing = ${pcs(1-P.wellbeing.contentmentShare)} basic needs + ${pcs(P.wellbeing.contentmentShare)} contentment; a discontented household is up to ${pcs(P.migration.leaving.discontentBoost)} more likely to leave when out of work`],
-      ['Attitudes', `town medians: ${Object.entries(P.attitudes.mean).map(([k,v])=>`${k} ${pcs(v)}`).join(', ')}`, `newcomers draw from ${pcs(1-P.attitudes.residentsPull)} outside culture (which drifts slowly) + ${pcs(P.attitudes.residentsPull)} the town's residents; residents never change`],
+      ['How much they want', `portions: their own; home cooking: the portions they don't eat out; meals out: their habit; coffee: liking × ${SETTINGS.food.mostCoffee} a day; each cuisine: liking × meals out × 7 a week`, 'from each household\'s attitudes'],
+      ['Trying it', `a new want starts at ${pcs(SETTINGS.food.exposure.start)} of its amount and grows ${pcs(SETTINGS.food.exposure.perUnit)} per Standard unit tried, up to full`, 'starting households are settled: full strength'],
+      ['Contentment', `points from every want but portions ÷ the most they could be`, `wellbeing = ${pcs(1-SETTINGS.wellbeing.contentmentShare)} basic needs + ${pcs(SETTINGS.wellbeing.contentmentShare)} contentment; a discontented household is up to ${pcs(SETTINGS.migration.leaving.discontentBoost)} more likely to leave when out of work`],
+      ['Attitudes', `town medians: ${Object.entries(SETTINGS.attitudes.mean).map(([k,v])=>`${k} ${pcs(v)}`).join(', ')}`, `newcomers draw from ${pcs(1-SETTINGS.attitudes.residentsPull)} outside culture (which drifts slowly) + ${pcs(SETTINGS.attitudes.residentsPull)} the town's residents; residents never change`],
       ['Specialities', Object.values(SPECS).map(sp=>`${sp.label}: ${sp.cuisine==='homestyle'?'homestyle':sp.cuisine}${sp.secondary?` + ${GOODS[sp.secondary.good].label.toLowerCase()} (${pcs(sp.secondary.share)} of a meal)`:''}`).join(' · '), 'a new one opens when households want what it serves and nobody sells it']]) +
     sec('Prices and wages',[
       ['Target price', 'unit cost × (1 + markup)', 'unit cost = (labour + inputs) ÷ efficiency (homes: daily upkeep)'],
@@ -790,16 +790,16 @@ function renderSettings(){
       ['Below target', `when under ${pcs(Pr.underUsedBelow)} of capacity is used and there's someone to lose customers to (a same-quality rival; for food, any other food), down to cost`, ''],
       ['Floor', 'never below unit cost', ''],
       ['Speed of change', `${pcs(Pr.step)} a day`, 'for every price'],
-      ['Starting offer', `${pcs(P.wages.startBelowLowest)} under the lowest wage paid in town`, 'when people are out of work jobs fill at that, so wages drift down'],
-      ['Raises', `${pcs(P.wages.raiseStep)} every ${P.wages.raiseAfterVacantDays} days nobody takes a job`, 'up to what the business can afford'],
-      ['Most a business pays', `${pcs(1-P.wages.keepShare)} of what each worker brings in`, 'what it expects to sell × its margin before wages, shared over its staff; it also hires only if one more worker would pay for themselves'],
-      ['Tempting a worker over', `the median wage + ${pcs(P.wages.poachPremium)}`, 'only by a business with no staff, when nobody is out of work and no home is free for a newcomer']]) +
+      ['Starting offer', `${pcs(SETTINGS.wages.startBelowLowest)} under the lowest wage paid in town`, 'when people are out of work jobs fill at that, so wages drift down'],
+      ['Raises', `${pcs(SETTINGS.wages.raiseStep)} every ${SETTINGS.wages.raiseAfterVacantDays} days nobody takes a job`, 'up to what the business can afford'],
+      ['Most a business pays', `${pcs(1-SETTINGS.wages.keepShare)} of what each worker brings in`, 'what it expects to sell × its margin before wages, shared over its staff; it also hires only if one more worker would pay for themselves'],
+      ['Tempting a worker over', `the median wage + ${pcs(SETTINGS.wages.poachPremium)}`, 'only by a business with no staff, when nobody is out of work and no home is free for a newcomer']]) +
     sec('Business decisions',[
-      ['Hire', `when workers are what limits output and it keeps selling out, or making over ${pcs(P.hiring.profitShareOfWage)} of a wage a day at ${pcs(P.hiring.minUse)} of capacity`, 'up to the workers its size can use'],
-      ['Lay off', `when losing more than ${pcs(P.layoffs.lossShareOfWage)} of a wage a day, or to make less: when the last worker's output isn't worth their wage`, 'one fewer could still make everything the town buys, and anything extra would only be exported at a price that, less inputs, doesn\'t cover the wage'],
-      ['Pay cuts', `${pcs(P.wages.cutShare)} at a time, at most once every ${P.wages.cutEveryDays} days, while losing money or paying more than each worker brings in`, 'never below the starting offer; every worker then checks the open jobs and leaves for one that pays more'],
-      ['Close', `after ${P.closing.lossDays} days of losses with over ${money(-P.closing.cashBelow)} of debt, once at least ${P.closing.minAgeDays} days old`, ''],
-      ['Profits paid out', `${pcs(P.dividends.share)} a day of cash above ${money(P.dividends.buffer)}`, 'to the owner, in town or outside'],
+      ['Hire', `when workers are what limits output and it keeps selling out, or making over ${pcs(SETTINGS.hiring.profitShareOfWage)} of a wage a day at ${pcs(SETTINGS.hiring.minUse)} of capacity`, 'up to the workers its size can use'],
+      ['Lay off', `when losing more than ${pcs(SETTINGS.layoffs.lossShareOfWage)} of a wage a day, or to make less: when the last worker's output isn't worth their wage`, 'one fewer could still make everything the town buys, and anything extra would only be exported at a price that, less inputs, doesn\'t cover the wage'],
+      ['Pay cuts', `${pcs(SETTINGS.wages.cutShare)} at a time, at most once every ${SETTINGS.wages.cutEveryDays} days, while losing money or paying more than each worker brings in`, 'never below the starting offer; every worker then checks the open jobs and leaves for one that pays more'],
+      ['Close', `after ${SETTINGS.closing.lossDays} days of losses with over ${money(-SETTINGS.closing.cashBelow)} of debt, once at least ${SETTINGS.closing.minAgeDays} days old`, ''],
+      ['Profits paid out', `${pcs(SETTINGS.dividends.share)} a day of cash above ${money(SETTINGS.dividends.buffer)}`, 'to the owner, in town or outside'],
       ['New shops and restaurants', `when a kind has none, or every one of a quality keeps selling out (${pcs(E.dailyChance)} chance a day)`, ''],
       ['New qualities', `when a quality no one in town makes looks profitable by more than ${pcs(E.newQualityMinProfitShareOfWage)} of a wage a day (${pcs(E.newQualityDailyChance)} chance a day)`, 'shops, restaurants, farms and utilities; a new business picks the quality with the best expected profit']]) +
     sec('Homes',[
@@ -809,12 +809,12 @@ function renderSettings(){
       ['Repair', `back to 100% for ${money(Rn.costPerHome)} a home from 0%, pro rata`, `considered below ${pcs(Rn.considerBelow)}; done when the regained quality pays it back within ${Rn.paybackDays} days; outside owners only patch up below ${pcs(Hm.outsideOwner.repairBelow)}`]]) +
     sec('The outside world',[
       ['Outside prices', ladder('sells'), `the town imports at these + ${pcs(WORLD.haulage)} haulage and exports at these − ${pcs(WORLD.haulage)}; trade inside town has no haulage`],
-      ['Town’s pull', 'price × e^(net imports a day ÷ depth)', `depth drawn per run: ${Object.entries(WORLD.depth).map(([g,[lo,hi]])=>`${GOODS[g].label.toLowerCase()} ${lo}–${hi}`).join(', ')}; net imports averaged over ${P.world.tradeDays} days`],
+      ['Town’s pull', 'price × e^(net imports a day ÷ depth)', `depth drawn per run: ${Object.entries(WORLD.depth).map(([g,[lo,hi]])=>`${GOODS[g].label.toLowerCase()} ${lo}–${hi}`).join(', ')}; net imports averaged over ${SETTINGS.world.tradeDays} days`],
       ['Local only', WORLD.localOnly.map(g=>GOODS[g].label.toLowerCase()).join(', '), 'never traded with the outside world'],
       ['Imports only', (WORLD.importOnly||[]).map(g=>GOODS[g].label.toLowerCase()).join(', ')||'none', 'sold to the town, never bought from it'],
       ['Follows oil', Object.entries(WORLD.index).filter(([g,x])=>Array.isArray(x)).map(([g,x])=>`${GOODS[g].label.toLowerCase()} ${pcs(x[1])}`).join(', ')||'—', 'that share of its outside price moves with the energy index; the rest stays put'],
       ['Exporting', 'only while the outside price covers a unit’s inputs', 'otherwise a business makes only what the town buys (its staff are paid anyway), loses money, and in time lays people off'],
-      ['World prices', `drift about ${pcs(P.world.dailyNoise)} a day; a shock moves where they drift to, which recovers over about ${P.world.recoverDays} days`, ''],]);
+      ['World prices', `drift about ${pcs(SETTINGS.world.dailyNoise)} a day; a shock moves where they drift to, which recovers over about ${SETTINGS.world.recoverDays} days`, ''],]);
 }
 
 // ---------- world prices ----------
@@ -910,9 +910,9 @@ function fillQualities(){
 }
 $('#open-kind').addEventListener('change', fillQualities); fillQualities();
 $('#a-open').addEventListener('click', ()=>{ const [k,sp]=$('#open-kind').value.split('|'), t=$('#open-quality').value||undefined; actions.open(S,k,SECTORS[k].service?null:t,sp||null); syncPicker(); renderLog(); updateButtons(); });
-$('#build-quality').innerHTML=QUALITY_KEYS.map(t=>`<option value="${t}"${t==='standard'?' selected':''}>${qualityName(t)} flats ($${HOMES.buildCostPerHome[t]*P.housingAction.homes})</option>`).join('');
+$('#build-quality').innerHTML=QUALITY_KEYS.map(t=>`<option value="${t}"${t==='standard'?' selected':''}>${qualityName(t)} flats ($${HOMES.buildCostPerHome[t]*SETTINGS.housingAction.homes})</option>`).join('');
 $('#a-housing').addEventListener('click', ()=>{ actions.housing(S,$('#build-quality').value); syncPicker(); renderLog(); updateButtons(); });
-$('#town').innerHTML=Object.entries(TOWNS.towns).map(([k,t])=>`<option value="${k}"${k===TOWNS.default?' selected':''}>${t.label||k}</option>`).join('');
+$('#town').innerHTML=Object.entries(STARTING_TOWNS.towns).map(([k,t])=>`<option value="${k}"${k===STARTING_TOWNS.default?' selected':''}>${t.label||k}</option>`).join('');
 $('#town').addEventListener('change', reset);
 $('#a-reset').addEventListener('click', reset);
 

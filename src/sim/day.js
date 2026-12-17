@@ -40,12 +40,12 @@ function step(S){
   for(const f of open) if(!isService(f)) buyRecipe(S,f,f.made||0);
   for(const f of open) if(isService(f)){ f.made=f.servedT; buyRecipe(S,f,f.made); }
   for(const f of open) if(isService(f) && isExporter(f)){ noteExportPays(S,f); if(f.exportPays && f.left>1e-6){ const u=f.left; f.left=0; exportOutput(S,f,f.servedT+u); buyRecipe(S,f,u); } }   // e.g. spare power
-  for(const g of SERVICES) S.svcDemand[g]+=(S.svcDemandT[g]-S.svcDemand[g])/P.utilities.demandSmoothingDays;
+  for(const g of SERVICES) S.svcDemand[g]+=(S.svcDemandT[g]-S.svcDemand[g])/SETTINGS.utilities.demandSmoothingDays;
   maintainHomes(S);
 
   // 7. profits to owners; big savings to banks out of town
-  for(const f of open) if(f.owner && f.cash>P.dividends.buffer) pay(S,f.id,f.owner,(f.cash-P.dividends.buffer)*P.dividends.share,'dividends');
-  for(const h of HH) if(h.cash>P.savings.bankAbove){ const x=pay(S,h.id,'world',(h.cash-P.savings.bankAbove)*P.savings.bankShare,'savings'); h.bank=(h.bank||0)+x; }
+  for(const f of open) if(f.owner && f.cash>SETTINGS.dividends.buffer) pay(S,f.id,f.owner,(f.cash-SETTINGS.dividends.buffer)*SETTINGS.dividends.share,'dividends');
+  for(const h of HH) if(h.cash>SETTINGS.savings.bankAbove){ const x=pay(S,h.id,'world',(h.cash-SETTINGS.savings.bankAbove)*SETTINGS.savings.bankShare,'savings'); h.bank=(h.bank||0)+x; }
 
   // 8. fold today into the 30-day averages, then the slow layer decides
   for(const n of S.nodes) updateAverages(S,n);

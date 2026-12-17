@@ -3,7 +3,7 @@
 // --- owners pay each home's daily upkeep (parts, by its built quality), occupied or not. Unpaid upkeep lets condition fall,
 // and the home drops a level below each threshold. Households pay when they can afford it; outside owners pay only part.
 function maintainHomes(S){
-  const H=P.homes, price=worldSellPrice(S,'parts');
+  const H=SETTINGS.homes, price=worldSellPrice(S,'parts');
   for(const r of residences(S)){
     const ll=r.landlord&&S.byId[r.landlord], parts=r.cap*recipeOf(r).inputs.parts, cost=parts*price;
     let share=0;
@@ -15,7 +15,7 @@ function maintainHomes(S){
     r.upkeepT=cost*share; r.upkeepShare=share;
     const was=r.quality;
     r.condition=Math.max(H.minCondition, r.condition-H.decayPerDay*(1-share)); setHomeQuality(r);
-    if(r.quality!==was) decide(S,r,`Dropped from ${qualityLabel(was)} to ${qualityLabel(r.quality)}: upkeep not fully paid, condition ${pct(r.condition)}`);
+    if(r.quality!==was) decide(S,r,`Dropped from ${qualityLabel(was)} to ${qualityLabel(r.quality)}: upkeep not fully paid, condition ${percent(r.condition)}`);
   }
 }
 
@@ -36,7 +36,7 @@ function takeShelter(S,h,home){
 // time. For a landlord the value is the extra rent the better quality commands; for an owner-occupier, what that much extra
 // satisfaction would cost to rent. A repair never lifts a home above the quality it was built to. Outside owners only patch it up.
 function renovations(S){
-  const Rn=P.homes.repair, O=P.homes.outsideOwner, rented=rentals(S);
+  const Rn=SETTINGS.homes.repair, O=SETTINGS.homes.outsideOwner, rented=rentals(S);
   const rentPerSat = rented.length ? rented.reduce((a,r)=>a+r.price/satisfaction(r.quality),0)/rented.length : 10;
   for(const r of residences(S)){
     if(S.rng()>Rn.dailyChance) continue;
@@ -48,8 +48,8 @@ function renovations(S){
     const perNight = r.tenure==='rent' ? r.price*dSat/satisfaction(r.quality) : rentPerSat*dSat;
     const payback = cost/Math.max(1e-9,perNight*nights);
     if(ll.kind==='world'){
-      if(r.condition<O.repairBelow){ decide(S,r,`The outside owner patched it up: condition ${pct(r.condition)} → ${pct(r.condition+O.repairGain)}`); r.condition+=O.repairGain; setHomeQuality(r); }
-      else r.renoWhy=`The outside owner only patches it up below ${pct(O.repairBelow)} condition`;
+      if(r.condition<O.repairBelow){ decide(S,r,`The outside owner patched it up: condition ${percent(r.condition)} → ${percent(r.condition+O.repairGain)}`); r.condition+=O.repairGain; setHomeQuality(r); }
+      else r.renoWhy=`The outside owner only patches it up below ${percent(O.repairBelow)} condition`;
     } else if(dSat<=0) r.renoWhy='A repair wouldn’t lift it a quality';
     else if(payback>=Rn.paybackDays) r.renoWhy=`A repair to ${qualityLabel(newQuality)} would take ${Math.round(payback)} days to pay back, more than ${Rn.paybackDays}`;
     else if(wealth(ll)>cost*Rn.investorWealthMultiple){

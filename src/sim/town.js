@@ -1,7 +1,7 @@
 // town.js: Building a town: createSim from config/town.jsonc, and constructors for businesses, homes and households (with their attitudes).
 
 function createSim(seed,townKey){
-  const TOWN=TOWNS.towns[townKey||TOWNS.default];
+  const TOWN=STARTING_TOWNS.towns[townKey||STARTING_TOWNS.default];
   const rng=makeRng(seed||7);
   const W={idx:{}, mean:{}, depth:{}, netImports:{}}; for(const k of INDEX_KEYS){ W.idx[k]=1; W.mean[k]=1; }
   for(const g in WORLD.depth){ const [lo,hi]=WORLD.depth[g]; W.depth[g]=lo+(hi-lo)*rng(); W.netImports[g]=0; }   // each run draws how deep each outside market is
@@ -19,7 +19,7 @@ function createSim(seed,townKey){
   const names=TOWN.householdNames; let ni=0;
   S.newName=()=>{ const n=names[ni%names.length]+(ni>=names.length?' '+(Math.floor(ni/names.length)+1):''); ni++; return n; };
   const H=TOWN.households.map(x=>newHousehold(S, homes[x.home].id, x.job?ref[x.job].id:null, x.cash));
-  for(const h of H){ h.since=-ATT.startingDaysInTown; for(const k of WANT_KEYS) h.strength[k]=1; }   // the starting town is settled: its wants are full strength
+  for(const h of H){ h.since=-ATTITUDES.startingDaysInTown; for(const k of WANT_KEYS) h.strength[k]=1; }   // the starting town is settled: its wants are full strength
 
   // who owns what: 'world', 'occupant' or 'household:N'
   const resolve=(who,home)=> who==null ? null : who==='world' ? 'world'
@@ -40,9 +40,9 @@ function makeProfile(S,sector,exact){
   const T=SECTORS[sector], pf={...T.profile};
   if(T.vary && !exact){
     const v=(x,share)=>x*(1-share+2*share*S.rng());
-    if(pf.size) pf.size=Math.max(1,Math.round(v(pf.size,P.variation.share)));
-    pf.baseWage=Math.round(v(pf.baseWage,P.variation.share));
-    pf.markup=Math.round(v(pf.markup,P.variation.share)*100)/100;
+    if(pf.size) pf.size=Math.max(1,Math.round(v(pf.size,SETTINGS.variation.share)));
+    pf.baseWage=Math.round(v(pf.baseWage,SETTINGS.variation.share));
+    pf.markup=Math.round(v(pf.markup,SETTINGS.variation.share)*100)/100;
   }
   return pf;
 }
@@ -51,7 +51,7 @@ function newFirm(S,sector,o){
   const T=SECTORS[sector], spec=o.spec||null, N=spec?SPECS[spec]:T, nk=spec?sector+'|'+spec:sector, k=S.nameUse[nk]=(S.nameUse[nk]||0)+1;
   const pf=o.profile ? {...o.profile} : makeProfile(S,sector,o.exact);
   const quality=T.service ? null : (o.quality || T.qualities[0]);
-  const taste=o.taste ?? (S.rng()*2-1)*P.choice.placeTasteSpread;
+  const taste=o.taste ?? (S.rng()*2-1)*SETTINGS.choice.placeTasteSpread;
   const {profile, exact, ...rest}=o;
   return S.add({kind:'firm', sector, spec, name:N.names?N.names[(k-1)%N.names.length]:N.label, emoji:(N.emojis?N.emojis[(k-1)%N.emojis.length]:(N.emoji||T.emoji)),
     open:true, owner:null, wanted:0, price:null, priceLogged:null, wage:pf.baseWage,
@@ -85,31 +85,31 @@ function newHome(S,r){
 
 // --- attitudes (settings.attitudes): each household draws a liking in [0,1] per item, logistic(m + spread·normal), where m
 // blends the outside culture with the town's residents. The outside culture random-walks slowly (updateCulture).
-const ATT=P.attitudes, ATT_KEYS=Object.keys(ATT.mean);
+const ATTITUDES=SETTINGS.attitudes, ATTITUDE_KEYS=Object.keys(ATTITUDES.mean);
 const logit=p=>Math.log(Math.max(1e-6,p)/Math.max(1e-6,1-p)), logistic=x=>1/(1+Math.exp(-x));
 const gauss=S=>Math.sqrt(-2*Math.log(S.rng()+1e-12))*Math.cos(2*Math.PI*S.rng());
-function newCulture(){ const c={}; for(const k of ATT_KEYS) c[k]=logit(ATT.mean[k]); return {outside:c, base:{...c}}; }
+function newCulture(){ const c={}; for(const k of ATTITUDE_KEYS) c[k]=logit(ATTITUDES.mean[k]); return {outside:c, base:{...c}}; }
 function updateCulture(S){
-  const C=S.culture; for(const k of ATT_KEYS) C.outside[k]+=ATT.drift*gauss(S)+ATT.revert*(C.base[k]-C.outside[k]);
+  const C=S.culture; for(const k of ATTITUDE_KEYS) C.outside[k]+=ATTITUDES.drift*gauss(S)+ATTITUDES.revert*(C.base[k]-C.outside[k]);
 }
 // the town's residents' mean liking for each item, and the mean of its logit (the residents' typical liking, which newcomers
 // blend in; blending the logit of the plain mean would ratchet medians towards ½ generation after generation)
 function residentMeans(S,inLogits){ const hh=households(S); if(!hh.length || S.day===0) return null;   // the starting town draws from the outside culture
-  const m={}; for(const k of ATT_KEYS) m[k]=hh.reduce((a,h)=>a+(inLogits?logit(h.att[k]):h.att[k]),0)/hh.length; return m; }
+  const m={}; for(const k of ATTITUDE_KEYS) m[k]=hh.reduce((a,h)=>a+(inLogits?logit(h.att[k]):h.att[k]),0)/hh.length; return m; }
 function drawAttitudes(S){
   const res=residentMeans(S,true), a={};
-  for(const k of ATT_KEYS){
-    const m=res ? (1-ATT.residentsPull)*S.culture.outside[k]+ATT.residentsPull*res[k] : S.culture.outside[k];
-    a[k]=logistic(m+ATT.spread[k]*gauss(S));
+  for(const k of ATTITUDE_KEYS){
+    const m=res ? (1-ATTITUDES.residentsPull)*S.culture.outside[k]+ATTITUDES.residentsPull*res[k] : S.culture.outside[k];
+    a[k]=logistic(m+ATTITUDES.spread[k]*gauss(S));
   }
   return a;
 }
 // each household draws how many portions it eats a day; each portion is one it would eat out with chance att.eatOut
 const drawInt=(S,[lo,hi])=>lo+Math.floor(S.rng()*(hi-lo+1));
 function newHousehold(S,home,job,cash){
-  const portions=drawInt(S,P.food.portions), att=drawAttitudes(S);
+  const portions=drawInt(S,SETTINGS.food.portions), att=drawAttitudes(S);
   let mealsOut=0; for(let i=0;i<portions;i++) if(S.rng()<att.eatOut) mealsOut++;
-  const [mlo,mhi]=P.food.moneyValue, moneyValue=mlo*Math.pow(mhi/mlo,S.rng());   // log-uniform: as many thrifty as lavish
-  return S.add({kind:'household', name:S.newName(), cash, home, job, usual:{}, away:{}, shop:null, eat:null, needs:{}, wb:PAR_WELLBEING, unempDays:0,
+  const [mlo,mhi]=SETTINGS.food.moneyValue, moneyValue=mlo*Math.pow(mhi/mlo,S.rng());   // log-uniform: as many thrifty as lavish
+  return S.add({kind:'household', name:S.newName(), cash, home, job, usual:{}, away:{}, shop:null, eat:null, needs:{}, wb:STARTING_WELLBEING, unempDays:0,
                 portions, mealsOut, moneyValue, att, since:S.day, unlocked:{}, strength:{}, recent:{}, levelFill:{}, contentment:1, incomeEMA: job?S.byId[job].wage:0});
 }

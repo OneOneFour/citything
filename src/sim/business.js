@@ -30,7 +30,7 @@ function typicalWage(town) {
 function startingOffer(town) {
   const lowest = lowestWage(town);
   if (lowest == null) return null;
-  return lowest * (1 - P.wages.startBelowLowest);
+  return lowest * (1 - SETTINGS.wages.startBelowLowest);
 }
 
 // What a new business expects to end up paying: the town's typical wage (its sector's base wage until anyone works here).
@@ -55,26 +55,26 @@ function maxWageOf(S,f,staffCount){
   const canMake=Math.min(f.profile.size||Infinity, n*perWorker);
   let sells, price=f.price;
   if(isExporter(f)){ sells=canMake; price=Math.min(f.price, worldBuyPrice(S,makesOf(f),f.quality)??f.price); }
-  else { const wanted=(f.servedEMA||0)+(f.unmetEMA||0); sells=Math.min(canMake, (f.days||0)<P.pricing.averagingDays ? Math.max(wanted, f.expectUnits||0) : wanted); }
-  return Math.max(0,(price-nonLabour)*sells/n*(1-P.wages.keepShare));
+  else { const wanted=(f.servedEMA||0)+(f.unmetEMA||0); sells=Math.min(canMake, (f.days||0)<SETTINGS.pricing.averagingDays ? Math.max(wanted, f.expectUnits||0) : wanted); }
+  return Math.max(0,(price-nonLabour)*sells/n*(1-SETTINGS.wages.keepShare));
 }
 function firmDecisions(S,f){
   const T=SECTORS[f.sector], staff=staffOf(S,f), rng=S.rng, W=S.world;
   if(!f.open){
     f.closedDays=(f.closedDays||0)+1;
     // a closed sawmill can be reopened by outside money once timber prices recover; other closed firms disappear
-    const L=P.world.loggingReopen;
+    const L=SETTINGS.world.loggingReopen;
     if(f.sector==='logging' && f.closedDays>L.afterClosedDays && W.idx.timber>L.timberIndexAbove && rng()<L.dailyChance){
       f.open=true; f.closedDays=0; f.age=0; f.lossDays=0; f.profitEMA=0; f.wanted=L.workers; f.owner='world'; pay(S,'world',f.id,L.investment,'investment');
       decide(S,f,'Reopened by an outside company: timber prices have recovered'); log(S,'Timber prices have recovered, and an outside company reopens the logging operation.','good');
     }
-    if(f.sector!=='logging' && f.closedDays>P.closing.goneAfterDays) f.gone=true;
+    if(f.sector!=='logging' && f.closedDays>SETTINGS.closing.goneAfterDays) f.gone=true;
     return;
   }
   f.age++; f.lossDays=f.profitEMA<0?f.lossDays+1:0;
 
   // wages: the pricing rule from the buyer's side. A job left unfilled means labour is scarce, so the wage rises.
-  const Wg=P.wages;
+  const Wg=SETTINGS.wages;
   if(f.wanted>staff.length){
     f.vacantDays++;
     // nobody has taken the job for raiseAfterVacantDays: raise the offer by raiseStep, but never above what it can afford
@@ -98,9 +98,9 @@ function firmDecisions(S,f){
     // once, and anyone who can get betterJobPremium more leaves; it hires again at the lower wage. With one wage for
     // everyone, that's what "letting people go and re-advertising cheaper" amounts to.
     const breakEven=maxWageOf(S,f)/(1-Wg.keepShare), floor=startingOffer(S)??0;
-    if(staff.length && f.age>P.pricing.averagingDays && (f.profitEMA<0 || f.wage>breakEven) && S.day-(f.lastCut??-1e9)>=Wg.cutEveryDays && f.wage*(1-Wg.cutShare)>=floor){
+    if(staff.length && f.age>SETTINGS.pricing.averagingDays && (f.profitEMA<0 || f.wage>breakEven) && S.day-(f.lastCut??-1e9)>=Wg.cutEveryDays && f.wage*(1-Wg.cutShare)>=floor){
       const was=f.wage; f.wage*=1-Wg.cutShare; f.lastCut=S.day;
-      decide(S,f,`Cut the wage ${pct(Wg.cutShare)}, $${was.toFixed(0)} → $${f.wage.toFixed(0)} a day: ${f.profitEMA<0?`losing $${Math.round(-f.profitEMA)} a day`:`each worker brings in only about $${Math.round(breakEven)} a day`}`);
+      decide(S,f,`Cut the wage ${percent(Wg.cutShare)}, $${was.toFixed(0)} → $${f.wage.toFixed(0)} a day: ${f.profitEMA<0?`losing $${Math.round(-f.profitEMA)} a day`:`each worker brings in only about $${Math.round(breakEven)} a day`}`);
       for(const h of staff){ decide(S,h,`Pay cut at ${f.name}: $${was.toFixed(0)} → $${f.wage.toFixed(0)} a day`); reconsiderJob(S,h,true); }
       staff.splice(0,staff.length,...staffOf(S,f));
     }
@@ -108,9 +108,9 @@ function firmDecisions(S,f){
 
   // hiring: when labour is what limits it, it isn't losing money, and the extra output would sell: a business selling in town
   // hires only while it keeps selling out; one that can export (the outside world takes any amount) while it makes good money
-  const Hr=P.hiring;
+  const Hr=SETTINGS.hiring;
   const laborBound=f.limitBy==='labour';
-  const busy=f.unmetEMA>P.pricing.soldOutAbove*(f.capEMA||1);
+  const busy=f.unmetEMA>SETTINGS.pricing.soldOutAbove*(f.capEMA||1);
   const earning=f.profitEMA>Hr.profitShareOfWage*f.wage && (f.util??1)>Hr.minUse;
   // a utility hires ahead of demand when nearly full, and quickly while the town is short of what it makes: a shortage of
   // power, water or transport holds back every business in town
@@ -118,7 +118,7 @@ function firmDecisions(S,f){
   const short=isService(f) && (S.avail[f.sector]??1)<0.999;
   // ...and only if it could pay one more worker today's wage (so a business that pays over the odds doesn't grow on it)
   if(laborBound && (busy || nearFull || (isExporter(f) && earning)) && (f.profitEMA>=0 || (busy && f.cost && f.price>f.cost.total)) && f.wage<=maxWageOf(S,f,f.wanted+1) && f.cash>Hr.minCash && f.wanted<maxWorkersOf(f) && staff.length>=f.wanted && rng()<(short?Hr.shortageDailyChance:Hr.dailyChance)){
-    f.wanted++; decide(S,f,`Decided to hire: ${busy?'it keeps selling out':nearFull?`it sells ${pct(f.servedEMA/f.capEMA)} of what it can make`:`making $${Math.round(f.profitEMA)} a day with its staff fully used`}`);
+    f.wanted++; decide(S,f,`Decided to hire: ${busy?'it keeps selling out':nearFull?`it sells ${percent(f.servedEMA/f.capEMA)} of what it can make`:`making $${Math.round(f.profitEMA)} a day with its staff fully used`}`);
   }
   if(staff.length===0) f.wanted=1;      // with no staff at all, it starts again from one worker
 
@@ -127,7 +127,7 @@ function firmDecisions(S,f){
   // that also exports (utilities included): one fewer could still cover the town, so the last worker's output would only
   // be exported, and at the outside price less a unit's inputs it's worth less than the wage. One at a time, gently.
   { const R=recipeOf(f), perW=R.labour>0?(f.eff||f.speed||1)/R.labour:0;
-    const town=Math.max(0,(f.servedEMA||0)-(f.exportEMA||0))+(f.unmetEMA||0), covers=(staff.length-1)*perW>=town*(1+P.layoffs.spareShare);
+    const town=Math.max(0,(f.servedEMA||0)-(f.exportEMA||0))+(f.unmetEMA||0), covers=(staff.length-1)*perW>=town*(1+SETTINGS.layoffs.spareShare);
     let why=null;
     if(perW && staff.length>1 && f.wanted<=staff.length && covers){
       if(!isExporter(f)) why=`${staff.length-1} staff can make the ${Math.round(town)} a day customers buy`;
@@ -136,21 +136,21 @@ function firmDecisions(S,f){
         if(worth<f.wage) why=`the last worker's ${roundForText(perW)} a day would only be exported, worth $${Math.round(worth)} after inputs, less than the $${Math.round(f.wage)} wage`;
       }
     }
-    if(why && rng()<P.layoffs.dailyChance){
+    if(why && rng()<SETTINGS.layoffs.dailyChance){
       const h=staff[staff.length-1]; h.job=null; h.unempDays=0; f.wanted=staff.length-1;
       decide(S,f,`Let ${h.name} go: ${why}`); decide(S,h,`Let go by ${f.name}: it is making less`);
       log(S,`${f.name} lets ${h.name} go to make less.`,'warn'); staff.pop();
     } }
   // layoffs: when losing money; but not a utility while the town is short of what it makes (that would only deepen the
   // shortage, which holds back every business; its price is rising instead)
-  if(f.profitEMA<-P.layoffs.lossShareOfWage*f.wage && !short && staff.length>1 && rng()<P.layoffs.dailyChance){
+  if(f.profitEMA<-SETTINGS.layoffs.lossShareOfWage*f.wage && !short && staff.length>1 && rng()<SETTINGS.layoffs.dailyChance){
     const h=staff[staff.length-1]; h.job=null; h.unempDays=0; f.wanted=staff.length-1;
     decide(S,f,`Laid off ${h.name}: losing $${Math.round(-f.profitEMA)} a day`); decide(S,h,`Laid off by ${f.name}, which was losing money`);
     log(S,`${f.name} lays off ${h.name}.`,'warn');
   }
 
   // bankruptcy: a month of losses and deep in debt. A closed utility's customers buy from outside instead.
-  const Cl=P.closing;
+  const Cl=SETTINGS.closing;
   if(f.cash<Cl.cashBelow && f.lossDays>Cl.lossDays && f.age>Cl.minAgeDays){
     closeFirm(S,f,`a month of losses and over $${Math.round(-Cl.cashBelow)} in debt`);
   }
@@ -166,7 +166,7 @@ function firmDecisions(S,f){
 // sectors that open by themselves: food, utilities, and makers of a material that in-town sellers buy (farms)
 const ENTRY_SECTORS=[...FOOD_SECTORS, ...Object.values(LOCAL_MATERIALS).filter(m=>m.boughtBy.some(b=>isLocalOnly(RECIPES[b].makes))).map(m=>m.madeBy), ...SERVICES];
 function newEntrants(S){
-  const E=P.entry;
+  const E=SETTINGS.entry;
   // only if someone could work there: people out of work plus room for newcomers, beyond the jobs already open
   const free=households(S).filter(h=>!h.job).length + freeHomes(S).reduce((a,r)=>a+r.cap-occupants(S,r),0);
   const open=vacancies(S).reduce((a,f)=>a+f.wanted-staffOf(S,f).length,0);
@@ -191,7 +191,7 @@ function newEntrants(S){
     if(missing.length && S.rng()<E.newQualityDailyChance){
       const pf=makeProfile(S,sec,false), best=missing.map(([t,sp])=>expectedProfit(S,sec,t,pf,sp)).sort((a,b)=>b.profit-a.profit)[0];
       if(best.profit>E.newQualityMinProfitShareOfWage*expectedWage(S,pf))
-        openFirm(S,sec,wantReason(S,best.spec)||`because no one in town makes ${kindLabel(best.quality,RECIPES[sec].makes,best.spec)}: about ${best.units.toFixed(1)} a day would sell at ${$u(best.price)}`,best.quality,pf,best.spec);
+        openFirm(S,sec,wantReason(S,best.spec)||`because no one in town makes ${kindLabel(best.quality,RECIPES[sec].makes,best.spec)}: about ${best.units.toFixed(1)} a day would sell at ${formatPrice(best.price)}`,best.quality,pf,best.spec);
     }
   }
 }
@@ -227,8 +227,8 @@ function openFirm(S,sector,why,quality,profile,spec){
   const f=newFirm(S,sector,{x:sp[0],y:sp[1],cash:0,wanted:1,quality:est.quality,profile:pf,spec:est.spec||null}); f.price=f.priceLogged=openingPrice(S,f); f.expectUnits=est.units;
   const offer=startingOffer(S); if(offer!=null) f.wage=offer;   // it starts low: below the lowest wage in town
   const capital=pf.openingCost||0, what=`making ${kindLabel(f.quality,RECIPES[sector].makes,f.spec)}`;
-  const plan=`Expected about ${est.units.toFixed(1)} a day at ${$u(est.price)}, $${Math.round(est.profit)} a day after costs`;
-  const inv=localInvestor(S,capital*P.entry.localInvestorWealthMultiple);
+  const plan=`Expected about ${est.units.toFixed(1)} a day at ${formatPrice(est.price)}, $${Math.round(est.profit)} a day after costs`;
+  const inv=localInvestor(S,capital*SETTINGS.entry.localInvestorWealthMultiple);
   if(inv){
     spend(S,inv,f.id,capital,'investment'); f.owner=inv.id;
     log(S,`${inv.name} invests $${capital} and opens ${f.name}, ${what}, ${why}. Profits stay in town.`,'good');

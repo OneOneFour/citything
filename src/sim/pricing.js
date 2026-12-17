@@ -28,13 +28,13 @@ function materialCostPerUnit(S,n,R,g){
 //   aim for cost × (1 + markup); go above it only when sold out; cut towards cost when under-used with a same-quality rival;
 //   never go below cost; move at most a small step a day. Sellers to the outside world take the world price for their quality.
 function setPrice(S,n){
-  const C=P.pricing;
+  const C=SETTINGS.pricing;
   const c=unitCost(S,n), target=c.total*(1+n.profile.markup); n.cost=c; n.target=target;
   // a business that can export never sells in town for less than exporting would bring it, nor for more than importing
   // would cost its customers (so local trade always wins first and only the surplus goes abroad)
   const floor = isExporter(n) ? worldBuyPrice(S,makesOf(n),n.quality) : 0;
   const cap = isExporter(n) ? (worldSellPrice(S,makesOf(n),n.quality) ?? Infinity) : Infinity;
-  if(floor && target<=floor){ n.price=floor; n.priceWhy=`Charging what exporting would bring (${$u(floor)}), which is more than cost plus markup`; n.util=1; n.margin=n.revEMA>0?n.profitEMA/n.revEMA:0; return; }
+  if(floor && target<=floor){ n.price=floor; n.priceWhy=`Charging what exporting would bring (${formatPrice(floor)}), which is more than cost plus markup`; n.util=1; n.margin=n.revEMA>0?n.profitEMA/n.revEMA:0; return; }
   const util = isFinite(n.capEMA)&&n.capEMA>0 ? n.servedEMA/n.capEMA : null;
   // someone to lose customers to: another seller of the same quality; for food, also every other kind and quality of food
   const rivals = n.kind==='residence' ? rentals(S).some(r=>r!==n) : FOOD_SECTORS.includes(n.sector) ? true : sectorFirms(S,n.sector).filter(f=>f.quality===n.quality).length>1;
@@ -44,7 +44,7 @@ function setPrice(S,n){
     why = n.kind==='residence' ? `Full, with people wanting to move in, so raising the rent` : `Sold out: customers want about ${n.unmetEMA.toFixed(1)} more a day than it can make, so raising the price`;
   } else if(util!==null && util<C.underUsedBelow && rivals){
     next=Math.max(c.total, n.price*(1-C.step));
-    why=`Only ${pct(util)} busy, with rivals, so cutting the price to win customers`;
+    why=`Only ${percent(util)} busy, with rivals, so cutting the price to win customers`;
   } else {
     next = n.price<target ? Math.min(target,n.price*(1+C.step)) : Math.max(target,n.price*(1-C.step));
     why = Math.abs(n.price/target-1)<0.01 ? 'Charging cost plus its markup'
@@ -55,7 +55,7 @@ function setPrice(S,n){
   if(next>n.price*(1+up)) next=n.price*(1+up);
   n.price=next; n.priceWhy=why; n.util=util; n.margin=n.revEMA>0?n.profitEMA/n.revEMA:0;
   if(Math.abs(n.price/n.priceLogged-1)>0.05){
-    decide(S,n,`${n.price>n.priceLogged?'Raised':'Cut'} the price to ${$u(n.price)} a ${GOODS[c.good].unit}: ${why.toLowerCase()}`);
+    decide(S,n,`${n.price>n.priceLogged?'Raised':'Cut'} the price to ${formatPrice(n.price)} a ${GOODS[c.good].unit}: ${why.toLowerCase()}`);
     n.priceLogged=n.price;
   }
 }

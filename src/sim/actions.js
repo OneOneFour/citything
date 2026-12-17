@@ -1,8 +1,8 @@
 // actions.js: Player actions (shocks, opening businesses, building flats) and debug actions.
 
 const actions={
-  crash(S){ S.world.mean.timber*=P.shocks.timberCrash; log(S,'World timber prices collapse. Logging Co.’s accountants reach for the antacids.','bad'); },
-  energy(S){ S.world.mean.energy=Math.min(P.shocks.oilSpikeCap,S.world.mean.energy*P.shocks.oilSpike); log(S,'World oil prices spike. Power and Transport, which run on imported oil, see their costs jump.','bad'); },
+  crash(S){ S.world.mean.timber*=SETTINGS.shocks.timberCrash; log(S,'World timber prices collapse. Logging Co.’s accountants reach for the antacids.','bad'); },
+  energy(S){ S.world.mean.energy=Math.min(SETTINGS.shocks.oilSpikeCap,S.world.mean.energy*SETTINGS.shocks.oilSpike); log(S,'World oil prices spike. Power and Transport, which run on imported oil, see their costs jump.','bad'); },
   logging(S){ openFirm(S,'logging','to cut timber for the outside world'); },
   power(S){ openFirm(S,'power','to sell power to the town'); },
   water(S){ openFirm(S,'water','to sell water to the town'); },
@@ -15,7 +15,7 @@ const actions={
   restaurant(S,t){ return actions.open(S,'restaurant',t); },
   // build a block of apartments at a quality; a local investor pays if one is rich enough, otherwise an outside developer
   housing(S,quality='standard'){
-    const A=P.housingAction, taken=residences(S).map(n=>n.x+','+n.y), sp=S.town.housingSpots.find(p=>!taken.includes(p[0]+','+p[1]));
+    const A=SETTINGS.housingAction, taken=residences(S).map(n=>n.x+','+n.y), sp=S.town.housingSpots.find(p=>!taken.includes(p[0]+','+p[1]));
     if(!sp){ log(S,'There’s no more land for apartments.','warn'); return; }
     S.blocks=(S.blocks||0)+1;
     const cost=HOMES.buildCostPerHome[quality]*A.homes, inv=localInvestor(S,cost*A.investorWealthMultiple);
@@ -31,7 +31,7 @@ const actions={
     const f=S.byId[id]; if(!isOpen(f)) return;
     const home=freeHomes(S).sort((a,b)=>satisfaction(b.quality)/b.price-satisfaction(a.quality)/a.price)[0] || rentals(S)[0];
     if(!home){ log(S,'There’s nowhere for a new worker to live.','warn'); return; }
-    const h=newHousehold(S,home.id,f.id,0); pay(S,'world',h.id,P.migration.arriveCash,'arrives'); h.jobSince=S.day;
+    const h=newHousehold(S,home.id,f.id,0); pay(S,'world',h.id,SETTINGS.migration.arriveCash,'arrives'); h.jobSince=S.day;
     f.wanted=Math.max(f.wanted,staffOf(S,f).length);
     decide(S,h,`Moved to ${home.name} to work at ${f.name} (added by the player)`); decide(S,f,`${h.name} joined (added by the player)`);
     log(S,`${h.name} moves into ${home.name} to work at ${f.name}.`,'good');

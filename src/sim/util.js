@@ -18,6 +18,6 @@ function parseJsonc(text){
 }
 
 const sum=o=>{let t=0;for(const k in o)t+=o[k];return t;};
-const sumCat=(o,c)=>{let t=0;for(const k in o)if(k.startsWith(c+'|'))t+=o[k];return t;};   // flows are keyed 'category|counterparty'
-const pct=x=>Math.round(x*100)+'%';
-const $u=(x)=> x>=100?`$${Math.round(x)}`:`$${x.toFixed(2)}`;
+const sumCategory=(o,c)=>{let t=0;for(const k in o)if(k.startsWith(c+'|'))t+=o[k];return t;};   // flows are keyed 'category|counterparty'
+const percent=x=>Math.round(x*100)+'%';
+const formatPrice=(x)=> x>=100?`$${Math.round(x)}`:`$${x.toFixed(2)}`;

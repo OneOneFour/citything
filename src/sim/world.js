@@ -13,7 +13,7 @@ function worldPrice(S,side,g,quality){
 // the town's own pull on the outside price: net imports push it up, net exports push it down, by how deep that market is
 function tradePull(S,g){
   const d=S.world.depth&&S.world.depth[g]; if(!d) return 1;
-  const [lo,hi]=P.world.tradePullLimits;
+  const [lo,hi]=SETTINGS.world.tradePullLimits;
   return Math.min(hi,Math.max(lo,Math.exp((S.world.netImports[g]||0)/d)));
 }
 // haulage on outside trade only, both ways: the town imports at the price + haulage and exports at the price − haulage
@@ -22,6 +22,6 @@ const worldBuyPrice=(S,g,quality=null)=>{ const p=worldPrice(S,'buys',g,quality)
 
 // --- world prices drift around a level; shocks move the level, which recovers slowly.
 function updateWorld(S){
-  const W=S.world, C=P.world;
+  const W=S.world, C=SETTINGS.world;
   for(const k in W.idx){ W.mean[k]+=(1-W.mean[k])/C.recoverDays; W.idx[k]+=C.revert*(W.mean[k]-W.idx[k])+(S.rng()*2-1)*C.dailyNoise; }
 }

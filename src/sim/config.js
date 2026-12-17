@@ -1,13 +1,13 @@
 // config.js: Configuration: reads TOWN_CONFIG (the three config/*.jsonc files), normalises recipes to per-unit amounts and builds the derived tables (qualities, services, local materials, specialities).
 
 const CONFIG = TOWN_CONFIG;   // set by build.py in the page, and by src/core.js in Node
-const ECON=CONFIG.economy, P=CONFIG.settings, TOWNS=CONFIG.town;
-const GOODS=ECON.goods, RECIPES=ECON.recipes, SECTORS=ECON.sectors, WORLD=ECON.world, HOMES=ECON.homes, QUALITIES=ECON.qualities;
+const ECONOMY=CONFIG.economy, SETTINGS=CONFIG.settings, STARTING_TOWNS=CONFIG.town;
+const GOODS=ECONOMY.goods, RECIPES=ECONOMY.recipes, SECTORS=ECONOMY.sectors, WORLD=ECONOMY.world, HOMES=ECONOMY.homes, QUALITIES=ECONOMY.qualities;
 // A recipe in the config is a batch: 'labour' worker-days and 'inputs' make 'output' units (1 if not given), e.g. one worker's
 // day. The simulation works per unit, so each batch is divided through; the batch itself is kept (R.batch) for display.
 // An input with a quality lists an amount per quality, e.g. "produce": {"standard": 6, "good": 4}; each is a LINE, sourced on
 // its own. A plain number means the recipe's own quality. R.inputs[g] holds the total; R.lines the lines.
-const QUALITY_KEYS0=ECON.qualities.map(q=>q.key);
+const QUALITY_KEYS0=ECONOMY.qualities.map(q=>q.key);
 for(const sec in RECIPES){ const R0=RECIPES[sec];
   for(const [rq,R] of R0.qualities ? Object.entries(R0.qualities) : [[null,R0]]){
     const k=R.output||1; R.batch={output:k, labour:R.labour, inputs:JSON.parse(JSON.stringify(R.inputs))};
@@ -42,8 +42,8 @@ const QUALITY_KEYS=QUALITIES.map(t=>t.key);
 const qualityIndex=t=>QUALITY_KEYS.indexOf(t);
 const satisfaction=t=> t==null ? 1 : QUALITIES[qualityIndex(t)].satisfaction;      // a unit without a quality meets its need fully
 const qualityLabel=t=> t==null ? '' : QUALITIES[qualityIndex(t)].label;
-const GAPS=Object.keys(ECON.inputQualityYield).map(Number);
-const inputYield=gap=>ECON.inputQualityYield[String(Math.max(Math.min(...GAPS),Math.min(Math.max(...GAPS),gap)))];
+const INPUT_QUALITY_GAPS=Object.keys(ECONOMY.inputQualityYield).map(Number);
+const inputYield=gap=>ECONOMY.inputQualityYield[String(Math.max(Math.min(...INPUT_QUALITY_GAPS),Math.min(Math.max(...INPUT_QUALITY_GAPS),gap)))];
 
 // --- derived tables
 const SERVICES=Object.keys(SECTORS).filter(s=>SECTORS[s].service);
@@ -51,17 +51,17 @@ const FOOD_SECTORS=Object.keys(SECTORS).filter(s=>GOODS[RECIPES[s].makes].meets=
 const qualityRecipe=(sec,quality)=>{ const R=RECIPES[sec]; return R.qualities ? R.qualities[quality] : R; };
 // --- restaurant specialities (economy.jsonc specs): the quality's recipe with each batch making outputFactor as many meals,
 // plus extraInputs a batch. Built once per (quality, speciality) and cached.
-const SPECS=ECON.specs||{};
-const specCache={};
+const SPECS=ECONOMY.specs||{};
+const specialityRecipeCache={};
 function specRecipe(sec,quality,spec){
   const base=qualityRecipe(sec,quality); if(!spec || !base) return base;
-  const key=sec+'|'+quality+'|'+spec; if(specCache[key]) return specCache[key];
+  const key=sec+'|'+quality+'|'+spec; if(specialityRecipeCache[key]) return specialityRecipeCache[key];
   const M=SPECS[spec]; if(!M) throw new Error(`"${spec}" isn't a speciality in economy.jsonc`);
   const k=1/(M.outputFactor||1), perBatch=1/(base.batch.output*(M.outputFactor||1)), inputs={};
   for(const g in base.inputs) inputs[g]=base.inputs[g]*k;
   for(const g in M.extraInputs||{}) inputs[g]=(inputs[g]||0)+M.extraInputs[g]*perBatch;
   const batchIn={...base.batch.inputs}; for(const g in M.extraInputs||{}) batchIn[g]=(batchIn[g]||0)+M.extraInputs[g];
-  return specCache[key]={labour:base.labour*k, inputs, lines:base.lines.map(l=>({...l, amount:l.amount*k})),
+  return specialityRecipeCache[key]={labour:base.labour*k, inputs, lines:base.lines.map(l=>({...l, amount:l.amount*k})),
     batch:{output:base.batch.output*(M.outputFactor||1), labour:base.batch.labour, inputs:batchIn}};
 }
 const cuisineOf=n=>n&&n.spec ? SPECS[n.spec].cuisine : 'homestyle';
@@ -91,7 +91,7 @@ const canExport=(sec,quality)=>{ const p=WORLD.buys[RECIPES[sec].makes]; return 
 const isExporter=f=>f.kind==='firm' && canExport(f.sector,f.quality);
 
 // --- a worker's speed is simply their wellbeing: at 86% wellbeing they get 86% of a worker-day's work done
-const PAR_WELLBEING=0.85;                   // a starting household's wellbeing
+const STARTING_WELLBEING=0.85;                   // a starting household's wellbeing
 const staffSpeed=wb=>wb;
 // --- EFFICIENCY = staff wellbeing (their speed) × the input quality factor (inputYield). Every line of the recipe, labour
 // included, is divided by it. There are no economies of scale for now.

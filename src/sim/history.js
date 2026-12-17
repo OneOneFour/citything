@@ -29,7 +29,7 @@ function recordPrices(S){
   S.priceHist.push(row); if(S.priceHist.length>540) S.priceHist.shift();
   // the town's net imports of each good (all qualities), averaged, which pull its outside price
   const byGood={}; for(const k in net){ const g=k.split('|')[0]; byGood[g]=(byGood[g]||0)+net[k]; }
-  for(const g in S.world.netImports) S.world.netImports[g]+=((byGood[g]||0)-S.world.netImports[g])/P.world.tradeDays;
+  for(const g in S.world.netImports) S.world.netImports[g]+=((byGood[g]||0)-S.world.netImports[g])/SETTINGS.world.tradeDays;
 }
 
 // For the harness and the town panel: how well each want is met on average (points got ÷ points possible, over the households
@@ -44,8 +44,8 @@ function needReport(S){
   }
   const needs={}; for(const k in acc) needs[k]=acc[k][0]/acc[k][1];
   const res=residentMeans(Object.assign({},S,{day:1}))||{}, attitudes={};
-  for(const k of ATT_KEYS) attitudes[k]=res[k]??NaN;
+  for(const k of ATTITUDE_KEYS) attitudes[k]=res[k]??NaN;
   attitudes.mealsOut=hh.reduce((a,h)=>a+h.mealsOut,0)/Math.max(1,hh.length);
-  for(const k of ATT_KEYS) attitudes['outside_'+k]=logistic(S.culture.outside[k]);
+  for(const k of ATTITUDE_KEYS) attitudes['outside_'+k]=logistic(S.culture.outside[k]);
   return {needs, attitudes};
 }

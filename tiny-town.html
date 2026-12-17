@@ -358,20 +358,20 @@ function parseJsonc(text){
 }
 
 const sum=o=>{let t=0;for(const k in o)t+=o[k];return t;};
-const sumCat=(o,c)=>{let t=0;for(const k in o)if(k.startsWith(c+'|'))t+=o[k];return t;};   // flows are keyed 'category|counterparty'
-const pct=x=>Math.round(x*100)+'%';
-const $u=(x)=> x>=100?`$${Math.round(x)}`:`$${x.toFixed(2)}`;
+const sumCategory=(o,c)=>{let t=0;for(const k in o)if(k.startsWith(c+'|'))t+=o[k];return t;};   // flows are keyed 'category|counterparty'
+const percent=x=>Math.round(x*100)+'%';
+const formatPrice=(x)=> x>=100?`$${Math.round(x)}`:`$${x.toFixed(2)}`;
 
 // config.js: Configuration: reads TOWN_CONFIG (the three config/*.jsonc files), normalises recipes to per-unit amounts and builds the derived tables (qualities, services, local materials, specialities).
 
 const CONFIG = TOWN_CONFIG;   // set by build.py in the page, and by src/core.js in Node
-const ECON=CONFIG.economy, P=CONFIG.settings, TOWNS=CONFIG.town;
-const GOODS=ECON.goods, RECIPES=ECON.recipes, SECTORS=ECON.sectors, WORLD=ECON.world, HOMES=ECON.homes, QUALITIES=ECON.qualities;
+const ECONOMY=CONFIG.economy, SETTINGS=CONFIG.settings, STARTING_TOWNS=CONFIG.town;
+const GOODS=ECONOMY.goods, RECIPES=ECONOMY.recipes, SECTORS=ECONOMY.sectors, WORLD=ECONOMY.world, HOMES=ECONOMY.homes, QUALITIES=ECONOMY.qualities;
 // A recipe in the config is a batch: 'labour' worker-days and 'inputs' make 'output' units (1 if not given), e.g. one worker's
 // day. The simulation works per unit, so each batch is divided through; the batch itself is kept (R.batch) for display.
 // An input with a quality lists an amount per quality, e.g. "produce": {"standard": 6, "good": 4}; each is a LINE, sourced on
 // its own. A plain number means the recipe's own quality. R.inputs[g] holds the total; R.lines the lines.
-const QUALITY_KEYS0=ECON.qualities.map(q=>q.key);
+const QUALITY_KEYS0=ECONOMY.qualities.map(q=>q.key);
 for(const sec in RECIPES){ const R0=RECIPES[sec];
   for(const [rq,R] of R0.qualities ? Object.entries(R0.qualities) : [[null,R0]]){
     const k=R.output||1; R.batch={output:k, labour:R.labour, inputs:JSON.parse(JSON.stringify(R.inputs))};
@@ -406,8 +406,8 @@ const QUALITY_KEYS=QUALITIES.map(t=>t.key);
 const qualityIndex=t=>QUALITY_KEYS.indexOf(t);
 const satisfaction=t=> t==null ? 1 : QUALITIES[qualityIndex(t)].satisfaction;      // a unit without a quality meets its need fully
 const qualityLabel=t=> t==null ? '' : QUALITIES[qualityIndex(t)].label;
-const GAPS=Object.keys(ECON.inputQualityYield).map(Number);
-const inputYield=gap=>ECON.inputQualityYield[String(Math.max(Math.min(...GAPS),Math.min(Math.max(...GAPS),gap)))];
+const INPUT_QUALITY_GAPS=Object.keys(ECONOMY.inputQualityYield).map(Number);
+const inputYield=gap=>ECONOMY.inputQualityYield[String(Math.max(Math.min(...INPUT_QUALITY_GAPS),Math.min(Math.max(...INPUT_QUALITY_GAPS),gap)))];
 
 // --- derived tables
 const SERVICES=Object.keys(SECTORS).filter(s=>SECTORS[s].service);
@@ -415,17 +415,17 @@ const FOOD_SECTORS=Object.keys(SECTORS).filter(s=>GOODS[RECIPES[s].makes].meets=
 const qualityRecipe=(sec,quality)=>{ const R=RECIPES[sec]; return R.qualities ? R.qualities[quality] : R; };
 // --- restaurant specialities (economy.jsonc specs): the quality's recipe with each batch making outputFactor as many meals,
 // plus extraInputs a batch. Built once per (quality, speciality) and cached.
-const SPECS=ECON.specs||{};
-const specCache={};
+const SPECS=ECONOMY.specs||{};
+const specialityRecipeCache={};
 function specRecipe(sec,quality,spec){
   const base=qualityRecipe(sec,quality); if(!spec || !base) return base;
-  const key=sec+'|'+quality+'|'+spec; if(specCache[key]) return specCache[key];
+  const key=sec+'|'+quality+'|'+spec; if(specialityRecipeCache[key]) return specialityRecipeCache[key];
   const M=SPECS[spec]; if(!M) throw new Error(`"${spec}" isn't a speciality in economy.jsonc`);
   const k=1/(M.outputFactor||1), perBatch=1/(base.batch.output*(M.outputFactor||1)), inputs={};
   for(const g in base.inputs) inputs[g]=base.inputs[g]*k;
   for(const g in M.extraInputs||{}) inputs[g]=(inputs[g]||0)+M.extraInputs[g]*perBatch;
   const batchIn={...base.batch.inputs}; for(const g in M.extraInputs||{}) batchIn[g]=(batchIn[g]||0)+M.extraInputs[g];
-  return specCache[key]={labour:base.labour*k, inputs, lines:base.lines.map(l=>({...l, amount:l.amount*k})),
+  return specialityRecipeCache[key]={labour:base.labour*k, inputs, lines:base.lines.map(l=>({...l, amount:l.amount*k})),
     batch:{output:base.batch.output*(M.outputFactor||1), labour:base.batch.labour, inputs:batchIn}};
 }
 const cuisineOf=n=>n&&n.spec ? SPECS[n.spec].cuisine : 'homestyle';
@@ -455,7 +455,7 @@ const canExport=(sec,quality)=>{ const p=WORLD.buys[RECIPES[sec].makes]; return 
 const isExporter=f=>f.kind==='firm' && canExport(f.sector,f.quality);
 
 // --- a worker's speed is simply their wellbeing: at 86% wellbeing they get 86% of a worker-day's work done
-const PAR_WELLBEING=0.85;                   // a starting household's wellbeing
+const STARTING_WELLBEING=0.85;                   // a starting household's wellbeing
 const staffSpeed=wb=>wb;
 // --- EFFICIENCY = staff wellbeing (their speed) × the input quality factor (inputYield). Every line of the recipe, labour
 // included, is divided by it. There are no economies of scale for now.
@@ -537,7 +537,7 @@ function worldPrice(S,side,g,quality){
 // the town's own pull on the outside price: net imports push it up, net exports push it down, by how deep that market is
 function tradePull(S,g){
   const d=S.world.depth&&S.world.depth[g]; if(!d) return 1;
-  const [lo,hi]=P.world.tradePullLimits;
+  const [lo,hi]=SETTINGS.world.tradePullLimits;
   return Math.min(hi,Math.max(lo,Math.exp((S.world.netImports[g]||0)/d)));
 }
 // haulage on outside trade only, both ways: the town imports at the price + haulage and exports at the price − haulage
@@ -546,14 +546,14 @@ const worldBuyPrice=(S,g,quality=null)=>{ const p=worldPrice(S,'buys',g,quality)
 
 // --- world prices drift around a level; shocks move the level, which recovers slowly.
 function updateWorld(S){
-  const W=S.world, C=P.world;
+  const W=S.world, C=SETTINGS.world;
   for(const k in W.idx){ W.mean[k]+=(1-W.mean[k])/C.recoverDays; W.idx[k]+=C.revert*(W.mean[k]-W.idx[k])+(S.rng()*2-1)*C.dailyNoise; }
 }
 
 // town.js: Building a town: createSim from config/town.jsonc, and constructors for businesses, homes and households (with their attitudes).
 
 function createSim(seed,townKey){
-  const TOWN=TOWNS.towns[townKey||TOWNS.default];
+  const TOWN=STARTING_TOWNS.towns[townKey||STARTING_TOWNS.default];
   const rng=makeRng(seed||7);
   const W={idx:{}, mean:{}, depth:{}, netImports:{}}; for(const k of INDEX_KEYS){ W.idx[k]=1; W.mean[k]=1; }
   for(const g in WORLD.depth){ const [lo,hi]=WORLD.depth[g]; W.depth[g]=lo+(hi-lo)*rng(); W.netImports[g]=0; }   // each run draws how deep each outside market is
@@ -571,7 +571,7 @@ function createSim(seed,townKey){
   const names=TOWN.householdNames; let ni=0;
   S.newName=()=>{ const n=names[ni%names.length]+(ni>=names.length?' '+(Math.floor(ni/names.length)+1):''); ni++; return n; };
   const H=TOWN.households.map(x=>newHousehold(S, homes[x.home].id, x.job?ref[x.job].id:null, x.cash));
-  for(const h of H){ h.since=-ATT.startingDaysInTown; for(const k of WANT_KEYS) h.strength[k]=1; }   // the starting town is settled: its wants are full strength
+  for(const h of H){ h.since=-ATTITUDES.startingDaysInTown; for(const k of WANT_KEYS) h.strength[k]=1; }   // the starting town is settled: its wants are full strength
 
   // who owns what: 'world', 'occupant' or 'household:N'
   const resolve=(who,home)=> who==null ? null : who==='world' ? 'world'
@@ -592,9 +592,9 @@ function makeProfile(S,sector,exact){
   const T=SECTORS[sector], pf={...T.profile};
   if(T.vary && !exact){
     const v=(x,share)=>x*(1-share+2*share*S.rng());
-    if(pf.size) pf.size=Math.max(1,Math.round(v(pf.size,P.variation.share)));
-    pf.baseWage=Math.round(v(pf.baseWage,P.variation.share));
-    pf.markup=Math.round(v(pf.markup,P.variation.share)*100)/100;
+    if(pf.size) pf.size=Math.max(1,Math.round(v(pf.size,SETTINGS.variation.share)));
+    pf.baseWage=Math.round(v(pf.baseWage,SETTINGS.variation.share));
+    pf.markup=Math.round(v(pf.markup,SETTINGS.variation.share)*100)/100;
   }
   return pf;
 }
@@ -603,7 +603,7 @@ function newFirm(S,sector,o){
   const T=SECTORS[sector], spec=o.spec||null, N=spec?SPECS[spec]:T, nk=spec?sector+'|'+spec:sector, k=S.nameUse[nk]=(S.nameUse[nk]||0)+1;
   const pf=o.profile ? {...o.profile} : makeProfile(S,sector,o.exact);
   const quality=T.service ? null : (o.quality || T.qualities[0]);
-  const taste=o.taste ?? (S.rng()*2-1)*P.choice.placeTasteSpread;
+  const taste=o.taste ?? (S.rng()*2-1)*SETTINGS.choice.placeTasteSpread;
   const {profile, exact, ...rest}=o;
   return S.add({kind:'firm', sector, spec, name:N.names?N.names[(k-1)%N.names.length]:N.label, emoji:(N.emojis?N.emojis[(k-1)%N.emojis.length]:(N.emoji||T.emoji)),
     open:true, owner:null, wanted:0, price:null, priceLogged:null, wage:pf.baseWage,
@@ -637,32 +637,32 @@ function newHome(S,r){
 
 // --- attitudes (settings.attitudes): each household draws a liking in [0,1] per item, logistic(m + spread·normal), where m
 // blends the outside culture with the town's residents. The outside culture random-walks slowly (updateCulture).
-const ATT=P.attitudes, ATT_KEYS=Object.keys(ATT.mean);
+const ATTITUDES=SETTINGS.attitudes, ATTITUDE_KEYS=Object.keys(ATTITUDES.mean);
 const logit=p=>Math.log(Math.max(1e-6,p)/Math.max(1e-6,1-p)), logistic=x=>1/(1+Math.exp(-x));
 const gauss=S=>Math.sqrt(-2*Math.log(S.rng()+1e-12))*Math.cos(2*Math.PI*S.rng());
-function newCulture(){ const c={}; for(const k of ATT_KEYS) c[k]=logit(ATT.mean[k]); return {outside:c, base:{...c}}; }
+function newCulture(){ const c={}; for(const k of ATTITUDE_KEYS) c[k]=logit(ATTITUDES.mean[k]); return {outside:c, base:{...c}}; }
 function updateCulture(S){
-  const C=S.culture; for(const k of ATT_KEYS) C.outside[k]+=ATT.drift*gauss(S)+ATT.revert*(C.base[k]-C.outside[k]);
+  const C=S.culture; for(const k of ATTITUDE_KEYS) C.outside[k]+=ATTITUDES.drift*gauss(S)+ATTITUDES.revert*(C.base[k]-C.outside[k]);
 }
 // the town's residents' mean liking for each item, and the mean of its logit (the residents' typical liking, which newcomers
 // blend in; blending the logit of the plain mean would ratchet medians towards ½ generation after generation)
 function residentMeans(S,inLogits){ const hh=households(S); if(!hh.length || S.day===0) return null;   // the starting town draws from the outside culture
-  const m={}; for(const k of ATT_KEYS) m[k]=hh.reduce((a,h)=>a+(inLogits?logit(h.att[k]):h.att[k]),0)/hh.length; return m; }
+  const m={}; for(const k of ATTITUDE_KEYS) m[k]=hh.reduce((a,h)=>a+(inLogits?logit(h.att[k]):h.att[k]),0)/hh.length; return m; }
 function drawAttitudes(S){
   const res=residentMeans(S,true), a={};
-  for(const k of ATT_KEYS){
-    const m=res ? (1-ATT.residentsPull)*S.culture.outside[k]+ATT.residentsPull*res[k] : S.culture.outside[k];
-    a[k]=logistic(m+ATT.spread[k]*gauss(S));
+  for(const k of ATTITUDE_KEYS){
+    const m=res ? (1-ATTITUDES.residentsPull)*S.culture.outside[k]+ATTITUDES.residentsPull*res[k] : S.culture.outside[k];
+    a[k]=logistic(m+ATTITUDES.spread[k]*gauss(S));
   }
   return a;
 }
 // each household draws how many portions it eats a day; each portion is one it would eat out with chance att.eatOut
 const drawInt=(S,[lo,hi])=>lo+Math.floor(S.rng()*(hi-lo+1));
 function newHousehold(S,home,job,cash){
-  const portions=drawInt(S,P.food.portions), att=drawAttitudes(S);
+  const portions=drawInt(S,SETTINGS.food.portions), att=drawAttitudes(S);
   let mealsOut=0; for(let i=0;i<portions;i++) if(S.rng()<att.eatOut) mealsOut++;
-  const [mlo,mhi]=P.food.moneyValue, moneyValue=mlo*Math.pow(mhi/mlo,S.rng());   // log-uniform: as many thrifty as lavish
-  return S.add({kind:'household', name:S.newName(), cash, home, job, usual:{}, away:{}, shop:null, eat:null, needs:{}, wb:PAR_WELLBEING, unempDays:0,
+  const [mlo,mhi]=SETTINGS.food.moneyValue, moneyValue=mlo*Math.pow(mhi/mlo,S.rng());   // log-uniform: as many thrifty as lavish
+  return S.add({kind:'household', name:S.newName(), cash, home, job, usual:{}, away:{}, shop:null, eat:null, needs:{}, wb:STARTING_WELLBEING, unempDays:0,
                 portions, mealsOut, moneyValue, att, since:S.day, unlocked:{}, strength:{}, recent:{}, levelFill:{}, contentment:1, incomeEMA: job?S.byId[job].wage:0});
 }
 
@@ -979,7 +979,7 @@ function movingAverage(average, today, days) {
 // out at zero.
 function updateAverages(town, node) {
   node.days = (node.days || 0) + 1;
-  const days = Math.min(P.pricing.averagingDays, node.days);
+  const days = Math.min(SETTINGS.pricing.averagingDays, node.days);
 
   for (const side of ['in', 'out']) {
     const averages = node[side + 'E'];
@@ -1040,12 +1040,12 @@ function updateAverages(town, node) {
 // A household's lasting personal taste for a place: a Gumbel draw, so choices between similar places look like a logit.
 function tasteOf(S,h,n){
   h.tastes=h.tastes||{};
-  if(h.tastes[n.id]===undefined) h.tastes[n.id]=-Math.log(-Math.log(S.rng()+1e-9)+1e-9)*P.choice.personalTasteSpread;
+  if(h.tastes[n.id]===undefined) h.tastes[n.id]=-Math.log(-Math.log(S.rng()+1e-9)+1e-9)*SETTINGS.choice.personalTasteSpread;
   return h.tastes[n.id];
 }
 // appeal = −k·log(price) + w·satisfaction + the place's general taste + this household's taste − b·(how often it was too busy)
 function appeal(S,h,n,sat,awayFrac){
-  const C=P.choice;
+  const C=SETTINGS.choice;
   return -C.priceWeight*Math.log(n.price) + C.satisfactionWeight*sat + (n.taste||0) + tasteOf(S,h,n) - C.busyWeight*(awayFrac||0);
 }
 // For each kind of food, quality and speciality, a household has a usual place. How much it buys there is planFood's job.
@@ -1056,7 +1056,7 @@ function choose(S,h,sec,quality,current,spec){
   const key=usualKey(sec,quality,spec), opts=sectorFirms(S,sec).filter(f=>sameKind(f,quality,spec)); if(!opts.length) return null;
   let best=null, bestU=-1e9;
   for(const f of opts){
-    const u=appeal(S,h,f,satisfaction(quality), f===current?(h.away[key]||0):0) + (f===current?P.choice.switchCost:0);
+    const u=appeal(S,h,f,satisfaction(quality), f===current?(h.away[key]||0):0) + (f===current?SETTINGS.choice.switchCost:0);
     if(u>bestU){ bestU=u; best=f; }
   }
   return best;
@@ -1279,7 +1279,7 @@ function buyRecipe(S,f,made){
 // --- owners pay each home's daily upkeep (parts, by its built quality), occupied or not. Unpaid upkeep lets condition fall,
 // and the home drops a level below each threshold. Households pay when they can afford it; outside owners pay only part.
 function maintainHomes(S){
-  const H=P.homes, price=worldSellPrice(S,'parts');
+  const H=SETTINGS.homes, price=worldSellPrice(S,'parts');
   for(const r of residences(S)){
     const ll=r.landlord&&S.byId[r.landlord], parts=r.cap*recipeOf(r).inputs.parts, cost=parts*price;
     let share=0;
@@ -1291,7 +1291,7 @@ function maintainHomes(S){
     r.upkeepT=cost*share; r.upkeepShare=share;
     const was=r.quality;
     r.condition=Math.max(H.minCondition, r.condition-H.decayPerDay*(1-share)); setHomeQuality(r);
-    if(r.quality!==was) decide(S,r,`Dropped from ${qualityLabel(was)} to ${qualityLabel(r.quality)}: upkeep not fully paid, condition ${pct(r.condition)}`);
+    if(r.quality!==was) decide(S,r,`Dropped from ${qualityLabel(was)} to ${qualityLabel(r.quality)}: upkeep not fully paid, condition ${percent(r.condition)}`);
   }
 }
 
@@ -1312,7 +1312,7 @@ function takeShelter(S,h,home){
 // time. For a landlord the value is the extra rent the better quality commands; for an owner-occupier, what that much extra
 // satisfaction would cost to rent. A repair never lifts a home above the quality it was built to. Outside owners only patch it up.
 function renovations(S){
-  const Rn=P.homes.repair, O=P.homes.outsideOwner, rented=rentals(S);
+  const Rn=SETTINGS.homes.repair, O=SETTINGS.homes.outsideOwner, rented=rentals(S);
   const rentPerSat = rented.length ? rented.reduce((a,r)=>a+r.price/satisfaction(r.quality),0)/rented.length : 10;
   for(const r of residences(S)){
     if(S.rng()>Rn.dailyChance) continue;
@@ -1324,8 +1324,8 @@ function renovations(S){
     const perNight = r.tenure==='rent' ? r.price*dSat/satisfaction(r.quality) : rentPerSat*dSat;
     const payback = cost/Math.max(1e-9,perNight*nights);
     if(ll.kind==='world'){
-      if(r.condition<O.repairBelow){ decide(S,r,`The outside owner patched it up: condition ${pct(r.condition)} → ${pct(r.condition+O.repairGain)}`); r.condition+=O.repairGain; setHomeQuality(r); }
-      else r.renoWhy=`The outside owner only patches it up below ${pct(O.repairBelow)} condition`;
+      if(r.condition<O.repairBelow){ decide(S,r,`The outside owner patched it up: condition ${percent(r.condition)} → ${percent(r.condition+O.repairGain)}`); r.condition+=O.repairGain; setHomeQuality(r); }
+      else r.renoWhy=`The outside owner only patches it up below ${percent(O.repairBelow)} condition`;
     } else if(dSat<=0) r.renoWhy='A repair wouldn’t lift it a quality';
     else if(payback>=Rn.paybackDays) r.renoWhy=`A repair to ${qualityLabel(newQuality)} would take ${Math.round(payback)} days to pay back, more than ${Rn.paybackDays}`;
     else if(wealth(ll)>cost*Rn.investorWealthMultiple){
@@ -1343,25 +1343,25 @@ function renovations(S){
 // Each need is met by units × quality satisfaction (services, which have no quality, count fully). Wellbeing is a smoothed average of the five needs.
 function householdDay(S,h,room){
   const home=S.byId[h.home], n={};
-  if(h.cash<P.savings.cashInHand) withdraw(S,h,P.savings.cashInHand-h.cash);   // keep some cash in hand while there are savings in the bank
+  if(h.cash<SETTINGS.savings.cashInHand) withdraw(S,h,SETTINGS.savings.cashInHand-h.cash);   // keep some cash in hand while there are savings in the bank
   n.shelter=takeShelter(S,h,home);
   for(const s of SERVICES){ const b=buyService(S,h.id,s,1); n[s]={units:b.units, level:b.units, price:b.units>0?b.cost/b.units:0, localShare:b.units>0?b.local/b.units:0}; }
   const wage=h.job?S.byId[h.job].wage:0;
-  h.incomeEMA+=(wage+categoryTotal(h.inByCategory,'dividends')+categoryTotal(h.inByCategory,'shelter')-h.incomeEMA)/P.pricing.averagingDays;
+  h.incomeEMA+=(wage+categoryTotal(h.inByCategory,'dividends')+categoryTotal(h.inByCategory,'shelter')-h.incomeEMA)/SETTINGS.pricing.averagingDays;
   n.food=eat(S,h,home,room);
   h.needs=n;
   // basic wellbeing: the five basic needs (food = its portions, by quality); then a share of contentment (the other wants)
   const lv=[n.shelter.level, n.food.basic, ...SERVICES.map(s=>n[s].level)];
   h.basicToday=lv.reduce((a,b)=>a+b,0)/lv.length;
-  const cs=P.wellbeing.contentmentShare;
+  const cs=SETTINGS.wellbeing.contentmentShare;
   h.today=(1-cs)*h.basicToday+cs*n.food.contentment;
-  h.wb+=(h.today-h.wb)/P.wellbeing.smoothingDays;
-  h.contentment+=(n.food.contentment-h.contentment)/P.wellbeing.smoothingDays;
+  h.wb+=(h.today-h.wb)/SETTINGS.wellbeing.smoothingDays;
+  h.contentment+=(n.food.contentment-h.contentment)/SETTINGS.wellbeing.smoothingDays;
   // how well each level of wants is met (smoothed), which gates the unlocking of the levels above
   // (only the always-on wants count: wanting Asian food shouldn't wait on drinking coffee)
   const byLv={}; for(const w of n.food.wants) if(w.on&&w.amount>1e-9&&!WANTS[w.key].unlock){ const b=byLv[w.level]||(byLv[w.level]=[0,0]); b[0]+=Math.min(1,w.n/w.amount); b[1]++; }   // units had, whatever their quality
   byLv[0]=[lv.reduce((a,b)=>a+b,0)/lv.length,1];   // level 0: shelter and services
-  for(const l in byLv){ const f=byLv[l][0]/byLv[l][1]; h.levelFill[l]=(h.levelFill[l]??f)+(f-(h.levelFill[l]??f))/P.wellbeing.smoothingDays; }
+  for(const l in byLv){ const f=byLv[l][0]/byLv[l][1]; h.levelFill[l]=(h.levelFill[l]??f)+(f-(h.levelFill[l]??f))/SETTINGS.wellbeing.smoothingDays; }
 }
 
 
@@ -1369,12 +1369,12 @@ function householdDay(S,h,room){
 const livingCost=h=>{ const b=h.needs.food&&h.needs.food.budget; return Math.max(1, b ? b.fixed+b.basic : 40); };
 // the daily chance an unemployed household leaves town: dailyChance when broke, falling as savings cover more days of living
 function leaveChance(h){
-  const L=P.migration.leaving;
+  const L=SETTINGS.migration.leaving;
   const c=L.discontentBoost*Math.max(0,0.5-(h.contentment??1))/0.5;   // a discontented household (contentment under 50%) is up to discontentBoost more likely to go
   return Math.max(L.minDailyChance, L.dailyChance*(1-wealth(h)/(L.cushionDays*livingCost(h))))*(1+c);
 }
 function householdDecisions(S,h){
-  const rng=S.rng, M=P.migration;
+  const rng=S.rng, M=SETTINGS.migration;
   // the unemployed take the best-paid open job
   if(!h.job){
     h.unempDays++;
@@ -1382,7 +1382,7 @@ function householdDecisions(S,h){
     if(v.length&&rng()<M.jobFindChance){ h.job=v[0].id; h.jobSince=S.day; h.unempDays=0; decide(S,h,`Started at ${v[0].name}: the best-paid open job, $${v[0].wage.toFixed(0)} a day`); log(S,`${h.name} starts work at ${v[0].name}.`,'good'); }
   }
   // a few households a day reconsider where they shop, eat, work and live
-  if(rng()<P.choice.reconsiderShare){
+  if(rng()<SETTINGS.choice.reconsiderShare){
     reconsiderShops(S,h);
     reconsiderJob(S,h);
     reconsiderHome(S,h);
@@ -1404,7 +1404,7 @@ function reconsiderShops(S,h){
     const [sec,quality,spec]=key.split(':'), cur=S.byId[h.usual[key]]; if(!isOpen(cur)) continue;
     const nx=choose(S,h,sec,quality,cur,spec||null); if(!nx || nx===cur) continue;
     const why = (h.away[key]||0)>0.2 ? `${cur.name} was often too busy`
-              : nx.price<cur.price*0.97 ? `cheaper (${$u(nx.price)} against ${$u(cur.price)})` : 'they like it better';
+              : nx.price<cur.price*0.97 ? `cheaper (${formatPrice(nx.price)} against ${formatPrice(cur.price)})` : 'they like it better';
     decide(S,h,`Switched from ${cur.name} to ${nx.name} for ${qualityGood(quality,RECIPES[sec].makes)}: ${why}`);
     h.usual[key]=nx.id; h.away[key]=0;
   }
@@ -1414,7 +1414,7 @@ function reconsiderShops(S,h){
 function reconsiderJob(S,h,justCut){
   if(!h.job) return;
   const cur=S.byId[h.job].wage;
-  const better=vacancies(S).filter(f=>f.wage>=(1+P.migration.betterJobPremium)*cur).sort((a,b)=>b.wage-a.wage)[0];
+  const better=vacancies(S).filter(f=>f.wage>=(1+SETTINGS.migration.betterJobPremium)*cur).sort((a,b)=>b.wage-a.wage)[0];
   if(!better) return;
   // the employer counter-offers if it can pay everyone it employs or wants to the new wage and still make money
   const f=S.byId[h.job], staff=Math.max(staffOf(S,f).length,f.wanted), raise=(better.wage-f.wage)*staff;
@@ -1430,16 +1430,16 @@ function reconsiderHome(S,h){
   const home=S.byId[h.home]; if(home.tenure!=='rent') return;
   const val=r=>appeal(S,h,r,satisfaction(r.quality),0);
   const best=freeHomes(S).filter(r=>r!==home).sort((a,b)=>val(b)-val(a))[0];
-  for(const r of rentals(S).filter(r=>r!==home&&occupants(S,r)>=r.cap)) if(val(r)>val(home)+P.choice.moveCost) r.unmetT=(r.unmetT||0)+1;
-  if(best && val(best)>val(home)+P.choice.moveCost){
-    decide(S,h,`Moved from ${home.name} to ${best.name}: ${qualityLabel(best.quality)} at ${$u(best.price)} a night, against ${qualityLabel(home.quality)} at ${$u(home.price)}`);
+  for(const r of rentals(S).filter(r=>r!==home&&occupants(S,r)>=r.cap)) if(val(r)>val(home)+SETTINGS.choice.moveCost) r.unmetT=(r.unmetT||0)+1;
+  if(best && val(best)>val(home)+SETTINGS.choice.moveCost){
+    decide(S,h,`Moved from ${home.name} to ${best.name}: ${qualityLabel(best.quality)} at ${formatPrice(best.price)} a night, against ${qualityLabel(home.quality)} at ${formatPrice(home.price)}`);
     decide(S,home,`${h.name} moved out to ${best.name}`); h.home=best.id;
   }
 }
 
 // jobs pull people in; if every home is full, landlords see that as unmet demand
 function arrivals(S){
-  const M=P.migration, v=vacancies(S), fh=freeHomes(S);
+  const M=SETTINGS.migration, v=vacancies(S), fh=freeHomes(S);
   if(v.length && !fh.length) for(const r of rentals(S)) r.unmetT=(r.unmetT||0)+M.fullHomesUnmet;
   // each open job has its own chance a day of drawing someone in (one newcomer a day at most)
   const jobs=v.reduce((a,f)=>a+f.wanted-staffOf(S,f).length,0);
@@ -1464,7 +1464,7 @@ function arrivals(S){
 // Basic wellbeing counts the portions want (like the old food need); CONTENTMENT = points of all the other wants ÷ the most
 // they could be. Worker speed = (1 − share) × basic wellbeing + share × contentment (settings wellbeing.contentmentShare).
 
-const WANTS=P.food.wants, WANT_KEYS=Object.keys(WANTS), EXPO=P.food.exposure;
+const WANTS=SETTINGS.food.wants, WANT_KEYS=Object.keys(WANTS), EXPOSURE=SETTINGS.food.exposure;
 const curveOf=(c,x)=>{ x=Math.max(0,Math.min(1,x)); return c>1e-6 ? (1-Math.exp(-c*x))/(1-Math.exp(-c)) : x; };
 const periodDays=w=>w.per==='week'?7:1;
 // what an option gives towards a want, per unit (before quality)
@@ -1485,17 +1485,17 @@ function tagOf(o,w){
 //   Its STRENGTH starts at exposure.start (starting households: 1) and grows by exposure.perUnit for each unit they
 //   consume, up to 1: you come to want what you've tried. Amount = strength × the household's own amount for it.
 function wantsOf(S,h){
-  const list=[], mo=h.mealsOut, base={portions:h.portions, home:Math.max(0,h.portions-mo), out:mo, coffee:h.att.coffee*P.food.mostCoffee};
+  const list=[], mo=h.mealsOut, base={portions:h.portions, home:Math.max(0,h.portions-mo), out:mo, coffee:h.att.coffee*SETTINGS.food.mostCoffee};
   const cuisine={}; let ctot=0;
   for(const k of WANT_KEYS) if(WANTS[k].fills==='cuisine'){ cuisine[k]=h.att[k]*mo*7; ctot+=cuisine[k]; }
   if(ctot>mo*7) for(const k in cuisine) cuisine[k]*=mo*7/ctot;            // cuisines share the meals out
   for(const k of WANT_KEYS){
     const w=WANTS[k], u=w.unlock;
     if(u && h.unlocked[k]==null){
-      const met=Object.entries(h.levelFill||{}).every(([lv,f])=>+lv>=w.level || f>=P.food.levelsMetAt);
+      const met=Object.entries(h.levelFill||{}).every(([lv,f])=>+lv>=w.level || f>=SETTINGS.food.levelsMetAt);
       if(S.day-h.since>=u.afterDays && (h.incomeEMA||0)>=u.minIncome && met) h.unlocked[k]=S.day;
     }
-    const on=!u || h.unlocked[k]!=null, strength=!u ? 1 : Math.min(1, h.strength[k]??EXPO.start);
+    const on=!u || h.unlocked[k]!=null, strength=!u ? 1 : Math.min(1, h.strength[k]??EXPOSURE.start);
     const amt=(w.fills==='cuisine' ? cuisine[k] : w.fills==='quality' ? (h.att[k]??0)*h.portions*7 : base[w.fills==='portion'?'portions':w.fills])*strength;
     list.push({key:k, w, on, strength, amount:on?amt:0});
   }
@@ -1525,7 +1525,7 @@ function foodOptions(S,h){
 // The budget: enough for a basic diet (every portion from the cheapest food cooked at home), plus a share of the income left
 // after rent, services and that basic diet, plus a little of savings. Never more than the cash in hand.
 function foodBudget(S,h,home,opts){
-  const F=P.food, N=h.portions;
+  const F=SETTINGS.food, N=h.portions;
   const fixed=(home.tenure==='rent'?home.price:0)+SERVICES.reduce((a,s)=>a+S.svcPrice[s],0);
   const atHome=opts.filter(o=>o.portion&&!o.out), pool=atHome.length?atHome:opts.filter(o=>o.portion);
   const basic=pool.length ? Math.min(...pool.map(o=>N*o.price+o.trip)) : 0;
@@ -1595,7 +1595,7 @@ function planFood(W,had,opts,portions,budget,bar){
 }
 // The least value an extra dollar on food must buy for this household to pay it: its own draw (food.moneyValue, at
 // $100 a day of income), scaled by 100 ÷ its income, so a richer household upgrades more readily and a poorer one less.
-const foodBar=h=>h.moneyValue*100/Math.max(P.food.incomeFloor, h.incomeEMA||0);
+const foodBar=h=>h.moneyValue*100/Math.max(SETTINGS.food.incomeFloor, h.incomeEMA||0);
 // what counts already towards each want before today's shopping: the last 6 days for weekly wants
 function hadBefore(h,W){ const had={}; for(const x of W) if(x.w.per==='week') had[x.key]=(h.recent[x.key]||[]).reduce((a,b)=>a+b,0); return had; }
 // the same, counting units whatever their quality (for ✓/✗ and for unlocking: a want is met when enough units were had)
@@ -1641,7 +1641,7 @@ function eat(S,h,home,room){
   }
   // exposure: every unit tried strengthens that want (up to 1); and today's units join the weekly window
   for(const x of W){ const today=(had[x.key]||0)-(x.w.per==='week'?(hadBefore(h,[x])[x.key]||0):0);
-    if(x.w.unlock && today>1e-9) h.strength[x.key]=Math.min(1,(h.strength[x.key]??EXPO.start)+EXPO.perUnit*today/Math.max(1e-9,satisfaction('standard')));
+    if(x.w.unlock && today>1e-9) h.strength[x.key]=Math.min(1,(h.strength[x.key]??EXPOSURE.start)+EXPOSURE.perUnit*today/Math.max(1e-9,satisfaction('standard')));
     if(x.w.per==='week'){ const r=h.recent[x.key]||(h.recent[x.key]=[]); r.push(Math.max(0,today)); while(r.length>6) r.shift();
       const rn=(h.recentN||(h.recentN={}))[x.key]||(h.recentN[x.key]=[]); rn.push(Math.max(0,(cnt[x.key]||0)-(countBefore(h,[x])[x.key]||0))); while(rn.length>6) rn.shift(); } }
   return scoreWants(S,h,W,had,cnt,opts,turned,{eaten, budget, plan, bought, outside, units:got});
@@ -1729,13 +1729,13 @@ function materialCostPerUnit(S,n,R,g){
 //   aim for cost × (1 + markup); go above it only when sold out; cut towards cost when under-used with a same-quality rival;
 //   never go below cost; move at most a small step a day. Sellers to the outside world take the world price for their quality.
 function setPrice(S,n){
-  const C=P.pricing;
+  const C=SETTINGS.pricing;
   const c=unitCost(S,n), target=c.total*(1+n.profile.markup); n.cost=c; n.target=target;
   // a business that can export never sells in town for less than exporting would bring it, nor for more than importing
   // would cost its customers (so local trade always wins first and only the surplus goes abroad)
   const floor = isExporter(n) ? worldBuyPrice(S,makesOf(n),n.quality) : 0;
   const cap = isExporter(n) ? (worldSellPrice(S,makesOf(n),n.quality) ?? Infinity) : Infinity;
-  if(floor && target<=floor){ n.price=floor; n.priceWhy=`Charging what exporting would bring (${$u(floor)}), which is more than cost plus markup`; n.util=1; n.margin=n.revEMA>0?n.profitEMA/n.revEMA:0; return; }
+  if(floor && target<=floor){ n.price=floor; n.priceWhy=`Charging what exporting would bring (${formatPrice(floor)}), which is more than cost plus markup`; n.util=1; n.margin=n.revEMA>0?n.profitEMA/n.revEMA:0; return; }
   const util = isFinite(n.capEMA)&&n.capEMA>0 ? n.servedEMA/n.capEMA : null;
   // someone to lose customers to: another seller of the same quality; for food, also every other kind and quality of food
   const rivals = n.kind==='residence' ? rentals(S).some(r=>r!==n) : FOOD_SECTORS.includes(n.sector) ? true : sectorFirms(S,n.sector).filter(f=>f.quality===n.quality).length>1;
@@ -1745,7 +1745,7 @@ function setPrice(S,n){
     why = n.kind==='residence' ? `Full, with people wanting to move in, so raising the rent` : `Sold out: customers want about ${n.unmetEMA.toFixed(1)} more a day than it can make, so raising the price`;
   } else if(util!==null && util<C.underUsedBelow && rivals){
     next=Math.max(c.total, n.price*(1-C.step));
-    why=`Only ${pct(util)} busy, with rivals, so cutting the price to win customers`;
+    why=`Only ${percent(util)} busy, with rivals, so cutting the price to win customers`;
   } else {
     next = n.price<target ? Math.min(target,n.price*(1+C.step)) : Math.max(target,n.price*(1-C.step));
     why = Math.abs(n.price/target-1)<0.01 ? 'Charging cost plus its markup'
@@ -1756,7 +1756,7 @@ function setPrice(S,n){
   if(next>n.price*(1+up)) next=n.price*(1+up);
   n.price=next; n.priceWhy=why; n.util=util; n.margin=n.revEMA>0?n.profitEMA/n.revEMA:0;
   if(Math.abs(n.price/n.priceLogged-1)>0.05){
-    decide(S,n,`${n.price>n.priceLogged?'Raised':'Cut'} the price to ${$u(n.price)} a ${GOODS[c.good].unit}: ${why.toLowerCase()}`);
+    decide(S,n,`${n.price>n.priceLogged?'Raised':'Cut'} the price to ${formatPrice(n.price)} a ${GOODS[c.good].unit}: ${why.toLowerCase()}`);
     n.priceLogged=n.price;
   }
 }
@@ -1857,7 +1857,7 @@ function typicalWage(town) {
 function startingOffer(town) {
   const lowest = lowestWage(town);
   if (lowest == null) return null;
-  return lowest * (1 - P.wages.startBelowLowest);
+  return lowest * (1 - SETTINGS.wages.startBelowLowest);
 }
 
 // What a new business expects to end up paying: the town's typical wage (its sector's base wage until anyone works here).
@@ -1882,26 +1882,26 @@ function maxWageOf(S,f,staffCount){
   const canMake=Math.min(f.profile.size||Infinity, n*perWorker);
   let sells, price=f.price;
   if(isExporter(f)){ sells=canMake; price=Math.min(f.price, worldBuyPrice(S,makesOf(f),f.quality)??f.price); }
-  else { const wanted=(f.servedEMA||0)+(f.unmetEMA||0); sells=Math.min(canMake, (f.days||0)<P.pricing.averagingDays ? Math.max(wanted, f.expectUnits||0) : wanted); }
-  return Math.max(0,(price-nonLabour)*sells/n*(1-P.wages.keepShare));
+  else { const wanted=(f.servedEMA||0)+(f.unmetEMA||0); sells=Math.min(canMake, (f.days||0)<SETTINGS.pricing.averagingDays ? Math.max(wanted, f.expectUnits||0) : wanted); }
+  return Math.max(0,(price-nonLabour)*sells/n*(1-SETTINGS.wages.keepShare));
 }
 function firmDecisions(S,f){
   const T=SECTORS[f.sector], staff=staffOf(S,f), rng=S.rng, W=S.world;
   if(!f.open){
     f.closedDays=(f.closedDays||0)+1;
     // a closed sawmill can be reopened by outside money once timber prices recover; other closed firms disappear
-    const L=P.world.loggingReopen;
+    const L=SETTINGS.world.loggingReopen;
     if(f.sector==='logging' && f.closedDays>L.afterClosedDays && W.idx.timber>L.timberIndexAbove && rng()<L.dailyChance){
       f.open=true; f.closedDays=0; f.age=0; f.lossDays=0; f.profitEMA=0; f.wanted=L.workers; f.owner='world'; pay(S,'world',f.id,L.investment,'investment');
       decide(S,f,'Reopened by an outside company: timber prices have recovered'); log(S,'Timber prices have recovered, and an outside company reopens the logging operation.','good');
     }
-    if(f.sector!=='logging' && f.closedDays>P.closing.goneAfterDays) f.gone=true;
+    if(f.sector!=='logging' && f.closedDays>SETTINGS.closing.goneAfterDays) f.gone=true;
     return;
   }
   f.age++; f.lossDays=f.profitEMA<0?f.lossDays+1:0;
 
   // wages: the pricing rule from the buyer's side. A job left unfilled means labour is scarce, so the wage rises.
-  const Wg=P.wages;
+  const Wg=SETTINGS.wages;
   if(f.wanted>staff.length){
     f.vacantDays++;
     // nobody has taken the job for raiseAfterVacantDays: raise the offer by raiseStep, but never above what it can afford
@@ -1925,9 +1925,9 @@ function firmDecisions(S,f){
     // once, and anyone who can get betterJobPremium more leaves; it hires again at the lower wage. With one wage for
     // everyone, that's what "letting people go and re-advertising cheaper" amounts to.
     const breakEven=maxWageOf(S,f)/(1-Wg.keepShare), floor=startingOffer(S)??0;
-    if(staff.length && f.age>P.pricing.averagingDays && (f.profitEMA<0 || f.wage>breakEven) && S.day-(f.lastCut??-1e9)>=Wg.cutEveryDays && f.wage*(1-Wg.cutShare)>=floor){
+    if(staff.length && f.age>SETTINGS.pricing.averagingDays && (f.profitEMA<0 || f.wage>breakEven) && S.day-(f.lastCut??-1e9)>=Wg.cutEveryDays && f.wage*(1-Wg.cutShare)>=floor){
       const was=f.wage; f.wage*=1-Wg.cutShare; f.lastCut=S.day;
-      decide(S,f,`Cut the wage ${pct(Wg.cutShare)}, $${was.toFixed(0)} → $${f.wage.toFixed(0)} a day: ${f.profitEMA<0?`losing $${Math.round(-f.profitEMA)} a day`:`each worker brings in only about $${Math.round(breakEven)} a day`}`);
+      decide(S,f,`Cut the wage ${percent(Wg.cutShare)}, $${was.toFixed(0)} → $${f.wage.toFixed(0)} a day: ${f.profitEMA<0?`losing $${Math.round(-f.profitEMA)} a day`:`each worker brings in only about $${Math.round(breakEven)} a day`}`);
       for(const h of staff){ decide(S,h,`Pay cut at ${f.name}: $${was.toFixed(0)} → $${f.wage.toFixed(0)} a day`); reconsiderJob(S,h,true); }
       staff.splice(0,staff.length,...staffOf(S,f));
     }
@@ -1935,9 +1935,9 @@ function firmDecisions(S,f){
 
   // hiring: when labour is what limits it, it isn't losing money, and the extra output would sell: a business selling in town
   // hires only while it keeps selling out; one that can export (the outside world takes any amount) while it makes good money
-  const Hr=P.hiring;
+  const Hr=SETTINGS.hiring;
   const laborBound=f.limitBy==='labour';
-  const busy=f.unmetEMA>P.pricing.soldOutAbove*(f.capEMA||1);
+  const busy=f.unmetEMA>SETTINGS.pricing.soldOutAbove*(f.capEMA||1);
   const earning=f.profitEMA>Hr.profitShareOfWage*f.wage && (f.util??1)>Hr.minUse;
   // a utility hires ahead of demand when nearly full, and quickly while the town is short of what it makes: a shortage of
   // power, water or transport holds back every business in town
@@ -1945,7 +1945,7 @@ function firmDecisions(S,f){
   const short=isService(f) && (S.avail[f.sector]??1)<0.999;
   // ...and only if it could pay one more worker today's wage (so a business that pays over the odds doesn't grow on it)
   if(laborBound && (busy || nearFull || (isExporter(f) && earning)) && (f.profitEMA>=0 || (busy && f.cost && f.price>f.cost.total)) && f.wage<=maxWageOf(S,f,f.wanted+1) && f.cash>Hr.minCash && f.wanted<maxWorkersOf(f) && staff.length>=f.wanted && rng()<(short?Hr.shortageDailyChance:Hr.dailyChance)){
-    f.wanted++; decide(S,f,`Decided to hire: ${busy?'it keeps selling out':nearFull?`it sells ${pct(f.servedEMA/f.capEMA)} of what it can make`:`making $${Math.round(f.profitEMA)} a day with its staff fully used`}`);
+    f.wanted++; decide(S,f,`Decided to hire: ${busy?'it keeps selling out':nearFull?`it sells ${percent(f.servedEMA/f.capEMA)} of what it can make`:`making $${Math.round(f.profitEMA)} a day with its staff fully used`}`);
   }
   if(staff.length===0) f.wanted=1;      // with no staff at all, it starts again from one worker
 
@@ -1954,7 +1954,7 @@ function firmDecisions(S,f){
   // that also exports (utilities included): one fewer could still cover the town, so the last worker's output would only
   // be exported, and at the outside price less a unit's inputs it's worth less than the wage. One at a time, gently.
   { const R=recipeOf(f), perW=R.labour>0?(f.eff||f.speed||1)/R.labour:0;
-    const town=Math.max(0,(f.servedEMA||0)-(f.exportEMA||0))+(f.unmetEMA||0), covers=(staff.length-1)*perW>=town*(1+P.layoffs.spareShare);
+    const town=Math.max(0,(f.servedEMA||0)-(f.exportEMA||0))+(f.unmetEMA||0), covers=(staff.length-1)*perW>=town*(1+SETTINGS.layoffs.spareShare);
     let why=null;
     if(perW && staff.length>1 && f.wanted<=staff.length && covers){
       if(!isExporter(f)) why=`${staff.length-1} staff can make the ${Math.round(town)} a day customers buy`;
@@ -1963,21 +1963,21 @@ function firmDecisions(S,f){
         if(worth<f.wage) why=`the last worker's ${roundForText(perW)} a day would only be exported, worth $${Math.round(worth)} after inputs, less than the $${Math.round(f.wage)} wage`;
       }
     }
-    if(why && rng()<P.layoffs.dailyChance){
+    if(why && rng()<SETTINGS.layoffs.dailyChance){
       const h=staff[staff.length-1]; h.job=null; h.unempDays=0; f.wanted=staff.length-1;
       decide(S,f,`Let ${h.name} go: ${why}`); decide(S,h,`Let go by ${f.name}: it is making less`);
       log(S,`${f.name} lets ${h.name} go to make less.`,'warn'); staff.pop();
     } }
   // layoffs: when losing money; but not a utility while the town is short of what it makes (that would only deepen the
   // shortage, which holds back every business; its price is rising instead)
-  if(f.profitEMA<-P.layoffs.lossShareOfWage*f.wage && !short && staff.length>1 && rng()<P.layoffs.dailyChance){
+  if(f.profitEMA<-SETTINGS.layoffs.lossShareOfWage*f.wage && !short && staff.length>1 && rng()<SETTINGS.layoffs.dailyChance){
     const h=staff[staff.length-1]; h.job=null; h.unempDays=0; f.wanted=staff.length-1;
     decide(S,f,`Laid off ${h.name}: losing $${Math.round(-f.profitEMA)} a day`); decide(S,h,`Laid off by ${f.name}, which was losing money`);
     log(S,`${f.name} lays off ${h.name}.`,'warn');
   }
 
   // bankruptcy: a month of losses and deep in debt. A closed utility's customers buy from outside instead.
-  const Cl=P.closing;
+  const Cl=SETTINGS.closing;
   if(f.cash<Cl.cashBelow && f.lossDays>Cl.lossDays && f.age>Cl.minAgeDays){
     closeFirm(S,f,`a month of losses and over $${Math.round(-Cl.cashBelow)} in debt`);
   }
@@ -1993,7 +1993,7 @@ function firmDecisions(S,f){
 // sectors that open by themselves: food, utilities, and makers of a material that in-town sellers buy (farms)
 const ENTRY_SECTORS=[...FOOD_SECTORS, ...Object.values(LOCAL_MATERIALS).filter(m=>m.boughtBy.some(b=>isLocalOnly(RECIPES[b].makes))).map(m=>m.madeBy), ...SERVICES];
 function newEntrants(S){
-  const E=P.entry;
+  const E=SETTINGS.entry;
   // only if someone could work there: people out of work plus room for newcomers, beyond the jobs already open
   const free=households(S).filter(h=>!h.job).length + freeHomes(S).reduce((a,r)=>a+r.cap-occupants(S,r),0);
   const open=vacancies(S).reduce((a,f)=>a+f.wanted-staffOf(S,f).length,0);
@@ -2018,7 +2018,7 @@ function newEntrants(S){
     if(missing.length && S.rng()<E.newQualityDailyChance){
       const pf=makeProfile(S,sec,false), best=missing.map(([t,sp])=>expectedProfit(S,sec,t,pf,sp)).sort((a,b)=>b.profit-a.profit)[0];
       if(best.profit>E.newQualityMinProfitShareOfWage*expectedWage(S,pf))
-        openFirm(S,sec,wantReason(S,best.spec)||`because no one in town makes ${kindLabel(best.quality,RECIPES[sec].makes,best.spec)}: about ${best.units.toFixed(1)} a day would sell at ${$u(best.price)}`,best.quality,pf,best.spec);
+        openFirm(S,sec,wantReason(S,best.spec)||`because no one in town makes ${kindLabel(best.quality,RECIPES[sec].makes,best.spec)}: about ${best.units.toFixed(1)} a day would sell at ${formatPrice(best.price)}`,best.quality,pf,best.spec);
     }
   }
 }
@@ -2054,8 +2054,8 @@ function openFirm(S,sector,why,quality,profile,spec){
   const f=newFirm(S,sector,{x:sp[0],y:sp[1],cash:0,wanted:1,quality:est.quality,profile:pf,spec:est.spec||null}); f.price=f.priceLogged=openingPrice(S,f); f.expectUnits=est.units;
   const offer=startingOffer(S); if(offer!=null) f.wage=offer;   // it starts low: below the lowest wage in town
   const capital=pf.openingCost||0, what=`making ${kindLabel(f.quality,RECIPES[sector].makes,f.spec)}`;
-  const plan=`Expected about ${est.units.toFixed(1)} a day at ${$u(est.price)}, $${Math.round(est.profit)} a day after costs`;
-  const inv=localInvestor(S,capital*P.entry.localInvestorWealthMultiple);
+  const plan=`Expected about ${est.units.toFixed(1)} a day at ${formatPrice(est.price)}, $${Math.round(est.profit)} a day after costs`;
+  const inv=localInvestor(S,capital*SETTINGS.entry.localInvestorWealthMultiple);
   if(inv){
     spend(S,inv,f.id,capital,'investment'); f.owner=inv.id;
     log(S,`${inv.name} invests $${capital} and opens ${f.name}, ${what}, ${why}. Profits stay in town.`,'good');
@@ -2109,12 +2109,12 @@ function step(S){
   for(const f of open) if(!isService(f)) buyRecipe(S,f,f.made||0);
   for(const f of open) if(isService(f)){ f.made=f.servedT; buyRecipe(S,f,f.made); }
   for(const f of open) if(isService(f) && isExporter(f)){ noteExportPays(S,f); if(f.exportPays && f.left>1e-6){ const u=f.left; f.left=0; exportOutput(S,f,f.servedT+u); buyRecipe(S,f,u); } }   // e.g. spare power
-  for(const g of SERVICES) S.svcDemand[g]+=(S.svcDemandT[g]-S.svcDemand[g])/P.utilities.demandSmoothingDays;
+  for(const g of SERVICES) S.svcDemand[g]+=(S.svcDemandT[g]-S.svcDemand[g])/SETTINGS.utilities.demandSmoothingDays;
   maintainHomes(S);
 
   // 7. profits to owners; big savings to banks out of town
-  for(const f of open) if(f.owner && f.cash>P.dividends.buffer) pay(S,f.id,f.owner,(f.cash-P.dividends.buffer)*P.dividends.share,'dividends');
-  for(const h of HH) if(h.cash>P.savings.bankAbove){ const x=pay(S,h.id,'world',(h.cash-P.savings.bankAbove)*P.savings.bankShare,'savings'); h.bank=(h.bank||0)+x; }
+  for(const f of open) if(f.owner && f.cash>SETTINGS.dividends.buffer) pay(S,f.id,f.owner,(f.cash-SETTINGS.dividends.buffer)*SETTINGS.dividends.share,'dividends');
+  for(const h of HH) if(h.cash>SETTINGS.savings.bankAbove){ const x=pay(S,h.id,'world',(h.cash-SETTINGS.savings.bankAbove)*SETTINGS.savings.bankShare,'savings'); h.bank=(h.bank||0)+x; }
 
   // 8. fold today into the 30-day averages, then the slow layer decides
   for(const n of S.nodes) updateAverages(S,n);
@@ -2165,7 +2165,7 @@ function recordPrices(S){
   S.priceHist.push(row); if(S.priceHist.length>540) S.priceHist.shift();
   // the town's net imports of each good (all qualities), averaged, which pull its outside price
   const byGood={}; for(const k in net){ const g=k.split('|')[0]; byGood[g]=(byGood[g]||0)+net[k]; }
-  for(const g in S.world.netImports) S.world.netImports[g]+=((byGood[g]||0)-S.world.netImports[g])/P.world.tradeDays;
+  for(const g in S.world.netImports) S.world.netImports[g]+=((byGood[g]||0)-S.world.netImports[g])/SETTINGS.world.tradeDays;
 }
 
 // For the harness and the town panel: how well each want is met on average (points got ÷ points possible, over the households
@@ -2180,17 +2180,17 @@ function needReport(S){
   }
   const needs={}; for(const k in acc) needs[k]=acc[k][0]/acc[k][1];
   const res=residentMeans(Object.assign({},S,{day:1}))||{}, attitudes={};
-  for(const k of ATT_KEYS) attitudes[k]=res[k]??NaN;
+  for(const k of ATTITUDE_KEYS) attitudes[k]=res[k]??NaN;
   attitudes.mealsOut=hh.reduce((a,h)=>a+h.mealsOut,0)/Math.max(1,hh.length);
-  for(const k of ATT_KEYS) attitudes['outside_'+k]=logistic(S.culture.outside[k]);
+  for(const k of ATTITUDE_KEYS) attitudes['outside_'+k]=logistic(S.culture.outside[k]);
   return {needs, attitudes};
 }
 
 // actions.js: Player actions (shocks, opening businesses, building flats) and debug actions.
 
 const actions={
-  crash(S){ S.world.mean.timber*=P.shocks.timberCrash; log(S,'World timber prices collapse. Logging Co.’s accountants reach for the antacids.','bad'); },
-  energy(S){ S.world.mean.energy=Math.min(P.shocks.oilSpikeCap,S.world.mean.energy*P.shocks.oilSpike); log(S,'World oil prices spike. Power and Transport, which run on imported oil, see their costs jump.','bad'); },
+  crash(S){ S.world.mean.timber*=SETTINGS.shocks.timberCrash; log(S,'World timber prices collapse. Logging Co.’s accountants reach for the antacids.','bad'); },
+  energy(S){ S.world.mean.energy=Math.min(SETTINGS.shocks.oilSpikeCap,S.world.mean.energy*SETTINGS.shocks.oilSpike); log(S,'World oil prices spike. Power and Transport, which run on imported oil, see their costs jump.','bad'); },
   logging(S){ openFirm(S,'logging','to cut timber for the outside world'); },
   power(S){ openFirm(S,'power','to sell power to the town'); },
   water(S){ openFirm(S,'water','to sell water to the town'); },
@@ -2203,7 +2203,7 @@ const actions={
   restaurant(S,t){ return actions.open(S,'restaurant',t); },
   // build a block of apartments at a quality; a local investor pays if one is rich enough, otherwise an outside developer
   housing(S,quality='standard'){
-    const A=P.housingAction, taken=residences(S).map(n=>n.x+','+n.y), sp=S.town.housingSpots.find(p=>!taken.includes(p[0]+','+p[1]));
+    const A=SETTINGS.housingAction, taken=residences(S).map(n=>n.x+','+n.y), sp=S.town.housingSpots.find(p=>!taken.includes(p[0]+','+p[1]));
     if(!sp){ log(S,'There’s no more land for apartments.','warn'); return; }
     S.blocks=(S.blocks||0)+1;
     const cost=HOMES.buildCostPerHome[quality]*A.homes, inv=localInvestor(S,cost*A.investorWealthMultiple);
@@ -2219,7 +2219,7 @@ const actions={
     const f=S.byId[id]; if(!isOpen(f)) return;
     const home=freeHomes(S).sort((a,b)=>satisfaction(b.quality)/b.price-satisfaction(a.quality)/a.price)[0] || rentals(S)[0];
     if(!home){ log(S,'There’s nowhere for a new worker to live.','warn'); return; }
-    const h=newHousehold(S,home.id,f.id,0); pay(S,'world',h.id,P.migration.arriveCash,'arrives'); h.jobSince=S.day;
+    const h=newHousehold(S,home.id,f.id,0); pay(S,'world',h.id,SETTINGS.migration.arriveCash,'arrives'); h.jobSince=S.day;
     f.wanted=Math.max(f.wanted,staffOf(S,f).length);
     decide(S,h,`Moved to ${home.name} to work at ${f.name} (added by the player)`); decide(S,f,`${h.name} joined (added by the player)`);
     log(S,`${h.name} moves into ${home.name} to work at ${f.name}.`,'good');
@@ -2228,9 +2228,9 @@ const actions={
 
 // api.js: What the simulation exposes to Node (tests) and the page.
 
-const API={CONFIG,P,TOWNS,QUALITIES,GOODS,WORLD,RECIPES,SECTORS,HOMES,SERVICES,LOCAL_MATERIALS,PAR_WELLBEING,
+const API={CONFIG,SETTINGS,STARTING_TOWNS,QUALITIES,GOODS,WORLD,RECIPES,SECTORS,HOMES,SERVICES,LOCAL_MATERIALS,STARTING_WELLBEING,
   foodBar,satisfaction,qualityLabel,qualityIndex,QUALITY_KEYS,EATEN_OUT,leaveChance,livingCost,qualityRecipe,recipeQualities,canExport,isExporter,isLocalOnly,inputYield,staffSpeed,maxWorkersOf,recipeOf,makesOf,unitCost,estimateCost,expectedProfit,
-  maxWageOf,lowestWage,typicalWage,startingOffer,createSim,step,households,firms,sectorFirms,staffOf,isOpen,occupants,townMoney,sum,sumCat,actions,vacancies,freeHomes,
+  maxWageOf,lowestWage,typicalWage,startingOffer,createSim,step,households,firms,sectorFirms,staffOf,isOpen,occupants,townMoney,sum,sumCategory,actions,vacancies,freeHomes,
   worldSellPrice,worldBuyPrice,worldQualities,priceLadder,needReport,wantsLine,wantsOf,planFood,hadBefore,foodOptions,curveOf,WANTS,SPECS,specRecipe,secondaryOf,cuisineOf};
 
 </script>
@@ -2505,7 +2505,7 @@ function decisionList(n,show=3){
 }
 
 // ---- businesses ----
-const isSoldOut = n => n.unmetEMA > P.pricing.soldOutAbove*Math.max(1,n.capEMA||0);
+const isSoldOut = n => n.unmetEMA > SETTINGS.pricing.soldOutAbove*Math.max(1,n.capEMA||0);
 function limitPhrase(n){
   const st=staffOf(S,n).length;
   if(n.kind==='firm' && !st) return 'limit: no staff';
@@ -2518,7 +2518,7 @@ function limitPhrase(n){
   return '';
 }
 function firmStatus(n){
-  const st=staffOf(S,n).length, Cl=P.closing;
+  const st=staffOf(S,n).length, Cl=SETTINGS.closing;
   if(!n.open){ const d=(n.decisions.find(x=>/^Closed/.test(x.text))||{}).day; return ['bad', `Closed${d?` on day ${d}`:''}: a month of losses and debt.`]; }
   let tone, s;
   if(!st){ tone='bad'; const mw=maxWageOf(S,n); s=`Idle: no staff. Offers $${Math.round(n.wage)} a day${isFinite(mw)?`, can afford up to $${Math.round(mw)}`:''}.`; }
@@ -2527,14 +2527,14 @@ function firmStatus(n){
   let a='';
   const free = households(S).some(h=>!h.job) || freeHomes(S).length;
   if(n.wanted>st){ const k=n.wanted-st;
-    a = free ? `Hiring ${k} at $${Math.round(n.wage)} a day${n.vacantDays>=P.wages.raiseAfterVacantDays?` (unfilled ${n.vacantDays} days; the offer rises ${pcs(P.wages.raiseStep)} every ${P.wages.raiseAfterVacantDays} days nobody takes it)`:''}.` : `Wants ${k} more worker${k>1?'s':''}, but no one is free.`; }
+    a = free ? `Hiring ${k} at $${Math.round(n.wage)} a day${n.vacantDays>=SETTINGS.wages.raiseAfterVacantDays?` (unfilled ${n.vacantDays} days; the offer rises ${pcs(SETTINGS.wages.raiseStep)} every ${SETTINGS.wages.raiseAfterVacantDays} days nobody takes it)`:''}.` : `Wants ${k} more worker${k>1?'s':''}, but no one is free.`; }
   else if(isExporter(n) && n.exportPays===false) a=`Not exporting: the outside pays ${priceStr(worldBuyPrice(S,makesOf(n),n.quality))}, less than a unit's inputs (${priceStr(n.exportInputs||0)}), so it makes only what the town buys.`;
   else if(st<maxWorkersOf(n) && isFinite(n.capT) && (n.made||0)<0.97*n.capT && !isExporter(n)) a=`Not hiring: customers buy ${n1(n.made||0)} of the ${n1(n.capT)} it can make.`;
-  else if(st<maxWorkersOf(n) && n.limitBy==='labour' && !isSoldOut(n) && n.profitEMA<P.hiring.profitShareOfWage*n.wage) a='Not hiring yet: it would need to sell out or earn more.';
+  else if(st<maxWorkersOf(n) && n.limitBy==='labour' && !isSoldOut(n) && n.profitEMA<SETTINGS.hiring.profitShareOfWage*n.wage) a='Not hiring yet: it would need to sell out or earn more.';
   else if(!isExporter(n)){
     const rivals=sectorFirms(S,n.sector).filter(f=>f!==n && f.quality===n.quality).length;
     if(isSoldOut(n)) a=`Sold out by about ${n1(n.unmetEMA)} a day, so raising its price.`;
-    else if(n.util!=null && n.util<P.pricing.underUsedBelow && rivals) a=`Only ${pc(n.util)} busy, so cutting its price.`;
+    else if(n.util!=null && n.util<SETTINGS.pricing.underUsedBelow && rivals) a=`Only ${pc(n.util)} busy, so cutting its price.`;
     else if(n.target && Math.abs(n.price/n.target-1)>0.01) a='Moving its price towards cost + markup.';
   }
   return [tone, `${s} ${a}`.trim()];
@@ -2651,7 +2651,7 @@ function inputSupply(n,R,g,line){
 // and its size, the most it can ever make. Whatever keeps "made" below capacity is named underneath.
 function capacityBar(n,made,now,cap){
   const R=recipeOf(n), st=staffOf(S,n).length, full=R.labour>0 ? Math.min(cap, st/R.labour) : cap;
-  const pct=x=>Math.max(0,Math.min(100,x/cap*100));
+  const percent=x=>Math.max(0,Math.min(100,x/cap*100));
   // the chain that gets from capacity to what it made: capacity × efficiency × supply (the scarcest input) → could make; customers may take less
   const eff=n.eff??1, sup=Object.keys(R.inputs).map(g=>({g,...inputSupply(n,R,g)})).sort((a,b)=>a.share-b.share)[0];
   const supShare=sup?Math.min(1,sup.share):1, could=Math.min(cap, full*eff*supShare), chips=[`<span class="ef" title="Current capacity: its staff at 100% efficiency">👷 <b>${n1(full)}</b></span>`];
@@ -2659,7 +2659,7 @@ function capacityBar(n,made,now,cap){
   if(supShare<0.995) chips.push(`<span class="ef short" title="Only ${pc(supShare)} of the ${GOODS[sup.g].label.toLowerCase()} it needs arrives">${gi(sup.g)} <b>${pc(supShare)}</b></span>`);
   const demandCut = made < could-0.05;
   const chain = `<div class="effk chain">${chips.join('<span class="x">×</span>')}<span class="x">=</span>${demandCut?`<span class="ef" title="What it could make today">${n1(could)}</span><span class="x">→</span><span class="ef" title="Customers took only this much">🧍 <b>${n1(made)}</b></span>`:`<b class="eftot">${n1(made)}</b>`}<span class="muted">made</span></div>`;
-  return `<div class="cap"><div class="capbar" aria-hidden="true"><span class="now" style="width:${pct(full)}%"></span><span class="made" style="width:${pct(made)}%"></span></div>
+  return `<div class="cap"><div class="capbar" aria-hidden="true"><span class="now" style="width:${percent(full)}%"></span><span class="made" style="width:${percent(made)}%"></span></div>
     <div class="capkey"><span><i class="sw made"></i><b>${n1(made)}</b> made</span><span><i class="sw now"></i><b>${n1(full)}</b> current capacity <small>(${st} staff)</small></span><span><i class="sw max"></i><b>${n1(cap)}</b> max ever <small>(size)</small></span></div>
     ${st?chain:''}</div>`;
 }
@@ -2789,11 +2789,11 @@ function renderHousehold(n){
   const rent=flowSum(n.outE,c=>c==='shelter'), food=flowSum(n.outE,c=>c==='meals'||c==='groceries'), bills=flowSum(n.outE,c=>SERVICES.includes(c)), upkeep=flowSum(n.outE,c=>c==='parts'||c==='repairs');
   const spend=rent+food+bills+upkeep, net=earn-spend;
   const wbTone=n.wb>=0.8?'good':n.wb>=0.6?'':'bad';
-  const cs=P.wellbeing.contentmentShare;
+  const cs=SETTINGS.wellbeing.contentmentShare;
   h+=tiles([[pc(n.wb),`wellbeing <small title="${pc(1-cs)} basic needs + ${pc(cs)} contentment">(${pc(1-cs)} basics + ${pc(cs)} contentment)</small>`,wbTone], [pc(n.contentment??1),'contentment',(n.contentment??1)>=0.7?'good':(n.contentment??1)>=0.4?'':'bad'],
             [job?money(job.wage):'—', job?'wage a day':'out of work'], [money(n.cash+(n.bank||0)), n.bank>1?`${money(n.bank)} in bank`:'savings']]);
   // status
-  const M=P.migration; let tone='good', s='';
+  const M=SETTINGS.migration; let tone='good', s='';
   const ownsBiz=S.nodes.some(m=>!m.gone&&((m.kind==='firm'&&m.open&&m.owner===n.id)||(m.kind==='residence'&&m.tenure==='rent'&&m.landlord===n.id)));
   if(!job && ownsBiz){ tone='good'; s='An owner: lives off profits and rent, and won’t leave town for want of a job.'; }
   else if(!job){ tone='bad'; const v=vacancies(S); const look = v.length ? `Looking for work: ${link(v[0].id)} is hiring at ${priceStr(v[0].wage)}.` : 'Looking for work: no open jobs.';
@@ -2826,7 +2826,7 @@ function renderHousehold(n){
 // a home is built to a quality (its cap); paid upkeep keeps it there, unpaid upkeep lets it slip below
 const nextDropAt = r => HOMES.qualityDrops.filter(c=>r.condition>=c-1e-12).sort((a,b)=>b-a)[0];
 function daysToDrop(r){
-  const c=nextDropAt(r), rate=P.homes.decayPerDay*(1-(r.upkeepShare??1));
+  const c=nextDropAt(r), rate=SETTINGS.homes.decayPerDay*(1-(r.upkeepShare??1));
   return c==null||rate<=0 || r.quality==='poor' ? null : Math.max(0,Math.round((r.condition-c)/rate));
 }
 const homeUpkeep = r => r.cap*recipeOf(r).inputs.parts*worldSellPrice(S,'parts');
@@ -2982,7 +2982,7 @@ function renderSettings(){
   const sec=(title,rows)=>`<h4>${title}</h4><table class="setup">${rows.map(([a,b,c])=>`<tr><td>${a}</td><td>${b}<small>${c}</small></td></tr>`).join('')}</table>`;
   const wl=w=>w==null?'':w;
   const qualitiesT=`<table class="grid"><tr><th>Quality</th><th>Satisfaction per unit</th></tr>${QUALITIES.map(t=>`<tr><td>${t.label}</td><td>${pcs(t.satisfaction)}</td></tr>`).join('')}</table>`;
-  const yieldT=`<table class="grid"><tr><th>Input quality vs. expected</th>${Object.keys(ECON.inputQualityYield).sort((a,b)=>a-b).map(k=>`<th>${+k>0?'+'+k:k}</th>`).join('')}</tr><tr><td>Quality factor</td>${Object.keys(ECON.inputQualityYield).sort((a,b)=>a-b).map(k=>`<td>${pcs(ECON.inputQualityYield[k])}</td>`).join('')}</tr></table>`;
+  const yieldT=`<table class="grid"><tr><th>Input quality vs. expected</th>${Object.keys(ECONOMY.inputQualityYield).sort((a,b)=>a-b).map(k=>`<th>${+k>0?'+'+k:k}</th>`).join('')}</tr><tr><td>Quality factor</td>${Object.keys(ECONOMY.inputQualityYield).sort((a,b)=>a-b).map(k=>`<td>${pcs(ECONOMY.inputQualityYield[k])}</td>`).join('')}</tr></table>`;
   const prof=Object.entries(SECTORS).map(([k,T])=>{ const p=T.profile, g=RECIPES[k].makes;
     return `<tr><td>${T.emoji} ${T.label}</td><td>${T.qualities?T.qualities.map(qualityLabel).join(', '):'none'}</td><td>${p.size?unitsOf(p.size,g):'no limit'}</td><td>${priceStr(p.baseWage)}</td><td>${WORLD.buys[g]?'world price':pcs(p.markup)}</td><td>${p.openingCost?money(p.openingCost):'—'}</td></tr>`; }).join('');
   const rec=Object.keys(RECIPES).flatMap(k=>{ const R0=RECIPES[k], name=k==='residence'?'🏠 A home':SECTORS[k].emoji+' '+SECTORS[k].label;
@@ -2992,23 +2992,23 @@ function renderSettings(){
       const ins=Object.entries(B.inputs).flatMap(([g,x])=> typeof x==='object' ? Object.entries(x).map(([q,a])=>`${gicon(g,q)} ${qty(a)}`) : [`${gi(g)} ${qty(x)}`]);
       return `<tr${unused?' class="muted"':''}><td>${name}</td><td>${t?qualityLabel(t):'—'}${unused?' (not used)':''}</td><td>${B.labour>0?qty(B.labour):'—'}</td><td>${ins.join(' ')} → ${gi(R0.makes)} ${qty(B.output)}</td></tr>`; }); }).join('');
   const ladder=side=>Object.keys(WORLD[side]).map(g=>`${gi(g)} ${worldQualities(side,g).map(t=>`${t?qualityLabel(t)+' ':''}${priceStr(typeof WORLD[side][g]==='number'?WORLD[side][g]:WORLD[side][g][t])}`).join(' / ')} ${per(g)}`).join(', ');
-  const F=P.food, Ch=P.choice, Pr=P.pricing, M=P.migration, Hm=P.homes, Rn=Hm.repair, E=P.entry;
+  const F=SETTINGS.food, Ch=SETTINGS.choice, Pr=SETTINGS.pricing, M=SETTINGS.migration, Hm=SETTINGS.homes, Rn=Hm.repair, E=SETTINGS.entry;
   el.innerHTML =
     `<p class="muted">Every number here is read from <code>config/economy.jsonc</code>, <code>config/settings.jsonc</code> and <code>config/town.jsonc</code>.</p>`+
     `<h4>Quality levels</h4><div class="wide">${qualitiesT}</div><p class="muted">Input quality factor in efficiency, by how far an input's quality is from the one the recipe expects:</p><div class="wide">${yieldT}</div>`+
-    `<h4>Typical business set-ups</h4><p class="muted">New businesses vary up to ${pcs(P.variation.share)} either way on size, wage and markup.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Opens by itself at</th><th>Size</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${prof}</table></div>`+
+    `<h4>Typical business set-ups</h4><p class="muted">New businesses vary up to ${pcs(SETTINGS.variation.share)} either way on size, wage and markup.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Opens by itself at</th><th>Size</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${prof}</table></div>`+
     `<h4>Recipes</h4><p class="muted">Every recipe is in the <b>Recipe book</b> below the price board, searchable. Each line, labour included, is divided by efficiency.</p>`+
     sec('Businesses: size and efficiency',[
       ['Size', 'the most units a day', 'also sets how many workers it can use: size × worker-days per unit'],
       ['Efficiency', 'staff wellbeing × input quality factor', 'every line of the recipe, labour included, is divided by it; no economies of scale for now']]) +
     sec('Households',[
       ['Food needed', `${F.portions[0]}–${F.portions[1]} portions a day`, 'each household draws its own, once; a meal or a bag of groceries is one portion; food satisfaction is their average quality'],
-      ['Meals out', `each portion is one it eats out with its own eat-out liking (town median ${pcs(P.attitudes.mean.eatOut)})`, 'each household draws its liking once; the rest it cooks at home'],
-      ['Value of money', `an upgrade must buy at least ${P.food.moneyValue[0]}–${P.food.moneyValue[1]} points per extra dollar (each household draws its own) × $100 ÷ its income`, 'richer households upgrade more readily'],
+      ['Meals out', `each portion is one it eats out with its own eat-out liking (town median ${pcs(SETTINGS.attitudes.mean.eatOut)})`, 'each household draws its liking once; the rest it cooks at home'],
+      ['Value of money', `an upgrade must buy at least ${SETTINGS.food.moneyValue[0]}–${SETTINGS.food.moneyValue[1]} points per extra dollar (each household draws its own) × $100 ÷ its income`, 'richer households upgrade more readily'],
       ['Food budget', `a basic diet + ${pcs(F.budgetShareOfSpare)} of spare income + ${pcs(F.budgetShareOfSavings)} of savings above ${money(F.savingsReserve)}`, 'basic diet = the cheapest way to cook every portion at home; spare income is what is left after rent, services and that'],
-      ['Cash in hand', `topped up to ${money(P.savings.cashInHand)} from bank savings`, ''],
-      ['Savings moved to a bank out of town', `${pcs(P.savings.bankShare)} a day of anything above ${money(P.savings.bankAbove)}`, 'can be drawn on to invest'],
-      ['Wellbeing', `average of the five needs, smoothed over about ${P.wellbeing.smoothingDays} days`, ''],
+      ['Cash in hand', `topped up to ${money(SETTINGS.savings.cashInHand)} from bank savings`, ''],
+      ['Savings moved to a bank out of town', `${pcs(SETTINGS.savings.bankShare)} a day of anything above ${money(SETTINGS.savings.bankAbove)}`, 'can be drawn on to invest'],
+      ['Wellbeing', `average of the five needs, smoothed over about ${SETTINGS.wellbeing.smoothingDays} days`, ''],
       ['Leaves town', `after ${M.leaving.graceDays} days out of work: a ${pcs(M.leaving.dailyChance)} chance a day when broke, falling as savings cover more days of living costs, to ${pcs(M.leaving.minDailyChance)} once they cover ${M.leaving.cushionDays}`, 'owners never leave for want of a job'],
       ['Moves in', `when a job and a home are both free (${pcs(M.arriveChance)} chance a day for each open job)`, `arrives with ${money(M.arriveCash)}`],
       ['Reconsiders', `${pcs(Ch.reconsiderShare)} of households a day`, 'where to shop, eat and live, and whether a better-paid job is open'],
@@ -3016,10 +3016,10 @@ function renderSettings(){
     sec('Wants (what households want, beyond being fed)',[
       ...Object.entries(WANTS).map(([k,w])=>[`${w.label}`, `level ${w.level} · weight ${w.weight} a ${w.per==='week'?'meal a week':'unit'} · filled by ${w.fills==='cuisine'?w.cuisine+' meals':w.fills==='portion'?'any meal or bag':w.fills==='home'?'groceries (cooked at home)':w.fills==='out'?'any meal out':w.fills==='quality'?`any ${qualityLabel(w.minQuality)}-or-better portion`:'cups of coffee'}`,
         (w.unlock?`unlocks after ${w.unlock.afterDays} days in town, at ${money(w.unlock.minIncome)}+ a day, with the levels below met; `:'always on; ')+`value flattens as it fills (curve ${w.curve})`]),
-      ['How much they want', `portions: their own; home cooking: the portions they don't eat out; meals out: their habit; coffee: liking × ${P.food.mostCoffee} a day; each cuisine: liking × meals out × 7 a week`, 'from each household\'s attitudes'],
-      ['Trying it', `a new want starts at ${pcs(P.food.exposure.start)} of its amount and grows ${pcs(P.food.exposure.perUnit)} per Standard unit tried, up to full`, 'starting households are settled: full strength'],
-      ['Contentment', `points from every want but portions ÷ the most they could be`, `wellbeing = ${pcs(1-P.wellbeing.contentmentShare)} basic needs + ${pcs(P.wellbeing.contentmentShare)} contentment; a discontented household is up to ${pcs(P.migration.leaving.discontentBoost)} more likely to leave when out of work`],
-      ['Attitudes', `town medians: ${Object.entries(P.attitudes.mean).map(([k,v])=>`${k} ${pcs(v)}`).join(', ')}`, `newcomers draw from ${pcs(1-P.attitudes.residentsPull)} outside culture (which drifts slowly) + ${pcs(P.attitudes.residentsPull)} the town's residents; residents never change`],
+      ['How much they want', `portions: their own; home cooking: the portions they don't eat out; meals out: their habit; coffee: liking × ${SETTINGS.food.mostCoffee} a day; each cuisine: liking × meals out × 7 a week`, 'from each household\'s attitudes'],
+      ['Trying it', `a new want starts at ${pcs(SETTINGS.food.exposure.start)} of its amount and grows ${pcs(SETTINGS.food.exposure.perUnit)} per Standard unit tried, up to full`, 'starting households are settled: full strength'],
+      ['Contentment', `points from every want but portions ÷ the most they could be`, `wellbeing = ${pcs(1-SETTINGS.wellbeing.contentmentShare)} basic needs + ${pcs(SETTINGS.wellbeing.contentmentShare)} contentment; a discontented household is up to ${pcs(SETTINGS.migration.leaving.discontentBoost)} more likely to leave when out of work`],
+      ['Attitudes', `town medians: ${Object.entries(SETTINGS.attitudes.mean).map(([k,v])=>`${k} ${pcs(v)}`).join(', ')}`, `newcomers draw from ${pcs(1-SETTINGS.attitudes.residentsPull)} outside culture (which drifts slowly) + ${pcs(SETTINGS.attitudes.residentsPull)} the town's residents; residents never change`],
       ['Specialities', Object.values(SPECS).map(sp=>`${sp.label}: ${sp.cuisine==='homestyle'?'homestyle':sp.cuisine}${sp.secondary?` + ${GOODS[sp.secondary.good].label.toLowerCase()} (${pcs(sp.secondary.share)} of a meal)`:''}`).join(' · '), 'a new one opens when households want what it serves and nobody sells it']]) +
     sec('Prices and wages',[
       ['Target price', 'unit cost × (1 + markup)', 'unit cost = (labour + inputs) ÷ efficiency (homes: daily upkeep)'],
@@ -3027,16 +3027,16 @@ function renderSettings(){
       ['Below target', `when under ${pcs(Pr.underUsedBelow)} of capacity is used and there's someone to lose customers to (a same-quality rival; for food, any other food), down to cost`, ''],
       ['Floor', 'never below unit cost', ''],
       ['Speed of change', `${pcs(Pr.step)} a day`, 'for every price'],
-      ['Starting offer', `${pcs(P.wages.startBelowLowest)} under the lowest wage paid in town`, 'when people are out of work jobs fill at that, so wages drift down'],
-      ['Raises', `${pcs(P.wages.raiseStep)} every ${P.wages.raiseAfterVacantDays} days nobody takes a job`, 'up to what the business can afford'],
-      ['Most a business pays', `${pcs(1-P.wages.keepShare)} of what each worker brings in`, 'what it expects to sell × its margin before wages, shared over its staff; it also hires only if one more worker would pay for themselves'],
-      ['Tempting a worker over', `the median wage + ${pcs(P.wages.poachPremium)}`, 'only by a business with no staff, when nobody is out of work and no home is free for a newcomer']]) +
+      ['Starting offer', `${pcs(SETTINGS.wages.startBelowLowest)} under the lowest wage paid in town`, 'when people are out of work jobs fill at that, so wages drift down'],
+      ['Raises', `${pcs(SETTINGS.wages.raiseStep)} every ${SETTINGS.wages.raiseAfterVacantDays} days nobody takes a job`, 'up to what the business can afford'],
+      ['Most a business pays', `${pcs(1-SETTINGS.wages.keepShare)} of what each worker brings in`, 'what it expects to sell × its margin before wages, shared over its staff; it also hires only if one more worker would pay for themselves'],
+      ['Tempting a worker over', `the median wage + ${pcs(SETTINGS.wages.poachPremium)}`, 'only by a business with no staff, when nobody is out of work and no home is free for a newcomer']]) +
     sec('Business decisions',[
-      ['Hire', `when workers are what limits output and it keeps selling out, or making over ${pcs(P.hiring.profitShareOfWage)} of a wage a day at ${pcs(P.hiring.minUse)} of capacity`, 'up to the workers its size can use'],
-      ['Lay off', `when losing more than ${pcs(P.layoffs.lossShareOfWage)} of a wage a day, or to make less: when the last worker's output isn't worth their wage`, 'one fewer could still make everything the town buys, and anything extra would only be exported at a price that, less inputs, doesn\'t cover the wage'],
-      ['Pay cuts', `${pcs(P.wages.cutShare)} at a time, at most once every ${P.wages.cutEveryDays} days, while losing money or paying more than each worker brings in`, 'never below the starting offer; every worker then checks the open jobs and leaves for one that pays more'],
-      ['Close', `after ${P.closing.lossDays} days of losses with over ${money(-P.closing.cashBelow)} of debt, once at least ${P.closing.minAgeDays} days old`, ''],
-      ['Profits paid out', `${pcs(P.dividends.share)} a day of cash above ${money(P.dividends.buffer)}`, 'to the owner, in town or outside'],
+      ['Hire', `when workers are what limits output and it keeps selling out, or making over ${pcs(SETTINGS.hiring.profitShareOfWage)} of a wage a day at ${pcs(SETTINGS.hiring.minUse)} of capacity`, 'up to the workers its size can use'],
+      ['Lay off', `when losing more than ${pcs(SETTINGS.layoffs.lossShareOfWage)} of a wage a day, or to make less: when the last worker's output isn't worth their wage`, 'one fewer could still make everything the town buys, and anything extra would only be exported at a price that, less inputs, doesn\'t cover the wage'],
+      ['Pay cuts', `${pcs(SETTINGS.wages.cutShare)} at a time, at most once every ${SETTINGS.wages.cutEveryDays} days, while losing money or paying more than each worker brings in`, 'never below the starting offer; every worker then checks the open jobs and leaves for one that pays more'],
+      ['Close', `after ${SETTINGS.closing.lossDays} days of losses with over ${money(-SETTINGS.closing.cashBelow)} of debt, once at least ${SETTINGS.closing.minAgeDays} days old`, ''],
+      ['Profits paid out', `${pcs(SETTINGS.dividends.share)} a day of cash above ${money(SETTINGS.dividends.buffer)}`, 'to the owner, in town or outside'],
       ['New shops and restaurants', `when a kind has none, or every one of a quality keeps selling out (${pcs(E.dailyChance)} chance a day)`, ''],
       ['New qualities', `when a quality no one in town makes looks profitable by more than ${pcs(E.newQualityMinProfitShareOfWage)} of a wage a day (${pcs(E.newQualityDailyChance)} chance a day)`, 'shops, restaurants, farms and utilities; a new business picks the quality with the best expected profit']]) +
     sec('Homes',[
@@ -3046,12 +3046,12 @@ function renderSettings(){
       ['Repair', `back to 100% for ${money(Rn.costPerHome)} a home from 0%, pro rata`, `considered below ${pcs(Rn.considerBelow)}; done when the regained quality pays it back within ${Rn.paybackDays} days; outside owners only patch up below ${pcs(Hm.outsideOwner.repairBelow)}`]]) +
     sec('The outside world',[
       ['Outside prices', ladder('sells'), `the town imports at these + ${pcs(WORLD.haulage)} haulage and exports at these − ${pcs(WORLD.haulage)}; trade inside town has no haulage`],
-      ['Town’s pull', 'price × e^(net imports a day ÷ depth)', `depth drawn per run: ${Object.entries(WORLD.depth).map(([g,[lo,hi]])=>`${GOODS[g].label.toLowerCase()} ${lo}–${hi}`).join(', ')}; net imports averaged over ${P.world.tradeDays} days`],
+      ['Town’s pull', 'price × e^(net imports a day ÷ depth)', `depth drawn per run: ${Object.entries(WORLD.depth).map(([g,[lo,hi]])=>`${GOODS[g].label.toLowerCase()} ${lo}–${hi}`).join(', ')}; net imports averaged over ${SETTINGS.world.tradeDays} days`],
       ['Local only', WORLD.localOnly.map(g=>GOODS[g].label.toLowerCase()).join(', '), 'never traded with the outside world'],
       ['Imports only', (WORLD.importOnly||[]).map(g=>GOODS[g].label.toLowerCase()).join(', ')||'none', 'sold to the town, never bought from it'],
       ['Follows oil', Object.entries(WORLD.index).filter(([g,x])=>Array.isArray(x)).map(([g,x])=>`${GOODS[g].label.toLowerCase()} ${pcs(x[1])}`).join(', ')||'—', 'that share of its outside price moves with the energy index; the rest stays put'],
       ['Exporting', 'only while the outside price covers a unit’s inputs', 'otherwise a business makes only what the town buys (its staff are paid anyway), loses money, and in time lays people off'],
-      ['World prices', `drift about ${pcs(P.world.dailyNoise)} a day; a shock moves where they drift to, which recovers over about ${P.world.recoverDays} days`, ''],]);
+      ['World prices', `drift about ${pcs(SETTINGS.world.dailyNoise)} a day; a shock moves where they drift to, which recovers over about ${SETTINGS.world.recoverDays} days`, ''],]);
 }
 
 // ---------- world prices ----------
@@ -3147,9 +3147,9 @@ function fillQualities(){
 }
 $('#open-kind').addEventListener('change', fillQualities); fillQualities();
 $('#a-open').addEventListener('click', ()=>{ const [k,sp]=$('#open-kind').value.split('|'), t=$('#open-quality').value||undefined; actions.open(S,k,SECTORS[k].service?null:t,sp||null); syncPicker(); renderLog(); updateButtons(); });
-$('#build-quality').innerHTML=QUALITY_KEYS.map(t=>`<option value="${t}"${t==='standard'?' selected':''}>${qualityName(t)} flats ($${HOMES.buildCostPerHome[t]*P.housingAction.homes})</option>`).join('');
+$('#build-quality').innerHTML=QUALITY_KEYS.map(t=>`<option value="${t}"${t==='standard'?' selected':''}>${qualityName(t)} flats ($${HOMES.buildCostPerHome[t]*SETTINGS.housingAction.homes})</option>`).join('');
 $('#a-housing').addEventListener('click', ()=>{ actions.housing(S,$('#build-quality').value); syncPicker(); renderLog(); updateButtons(); });
-$('#town').innerHTML=Object.entries(TOWNS.towns).map(([k,t])=>`<option value="${k}"${k===TOWNS.default?' selected':''}>${t.label||k}</option>`).join('');
+$('#town').innerHTML=Object.entries(STARTING_TOWNS.towns).map(([k,t])=>`<option value="${k}"${k===STARTING_TOWNS.default?' selected':''}>${t.label||k}</option>`).join('');
 $('#town').addEventListener('change', reset);
 $('#a-reset').addEventListener('click', reset);
 

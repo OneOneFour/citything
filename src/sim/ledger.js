@@ -95,7 +95,7 @@ function movingAverage(average, today, days) {
 // out at zero.
 function updateAverages(town, node) {
   node.days = (node.days || 0) + 1;
-  const days = Math.min(P.pricing.averagingDays, node.days);
+  const days = Math.min(SETTINGS.pricing.averagingDays, node.days);
 
   for (const side of ['in', 'out']) {
     const averages = node[side + 'E'];
