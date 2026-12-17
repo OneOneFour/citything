@@ -1,7 +1,7 @@
 // choice.js: Choosing a place: appeal (price, quality, taste), and each household's usual shop or restaurant.
 
 import { SETTINGS, satisfaction } from './config.js';
-import { isOpen, sectorFirms } from './queries.js';
+import { isOpen, sectorBusinesses } from './queries.js';
 
 /**
  * A household's lasting personal taste for a place, drawn the first time it is asked for and kept. It is a Gumbel
@@ -83,7 +83,7 @@ export function sameKind(business, quality, spec) {
  */
 export function choose(town, household, sector, quality, current, spec) {
   const key = usualKey(sector, quality, spec);
-  const options = sectorFirms(town, sector).filter(business => sameKind(business, quality, spec));
+  const options = sectorBusinesses(town, sector).filter(business => sameKind(business, quality, spec));
   if (!options.length) {
     return null;
   }

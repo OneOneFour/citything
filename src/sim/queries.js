@@ -4,8 +4,8 @@
 // again is free. Results that callers may sort or edit (staff, vacancies, free homes) are handed out as copies. The
 // others are shared, so callers must not change them in place.
 
-import { GOODS, QUALITY_KEYS, SECTORS, SERVICES, makesOf } from './config.js';
-import { worldBuyPrice, worldSellPrice } from './world.js';
+import { GOODS, QUALITY_KEYS, SECTORS, SERVICES, productOf } from './config.js';
+import { exportPrice, importPrice } from './world.js';
 
 export const NO_NODES = Object.freeze([]);
 
@@ -61,8 +61,8 @@ export function households(town) {
  * @param {Town} town - the simulation state
  * @returns {Array<Business>} businesses not gone, open or closed (shared; don't edit)
  */
-export function firms(town) {
-  return cachedQuery(town, 'firms', function () {
+export function businesses(town) {
+  return cachedQuery(town, 'businesses', function () {
     return town.nodes.filter(node => node.kind === 'firm' && !node.gone);
   });
 }
@@ -100,9 +100,9 @@ export function rentals(town) {
 export function sellers(town) {
   return cachedQuery(town, 'sellers', function () {
     return town.nodes.filter(function (node) {
-      const openBusiness = node.kind === 'firm' && isOpen(node);
+      const isOpenBusiness = node.kind === 'firm' && isOpen(node);
       const rentedHome = node.kind === 'residence' && node.tenure === 'rent';
-      return openBusiness || rentedHome;
+      return isOpenBusiness || rentedHome;
     });
   });
 }
@@ -134,9 +134,9 @@ export function isService(business) {
  * @param {string} sector - a sector's key, e.g. 'grocery'
  * @returns {Array<Business>} the open businesses of that sector (shared; don't edit)
  */
-export function sectorFirms(town, sector) {
+export function sectorBusinesses(town, sector) {
   const bySector = cachedQuery(town, 'bySector', function () {
-    const openFirms = firms(town).filter(business => business.open);
+    const openFirms = businesses(town).filter(business => business.open);
     return groupBy(openFirms, business => business.sector);
   });
   return bySector.get(sector) || NO_NODES;
@@ -204,7 +204,7 @@ export function occupants(town, home) {
  */
 export function vacancies(town) {
   const hiring = cachedQuery(town, 'vacancies', function () {
-    return firms(town).filter(business => isOpen(business) && business.wanted > staffCount(town, business));
+    return businesses(town).filter(business => isOpen(business) && business.wanted > staffCount(town, business));
   });
   return hiring.slice();
 }
@@ -344,7 +344,7 @@ export function availabilityOf(town, good) {
  */
 export function inputPrice(town, good) {
   if (SERVICES.includes(good)) return town.svcPrice[good];
-  return worldSellPrice(town, good);
+  return importPrice(town, good);
 }
 
 /**
@@ -360,14 +360,14 @@ export function priceLadder(town, good) {
   const ladder = [];
   for (const quality of qualities) {
     const sellersOfThis = sellers(town)
-      .filter(node => makesOf(node) === good && node.quality === quality)
+      .filter(node => productOf(node) === good && node.quality === quality)
       .map(node => ({ id: node.id, price: node.price }))
       .sort((a, b) => a.price - b.price);
     const row = {
       quality: quality,
       sellers: sellersOfThis,
-      world: worldSellPrice(town, good, quality),
-      worldBuys: worldBuyPrice(town, good, quality),
+      world: importPrice(town, good, quality),
+      worldBuys: exportPrice(town, good, quality),
     };
     if (row.sellers.length || row.world != null || row.worldBuys != null) ladder.push(row);
   }

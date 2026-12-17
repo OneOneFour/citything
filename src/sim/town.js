@@ -1,4 +1,4 @@
-// town.js: Building a town: createSim from config/town.jsonc, and constructors for businesses, homes and households
+// town.js: Building a town: createTown from config/town.jsonc, and constructors for businesses, homes and households
 // (with their attitudes).
 
 import { makeRng } from './util.js';
@@ -7,8 +7,8 @@ import {
   canExport, qualityIndex,
 } from './config.js';
 import { TownIndex, makeEntity } from './entities.js';
-import { INDEX_KEYS, worldBuyPrice, worldSellPrice } from './world.js';
-import { firms, households, isService, log, residences, sectorFirms, staffOf } from './queries.js';
+import { WORLD_INDEX_NAMES, exportPrice, importPrice } from './world.js';
+import { businesses, households, isService, log, residences, sectorBusinesses, staffOf } from './queries.js';
 import { resetFlows } from './ledger.js';
 import { WANT_KEYS } from './food.js';
 import { estimateCost, unitCost } from './pricing.js';
@@ -21,12 +21,12 @@ import { estimateCost, unitCost } from './pricing.js';
  * @param {string} [townKey] - which starting town to build (the file's default if not given)
  * @returns {Town} the new simulation state
  */
-export function createSim(seed, townKey) {
+export function createTown(seed, townKey) {
   const townConfig = STARTING_TOWNS.towns[townKey || STARTING_TOWNS.default];
   const rng = makeRng(seed || 7);
 
   const world = { idx: {}, mean: {}, depth: {}, netImports: {} };
-  for (const key of INDEX_KEYS) {
+  for (const key of WORLD_INDEX_NAMES) {
     world.idx[key] = 1;
     world.mean[key] = 1;
   }
@@ -44,7 +44,7 @@ export function createSim(seed, townKey) {
   };
   for (const service of SERVICES) {
     town.avail[service] = 1;
-    town.svcPrice[service] = worldSellPrice(town, service) ?? 10;
+    town.svcPrice[service] = importPrice(town, service) ?? 10;
     town.svcSellers[service] = [];
     town.svcDemandT[service] = 0;
   }
@@ -79,7 +79,7 @@ export function createSim(seed, townKey) {
   const homesByName = {};
   for (const firmConfig of townConfig.firms) {
     const { ref, sector, owner, ...rest } = firmConfig;
-    firmsByRef[ref] = newFirm(town, sector, rest);
+    firmsByRef[ref] = newBusiness(town, sector, rest);
   }
   for (const homeConfig of townConfig.homes) {
     const { landlord, ...rest } = homeConfig;
@@ -141,7 +141,7 @@ export function createSim(seed, townKey) {
   for (const homeConfig of townConfig.homes) {
     homesByName[homeConfig.name].landlord = ownerIdFor(homeConfig.landlord, homesByName[homeConfig.name]);
   }
-  for (const business of firms(town)) {
+  for (const business of businesses(town)) {
     business.wanted = staffOf(town, business).length;
   }
 
@@ -149,7 +149,7 @@ export function createSim(seed, townKey) {
   for (const service of SERVICES) {
     town.svcDemand[service] = households(town).length * 1.6;
   }
-  for (const business of firms(town)) {
+  for (const business of businesses(town)) {
     if (business.price == null) {
       const price = openingPrice(town, business);
       business.priceLogged = price;
@@ -174,7 +174,7 @@ export function createSim(seed, townKey) {
  * @param {boolean} [exact] - true to take the sector's profile as it is
  * @returns {object} the profile: size, baseWage, markup and the sector's other set-up numbers
  */
-export function makeProfile(town, sector, exact) {
+export function draftProfile(town, sector, exact) {
   /**
    * A value moved by a random share of itself, up to ± share.
    *
@@ -199,7 +199,7 @@ export function makeProfile(town, sector, exact) {
 
 /**
  * Add a new business to the town. Its name and emoji come from its sector (or speciality) in turn; its profile is
- * given or drawn (makeProfile), and it draws a taste (how much households like it beyond price and quality) unless
+ * given or drawn (draftProfile), and it draws a taste (how much households like it beyond price and quality) unless
  * given one.
  *
  * @param {Town} town - the simulation state
@@ -208,7 +208,7 @@ export function makeProfile(town, sector, exact) {
  *   use as it is) and exact (true to take the sector's profile unvaried)
  * @returns {Business} the new business
  */
-export function newFirm(town, sector, options) {
+export function newBusiness(town, sector, options) {
   const sectorConfig = SECTORS[sector];
   const spec = options.spec || null;
   const naming = spec ? SPECS[spec] : sectorConfig;
@@ -220,7 +220,7 @@ export function newFirm(town, sector, options) {
   if (options.profile) {
     profile = { ...options.profile };
   } else {
-    profile = makeProfile(town, sector, options.exact);
+    profile = draftProfile(town, sector, options.exact);
   }
   let quality = null;
   if (!sectorConfig.service) {
@@ -263,13 +263,13 @@ export function openingPrice(town, business) {
   let price = estimate.price;
   // a utility pays whole workers however little it sells, so it opens priced for its share of the town's demand
   if (isService(business)) {
-    const rivals = Math.max(1, sectorFirms(town, business.sector).length);
+    const rivals = Math.max(1, sectorBusinesses(town, business.sector).length);
     const units = Math.max(1, Math.min(estimate.capacity, (town.svcDemand[business.sector] || 0) / rivals));
     const idle = Math.max(0, Math.max(1, business.wanted) * business.wage / units - estimate.labour);
     price += idle * (1 + business.profile.markup);
   }
   if (canExport(business.sector, business.quality)) {
-    return Math.max(price, worldBuyPrice(town, RECIPES[business.sector].makes, business.quality));
+    return Math.max(price, exportPrice(town, RECIPES[business.sector].makes, business.quality));
   }
   return price;
 }
@@ -348,7 +348,7 @@ export function logistic(x) {
  * @param {Town} town - the simulation state (for its random numbers)
  * @returns {number} the draw
  */
-export function gauss(town) {
+export function randomNormal(town) {
   const first = town.rng();
   const second = town.rng();
   return Math.sqrt(-2 * Math.log(first + 1e-12)) * Math.cos(2 * Math.PI * second);
@@ -378,7 +378,7 @@ export function updateCulture(town) {
   const culture = town.culture;
   for (const key of ATTITUDE_KEYS) {
     const pullBack = ATTITUDES.revert * (culture.base[key] - culture.outside[key]);
-    culture.outside[key] += ATTITUDES.drift * gauss(town) + pullBack;
+    culture.outside[key] += ATTITUDES.drift * randomNormal(town) + pullBack;
   }
 }
 
@@ -425,7 +425,7 @@ export function drawAttitudes(town) {
     if (residents) {
       centre = (1 - ATTITUDES.residentsPull) * town.culture.outside[key] + ATTITUDES.residentsPull * residents[key];
     }
-    attitudes[key] = logistic(centre + ATTITUDES.spread[key] * gauss(town));
+    attitudes[key] = logistic(centre + ATTITUDES.spread[key] * randomNormal(town));
   }
   return attitudes;
 }
@@ -437,7 +437,7 @@ export function drawAttitudes(town) {
  * @param {number[]} range - [lowest, highest]
  * @returns {number} the draw
  */
-export function drawInt(town, range) {
+export function randomWholeNumber(town, range) {
   const [low, high] = range;
   return low + Math.floor(town.rng() * (high - low + 1));
 }
@@ -453,7 +453,7 @@ export function drawInt(town, range) {
  * @returns {Household} the new household
  */
 export function newHousehold(town, home, job, cash) {
-  const portions = drawInt(town, SETTINGS.food.portions);
+  const portions = randomWholeNumber(town, SETTINGS.food.portions);
   const att = drawAttitudes(town);
   let mealsOut = 0;
   for (let i = 0; i < portions; i++) {

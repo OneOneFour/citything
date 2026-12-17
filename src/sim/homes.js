@@ -2,7 +2,7 @@
 
 import { percent } from './util.js';
 import { SETTINGS, qualityLabel, recipeOf, satisfaction } from './config.js';
-import { worldSellPrice } from './world.js';
+import { importPrice } from './world.js';
 import { setHomeQuality } from './town.js';
 import { decide, log, occupants, rentals, residences, wealth } from './queries.js';
 import { pay, ship, spend } from './ledger.js';
@@ -17,7 +17,7 @@ import { pay, ship, spend } from './ledger.js';
  */
 export function maintainHomes(town) {
   const homeSettings = SETTINGS.homes;
-  const partsPrice = worldSellPrice(town, 'parts');
+  const partsPrice = importPrice(town, 'parts');
   for (const home of residences(town)) {
     const landlord = home.landlord && town.byId[home.landlord];
     const parts = home.cap * recipeOf(home).inputs.parts;

@@ -2,12 +2,12 @@
 // output), shops' morning plans, deliveries, exports and buying the rest of a recipe.
 
 import {
-  LOCAL_MATERIALS, SERVICES, WORLD, inputYield, isMaterial, linesOf, makesOf, materialOf, qualityIndex, recipeOf,
+  LOCAL_MATERIALS, SERVICES, WORLD, inputYield, isMaterial, linesOf, productOf, materialOf, qualityIndex, recipeOf,
   staffSpeed,
 } from './config.js';
-import { worldBuyPrice, worldQualities, worldSellPrice } from './world.js';
+import { exportPrice, worldQualities, importPrice } from './world.js';
 import {
-  availabilityOf, decide, firms, inputPrice, isOpen, isService, sectorFirms, sellers, staffOf,
+  availabilityOf, decide, businesses, inputPrice, isOpen, isService, sectorBusinesses, sellers, staffOf,
 } from './queries.js';
 import { sell, trade } from './ledger.js';
 
@@ -19,7 +19,7 @@ import { sell, trade } from './ledger.js';
  * @param {Business} business - the business whose staff to average
  * @returns {number} the average staff speed, 1 when there are no staff
  */
-export function speedOf(town, business) {
+export function averageStaffSpeed(town, business) {
   const staff = staffOf(town, business);
   if (!staff.length) return 1;
   let totalSpeed = 0;
@@ -45,7 +45,7 @@ export function speedOf(town, business) {
  */
 export function settleUtilities(town) {
   // Utilities get first call on each other's output (it's a small amount), so a shortage can't spiral them all down.
-  const utilities = firms(town).filter(business => isOpen(business) && isService(business));
+  const utilities = businesses(town).filter(business => isOpen(business) && isService(business));
   town.availU = {};
   for (const good of SERVICES) {
     town.avail[good] = 1;
@@ -101,7 +101,7 @@ export function settleUtilities(town) {
 
   // who supplies first: local utilities cheaper than the world, then the world, then dearer local ones
   for (const good of SERVICES) {
-    const worldPrice = worldSellPrice(town, good) ?? Infinity;
+    const worldPrice = importPrice(town, good) ?? Infinity;
     const local = utilities
       .filter(business => business.sector === good && business.capT > 0)
       .sort((a, b) => a.price - b.price);
@@ -170,7 +170,7 @@ export function planCapacity(town, business) {
       limitedBy = good;
     }
   }
-  business.speed = speedOf(town, business);
+  business.speed = averageStaffSpeed(town, business);
   business.from = [];
   business.staffCap = staff.length * share * business.speed / recipe.labour;
   const size = business.profile.size || Infinity;
@@ -199,7 +199,7 @@ export function planCapacity(town, business) {
  * @param {object} recipe - its recipe
  * @returns {number} labour cost per unit at 100% efficiency
  */
-export function labourAt100(business, recipe) {
+export function labourCostAtFullEfficiency(business, recipe) {
   if (recipe.labour > 0) {
     return business.wage * recipe.labour;
   }
@@ -214,7 +214,7 @@ export function labourAt100(business, recipe) {
  * @returns {number} labour cost per unit
  */
 export function labourCostPerUnit(business, recipe) {
-  return labourAt100(business, recipe) / (business.eff || business.speed || 1);
+  return labourCostAtFullEfficiency(business, recipe) / (business.eff || business.speed || 1);
 }
 
 /**
@@ -256,13 +256,13 @@ export function otherInputsPerUnit(town, recipe) {
  *   unitCost}
  */
 export function materialSources(town, good, expect, speed, labour, other, need, capAt1) {
-  const local = sectorFirms(town, LOCAL_MATERIALS[good].madeBy)
+  const local = sectorBusinesses(town, LOCAL_MATERIALS[good].madeBy)
     .filter(business => business.price > 0)
     .map(function (business) {
       return { id: business.id, quality: business.quality, price: business.price, business: business };
     });
   const world = worldQualities('sells', good).map(function (quality) {
-    return { id: 'world', quality: quality, price: worldSellPrice(town, good, quality) };
+    return { id: 'world', quality: quality, price: importPrice(town, good, quality) };
   });
   const sources = [...local, ...world].map(function (source) {
     source.qualityYield = inputYield(qualityIndex(source.quality) - qualityIndex(expect));
@@ -419,15 +419,15 @@ function fillLines(entries, speed, units, factor, commit) {
  */
 export function reserveMaterial(town, good) {
   const material = LOCAL_MATERIALS[good];
-  for (const business of sectorFirms(town, material.madeBy)) {
+  for (const business of sectorBusinesses(town, material.madeBy)) {
     business.left = business.capT || 0;
   }
-  const buyers = material.boughtBy.flatMap(sector => sectorFirms(town, sector));
+  const buyers = material.boughtBy.flatMap(sector => sectorBusinesses(town, sector));
   for (const buyer of buyers) {
     const recipe = recipeOf(buyer);
     const speed = buyer.speed || 1;
     const size = buyer.profile.size || Infinity;
-    const labour = labourAt100(buyer, recipe);
+    const labour = labourCostAtFullEfficiency(buyer, recipe);
     const other = otherInputsPerUnit(town, recipe);
     const entries = lineSources(town, recipe, good, speed, labour, other);
 
@@ -593,7 +593,7 @@ export function noteExportPays(town, business) {
   } else {
     inputs = 0;
   }
-  const worldPrice = worldBuyPrice(town, makesOf(business), business.quality) ?? 0;
+  const worldPrice = exportPrice(town, productOf(business), business.quality) ?? 0;
   const pays = worldPrice >= inputs;
   const outsidePrice = `$${worldPrice.toFixed(2)}`;
   const unitInputs = `$${inputs.toFixed(2)}`;
@@ -620,11 +620,11 @@ export function noteExportPays(town, business) {
  * @returns {void}
  */
 export function exportOutput(town, business, made) {
-  const good = makesOf(business);
+  const good = productOf(business);
   const toWorld = Math.max(0, made - (business.servedT || 0));
   business.made = made;
   if (toWorld > 0) {
-    sell(town, business, 'world', good, toWorld, worldBuyPrice(town, good, business.quality), business.quality);
+    sell(town, business, 'world', good, toWorld, exportPrice(town, good, business.quality), business.quality);
     business.exportT = (business.exportT || 0) + toWorld;
   }
 }
@@ -643,7 +643,7 @@ export function exportOutput(town, business, made) {
 export function buyService(town, buyerId, good, units) {
   town.svcDemandT[good] += units;
   const buyer = town.byId[buyerId];
-  const worldPrice = worldSellPrice(town, good) ?? Infinity;
+  const worldPrice = importPrice(town, good) ?? Infinity;
   const isHousehold = buyer.kind === 'household';
   const localSellers = town.svcSellers[good] || [];
   let want = units * town.avail[good];
@@ -717,7 +717,7 @@ export function buyRecipe(town, business, made) {
     if (SERVICES.includes(good)) {
       buyService(town, business.id, good, units / Math.max(1e-9, town.avail[good]));
     } else {
-      trade(town, 'world', business.id, good, units, worldSellPrice(town, good), null);
+      trade(town, 'world', business.id, good, units, importPrice(town, good), null);
     }
   }
 }

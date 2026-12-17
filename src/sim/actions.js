@@ -5,7 +5,7 @@ import { newHome, newHousehold } from './town.js';
 import { decide, freeHomes, isOpen, localInvestor, log, rentals, residences, staffOf } from './queries.js';
 import { pay, spend } from './ledger.js';
 import { unitCost } from './pricing.js';
-import { closeFirm, openFirm } from './business.js';
+import { closeBusiness, openBusiness } from './business.js';
 
 export const actions = {
   /**
@@ -38,7 +38,7 @@ export const actions = {
    * @returns {void}
    */
   logging(town) {
-    openFirm(town, 'logging', 'to cut timber for the outside world');
+    openBusiness(town, 'logging', 'to cut timber for the outside world');
   },
 
   /**
@@ -48,7 +48,7 @@ export const actions = {
    * @returns {void}
    */
   power(town) {
-    openFirm(town, 'power', 'to sell power to the town');
+    openBusiness(town, 'power', 'to sell power to the town');
   },
 
   /**
@@ -58,7 +58,7 @@ export const actions = {
    * @returns {void}
    */
   water(town) {
-    openFirm(town, 'water', 'to sell water to the town');
+    openBusiness(town, 'water', 'to sell water to the town');
   },
 
   /**
@@ -68,7 +68,7 @@ export const actions = {
    * @returns {void}
    */
   transport(town) {
-    openFirm(town, 'transport', 'to run transport in town');
+    openBusiness(town, 'transport', 'to run transport in town');
   },
 
   /**
@@ -84,14 +84,14 @@ export const actions = {
   open(town, sector, quality, spec) {
     let chosenQuality = quality;
     if (!chosenQuality) {
-      // services have no quality (null); for others, undefined asks openFirm to pick the most profitable
+      // services have no quality (null); for others, undefined asks openBusiness to pick the most profitable
       if (SECTORS[sector].service) {
         chosenQuality = null;
       } else {
         chosenQuality = undefined;
       }
     }
-    return openFirm(town, sector, 'opened by the player', chosenQuality, undefined, spec || null);
+    return openBusiness(town, sector, 'opened by the player', chosenQuality, undefined, spec || null);
   },
 
   /**
@@ -195,7 +195,7 @@ export const actions = {
   close(town, id) {
     const business = town.byId[id];
     if (isOpen(business)) {
-      closeFirm(town, business, 'closed by the player');
+      closeBusiness(town, business, 'closed by the player');
     }
   },
 

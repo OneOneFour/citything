@@ -3,7 +3,7 @@
 import { FOOD_SECTORS, LOCAL_MATERIALS, SERVICES, SETTINGS, isExporter, materialOf, recipeOf } from './config.js';
 import { updateWorld } from './world.js';
 import { updateCulture } from './town.js';
-import { firms, households, isOpen, isService, residences, sellers, staffOf, townMoney } from './queries.js';
+import { businesses, households, isOpen, isService, residences, sellers, staffOf, townMoney } from './queries.js';
 import { pay, ship, updateAverages } from './ledger.js';
 import {
   buyRecipe, deliverMaterial, exportOutput, noteExportPays, planCapacity, planProduction, reserveMaterial,
@@ -12,7 +12,7 @@ import {
 import { maintainHomes, renovations } from './homes.js';
 import { arrivals, householdDay, householdDecisions } from './households.js';
 import { setPrice } from './pricing.js';
-import { firmDecisions, newEntrants } from './business.js';
+import { businessDecisions, openNewBusinesses } from './business.js';
 import { recordHistory } from './history.js';
 
 /**
@@ -34,7 +34,7 @@ export function step(town) {
     town.svcDemandT[good] = 0;
   }
   const allHouseholds = households(town);
-  const openBusinesses = firms(town).filter(isOpen);
+  const openBusinesses = businesses(town).filter(isOpen);
   resetDailyCounters([...openBusinesses, ...residences(town)]);
 
   // 1. what each producer can make today (size, staff × speed, inputs × yield), and its yield
@@ -268,13 +268,13 @@ export function slowLayer(town) {
     seller.ph.push(seller.price);
     if (seller.ph.length > 31) seller.ph.shift();
   }
-  for (const business of firms(town)) {
-    firmDecisions(town, business);    // wages, hiring, layoffs, closing
+  for (const business of businesses(town)) {
+    businessDecisions(town, business);    // wages, hiring, layoffs, closing
   }
   renovations(town);                  // owners fix up homes when it pays
   for (const household of households(town)) {
     householdDecisions(town, household);   // jobs, shops, homes, leaving
   }
   arrivals(town);                     // jobs pull people in
-  newEntrants(town);                  // full shops and missing qualities attract new businesses
+  openNewBusinesses(town);                  // full shops and missing qualities attract new businesses
 }

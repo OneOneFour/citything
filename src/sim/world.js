@@ -13,7 +13,7 @@ import { SETTINGS, WORLD } from './config.js';
  * @param {string} good - e.g. 'timber'
  * @returns {number} the factor on the good's base price, 1 = the base price
  */
-export function worldIdx(town, good) {
+export function worldIndexFactor(town, good) {
   const index = WORLD.index[good];
   if (Array.isArray(index)) {
     const indexName = index[0];
@@ -24,7 +24,7 @@ export function worldIdx(town, good) {
 }
 
 // the names of all the drifting indices
-export const INDEX_KEYS = [...new Set(Object.values(WORLD.index).map(function (index) {
+export const WORLD_INDEX_NAMES = [...new Set(Object.values(WORLD.index).map(function (index) {
   if (Array.isArray(index)) {
     return index[0];
   }
@@ -72,7 +72,7 @@ export function worldPrice(town, side, good, quality) {
   if (base == null) {
     return null;
   }
-  return base * worldIdx(town, good) * tradePull(town, good);
+  return base * worldIndexFactor(town, good) * tradePull(town, good);
 }
 
 /**
@@ -102,7 +102,7 @@ export function tradePull(town, good) {
  * @param {string|null} [quality=null] - e.g. 'good'; null for goods without a quality
  * @returns {number|null} the import price, or null if the outside world doesn't sell it
  */
-export function worldSellPrice(town, good, quality = null) {
+export function importPrice(town, good, quality = null) {
   const price = worldPrice(town, 'sells', good, quality);
   if (price == null) {
     return null;
@@ -118,7 +118,7 @@ export function worldSellPrice(town, good, quality = null) {
  * @param {string|null} [quality=null] - e.g. 'good'; null for goods without a quality
  * @returns {number|null} the export price, or null if the outside world doesn't buy it
  */
-export function worldBuyPrice(town, good, quality = null) {
+export function exportPrice(town, good, quality = null) {
   const price = worldPrice(town, 'buys', good, quality);
   if (price == null) {
     return null;

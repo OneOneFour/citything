@@ -8,7 +8,7 @@
 // keep assigning `h.job = f.id` as before.
 
 /**
- * The whole simulation state for one town, made by createSim() (town.js). Every sim function takes it first.
+ * The whole simulation state for one town, made by createTown() (town.js). Every sim function takes it first.
  *
  * @typedef {object} Town
  * @property {number} day - days since the start

@@ -205,7 +205,7 @@ export const specialityRecipeCache = {};
  * @param {string|null} spec - the speciality, e.g. 'bistro', or null for none
  * @returns {object|undefined} the per-unit recipe ({labour, inputs, lines, batch}), or undefined if there's none
  */
-export function specRecipe(sector, quality, spec) {
+export function specialityRecipe(sector, quality, spec) {
   const base = qualityRecipe(sector, quality);
   if (!spec || !base) {
     return base;
@@ -284,7 +284,7 @@ export function recipeOf(node) {
   if (node.kind === 'residence') {
     return qualityRecipe('residence', node.built);
   }
-  return specRecipe(node.sector, node.quality, node.spec);
+  return specialityRecipe(node.sector, node.quality, node.spec);
 }
 
 /**
@@ -293,7 +293,7 @@ export function recipeOf(node) {
  * @param {Business|Home} node - a business or a home
  * @returns {string} the good, e.g. 'produce'
  */
-export function makesOf(node) {
+export function productOf(node) {
   if (node.kind === 'residence') {
     return 'shelter';
   }
@@ -435,7 +435,7 @@ export function maxWorkersOf(business) {
  * @param {string} good - e.g. 'produce'
  * @returns {string} e.g. 'Good produce', or 'water' with no quality
  */
-export function qualityGood(quality, good) {
+export function qualityGoodLabel(quality, good) {
   if (quality) {
     return `${qualityLabel(quality)} ${GOODS[good].label.toLowerCase()}`;
   }
@@ -455,5 +455,5 @@ export function kindLabel(quality, good, spec) {
   if (spec) {
     speciality = ` (${SPECS[spec].label.toLowerCase()})`;
   }
-  return qualityGood(quality, good) + speciality;
+  return qualityGoodLabel(quality, good) + speciality;
 }

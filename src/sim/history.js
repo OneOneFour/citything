@@ -1,8 +1,8 @@
 // history.js: The money check, history for the charts, the price board's history, and the needs report.
 
 import { sum } from './util.js';
-import { GOODS, QUALITY_KEYS, SETTINGS, WORLD, makesOf } from './config.js';
-import { worldBuyPrice, worldSellPrice } from './world.js';
+import { GOODS, QUALITY_KEYS, SETTINGS, WORLD, productOf } from './config.js';
+import { exportPrice, importPrice } from './world.js';
 import { ATTITUDE_KEYS, logistic, residentMeans } from './town.js';
 import { households, sellers, townMoney } from './queries.js';
 import { sell } from './ledger.js';
@@ -90,7 +90,7 @@ export function recordPrices(town) {
   // the cheapest price in town, by 'good|quality'
   const cheapestLocal = {};
   for (const seller of sellers(town)) {
-    const key = makesOf(seller) + '|' + (seller.quality || '');
+    const key = productOf(seller) + '|' + (seller.quality || '');
     if (seller.price > 0 && !(cheapestLocal[key] <= seller.price)) {
       cheapestLocal[key] = seller.price;
     }
@@ -107,8 +107,8 @@ export function recordPrices(town) {
     }
     for (const quality of qualities) {
       const key = good + '|' + (quality || '');
-      const worldSell = worldSellPrice(town, good, quality);
-      const worldBuy = worldBuyPrice(town, good, quality);
+      const worldSell = importPrice(town, good, quality);
+      const worldBuy = exportPrice(town, good, quality);
       if (cheapestLocal[key] == null && worldSell == null && worldBuy == null && !netImports[key]) {
         continue;
       }
@@ -141,7 +141,7 @@ export function recordPrices(town) {
  * @returns {{needs: Object<string, number>, attitudes: Object<string, number>}} average fill by want key (plus
  *   'basic', 'contentment' and 'on:<want>'), and mean attitudes by key (plus 'mealsOut' and 'outside_<key>')
  */
-export function needReport(town) {
+export function wantsReport(town) {
   const allHouseholds = households(town);
   const totals = {};   // by key: [sum, count]
 

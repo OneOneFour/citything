@@ -1,10 +1,10 @@
 import {
   ECONOMY, FOOD_SECTORS, GOODS, HOMES, LOCAL_MATERIALS, QUALITIES, QUALITY_KEYS, RECIPES, SECTORS, SERVICES,
-  SETTINGS, SPECS, STARTING_TOWNS, WANTS, WORLD, actions, createSim, firms, freeHomes, households, isExporter,
-  isLocalOnly, isOpen, isService, leaveChance, livingCost, makesOf, materialOf, maxWageOf, maxWorkersOf, percent,
-  qualityIndex, qualityLabel, qualityRecipe, recipeOf, recipeQualities, residences, secondaryOf, sectorFirms,
-  specRecipe, spend, staffOf, staffSpeed, step, sum, townMoney, typicalWage, vacancies, wealth, worldBuyPrice,
-  worldQualities, worldSellPrice
+  SETTINGS, SPECS, STARTING_TOWNS, WANTS, WORLD, actions, createTown, businesses, freeHomes, households, isExporter,
+  isLocalOnly, isOpen, isService, leaveChance, livingCost, productOf, materialOf, affordableWage, maxWorkersOf, percent,
+  qualityIndex, qualityLabel, qualityRecipe, recipeOf, recipeQualities, residences, secondaryOf, sectorBusinesses,
+  specialityRecipe, spend, staffOf, staffSpeed, step, sum, townMoney, typicalWage, vacancies, wealth, exportPrice,
+  worldQualities, importPrice
 } from './sim/index.js';
 
 
@@ -293,18 +293,18 @@ function firmStatus(n){
   const st=staffOf(S,n).length, Cl=SETTINGS.closing;
   if(!n.open){ const d=(n.decisions.find(x=>/^Closed/.test(x.text))||{}).day; return ['bad', `Closed${d?` on day ${d}`:''}: a month of losses and debt.`]; }
   let tone, s;
-  if(!st){ tone='bad'; const mw=maxWageOf(S,n); s=`Idle: no staff. Offers $${Math.round(n.wage)} a day${isFinite(mw)?`, can afford up to $${Math.round(mw)}`:''}.`; }
+  if(!st){ tone='bad'; const mw=affordableWage(S,n); s=`Idle: no staff. Offers $${Math.round(n.wage)} a day${isFinite(mw)?`, can afford up to $${Math.round(mw)}`:''}.`; }
   else if(n.profitEMA<0){ tone='bad'; s=`Losing $${Math.round(-n.profitEMA)} a day`+(n.lossDays>5?` for ${n.lossDays} days; closes at ${Cl.lossDays} if debt passes $${-Cl.cashBelow}.`:'.'); }
   else { tone='good'; s=`Making $${Math.round(n.profitEMA)} a day.`; }
   let a='';
   const free = households(S).some(h=>!h.job) || freeHomes(S).length;
   if(n.wanted>st){ const k=n.wanted-st;
     a = free ? `Hiring ${k} at $${Math.round(n.wage)} a day${n.vacantDays>=SETTINGS.wages.raiseAfterVacantDays?` (unfilled ${n.vacantDays} days; the offer rises ${pcs(SETTINGS.wages.raiseStep)} every ${SETTINGS.wages.raiseAfterVacantDays} days nobody takes it)`:''}.` : `Wants ${k} more worker${k>1?'s':''}, but no one is free.`; }
-  else if(isExporter(n) && n.exportPays===false) a=`Not exporting: the outside pays ${priceStr(worldBuyPrice(S,makesOf(n),n.quality))}, less than a unit's inputs (${priceStr(n.exportInputs||0)}), so it makes only what the town buys.`;
+  else if(isExporter(n) && n.exportPays===false) a=`Not exporting: the outside pays ${priceStr(exportPrice(S,productOf(n),n.quality))}, less than a unit's inputs (${priceStr(n.exportInputs||0)}), so it makes only what the town buys.`;
   else if(st<maxWorkersOf(n) && isFinite(n.capT) && (n.made||0)<0.97*n.capT && !isExporter(n)) a=`Not hiring: customers buy ${n1(n.made||0)} of the ${n1(n.capT)} it can make.`;
   else if(st<maxWorkersOf(n) && n.limitBy==='labour' && !isSoldOut(n) && n.profitEMA<SETTINGS.hiring.profitShareOfWage*n.wage) a='Not hiring yet: it would need to sell out or earn more.';
   else if(!isExporter(n)){
-    const rivals=sectorFirms(S,n.sector).filter(f=>f!==n && f.quality===n.quality).length;
+    const rivals=sectorBusinesses(S,n.sector).filter(f=>f!==n && f.quality===n.quality).length;
     if(isSoldOut(n)) a=`Sold out by about ${n1(n.unmetEMA)} a day, so raising its price.`;
     else if(n.util!=null && n.util<SETTINGS.pricing.underUsedBelow && rivals) a=`Only ${pc(n.util)} busy, so cutting its price.`;
     else if(n.target && Math.abs(n.price/n.target-1)>0.01) a='Moving its price towards cost + markup.';
@@ -314,11 +314,11 @@ function firmStatus(n){
 // the recipe for one batch (as written in the config: usually a worker's day), as actually made: quantity × price = cost on
 // every row, so the card adds up; the footer gives the cost of one unit
 function recipeCard(n){
-  const R=recipeOf(n), out=makesOf(n), c=n.cost||{parts:{},total:0}, rows=[], home=n.kind==='residence', exporter=n.kind==='firm'&&isExporter(n);
+  const R=recipeOf(n), out=productOf(n), c=n.cost||{parts:{},total:0}, rows=[], home=n.kind==='residence', exporter=n.kind==='firm'&&isExporter(n);
   const k=home?1:(R.batch?R.batch.output:1);
   const row=(icon,q,src,cost)=>rows.push(`<tr><td>${icon} ${q}</td><td>${src}</td><td class="num">${priceStr((cost||0)*k)}</td></tr>`);
   if(home){
-    row(gi('parts'), unitsOf(R.inputs.parts,'parts'), `upkeep for a ${qualityName(n.built)} home · ${priceStr(worldSellPrice(S,'parts'))}`, c.parts.parts);
+    row(gi('parts'), unitsOf(R.inputs.parts,'parts'), `upkeep for a ${qualityName(n.built)} home · ${priceStr(importPrice(S,'parts'))}`, c.parts.parts);
   } else {
     const st=staffOf(S,n).length;
     row(gi('labour'), unitsOf((n.wdpu??R.labour/(n.eff||1))*k,'labour'), `staff · ${priceStr(n.wage)}${(n.wdpu??0)>R.labour/(n.eff||1)*1.02?' · part idle':''}`, c.parts.labour);
@@ -332,7 +332,7 @@ function recipeCard(n){
     }
   }
   let foot;
-  if(exporter){ const wp=worldBuyPrice(S,out,n.quality); foot=`Cost ${priceStr(c.total)} · price in town ${priceStr(n.price)} · exports the rest at ${priceStr(wp)} (${wp>=c.total?'':'−'}${priceStr(Math.abs(wp-c.total))} ${per(out)} ${wp>=c.total?'margin':'loss'})`; }
+  if(exporter){ const wp=exportPrice(S,out,n.quality); foot=`Cost ${priceStr(c.total)} · price in town ${priceStr(n.price)} · exports the rest at ${priceStr(wp)} (${wp>=c.total?'':'−'}${priceStr(Math.abs(wp-c.total))} ${per(out)} ${wp>=c.total?'margin':'loss'})`; }
   else foot=`Cost ${priceStr(c.total)} · price ${priceStr(n.price)} (${pc(n.price/c.total-1)} over cost)`+(n.target&&Math.abs(n.price/n.target-1)>0.01?` · target ${priceStr(n.target)}`:'');
   const notes=[];
   if(!home && off100(n.eff)) notes.push(`Efficiency ${pc(n.eff)}: every input and worker-day ÷ ${pc(n.eff)}.`);
@@ -343,9 +343,9 @@ function recipeCard(n){
   return `<table class="card"><tr><td colspan="3" class="ct">${head} ${gicon(out,n.quality)}</td></tr>${rows.join('')}
     <tr class="ft"><td colspan="3">${foot}</td></tr>${notes.map(t=>`<tr class="ft note"><td colspan="3">${t}</td></tr>`).join('')}<tr class="ft"><td colspan="3">${today}</td></tr></table>`;
 }
-const inputPriceUI = g => SERVICES.includes(g) ? S.svcPrice[g] : worldSellPrice(S,g);
+const inputPriceUI = g => SERVICES.includes(g) ? S.svcPrice[g] : importPrice(S,g);
 function firmMoney(n){
-  const g=makesOf(n), sales=flowSum(n.inE,c=>c===g), wages=flowSum(n.outE,c=>c==='wages'), inputs=flowSum(n.outE,c=>GOODS[c]&&c!=='labour'), div=flowSum(n.outE,c=>c==='dividends');
+  const g=productOf(n), sales=flowSum(n.inE,c=>c===g), wages=flowSum(n.outE,c=>c==='wages'), inputs=flowSum(n.outE,c=>GOODS[c]&&c!=='labour'), div=flowSum(n.outE,c=>c==='dividends');
   return {sales, wages, inputs, div, profit:sales-wages-inputs};
 }
 // ---- businesses: a visual recipe (inputs → yield → output), staff, price, yesterday's ledger, the business, the log ----
@@ -381,7 +381,7 @@ function effBreakdown(n,R){
   return `<div class="effk">${parts.join('<span class="x">×</span>')}<span class="x">=</span><b class="eftot">${pc(n.eff??sp)}</b></div>`;
 }
 function recipeFlow(n){
-  const R=recipeOf(n), out=makesOf(n);
+  const R=recipeOf(n), out=productOf(n);
   // each box: the total of that input used for today's output (units made × recipe ÷ efficiency), filled to the share of what
   // it needed that it could get; a material has one box per quality line. The per-unit recipe and any shortage are in the
   // tooltip, and shortages are explained below.
@@ -405,12 +405,12 @@ function inputSupply(n,R,g,line){
     const rec=(n.inputs||{})[g], lr=rec&&rec.lines&&line ? rec.lines.find(x=>x.quality===line.quality) : null;
     const wanted=lr ? lr.wanted : (n.capPlan||0)*R.inputs[g]/(n.eff||1), got=lr ? lr.got : (rec?rec.got:0);
     const share = wanted>1e-9 && rec ? Math.min(1,got/wanted) : 1;
-    const local=sectorFirms(S,LOCAL_MATERIALS[g].madeBy);
+    const local=sectorBusinesses(S,LOCAL_MATERIALS[g].madeBy);
     const why = local.length ? `Its local suppliers are sold out.` : `No one in town makes it.`;
     return {share, why};
   }
   if(SERVICES.includes(g)){
-    const share=isService(n)?(S.availU[g]??1):S.avail[g], U=sectorFirms(S,g), make=U.reduce((a,f)=>a+(isFinite(f.capT)?f.capT:0),0);
+    const share=isService(n)?(S.availU[g]??1):S.avail[g], U=sectorBusinesses(S,g), make=U.reduce((a,f)=>a+(isFinite(f.capT)?f.capT:0),0);
     const lim=U.map(f=>f.limitBy).filter(Boolean)[0];
     const why = !U.length ? `No one in town supplies ${GOODS[g].label.toLowerCase()}${isLocalOnly(g)?', and it can’t be imported':''}.`
       : `The town wants ${n1(S.svcDemand[g]||0)} a day; ${U.map(f=>link(f.id)).join(' and ')} can make ${n1(make)}${lim?` (limit: ${lim==='labour'?'staff':lim==='size'?'size':GOODS[lim]?GOODS[lim].label.toLowerCase():lim})`:''}${isLocalOnly(g)?'' :', and imports fill the rest'}.`;
@@ -438,7 +438,7 @@ function capacityBar(n,made,now,cap){
 // supply and demand today, drawn: units made (crossed out if wasted) against customers (filled if served, hollow if turned away)
 const PERSON = on => `<svg class="pp${on?'':' away'}" viewBox="0 0 12 18" aria-hidden="true"><circle cx="6" cy="4" r="3"/><path d="M6 7 L6 12 M2 9.5 L10 9.5 M6 12 L2.5 17 M6 12 L9.5 17"/></svg>`;
 function supplyDemand(n){
-  const g=makesOf(n), made=n.made||0, sold=n.servedT||0, away=n.unmetT||0, waste=n.wasteT||0;
+  const g=productOf(n), made=n.made||0, sold=n.servedT||0, away=n.unmetT||0, waste=n.wasteT||0;
   const big=Math.max(made, sold+away), k=[1,2,5,10,20,50,100].find(k=>big/k<=12)||200, r=x=>Math.round(x/k);
   const unitIcons=[...Array(r(made))].map((_,i)=>`<span class="ui${i>=r(made)-r(waste)?' waste':''}">${gi(g)}</span>`).join('')||'<span class="muted">—</span>';
   const people=[...Array(r(sold))].map(()=>PERSON(true)).join('')+[...Array(r(away))].map(()=>PERSON(false)).join('')||'<span class="muted">—</span>';
@@ -453,21 +453,21 @@ function staffBlock(n){
   const rows=st.map(w=>{ const sp=staffSpeed(w.wb), isNew=w.jobSince!=null && S.day-w.jobSince<=NEW_DAYS;
     return `<li><span class="face" title="wellbeing ${pc(w.wb)}">${face(w.wb)}</span><span class="nm">${link(w.id)}${isNew?' <span class="new">new</span>':''}</span><span class="muted">${money(n.wage)}/day · ${pc(w.wb)} wellbeing</span></li>`; }).join('');
   const sp=st.length?st.reduce((a,w)=>a+staffSpeed(w.wb),0)/st.length:1;
-  const R=recipeOf(n), e=n.eff??sp, perW=R.labour>0?e/R.labour:0, out=makesOf(n);
+  const R=recipeOf(n), e=n.eff??sp, perW=R.labour>0?e/R.labour:0, out=productOf(n);
   const perLine = st.length&&perW ? `<p class="facts">Each worker makes <b>${n1(perW)}</b> ${plural(GOODS[out].unit)} a day at ${pc(e)} efficiency (${n1(1/R.labour)} at 100%) · ${st.length} × ${n1(perW)} = <b>${n1(Math.min(st.length*perW,n.profile.size||Infinity))}</b> a day</p>` : '';
   return `<div class="staff"><span class="lab">👷 Workers</span><span class="slots" title="${st.length} of ${maxW} possible${want>st.length?`; hiring ${want-st.length}`:''}">${slots}</span><b>${st.length}/${maxW}</b></div>`+((rows||want>st.length)?`<ul class="wk">${rows}${[...Array(Math.max(0,want-st.length))].map(()=>`<li class="hiring"><span class="face">🪧</span><span class="nm">Now hiring</span><span class="muted">${money(n.wage)}/day</span></li>`).join('')}</ul>`:'')+perLine;
 }
 function priceLine(n){
-  const g=makesOf(n), ph=n.ph||[], old=ph.length>1?ph[0]:n.price, d=n.price/old-1;
+  const g=productOf(n), ph=n.ph||[], old=ph.length>1?ph[0]:n.price, d=n.price/old-1;
   const arrow = Math.abs(d)<0.01 ? '<span class="muted" title="steady over 30 days">→</span>' : d>0 ? `<span class="up" title="+${pc(d)} over 30 days">⇧</span>` : `<span class="dn" title="−${pc(-d)} over 30 days">⇩</span>`;
-  const ex=isExporter(n)?` <span class="muted">· exports at ${priceStr(worldBuyPrice(S,g,n.quality))}</span>`:'';
+  const ex=isExporter(n)?` <span class="muted">· exports at ${priceStr(exportPrice(S,g,n.quality))}</span>`:'';
   return `<div class="pline"><span class="lab">Price</span><b>${priceStr(n.price)}</b><span>/ ${gicon(g,n.quality)}</span>${arrow}${ex}</div>`;
 }
 // yesterday: what it bought (units and $), wages, what it sold (in town / exported), net
 // today's ledger; "split" shows each line as in-town and outside trade, with units @ the average price paid or got
 let splitLedger=false;
 function ledger(n){
-  const g=makesOf(n), yi=n.yIn||{}, yo=n.yOut||{}, inU={}, outU={};
+  const g=productOf(n), yi=n.yIn||{}, yo=n.yOut||{}, inU={}, outU={};
   for(const x of S.goods){ if(x.good==='labour') continue;
     if(x.to===n.id){ const side=x.from==='world'?'world':'town'; (inU[x.good]||(inU[x.good]={town:0,world:0}))[side]+=x.units; }
     if(x.from===n.id && x.good===g){ const side=x.to==='world'?'world':'town'; outU[side]=(outU[side]||0)+x.units; } }
@@ -601,7 +601,7 @@ function daysToDrop(r){
   const c=nextDropAt(r), rate=SETTINGS.homes.decayPerDay*(1-(r.upkeepShare??1));
   return c==null||rate<=0 || r.quality==='poor' ? null : Math.max(0,Math.round((r.condition-c)/rate));
 }
-const homeUpkeep = r => r.cap*recipeOf(r).inputs.parts*worldSellPrice(S,'parts');
+const homeUpkeep = r => r.cap*recipeOf(r).inputs.parts*importPrice(S,'parts');
 function homeStatus(r){
   const share=r.upkeepShare??1, d=daysToDrop(r), below=r.quality!==r.built;
   let t = share>=0.999 ? (below?`Kept up, but still ${qualityName(r.quality)} until it’s repaired.`:`Kept up: stays ${qualityName(r.quality)}.`)
@@ -640,7 +640,7 @@ function renderWorldNode(n){
   let h=`<h2><span class="em">🌍</span>Outside world</h2><p class="sub">Sells and buys any amount at world prices</p>`;
   h+=tiles([[money(sells),'town sells a day'], [money(buys),'town buys a day'], [money(leaks),'profits, rent & savings out'], [smoney(net),'net into town']]);
   const table=(side,E)=>`<table class="card">${Object.keys(WORLD[side]).map(g=>{ const v=flowSum(E,c=>c===g);
-    return `<tr><td>${gi(g)} ${GOODS[g].label.toLowerCase()}</td><td>${worldQualities(side,g).map(t=>`${t?tchip(t)+' ':''}${priceStr(side==='sells'?worldSellPrice(S,g,t):worldBuyPrice(S,g,t))}`).join(' · ')} ${per(g)}</td><td class="num">${v>=0.5?money(v):'—'}</td></tr>`; }).join('')}</table>`;
+    return `<tr><td>${gi(g)} ${GOODS[g].label.toLowerCase()}</td><td>${worldQualities(side,g).map(t=>`${t?tchip(t)+' ':''}${priceStr(side==='sells'?importPrice(S,g,t):exportPrice(S,g,t))}`).join(' · ')} ${per(g)}</td><td class="num">${v>=0.5?money(v):'—'}</td></tr>`; }).join('')}</table>`;
   h+=facts(['Prices and net trade for every good are on the price board below the map.']);
   const out=k=>flowSum(n.inE,c=>c===k), inn=k=>flowSum(n.outE,c=>c===k);
   h+=facts([`Out of town: profits ${money(out('dividends'))} · rent ${money(out('shelter'))} · savings ${money(out('savings'))} a day`, `Into town: savings withdrawn ${money(inn('savings withdrawn'))} · investment ${money(inn('investment'))} a day`]);
@@ -678,7 +678,7 @@ function recipeList(){
       autoOpens: home ? false : T.service ? true : (T.qualities||[]).includes(t), kind: home?'homes':T.service?'utilities':FOOD_SECTORS.includes(sec)?'food':'production'});
     // specialities: the same recipe, with a cuisine (and maybe a second product); one card each at the qualities it opens at
     if(!home && T.specs) for(const [sp,qs] of Object.entries(T.specs)) for(const t of qs)
-      out.push({sec, spec:sp, quality:t, R:specRecipe(sec,t,sp), makes:RECIPES[sec].makes, label:SPECS[sp].label, emoji:SPECS[sp].emojis[0], autoOpens:true, kind:'food'});
+      out.push({sec, spec:sp, quality:t, R:specialityRecipe(sec,t,sp), makes:RECIPES[sec].makes, label:SPECS[sp].label, emoji:SPECS[sp].emojis[0], autoOpens:true, kind:'food'});
   }
   return out;
 }
@@ -686,12 +686,12 @@ const RLIST = recipeList();
 // what a unit of an input costs today: the cheapest seller in town at the expected quality, else the outside price
 function inputPriceToday(g,quality){
   if(SERVICES.includes(g)) return S.svcPrice[g];
-  const loc=sectorFirms(S, LOCAL_MATERIALS[g]?LOCAL_MATERIALS[g].madeBy:'').filter(f=>f.quality===quality).map(f=>f.price);
-  const w=worldSellPrice(S,g,quality);
+  const loc=sectorBusinesses(S, LOCAL_MATERIALS[g]?LOCAL_MATERIALS[g].madeBy:'').filter(f=>f.quality===quality).map(f=>f.price);
+  const w=importPrice(S,g,quality);
   return loc.length ? Math.min(...loc, w??Infinity) : (w ?? null);
 }
 function bookCard(r){
-  const users = r.sec==='residence' ? residences(S).filter(h=>h.built===r.quality) : sectorFirms(S,r.sec).filter(f=>(f.quality||null)===(r.quality||null) && (f.spec||null)===(r.spec||null));
+  const users = r.sec==='residence' ? residences(S).filter(h=>h.built===r.quality) : sectorBusinesses(S,r.sec).filter(f=>(f.quality||null)===(r.quality||null) && (f.spec||null)===(r.spec||null));
   const wage = r.sec==='residence' ? 0 : (typicalWage(S) ?? SECTORS[r.sec].profile.baseWage);
   // shown as the batch written in the config (e.g. one worker's day → 30 bags); the cost is per unit
   const B=r.R.batch||{output:1, labour:r.R.labour, inputs:r.R.inputs}, k=B.output;
@@ -701,7 +701,7 @@ function bookCard(r){
     if(pr==null) missing=true; else cost+=q/k*pr;
     return `<span class="rbox" data-q="${GOODS[g].label}" title="${unitsOf(q,g)} of ${quality?qualityName(quality)+' ':''}${GOODS[g].label.toLowerCase()}${pr!=null?` · ${priceStr(pr)} each today`:' · nobody sells it at this quality today'}">${gicon(g,quality)}<b>${qty(q)}</b></span>`; }).join('');
   const lab = B.labour>0 ? `<span class="rbox lab" title="${unitsOf(B.labour,'labour')} at 100% efficiency">👷<b>${qty(B.labour)}</b></span>` : '';
-  const g=r.makes, outside = isLocalOnly(g) ? 'local only' : worldSellPrice(S,g,r.quality)!=null ? `imports at ${priceStr(worldSellPrice(S,g,r.quality))} · exports at ${priceStr(worldBuyPrice(S,g,r.quality))}` : 'no outside market at this quality';
+  const g=r.makes, outside = isLocalOnly(g) ? 'local only' : importPrice(S,g,r.quality)!=null ? `imports at ${priceStr(importPrice(S,g,r.quality))} · exports at ${priceStr(exportPrice(S,g,r.quality))}` : 'no outside market at this quality';
   const unit = r.sec==='residence' ? 'home, per day' : GOODS[g].unit;
   return `<div class="rc${users.length?'':' unused'}"><h5>${r.emoji} ${r.label} ${tchip(r.quality)}<span class="k">${r.sec==='residence'?'you build these':r.autoOpens?'opens by itself':'only if you open it'}</span></h5>
     <div class="rflow"><div class="rin">${lab}${boxes}</div><span class="rarr">→</span><span class="rout" data-q="${GOODS[g].label}" title="${k} ${k===1?unit:plural(GOODS[g].unit)}">${gicon(g,r.quality)}<b>${qty(k)}</b></span></div>
@@ -716,7 +716,7 @@ function renderRecipes(force){
   const el=$('#recipes'); if(!el) return;
   const q=RB.q.trim().toLowerCase();
   const match=r=>{ if(RB.kind && r.kind!==RB.kind) return false; if(RB.quality && r.quality!==RB.quality) return false;
-    if(RB.inUse && !(r.sec==='residence'?residences(S).some(h=>h.built===r.quality):sectorFirms(S,r.sec).some(f=>(f.quality||null)===(r.quality||null)))) return false;
+    if(RB.inUse && !(r.sec==='residence'?residences(S).some(h=>h.built===r.quality):sectorBusinesses(S,r.sec).some(f=>(f.quality||null)===(r.quality||null)))) return false;
     if(!q) return true;
     const words=[r.label, r.sec, r.makes, GOODS[r.makes].label, r.quality?qualityLabel(r.quality):'', r.kind, ...Object.keys(r.R.inputs).map(g=>GOODS[g].label)].join(' ').toLowerCase();
     return q.split(/\s+/).every(w=>words.includes(w)); };
@@ -899,9 +899,9 @@ function renderLog(){
 }
 
 // ---------- controls ----------
-function reset(){ S = createSim(Math.floor(Math.random()*1e6), $('#town').value||undefined); selected=null; particles=[]; syncPicker(); renderInspector(); updateButtons(); }
+function reset(){ S = createTown(Math.floor(Math.random()*1e6), $('#town').value||undefined); selected=null; particles=[]; syncPicker(); renderInspector(); updateButtons(); }
 function updateButtons(){
-  const full = firms(S).length >= 3 + 12;
+  const full = businesses(S).length >= 3 + 12;
   $('#a-open').disabled = full;
 }
 $('#play').addEventListener('click', ()=>{ playing=!playing; $('#play').textContent = playing?'Pause':'Play'; $('#play').setAttribute('aria-pressed', String(!playing)); });

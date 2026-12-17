@@ -2,7 +2,7 @@
 // plus newcomers.
 
 import { formatPrice } from './util.js';
-import { RECIPES, SERVICES, SETTINGS, qualityGood, qualityLabel, satisfaction } from './config.js';
+import { RECIPES, SERVICES, SETTINGS, qualityGoodLabel, qualityLabel, satisfaction } from './config.js';
 import { newHousehold } from './town.js';
 import { decide, freeHomes, isOpen, isOwner, log, occupants, rentals, staffOf, vacancies, wealth } from './queries.js';
 import { categoryTotal, pay, withdraw } from './ledger.js';
@@ -10,7 +10,7 @@ import { appeal, choose } from './choice.js';
 import { buyService } from './production.js';
 import { takeShelter } from './homes.js';
 import { WANTS, eat } from './food.js';
-import { maxWageOf } from './business.js';
+import { affordableWage } from './business.js';
 
 // ----- A household's day: shelter, services, food, then wellbeing ----------------------------------
 
@@ -187,7 +187,7 @@ export function reconsiderShops(town, household) {
       why = 'they like it better';
     }
     decide(town, household,
-      `Switched from ${current.name} to ${next.name} for ${qualityGood(quality, RECIPES[sector].makes)}: ${why}`);
+      `Switched from ${current.name} to ${next.name} for ${qualityGoodLabel(quality, RECIPES[sector].makes)}: ${why}`);
     household.usual[key] = next.id;
     household.away[key] = 0;
   }
@@ -214,7 +214,7 @@ export function reconsiderJob(town, household, justCut) {
   const employer = town.byId[household.job];
   const staff = Math.max(staffOf(town, employer).length, employer.wanted);
   const raise = (better.wage - employer.wage) * staff;
-  if (!justCut && employer.profitEMA - raise >= 0 && better.wage <= maxWageOf(town, employer)) {
+  if (!justCut && employer.profitEMA - raise >= 0 && better.wage <= affordableWage(town, employer)) {
     employer.wage = better.wage;
     decide(town, employer,
       `Matched ${household.name}'s offer from ${better.name}: wage now $${employer.wage.toFixed(0)}`);
