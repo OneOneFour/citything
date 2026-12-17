@@ -4,7 +4,7 @@
 import { formatPrice, percent, sum } from './util.js';
 import {
   EATEN_OUT, FOOD_SECTORS, GOODS, LOCAL_MATERIALS, RECIPES, SECTORS, SERVICES, SETTINGS, canExport, cuisineOf,
-  inputYield, isExporter, isMaterial, linesOf, productOf, materialOf, qualityIndex, recipeOf, satisfaction, secondaryOf,
+  inputYield, isExporter, isMaterial, ingredientsOf, productOf, materialOf, qualityIndex, recipeOf, satisfaction, secondaryOf,
   specialityRecipe,
 } from './config.js';
 import { exportPrice, importPrice } from './world.js';
@@ -327,8 +327,8 @@ export function utilityDemandAt(town, good, price) {
 }
 
 /**
- * How much of a material a new local maker would sell a day at this quality and price: for each material line of each
- * local buyer (a production line), would it be that material line's cheapest source? Then it gets that material.
+ * How much of a material a new local maker would sell a day at this quality and price: for each ingredient of each
+ * local buyer (a production line), would it be that ingredient's cheapest source? Then it gets that ingredient.
  *
  * @param {Town} town - the simulation state
  * @param {string} material - the material good (e.g. 'produce')
@@ -344,15 +344,15 @@ export function materialDemandAt(town, material, quality, price) {
     const labour = labourCostAtFullEfficiency(buyer, recipe);
     const other = otherInputsPerUnit(town, recipe);
     const speed = buyer.speed || 1;
-    const materialLines = linesOf(recipe, material);
+    const ingredients = ingredientsOf(recipe, material);
     const units = Math.max(buyer.servedEMA || 0, buyer.capT || 0);
-    const severalLines = materialLines.length > 1;
-    for (const materialLine of materialLines) {
-      const expect = materialLine.quality;
-      const need = materialLine.amount;
+    const severalIngredients = ingredients.length > 1;
+    for (const ingredient of ingredients) {
+      const expect = ingredient.quality;
+      const need = ingredient.amount;
       const qualityYield = inputYield(qualityIndex(quality) - qualityIndex(expect));
-      const effectiveYield = speed * (severalLines ? Math.min(1, qualityYield) : qualityYield);
-      const best = materialSources(town, material, expect, speed, labour, other, need, severalLines)[0];
+      const effectiveYield = speed * (severalIngredients ? Math.min(1, qualityYield) : qualityYield);
+      const best = materialSources(town, material, expect, speed, labour, other, need, severalIngredients)[0];
       if (qualityYield > 0 && (!best || (labour + other + need * price) / effectiveYield < best.unitCost)) {
         demand += units * need / Math.max(1e-9, buyer.eff || speed);
       }

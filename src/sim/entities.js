@@ -113,7 +113,7 @@ export class Business extends Entity {
 export const INSPECTOR_LINE_FIELDS = [
   'sector', 'spec', 'profile', 'wanted', 'wage', 'price', 'cost', 'target', 'util', 'vacantDays', 'expectUnits',
   'exportPays', 'exportInputs', 'plan', 'cr', 'demEMA', 'made', 'capT', 'capPlan', 'capEMA', 'servedT', 'servedEMA',
-  'unmetT', 'unmetEMA', 'wasteT', 'revEMA', 'inputs', 'from', 'left', 'eff', 'speed', 'inputScale', 'lineFactors',
+  'unmetT', 'unmetEMA', 'wasteT', 'revEMA', 'inputs', 'from', 'left', 'eff', 'speed', 'inputScale', 'ingredientFactors',
   'limitBy', 'wdpu', 'secondaryY', 'ph', 'status',
 ];
 

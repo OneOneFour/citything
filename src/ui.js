@@ -374,12 +374,12 @@ function effBreakdown(n,R){
   const st=staffOf(S,n), sp=n.speed??1, g=materialOf(R), parts=[];
   parts.push(`<span class="ef" title="Staff wellbeing: each worker gets that share of a worker-day done">${st.length?st.map(w=>face(w.wb)).join(''):'👷'} <b>${pc(sp)}</b></span>`);
   if(g){
-    // each line: the quality it mostly got → the quality it expects, and its factor; with several lines, the worst one counts
-    const L=R.lines.filter(l=>l.good===g), lf=n.lineFactors||[];
-    const items=L.map(l=>{ const got=(n.from||[]).filter(e=>e.line===l.quality).sort((a,b)=>b.amount-a.amount)[0], y=(lf.find(x=>x.quality===l.quality)||{}).y;
+    // each ingredient: the quality it mostly got → the quality it expects, and its factor; with several, the worst one counts
+    const L=R.ingredients.filter(l=>l.good===g), lf=n.ingredientFactors||[];
+    const items=L.map(l=>{ const got=(n.from||[]).filter(e=>e.ingredient===l.quality).sort((a,b)=>b.amount-a.amount)[0], y=(lf.find(x=>x.quality===l.quality)||{}).y;
       return {l, q:got?got.quality:null, y}; }).filter(x=>x.q);
     const worst=items.length>1 ? items.reduce((a,b)=>b.y<a.y?b:a) : null;
-    const chip=x=>`<span class="ef${worst===x?' worst':''}" title="${qualityName(x.l.quality)} ${GOODS[g].label.toLowerCase()} line: uses ${qualityName(x.q)}${x.q!==x.l.quality?`, the recipe expects ${qualityName(x.l.quality)}`:''}${worst===x?' · the worst line, so it sets the factor':''}">${gi(g)} ${tchip(x.q)}${x.q!==x.l.quality?`<span class="muted">→</span>${tchip(x.l.quality)}`:''} <b>${pc(x.y)}</b></span>`;
+    const chip=x=>`<span class="ef${worst===x?' worst':''}" title="${qualityName(x.l.quality)} ${GOODS[g].label.toLowerCase()}: uses ${qualityName(x.q)}${x.q!==x.l.quality?`, the recipe expects ${qualityName(x.l.quality)}`:''}${worst===x?' · the worst ingredient, so it sets the factor':''}">${gi(g)} ${tchip(x.q)}${x.q!==x.l.quality?`<span class="muted">→</span>${tchip(x.l.quality)}`:''} <b>${pc(x.y)}</b></span>`;
     if(items.length===1) parts.push(chip(items[0]));
     else if(items.length>1) parts.push(`<span class="efl">worst of ${items.map(chip).join(' ')}</span>`);
   }
@@ -388,10 +388,10 @@ function effBreakdown(n,R){
 function recipeFlow(n){
   const R=recipeOf(n), out=productOf(n);
   // each box: the total of that input used for today's output (units made × recipe ÷ efficiency), filled to the share of what
-  // it needed that it could get; a material has one box per quality line. The per-unit recipe and any shortage are in the
+  // it needed that it could get; a material has one box per ingredient (quality). The per-unit recipe and any shortage are in the
   // tooltip, and shortages are explained below.
   const madeToday=n.made||0, shorts=[];
-  const ins=Object.keys(R.inputs).flatMap(g=>LOCAL_MATERIALS[g] ? R.lines.filter(l=>l.good===g).map(l=>({g, line:l})) : [{g}]);
+  const ins=Object.keys(R.inputs).flatMap(g=>LOCAL_MATERIALS[g] ? R.ingredients.filter(l=>l.good===g).map(l=>({g, line:l})) : [{g}]);
   const boxes=ins.map(({g,line})=>{ const per=(line?line.amount:R.inputs[g])*(n.inputScale??1);
     const {share}=inputSupply(n,R,g,line), short=share<0.995, label=line?`${qualityName(line.quality)} ${GOODS[g].label.toLowerCase()}`:GOODS[g].label.toLowerCase();
     if(short) shorts.push(`${gicon(g,line&&line.quality)} ${pc(share)}`);
@@ -404,10 +404,10 @@ function recipeFlow(n){
     ${shorts.length?`<p class="shortwhy">⚠️ Not enough supply: ${shorts.join(' · ')} of what it needs arrived</p>`:''}
     ${capacityBar(n,made,now,cap)}`;
 }
-// how much of an input's demand is met today (for a material, one quality line of it), and why not
+// how much of an input's demand is met today (for a material, one ingredient of it), and why not
 function inputSupply(n,R,g,line){
   if(LOCAL_MATERIALS[g]){
-    const rec=(n.inputs||{})[g], lr=rec&&rec.lines&&line ? rec.lines.find(x=>x.quality===line.quality) : null;
+    const rec=(n.inputs||{})[g], lr=rec&&rec.ingredients&&line ? rec.ingredients.find(x=>x.quality===line.quality) : null;
     const wanted=lr ? lr.wanted : (n.capPlan||0)*R.inputs[g]/(n.eff||1), got=lr ? lr.got : (rec?rec.got:0);
     const share = wanted>1e-9 && rec ? Math.min(1,got/wanted) : 1;
     const local=sectorBusinesses(S,LOCAL_MATERIALS[g].madeBy);

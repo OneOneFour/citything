@@ -2,11 +2,11 @@
 // output), shops' morning plans, deliveries, exports and buying the rest of a recipe.
 //
 // Everything here is done by PRODUCTION LINES (entities.js): each business's lines make, buy and sell on their own, and
-// pay and are paid from the business's till. Not to be confused with a recipe's MATERIAL LINES (linesOf in config.js):
-// the qualities of a material a recipe takes, each sourced on its own.
+// pay and are paid from the business's till. Not to be confused with a recipe's INGREDIENTS (ingredientsOf in config.js):
+// one good at one quality, e.g. "6 Standard baskets", each sourced on its own.
 
 import {
-  LOCAL_MATERIALS, SERVICES, WORLD, inputYield, isMaterial, linesOf, productOf, materialOf, qualityIndex, recipeOf,
+  LOCAL_MATERIALS, SERVICES, WORLD, inputYield, isMaterial, ingredientsOf, productOf, materialOf, qualityIndex, recipeOf,
   staffSpeed,
 } from './config.js';
 import { exportPrice, worldQualities, importPrice } from './world.js';
@@ -240,22 +240,23 @@ export function otherInputsPerUnit(town, recipe) {
 }
 
 /**
- * Every source for one line of a material, ranked by what it would cost the buyer per unit of OUTPUT:
- *   (labour + other inputs + this line's material at this price) ÷ the efficiency it would run at (staff speed × the
+ * Every source for one ingredient of a material, ranked by what it would cost the buyer per unit of OUTPUT:
+ *   (labour + other inputs + this ingredient at this price) ÷ the efficiency it would run at (staff speed × the
  *   factor).
- * The factor is +10% per quality level above what the line expects and −50% per level below. With several lines the
- * worst line sets the buyer's factor, so a better source can't lift it above 100% on its own (it's counted as at
- * most 1). So a better quality is worth its premium only if the extra efficiency saves more than it costs, and a worse
+ * The factor is +10% per quality level above what the ingredient expects and −50% per level below. With several
+ * ingredients the worst one sets the buyer's factor, so a better source can't lift it above 100% on its own (it's
+ * counted as at most 1). So a better quality is worth its premium only if the extra efficiency saves more than it costs, and a worse
  * quality only if its discount beats the penalty. Local producers and the outside world compete on the same terms.
  *
  * @param {Town} town - the simulation state
  * @param {string} good - the material, e.g. 'timber'
- * @param {string} expect - the quality the line expects
+ * @param {string} expect - the quality the ingredient expects
  * @param {number} speed - the buyer's staff speed (0 or missing counts as 1)
  * @param {number} labour - the buyer's labour cost per unit at 100% efficiency
  * @param {number} other - the buyer's other input cost per unit at 100% efficiency
- * @param {number} need - how much of the material the line needs per unit of output
- * @param {boolean} capAt1 - true when the recipe has several lines, so the factor counts as at most 1
+ * @param {number} need - how much of the ingredient the buyer needs per unit of output
+ * @param {boolean} capAt1 - true when the recipe has several ingredients of the material, so the factor counts as at
+ *   most 1
  * @returns {Array<object>} sources, cheapest first: {id, quality, price, supplier (a local maker's production line;
  *   local only), qualityYield, yield, unitCost}
  */
@@ -280,7 +281,7 @@ export function materialSources(town, good, expect, speed, labour, other, need, 
 }
 
 /**
- * Each line's sources, ranked, for a buyer (or a would-be buyer) of a material.
+ * Each ingredient's sources, ranked, for a buyer (or a would-be buyer) of a material.
  *
  * @param {Town} town - the simulation state
  * @param {object} recipe - the buyer's recipe
@@ -288,31 +289,33 @@ export function materialSources(town, good, expect, speed, labour, other, need, 
  * @param {number} speed - the buyer's staff speed
  * @param {number} labour - the buyer's labour cost per unit at 100% efficiency
  * @param {number} other - the buyer's other input cost per unit at 100% efficiency
- * @returns {Array<{line: object, sources: Array<object>}>} one entry per line of the material in the recipe
+ * @returns {Array<{ingredient: object, sources: Array<object>}>} one entry per ingredient of the material in the
+ *   recipe
  */
-export function lineSources(town, recipe, good, speed, labour, other) {
-  const lines = linesOf(recipe, good);
-  return lines.map(function (line) {
-    const sources = materialSources(town, good, line.quality, speed, labour, other, line.amount, lines.length > 1);
-    return { line: line, sources: sources };
+export function ingredientSources(town, recipe, good, speed, labour, other) {
+  const ingredients = ingredientsOf(recipe, good);
+  const several = ingredients.length > 1;
+  return ingredients.map(function (ingredient) {
+    const sources = materialSources(town, good, ingredient.quality, speed, labour, other, ingredient.amount, several);
+    return { ingredient: ingredient, sources: sources };
   });
 }
 
 /**
- * The input quality factor from each line's factor: the worst line.
+ * The input quality factor from each ingredient's factor: the worst ingredient.
  *
- * @param {Array<number>} lineFactors - each line's factor
- * @returns {number} the smallest factor, or 1 when there are no lines
+ * @param {Array<number>} ingredientFactors - each ingredient's factor
+ * @returns {number} the smallest factor, or 1 when there are no ingredients
  */
-export function worstLine(lineFactors) {
-  if (lineFactors.length) {
-    return Math.min(...lineFactors);
+export function worstIngredient(ingredientFactors) {
+  if (ingredientFactors.length) {
+    return Math.min(...ingredientFactors);
   }
   return 1;
 }
 
 /**
- * The cheapest way to fill every line of a material (for estimates): its factor and the material cost per unit of
+ * The cheapest way to fill every ingredient of a material (for estimates): its factor and the material cost per unit of
  * output.
  *
  * @param {Town} town - the simulation state
@@ -321,24 +324,25 @@ export function worstLine(lineFactors) {
  * @param {number} speed - the buyer's staff speed
  * @param {number} labour - the buyer's labour cost per unit at 100% efficiency
  * @param {number} other - the buyer's other input cost per unit at 100% efficiency
- * @returns {{F: number, eff: number, perUnit: number, best: Array<object>, lines: Array<object>}|null} F is the input
- *   quality factor, eff the efficiency, perUnit the material cost per unit of output, best each line's cheapest source;
- *   null if some line has no source
+ * @returns {{F: number, eff: number, perUnit: number, best: Array<object>, ingredients: Array<object>}|null} F is the
+ *   input quality factor, eff the efficiency, perUnit the material cost per unit of output, best each ingredient's
+ *   cheapest source; null if some ingredient has no source
  */
 export function bestMaterial(town, recipe, good, speed, labour, other) {
-  const entries = lineSources(town, recipe, good, speed, labour, other);
+  const entries = ingredientSources(town, recipe, good, speed, labour, other);
   const best = entries.map(entry => entry.sources[0]);
   if (best.some(source => !source)) return null;
-  const factor = worstLine(best.map(source => source.qualityYield));
+  const factor = worstIngredient(best.map(source => source.qualityYield));
   const eff = (speed || 1) * factor;
-  const materialCost = entries.reduce((total, entry, i) => total + entry.line.amount * best[i].price, 0);
-  return { F: factor, eff: eff, perUnit: materialCost / eff, best: best, lines: entries.map(entry => entry.line) };
+  const materialCost = entries.reduce((total, entry, i) => total + entry.ingredient.amount * best[i].price, 0);
+  const ingredients = entries.map(entry => entry.ingredient);
+  return { F: factor, eff: eff, perUnit: materialCost / eff, best: best, ingredients: ingredients };
 }
 
 /**
- * The factor a line would get from its cheapest source, or 0 if it has none.
+ * The factor an ingredient would get from its cheapest source, or 0 if it has none.
  *
- * @param {{line: object, sources: Array<object>}} entry - one line and its ranked sources
+ * @param {{ingredient: object, sources: Array<object>}} entry - one ingredient and its ranked sources
  * @returns {number} the cheapest source's quality factor
  */
 function firstSourceYield(entry) {
@@ -349,23 +353,23 @@ function firstSourceYield(entry) {
 }
 
 /**
- * Fills every line for some units of output at an input quality factor, taking from each line's ranked sources in
- * turn, from a copy of what each source has left. Returns what each line got and its blended factor; when commit is
- * true it also takes what was used off each local source's `left`.
+ * Fills every ingredient for some units of output at an input quality factor, taking from each ingredient's ranked
+ * sources in turn, from a copy of what each source has left. Returns what each ingredient got and its blended factor;
+ * when commit is true it also takes what was used off each local source's `left`.
  *
- * @param {Array<{line: object, sources: Array<object>}>} entries - each line and its ranked sources
+ * @param {Array<{ingredient: object, sources: Array<object>}>} entries - each ingredient and its ranked sources
  * @param {number} speed - the buyer's staff speed
  * @param {number} units - units of output to fill for
  * @param {number} factor - the input quality factor to fill at (a worse factor needs more material)
  * @param {boolean} commit - true to reserve the material from local sources
- * @returns {Array<{entry: object, need: number, got: number, factor: number, used: Array<object>}>} per line: what it
- *   needed and got, its blended factor, and the {source, amount} it took from each source
+ * @returns {Array<{entry: object, need: number, got: number, factor: number, used: Array<object>}>} per ingredient:
+ *   what it needed and got, its blended factor, and the {source, amount} it took from each source
  */
-function fillLines(entries, speed, units, factor, commit) {
+function fillIngredients(entries, speed, units, factor, commit) {
   const left = new Map();
   const results = [];
   for (const entry of entries) {
-    const need = units * entry.line.amount / (speed * factor);
+    const need = units * entry.ingredient.amount / (speed * factor);
     let got = 0;
     let yieldSum = 0;
     const used = [];
@@ -392,13 +396,13 @@ function fillLines(entries, speed, units, factor, commit) {
       yieldSum += amount * source.qualityYield;
       used.push({ source: source, amount: amount });
     }
-    let lineFactor;
+    let ingredientFactor;
     if (got > 0) {
-      lineFactor = yieldSum / got;
+      ingredientFactor = yieldSum / got;
     } else {
-      lineFactor = firstSourceYield(entry);
+      ingredientFactor = firstSourceYield(entry);
     }
-    results.push({ entry: entry, need: need, got: got, factor: lineFactor, used: used });
+    results.push({ entry: entry, need: need, got: got, factor: ingredientFactor, used: used });
   }
   if (commit) {
     for (const result of results) {
@@ -412,11 +416,11 @@ function fillLines(entries, speed, units, factor, commit) {
 
 /**
  * Local materials: each buyer (a production line) reserves material for as much output as its size and staff allow.
- * Every material line is filled from its own ranked sources (cheapest first); a material line's factor is the blend of
- * what filled it, and the buyer's input quality factor is its worst material line. Efficiency (staff speed × that
- * factor) divides every line of the recipe, so a worse factor means more material and more staff time per unit. A
- * shortfall on any material line lowers what it can make. Sets each buyer's from, capT, qualityF, eff, inputScale,
- * lineFactors, limitBy and inputs[good].
+ * Every ingredient is filled from its own ranked sources (cheapest first); an ingredient's factor is the blend of what
+ * filled it, and the buyer's input quality factor is its worst ingredient. Efficiency (staff speed × that factor)
+ * divides every input of the recipe, so a worse factor means more material and more staff time per unit. A shortfall
+ * on any ingredient lowers what it can make. Sets each buyer's from, capT, qualityF, eff, inputScale,
+ * ingredientFactors, limitBy and inputs[good].
  *
  * @param {Town} town - the simulation state
  * @param {string} good - the material, e.g. 'timber'
@@ -434,21 +438,21 @@ export function reserveMaterial(town, good) {
     const size = buyer.profile.size || Infinity;
     const labour = labourCostAtFullEfficiency(buyer, recipe);
     const other = otherInputsPerUnit(town, recipe);
-    const entries = lineSources(town, recipe, good, speed, labour, other);
+    const entries = ingredientSources(town, recipe, good, speed, labour, other);
 
-    // the factor depends on which sources fill each line, and how much each line needs depends on the factor: settle it
-    let factor = worstLine(entries.map(firstSourceYield));
+    // the factor depends on which sources fill each ingredient, and how much each needs depends on the factor: settle it
+    let factor = worstIngredient(entries.map(firstSourceYield));
     let units = 0;
     let results = [];
     for (let round = 0; round < 4 && factor > 0; round++) {
       units = Math.min(size, buyer.staffCap * factor);
-      results = fillLines(entries, speed, units, factor, false);
-      const newFactor = worstLine(results.map(result => result.factor));
+      results = fillIngredients(entries, speed, units, factor, false);
+      const newFactor = worstIngredient(results.map(result => result.factor));
       if (Math.abs(newFactor - factor) < 1e-6 || newFactor <= 0) break;
       factor = newFactor;
     }
 
-    // what the lines can support at that factor, then reserve for it
+    // what the ingredients can support at that factor, then reserve for it
     if (factor > 0) {
       const supported = results.map(function (result) {
         if (result.need > 1e-12) {
@@ -461,7 +465,7 @@ export function reserveMaterial(town, good) {
       units = 0;
     }
     if (units > 1e-9) {
-      results = fillLines(entries, speed, units, factor, true);
+      results = fillIngredients(entries, speed, units, factor, true);
     } else {
       results = [];
     }
@@ -470,7 +474,7 @@ export function reserveMaterial(town, good) {
     for (const result of results) {
       for (const { source, amount } of result.used) {
         buyer.from.push({
-          line: result.entry.line.quality,
+          ingredient: result.entry.ingredient.quality,
           id: source.id,
           quality: source.quality,
           price: source.price,
@@ -489,7 +493,7 @@ export function reserveMaterial(town, good) {
     }
     buyer.eff = speed * buyer.qualityF;
     buyer.inputScale = 1 / Math.max(1e-9, buyer.eff);
-    buyer.lineFactors = results.map(result => ({ quality: result.entry.line.quality, y: result.factor }));
+    buyer.ingredientFactors = results.map(result => ({ quality: result.entry.ingredient.quality, y: result.factor }));
 
     const roomSize = size - units;
     const roomStaff = buyer.staffCap * buyer.qualityF - units;
@@ -501,19 +505,19 @@ export function reserveMaterial(town, good) {
       buyer.limitBy = 'labour';
     }
 
-    // what it wanted and got, line by line (for the inspector)
+    // what it wanted and got, ingredient by ingredient (for the inspector)
     const wantedUnits = Math.min(size, buyer.staffCap * buyer.qualityF);
-    const lines = linesOf(recipe, good).map(function (materialLine) {
-      const fromThisLine = buyer.from.filter(reservation => reservation.line === materialLine.quality);
+    const ingredients = ingredientsOf(recipe, good).map(function (ingredient) {
+      const forThisIngredient = buyer.from.filter(reservation => reservation.ingredient === ingredient.quality);
       return {
-        quality: materialLine.quality,
-        amount: materialLine.amount,
-        wanted: wantedUnits * materialLine.amount / Math.max(1e-9, buyer.eff),
-        got: fromThisLine.reduce((total, reservation) => total + reservation.amount, 0),
+        quality: ingredient.quality,
+        amount: ingredient.amount,
+        wanted: wantedUnits * ingredient.amount / Math.max(1e-9, buyer.eff),
+        got: forThisIngredient.reduce((total, reservation) => total + reservation.amount, 0),
       };
     });
-    buyer.inputs[good] = { need: recipe.inputs[good], lines: lines };
-    buyer.inputs[good].got = buyer.inputs[good].lines.reduce((total, line) => total + line.got, 0);
+    buyer.inputs[good] = { need: recipe.inputs[good], ingredients: ingredients };
+    buyer.inputs[good].got = ingredients.reduce((total, ingredient) => total + ingredient.got, 0);
   }
 }
 

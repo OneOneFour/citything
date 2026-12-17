@@ -38,10 +38,10 @@
   // Recipes are written as batches: 'labour' worker-days plus 'inputs' make 'output' units (output defaults to 1).
   // Most are one worker's day: "1 worker packs 30 bags from 30 baskets, 1 power, ½ water and 1 transport".
   // labour 0 = needs no worker (homes). An input with a quality lists how much of each quality it takes, e.g.
-  // "produce": {"standard": 6, "good": 4}; a plain number means the recipe's own quality. Each quality is a line, bought on
-  // its own; a line filled with better quality gets +10% a level, worse −50% a level (inputQualityYield), and the WORST line
-  // sets the business's input quality factor. Efficiency = staff wellbeing × that factor, and divides every line, labour
-  // included: at 80% efficiency a batch needs 1/0.8 of each input and worker-day.
+  // "produce": {"standard": 6, "good": 4}; a plain number means the recipe's own quality. Each quality is an ingredient
+  // (e.g. "6 Standard baskets"), bought on its own; an ingredient filled with better quality gets +10% a level, worse −50% a
+  // level (inputQualityYield), and the WORST ingredient sets the business's input quality factor. Efficiency = staff
+  // wellbeing × that factor, and divides every input, labour included: at 80% efficiency a batch needs 1/0.8 of each input and worker-day.
   // Better meals and furniture take a Standard base plus some of each quality up to their own (Enhanced: Standard + Good +
   // Enhanced), and compress more input into each unit: a Poor chair takes 2 logs, an Enhanced one 5.
   "recipes": {
@@ -63,7 +63,7 @@
       "good":     {"labour": 1, "output": 35, "inputs": {"power": 1, "water": 1.5, "transport": 1}},
       "enhanced": {"labour": 1, "output": 25, "inputs": {"power": 1, "water": 1.5, "transport": 1}}
     }},
-    // A grocery bag is the produce, repacked: one line, at the bag's own quality.
+    // A grocery bag is the produce, repacked: one ingredient, at the bag's own quality.
     // (Standard produce in a Poor bag runs at ×1.1; Poor produce can't go in a Good bag.)
     "grocery": {"makes": "groceries", "qualities": {
       "poor":     {"labour": 1, "output": 40, "inputs": {"produce": {"poor": 30},     "power": 1, "water": 0.5, "transport": 1}},

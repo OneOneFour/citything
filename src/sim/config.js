@@ -21,14 +21,14 @@ export const QUALITIES = ECONOMY.qualities;
 // A recipe in the config is a batch: 'labour' worker-days and 'inputs' make 'output' units (1 if not given), e.g. one
 // worker's day. The simulation works per unit, so each batch is divided through; the batch itself is kept
 // (recipe.batch) for display.
-// An input with a quality lists an amount per quality, e.g. "produce": {"standard": 6, "good": 4}; each is a LINE,
-// sourced on its own. A plain number means the recipe's own quality. recipe.inputs[good] holds the total; recipe.lines
-// the lines.
+// An input with a quality lists an amount per quality, e.g. "produce": {"standard": 6, "good": 4}; each is an
+// INGREDIENT (one good at one quality, e.g. "6 Standard baskets"), sourced on its own. A plain number means the recipe's
+// own quality. recipe.inputs[good] holds the total; recipe.ingredients the ingredients.
 export const QUALITY_KEYS0 = ECONOMY.qualities.map(quality => quality.key);
 
 /**
  * Turns one recipe from the config's batch form into per-unit amounts, in place, checking its inputs as it goes. It
- * keeps the original batch in recipe.batch and lists the inputs with a quality in recipe.lines.
+ * keeps the original batch in recipe.batch and lists the inputs with a quality in recipe.ingredients.
  *
  * @param {string} sector - the sector the recipe belongs to, e.g. 'restaurant' (for error messages)
  * @param {string|null} recipeQuality - the quality this recipe is for, e.g. 'good'; null if the sector has one recipe
@@ -46,14 +46,14 @@ function normaliseRecipe(sector, recipeQuality, recipe) {
     labour: recipe.labour,
     inputs: JSON.parse(JSON.stringify(recipe.inputs)),
   };
-  recipe.lines = [];
+  recipe.ingredients = [];
   for (const good in recipe.inputs) {
     const amount = recipe.inputs[good];
     if (!GOODS[good]) {
       throw new Error(`Recipe "${recipeName}" uses "${good}", which isn't a good in economy.jsonc`);
     }
     if (typeof amount === 'object') {
-      // an amount per quality: one line each
+      // an amount per quality: one ingredient each
       if (!GOODS[good].hasQuality) {
         throw new Error(`Recipe "${recipeName}" gives ${good} a quality, but ${good} has none`);
       }
@@ -61,13 +61,13 @@ function normaliseRecipe(sector, recipeQuality, recipe) {
         if (!QUALITY_KEYS0.includes(quality)) {
           throw new Error(`Recipe "${recipeName}": "${quality}" isn't a quality`);
         }
-        recipe.lines.push({ good: good, quality: quality, amount: amount[quality] / unitsPerBatch });
+        recipe.ingredients.push({ good: good, quality: quality, amount: amount[quality] / unitsPerBatch });
       }
-      const batchTotal = Object.values(amount).reduce((total, lineAmount) => total + lineAmount, 0);
+      const batchTotal = Object.values(amount).reduce((total, ingredientAmount) => total + ingredientAmount, 0);
       recipe.inputs[good] = batchTotal / unitsPerBatch;
     } else {
       if (GOODS[good].hasQuality) {
-        recipe.lines.push({ good: good, quality: recipeQuality, amount: amount / unitsPerBatch });
+        recipe.ingredients.push({ good: good, quality: recipeQuality, amount: amount / unitsPerBatch });
       }
       recipe.inputs[good] = amount / unitsPerBatch;
     }
@@ -203,7 +203,7 @@ export const specialityRecipeCache = {};
  * @param {string} sector - e.g. 'restaurant'
  * @param {string|null} quality - e.g. 'good'
  * @param {string|null} spec - the speciality, e.g. 'bistro', or null for none
- * @returns {object|undefined} the per-unit recipe ({labour, inputs, lines, batch}), or undefined if there's none
+ * @returns {object|undefined} the per-unit recipe ({labour, inputs, ingredients, batch}), or undefined if there's none
  */
 export function specialityRecipe(sector, quality, spec) {
   const base = qualityRecipe(sector, quality);
@@ -235,7 +235,7 @@ export function specialityRecipe(sector, quality, spec) {
   const recipe = {
     labour: base.labour * perUnitFactor,
     inputs: inputs,
-    lines: base.lines.map(line => ({ ...line, amount: line.amount * perUnitFactor })),
+    ingredients: base.ingredients.map(ingredient => ({ ...ingredient, amount: ingredient.amount * perUnitFactor })),
     batch: {
       output: base.batch.output * (speciality.outputFactor || 1),
       labour: base.batch.labour,
@@ -359,14 +359,14 @@ for (const sector in RECIPES) {
 }
 
 /**
- * The lines of a recipe for one material (produce or timber): what quality each expects, and how much per unit.
+ * The ingredients of a recipe for one material (produce or timber): what quality each expects, and how much per unit.
  *
  * @param {object} recipe - a per-unit recipe
  * @param {string} good - the material, e.g. 'produce'
- * @returns {Array<{good: string, quality: string, amount: number}>} the lines for that good
+ * @returns {Array<{good: string, quality: string, amount: number}>} the ingredients of that good
  */
-export function linesOf(recipe, good) {
-  return recipe.lines.filter(line => line.good === good);
+export function ingredientsOf(recipe, good) {
+  return recipe.ingredients.filter(ingredient => ingredient.good === good);
 }
 
 /**
@@ -410,7 +410,7 @@ export function staffSpeed(wellbeing) {
   return wellbeing;
 }
 
-// --- EFFICIENCY = staff wellbeing (their speed) × the input quality factor (inputYield). Every line of the recipe,
+// --- EFFICIENCY = staff wellbeing (their speed) × the input quality factor (inputYield). Every input of the recipe,
 // labour included, is divided by it. There are no economies of scale for now.
 // --- SIZE caps output: the most units a day; with the recipe's labour line it sets how many workers a production line
 // can use
