@@ -85,7 +85,7 @@ At 120 households, about 65% of the time goes to lookup helpers that rescan ever
 - **Classes** for the kinds of node (`Entity` → `Household`, `Business`, `Home`, `Outside`). Tracked fields (job, home, open, wage, …) keep the town's query cache correct automatically.
 - **Readable style:** `function` declarations, full names, one statement per line, JSDoc on every function.
 - **Safety nets:** `npm run fingerprint` (bit-for-bit behaviour check for refactors), `npm test` (scenarios, money conservation), `npm run smoke` (the page in headless Chrome).
-- **Moved to Phase 1:** running the sim in a Web Worker. The current inspector reads sim state directly everywhere, and Phase 1 replaces most of that UI with the map, so the worker and snapshot interface are built there.
+- **Moved to Phase 2:** running the sim in a Web Worker. The current inspector reads sim state directly everywhere, and Phase 1 replaces most of that UI with the map, so the worker and snapshot interface are built with the minute clock in Phase 2.
 
 ## 4. Two clocks
 
@@ -205,8 +205,8 @@ Building $9,000 = $11,250 to build − 20% wear
 |---|---|---|
 | **0. Foundations** ✓ | Git. Indexed lookups. ES modules, classes, esbuild build, readable code (§3). | Done: 120 households 48 → 8.6 ms/day; behaviour identical (fingerprint). |
 | **0.5 Economy generalisation** ✓ | (a) Production lines inside businesses. (b) Business catalogue, roles, two-line café, debt-only closing, inspector by line. (c) Generic needs and products from `config/needs.jsonc` (tags and properties; one planner). | Done: a new need, product property or business type can be added from config alone (shown with a JSON-only "dessert" want). |
-| **1. The map** | Sim in a Web Worker with a snapshot interface. Grid, tiles, roads, water; Riverside laid out on lots; canvas map with pan and zoom; graph view as a second tab; the inspector opens from a tile. The economy still runs on a day clock. | Riverside drawn and clickable. |
-| **2. People and the minutes clock** | Persons in households (fixed roles); schedules; walking; purchases on arrival; the slow tick reads the day's ledger; travel time in shop choice. | A watchable day; economic results close to today's. |
+| **1. The map** | Grid, tiles, roads, water; Riverside laid out on lots; canvas map with pan and zoom; graph view as a second tab; the inspector opens from a tile. The economy still runs on a day clock. | Riverside drawn and clickable. |
+| **2. People and the minutes clock** | Sim in a Web Worker with a snapshot interface (moved from Phase 1: the minute clock is what needs it, and the snapshot's shape depends on how moving people are represented). Persons in households (fixed roles); schedules; walking; purchases on arrival; the slow tick reads the day's ledger; travel time in shop choice. | A watchable day; economic results close to today's. |
 | **3. Government** | General/capital funds, bonds, credit rating; property tax (building value first); roads cost money; school, police, fire, health as staffed civic buildings with player-set wages. | A town budget that balances or doesn't, for visible reasons. |
 | **4. Zoning and growth** | R/C/I/A zones; demand meters; developers; builders (local or outside); footprints by size. | The town grows without you placing businesses. |
 | **5. Land value** | Access rent, auctions, market multiplier, capitalisation; land on the tax roll and on businesses' books; market rents. | Every cell has a price you can explain. |
