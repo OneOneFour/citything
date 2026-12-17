@@ -2,10 +2,10 @@
 // checks the business catalogue, and builds the derived tables (qualities, utilities, local materials).
 
 // The four config files, parsed: {economy, settings, needs, town}. In the page, build.js puts them in at build time; in Node,
-// src/sim-node.js reads config/*.jsonc and sets globalThis.TOWN_CONFIG before this module loads.
+// src/engine-node.js reads config/*.jsonc and sets globalThis.TOWN_CONFIG before this module loads.
 export const CONFIG = globalThis.TOWN_CONFIG;
 if (!CONFIG) {
-  throw new Error('No config: in Node, import src/sim-node.js rather than src/sim/index.js');
+  throw new Error('No config: in Node, import src/engine-node.js rather than src/engine/index.js');
 }
 export const ECONOMY = CONFIG.economy;
 export const SETTINGS = CONFIG.settings;

@@ -1,5 +1,5 @@
-// node-config.js: Makes the config available to the simulation in Node. Import it before anything in src/sim/ (as
-// sim-node.js does). A script that wants a different config can set globalThis.TOWN_CONFIG before importing.
+// node-config.js: Makes the config available to the simulation in Node. Import it before anything in src/engine/ (as
+// engine-node.js does). A script that wants a different config can set globalThis.TOWN_CONFIG before importing.
 
 import { readConfig } from './config-files.js';
 

@@ -502,7 +502,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   // <define:globalThis.TOWN_CONFIG>
   var define_globalThis_TOWN_CONFIG_default = { economy: { qualities: [{ key: "poor", label: "Poor", satisfaction: 0.6, mark: "−" }, { key: "standard", label: "Standard", satisfaction: 0.75, mark: "" }, { key: "good", label: "Good", satisfaction: 0.9, mark: "+" }, { key: "enhanced", label: "Enhanced", satisfaction: 1, mark: "++" }], inputQualityYield: { "0": 1, "1": 1.1, "2": 1.2, "3": 1.3, "-3": 0, "-2": 0, "-1": 0.5 }, goods: { shelter: { icon: "🏠", label: "Shelter", unit: "night", hasQuality: true, tags: ["shelter"] }, groceries: { icon: "🧺", label: "Groceries", unit: "bag", hasQuality: true, tags: ["food", "homeCooked"] }, meals: { icon: "🍲", label: "Meals", unit: "meal", hasQuality: true, tags: ["food", "eatenOut"] }, coffee: { icon: "☕", label: "Coffee", unit: "cup", hasQuality: true, tags: ["coffee"] }, power: { icon: "⚡", label: "Power", unit: "unit", hasQuality: false, tags: ["power"], utility: true }, water: { icon: "💧", label: "Water", unit: "unit", hasQuality: false, tags: ["water"], utility: true }, transport: { icon: "🚌", label: "Transport", unit: "trip", hasQuality: false, tags: ["transport"], utility: true }, labour: { icon: "👷", label: "Labour", unit: "worker-day", hasQuality: false }, produce: { icon: "🥕", label: "Produce", unit: "basket", hasQuality: true }, timber: { icon: "🪵", label: "Timber", unit: "log", hasQuality: true }, furniture: { icon: "🪑", label: "Furniture", unit: "piece", hasQuality: true }, oil: { icon: "🛢️", label: "Oil", unit: "barrel", hasQuality: false }, parts: { icon: "🔧", label: "Parts", unit: "box", hasQuality: false } }, propertyLabels: { cuisine: { french: "French", asian: "Asian" } }, recipes: { timber: { makes: "timber", qualities: { poor: { labour: 1, output: 20, inputs: { power: 1, water: 0.5, transport: 0.5 } }, standard: { labour: 1, output: 16, inputs: { power: 1, water: 0.5, transport: 0.5 } }, good: { labour: 1, output: 12, inputs: { power: 1, water: 0.5, transport: 0.5 } } } }, furniture: { makes: "furniture", qualities: { poor: { labour: 0.75, inputs: { timber: { poor: 2 }, power: 1, water: 0.5, transport: 0.5 } }, standard: { labour: 1, inputs: { timber: { standard: 3 }, power: 1, water: 0.5, transport: 0.5 } }, good: { labour: 1.25, inputs: { timber: { standard: 2, good: 2 }, power: 1, water: 0.5, transport: 0.5 } }, enhanced: { labour: 1.75, inputs: { timber: { standard: 2, good: 2, enhanced: 1 }, power: 1, water: 0.5, transport: 0.5 } } } }, produce: { makes: "produce", qualities: { poor: { labour: 1, output: 80, inputs: { power: 1, water: 1.5, transport: 1 } }, standard: { labour: 1, output: 50, inputs: { power: 1, water: 1.5, transport: 1 } }, good: { labour: 1, output: 35, inputs: { power: 1, water: 1.5, transport: 1 } }, enhanced: { labour: 1, output: 25, inputs: { power: 1, water: 1.5, transport: 1 } } } }, groceries: { makes: "groceries", qualities: { poor: { labour: 1, output: 40, inputs: { produce: { poor: 30 }, power: 1, water: 0.5, transport: 1 } }, standard: { labour: 1, output: 30, inputs: { produce: { standard: 30 }, power: 1, water: 0.5, transport: 1 } }, good: { labour: 1, output: 20, inputs: { produce: { good: 25 }, power: 1, water: 0.5, transport: 1 } }, enhanced: { labour: 1, output: 16, inputs: { produce: { enhanced: 24 }, power: 1, water: 0.5, transport: 1 } } } }, meal: { makes: "meals", qualities: { poor: { labour: 1, output: 30, inputs: { produce: { poor: 15 }, power: 1, water: 0.5, transport: 0.5 } }, standard: { labour: 1, output: 12, inputs: { produce: { standard: 12 }, power: 1, water: 0.5, transport: 0.5 } }, good: { labour: 1, output: 8, inputs: { produce: { standard: 6, good: 4 }, power: 1, water: 0.5, transport: 0.5 } }, enhanced: { labour: 1, output: 6, inputs: { produce: { standard: 4, good: 3, enhanced: 3 }, power: 1, water: 0.5, transport: 0.5 } } } }, coffee: { makes: "coffee", qualities: { poor: { labour: 1, output: 60, inputs: { produce: { poor: 2 }, power: 0.5, water: 2 } }, standard: { labour: 1, output: 40, inputs: { produce: { standard: 2 }, power: 0.5, water: 2 } }, good: { labour: 1, output: 30, inputs: { produce: { standard: 1, good: 1 }, power: 0.5, water: 2 } }, enhanced: { labour: 1, output: 20, inputs: { produce: { standard: 1, good: 1, enhanced: 1 }, power: 0.5, water: 2 } } } }, power: { makes: "power", labour: 1, output: 40, inputs: { oil: 4, water: 0.5, transport: 0.5 } }, water: { makes: "water", labour: 1, output: 30, inputs: { parts: 10, power: 3, transport: 0.5 } }, transport: { makes: "transport", labour: 1, output: 30, inputs: { oil: 2, power: 1.5, water: 0.5 } }, residence: { makes: "shelter", qualities: { poor: { labour: 0, inputs: { parts: 0.5 } }, standard: { labour: 0, inputs: { parts: 1 } }, good: { labour: 0, inputs: { parts: 1.5 } }, enhanced: { labour: 0, inputs: { parts: 2 } } } } }, roles: { chef: { label: "Chef", education: 0, type: "culinary" }, barista: { label: "Barista", education: 0, type: "culinary" }, shopAssistant: { label: "Shop assistant", education: 0, type: "retail" }, farmHand: { label: "Farm hand", education: 0, type: "agriculture" }, logger: { label: "Logger", education: 0, type: "forestry" }, joiner: { label: "Joiner", education: 0, type: "trades" }, operator: { label: "Operator", education: 0, type: "utilities" }, driver: { label: "Driver", education: 0, type: "transport" } }, businesses: { cafe: { label: "Café", footprint: [2, 2], names: ["Café", "Bean There", "The Daily Grind"], icons: ["☕", "🥐", "🍰"], openingCost: 900, opensBySelf: true, qualities: ["standard", "good"], fills: "coffee", lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", maxCrew: 2, maxOutput: 20, baseWage: 70, markup: 0.4 }, { key: "coffee", label: "Coffee bar", role: "barista", recipe: "coffee", maxCrew: 4, maxOutput: 40, baseWage: 70, markup: 0.4 }] }, diner: { label: "Diner", footprint: [2, 3], names: ["Diner", "Grill", "Canteen", "Taco stand", "Pizzeria"], icons: ["🍔", "🥩", "🥘", "🌮", "🍕"], openingCost: 900, opensBySelf: true, qualities: ["good", "enhanced"], lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", maxCrew: 6, maxOutput: 36, baseWage: 70, markup: 0.4 }] }, bistro: { label: "Bistro", footprint: [2, 2], names: ["Bistro", "Le Petit Coin", "Chez Marie"], icons: ["🥖", "🍷", "🧀"], openingCost: 900, opensBySelf: true, qualities: ["good"], fills: "french", lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", adds: { cuisine: "french" }, maxCrew: 5, maxOutput: 36, baseWage: 70, markup: 0.4 }] }, noodle: { label: "Noodle bar", footprint: [2, 2], names: ["Noodle bar", "Wok & Roll", "Pho House"], icons: ["🍜", "🥢", "🍱"], openingCost: 900, opensBySelf: true, qualities: ["poor", "standard"], fills: "asian", lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", adds: { cuisine: "asian" }, maxCrew: 3, maxOutput: 36, baseWage: 70, markup: 0.4 }] }, grocery: { label: "Grocery", footprint: [3, 3], names: ["Grocery", "Corner shop", "Market hall", "Food co-op"], icons: ["🛒", "🏪", "🧺", "🏬"], openingCost: 900, opensBySelf: true, qualities: ["standard"], lines: [{ key: "shop", label: "Shop floor", role: "shopAssistant", recipe: "groceries", maxCrew: 3, maxOutput: 90, baseWage: 72, markup: 0.25 }] }, farm: { label: "Farm", rural: true, footprint: [12, 12], names: ["Hill Farm", "River Farm", "Orchard", "Market garden"], icons: ["🌾", "🚜", "🍎", "🥬"], openingCost: 1e3, opensBySelf: true, qualities: ["standard", "good", "enhanced"], lines: [{ key: "fields", label: "Fields", role: "farmHand", recipe: "produce", maxCrew: 6, maxOutput: 150, baseWage: 80, markup: 0.25 }] }, logging: { label: "Logging camp", rural: true, footprint: [12, 12], names: ["Logging Co.", "Pine Ridge Timber", "North Woods"], icons: ["🌲", "🪵", "🌳"], openingCost: 2500, opensBySelf: false, qualities: ["standard"], lines: [{ key: "crew", label: "Felling", role: "logger", recipe: "timber", maxCrew: 7, maxOutput: 112, baseWage: 118, markup: 0 }] }, workshop: { label: "Workshop", footprint: [3, 3], names: ["Oak Workshop", "Birch Joinery", "Pine & Co.", "Cedar Works"], icons: ["🪑"], openingCost: 1200, opensBySelf: false, qualities: ["standard", "good", "enhanced"], lines: [{ key: "bench", label: "Bench", role: "joiner", recipe: "furniture", maxCrew: 7, maxOutput: 4, baseWage: 90, markup: 0 }] }, power: { label: "Power", footprint: [4, 4], names: ["Power Co.", "Riverside Power", "Hilltop Solar"], icons: ["⚡", "🔌", "☀️"], openingCost: 3e3, opensBySelf: true, lines: [{ key: "plant", label: "Plant", role: "operator", recipe: "power", maxCrew: 3, maxOutput: 120, baseWage: 100, markup: 0.25 }] }, water: { label: "Water", footprint: [4, 4], names: ["Water Works", "Spring Water", "Lakeside Water"], icons: ["💧", "🚰", "🌊"], openingCost: 3e3, opensBySelf: true, lines: [{ key: "plant", label: "Plant", role: "operator", recipe: "water", maxCrew: 4, maxOutput: 120, baseWage: 85, markup: 0.25 }] }, transport: { label: "Transport", footprint: [3, 4], names: ["Bus Co.", "Town Taxis", "Ferry Co."], icons: ["🚌", "🚕", "⛴️"], openingCost: 3e3, opensBySelf: true, lines: [{ key: "fleet", label: "Fleet", role: "driver", recipe: "transport", maxCrew: 4, maxOutput: 120, baseWage: 95, markup: 0.25 }] } }, homes: { qualityDrops: [0.7, 0.4], buildCostPerHome: { poor: 400, standard: 700, good: 1100, enhanced: 1600 }, markupFlat: 1, markupHouse: 0 }, homeTypes: { house: { label: "House", homes: 1, footprint: [1, 1], icon: "🏠" }, smallFlats: { label: "Small flats", homes: 4, footprint: [2, 2], icon: "🏘️" }, block: { label: "Block of flats", homes: 8, footprint: [3, 3], icon: "🏢" } }, world: { haulage: 0.1, localOnly: ["meals", "shelter", "coffee"], importOnly: ["groceries"], prices: { produce: { poor: 2.5, standard: 3.5, good: 5, enhanced: 7 }, groceries: { poor: 6, standard: 9 }, timber: { poor: 10, standard: 13, good: 18, enhanced: 24 }, furniture: { poor: 160, standard: 230, good: 320, enhanced: 440 }, oil: 30, parts: 2.5, power: 11, water: 8, transport: 9 }, depth: { produce: [400, 1100], groceries: [300, 900], timber: [600, 1800], furniture: [20, 60], parts: [700, 2200], oil: [100, 300], power: [200, 500], water: [150, 400], transport: [150, 400] }, index: { produce: "food", groceries: "food", timber: "timber", furniture: "furniture", oil: "energy", parts: "parts", power: ["energy", 0.5], water: ["energy", 0.1], transport: ["energy", 0.35] } } }, settings: { shopping: { incomeFloor: 30, budgetShareOfSpare: 0.5, budgetShareOfSavings: 5e-3, savingsReserve: 150, tripOutOfTown: "transport" }, savings: { bankAbove: 1500, bankShare: 0.02, cashInHand: 150 }, wellbeing: { smoothingDays: 10, contentmentShare: 0.15 }, choice: { priceWeight: 3, satisfactionWeight: 3, busyWeight: 2, personalTasteSpread: 0.5, placeTasteSpread: 0.2, switchCost: 0.15, moveCost: 0.6, reconsiderShare: 0.03 }, pricing: { step: 3e-3, belowCostStep: 0.02, soldOutAbove: 0.05, underUsedBelow: 0.6, averagingDays: 30 }, wages: { startBelowLowest: 0.25, raiseStep: 0.1, raiseAfterVacantDays: 5, cutShare: 0.1, cutEveryDays: 30, giveUpAfterDays: 60, poachPremium: 0.12, keepShare: 0.15 }, hiring: { dailyChance: 0.05, profitShareOfWage: 0.25, minUse: 0.85, minCash: 600, utilityFullAbove: 0.9, shortageDailyChance: 0.3 }, layoffs: { dailyChance: 0.04, lossShareOfWage: 0.15, spareShare: 0.25 }, closing: { perCapital: 0.01, maxDaily: 0.1, goneAfterDays: 5 }, dividends: { buffer: 1500, share: 0.15 }, homes: { decayPerDay: 2e-3, minCondition: 0.05, repair: { costPerHome: 2500, paybackDays: 540, considerBelow: 0.7, dailyChance: 0.02, investorWealthMultiple: 1.2 }, outsideOwner: { upkeepShare: 0.5, repairBelow: 0.2, repairGain: 0.2 } }, migration: { jobFindChance: 0.25, betterJobPremium: 0.1, leaving: { graceDays: 20, dailyChance: 0.04, minDailyChance: 4e-3, cushionDays: 60, discontentBoost: 0.5 }, arriveChance: 0.08, arriveCash: 250, fullHomesUnmet: 0.1 }, entry: { noneDailyChance: 0.25, dailyChance: 0.01, soldOutShare: 0.15, newQualityDailyChance: 5e-3, newQualityMinProfitShareOfWage: 0.25, localInvestorWealthMultiple: 1.2, minHouseholds: 3 }, world: { tradeDays: 30, tradePullLimits: [0.5, 2], recoverDays: 300, revert: 0.02, dailyNoise: 0.015, loggingReopen: { afterClosedDays: 60, timberIndexAbove: 0.85, dailyChance: 0.02, investment: 2e3, workers: 2 } }, utilities: { demandSmoothingDays: 3 }, shocks: { timberCrash: 0.35, oilSpike: 2.5, oilSpikeCap: 3 }, housingAction: { investorWealthMultiple: 1.2 } }, needs: { needs: { shelter: { label: "Shelter", icon: "🏠", counts: { good: "shelter" }, amount: 1, per: "day", level: 0, feeds: "basic", metBy: "home" }, hunger: { label: "Hunger", icon: "🍲", counts: { tag: "food" }, amount: { trait: "portions" }, per: "day", level: 1, feeds: "basic", mustMeet: true, weight: 1, curve: 0.3, budgetFloor: { tag: "homeCooked" } }, power: { label: "Power", icon: "⚡", counts: { tag: "power" }, amount: 1, per: "day", level: 0, feeds: "basic", mustMeet: true }, water: { label: "Water", icon: "💧", counts: { tag: "water" }, amount: 1, per: "day", level: 0, feeds: "basic", mustMeet: true }, transport: { label: "Transport", icon: "🚌", counts: { tag: "transport" }, amount: 1, per: "day", level: 0, feeds: "basic", mustMeet: true }, homeCooking: { label: "Home cooking", icon: "🧺", counts: { tag: "homeCooked" }, amount: { need: "hunger", minus: "eatingOut" }, per: "day", level: 2, feeds: "contentment", weight: 0.3, curve: 1.5 }, eatingOut: { label: "Meals out", icon: "🍽️", counts: { tag: "eatenOut" }, amount: { trait: "mealsOut" }, per: "day", level: 3, feeds: "contentment", weight: 0.45, curve: 1.5 }, coffee: { label: "Coffee", icon: "☕", counts: { tag: "coffee" }, amount: { attitude: "coffee", max: 2 }, per: "day", level: 4, feeds: "contentment", weight: 0.5, curve: 1.5, unlock: { afterDays: 30, minIncome: 60 } }, goodFood: { label: "Good food", icon: "⭐", counts: { tag: "food", minQuality: "good" }, amount: { attitude: "goodFood", shareOf: "hunger" }, per: "week", level: 4, feeds: "contentment", weight: 0.6, curve: 1.5, unlock: { afterDays: 90, minIncome: 100 } }, asian: { label: "Asian food", phrase: "Asian food", icon: "🍜", counts: { property: { cuisine: "asian" } }, amount: { attitude: "asian", shareOf: "eatingOut" }, per: "week", level: 5, feeds: "contentment", weight: 0.65, curve: 1.5, unlock: { afterDays: 60, minIncome: 70 } }, french: { label: "French food", phrase: "French food", icon: "🥖", counts: { property: { cuisine: "french" } }, amount: { attitude: "french", shareOf: "eatingOut" }, per: "week", level: 5, feeds: "contentment", weight: 0.7, curve: 1.5, unlock: { afterDays: 120, minIncome: 90 } } }, traits: { portions: { label: "Portions a day", draw: "wholeNumber", range: [2, 4] }, mealsOut: { label: "Meals out a day", draw: "count", of: "portions", chance: { attitude: "eatOut" } }, moneyValue: { label: "Value of money", draw: "logUniform", range: [6e-3, 0.06] } }, attitudes: { eatOut: { label: "eating out", mean: 0.45, spread: 1 }, asian: { label: "Asian food", mean: 0.25, spread: 1.2 }, french: { label: "French food", mean: 0.15, spread: 1.2 }, coffee: { label: "coffee", mean: 0.35, spread: 1.2 }, goodFood: { label: "good food", mean: 0.15, spread: 1.2 } }, culture: { residentsPull: 0.5, drift: 6e-3, revert: 5e-4 }, unlocking: { levelsMetAt: 0.8, exposure: { start: 0.4, perUnit: 0.1 }, startingDaysInTown: 365 } }, town: { default: "riverside", towns: { riverside: { label: "Riverside (26 households, a mixed economy)", welcome: "Welcome to Riverside: twenty-six households, a sawmill, a joinery, two farms and room to grow.", map: { size: [128, 128], centre: [52, 60], water: [[84, 0, 4, 66], [80, 64, 8, 4], [80, 66, 4, 62]], forest: [[88, 8, 40, 20], [88, 28, 8, 22], [109, 28, 19, 22], [97, 42, 12, 8], [4, 20, 20, 30], [104, 70, 24, 30]], roads: [[28, 60, 127, 60], [40, 48, 40, 72], [48, 48, 48, 72], [56, 48, 56, 72], [64, 48, 64, 72], [40, 52, 64, 52], [40, 68, 64, 68], [48, 73, 48, 102], [96, 28, 96, 59]], outside: [127, 60] }, firms: [{ ref: "power", type: "power", lot: [30, 61], x: 0.3, y: 0.08, cash: 2500, owner: "world" }, { ref: "water", type: "water", lot: [79, 56], x: 0.5, y: 0.08, cash: 2500, owner: "household:3" }, { ref: "transport", type: "transport", lot: [35, 61], x: 0.7, y: 0.08, cash: 2500, owner: "household:4" }, { ref: "logging", type: "logging", lot: [97, 30], quality: "standard", x: 0.86, y: 0.24, cash: 2500, owner: "world" }, { ref: "workshop", type: "workshop", lot: [66, 61], quality: "standard", x: 0.7, y: 0.34, cash: 2e3, owner: "household:5" }, { ref: "farm", type: "farm", lot: [36, 76], quality: "standard", x: 0.62, y: 0.72, cash: 2e3, owner: "world" }, { ref: "orchard", type: "farm", lot: [49, 90], quality: "good", x: 0.8, y: 0.62, cash: 2e3, owner: "household:6" }, { ref: "grocery", type: "grocery", lot: [49, 61], quality: "standard", x: 0.48, y: 0.88, cash: 2e3, taste: 0, owner: "household:2" }, { ref: "diner", type: "diner", lot: [53, 61], quality: "good", x: 0.52, y: 0.5, cash: 2e3, taste: 0.25, owner: "household:0" }], homes: [{ name: "Elm block", homeType: "block", lot: [41, 53], x: 0.1, y: 0.3, tenure: "rent", built: "standard", condition: 0.95, landlord: "household:0" }, { name: "Harbour flats", homeType: "smallFlats", lot: [57, 53], x: 0.27, y: 0.44, tenure: "rent", built: "standard", condition: 0.6, landlord: "world" }, { name: "Maple flats", homeType: "smallFlats", lot: [41, 61], x: 0.1, y: 0.62, tenure: "rent", built: "good", condition: 0.95, landlord: "household:3" }, { name: "Oak court", homeType: "block", lot: [49, 53], x: 0.24, y: 0.25, tenure: "rent", built: "standard", condition: 0.9, landlord: "household:7" }, { name: "Birch row", homeType: "smallFlats", lot: [41, 65], x: 0.36, y: 0.7, tenure: "rent", built: "poor", condition: 0.9, landlord: "world" }, { name: "House 1", homeType: "house", lot: [44, 69], x: 0.07, y: 0.89, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "House 2", homeType: "house", lot: [46, 69], x: 0.2, y: 0.9, tenure: "own", built: "standard", condition: 0.95, landlord: "occupant" }, { name: "House 3", homeType: "house", lot: [50, 69], x: 0.32, y: 0.88, tenure: "own", built: "enhanced", condition: 0.95, landlord: "occupant" }, { name: "House 4", homeType: "house", lot: [52, 69], x: 0.07, y: 0.08, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "House 5", homeType: "house", lot: [54, 69], x: 0.18, y: 0.08, tenure: "own", built: "standard", condition: 0.9, landlord: "occupant" }], householdNames: ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo", "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"], households: [{ home: "House 1", job: "logging", cash: 900 }, { home: "House 2", job: "logging", cash: 900 }, { home: "House 3", job: "logging", cash: 900 }, { home: "House 4", job: "logging", cash: 900 }, { home: "House 5", job: "logging", cash: 900 }, { home: "Elm block", job: "logging", cash: 600 }, { home: "Elm block", job: "logging", cash: 600 }, { home: "Elm block", job: "workshop", cash: 600 }, { home: "Elm block", job: "workshop", cash: 600 }, { home: "Elm block", job: "workshop", cash: 600 }, { home: "Oak court", job: "farm", cash: 600 }, { home: "Oak court", job: "farm", cash: 600 }, { home: "Oak court", job: "orchard", cash: 600 }, { home: "Oak court", job: "orchard", cash: 600 }, { home: "Oak court", job: "grocery", cash: 600 }, { home: "Harbour flats", job: "grocery", cash: 600 }, { home: "Harbour flats", job: "diner", cash: 600 }, { home: "Harbour flats", job: "diner", cash: 600 }, { home: "Harbour flats", job: "diner", cash: 600 }, { home: "Birch row", job: "power", cash: 600 }, { home: "Maple flats", job: "water", cash: 600 }, { home: "Maple flats", job: "transport", cash: 600 }, { home: "Maple flats", job: "power", cash: 600 }, { home: "Maple flats", job: "water", cash: 600 }, { home: "Birch row", job: "transport", cash: 600 }, { home: "Birch row", job: null, cash: 600 }] }, tiny: { label: "Tiny town (13 households, one sawmill)", welcome: "Welcome to town: thirteen households, one sawmill-scented economy.", map: { size: [128, 128], centre: [60, 60], water: [[0, 84, 128, 3]], forest: [[8, 32, 36, 12], [8, 44, 13, 24], [33, 44, 11, 12], [8, 57, 36, 11], [96, 20, 24, 30]], roads: [[60, 44, 60, 127], [20, 56, 76, 56], [48, 64, 72, 64], [52, 52, 52, 68], [68, 52, 68, 68]], outside: [60, 127] }, firms: [{ ref: "power", type: "power", lot: [61, 70], x: 0.3, y: 0.08, cash: 1600, owner: "world" }, { ref: "water", type: "water", lot: [56, 70], x: 0.5, y: 0.08, cash: 1600, owner: "household:3" }, { ref: "transport", type: "transport", lot: [61, 75], x: 0.7, y: 0.08, cash: 1600, owner: "household:4" }, { ref: "logging", type: "logging", lot: [21, 44], quality: "standard", x: 0.78, y: 0.28, cash: 1e3, owner: "world" }, { ref: "diner", type: "diner", lot: [57, 57], quality: "good", x: 0.5, y: 0.5, cash: 1e3, taste: 0.25, owner: "household:0" }, { ref: "grocery", type: "grocery", lot: [61, 57], quality: "standard", x: 0.5, y: 0.87, cash: 1e3, taste: 0, owner: "household:2" }], homes: [{ name: "Elm block", homeType: "block", lot: [53, 57], x: 0.1, y: 0.28, tenure: "rent", built: "standard", condition: 0.9, landlord: "household:0" }, { name: "Harbour flats", homeType: "smallFlats", lot: [61, 65], x: 0.28, y: 0.42, tenure: "rent", built: "standard", condition: 0.6, landlord: "world" }, { name: "Maple flats", homeType: "smallFlats", lot: [57, 65], x: 0.1, y: 0.63, tenure: "rent", built: "good", condition: 0.9, landlord: "household:3" }, { name: "House 1", homeType: "house", lot: [53, 65], x: 0.07, y: 0.89, tenure: "own", built: "good", condition: 0.9, landlord: "occupant" }, { name: "House 2", homeType: "house", lot: [55, 65], x: 0.21, y: 0.9, tenure: "own", built: "standard", condition: 0.9, landlord: "occupant" }, { name: "House 3", homeType: "house", lot: [64, 65], x: 0.33, y: 0.8, tenure: "own", built: "enhanced", condition: 0.95, landlord: "occupant" }, { name: "House 4", homeType: "house", lot: [66, 65], x: 0.3, y: 0.63, tenure: "own", built: "standard", condition: 0.65, landlord: "occupant" }, { name: "House 5", homeType: "house", lot: [65, 57], x: 0.07, y: 0.08, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }], householdNames: ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo", "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"], households: [{ home: "House 1", job: "logging", cash: 400 }, { home: "House 2", job: "logging", cash: 400 }, { home: "House 3", job: "logging", cash: 400 }, { home: "House 4", job: "logging", cash: 400 }, { home: "House 5", job: "logging", cash: 400 }, { home: "Elm block", job: "logging", cash: 400 }, { home: "Elm block", job: "logging", cash: 400 }, { home: "Elm block", job: "diner", cash: 400 }, { home: "Elm block", job: "grocery", cash: 400 }, { home: "Elm block", job: "grocery", cash: 400 }, { home: "Harbour flats", job: "power", cash: 400 }, { home: "Harbour flats", job: "water", cash: 400 }, { home: "Harbour flats", job: "transport", cash: 400 }] } } } };
 
-  // src/sim/util.js
+  // src/engine/core/util.js
   function makeRng(seed) {
     let state = seed >>> 0 || 1;
     function nextRandom() {
@@ -532,10 +532,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return `$${price.toFixed(2)}`;
   }
 
-  // src/sim/config.js
+  // src/engine/core/config.js
   var CONFIG = define_globalThis_TOWN_CONFIG_default;
   if (!CONFIG) {
-    throw new Error("No config: in Node, import src/sim-node.js rather than src/sim/index.js");
+    throw new Error("No config: in Node, import src/engine-node.js rather than src/engine/index.js");
   }
   var ECONOMY = CONFIG.economy;
   var SETTINGS = CONFIG.settings;
@@ -826,7 +826,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return labels.join(" and ");
   }
 
-  // src/sim/entities.js
+  // src/engine/core/entities.js
   var TRACKED_FIELDS = ["job", "home", "gone", "open", "owner", "landlord"];
   var LINE_TRACKED_FIELDS = ["wanted", "wage"];
   var Tracked = class {
@@ -964,7 +964,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
   };
 
-  // src/sim/world.js
+  // src/engine/economy/market.js
   function worldIndexFactor(town, good) {
     const index = WORLD.index[good];
     if (Array.isArray(index)) {
@@ -1038,427 +1038,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
   }
 
-  // src/sim/needs.js
-  var TRAITS = NEEDS_CONFIG.traits;
-  var TRAIT_KEYS = Object.keys(TRAITS);
-  var ATTITUDES = NEEDS_CONFIG.attitudes;
-  var ATTITUDE_KEYS = Object.keys(ATTITUDES);
-  var CULTURE = NEEDS_CONFIG.culture;
-  var UNLOCKING = NEEDS_CONFIG.unlocking;
-  var EXPOSURE = UNLOCKING.exposure;
-  function goodHasTag(good, tag) {
-    const tags = GOODS[good] && GOODS[good].tags;
-    return Boolean(tags && tags.includes(tag));
-  }
-  function hasProperties(properties, wanted) {
-    for (const name of Object.keys(wanted)) {
-      if (!properties || properties[name] !== wanted[name]) {
-        return false;
-      }
-    }
-    return true;
-  }
-  function matchesCounts(good, quality, properties, counts) {
-    if (counts.good != null && good !== counts.good) {
-      return false;
-    }
-    if (counts.tag != null && !goodHasTag(good, counts.tag)) {
-      return false;
-    }
-    if (counts.property != null && !hasProperties(properties, counts.property)) {
-      return false;
-    }
-    if (counts.minQuality != null && qualityIndex(quality) < qualityIndex(counts.minQuality)) {
-      return false;
-    }
-    return true;
-  }
-  function countsTowards(option, need) {
-    if (matchesCounts(option.good, option.quality, option.adds, need.counts)) {
-      return 1;
-    }
-    return 0;
-  }
-  var CATALOGUE_LINES = [];
-  for (const type in BUSINESS_TYPES) {
-    for (const lineSetup of BUSINESS_TYPES[type].lines) {
-      CATALOGUE_LINES.push(lineSetup);
-    }
-  }
-  function someLineAdds(good, properties) {
-    return CATALOGUE_LINES.some(function(lineSetup) {
-      return RECIPES[lineSetup.recipe].makes === good && hasProperties(lineAdds(lineSetup), properties);
-    });
-  }
-  function goodsCountedBy(counts) {
-    return Object.keys(GOODS).filter(function(good) {
-      if (counts.good != null && good !== counts.good) {
-        return false;
-      }
-      if (counts.tag != null && !goodHasTag(good, counts.tag)) {
-        return false;
-      }
-      if (counts.property != null && !someLineAdds(good, counts.property)) {
-        return false;
-      }
-      return true;
-    });
-  }
-  function buyingOf(need) {
-    if (need.metBy === "home") {
-      return "home";
-    }
-    if (need.goods.length && need.goods.every(isUtilityGood)) {
-      return "utility";
-    }
-    return "shop";
-  }
-  var NEEDS = Object.keys(NEEDS_CONFIG.needs).map(function(key) {
-    const need = { key, ...NEEDS_CONFIG.needs[key] };
-    need.goods = goodsCountedBy(need.counts || {});
-    need.buying = buyingOf(need);
-    return need;
-  });
-  var NEED_KEYS = NEEDS.map((need) => need.key);
-  var NEED_BY_KEY = Object.fromEntries(NEEDS.map((need) => [need.key, need]));
-  var SHOP_NEEDS = NEEDS.filter((need) => need.buying === "shop");
-  function goodsOf(needs) {
-    return Object.keys(GOODS).filter((good) => needs.some((need) => need.goods.includes(good)));
-  }
-  var SHOP_GOODS = goodsOf(SHOP_NEEDS);
-  var STAPLE_GOODS = goodsOf(SHOP_NEEDS.filter((need) => need.mustMeet));
-  var NEEDED_LOCAL_GOODS = STAPLE_GOODS.filter(isLocalOnly);
-  function goodsText(need) {
-    const labels = need.goods.map((good) => GOODS[good].label.toLowerCase());
-    return labels.join(" or ") || "nothing on sale yet";
-  }
-  function configError(message) {
-    throw new Error("needs.jsonc: " + message);
-  }
-  function amountDependsOn(need) {
-    const amount = need.amount;
-    if (typeof amount !== "object" || amount === null) {
-      return [];
-    }
-    if (amount.shareOf != null) {
-      return [amount.shareOf];
-    }
-    if (amount.need != null) {
-      return [amount.need, amount.minus];
-    }
-    return [];
-  }
-  function checkAmount(need) {
-    const amount = need.amount;
-    const where = `need "${need.key}", amount`;
-    if (typeof amount === "number") {
-      return;
-    }
-    if (typeof amount !== "object" || amount === null) {
-      configError(`${where}: must be a number or one of the forms listed at the top of the file`);
-    }
-    if (amount.trait != null) {
-      if (!TRAITS[amount.trait]) configError(`${where}: "${amount.trait}" isn't a trait`);
-      return;
-    }
-    if (amount.attitude != null) {
-      if (!ATTITUDES[amount.attitude]) configError(`${where}: "${amount.attitude}" isn't an attitude`);
-      if (amount.shareOf != null) {
-        if (!NEED_BY_KEY[amount.shareOf]) configError(`${where}: "${amount.shareOf}" isn't a need`);
-        return;
-      }
-      if (typeof amount.max !== "number") configError(`${where}: an attitude needs a "max" or a "shareOf"`);
-      return;
-    }
-    if (amount.need != null) {
-      if (!NEED_BY_KEY[amount.need]) configError(`${where}: "${amount.need}" isn't a need`);
-      if (!NEED_BY_KEY[amount.minus]) configError(`${where}: "minus" must name a need`);
-      return;
-    }
-    configError(`${where}: must be a number or one of the forms listed at the top of the file`);
-  }
-  function checkCounts(counts, where) {
-    if (!counts || counts.tag == null && counts.good == null && counts.property == null) {
-      configError(`${where}: needs a "tag", a "good" or a "property"`);
-    }
-    if (counts.tag != null && !Object.keys(GOODS).some((good) => goodHasTag(good, counts.tag))) {
-      configError(`${where}: no good in economy.jsonc has the tag "${counts.tag}"`);
-    }
-    if (counts.good != null && !GOODS[counts.good]) {
-      configError(`${where}: "${counts.good}" isn't a good in economy.jsonc`);
-    }
-    if (counts.minQuality != null && !QUALITY_KEYS.includes(counts.minQuality)) {
-      configError(`${where}: "${counts.minQuality}" isn't a quality`);
-    }
-  }
-  for (const need of NEEDS) {
-    const where = `need "${need.key}"`;
-    checkCounts(need.counts, where + ", counts");
-    checkAmount(need);
-    if (need.per !== "day" && need.per !== "week") configError(`${where}: per must be "day" or "week"`);
-    if (need.feeds !== "basic" && need.feeds !== "contentment") configError(`${where}: feeds must be "basic" or "contentment"`);
-    if (typeof need.level !== "number") configError(`${where}: needs a level`);
-    if (need.metBy != null && need.metBy !== "home") configError(`${where}: metBy can only be "home"`);
-    const valued = need.buying === "shop" || need.feeds === "contentment";
-    if (valued && (typeof need.weight !== "number" || typeof need.curve !== "number")) {
-      configError(`${where}: needs a weight and a curve (it's bought in the planner or feeds contentment)`);
-    }
-    if (need.unlock && need.buying !== "shop") configError(`${where}: only needs bought in the planner can unlock`);
-    if (need.buying === "utility" && (!need.mustMeet || need.goods.length !== 1)) {
-      configError(`${where}: a need for a utility must be mustMeet and count exactly one good`);
-    }
-    if (need.buying === "shop" && need.goods.some(isUtilityGood)) {
-      configError(`${where}: counts both utilities and other goods`);
-    }
-    if (need.budgetFloor != null) {
-      if (!need.mustMeet || need.buying !== "shop") configError(`${where}: budgetFloor is only for must-meet needs bought in the planner`);
-      checkCounts(need.budgetFloor, where + ", budgetFloor");
-    }
-  }
-  for (const need of NEEDS) {
-    let walk = function(key) {
-      if (visiting.has(key)) configError(`need "${need.key}": its amount depends on itself`);
-      visiting.add(key);
-      for (const other of amountDependsOn(NEED_BY_KEY[key])) {
-        walk(other);
-      }
-      visiting.delete(key);
-    };
-    const visiting = /* @__PURE__ */ new Set();
-    walk(need.key);
-  }
-  var SHARES_OF = {};
-  for (const need of NEEDS) {
-    const amount = need.amount;
-    if (typeof amount === "object" && amount !== null && amount.shareOf != null) {
-      if (!SHARES_OF[amount.shareOf]) {
-        SHARES_OF[amount.shareOf] = [];
-      }
-      SHARES_OF[amount.shareOf].push(need);
-    }
-  }
-  for (const baseKey in SHARES_OF) {
-    const shares = SHARES_OF[baseKey];
-    if (shares.some((need) => need.per !== shares[0].per)) {
-      configError(`the shares of "${baseKey}" (${shares.map((need) => need.key).join(", ")}) must all be per day or all per week`);
-    }
-  }
-  TRAIT_KEYS.forEach(function(key, index) {
-    const trait = TRAITS[key];
-    const where = `trait "${key}"`;
-    if (trait.draw === "wholeNumber" || trait.draw === "logUniform") {
-      if (!Array.isArray(trait.range) || trait.range.length !== 2) configError(`${where}: needs a range [lowest, highest]`);
-    } else if (trait.draw === "count") {
-      if (!TRAIT_KEYS.slice(0, index).includes(trait.of)) configError(`${where}: "of" must name a trait listed before it`);
-      if (!trait.chance || !ATTITUDES[trait.chance.attitude]) configError(`${where}: "chance" must name an attitude`);
-    } else {
-      configError(`${where}: draw must be "wholeNumber", "count" or "logUniform"`);
-    }
-  });
-  if (!TRAITS.moneyValue) {
-    configError("traits must include moneyValue (the planner uses it)");
-  }
-  for (const lineSetup of CATALOGUE_LINES) {
-    for (const [name, value] of Object.entries(lineAdds(lineSetup))) {
-      if (/[:,=]/.test(name + value)) {
-        throw new Error(`economy.jsonc: a line's adds can't use ":", "," or "=" ("${name}": "${value}")`);
-      }
-    }
-  }
-  for (const type in BUSINESS_TYPES) {
-    const fills = BUSINESS_TYPES[type].fills;
-    if (fills != null && !NEED_BY_KEY[fills]) {
-      throw new Error(`economy.jsonc: business "${type}" fills "${fills}", which isn't a need in needs.jsonc`);
-    }
-  }
-  function curveOf(curve, fill) {
-    fill = Math.max(0, Math.min(1, fill));
-    if (curve > 1e-6) {
-      return (1 - Math.exp(-curve * fill)) / (1 - Math.exp(-curve));
-    }
-    return fill;
-  }
-  function periodDays(need) {
-    if (need.per === "week") {
-      return 7;
-    }
-    return 1;
-  }
-  function fullAmounts(household) {
-    const amounts = {};
-    function resolve(key) {
-      if (key in amounts) {
-        return amounts[key];
-      }
-      const amount = NEED_BY_KEY[key].amount;
-      if (typeof amount === "number") {
-        amounts[key] = amount;
-      } else if (amount.trait != null) {
-        amounts[key] = household.traits[amount.trait];
-      } else if (amount.shareOf != null) {
-        resolveShares(amount.shareOf);
-      } else if (amount.attitude != null) {
-        amounts[key] = household.att[amount.attitude] * amount.max;
-      } else {
-        amounts[key] = Math.max(0, resolve(amount.need) - resolve(amount.minus));
-      }
-      return amounts[key];
-    }
-    function resolveShares(baseKey) {
-      const shares = SHARES_OF[baseKey];
-      const base = resolve(baseKey);
-      const daysOfBase = periodDays(shares[0]) / periodDays(NEED_BY_KEY[baseKey]);
-      let total = 0;
-      for (const need of shares) {
-        amounts[need.key] = household.att[need.amount.attitude] * base * daysOfBase;
-        total += amounts[need.key];
-      }
-      const limit = base * daysOfBase;
-      if (total > limit) {
-        for (const need of shares) {
-          amounts[need.key] *= limit / total;
-        }
-      }
-    }
-    for (const need of NEEDS) {
-      resolve(need.key);
-    }
-    return amounts;
-  }
-  function todaysWants(town, household) {
-    const amounts = fullAmounts(household);
-    const list = [];
-    for (const need of SHOP_NEEDS) {
-      const unlock = need.unlock;
-      if (unlock && household.unlocked[need.key] == null) {
-        const levelFill = Object.entries(household.levelFill || {});
-        const levelsBelowMet = levelFill.every(function([level, fill]) {
-          return +level >= need.level || fill >= UNLOCKING.levelsMetAt;
-        });
-        const livedHereLongEnough = town.day - household.since >= unlock.afterDays;
-        const earnsEnough = (household.incomeEMA || 0) >= unlock.minIncome;
-        if (livedHereLongEnough && earnsEnough && levelsBelowMet) {
-          household.unlocked[need.key] = town.day;
-        }
-      }
-      const on = !unlock || household.unlocked[need.key] != null;
-      let strength = 1;
-      if (unlock) {
-        strength = Math.min(1, household.strength[need.key] ?? EXPOSURE.start);
-      }
-      const amount = amounts[need.key] * strength;
-      list.push({ key: need.key, need, on, strength, amount: on ? amount : 0 });
-    }
-    return list;
-  }
-  function needPoints(need, amount, got) {
-    if (typeof need.weight !== "number") {
-      return { points: 0, max: 0 };
-    }
-    const days = periodDays(need);
-    let points = 0;
-    if (amount > 1e-9) {
-      points = need.weight * amount * curveOf(need.curve, got / amount) / days;
-    }
-    const max = need.weight * amount / days;
-    return { points, max };
-  }
-  function scoreMetNeed(need, amount, met) {
-    const score = needPoints(need, amount, met.level);
-    return {
-      key: need.key,
-      label: need.label,
-      level: need.level,
-      per: need.per,
-      feeds: need.feeds,
-      buying: need.buying,
-      on: true,
-      strength: 1,
-      unlocked: null,
-      amount,
-      got: met.level,
-      n: met.units,
-      quality: met.units > 1e-9 ? met.level / met.units : 0,
-      points: score.points,
-      max: score.max,
-      why: ""
-    };
-  }
-  function basicLevel(scored) {
-    if (scored.amount > 0) {
-      return Math.min(1, scored.got / scored.amount);
-    }
-    return 0;
-  }
-  function wellbeingParts(scored) {
-    const basicLevels = [];
-    let contentmentPoints = 0;
-    let contentmentMax = 0;
-    for (const entry of scored) {
-      if (entry.feeds === "basic") {
-        basicLevels.push(basicLevel(entry));
-      } else {
-        contentmentPoints += entry.points;
-        contentmentMax += entry.max;
-      }
-    }
-    let basic = 0;
-    if (basicLevels.length) {
-      basic = basicLevels.reduce((total, level) => total + level, 0) / basicLevels.length;
-    }
-    const contentment = contentmentMax > 1e-9 ? contentmentPoints / contentmentMax : 1;
-    return { basic, contentment };
-  }
-  function needPhrase(need) {
-    return need.phrase || need.label.toLowerCase();
-  }
-  function countsInWords(need) {
-    const counts = need.counts;
-    let text = goodsText(need);
-    if (counts.minQuality != null) {
-      text = `${qualityLabel(counts.minQuality)}-or-better ${text}`;
-    }
-    if (counts.property != null) {
-      const label = propertiesLabel(counts.property);
-      if (label) {
-        text = `${text} (${label})`;
-      }
-    }
-    return "any " + text;
-  }
-  function amountInWords(need) {
-    const amount = need.amount;
-    const per = need.per === "week" ? "a week" : "a day";
-    if (typeof amount === "number") {
-      return `${amount} ${per}`;
-    }
-    if (amount.trait != null) {
-      return `its ${TRAITS[amount.trait].label.toLowerCase()} (a trait)`;
-    }
-    if (amount.shareOf != null) {
-      const base = NEED_BY_KEY[amount.shareOf];
-      const weekly = need.per === "week" && base.per === "day" ? " × 7" : "";
-      const others = SHARES_OF[amount.shareOf].filter((other) => other !== need).map(needPhrase);
-      const shared = others.length ? ` (scaled down with ${others.join(", ")} if together they come to more)` : "";
-      return `its liking for ${ATTITUDES[amount.attitude].label} × its ${needPhrase(base)}${weekly} ${per}${shared}`;
-    }
-    if (amount.attitude != null) {
-      return `its liking for ${ATTITUDES[amount.attitude].label} × ${amount.max} ${per}`;
-    }
-    return `its ${needPhrase(NEED_BY_KEY[amount.need])} less its ${needPhrase(NEED_BY_KEY[amount.minus])} ${per}`;
-  }
-  function traitInWords(key) {
-    const trait = TRAITS[key];
-    if (trait.draw === "wholeNumber") {
-      return `${trait.range[0]}–${trait.range[1]}, all equally likely`;
-    }
-    if (trait.draw === "count") {
-      return `each of its ${TRAITS[trait.of].label.toLowerCase()} with a chance of its liking for ${ATTITUDES[trait.chance.attitude].label}`;
-    }
-    return `${trait.range[0]}–${trait.range[1]}, log-uniform`;
-  }
-
-  // src/sim/queries.js
+  // src/engine/core/queries.js
   var NO_NODES = Object.freeze([]);
   function cachedQuery(town, key, compute) {
     return town.index.get(key, compute);
@@ -1618,7 +1198,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return importPrice(town, good);
   }
 
-  // src/sim/ledger.js
+  // src/engine/core/ledger.js
   function resetFlows(node) {
     node.inT = {};
     node.outT = {};
@@ -1744,255 +1324,73 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
   }
 
-  // src/sim/space.js
-  var TILES = { land: 0, road: 1, water: 2, forest: 3 };
-  var TILE_NAMES = ["land", "road", "water", "forest"];
-  function isOnMap(map, x, y) {
-    return x >= 0 && y >= 0 && x < map.width && y < map.height;
+  // src/engine/economy/choice.js
+  function tasteOf(town, household, node) {
+    let placeId = node.id;
+    if (node.business) placeId = node.business.id;
+    household.tastes = household.tastes || {};
+    if (household.tastes[placeId] === void 0) {
+      const gumbel = -Math.log(-Math.log(town.rng() + 1e-9) + 1e-9);
+      household.tastes[placeId] = gumbel * SETTINGS.choice.personalTasteSpread;
+    }
+    return household.tastes[placeId];
   }
-  function tileCodeAt(map, x, y) {
-    if (!isOnMap(map, x, y)) {
-      return TILES.water;
-    }
-    return map.tiles[y * map.width + x];
+  function appeal(town, household, node, sat, awayFrac) {
+    const choice = SETTINGS.choice;
+    const priceTerm = -choice.priceWeight * Math.log(node.price);
+    const satisfactionTerm = choice.satisfactionWeight * sat;
+    const placeTaste = node.taste || 0;
+    const personalTaste = tasteOf(town, household, node);
+    const busyTerm = choice.busyWeight * (awayFrac || 0);
+    return priceTerm + satisfactionTerm + placeTaste + personalTaste - busyTerm;
   }
-  function tileAt(town, x, y) {
-    return TILE_NAMES[tileCodeAt(town.map, x, y)];
+  function usualKey(good, quality, addsKey) {
+    return good + ":" + quality + ":" + (addsKey || "");
   }
-  function checkWholeNumbers(position, length, where) {
-    const rightLength = Array.isArray(position) && position.length === length;
-    if (!rightLength || !position.every(Number.isInteger)) {
-      throw new Error(`${where}: expected ${length} whole numbers, got ${JSON.stringify(position)}`);
-    }
+  function sameKind(line, quality, addsKey) {
+    return line.quality === quality && line.addsKey === (addsKey || "");
   }
-  function paintRectangle(map, rectangle, code, where) {
-    checkWholeNumbers(rectangle, 4, where);
-    const [left, top, w, h] = rectangle;
-    const fits = w >= 1 && h >= 1 && isOnMap(map, left, top) && isOnMap(map, left + w - 1, top + h - 1);
-    if (!fits) {
-      throw new Error(`${where}: [${rectangle.join(", ")}] doesn't fit on the ${map.width}×${map.height} map`);
-    }
-    for (let y = top; y < top + h; y++) {
-      for (let x = left; x < left + w; x++) {
-        map.tiles[y * map.width + x] = code;
-      }
-    }
-  }
-  function paintRoad(map, segment, where) {
-    checkWholeNumbers(segment, 4, where);
-    const [x1, y1, x2, y2] = segment;
-    if (x1 !== x2 && y1 !== y2) {
-      throw new Error(`${where}: [${segment.join(", ")}] isn't straight; a road runs either across or down`);
-    }
-    if (!isOnMap(map, x1, y1) || !isOnMap(map, x2, y2)) {
-      throw new Error(`${where}: [${segment.join(", ")}] runs off the ${map.width}×${map.height} map`);
-    }
-    const left = Math.min(x1, x2);
-    const right = Math.max(x1, x2);
-    const top = Math.min(y1, y2);
-    const bottom = Math.max(y1, y2);
-    for (let y = top; y <= bottom; y++) {
-      for (let x = left; x <= right; x++) {
-        map.tiles[y * map.width + x] = TILES.road;
-      }
-    }
-  }
-  function createMap(mapConfig, where) {
-    if (!mapConfig) {
-      throw new Error(`${where}: every town needs a "map" (size, water, forest, roads and outside)`);
-    }
-    checkWholeNumbers(mapConfig.size, 2, `${where}, map size`);
-    const [width, height] = mapConfig.size;
-    const map = {
-      width,
-      height,
-      tiles: new Uint8Array(width * height),
-      outside: null,
-      centre: { x: Math.floor(width / 2), y: Math.floor(height / 2) },
-      buildingIds: new Array(width * height).fill(null)
-    };
-    for (const rectangle of mapConfig.water || []) {
-      paintRectangle(map, rectangle, TILES.water, `${where}, map water`);
-    }
-    for (const rectangle of mapConfig.forest || []) {
-      paintRectangle(map, rectangle, TILES.forest, `${where}, map forest`);
-    }
-    for (const segment of mapConfig.roads || []) {
-      paintRoad(map, segment, `${where}, map roads`);
-    }
-    checkWholeNumbers(mapConfig.outside, 2, `${where}, map outside`);
-    const [outsideX, outsideY] = mapConfig.outside;
-    const onEdge = outsideX === 0 || outsideY === 0 || outsideX === width - 1 || outsideY === height - 1;
-    if (!isOnMap(map, outsideX, outsideY) || !onEdge || tileCodeAt(map, outsideX, outsideY) !== TILES.road) {
-      throw new Error(`${where}: map outside [${outsideX}, ${outsideY}] must be a road tile on the edge of the map`);
-    }
-    map.outside = { x: outsideX, y: outsideY };
-    if (mapConfig.centre) {
-      checkWholeNumbers(mapConfig.centre, 2, `${where}, map centre`);
-      const [centreX, centreY] = mapConfig.centre;
-      if (!isOnMap(map, centreX, centreY)) {
-        throw new Error(`${where}: map centre [${centreX}, ${centreY}] isn't on the map`);
-      }
-      map.centre = { x: centreX, y: centreY };
-    }
-    return map;
-  }
-  function footprintOf(node) {
-    if (node.kind === "firm") {
-      return BUSINESS_TYPES[node.type].footprint;
-    }
-    if (node.kind === "residence") {
-      return HOME_TYPES[node.homeType].footprint;
-    }
-    throw new Error(`Only businesses and homes have a footprint, not "${node.name}" (${node.kind})`);
-  }
-  function touchesRoad(map, left, top, w, h) {
-    for (let x = left; x < left + w; x++) {
-      if (tileCodeAt(map, x, top - 1) === TILES.road) {
-        return true;
-      }
-      if (tileCodeAt(map, x, top + h) === TILES.road) {
-        return true;
-      }
-    }
-    for (let y = top; y < top + h; y++) {
-      if (tileCodeAt(map, left - 1, y) === TILES.road) {
-        return true;
-      }
-      if (tileCodeAt(map, left + w, y) === TILES.road) {
-        return true;
-      }
-    }
-    return false;
-  }
-  function lotProblem(town, left, top, footprint) {
-    const map = town.map;
-    const [w, h] = footprint;
-    if (!isOnMap(map, left, top) || !isOnMap(map, left + w - 1, top + h - 1)) {
-      return `a ${w}×${h} lot at [${left}, ${top}] runs off the ${map.width}×${map.height} map`;
-    }
-    for (let y = top; y < top + h; y++) {
-      for (let x = left; x < left + w; x++) {
-        const index = y * map.width + x;
-        if (map.tiles[index] !== TILES.land) {
-          return `tile [${x}, ${y}] of its ${w}×${h} lot is ${TILE_NAMES[map.tiles[index]]}, not land`;
-        }
-        if (map.buildingIds[index] !== null) {
-          return `its ${w}×${h} lot overlaps ${town.byId[map.buildingIds[index]].name} at [${x}, ${y}]`;
-        }
-      }
-    }
-    if (!touchesRoad(map, left, top, w, h)) {
-      return `no road touches its ${w}×${h} lot at [${left}, ${top}]`;
-    }
-    return null;
-  }
-  function placeBuilding(town, node, left, top) {
-    const footprint = footprintOf(node);
-    const problem = lotProblem(town, left, top, footprint);
-    if (problem) {
-      throw new Error(`${node.name} can't stand there: ${problem}`);
-    }
-    const [w, h] = footprint;
-    node.lot = { x: left, y: top, w, h };
-    for (let y = top; y < top + h; y++) {
-      for (let x = left; x < left + w; x++) {
-        town.map.buildingIds[y * town.map.width + x] = node.id;
-      }
-    }
-  }
-  function clearLot(town, node) {
-    const lot = node.lot;
-    if (!lot) {
-      return;
-    }
-    for (let y = lot.y; y < lot.y + lot.h; y++) {
-      for (let x = lot.x; x < lot.x + lot.w; x++) {
-        const index = y * town.map.width + x;
-        if (town.map.buildingIds[index] === node.id) {
-          town.map.buildingIds[index] = null;
-        }
-      }
-    }
-  }
-  function buildingAt(town, x, y) {
-    if (!isOnMap(town.map, x, y)) {
+  function choose(town, household, good, quality, current, addsKey) {
+    const key = usualKey(good, quality, addsKey);
+    const options = linesMaking(town, good).filter((line) => sameKind(line, quality, addsKey));
+    if (!options.length) {
       return null;
     }
-    const id = town.map.buildingIds[y * town.map.width + x];
-    if (id === null) {
-      return null;
-    }
-    return town.byId[id];
-  }
-  function buildings(town) {
-    return cachedQuery(town, "buildings", function() {
-      return businesses(town).concat(residences(town));
-    });
-  }
-  function findLot(town, footprint, placement) {
-    const map = town.map;
-    const [w, h] = footprint;
-    const centreX = map.centre.x + 0.5;
-    const centreY = map.centre.y + 0.5;
-    const halfDiagonal = Math.sqrt(w * w + h * h) / 2;
-    let innerLimit = 0;
-    if (placement === "edge") innerLimit = builtUpRadius(town) + halfDiagonal;
-    const candidates = [];
-    for (let y = 0; y + h <= map.height; y++) {
-      for (let x = 0; x + w <= map.width; x++) {
-        const across = x + w / 2 - centreX;
-        const down = y + h / 2 - centreY;
-        const distance = Math.sqrt(across * across + down * down);
-        if (distance < innerLimit) continue;
-        candidates.push({ x, y, distance });
+    let best = null;
+    let bestAppeal = -1e9;
+    for (const line of options) {
+      const isCurrent = line === current;
+      let awayShare = 0;
+      let switchBonus = 0;
+      if (isCurrent) {
+        awayShare = household.away[key] || 0;
+        switchBonus = SETTINGS.choice.switchCost;
+      }
+      const lineAppeal = appeal(town, household, line, satisfaction(quality), awayShare) + switchBonus;
+      if (lineAppeal > bestAppeal) {
+        bestAppeal = lineAppeal;
+        best = line;
       }
     }
-    candidates.sort(function(a, b) {
-      if (a.distance !== b.distance) {
-        return a.distance - b.distance;
-      }
-      if (a.y !== b.y) {
-        return a.y - b.y;
-      }
-      return a.x - b.x;
-    });
-    for (const candidate of candidates) {
-      if (lotProblem(town, candidate.x, candidate.y, footprint) === null) {
-        return { x: candidate.x, y: candidate.y };
-      }
+    return best;
+  }
+  function usualFirm(town, household, good, quality, addsKey) {
+    const key = usualKey(good, quality, addsKey);
+    const current = town.byId[household.usual[key]];
+    if (isOpen(current) && sameKind(current, quality, addsKey)) {
+      return current;
     }
-    return null;
-  }
-  function builtUpRadius(town) {
-    const centreX = town.map.centre.x + 0.5;
-    const centreY = town.map.centre.y + 0.5;
-    let furthest = 0;
-    for (const node of buildings(town)) {
-      if (node.kind === "firm" && BUSINESS_TYPES[node.type].rural) continue;
-      const lot = node.lot;
-      for (const cornerX of [lot.x, lot.x + lot.w]) {
-        for (const cornerY of [lot.y, lot.y + lot.h]) {
-          const across = cornerX - centreX;
-          const down = cornerY - centreY;
-          furthest = Math.max(furthest, Math.sqrt(across * across + down * down));
-        }
-      }
+    const place = choose(town, household, good, quality, null, addsKey);
+    if (place) {
+      household.usual[key] = place.id;
+    } else {
+      household.usual[key] = null;
     }
-    return furthest;
-  }
-  var GRAPH_SPAN_TILES = 60;
-  function within(value, lowest, highest) {
-    return Math.min(highest, Math.max(lowest, value));
-  }
-  function graphPosition(town, left, top, footprint) {
-    const [w, h] = footprint;
-    const across = (left + w / 2 - (town.map.centre.x + 0.5)) / GRAPH_SPAN_TILES;
-    const down = (top + h / 2 - (town.map.centre.y + 0.5)) / GRAPH_SPAN_TILES;
-    return { x: within(0.45 + across, 0.04, 0.86), y: within(0.5 + down, 0.06, 0.94) };
+    household.away[key] = 0;
+    return place;
   }
 
-  // src/sim/production.js
+  // src/engine/economy/production.js
   function averageStaffSpeed(town, line) {
     const staff = staffOf(town, line);
     if (!staff.length) return 1;
@@ -2448,73 +1846,675 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
   }
 
-  // src/sim/choice.js
-  function tasteOf(town, household, node) {
-    let placeId = node.id;
-    if (node.business) placeId = node.business.id;
-    household.tastes = household.tastes || {};
-    if (household.tastes[placeId] === void 0) {
-      const gumbel = -Math.log(-Math.log(town.rng() + 1e-9) + 1e-9);
-      household.tastes[placeId] = gumbel * SETTINGS.choice.personalTasteSpread;
-    }
-    return household.tastes[placeId];
+  // src/engine/economy/needs.js
+  var TRAITS = NEEDS_CONFIG.traits;
+  var TRAIT_KEYS = Object.keys(TRAITS);
+  var ATTITUDES = NEEDS_CONFIG.attitudes;
+  var ATTITUDE_KEYS = Object.keys(ATTITUDES);
+  var CULTURE = NEEDS_CONFIG.culture;
+  var UNLOCKING = NEEDS_CONFIG.unlocking;
+  var EXPOSURE = UNLOCKING.exposure;
+  function goodHasTag(good, tag) {
+    const tags = GOODS[good] && GOODS[good].tags;
+    return Boolean(tags && tags.includes(tag));
   }
-  function appeal(town, household, node, sat, awayFrac) {
-    const choice = SETTINGS.choice;
-    const priceTerm = -choice.priceWeight * Math.log(node.price);
-    const satisfactionTerm = choice.satisfactionWeight * sat;
-    const placeTaste = node.taste || 0;
-    const personalTaste = tasteOf(town, household, node);
-    const busyTerm = choice.busyWeight * (awayFrac || 0);
-    return priceTerm + satisfactionTerm + placeTaste + personalTaste - busyTerm;
-  }
-  function usualKey(good, quality, addsKey) {
-    return good + ":" + quality + ":" + (addsKey || "");
-  }
-  function sameKind(line, quality, addsKey) {
-    return line.quality === quality && line.addsKey === (addsKey || "");
-  }
-  function choose(town, household, good, quality, current, addsKey) {
-    const key = usualKey(good, quality, addsKey);
-    const options = linesMaking(town, good).filter((line) => sameKind(line, quality, addsKey));
-    if (!options.length) {
-      return null;
-    }
-    let best = null;
-    let bestAppeal = -1e9;
-    for (const line of options) {
-      const isCurrent = line === current;
-      let awayShare = 0;
-      let switchBonus = 0;
-      if (isCurrent) {
-        awayShare = household.away[key] || 0;
-        switchBonus = SETTINGS.choice.switchCost;
-      }
-      const lineAppeal = appeal(town, household, line, satisfaction(quality), awayShare) + switchBonus;
-      if (lineAppeal > bestAppeal) {
-        bestAppeal = lineAppeal;
-        best = line;
+  function hasProperties(properties, wanted) {
+    for (const name of Object.keys(wanted)) {
+      if (!properties || properties[name] !== wanted[name]) {
+        return false;
       }
     }
-    return best;
+    return true;
   }
-  function usualFirm(town, household, good, quality, addsKey) {
-    const key = usualKey(good, quality, addsKey);
-    const current = town.byId[household.usual[key]];
-    if (isOpen(current) && sameKind(current, quality, addsKey)) {
-      return current;
+  function matchesCounts(good, quality, properties, counts) {
+    if (counts.good != null && good !== counts.good) {
+      return false;
     }
-    const place = choose(town, household, good, quality, null, addsKey);
-    if (place) {
-      household.usual[key] = place.id;
+    if (counts.tag != null && !goodHasTag(good, counts.tag)) {
+      return false;
+    }
+    if (counts.property != null && !hasProperties(properties, counts.property)) {
+      return false;
+    }
+    if (counts.minQuality != null && qualityIndex(quality) < qualityIndex(counts.minQuality)) {
+      return false;
+    }
+    return true;
+  }
+  function countsTowards(option, need) {
+    if (matchesCounts(option.good, option.quality, option.adds, need.counts)) {
+      return 1;
+    }
+    return 0;
+  }
+  var CATALOGUE_LINES = [];
+  for (const type in BUSINESS_TYPES) {
+    for (const lineSetup of BUSINESS_TYPES[type].lines) {
+      CATALOGUE_LINES.push(lineSetup);
+    }
+  }
+  function someLineAdds(good, properties) {
+    return CATALOGUE_LINES.some(function(lineSetup) {
+      return RECIPES[lineSetup.recipe].makes === good && hasProperties(lineAdds(lineSetup), properties);
+    });
+  }
+  function goodsCountedBy(counts) {
+    return Object.keys(GOODS).filter(function(good) {
+      if (counts.good != null && good !== counts.good) {
+        return false;
+      }
+      if (counts.tag != null && !goodHasTag(good, counts.tag)) {
+        return false;
+      }
+      if (counts.property != null && !someLineAdds(good, counts.property)) {
+        return false;
+      }
+      return true;
+    });
+  }
+  function buyingOf(need) {
+    if (need.metBy === "home") {
+      return "home";
+    }
+    if (need.goods.length && need.goods.every(isUtilityGood)) {
+      return "utility";
+    }
+    return "shop";
+  }
+  var NEEDS = Object.keys(NEEDS_CONFIG.needs).map(function(key) {
+    const need = { key, ...NEEDS_CONFIG.needs[key] };
+    need.goods = goodsCountedBy(need.counts || {});
+    need.buying = buyingOf(need);
+    return need;
+  });
+  var NEED_KEYS = NEEDS.map((need) => need.key);
+  var NEED_BY_KEY = Object.fromEntries(NEEDS.map((need) => [need.key, need]));
+  var SHOP_NEEDS = NEEDS.filter((need) => need.buying === "shop");
+  function goodsOf(needs) {
+    return Object.keys(GOODS).filter((good) => needs.some((need) => need.goods.includes(good)));
+  }
+  var SHOP_GOODS = goodsOf(SHOP_NEEDS);
+  var STAPLE_GOODS = goodsOf(SHOP_NEEDS.filter((need) => need.mustMeet));
+  var NEEDED_LOCAL_GOODS = STAPLE_GOODS.filter(isLocalOnly);
+  function goodsText(need) {
+    const labels = need.goods.map((good) => GOODS[good].label.toLowerCase());
+    return labels.join(" or ") || "nothing on sale yet";
+  }
+  function configError(message) {
+    throw new Error("needs.jsonc: " + message);
+  }
+  function amountDependsOn(need) {
+    const amount = need.amount;
+    if (typeof amount !== "object" || amount === null) {
+      return [];
+    }
+    if (amount.shareOf != null) {
+      return [amount.shareOf];
+    }
+    if (amount.need != null) {
+      return [amount.need, amount.minus];
+    }
+    return [];
+  }
+  function checkAmount(need) {
+    const amount = need.amount;
+    const where = `need "${need.key}", amount`;
+    if (typeof amount === "number") {
+      return;
+    }
+    if (typeof amount !== "object" || amount === null) {
+      configError(`${where}: must be a number or one of the forms listed at the top of the file`);
+    }
+    if (amount.trait != null) {
+      if (!TRAITS[amount.trait]) configError(`${where}: "${amount.trait}" isn't a trait`);
+      return;
+    }
+    if (amount.attitude != null) {
+      if (!ATTITUDES[amount.attitude]) configError(`${where}: "${amount.attitude}" isn't an attitude`);
+      if (amount.shareOf != null) {
+        if (!NEED_BY_KEY[amount.shareOf]) configError(`${where}: "${amount.shareOf}" isn't a need`);
+        return;
+      }
+      if (typeof amount.max !== "number") configError(`${where}: an attitude needs a "max" or a "shareOf"`);
+      return;
+    }
+    if (amount.need != null) {
+      if (!NEED_BY_KEY[amount.need]) configError(`${where}: "${amount.need}" isn't a need`);
+      if (!NEED_BY_KEY[amount.minus]) configError(`${where}: "minus" must name a need`);
+      return;
+    }
+    configError(`${where}: must be a number or one of the forms listed at the top of the file`);
+  }
+  function checkCounts(counts, where) {
+    if (!counts || counts.tag == null && counts.good == null && counts.property == null) {
+      configError(`${where}: needs a "tag", a "good" or a "property"`);
+    }
+    if (counts.tag != null && !Object.keys(GOODS).some((good) => goodHasTag(good, counts.tag))) {
+      configError(`${where}: no good in economy.jsonc has the tag "${counts.tag}"`);
+    }
+    if (counts.good != null && !GOODS[counts.good]) {
+      configError(`${where}: "${counts.good}" isn't a good in economy.jsonc`);
+    }
+    if (counts.minQuality != null && !QUALITY_KEYS.includes(counts.minQuality)) {
+      configError(`${where}: "${counts.minQuality}" isn't a quality`);
+    }
+  }
+  for (const need of NEEDS) {
+    const where = `need "${need.key}"`;
+    checkCounts(need.counts, where + ", counts");
+    checkAmount(need);
+    if (need.per !== "day" && need.per !== "week") configError(`${where}: per must be "day" or "week"`);
+    if (need.feeds !== "basic" && need.feeds !== "contentment") configError(`${where}: feeds must be "basic" or "contentment"`);
+    if (typeof need.level !== "number") configError(`${where}: needs a level`);
+    if (need.metBy != null && need.metBy !== "home") configError(`${where}: metBy can only be "home"`);
+    const valued = need.buying === "shop" || need.feeds === "contentment";
+    if (valued && (typeof need.weight !== "number" || typeof need.curve !== "number")) {
+      configError(`${where}: needs a weight and a curve (it's bought in the planner or feeds contentment)`);
+    }
+    if (need.unlock && need.buying !== "shop") configError(`${where}: only needs bought in the planner can unlock`);
+    if (need.buying === "utility" && (!need.mustMeet || need.goods.length !== 1)) {
+      configError(`${where}: a need for a utility must be mustMeet and count exactly one good`);
+    }
+    if (need.buying === "shop" && need.goods.some(isUtilityGood)) {
+      configError(`${where}: counts both utilities and other goods`);
+    }
+    if (need.budgetFloor != null) {
+      if (!need.mustMeet || need.buying !== "shop") configError(`${where}: budgetFloor is only for must-meet needs bought in the planner`);
+      checkCounts(need.budgetFloor, where + ", budgetFloor");
+    }
+  }
+  for (const need of NEEDS) {
+    let walk = function(key) {
+      if (visiting.has(key)) configError(`need "${need.key}": its amount depends on itself`);
+      visiting.add(key);
+      for (const other of amountDependsOn(NEED_BY_KEY[key])) {
+        walk(other);
+      }
+      visiting.delete(key);
+    };
+    const visiting = /* @__PURE__ */ new Set();
+    walk(need.key);
+  }
+  var SHARES_OF = {};
+  for (const need of NEEDS) {
+    const amount = need.amount;
+    if (typeof amount === "object" && amount !== null && amount.shareOf != null) {
+      if (!SHARES_OF[amount.shareOf]) {
+        SHARES_OF[amount.shareOf] = [];
+      }
+      SHARES_OF[amount.shareOf].push(need);
+    }
+  }
+  for (const baseKey in SHARES_OF) {
+    const shares = SHARES_OF[baseKey];
+    if (shares.some((need) => need.per !== shares[0].per)) {
+      configError(`the shares of "${baseKey}" (${shares.map((need) => need.key).join(", ")}) must all be per day or all per week`);
+    }
+  }
+  TRAIT_KEYS.forEach(function(key, index) {
+    const trait = TRAITS[key];
+    const where = `trait "${key}"`;
+    if (trait.draw === "wholeNumber" || trait.draw === "logUniform") {
+      if (!Array.isArray(trait.range) || trait.range.length !== 2) configError(`${where}: needs a range [lowest, highest]`);
+    } else if (trait.draw === "count") {
+      if (!TRAIT_KEYS.slice(0, index).includes(trait.of)) configError(`${where}: "of" must name a trait listed before it`);
+      if (!trait.chance || !ATTITUDES[trait.chance.attitude]) configError(`${where}: "chance" must name an attitude`);
     } else {
-      household.usual[key] = null;
+      configError(`${where}: draw must be "wholeNumber", "count" or "logUniform"`);
     }
-    household.away[key] = 0;
-    return place;
+  });
+  if (!TRAITS.moneyValue) {
+    configError("traits must include moneyValue (the planner uses it)");
+  }
+  for (const lineSetup of CATALOGUE_LINES) {
+    for (const [name, value] of Object.entries(lineAdds(lineSetup))) {
+      if (/[:,=]/.test(name + value)) {
+        throw new Error(`economy.jsonc: a line's adds can't use ":", "," or "=" ("${name}": "${value}")`);
+      }
+    }
+  }
+  for (const type in BUSINESS_TYPES) {
+    const fills = BUSINESS_TYPES[type].fills;
+    if (fills != null && !NEED_BY_KEY[fills]) {
+      throw new Error(`economy.jsonc: business "${type}" fills "${fills}", which isn't a need in needs.jsonc`);
+    }
+  }
+  function curveOf(curve, fill) {
+    fill = Math.max(0, Math.min(1, fill));
+    if (curve > 1e-6) {
+      return (1 - Math.exp(-curve * fill)) / (1 - Math.exp(-curve));
+    }
+    return fill;
+  }
+  function periodDays(need) {
+    if (need.per === "week") {
+      return 7;
+    }
+    return 1;
+  }
+  function fullAmounts(household) {
+    const amounts = {};
+    function resolve(key) {
+      if (key in amounts) {
+        return amounts[key];
+      }
+      const amount = NEED_BY_KEY[key].amount;
+      if (typeof amount === "number") {
+        amounts[key] = amount;
+      } else if (amount.trait != null) {
+        amounts[key] = household.traits[amount.trait];
+      } else if (amount.shareOf != null) {
+        resolveShares(amount.shareOf);
+      } else if (amount.attitude != null) {
+        amounts[key] = household.att[amount.attitude] * amount.max;
+      } else {
+        amounts[key] = Math.max(0, resolve(amount.need) - resolve(amount.minus));
+      }
+      return amounts[key];
+    }
+    function resolveShares(baseKey) {
+      const shares = SHARES_OF[baseKey];
+      const base = resolve(baseKey);
+      const daysOfBase = periodDays(shares[0]) / periodDays(NEED_BY_KEY[baseKey]);
+      let total = 0;
+      for (const need of shares) {
+        amounts[need.key] = household.att[need.amount.attitude] * base * daysOfBase;
+        total += amounts[need.key];
+      }
+      const limit = base * daysOfBase;
+      if (total > limit) {
+        for (const need of shares) {
+          amounts[need.key] *= limit / total;
+        }
+      }
+    }
+    for (const need of NEEDS) {
+      resolve(need.key);
+    }
+    return amounts;
+  }
+  function todaysWants(town, household) {
+    const amounts = fullAmounts(household);
+    const list = [];
+    for (const need of SHOP_NEEDS) {
+      const unlock = need.unlock;
+      if (unlock && household.unlocked[need.key] == null) {
+        const levelFill = Object.entries(household.levelFill || {});
+        const levelsBelowMet = levelFill.every(function([level, fill]) {
+          return +level >= need.level || fill >= UNLOCKING.levelsMetAt;
+        });
+        const livedHereLongEnough = town.day - household.since >= unlock.afterDays;
+        const earnsEnough = (household.incomeEMA || 0) >= unlock.minIncome;
+        if (livedHereLongEnough && earnsEnough && levelsBelowMet) {
+          household.unlocked[need.key] = town.day;
+        }
+      }
+      const on = !unlock || household.unlocked[need.key] != null;
+      let strength = 1;
+      if (unlock) {
+        strength = Math.min(1, household.strength[need.key] ?? EXPOSURE.start);
+      }
+      const amount = amounts[need.key] * strength;
+      list.push({ key: need.key, need, on, strength, amount: on ? amount : 0 });
+    }
+    return list;
+  }
+  function needPoints(need, amount, got) {
+    if (typeof need.weight !== "number") {
+      return { points: 0, max: 0 };
+    }
+    const days = periodDays(need);
+    let points = 0;
+    if (amount > 1e-9) {
+      points = need.weight * amount * curveOf(need.curve, got / amount) / days;
+    }
+    const max = need.weight * amount / days;
+    return { points, max };
+  }
+  function scoreMetNeed(need, amount, met) {
+    const score = needPoints(need, amount, met.level);
+    return {
+      key: need.key,
+      label: need.label,
+      level: need.level,
+      per: need.per,
+      feeds: need.feeds,
+      buying: need.buying,
+      on: true,
+      strength: 1,
+      unlocked: null,
+      amount,
+      got: met.level,
+      n: met.units,
+      quality: met.units > 1e-9 ? met.level / met.units : 0,
+      points: score.points,
+      max: score.max,
+      why: ""
+    };
+  }
+  function basicLevel(scored) {
+    if (scored.amount > 0) {
+      return Math.min(1, scored.got / scored.amount);
+    }
+    return 0;
+  }
+  function wellbeingParts(scored) {
+    const basicLevels = [];
+    let contentmentPoints = 0;
+    let contentmentMax = 0;
+    for (const entry of scored) {
+      if (entry.feeds === "basic") {
+        basicLevels.push(basicLevel(entry));
+      } else {
+        contentmentPoints += entry.points;
+        contentmentMax += entry.max;
+      }
+    }
+    let basic = 0;
+    if (basicLevels.length) {
+      basic = basicLevels.reduce((total, level) => total + level, 0) / basicLevels.length;
+    }
+    const contentment = contentmentMax > 1e-9 ? contentmentPoints / contentmentMax : 1;
+    return { basic, contentment };
+  }
+  function needPhrase(need) {
+    return need.phrase || need.label.toLowerCase();
+  }
+  function countsInWords(need) {
+    const counts = need.counts;
+    let text = goodsText(need);
+    if (counts.minQuality != null) {
+      text = `${qualityLabel(counts.minQuality)}-or-better ${text}`;
+    }
+    if (counts.property != null) {
+      const label = propertiesLabel(counts.property);
+      if (label) {
+        text = `${text} (${label})`;
+      }
+    }
+    return "any " + text;
+  }
+  function amountInWords(need) {
+    const amount = need.amount;
+    const per = need.per === "week" ? "a week" : "a day";
+    if (typeof amount === "number") {
+      return `${amount} ${per}`;
+    }
+    if (amount.trait != null) {
+      return `its ${TRAITS[amount.trait].label.toLowerCase()} (a trait)`;
+    }
+    if (amount.shareOf != null) {
+      const base = NEED_BY_KEY[amount.shareOf];
+      const weekly = need.per === "week" && base.per === "day" ? " × 7" : "";
+      const others = SHARES_OF[amount.shareOf].filter((other) => other !== need).map(needPhrase);
+      const shared = others.length ? ` (scaled down with ${others.join(", ")} if together they come to more)` : "";
+      return `its liking for ${ATTITUDES[amount.attitude].label} × its ${needPhrase(base)}${weekly} ${per}${shared}`;
+    }
+    if (amount.attitude != null) {
+      return `its liking for ${ATTITUDES[amount.attitude].label} × ${amount.max} ${per}`;
+    }
+    return `its ${needPhrase(NEED_BY_KEY[amount.need])} less its ${needPhrase(NEED_BY_KEY[amount.minus])} ${per}`;
+  }
+  function traitInWords(key) {
+    const trait = TRAITS[key];
+    if (trait.draw === "wholeNumber") {
+      return `${trait.range[0]}–${trait.range[1]}, all equally likely`;
+    }
+    if (trait.draw === "count") {
+      return `each of its ${TRAITS[trait.of].label.toLowerCase()} with a chance of its liking for ${ATTITUDES[trait.chance.attitude].label}`;
+    }
+    return `${trait.range[0]}–${trait.range[1]}, log-uniform`;
   }
 
-  // src/sim/shopping.js
+  // src/engine/world/space.js
+  var TILES = { land: 0, road: 1, water: 2, forest: 3 };
+  var TILE_NAMES = ["land", "road", "water", "forest"];
+  function isOnMap(map, x, y) {
+    return x >= 0 && y >= 0 && x < map.width && y < map.height;
+  }
+  function tileCodeAt(map, x, y) {
+    if (!isOnMap(map, x, y)) {
+      return TILES.water;
+    }
+    return map.tiles[y * map.width + x];
+  }
+  function tileAt(town, x, y) {
+    return TILE_NAMES[tileCodeAt(town.map, x, y)];
+  }
+  function checkWholeNumbers(position, length, where) {
+    const rightLength = Array.isArray(position) && position.length === length;
+    if (!rightLength || !position.every(Number.isInteger)) {
+      throw new Error(`${where}: expected ${length} whole numbers, got ${JSON.stringify(position)}`);
+    }
+  }
+  function paintRectangle(map, rectangle, code, where) {
+    checkWholeNumbers(rectangle, 4, where);
+    const [left, top, w, h] = rectangle;
+    const fits = w >= 1 && h >= 1 && isOnMap(map, left, top) && isOnMap(map, left + w - 1, top + h - 1);
+    if (!fits) {
+      throw new Error(`${where}: [${rectangle.join(", ")}] doesn't fit on the ${map.width}×${map.height} map`);
+    }
+    for (let y = top; y < top + h; y++) {
+      for (let x = left; x < left + w; x++) {
+        map.tiles[y * map.width + x] = code;
+      }
+    }
+  }
+  function paintRoad(map, segment, where) {
+    checkWholeNumbers(segment, 4, where);
+    const [x1, y1, x2, y2] = segment;
+    if (x1 !== x2 && y1 !== y2) {
+      throw new Error(`${where}: [${segment.join(", ")}] isn't straight; a road runs either across or down`);
+    }
+    if (!isOnMap(map, x1, y1) || !isOnMap(map, x2, y2)) {
+      throw new Error(`${where}: [${segment.join(", ")}] runs off the ${map.width}×${map.height} map`);
+    }
+    const left = Math.min(x1, x2);
+    const right = Math.max(x1, x2);
+    const top = Math.min(y1, y2);
+    const bottom = Math.max(y1, y2);
+    for (let y = top; y <= bottom; y++) {
+      for (let x = left; x <= right; x++) {
+        map.tiles[y * map.width + x] = TILES.road;
+      }
+    }
+  }
+  function createMap(mapConfig, where) {
+    if (!mapConfig) {
+      throw new Error(`${where}: every town needs a "map" (size, water, forest, roads and outside)`);
+    }
+    checkWholeNumbers(mapConfig.size, 2, `${where}, map size`);
+    const [width, height] = mapConfig.size;
+    const map = {
+      width,
+      height,
+      tiles: new Uint8Array(width * height),
+      outside: null,
+      centre: { x: Math.floor(width / 2), y: Math.floor(height / 2) },
+      buildingIds: new Array(width * height).fill(null)
+    };
+    for (const rectangle of mapConfig.water || []) {
+      paintRectangle(map, rectangle, TILES.water, `${where}, map water`);
+    }
+    for (const rectangle of mapConfig.forest || []) {
+      paintRectangle(map, rectangle, TILES.forest, `${where}, map forest`);
+    }
+    for (const segment of mapConfig.roads || []) {
+      paintRoad(map, segment, `${where}, map roads`);
+    }
+    checkWholeNumbers(mapConfig.outside, 2, `${where}, map outside`);
+    const [outsideX, outsideY] = mapConfig.outside;
+    const onEdge = outsideX === 0 || outsideY === 0 || outsideX === width - 1 || outsideY === height - 1;
+    if (!isOnMap(map, outsideX, outsideY) || !onEdge || tileCodeAt(map, outsideX, outsideY) !== TILES.road) {
+      throw new Error(`${where}: map outside [${outsideX}, ${outsideY}] must be a road tile on the edge of the map`);
+    }
+    map.outside = { x: outsideX, y: outsideY };
+    if (mapConfig.centre) {
+      checkWholeNumbers(mapConfig.centre, 2, `${where}, map centre`);
+      const [centreX, centreY] = mapConfig.centre;
+      if (!isOnMap(map, centreX, centreY)) {
+        throw new Error(`${where}: map centre [${centreX}, ${centreY}] isn't on the map`);
+      }
+      map.centre = { x: centreX, y: centreY };
+    }
+    return map;
+  }
+  function footprintOf(node) {
+    if (node.kind === "firm") {
+      return BUSINESS_TYPES[node.type].footprint;
+    }
+    if (node.kind === "residence") {
+      return HOME_TYPES[node.homeType].footprint;
+    }
+    throw new Error(`Only businesses and homes have a footprint, not "${node.name}" (${node.kind})`);
+  }
+  function touchesRoad(map, left, top, w, h) {
+    for (let x = left; x < left + w; x++) {
+      if (tileCodeAt(map, x, top - 1) === TILES.road) {
+        return true;
+      }
+      if (tileCodeAt(map, x, top + h) === TILES.road) {
+        return true;
+      }
+    }
+    for (let y = top; y < top + h; y++) {
+      if (tileCodeAt(map, left - 1, y) === TILES.road) {
+        return true;
+      }
+      if (tileCodeAt(map, left + w, y) === TILES.road) {
+        return true;
+      }
+    }
+    return false;
+  }
+  function lotProblem(town, left, top, footprint) {
+    const map = town.map;
+    const [w, h] = footprint;
+    if (!isOnMap(map, left, top) || !isOnMap(map, left + w - 1, top + h - 1)) {
+      return `a ${w}×${h} lot at [${left}, ${top}] runs off the ${map.width}×${map.height} map`;
+    }
+    for (let y = top; y < top + h; y++) {
+      for (let x = left; x < left + w; x++) {
+        const index = y * map.width + x;
+        if (map.tiles[index] !== TILES.land) {
+          return `tile [${x}, ${y}] of its ${w}×${h} lot is ${TILE_NAMES[map.tiles[index]]}, not land`;
+        }
+        if (map.buildingIds[index] !== null) {
+          return `its ${w}×${h} lot overlaps ${town.byId[map.buildingIds[index]].name} at [${x}, ${y}]`;
+        }
+      }
+    }
+    if (!touchesRoad(map, left, top, w, h)) {
+      return `no road touches its ${w}×${h} lot at [${left}, ${top}]`;
+    }
+    return null;
+  }
+  function placeBuilding(town, node, left, top) {
+    const footprint = footprintOf(node);
+    const problem = lotProblem(town, left, top, footprint);
+    if (problem) {
+      throw new Error(`${node.name} can't stand there: ${problem}`);
+    }
+    const [w, h] = footprint;
+    node.lot = { x: left, y: top, w, h };
+    for (let y = top; y < top + h; y++) {
+      for (let x = left; x < left + w; x++) {
+        town.map.buildingIds[y * town.map.width + x] = node.id;
+      }
+    }
+  }
+  function clearLot(town, node) {
+    const lot = node.lot;
+    if (!lot) {
+      return;
+    }
+    for (let y = lot.y; y < lot.y + lot.h; y++) {
+      for (let x = lot.x; x < lot.x + lot.w; x++) {
+        const index = y * town.map.width + x;
+        if (town.map.buildingIds[index] === node.id) {
+          town.map.buildingIds[index] = null;
+        }
+      }
+    }
+  }
+  function buildingAt(town, x, y) {
+    if (!isOnMap(town.map, x, y)) {
+      return null;
+    }
+    const id = town.map.buildingIds[y * town.map.width + x];
+    if (id === null) {
+      return null;
+    }
+    return town.byId[id];
+  }
+  function buildings(town) {
+    return cachedQuery(town, "buildings", function() {
+      return businesses(town).concat(residences(town));
+    });
+  }
+  function findLot(town, footprint, placement) {
+    const map = town.map;
+    const [w, h] = footprint;
+    const centreX = map.centre.x + 0.5;
+    const centreY = map.centre.y + 0.5;
+    const halfDiagonal = Math.sqrt(w * w + h * h) / 2;
+    let innerLimit = 0;
+    if (placement === "edge") innerLimit = builtUpRadius(town) + halfDiagonal;
+    const candidates = [];
+    for (let y = 0; y + h <= map.height; y++) {
+      for (let x = 0; x + w <= map.width; x++) {
+        const across = x + w / 2 - centreX;
+        const down = y + h / 2 - centreY;
+        const distance = Math.sqrt(across * across + down * down);
+        if (distance < innerLimit) continue;
+        candidates.push({ x, y, distance });
+      }
+    }
+    candidates.sort(function(a, b) {
+      if (a.distance !== b.distance) {
+        return a.distance - b.distance;
+      }
+      if (a.y !== b.y) {
+        return a.y - b.y;
+      }
+      return a.x - b.x;
+    });
+    for (const candidate of candidates) {
+      if (lotProblem(town, candidate.x, candidate.y, footprint) === null) {
+        return { x: candidate.x, y: candidate.y };
+      }
+    }
+    return null;
+  }
+  function builtUpRadius(town) {
+    const centreX = town.map.centre.x + 0.5;
+    const centreY = town.map.centre.y + 0.5;
+    let furthest = 0;
+    for (const node of buildings(town)) {
+      if (node.kind === "firm" && BUSINESS_TYPES[node.type].rural) continue;
+      const lot = node.lot;
+      for (const cornerX of [lot.x, lot.x + lot.w]) {
+        for (const cornerY of [lot.y, lot.y + lot.h]) {
+          const across = cornerX - centreX;
+          const down = cornerY - centreY;
+          furthest = Math.max(furthest, Math.sqrt(across * across + down * down));
+        }
+      }
+    }
+    return furthest;
+  }
+  var GRAPH_SPAN_TILES = 60;
+  function within(value, lowest, highest) {
+    return Math.min(highest, Math.max(lowest, value));
+  }
+  function graphPosition(town, left, top, footprint) {
+    const [w, h] = footprint;
+    const across = (left + w / 2 - (town.map.centre.x + 0.5)) / GRAPH_SPAN_TILES;
+    const down = (top + h / 2 - (town.map.centre.y + 0.5)) / GRAPH_SPAN_TILES;
+    return { x: within(0.45 + across, 0.04, 0.86), y: within(0.5 + down, 0.06, 0.94) };
+  }
+
+  // src/engine/economy/shopping.js
   function slotNeedOf(option, wants) {
     for (const want of wants) {
       if (want.need.mustMeet && countsTowards(option, want.need)) {
@@ -3042,122 +3042,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return { bought: units - unitsLeft, from, turned };
   }
 
-  // src/sim/homes.js
-  function maintainHomes(town) {
-    const homeSettings = SETTINGS.homes;
-    const partsPrice = importPrice(town, "parts");
-    for (const home of residences(town)) {
-      const landlord = home.landlord && town.byId[home.landlord];
-      const parts = home.cap * recipeOf(home).inputs.parts;
-      const cost = parts * partsPrice;
-      let share = 0;
-      if (landlord && !landlord.gone) {
-        if (landlord.kind === "world") {
-          share = homeSettings.outsideOwner.upkeepShare;
-        } else if (wealth(landlord) >= cost) {
-          share = 1;
-        }
-        if (share > 0) {
-          if (landlord.kind === "world") {
-            ship(town, "world", home.id, "parts", parts * share, null);
-          } else {
-            spend(town, landlord, "world", cost, "parts");
-            ship(town, "world", landlord.id, "parts", parts, null);
-          }
-        }
-      }
-      home.upkeepT = cost * share;
-      home.upkeepShare = share;
-      const qualityBefore = home.quality;
-      home.condition = Math.max(homeSettings.minCondition, home.condition - homeSettings.decayPerDay * (1 - share));
-      setHomeQuality(home);
-      if (home.quality !== qualityBefore) {
-        const from = qualityLabel(qualityBefore);
-        const to = qualityLabel(home.quality);
-        decide(town, home, `Dropped from ${from} to ${to}: upkeep not fully paid, condition ${percent(home.condition)}`);
-      }
-    }
-  }
-  function takeShelter(town, household, home) {
-    const homeSatisfaction = satisfaction(home.quality);
-    if (home.tenure === "rent") {
-      const nights = Math.min(1, Math.max(0, household.cash) / home.price);
-      pay(town, household.id, home.landlord, nights * home.price, "shelter");
-      ship(town, home.id, household.id, "shelter", nights, home.quality);
-      home.servedT += nights;
-      home.revT += nights * home.price;
-      return { units: nights, level: nights * homeSatisfaction, quality: home.quality, from: home.id };
-    }
-    ship(town, home.id, household.id, "shelter", 1, home.quality);
-    home.servedT += 1;
-    return { units: 1, level: homeSatisfaction, quality: home.quality, from: home.id };
-  }
-  function renovations(town) {
-    const repair = SETTINGS.homes.repair;
-    const outsideOwner = SETTINGS.homes.outsideOwner;
-    const rented = rentals(town);
-    let rentPerSatisfaction;
-    if (rented.length) {
-      const total = rented.reduce((sum2, home) => sum2 + home.price / satisfaction(home.quality), 0);
-      rentPerSatisfaction = total / rented.length;
-    } else {
-      rentPerSatisfaction = 10;
-    }
-    for (const home of residences(town)) {
-      if (town.rng() > repair.dailyChance) continue;
-      const landlord = home.landlord && town.byId[home.landlord];
-      if (!landlord) continue;
-      if (!(home.condition < repair.considerBelow)) {
-        home.renoWhy = "";
-        continue;
-      }
-      const cost = Math.round(repair.costPerHome * home.cap * (1 - home.condition));
-      const newQuality = home.built;
-      const satisfactionGain = satisfaction(newQuality) - satisfaction(home.quality);
-      let nights;
-      let perNight;
-      if (home.tenure === "rent") {
-        nights = Math.max(occupants(town, home), home.cap * 0.6);
-        perNight = home.price * satisfactionGain / satisfaction(home.quality);
-      } else {
-        nights = 1;
-        perNight = rentPerSatisfaction * satisfactionGain;
-      }
-      const payback = cost / Math.max(1e-9, perNight * nights);
-      if (landlord.kind === "world") {
-        if (home.condition < outsideOwner.repairBelow) {
-          const before = percent(home.condition);
-          const after = percent(home.condition + outsideOwner.repairGain);
-          decide(town, home, `The outside owner patched it up: condition ${before} → ${after}`);
-          home.condition += outsideOwner.repairGain;
-          setHomeQuality(home);
-        } else {
-          home.renoWhy = `The outside owner only patches it up below ${percent(outsideOwner.repairBelow)} condition`;
-        }
-      } else if (satisfactionGain <= 0) {
-        home.renoWhy = "A repair wouldn’t lift it a quality";
-      } else if (payback >= repair.paybackDays) {
-        const to = qualityLabel(newQuality);
-        const days = Math.round(payback);
-        home.renoWhy = `A repair to ${to} would take ${days} days to pay back, more than ${repair.paybackDays}`;
-      } else if (wealth(landlord) > cost * repair.investorWealthMultiple) {
-        spend(town, landlord, "world", cost, "repairs");
-        const from = qualityLabel(home.quality);
-        const to = qualityLabel(newQuality);
-        const days = Math.round(payback);
-        decide(town, home, `${landlord.name} repaired it: ${from} → ${to} for $${cost}, paying back in ${days} days`);
-        decide(town, landlord, `Repaired ${home.name}`);
-        log(town, `${landlord.name} repairs ${home.name} back to ${qualityLabel(newQuality)}.`, "good");
-        home.condition = 1;
-        setHomeQuality(home);
-        home.renoWhy = "";
-      } else {
-        home.renoWhy = `${landlord.name} would repair it, but can’t afford the $${cost}`;
-      }
-    }
-  }
-
-  // src/sim/households.js
+  // src/engine/economy/households.js
   function householdDay(town, household, room) {
     const home = town.byId[household.home];
     const met = {};
@@ -3373,7 +3258,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
   }
 
-  // src/sim/business.js
+  // src/engine/economy/business.js
   function lowestWage(town, education) {
     return cachedQuery(town, "lowestWage|" + education, function() {
       let lowest = Infinity;
@@ -3847,7 +3732,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return business;
   }
 
-  // src/sim/pricing.js
+  // src/engine/economy/pricing.js
   function unitCost(town, seller) {
     const recipe = recipeOf(seller);
     const good = productOf(seller);
@@ -4077,7 +3962,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return estimates.sort((a, b) => b.profit - a.profit)[0];
   }
 
-  // src/sim/town.js
+  // src/engine/town.js
   function createTown(seed, townKey) {
     const townConfig = STARTING_TOWNS.towns[townKey || STARTING_TOWNS.default];
     const rng = makeRng(seed || 7);
@@ -4459,7 +4344,122 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     });
   }
 
-  // src/sim/history.js
+  // src/engine/economy/homes.js
+  function maintainHomes(town) {
+    const homeSettings = SETTINGS.homes;
+    const partsPrice = importPrice(town, "parts");
+    for (const home of residences(town)) {
+      const landlord = home.landlord && town.byId[home.landlord];
+      const parts = home.cap * recipeOf(home).inputs.parts;
+      const cost = parts * partsPrice;
+      let share = 0;
+      if (landlord && !landlord.gone) {
+        if (landlord.kind === "world") {
+          share = homeSettings.outsideOwner.upkeepShare;
+        } else if (wealth(landlord) >= cost) {
+          share = 1;
+        }
+        if (share > 0) {
+          if (landlord.kind === "world") {
+            ship(town, "world", home.id, "parts", parts * share, null);
+          } else {
+            spend(town, landlord, "world", cost, "parts");
+            ship(town, "world", landlord.id, "parts", parts, null);
+          }
+        }
+      }
+      home.upkeepT = cost * share;
+      home.upkeepShare = share;
+      const qualityBefore = home.quality;
+      home.condition = Math.max(homeSettings.minCondition, home.condition - homeSettings.decayPerDay * (1 - share));
+      setHomeQuality(home);
+      if (home.quality !== qualityBefore) {
+        const from = qualityLabel(qualityBefore);
+        const to = qualityLabel(home.quality);
+        decide(town, home, `Dropped from ${from} to ${to}: upkeep not fully paid, condition ${percent(home.condition)}`);
+      }
+    }
+  }
+  function takeShelter(town, household, home) {
+    const homeSatisfaction = satisfaction(home.quality);
+    if (home.tenure === "rent") {
+      const nights = Math.min(1, Math.max(0, household.cash) / home.price);
+      pay(town, household.id, home.landlord, nights * home.price, "shelter");
+      ship(town, home.id, household.id, "shelter", nights, home.quality);
+      home.servedT += nights;
+      home.revT += nights * home.price;
+      return { units: nights, level: nights * homeSatisfaction, quality: home.quality, from: home.id };
+    }
+    ship(town, home.id, household.id, "shelter", 1, home.quality);
+    home.servedT += 1;
+    return { units: 1, level: homeSatisfaction, quality: home.quality, from: home.id };
+  }
+  function renovations(town) {
+    const repair = SETTINGS.homes.repair;
+    const outsideOwner = SETTINGS.homes.outsideOwner;
+    const rented = rentals(town);
+    let rentPerSatisfaction;
+    if (rented.length) {
+      const total = rented.reduce((sum2, home) => sum2 + home.price / satisfaction(home.quality), 0);
+      rentPerSatisfaction = total / rented.length;
+    } else {
+      rentPerSatisfaction = 10;
+    }
+    for (const home of residences(town)) {
+      if (town.rng() > repair.dailyChance) continue;
+      const landlord = home.landlord && town.byId[home.landlord];
+      if (!landlord) continue;
+      if (!(home.condition < repair.considerBelow)) {
+        home.renoWhy = "";
+        continue;
+      }
+      const cost = Math.round(repair.costPerHome * home.cap * (1 - home.condition));
+      const newQuality = home.built;
+      const satisfactionGain = satisfaction(newQuality) - satisfaction(home.quality);
+      let nights;
+      let perNight;
+      if (home.tenure === "rent") {
+        nights = Math.max(occupants(town, home), home.cap * 0.6);
+        perNight = home.price * satisfactionGain / satisfaction(home.quality);
+      } else {
+        nights = 1;
+        perNight = rentPerSatisfaction * satisfactionGain;
+      }
+      const payback = cost / Math.max(1e-9, perNight * nights);
+      if (landlord.kind === "world") {
+        if (home.condition < outsideOwner.repairBelow) {
+          const before = percent(home.condition);
+          const after = percent(home.condition + outsideOwner.repairGain);
+          decide(town, home, `The outside owner patched it up: condition ${before} → ${after}`);
+          home.condition += outsideOwner.repairGain;
+          setHomeQuality(home);
+        } else {
+          home.renoWhy = `The outside owner only patches it up below ${percent(outsideOwner.repairBelow)} condition`;
+        }
+      } else if (satisfactionGain <= 0) {
+        home.renoWhy = "A repair wouldn’t lift it a quality";
+      } else if (payback >= repair.paybackDays) {
+        const to = qualityLabel(newQuality);
+        const days = Math.round(payback);
+        home.renoWhy = `A repair to ${to} would take ${days} days to pay back, more than ${repair.paybackDays}`;
+      } else if (wealth(landlord) > cost * repair.investorWealthMultiple) {
+        spend(town, landlord, "world", cost, "repairs");
+        const from = qualityLabel(home.quality);
+        const to = qualityLabel(newQuality);
+        const days = Math.round(payback);
+        decide(town, home, `${landlord.name} repaired it: ${from} → ${to} for $${cost}, paying back in ${days} days`);
+        decide(town, landlord, `Repaired ${home.name}`);
+        log(town, `${landlord.name} repairs ${home.name} back to ${qualityLabel(newQuality)}.`, "good");
+        home.condition = 1;
+        setHomeQuality(home);
+        home.renoWhy = "";
+      } else {
+        home.renoWhy = `${landlord.name} would repair it, but can’t afford the $${cost}`;
+      }
+    }
+  }
+
+  // src/engine/economy/history.js
   function recordHistory(town, moneyBefore) {
     const moneyAfter = townMoney(town);
     town.conservationError = moneyAfter - moneyBefore - (sum(town.worldToday.in) - sum(town.worldToday.out));
@@ -4553,179 +4553,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
   }
 
-  // src/sim/day.js
-  function step(town) {
-    town.day++;
-    town.transfers = [];
-    town.goods = [];
-    town.worldToday = { in: {}, out: {} };
-    const moneyBefore = townMoney(town);
-    updateWorld(town);
-    updateCulture(town);
-    for (const good of UTILITIES) {
-      town.svcDemandT[good] = 0;
-    }
-    const allHouseholds = households(town);
-    const openBusinesses = businesses(town).filter(isOpen);
-    const openLines = productionLines(town).filter(isOpen);
-    resetDailyCounters([...openLines, ...residences(town)]);
-    planToday(town, allHouseholds, openLines);
-    for (const line of openLines) {
-      for (const household of staffOf(town, line)) {
-        pay(town, line.id, household.id, line.wage, "wages");
-      }
-    }
-    const exporters = openLines.filter((line) => !isUtility(line) && isExporter(line));
-    startExports(town, exporters);
-    const room = {};
-    for (const line of openLines) {
-      if (SHOP_GOODS.includes(productOf(line))) room[line.id] = line.plan;
-    }
-    const shuffled = [...allHouseholds].sort(() => town.rng() - 0.5);
-    for (const household of shuffled) {
-      householdDay(town, household, room);
-    }
-    const sellsInTown = openLines.filter((line) => !isUtility(line) && !isExporter(line));
-    finishMaking(town, sellsInTown, exporters);
-    buyRestOfRecipes(town, openLines);
-    for (const good of UTILITIES) {
-      town.svcDemand[good] += (town.svcDemandT[good] - town.svcDemand[good]) / SETTINGS.utilities.demandSmoothingDays;
-    }
-    maintainHomes(town);
-    payDividendsAndSavings(town, openBusinesses, allHouseholds);
-    for (const node of town.nodes) {
-      updateAverages(town, node);
-    }
-    slowLayer(town);
-    recordHistory(town, moneyBefore);
-  }
-  function resetDailyCounters(sellers2) {
-    for (const seller of sellers2) {
-      seller.servedT = 0;
-      seller.exportT = 0;
-      seller.unmetT = 0;
-      seller.wasteT = 0;
-      seller.capT = 0;
-      seller.made = 0;
-      seller.revT = 0;
-      seller.inputs = {};
-      seller.atCap = true;
-    }
-  }
-  function planToday(town, allHouseholds, openLines) {
-    for (const household of allHouseholds) {
-      if (household.job && isOpen(town.byId[household.job])) {
-        ship(town, household.id, household.job, "labour", 1, null);
-      }
-    }
-    settleUtilities(town);
-    for (const line of openLines) {
-      if (!isUtility(line)) planCapacity(town, line);
-    }
-    for (const good in LOCAL_MATERIALS) {
-      reserveMaterial(town, good);
-    }
-    for (const line of openLines) {
-      if (SHOP_GOODS.includes(productOf(line))) planProduction(town, line);
-    }
-  }
-  function startExports(town, exporters) {
-    for (const line of exporters) {
-      noteExportPays(town, line);
-    }
-    for (const line of exporters) {
-      if (materialOf(recipeOf(line))) {
-        if (line.exportPays) {
-          line.made = line.capT;
-        } else {
-          line.made = 0;
-        }
-        deliverMaterial(town, line, line.made);
-      }
-    }
-  }
-  function finishMaking(town, sellsInTown, exporters) {
-    for (const line of sellsInTown) {
-      if (materialOf(recipeOf(line))) {
-        if (SHOP_GOODS.includes(productOf(line))) {
-          line.made = line.plan;
-        } else {
-          line.made = line.servedT;
-        }
-        line.wasteT = Math.max(0, line.made - line.servedT);
-        deliverMaterial(town, line, line.made);
-      }
-    }
-    for (const line of sellsInTown) {
-      if (!materialOf(recipeOf(line))) line.made = line.servedT;
-    }
-    for (const line of exporters) {
-      let made;
-      if (line.exportPays) {
-        made = line.capT;
-      } else {
-        made = Math.min(line.capT, line.servedT || 0);
-      }
-      exportOutput(town, line, made);
-    }
-  }
-  function buyRestOfRecipes(town, openLines) {
-    for (const line of openLines) {
-      if (!isUtility(line)) buyRecipe(town, line, line.made || 0);
-    }
-    for (const line of openLines) {
-      if (isUtility(line)) {
-        line.made = line.servedT;
-        buyRecipe(town, line, line.made);
-      }
-    }
-    for (const line of openLines) {
-      if (isUtility(line) && isExporter(line)) {
-        noteExportPays(town, line);
-        if (line.exportPays && line.left > 1e-6) {
-          const spare = line.left;
-          line.left = 0;
-          exportOutput(town, line, line.servedT + spare);
-          buyRecipe(town, line, spare);
-        }
-      }
-    }
-  }
-  function payDividendsAndSavings(town, openBusinesses, allHouseholds) {
-    const dividends = SETTINGS.dividends;
-    const savings = SETTINGS.savings;
-    for (const business of openBusinesses) {
-      if (business.owner && business.cash > dividends.buffer) {
-        pay(town, business.id, business.owner, (business.cash - dividends.buffer) * dividends.share, "dividends");
-      }
-    }
-    for (const household of allHouseholds) {
-      if (household.cash > savings.bankAbove) {
-        const amount = (household.cash - savings.bankAbove) * savings.bankShare;
-        const banked = pay(town, household.id, "world", amount, "savings");
-        household.bank = (household.bank || 0) + banked;
-      }
-    }
-  }
-  function slowLayer(town) {
-    for (const seller of sellers(town)) {
-      setPrice(town, seller);
-      if (!seller.ph) seller.ph = [];
-      seller.ph.push(seller.price);
-      if (seller.ph.length > 31) seller.ph.shift();
-    }
-    for (const business of businesses(town)) {
-      businessDecisions(town, business);
-    }
-    renovations(town);
-    for (const household of households(town)) {
-      householdDecisions(town, household);
-    }
-    arrivals(town);
-    openNewBusinesses(town);
-  }
-
-  // src/sim/actions.js
+  // src/engine/economy/actions.js
   var actions = {
     /**
      * Shock: world timber prices collapse (the level they drift around drops, and recovers slowly).
@@ -4956,6 +4784,178 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       log(town, `${household.name} moves into ${home.name} to work at ${business.name}.`, "good");
     }
   };
+
+  // src/engine/day.js
+  function step(town) {
+    town.day++;
+    town.transfers = [];
+    town.goods = [];
+    town.worldToday = { in: {}, out: {} };
+    const moneyBefore = townMoney(town);
+    updateWorld(town);
+    updateCulture(town);
+    for (const good of UTILITIES) {
+      town.svcDemandT[good] = 0;
+    }
+    const allHouseholds = households(town);
+    const openBusinesses = businesses(town).filter(isOpen);
+    const openLines = productionLines(town).filter(isOpen);
+    resetDailyCounters([...openLines, ...residences(town)]);
+    planToday(town, allHouseholds, openLines);
+    for (const line of openLines) {
+      for (const household of staffOf(town, line)) {
+        pay(town, line.id, household.id, line.wage, "wages");
+      }
+    }
+    const exporters = openLines.filter((line) => !isUtility(line) && isExporter(line));
+    startExports(town, exporters);
+    const room = {};
+    for (const line of openLines) {
+      if (SHOP_GOODS.includes(productOf(line))) room[line.id] = line.plan;
+    }
+    const shuffled = [...allHouseholds].sort(() => town.rng() - 0.5);
+    for (const household of shuffled) {
+      householdDay(town, household, room);
+    }
+    const sellsInTown = openLines.filter((line) => !isUtility(line) && !isExporter(line));
+    finishMaking(town, sellsInTown, exporters);
+    buyRestOfRecipes(town, openLines);
+    for (const good of UTILITIES) {
+      town.svcDemand[good] += (town.svcDemandT[good] - town.svcDemand[good]) / SETTINGS.utilities.demandSmoothingDays;
+    }
+    maintainHomes(town);
+    payDividendsAndSavings(town, openBusinesses, allHouseholds);
+    for (const node of town.nodes) {
+      updateAverages(town, node);
+    }
+    slowLayer(town);
+    recordHistory(town, moneyBefore);
+  }
+  function resetDailyCounters(sellers2) {
+    for (const seller of sellers2) {
+      seller.servedT = 0;
+      seller.exportT = 0;
+      seller.unmetT = 0;
+      seller.wasteT = 0;
+      seller.capT = 0;
+      seller.made = 0;
+      seller.revT = 0;
+      seller.inputs = {};
+      seller.atCap = true;
+    }
+  }
+  function planToday(town, allHouseholds, openLines) {
+    for (const household of allHouseholds) {
+      if (household.job && isOpen(town.byId[household.job])) {
+        ship(town, household.id, household.job, "labour", 1, null);
+      }
+    }
+    settleUtilities(town);
+    for (const line of openLines) {
+      if (!isUtility(line)) planCapacity(town, line);
+    }
+    for (const good in LOCAL_MATERIALS) {
+      reserveMaterial(town, good);
+    }
+    for (const line of openLines) {
+      if (SHOP_GOODS.includes(productOf(line))) planProduction(town, line);
+    }
+  }
+  function startExports(town, exporters) {
+    for (const line of exporters) {
+      noteExportPays(town, line);
+    }
+    for (const line of exporters) {
+      if (materialOf(recipeOf(line))) {
+        if (line.exportPays) {
+          line.made = line.capT;
+        } else {
+          line.made = 0;
+        }
+        deliverMaterial(town, line, line.made);
+      }
+    }
+  }
+  function finishMaking(town, sellsInTown, exporters) {
+    for (const line of sellsInTown) {
+      if (materialOf(recipeOf(line))) {
+        if (SHOP_GOODS.includes(productOf(line))) {
+          line.made = line.plan;
+        } else {
+          line.made = line.servedT;
+        }
+        line.wasteT = Math.max(0, line.made - line.servedT);
+        deliverMaterial(town, line, line.made);
+      }
+    }
+    for (const line of sellsInTown) {
+      if (!materialOf(recipeOf(line))) line.made = line.servedT;
+    }
+    for (const line of exporters) {
+      let made;
+      if (line.exportPays) {
+        made = line.capT;
+      } else {
+        made = Math.min(line.capT, line.servedT || 0);
+      }
+      exportOutput(town, line, made);
+    }
+  }
+  function buyRestOfRecipes(town, openLines) {
+    for (const line of openLines) {
+      if (!isUtility(line)) buyRecipe(town, line, line.made || 0);
+    }
+    for (const line of openLines) {
+      if (isUtility(line)) {
+        line.made = line.servedT;
+        buyRecipe(town, line, line.made);
+      }
+    }
+    for (const line of openLines) {
+      if (isUtility(line) && isExporter(line)) {
+        noteExportPays(town, line);
+        if (line.exportPays && line.left > 1e-6) {
+          const spare = line.left;
+          line.left = 0;
+          exportOutput(town, line, line.servedT + spare);
+          buyRecipe(town, line, spare);
+        }
+      }
+    }
+  }
+  function payDividendsAndSavings(town, openBusinesses, allHouseholds) {
+    const dividends = SETTINGS.dividends;
+    const savings = SETTINGS.savings;
+    for (const business of openBusinesses) {
+      if (business.owner && business.cash > dividends.buffer) {
+        pay(town, business.id, business.owner, (business.cash - dividends.buffer) * dividends.share, "dividends");
+      }
+    }
+    for (const household of allHouseholds) {
+      if (household.cash > savings.bankAbove) {
+        const amount = (household.cash - savings.bankAbove) * savings.bankShare;
+        const banked = pay(town, household.id, "world", amount, "savings");
+        household.bank = (household.bank || 0) + banked;
+      }
+    }
+  }
+  function slowLayer(town) {
+    for (const seller of sellers(town)) {
+      setPrice(town, seller);
+      if (!seller.ph) seller.ph = [];
+      seller.ph.push(seller.price);
+      if (seller.ph.length > 31) seller.ph.shift();
+    }
+    for (const business of businesses(town)) {
+      businessDecisions(town, business);
+    }
+    renovations(town);
+    for (const household of households(town)) {
+      householdDecisions(town, household);
+    }
+    arrivals(town);
+    openNewBusinesses(town);
+  }
 
   // src/ui/state.js
   var app = {

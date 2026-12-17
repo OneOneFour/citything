@@ -2,7 +2,7 @@
 // graph positions, each relationship an edge, goods moving along the edges as icons marked by their quality. Tap a
 // node to select it.
 
-import { GOODS, households, productOf, qualityLabel, staffOf } from '../sim/index.js';
+import { GOODS, households, productOf, qualityLabel, staffOf } from '../engine/index.js';
 import { app } from './state.js';
 import { EDGE_COLOR, edges, isVisible, mapNode, relatedIds, shipmentShows } from './relations.js';
 import { QUALITY_STYLE, BODY_FONT, drawEmoji, drawGoodBadge } from './canvas-kit.js';

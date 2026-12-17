@@ -2,22 +2,22 @@
 // closing (and reopening); and new businesses opening. A business's lines decide separately, but share one till: a line
 // that loses money cuts pay and lays off, while only the business as a whole closes, by a daily chance once in debt.
 
-import { formatPrice, percent } from './util.js';
+import { formatPrice, percent } from '../core/util.js';
 import {
   BUSINESS_TYPES, GOODS, RECIPES, ROLES, SETTINGS, educationOf, isExporter, maxWorkersOf, productOf, recipeOf,
   selfOpeningQualities, typeMakesLabel, typeProducts,
-} from './config.js';
-import { exportPrice } from './world.js';
-import { newBusiness, openingPrice } from './town.js';
+} from '../core/config.js';
+import { exportPrice } from './market.js';
+import { newBusiness, openingPrice } from '../town.js';
 import {
   cachedQuery, decide, businesses, freeHomes, households, isOpen, isUtility, linesMaking, localInvestor, log,
   occupants, productionLines, staffCount, staffOf, unemployedCount, vacancies, wealth,
-} from './queries.js';
-import { pay, spend } from './ledger.js';
+} from '../core/queries.js';
+import { pay, spend } from '../core/ledger.js';
 import { reconsiderJob } from './households.js';
 import { NEEDED_LOCAL_GOODS, NEED_BY_KEY, needPhrase } from './needs.js';
 import { bestQuality, expectedLineProfit, expectedProfit } from './pricing.js';
-import { clearLot, findLot, graphPosition, placeBuilding } from './space.js';
+import { clearLot, findLot, graphPosition, placeBuilding } from '../world/space.js';
 
 // --- wages
 

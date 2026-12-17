@@ -1,12 +1,12 @@
 // actions.js: Player actions (shocks, opening businesses, building flats) and debug actions.
 
-import { HOMES, HOME_TYPES, SETTINGS, qualityLabel, satisfaction, typeHasQuality } from './config.js';
-import { newHome, newHousehold } from './town.js';
-import { decide, freeHomes, isOpen, localInvestor, log, staffOf } from './queries.js';
-import { pay, spend } from './ledger.js';
+import { HOMES, HOME_TYPES, SETTINGS, qualityLabel, satisfaction, typeHasQuality } from '../core/config.js';
+import { newHome, newHousehold } from '../town.js';
+import { decide, freeHomes, isOpen, localInvestor, log, staffOf } from '../core/queries.js';
+import { pay, spend } from '../core/ledger.js';
 import { unitCost } from './pricing.js';
 import { closeBusiness, openBusiness } from './business.js';
-import { findLot, graphPosition, placeBuilding } from './space.js';
+import { findLot, graphPosition, placeBuilding } from '../world/space.js';
 
 export const actions = {
   /**

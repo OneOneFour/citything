@@ -1,11 +1,11 @@
 // homes.js: Homes: daily upkeep and condition, a night's shelter, and repairs.
 
-import { percent } from './util.js';
-import { SETTINGS, qualityLabel, recipeOf, satisfaction } from './config.js';
-import { importPrice } from './world.js';
-import { setHomeQuality } from './town.js';
-import { decide, log, occupants, rentals, residences, wealth } from './queries.js';
-import { pay, ship, spend } from './ledger.js';
+import { percent } from '../core/util.js';
+import { SETTINGS, qualityLabel, recipeOf, satisfaction } from '../core/config.js';
+import { importPrice } from './market.js';
+import { setHomeQuality } from '../town.js';
+import { decide, log, occupants, rentals, residences, wealth } from '../core/queries.js';
+import { pay, ship, spend } from '../core/ledger.js';
 
 /**
  * Owners pay each home's daily upkeep (parts, by its built quality), occupied or not. Unpaid upkeep lets condition

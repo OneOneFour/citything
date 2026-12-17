@@ -1,7 +1,7 @@
 // format.js: Shared formatting for the page: money, prices, percentages, quantities, goods with their quality marks,
 // links to nodes, and the small HTML pieces every view uses (number tiles, status lines, need bars).
 
-import { GOODS, QUALITIES, qualityLabel } from '../sim/index.js';
+import { GOODS, QUALITIES, qualityLabel } from '../engine/index.js';
 import { app } from './state.js';
 
 /**

@@ -2,7 +2,7 @@
 // blocks filling their lots, goods moving between lots, and the selected building's connections. The camera pans by
 // dragging, zooms with the wheel, a pinch or a double-click (around the pointer), and only visible tiles are drawn.
 
-import { GOODS, buildingAt, buildings, households, tileAt } from '../sim/index.js';
+import { GOODS, buildingAt, buildings, households, tileAt } from '../engine/index.js';
 import { app } from './state.js';
 import { EDGE_COLOR, edges, isVisible, mapNode, shipmentShows } from './relations.js';
 import { BODY_FONT, QUALITY_STYLE, drawEmoji, drawGoodBadge, drawQualityMark } from './canvas-kit.js';

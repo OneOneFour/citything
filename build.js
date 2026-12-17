@@ -3,8 +3,8 @@
 //   npm run build          readable output (the default; easy to debug in the browser)
 //   npm run build:min      minified, for a smaller file
 //
-// esbuild bundles src/ui/main.js and everything it imports (src/sim/) into one script, with the parsed config/*.jsonc put in
-// where src/sim/config.js reads globalThis.TOWN_CONFIG. The script goes into src/shell.html in place of /*APP*/.
+// esbuild bundles src/ui/main.js and everything it imports (src/engine/) into one script, with the parsed config/*.jsonc put in
+// where src/engine/config.js reads globalThis.TOWN_CONFIG. The script goes into src/shell.html in place of /*APP*/.
 
 import fs from 'node:fs';
 import * as esbuild from 'esbuild';

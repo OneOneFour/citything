@@ -1,18 +1,18 @@
 // town.js: Building a town: createTown from config/town.jsonc, and constructors for businesses (with their production
 // lines), homes and households (with their attitudes).
 
-import { makeRng } from './util.js';
+import { makeRng } from './core/util.js';
 import {
   BUSINESS_TYPES, HOMES, HOME_TYPES, QUALITY_KEYS, SETTINGS, STARTING_TOWNS, STARTING_WELLBEING, UTILITIES, WORLD, canExport,
   lineAdds, productOf, propertiesKey, qualityIndex, typeHasQuality,
-} from './config.js';
-import { ATTITUDES, ATTITUDE_KEYS, CULTURE, NEED_KEYS, TRAITS, TRAIT_KEYS, UNLOCKING } from './needs.js';
-import { ProductionLine, TownIndex, makeEntity } from './entities.js';
-import { WORLD_INDEX_NAMES, exportPrice, importPrice } from './world.js';
-import { households, isUtility, linesMaking, log, productionLines, residences, staffOf } from './queries.js';
-import { resetFlows } from './ledger.js';
-import { createMap, footprintOf, lotProblem, placeBuilding } from './space.js';
-import { estimateCost, unitCost } from './pricing.js';
+} from './core/config.js';
+import { ATTITUDES, ATTITUDE_KEYS, CULTURE, NEED_KEYS, TRAITS, TRAIT_KEYS, UNLOCKING } from './economy/needs.js';
+import { ProductionLine, TownIndex, makeEntity } from './core/entities.js';
+import { WORLD_INDEX_NAMES, exportPrice, importPrice } from './economy/market.js';
+import { households, isUtility, linesMaking, log, productionLines, residences, staffOf } from './core/queries.js';
+import { resetFlows } from './core/ledger.js';
+import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space.js';
+import { estimateCost, unitCost } from './economy/pricing.js';
 
 /**
  * Build a new town from one of the starting towns in config/town.jsonc: its map, the outside world, the town's

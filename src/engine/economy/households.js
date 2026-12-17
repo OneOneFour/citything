@@ -1,12 +1,12 @@
 // households.js: Households: a day's needs and wellbeing, and their slow decisions (jobs, shops, homes, leaving town),
 // plus newcomers. A household works at a business's production line: household.job is the line's id.
 
-import { formatPrice } from './util.js';
-import { SETTINGS, qualityGoodLabel, qualityLabel, satisfaction } from './config.js';
+import { formatPrice } from '../core/util.js';
+import { SETTINGS, qualityGoodLabel, qualityLabel, satisfaction } from '../core/config.js';
 import { NEEDS, NEED_BY_KEY, fullAmounts, scoreMetNeed, wellbeingParts } from './needs.js';
-import { newHousehold } from './town.js';
-import { decide, freeHomes, isOpen, isOwner, log, occupants, rentals, staffOf, vacancies, wealth } from './queries.js';
-import { categoryTotal, pay, withdraw } from './ledger.js';
+import { newHousehold } from '../town.js';
+import { decide, freeHomes, isOpen, isOwner, log, occupants, rentals, staffOf, vacancies, wealth } from '../core/queries.js';
+import { categoryTotal, pay, withdraw } from '../core/ledger.js';
 import { appeal, choose } from './choice.js';
 import { buyService } from './production.js';
 import { takeShelter } from './homes.js';

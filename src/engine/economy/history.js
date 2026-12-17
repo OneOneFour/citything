@@ -1,10 +1,10 @@
 // history.js: The money check, history for the charts, the price board's history, and the needs report.
 
-import { sum } from './util.js';
-import { GOODS, QUALITY_KEYS, SETTINGS, WORLD, productOf } from './config.js';
-import { exportPrice, importPrice } from './world.js';
-import { logistic, residentMeans } from './town.js';
-import { households, sellers, townMoney } from './queries.js';
+import { sum } from '../core/util.js';
+import { GOODS, QUALITY_KEYS, SETTINGS, WORLD, productOf } from '../core/config.js';
+import { exportPrice, importPrice } from './market.js';
+import { logistic, residentMeans } from '../town.js';
+import { households, sellers, townMoney } from '../core/queries.js';
 import { ATTITUDE_KEYS, NEED_BY_KEY, TRAIT_KEYS } from './needs.js';
 
 // --- the money check and the history used by the charts

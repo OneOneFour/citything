@@ -7,7 +7,7 @@ import {
   exportPrice, goodsCountedBy, importPrice, isLocalOnly, isUtility, isUtilityGood, lineAdds, linesMaking, needPhrase,
   propertiesLabel, qualityLabel, qualityRecipe, recipeQualities, residences, selfOpeningQualities, traitInWords,
   typicalWage, worldQualities,
-} from '../sim/index.js';
+} from '../engine/index.js';
 import { app } from './state.js';
 import {
   goodIcon, goodIconWithMark, link, money, percentPrecise, percentText, perUnit, plural, priceText, qualityChip,

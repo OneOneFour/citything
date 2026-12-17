@@ -1,7 +1,7 @@
 // choice.js: Choosing a place: appeal (price, quality, taste), and each household's usual shop or restaurant.
 
-import { SETTINGS, satisfaction } from './config.js';
-import { isOpen, linesMaking } from './queries.js';
+import { SETTINGS, satisfaction } from '../core/config.js';
+import { isOpen, linesMaking } from '../core/queries.js';
 
 /**
  * A household's lasting personal taste for a place, drawn the first time it is asked for and kept. It is a Gumbel

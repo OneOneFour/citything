@@ -15,7 +15,7 @@
 import {
   BUSINESS_TYPES, GOODS, NEEDS_CONFIG, QUALITY_KEYS, RECIPES, isLocalOnly, isUtilityGood, lineAdds, propertiesLabel,
   qualityIndex, qualityLabel,
-} from './config.js';
+} from '../core/config.js';
 
 export const TRAITS = NEEDS_CONFIG.traits;
 export const TRAIT_KEYS = Object.keys(TRAITS);

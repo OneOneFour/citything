@@ -80,7 +80,7 @@ At 120 households, about 65% of the time goes to lookup helpers that rescan ever
 
 ## 3. Code structure (done in Phase 0)
 
-- **ES modules** in `src/sim/`: each file exports its functions and imports what it uses from the others; `src/sim/index.js` re-exports everything. Node runs them directly (`src/sim-node.js` loads the config first), so tests and errors point at real files.
+- **ES modules** in `src/engine/`: each file exports its functions and imports what it uses from the others; `src/engine/index.js` re-exports everything. Node runs them directly (`src/engine-node.js` loads the config first), so tests and errors point at real files.
 - **Build:** `build.js` uses esbuild to bundle `src/ui.js` and the sim into the single `tiny-town.html`, with the config built in. `npm run build` stays readable; `npm run build:min` minifies.
 - **Classes** for the kinds of node (`Entity` → `Household`, `Business`, `Home`, `Outside`). Tracked fields (job, home, open, wage, …) keep the town's query cache correct automatically.
 - **Readable style:** `function` declarations, full names, one statement per line, JSDoc on every function.
@@ -90,11 +90,11 @@ At 120 households, about 65% of the time goes to lookup helpers that rescan ever
 ### Three engines (user, 2026-12-17)
 
 Keep the simulation in three engines with narrow interfaces, each in its own folder:
-- **Economy** (`src/engine/economy/`): businesses, production lines, needs, pricing, wages, the outside market (today's `src/sim/`). It never reads the map directly.
+- **Economy** (`src/engine/economy/`): businesses, production lines, needs, pricing, wages, the outside market (today's `src/engine/`). It never reads the map directly.
 - **World** (`src/engine/world/`): tiles, lots, buildings, footprints, finding lots (today's `space.js`); later zoning, land value, construction.
 - **Traffic** (`src/engine/traffic/`, from Phase 2): schedules, routes, movement, trips, later cars. It reads the world and reports trips and purchases to the economy as events (the fast/slow split below).
 
-The UI (`src/ui/`) is modular in the same spirit. The economy/world folder split happens right after Phase 1's map screen merges; the traffic engine starts in its own folder in Phase 2.
+The UI (`src/ui/`) is modular in the same spirit. **Done (Phase 1):** `src/engine/core/`, `economy/` and `world/`, with `town.js` and `day.js` orchestrating; the traffic engine starts in `src/engine/traffic/` in Phase 2. (Today the economy still calls the world to place new buildings; that call belongs to construction, which moves to the world engine with zoning.)
 
 ## 4. Two clocks
 
@@ -214,7 +214,7 @@ Building $9,000 = $11,250 to build − 20% wear
 |---|---|---|
 | **0. Foundations** ✓ | Git. Indexed lookups. ES modules, classes, esbuild build, readable code (§3). | Done: 120 households 48 → 8.6 ms/day; behaviour identical (fingerprint). |
 | **0.5 Economy generalisation** ✓ | (a) Production lines inside businesses. (b) Business catalogue, roles, two-line café, debt-only closing, inspector by line. (c) Generic needs and products from `config/needs.jsonc` (tags and properties; one planner). | Done: a new need, product property or business type can be added from config alone (shown with a JSON-only "dessert" want). |
-| **1. The map** | Grid, tiles, roads, water; Riverside laid out on lots; canvas map with pan and zoom; graph view as a second tab; the inspector opens from a tile. The economy still runs on a day clock. | Riverside drawn and clickable. |
+| **1. The map** ✓ | Grid, tiles, roads, water; Riverside laid out on lots; canvas map with pan and zoom; graph view as a second tab; the inspector opens from a tile. The economy still runs on a day clock. | Riverside drawn and clickable. |
 | **2. People and the minutes clock** | Sim in a Web Worker with a snapshot interface (moved from Phase 1: the minute clock is what needs it, and the snapshot's shape depends on how moving people are represented). Persons in households (fixed roles); schedules; walking; purchases on arrival; the slow tick reads the day's ledger; travel time in shop choice. | A watchable day; economic results close to today's. |
 | **3. Government** | General/capital funds, bonds, credit rating; property tax (building value first); roads cost money; school, police, fire, health as staffed civic buildings with player-set wages. | A town budget that balances or doesn't, for visible reasons. |
 | **4. Zoning and growth** | R/C/I/A zones; demand meters; developers; builders (local or outside); footprints by size. | The town grows without you placing businesses. |

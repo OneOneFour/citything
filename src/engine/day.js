@@ -1,23 +1,23 @@
 // day.js: One day: step() runs the day's phases in order, then slowLayer() makes the decisions. Making and selling are
 // done by production lines (each business's lines, in business order); money paid out to owners is the business's.
 
-import { LOCAL_MATERIALS, SETTINGS, UTILITIES, isExporter, materialOf, productOf, recipeOf } from './config.js';
-import { SHOP_GOODS } from './needs.js';
-import { updateWorld } from './world.js';
+import { LOCAL_MATERIALS, SETTINGS, UTILITIES, isExporter, materialOf, productOf, recipeOf } from './core/config.js';
+import { SHOP_GOODS } from './economy/needs.js';
+import { updateWorld } from './economy/market.js';
 import { updateCulture } from './town.js';
 import {
   businesses, households, isOpen, isUtility, productionLines, residences, sellers, staffOf, townMoney,
-} from './queries.js';
-import { pay, ship, updateAverages } from './ledger.js';
+} from './core/queries.js';
+import { pay, ship, updateAverages } from './core/ledger.js';
 import {
   buyRecipe, deliverMaterial, exportOutput, noteExportPays, planCapacity, planProduction, reserveMaterial,
   settleUtilities,
-} from './production.js';
-import { maintainHomes, renovations } from './homes.js';
-import { arrivals, householdDay, householdDecisions } from './households.js';
-import { setPrice } from './pricing.js';
-import { businessDecisions, openNewBusinesses } from './business.js';
-import { recordHistory } from './history.js';
+} from './economy/production.js';
+import { maintainHomes, renovations } from './economy/homes.js';
+import { arrivals, householdDay, householdDecisions } from './economy/households.js';
+import { setPrice } from './economy/pricing.js';
+import { businessDecisions, openNewBusinesses } from './economy/business.js';
+import { recordHistory } from './economy/history.js';
 
 /**
  * Runs one day of the town: the day's phases in order (planning, wages, making, shopping, deliveries, exports, inputs,

@@ -1,6 +1,6 @@
 // Headless scenario runner: runs the simulation for two years under each scenario and checks that money is conserved every day.
 //   node tests/scenarios.js [seed] [scenario]
-import * as C from '../src/sim-node.js';
+import * as C from '../src/engine-node.js';
 function sm(S,d){const hh=C.households(S);
  // each business: name[quality]:staff (X if closed)/cash, then each production line's price/efficiency (with its staff,
  // when it has several lines)

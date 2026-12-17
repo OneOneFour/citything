@@ -4,7 +4,7 @@
 // wage are each of its lines' in turn.
 //   node tests/fingerprint.js [days=360] [seeds=5,9,13]
 import crypto from 'node:crypto';
-import * as C from '../src/sim-node.js';
+import * as C from '../src/engine-node.js';
 const days=+process.argv[2]||360, seeds=(process.argv[3]||'5,9,13').split(',').map(Number);
 const plan={base:{}, crash:{150:'crash'}, energy:{150:'energy'}, farm:{60:'farm'}, twogroc:{100:'grocery'}, divers:{80:'workshop',90:'housing',100:'workshop',110:'housing',250:'crash'}, grow:{60:'housing',70:'housing',80:'workshop',90:'restaurant'}, cafe:{60:'cafe'}};
 const r=x=>x==null?'-':typeof x==='number'?(Number.isFinite(x)?x.toFixed(6):String(x)):String(x);

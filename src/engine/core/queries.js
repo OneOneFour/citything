@@ -6,7 +6,7 @@
 // others are shared, so callers must not change them in place.
 
 import { GOODS, QUALITY_KEYS, isUtilityGood, productOf } from './config.js';
-import { exportPrice, importPrice } from './world.js';
+import { exportPrice, importPrice } from '../economy/market.js';
 
 export const NO_NODES = Object.freeze([]);
 

@@ -3,8 +3,8 @@
 // of its edge next to a road. The starting towns' lots are laid out by hand in town.jsonc; a new building takes the free
 // lot nearest the town centre (findLot). Where a building stands doesn't affect the economy yet.
 
-import { BUSINESS_TYPES, HOME_TYPES } from './config.js';
-import { businesses, cachedQuery, residences } from './queries.js';
+import { BUSINESS_TYPES, HOME_TYPES } from '../core/config.js';
+import { businesses, cachedQuery, residences } from '../core/queries.js';
 
 /**
  * The town's map, made by createMap() from the town's "map" in town.jsonc.

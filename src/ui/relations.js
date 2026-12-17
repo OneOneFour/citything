@@ -2,7 +2,7 @@
 // eat; owners to what they own; businesses to their suppliers and the outside world. The graph draws every edge; the
 // map draws the selected building's.
 
-import { GOODS, households, isOpen, isUtilityGood } from '../sim/index.js';
+import { GOODS, households, isOpen, isUtilityGood } from '../engine/index.js';
 import { app } from './state.js';
 
 /**

@@ -5,7 +5,7 @@
 import {
   BUSINESS_TYPES, HOMES, HOME_TYPES, QUALITY_KEYS, STARTING_TOWNS, actions, businesses, households, townMoney,
   typeQualities,
-} from '../sim/index.js';
+} from '../engine/index.js';
 import { app } from './state.js';
 import { money, percentText, qualityName } from './format.js';
 import { isVisible } from './relations.js';

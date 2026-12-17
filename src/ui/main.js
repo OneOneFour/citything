@@ -2,7 +2,7 @@
 // runs the loop: the simulation steps at the chosen speed, the active view draws every frame, and the numbers, card
 // and panels refresh four times a second.
 
-import { createTown, step } from '../sim/index.js';
+import { createTown, step } from '../engine/index.js';
 import { app, readColors } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {

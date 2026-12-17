@@ -1,15 +1,15 @@
 // pricing.js: Pricing: unit cost, the one pricing rule for every seller (each business's production lines price
 // separately, and so does every rented home), and estimates for businesses that do not exist yet.
 
-import { formatPrice, percent, sum } from './util.js';
+import { formatPrice, percent, sum } from '../core/util.js';
 import {
   BUSINESS_TYPES, GOODS, lineAdds, LOCAL_MATERIALS, RECIPES, SETTINGS, canExport, inputYield, isExporter,
   isMaterial, isUtilityGood, ingredientsOf, productOf, materialOf, propertiesKey, qualityIndex, qualityRecipe, recipeOf,
   satisfaction, selfOpeningQualities,
-} from './config.js';
+} from '../core/config.js';
 import { SHOP_GOODS, STAPLE_GOODS, todaysWants } from './needs.js';
-import { exportPrice, importPrice } from './world.js';
-import { decide, households, inputPrice, isUtility, linesMaking, rentals, staffOf } from './queries.js';
+import { exportPrice, importPrice } from './market.js';
+import { decide, households, inputPrice, isUtility, linesMaking, rentals, staffOf } from '../core/queries.js';
 import { bestMaterial, labourCostAtFullEfficiency, materialSources, otherInputsPerUnit } from './production.js';
 import { moneyValueToday, mustMeetAmounts, planShopping, shopOptions, weightedUnitsBefore } from './shopping.js';
 import { expectedWage } from './business.js';

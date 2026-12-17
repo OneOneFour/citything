@@ -8,12 +8,12 @@
 import {
   LOCAL_MATERIALS, UTILITIES, WORLD, inputYield, isMaterial, isUtilityGood, ingredientsOf, productOf, materialOf,
   qualityIndex, recipeOf, staffSpeed,
-} from './config.js';
-import { exportPrice, worldQualities, importPrice } from './world.js';
+} from '../core/config.js';
+import { exportPrice, worldQualities, importPrice } from './market.js';
 import {
   availabilityOf, decide, inputPrice, isOpen, isUtility, linesMaking, productionLines, staffOf,
-} from './queries.js';
-import { sell, trade } from './ledger.js';
+} from '../core/queries.js';
+import { sell, trade } from '../core/ledger.js';
 
 /**
  * How fast a production line's staff work on average (each worker's speed comes from their wellbeing). A line with no

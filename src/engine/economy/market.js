@@ -1,7 +1,7 @@
-// world.js: The outside world: outside prices (drifting indices, haulage, the town's own pull on them) and their daily
+// market.js: The outside market (the rest of the world the town trades with): outside prices (drifting indices, haulage, the town's own pull on them) and their daily
 // drift.
 
-import { SETTINGS, WORLD } from './config.js';
+import { SETTINGS, WORLD } from '../core/config.js';
 
 // --- the outside world
 

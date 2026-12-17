@@ -8,7 +8,7 @@ import {
   exportPrice, freeHomes, households, importPrice, isExporter, isLocalOnly, isUtility, isUtilityGood, leaveChance,
   linesMaking, livingCost, materialOf, maxWorkersOf, productOf, propertiesLabel, qualityIndex, recipeOf, staffOf,
   staffSpeed, sum, vacancies, wealth,
-} from '../sim/index.js';
+} from '../engine/index.js';
 import { app } from './state.js';
 import {
   face, facts, flowSum, goodIcon, goodIconWithMark, link, money, nameOf, needBar, oneUnit, percentPrecise,

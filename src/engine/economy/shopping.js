@@ -1,13 +1,13 @@
 // shopping.js: What households buy day to day (food, coffee: every need met in shops, see needs.js): the options on
 // sale, the budget, the value-per-dollar planner, shopping, and today's points need by need.
 
-import { SETTINGS, satisfaction } from './config.js';
+import { SETTINGS, satisfaction } from '../core/config.js';
 import {
   EXPOSURE, SHOP_GOODS, countsTowards, curveOf, matchesCounts, needPoints, todaysWants,
 } from './needs.js';
-import { worldQualities, importPrice } from './world.js';
-import { linesMaking } from './queries.js';
-import { sell, trade } from './ledger.js';
+import { worldQualities, importPrice } from './market.js';
+import { linesMaking } from '../core/queries.js';
+import { sell, trade } from '../core/ledger.js';
 import { appeal, sameKind, usualFirm, usualKey } from './choice.js';
 import { buyService } from './production.js';
 
