@@ -11,9 +11,8 @@
 import { SETTINGS, isStorable } from '../core/config.js';
 import { OUTSIDE_PLACE } from '../world/routes.js';
 import { buyOption, handOutToItems, optionAtQuality, planAgain, stillToCome } from './shopping.js';
-import {
-  addToPantry, pantryCap, pantryKey, pantryRunningLow, pantryUnits, setAsideFromPantry,
-} from './pantry.js';
+import { pantryCap, pantryRunningLow, pantryUnits, setAsideFromPantry } from './pantry.js';
+import { addUnits } from './inventory.js';
 
 /**
  * One errand: someone going out to buy something.
@@ -271,9 +270,8 @@ export function buyErrand(town, household, errand, clock) {
     for (const part of purchase.from) {
       const asBought = optionAtQuality(option, part.quality);
       if (errand.run) {
-        addToPantry(household, option.good, part.quality, part.units);
-        const setAsideKey = pantryKey(option.good, part.quality);
-        basket.setAside[setAsideKey] = (basket.setAside[setAsideKey] || 0) + part.units;
+        addUnits(household.pantry, option.good, part.quality, part.units);
+        addUnits(basket.setAside, option.good, part.quality, part.units);
       }
       handOutToItems(basket, asBought, part.units, items);
       addUnitsAt(town, unitsByPlace, part);
@@ -338,7 +336,7 @@ function topUpPantry(town, household, basket, errand, clock, unitsByPlace) {
   const purchase = buyOption(town, household, basket, option, units, clock, maxSpend, false);
   basket.moneyLeft = moneyLeftBefore;
   for (const part of purchase.from) {
-    addToPantry(household, option.good, part.quality, part.units);
+    addUnits(household.pantry, option.good, part.quality, part.units);
     addUnitsAt(town, unitsByPlace, part);
   }
 }

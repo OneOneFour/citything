@@ -14,6 +14,9 @@ import {
   availabilityOf, decide, inputPrice, isOpen, isUtility, linesMaking, productionLines, staffOf,
 } from '../core/queries.js';
 import { sell, trade } from '../core/ledger.js';
+import {
+  addUnits, dropEmpty, listByQuality, removeUnits, setUnits, trimGoodToCap, unitsHeld,
+} from './inventory.js';
 
 /**
  * How fast a production line's staff work on average (each worker's speed comes from their own wellbeing). A line with
@@ -488,7 +491,7 @@ export function reserveMaterial(town, good) {
   const material = LOCAL_MATERIALS[good];
   // a supplier has the whole units it can make today and any it kept from before
   for (const supplier of linesMaking(town, good)) {
-    supplier.left = (supplier.capT || 0) + (supplier.stock || 0);
+    supplier.left = (supplier.capT || 0) + currentStock(supplier);
   }
   const buyers = material.usedFor.flatMap(product => linesMaking(town, product));
   for (const buyer of buyers) {
@@ -638,9 +641,10 @@ export function planStockedProduction(line) {
     line.demVar = Math.pow(line.capT * 0.15, 2);
   }
   const z = 4.91 * (Math.pow(coverRatio, 0.14) - Math.pow(1 - coverRatio, 0.14));
-  const cap = storageCap(line.profile, productOf(line));
-  const target = Math.min(cap, Math.round(line.demEMA + z * Math.sqrt(Math.max(0, line.demVar))));
-  const stock = line.stock || 0;
+  // older stock of another quality (after a change of quality) takes room too, until it is sold
+  const room = storageCap(line.profile, productOf(line)) - oldStockUnits(line);
+  const target = Math.min(room, Math.round(line.demEMA + z * Math.sqrt(Math.max(0, line.demVar))));
+  const stock = currentStock(line);
   line.cr = coverRatio;
   line.stockStart = stock;
   line.targetStock = target;
@@ -650,33 +654,121 @@ export function planStockedProduction(line) {
 }
 
 /**
- * Keeps a line's unsold output as stock for tomorrow, up to its storage cap; anything above the cap is thrown away
- * (added to wasteT). A service keeps nothing.
+ * A line's output stock of its current quality: what it sells as its own (stock of an older quality, from before a
+ * change of quality, is sold apart: see oldStockOf).
  *
  * @param {ProductionLine} line - the production line
- * @param {number} unsold - whole units left unsold today (its stock included)
+ * @returns {number} whole units
+ */
+export function currentStock(line) {
+  return unitsHeld(line.outputStock, productOf(line), line.quality);
+}
+
+/**
+ * A line's output stock of qualities other than its current one: made before it changed quality, and kept at the
+ * quality it was made at until it is sold (at the price it had then: line.oldStockPrices).
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {Array<{quality: string|null, units: number}>} each older quality it holds, and how many units of it
+ */
+export function oldStockOf(line) {
+  const held = listByQuality(line.outputStock, productOf(line));
+  return held.filter(part => part.quality !== line.quality);
+}
+
+/**
+ * How many units of older qualities a line holds, all together (see oldStockOf).
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {number} whole units
+ */
+export function oldStockUnits(line) {
+  let units = 0;
+  for (const part of oldStockOf(line)) {
+    units += part.units;
+  }
+  return units;
+}
+
+/**
+ * The price a line asks for its older stock of one quality: the price it had when it changed quality (its current
+ * price if none was noted).
+ *
+ * @param {ProductionLine} line - the production line
+ * @param {string|null} quality - the older quality
+ * @returns {number} $ a unit
+ */
+export function oldStockPrice(line, quality) {
+  const prices = line.oldStockPrices || {};
+  return prices[quality || ''] ?? line.price;
+}
+
+/**
+ * Sells units of a line's older stock (from before a change of quality) at their own quality and a price: paid for,
+ * taken out of its output stock, and counted as its revenue and as old stock sold (oldStockSoldT), not as served, so
+ * the forecast for what it makes now isn't moved. Once a quality's old stock is all sold, its noted price goes.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the line selling it
+ * @param {string} buyerId - who buys it (a household's id, or 'world')
+ * @param {string|null} quality - the older quality
+ * @param {number} units - whole units (no more than it holds)
+ * @param {number} price - $ a unit
+ * @returns {number} what the buyer paid, in $
+ */
+export function sellOldStock(town, line, buyerId, quality, units, price) {
+  const good = productOf(line);
+  const paid = trade(town, line.id, buyerId, good, units, price, quality);
+  removeUnits(line.outputStock, good, quality, units);
+  line.revT = (line.revT || 0) + units * price;
+  line.oldStockSoldT = (line.oldStockSoldT || 0) + units;
+  if (unitsHeld(line.outputStock, good, quality) <= 0) {
+    dropEmpty(line.outputStock);
+    if (line.oldStockPrices) {
+      delete line.oldStockPrices[quality || ''];
+    }
+  }
+  return paid;
+}
+
+/**
+ * An exporter sells any older stock (from before a change of quality) to the outside world at the rollover, at its
+ * own quality's world price (if the outside world buys that quality), before anything else.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - an exporting production line
+ * @returns {void}
+ */
+export function sellOldStockAbroad(town, line) {
+  const good = productOf(line);
+  for (const part of oldStockOf(line)) {
+    const price = exportPrice(town, good, part.quality);
+    if (price == null) {
+      continue;
+    }
+    sellOldStock(town, line, 'world', part.quality, part.units, price);
+    line.exportT = (line.exportT || 0) + part.units;
+  }
+}
+
+/**
+ * Keeps a line's unsold output of its current quality as stock for tomorrow, up to its storage cap (less any older
+ * stock still waiting to be sold); anything above the cap is thrown away (added to wasteT). A service keeps nothing.
+ *
+ * @param {ProductionLine} line - the production line
+ * @param {number} unsold - whole units of its current quality left unsold today (its stock included)
  * @returns {void}
  */
 export function keepUnsold(line, unsold) {
   const product = productOf(line);
   let kept = 0;
   if (isStorable(product)) {
-    kept = Math.min(storageCap(line.profile, product), Math.max(0, unsold));
+    const room = storageCap(line.profile, product) - oldStockUnits(line);
+    kept = Math.min(room, Math.max(0, unsold));
   }
-  line.stock = kept;
+  setUnits(line.outputStock, product, line.quality, kept);
+  dropEmpty(line.outputStock);
   line.wasteT = (line.wasteT || 0) + Math.max(0, unsold - kept);
-}
-
-/**
- * The key a line's input stock is kept under: the good and its quality ('produce|standard'; 'oil|' for a good without
- * a quality).
- *
- * @param {string} good - e.g. 'produce'
- * @param {string|null} quality - e.g. 'standard'; null for goods without a quality
- * @returns {string} the key
- */
-export function inputStockKey(good, quality) {
-  return good + '|' + (quality || '');
 }
 
 /**
@@ -684,14 +776,13 @@ export function inputStockKey(good, quality) {
  * Whatever is bought beyond what's needed is kept as input stock for tomorrow.
  *
  * @param {ProductionLine} line - the production line using the input
- * @param {string} key - the input stock's key (inputStockKey)
+ * @param {string} good - the input, e.g. 'produce'
+ * @param {string|null} quality - its quality (null for a good without one)
  * @param {number} needed - units of the input used today
  * @returns {number} whole units to buy, 0 or more
  */
-function wholeUnitsToBuy(line, key, needed) {
-  const inStock = line.inputStock[key] || 0;
-  const fromStock = Math.min(inStock, needed);
-  line.inputStock[key] = inStock - fromStock;
+function wholeUnitsToBuy(line, good, quality, needed) {
+  const fromStock = removeUnits(line.inputStock, good, quality, needed);
   const toBuy = Math.ceil(needed - fromStock - 1e-9);
   return Math.max(0, toBuy);
 }
@@ -700,48 +791,35 @@ function wholeUnitsToBuy(line, key, needed) {
  * Adds what was bought of an input, less what of it was still needed after the stock, to the line's input stock.
  *
  * @param {ProductionLine} line - the production line
- * @param {string} key - the input stock's key (inputStockKey)
+ * @param {string} good - the input, e.g. 'produce'
+ * @param {string|null} quality - its quality (null for a good without one)
  * @param {number} bought - whole units bought
  * @param {number} stillNeeded - units of today's use that the stock didn't cover
  * @returns {void}
  */
-function keepLeftover(line, key, bought, stillNeeded) {
-  const left = (line.inputStock[key] || 0) + bought - stillNeeded;
-  line.inputStock[key] = Math.max(0, left);
-  capInputStock(line, key.split('|')[0]);
+function keepLeftover(line, good, quality, bought, stillNeeded) {
+  addUnits(line.inputStock, good, quality, bought);
+  removeUnits(line.inputStock, good, quality, stillNeeded);
+  capInputStock(line, good);
 }
 
 /**
  * Keeps a line's input stock of a good (all its qualities together) within its storage cap: anything above it is
- * thrown away, from the stock just added to first (recorded in inputWasteT, by good).
+ * thrown away, the qualities first kept most recently first (recorded in inputWasteT, by good).
  *
  * @param {ProductionLine} line - the production line
  * @param {string} good - the input, e.g. 'produce'
  * @returns {void}
  */
 function capInputStock(line, good) {
-  const cap = storageCap(line.profile, good);
-  let total = 0;
-  const keys = [];
-  for (const key in line.inputStock) {
-    if (key.split('|')[0] === good) {
-      total += line.inputStock[key];
-      keys.push(key);
-    }
-  }
-  let excess = total - cap;
-  if (excess <= 1e-9) {
+  const thrown = trimGoodToCap(line.inputStock, good, storageCap(line.profile, good), 'newestFirst');
+  if (thrown <= 0) {
     return;
   }
   if (!line.inputWasteT) {
     line.inputWasteT = {};
   }
-  line.inputWasteT[good] = (line.inputWasteT[good] || 0) + excess;
-  for (const key of keys.reverse()) {
-    const removed = Math.min(excess, line.inputStock[key]);
-    line.inputStock[key] -= removed;
-    excess -= removed;
-  }
+  line.inputWasteT[good] = (line.inputWasteT[good] || 0) + thrown;
 }
 
 /**
@@ -758,9 +836,6 @@ function capInputStock(line, good) {
 export function deliverMaterial(town, buyer, made) {
   const recipe = recipeOf(buyer);
   const good = materialOf(recipe);
-  if (!buyer.inputStock) {
-    buyer.inputStock = {};
-  }
   let share;
   if (buyer.capWork > 1e-9) {
     share = Math.min(1, made / buyer.capWork);
@@ -771,14 +846,13 @@ export function deliverMaterial(town, buyer, made) {
   for (const reservation of buyer.from) {
     const needed = reservation.amount * share;
     if (needed <= 1e-12) continue;
-    const key = inputStockKey(good, reservation.quality);
-    const stockBefore = buyer.inputStock[key] || 0;
-    const toBuy = wholeUnitsToBuy(buyer, key, needed);
+    const stockBefore = unitsHeld(buyer.inputStock, good, reservation.quality);
+    const toBuy = wholeUnitsToBuy(buyer, good, reservation.quality, needed);
     const stillNeeded = needed - Math.min(stockBefore, needed);
     let fromWorld = toBuy;
     if (reservation.id !== 'world' && toBuy > 0) {
       const supplier = town.byId[reservation.id];
-      const supplierHas = wholeUnitsIn((supplier.capT || 0) + (supplier.stock || 0) - (supplier.servedT || 0));
+      const supplierHas = wholeUnitsIn((supplier.capT || 0) + currentStock(supplier) - (supplier.servedT || 0));
       const fromSupplier = Math.min(toBuy, supplierHas);
       if (fromSupplier > 0) {
         sell(town, supplier, buyer.id, good, fromSupplier, reservation.price, reservation.quality);
@@ -792,7 +866,7 @@ export function deliverMaterial(town, buyer, made) {
       }
       trade(town, 'world', buyer.id, good, fromWorld, price, reservation.quality);
     }
-    keepLeftover(buyer, key, toBuy, stillNeeded);
+    keepLeftover(buyer, good, reservation.quality, toBuy, stillNeeded);
     boughtInAll += toBuy;
   }
   if (buyer.inputs[good]) {
@@ -847,8 +921,9 @@ export function noteExportPays(town, line) {
  */
 export function exportOutput(town, line, made) {
   const good = productOf(line);
-  const toWorld = Math.max(0, (line.stock || 0) + made - (line.servedT || 0));
-  line.stock = 0;
+  const toWorld = Math.max(0, currentStock(line) + made - (line.servedT || 0));
+  setUnits(line.outputStock, good, line.quality, 0);
+  dropEmpty(line.outputStock);
   line.made = made;
   if (toWorld > 0) {
     sell(town, line, 'world', good, toWorld, exportPrice(town, good, line.quality), line.quality);
@@ -1030,21 +1105,17 @@ export function splitMeterBills(business) {
  */
 export function buyRecipe(town, line, made) {
   const recipe = recipeOf(line);
-  if (!line.inputStock) {
-    line.inputStock = {};
-  }
   for (const good in recipe.inputs) {
     if (isMaterial(good)) continue;
     const units = made * recipe.inputs[good] * line.inputScale;
     if (isUtilityGood(good)) {
       meterUse(line, good, units);
     } else if (units > 1e-12) {
-      const key = inputStockKey(good, null);
-      const stockBefore = line.inputStock[key] || 0;
-      const toBuy = wholeUnitsToBuy(line, key, units);
+      const stockBefore = unitsHeld(line.inputStock, good, null);
+      const toBuy = wholeUnitsToBuy(line, good, null, units);
       const stillNeeded = units - Math.min(stockBefore, units);
       trade(town, 'world', line.id, good, toBuy, importPrice(town, good), null);
-      keepLeftover(line, key, toBuy, stillNeeded);
+      keepLeftover(line, good, null, toBuy, stillNeeded);
     }
   }
 }

@@ -167,6 +167,9 @@ export class ProductionLine extends Tracked {
     this.paidInT = 0;
     this.paidOutT = 0;
     this.paused = false;
+    // its stores (inventory.js): what it made and hasn't sold, and inputs bought and not used yet
+    this.outputStock = {};
+    this.inputStock = {};
   }
 }
 

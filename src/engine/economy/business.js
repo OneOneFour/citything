@@ -4,8 +4,8 @@
 
 import { formatPrice, percent } from '../core/util.js';
 import {
-  BUSINESS_TYPES, GOODS, RECIPES, ROLES, SETTINGS, educationOf, isExporter, maxWorkersOf, productOf, recipeOf,
-  selfOpeningQualities, typeMakesLabel, typeProducts,
+  BUSINESS_TYPES, GOODS, RECIPES, ROLES, SETTINGS, educationOf, isExporter, maxWorkersOf, productOf, qualityLabel,
+  recipeOf, selfOpeningQualities, typeMakesLabel, typeProducts, typeQualities,
 } from '../core/config.js';
 import { exportPrice } from './market.js';
 import { newBusiness, openingPrice } from '../town.js';
@@ -18,6 +18,8 @@ import { newcomerWage, reconsiderJob, reservationWage, typicalLivingPerAdult } f
 import { NEEDED_LOCAL_GOODS, NEED_BY_KEY, needPhrase } from './needs.js';
 import { bestQuality, expectedLineProfit, expectedProfit } from './pricing.js';
 import { clearLot, findLot, graphPosition, placeBuilding } from '../world/space.js';
+import { settleMaking } from './making.js';
+import { currentStock } from './production.js';
 
 // --- wages
 
@@ -991,4 +993,47 @@ export function openBusiness(town, type, why, quality) {
     decide(town, business, `Opened by an outside company, ${what}, ${why}. ${plan}`);
   }
   return business;
+}
+
+/**
+ * Changes what quality a business makes (step 2c-3b). What it has made so far keeps the quality it was made at: each
+ * line's making is settled up to now first, and any stock it holds is kept at the old quality and sold first, at the
+ * price it had (line.oldStockPrices; shops offer it as an option of its own until it's gone, exporters send it abroad
+ * at the rollover). From now on each line makes the new quality, at a new opening price for it. Orders other
+ * businesses placed with it this morning are still delivered at the rollover as they were placed.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business} business - the business
+ * @param {string} quality - the new quality: one every line of its kind has a recipe for
+ * @returns {boolean} true if it changed (false if it already makes that quality, or can't make it)
+ */
+export function changeQuality(town, business, quality) {
+  const oldQuality = business.quality;
+  if (quality === oldQuality || !typeQualities(business.type).includes(quality)) {
+    return false;
+  }
+  for (const line of business.lines) {
+    settleMaking(town, line, town.clock);
+    const moved = currentStock(line);
+    if (moved > 0) {
+      if (!line.oldStockPrices) {
+        line.oldStockPrices = {};
+      }
+      line.oldStockPrices[oldQuality || ''] = line.price;
+      // what it can sell today as its own no longer includes the old stock, so tonight it keeps only what's left of
+      // the new quality
+      if (line.onHand != null) {
+        line.onHand -= moved;
+      }
+    }
+  }
+  business.quality = quality;
+  for (const line of business.lines) {
+    line.price = openingPrice(town, line);
+    line.priceLogged = line.price;
+  }
+  town.index.invalidate();
+  decide(town, business, `Changed from ${qualityLabel(oldQuality)} to ${qualityLabel(quality)}; ` +
+    `what it had made already keeps its quality and is sold first, at its old price`);
+  return true;
 }

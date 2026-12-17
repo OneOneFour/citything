@@ -47,7 +47,7 @@ function checkLazyEqualsEveryMinute(townKey, seed) {
     const today = town.today;
     const stockThisMorning = new Map();
     for (const line of today.lines) {
-      stockThisMorning.set(line.id, line.stock || 0);
+      stockThisMorning.set(line.id, C.currentStock(line));
       if (C.cooksToOrder(line)) continue;
       let work = line.workStart;
       for (let clock = today.midnight + C.rolloverMinute(); clock < today.midnight + C.rolloverMinute() + 1440; clock++) {
@@ -67,7 +67,7 @@ function checkLazyEqualsEveryMinute(townKey, seed) {
     for (const line of groceries) {
       if (!C.isOpen(line)) continue;
       const expected = stockThisMorning.get(line.id) + C.unitsMadeBy(line, line.closeAt) - line.servedT;
-      check(line.stock === expected, `${townKey} s${seed} day ${town.day} ${line.id}: holds ${line.stock} at night, but made and sold come to ${expected}`);
+      check(C.currentStock(line) === expected, `${townKey} s${seed} day ${town.day} ${line.id}: holds ${C.currentStock(line)} at night, but made and sold come to ${expected}`);
     }
   }
   console.log(`${townKey} s${seed}: lazy making agrees with ticking every line minute by minute (${compared} line-minutes over ${DAYS} days), and groceries' stock adds up`);
@@ -144,7 +144,7 @@ function checkRunningOut() {
   // nothing more to make today: what it holds is all it has
   C.settleMaking(town, grocery, midnight + 9 * 60);
   grocery.makeTarget = grocery.madeSoFar;
-  grocery.stock = 3;
+  C.setUnits(grocery.outputStock, 'groceries', grocery.quality, 3);
   const unmetBefore = grocery.unmetT;
   const option = optionAt(grocery);
 
@@ -155,7 +155,7 @@ function checkRunningOut() {
   check(evening.from.every(purchase => purchase.id !== grocery.id), 'the evening shopper bought from a grocery that had sold out');
   check(evening.turned, 'the evening shopper was not turned away by the grocery that sold out');
   check(grocery.unmetT >= unmetBefore + 2 - 1e-9, `turned-away bags weren't counted as unmet (${unmetBefore} → ${grocery.unmetT})`);
-  grocery.stock = 5;
+  C.setUnits(grocery.outputStock, 'groceries', grocery.quality, 5);
   const afterClosing = C.buyFromPlaces(town, buyers[1], option, 1, buyers[1].cash, grocery.closeAt + 30);
   check(afterClosing.from.every(purchase => purchase.id !== grocery.id), 'someone bought from the grocery after it shut');
 

@@ -235,7 +235,7 @@ for (const testCase of COUPLE_CASES) {
   // the first person's one portion (the first slot) is always bought and the second person's 1st after it
   for (const line of C.productionLines(town)) {
     if (C.sellsFromStock(line)) {
-      line.stock = 1000;
+      C.setUnits(line.outputStock, C.productOf(line), line.quality, 1000);
     } else {
       line.plan = 1000;
     }

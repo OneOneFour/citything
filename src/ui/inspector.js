@@ -11,7 +11,8 @@ import {
   isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, materialOf, maxWorkersOf, membersOf, needUnit,
   openingHours, people, peopleOutOfWork, personPosition, productOf, propertiesLabel, qualityIndex, recipeOf, staffInNow,
   staffOf, staffSpeed, storageCap, sum, timeOfDayText, upkeepPerHome, vacancies, wealth, isStorable, madeSoFarAt, stockAt,
-  sellsFromStock, cooksToOrder, serviceCapacity, lineVisitors, tripOf, plansOf, pantryUnits, pantryCap,
+  sellsFromStock, cooksToOrder, serviceCapacity, lineVisitors, tripOf, plansOf, pantryCap,
+  stockByQualityAt, listByQuality, goodsHeld, goodTotal, oldStockPrice, inventoryTotal,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -704,7 +705,7 @@ function supplyDemand(line) {
   const peopleIcons = people.join('') || none;
   let plan = '';
   if (line.targetStock != null && SHOP_GOODS.includes(product)) {
-    plan = `<p class="facts">Had ${shortNumber(line.stockStart || 0)} in stock that morning and made ${shortNumber(line.plan || 0)} through the day towards a target of ${shortNumber(line.targetStock)} (a forecast of ${shortNumber(line.demEMA)} customers, covering demand on ${percentText(line.cr)} of days; leftovers are kept) · ${shortNumber(line.stock || 0)} kept that night</p>`;
+    plan = `<p class="facts">Had ${shortNumber(line.stockStart || 0)} in stock that morning and made ${shortNumber(line.plan || 0)} through the day towards a target of ${shortNumber(line.targetStock)} (a forecast of ${shortNumber(line.demEMA)} customers, covering demand on ${percentText(line.cr)} of days; leftovers are kept) · ${shortNumber(goodTotal(line.outputStock, product))} kept that night</p>`;
   } else if (line.plan != null && SHOP_GOODS.includes(product)) {
     plan = `<p class="facts">Planned ${shortNumber(line.plan)} that morning from a forecast of ${shortNumber(line.demEMA)} customers, cooked to order · aims to cover demand on ${percentText(line.cr)} of days (its margin)</p>`;
   }
@@ -1347,6 +1348,46 @@ function stockLevel(units, cap) {
 }
 
 /**
+ * A store's rows for a table of what's kept: one row with its total against its cap (a bar), then one row for each
+ * quality it holds, with its chip and units (a good without a quality has no rows of its own).
+ *
+ * @param {string} label - the HTML for the total row's name, e.g. a good's badge and name
+ * @param {string} title - a hover title for the total row
+ * @param {Array<{good: string, quality: string|null, units: number}>} held - what it holds, one entry per good and
+ *   quality, in the order to show
+ * @param {number} cap - the most it can hold
+ * @param {Object<string, string>} notes - a few words to show under a quality's row, by quality ('' for none)
+ * @returns {string} the HTML rows
+ */
+function storeRows(label, title, held, cap, notes) {
+  let total = 0;
+  for (const part of held) {
+    total += part.units;
+  }
+  const rows = [`<tr><td title="${title}">${label}</td><td class="num">${stockLevel(total, cap)}</td></tr>`];
+  const goods = [];
+  for (const part of held) {
+    if (!goods.includes(part.good)) {
+      goods.push(part.good);
+    }
+  }
+  for (const part of held) {
+    if (!part.quality) {
+      continue;
+    }
+    let name = qualityChip(part.quality);
+    if (goods.length > 1) {
+      name += ` ${GOODS[part.good].label.toLowerCase()}`;
+    }
+    rows.push(`<tr class="kq"><td>${name}</td><td class="num">${unitsOf(part.units, part.good)}</td></tr>`);
+    if (notes[part.quality]) {
+      rows.push(`<tr class="kq note"><td colspan="2">${notes[part.quality]}</td></tr>`);
+    }
+  }
+  return rows.join('');
+}
+
+/**
  * One line's part of the Store / Stockpile tab: what it holds now (its output, which a grocery sells from and fills
  * through the day, and each storable input, against its storage caps: services are never kept), then its last full
  * day's goods in and out: delivered (by good and quality; power and water as its share of the building's meter,
@@ -1360,36 +1401,29 @@ function lineStock(liveLine) {
   const line = lastDayOf(liveLine);
   const product = productOf(line);
   const recipe = recipeOf(line);
-  const productBadge = goodBadge(product, line.quality);
 
-  // what it holds now
+  // what it holds now: each storable good against its cap, one row for each quality
   const kept = [];
   if (isStorable(product)) {
-    const now = stockAt(town, liveLine, town.clock);
-    kept.push(`<tr><td>${productBadge} ${goodName(product, line.quality)}</td><td class="num">${stockLevel(now, storageCap(line.profile, product))}</td></tr>`);
+    const held = stockByQualityAt(town, liveLine, town.clock);
+    const notes = {};
+    for (const part of held) {
+      if (part.quality !== liveLine.quality) {
+        notes[part.quality || ''] = `made before the change to ${qualityName(liveLine.quality)}: sold first, at its old price of ${priceText(oldStockPrice(liveLine, part.quality))}`;
+      }
+    }
+    const label = `${goodBadge(product, null)} ${GOODS[product].label}`;
+    const title = 'What it made and hasn’t sold yet';
+    kept.push(storeRows(label, title, held.map(part => ({ good: product, ...part })), storageCap(line.profile, product), notes));
   }
   for (const good of Object.keys(recipe.inputs)) {
     if (!isStorable(good)) {
       continue;
     }
-    let total = 0;
-    const byQuality = [];
-    for (const key in liveLine.inputStock || {}) {
-      const [stockGood, quality] = key.split('|');
-      const units = liveLine.inputStock[key];
-      if (stockGood !== good) {
-        continue;
-      }
-      total += units;
-      if (units > 0.005) {
-        byQuality.push(`${unitsOf(units, good)} ${goodName(good, quality || null)}`);
-      }
-    }
-    let title = `Input: whole units are bought, and what isn't used is kept`;
-    if (byQuality.length) {
-      title += ` (${byQuality.join(', ')})`;
-    }
-    kept.push(`<tr><td title="${title}">${goodBadge(good, null)} ${GOODS[good].label} <small class="muted">(input)</small></td><td class="num">${stockLevel(total, storageCap(line.profile, good))}</td></tr>`);
+    const held = listByQuality(liveLine.inputStock, good).map(part => ({ good, ...part }));
+    const label = `${goodBadge(good, null)} ${GOODS[good].label} <small class="muted">(input)</small>`;
+    const title = 'Input: whole units are bought, and what isn’t used is kept';
+    kept.push(storeRows(label, title, held, storageCap(line.profile, good), {}));
   }
   let keptHtml = `<p class="facts">Keeps nothing overnight: <span class="gb service"><span class="gbi">${goodIcon(product)}</span></span> ${GOODS[product].label.toLowerCase()} is a service, made and used the same day.</p>`;
   if (kept.length) {
@@ -1437,8 +1471,12 @@ function lineStock(liveLine) {
   const made = line.made || 0;
   const sold = line.servedT || 0;
   const waste = line.wasteT || 0;
-  rows.push(`<tr><td>made</td><td>${productBadge} ${goodName(product, line.quality)}</td><td class="num">${unitsOf(made, product)}</td></tr>`);
+  const madeQuality = line.madeQuality === undefined ? line.quality : line.madeQuality;
+  rows.push(`<tr><td>made</td><td>${goodBadge(product, madeQuality)} ${goodName(product, madeQuality)}</td><td class="num">${unitsOf(made, product)}</td></tr>`);
   rows.push(`<tr><td>sold</td><td></td><td class="num">${unitsOf(sold, product)}</td></tr>`);
+  if ((line.oldStockSoldT || 0) > 0) {
+    rows.push(`<tr><td>sold</td><td>older stock, at its own quality and price</td><td class="num">${unitsOf(line.oldStockSoldT, product)}</td></tr>`);
+  }
   if (waste > 0.05) {
     let why = 'unsold at closing';
     if (isStorable(product)) {
@@ -1925,6 +1963,36 @@ function ordinal(number) {
 }
 
 /**
+ * A household's groceries at home (its pantry), as a small table: the total against the pantry's cap, then one row
+ * for each quality, and what's set aside for tonight's cooking.
+ *
+ * @param {Household} household - the household
+ * @returns {string} the HTML
+ */
+function pantryTable(household) {
+  const town = app.town;
+  const held = [];
+  for (const good of goodsHeld(household.pantry)) {
+    for (const part of listByQuality(household.pantry, good)) {
+      held.push({ good, quality: part.quality, units: part.units });
+    }
+  }
+  const label = `${goodBadge('groceries', null)} Groceries at home`;
+  const title = 'The pantry: cooking uses it up each night, and the shopper fills it when it runs low';
+  const rows = storeRows(label, title, held, pantryCap(town, household), {});
+  let setAside = '';
+  const basket = household.basket;
+  if (basket && basket.day === town.day && basket.setAside) {
+    const units = inventoryTotal(basket.setAside);
+    if (units > 0) {
+      setAside = ` · ${shortNumber(units)} set aside for tonight’s cooking`;
+    }
+  }
+  const note = `<p class="facts">Cooking uses them up each night, and the shopper fills the pantry when it runs low${setAside}</p>`;
+  return `<table class="ledger kept">${rows}</table>${note}`;
+}
+
+/**
  * Who went without part of a must-meet need today, one sentence each: "Cleo went without a 3rd portion: money ran
  * short."
  *
@@ -2297,9 +2365,8 @@ function renderHousehold(household) {
       label: 'Overview',
       render: function () {
         const decisions = decisionList(household, 6) || '<p class="facts">None yet.</p>';
-        const pantry = `Groceries at home: <b>${pantryUnits(household)}</b> of ${pantryCap(town, household)} bags (the pantry; cooking uses them up each night, and the shopper fills it when it runs low)`;
-        const wentWithout = facts([wentWithoutText(household), pantry]);
-        return keyNumbers + statusLine(tone, text) + wentWithout + basicNeedBars(household, basics) + `<h3>Recent decisions</h3>` + decisions;
+        const wentWithout = facts([wentWithoutText(household)]);
+        return keyNumbers + statusLine(tone, text) + wentWithout + pantryTable(household) + basicNeedBars(household, basics) + `<h3>Recent decisions</h3>` + decisions;
       },
     },
     {

@@ -957,6 +957,8 @@ export function renderSettings() {
       ['Wants', 'a need’s amount is a rate: the whole part every day, the fraction a fresh chance each day', 'drawn once a day for each person; a weekly rate is spread over its 7 days, and a weekly want missed today doesn’t carry over'],
       ['Services', 'power, water, meals and coffee: never kept', 'a buyer who needs part of a unit buys a whole one; a business’s power and water come through one meter for the building, rounded up once a day and split between its lines by use; a part-made meal or cup at closing is lost'],
       ['Storable goods', 'kept up to each line’s storage cap (the catalogue above)', 'inputs are bought in whole units and what isn’t used is kept; unsold output is kept, thrown away only over the cap; part of a unit’s work carries over'],
+      ['Stores', 'a business’s output and inputs and a home’s pantry are kept the same way: units by good and quality, up to a cap', 'a business’s caps are one for each good; a pantry’s is one for all its groceries; cards list each quality with its chip and the total against the cap'],
+      ['Old stock', 'keeps the quality it was made at when a business changes quality', 'sold first: a shop offers it as a choice of its own at its old quality and price until it’s gone; an exporter sends it abroad at the next rollover'],
       ['Target stock', `a grocery tops its stock up each morning to its forecast plus a margin covering demand on ${percentPrecise(SETTINGS.stock.cover)} of days`, 'at most its storage cap; lines that export keep none, since the outside world buys what the town doesn’t'],
       ['Rounding', 'unit cost includes the power and water paid for but not used (30-day billed ÷ used)', 'shown on each business’s Production tab'],
     ])

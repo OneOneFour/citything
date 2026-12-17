@@ -61,7 +61,7 @@ function checkDay(town, where) {
       continue;
     }
     const product = C.productOf(line);
-    const stock = line.stock || 0;
+    const stock = C.inventoryTotal(line.outputStock);
     if (C.isService(product)) {
       check(stock === 0, `${at}: ${line.id} holds ${stock} ${product}, a service`);
     } else {
@@ -70,7 +70,7 @@ function checkDay(town, where) {
     }
     const byGood = {};
     for (const key in line.inputStock || {}) {
-      const good = key.split('|')[0];
+      const good = C.stockKeyParts(key).good;
       const units = line.inputStock[key];
       check(units >= -1e-9, `${at}: ${line.id} has ${units} ${key} in input stock`);
       check(!C.isService(good), `${at}: ${line.id} keeps ${good} as input stock, a service`);

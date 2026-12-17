@@ -9,8 +9,10 @@
 // fast step, the rollover), and settling once or every minute gives the same result.
 //
 // What that means for each kind of line:
-//   - a shop selling a storable good (a grocery) sells from its stock, and what it makes goes into the stock as it is
-//     made, so it can run out by evening and later customers are turned away;
+//   - a shop selling a storable good (a grocery) sells from its stock (line.outputStock, an inventory: inventory.js),
+//     and what it makes goes into the stock as it is made, at its quality, so it can run out by evening and later
+//     customers are turned away. Stock of an older quality (from before the business changed quality) is sold apart,
+//     at that quality and the price it had (oldStockOnSale);
 //   - a kitchen or coffee bar (a service sold on the spot) cooks to order while open, up to its morning plan: "made so
 //     far" is what it has served, and what's left of the plan at closing is wasted;
 //   - other lines (farms, logging, the workshop, utilities) sell to businesses and the outside world once a day at the
@@ -19,7 +21,8 @@
 import { isStorable, productOf } from '../core/config.js';
 import { SHOP_GOODS } from './needs.js';
 import { isOpen, staffCount } from '../core/queries.js';
-import { carriedProgress, wholeUnitsIn } from './production.js';
+import { carriedProgress, currentStock, wholeUnitsIn } from './production.js';
+import { addUnits, listByQuality, removeUnits, unitsHeld } from './inventory.js';
 
 /**
  * A line's opening hours, in minutes from midnight.
@@ -141,7 +144,7 @@ export function settleMaking(town, line, clock) {
     return;
   }
   if (sellsFromStock(line)) {
-    line.stock = (line.stock || 0) + added;
+    addUnits(line.outputStock, productOf(line), line.quality, added);
   }
   line.madeSoFar = made;
 }
@@ -163,9 +166,26 @@ export function unitsOnSale(town, line, clock) {
   }
   if (sellsFromStock(line)) {
     settleMaking(town, line, clock);
-    return wholeUnitsIn(line.stock || 0);
+    return wholeUnitsIn(currentStock(line));
   }
   return wholeUnitsIn((line.plan || 0) - (line.servedT || 0));
+}
+
+/**
+ * The whole units of a shop's older stock of one quality (from before its business changed quality) it can sell to
+ * someone deciding to come at a moment: nothing unless it planned its day today and hasn't shut yet.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - a line selling to households
+ * @param {string|null} quality - the older quality
+ * @param {number} clock - the moment, as a clock reading
+ * @returns {number} whole units on sale, 0 or more
+ */
+export function oldStockOnSale(town, line, quality, clock) {
+  if (!makingToday(town, line) || clock >= line.closeAt) {
+    return 0;
+  }
+  return wholeUnitsIn(unitsHeld(line.outputStock, productOf(line), quality));
 }
 
 /**
@@ -178,7 +198,7 @@ export function unitsOnSale(town, line, clock) {
  */
 export function takeSold(line, units) {
   if (sellsFromStock(line)) {
-    line.stock = (line.stock || 0) - units;
+    removeUnits(line.outputStock, productOf(line), line.quality, units);
   } else {
     line.madeSoFar = line.servedT || 0;
   }
@@ -200,8 +220,25 @@ export function madeSoFarAt(town, line, clock) {
 }
 
 /**
- * What a shop selling from stock holds at a moment, worked out without settling anything (for the card): its stock,
- * plus what it has made since it was last settled.
+ * What a line holds of its output at a moment, by quality, worked out without settling anything (for the card): its
+ * stock, plus (for a shop selling from stock) what it has made since it was last settled, at its current quality.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the production line
+ * @param {number} clock - the moment, as a clock reading
+ * @returns {Array<{quality: string|null, units: number}>} each quality it holds, the best first
+ */
+export function stockByQualityAt(town, line, clock) {
+  const held = { ...(line.outputStock || {}) };
+  if (makingToday(town, line) && sellsFromStock(line)) {
+    addUnits(held, productOf(line), line.quality, Math.max(0, unitsMadeBy(line, clock) - (line.madeSoFar || 0)));
+  }
+  return listByQuality(held, productOf(line));
+}
+
+/**
+ * What a line holds of its output at a moment, every quality together, worked out without settling anything (for
+ * the card): see stockByQualityAt.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line
@@ -209,11 +246,11 @@ export function madeSoFarAt(town, line, clock) {
  * @returns {number} whole units in stock
  */
 export function stockAt(town, line, clock) {
-  const stock = line.stock || 0;
-  if (!makingToday(town, line) || !sellsFromStock(line)) {
-    return stock;
+  let units = 0;
+  for (const part of stockByQualityAt(town, line, clock)) {
+    units += part.units;
   }
-  return stock + Math.max(0, unitsMadeBy(line, clock) - (line.madeSoFar || 0));
+  return units;
 }
 
 /**
