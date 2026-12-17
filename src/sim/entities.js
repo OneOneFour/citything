@@ -108,24 +108,6 @@ export class Business extends Entity {
   }
 }
 
-// Compatibility layer for the current inspector (src/ui.js), which still shows a business as if it made one product:
-// each of these per-line fields reads the business's first line (business.lines[0]). Only the page should use them; the
-// simulation works on lines. To be removed when the inspector shows lines (Stage 3).
-export const INSPECTOR_LINE_FIELDS = [
-  'recipeKey', 'cuisine', 'profile', 'wanted', 'wage', 'price', 'cost', 'target', 'util', 'vacantDays', 'expectUnits',
-  'exportPays', 'exportInputs', 'plan', 'cr', 'demEMA', 'made', 'capT', 'capPlan', 'capEMA', 'servedT', 'servedEMA',
-  'unmetT', 'unmetEMA', 'wasteT', 'revEMA', 'inputs', 'from', 'left', 'eff', 'speed', 'inputScale', 'ingredientFactors',
-  'limitBy', 'wdpu', 'ph', 'status',
-];
-
-for (const field of INSPECTOR_LINE_FIELDS) {
-  Object.defineProperty(Business.prototype, field, {
-    get() {
-      return this.lines[0][field];
-    },
-  });
-}
-
 /**
  * A production line inside a business: one recipe (its recipeKey, cuisine and profile: its set-up from the business
  * catalogue), its own staff (households whose job is its id), wage, price, capacity and today's tallies. Lines of one business hire, set wages and set prices

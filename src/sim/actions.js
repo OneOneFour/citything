@@ -199,20 +199,23 @@ export const actions = {
   },
 
   /**
-   * Debug: brings in a new worker from outside to work at a business (on its first production line). They move into
-   * the free home with the best satisfaction for its rent (or the first rented home if none is free) and arrive with
-   * some cash.
+   * Debug: brings in a new worker from outside to work on one of a business's production lines. They move into the
+   * free home with the best satisfaction for its rent and arrive with some cash.
    *
    * @param {Town} town - the simulation state
-   * @param {string} id - the business's id
+   * @param {string} id - a production line's id, or a business's (for its first line)
    * @returns {void}
    */
   addWorker(town, id) {
-    const business = town.byId[id];
-    if (!isOpen(business)) {
+    const named = town.byId[id];
+    if (!isOpen(named)) {
       return;
     }
-    const line = business.lines[0];
+    let line = named;
+    if (named.lines) {
+      line = named.lines[0];
+    }
+    const business = line.business;
     const bestValueFirst = freeHomes(town).sort(function (a, b) {
       return satisfaction(b.quality) / b.price - satisfaction(a.quality) / a.price;
     });

@@ -143,7 +143,7 @@ export function isOpen(business) {
  * Whether a production line is a utility's: its product is marked as a utility in economy.jsonc (power, water,
  * transport).
  *
- * @param {Line} line - a production line (or, through the inspector's compatibility layer, a business)
+ * @param {Line} line - a production line
  * @returns {boolean} true if it makes a utility good
  */
 export function isUtility(line) {

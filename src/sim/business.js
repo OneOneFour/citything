@@ -99,8 +99,7 @@ export function roundForText(x) {
  * its own figures.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line employing them (the inspector passes a business, read through its
- *   compatibility layer)
+ * @param {Line} line - the production line employing them
  * @param {number} [workerCount] - how many staff to share it over (default: the staff it has or wants, at least 1)
  * @returns {number} the highest daily wage it can afford, in $ (Infinity if it has no costs yet or needs no labour)
  */
