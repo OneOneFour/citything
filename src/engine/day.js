@@ -14,8 +14,9 @@ import {
 } from './core/queries.js';
 import { pay, ship, updateAverages } from './core/ledger.js';
 import {
-  buyRecipe, deliverMaterial, exportOutput, keepUnsold, noteExportPays, planCapacity, planProduction,
-  planStockedProduction, reserveMaterial, settleUtilities, settleWholeUnits, billMeter, splitMeterBills,
+  buyRecipe, currentStock, deliverMaterial, exportOutput, keepUnsold, noteExportPays, planCapacity, planProduction,
+  planStockedProduction, reserveMaterial, sellOldStockAbroad, settleUtilities, settleWholeUnits, billMeter,
+  splitMeterBills,
 } from './economy/production.js';
 import { settleMaking, startMaking } from './economy/making.js';
 import { morningPlanMinute, planDueHouseholds, wakeDuePeople } from './economy/people.js';
@@ -202,7 +203,8 @@ export function finishDay(town) {
 const LAST_DAY_FIELDS = [
   'made', 'servedT', 'unmetT', 'wasteT', 'partLostT', 'inputWasteT', 'exportT', 'revT', 'atCap', 'capT', 'capWork',
   'capPlan', 'staffCap', 'speed', 'eff', 'qualityF', 'inputScale', 'ingredientFactors', 'limitBy', 'from', 'inputs',
-  'meterT', 'plan', 'onHand', 'cr', 'stockStart', 'targetStock', 'stock', 'exportPays', 'exportInputs',
+  'meterT', 'plan', 'onHand', 'cr', 'stockStart', 'targetStock', 'outputStock', 'oldStockSoldT', 'exportPays',
+  'exportInputs',
 ];
 
 /**
@@ -217,6 +219,10 @@ function keepLastDay(lines) {
     for (const field of LAST_DAY_FIELDS) {
       kept[field] = line[field];
     }
+    // the output stock changes in place through the next day, so it is kept as a copy; and the quality it was made at
+    // (a line's quality is its business's, which can change)
+    kept.outputStock = { ...(line.outputStock || {}) };
+    kept.madeQuality = line.quality;
     line.lastDay = kept;
   }
 }
@@ -239,6 +245,7 @@ function resetDailyCounters(sellers) {
     seller.unmetT = 0;
     seller.wasteT = 0;
     seller.inputWasteT = {};
+    seller.oldStockSoldT = 0;
     seller.capT = 0;
     seller.made = 0;
     seller.revT = 0;
@@ -330,11 +337,13 @@ function finishMaking(town, sellsInTown, exporters) {
     if (!materialOf(recipeOf(line))) line.made = line.servedT;
   }
   for (const line of exporters) {
+    // stock of an older quality (from before a change of quality) goes abroad first, at its own quality
+    sellOldStockAbroad(town, line);
     if (line.exportPays) {
       exportOutput(town, line, line.capT);
     } else {
       // exporting doesn't pay: it sells from its stock first and makes only the rest of what the town bought
-      const stock = line.stock || 0;
+      const stock = currentStock(line);
       const made = Math.min(line.capT, Math.max(0, Math.ceil((line.servedT || 0) - 1e-9) - stock));
       line.made = made;
       keepUnsold(line, stock + made - (line.servedT || 0));

@@ -7,7 +7,7 @@ import { affordableHomes, homeCostADay } from './homes.js';
 import { decide, freeHomes, isOpen, localInvestor, log, staffOf } from '../core/queries.js';
 import { pay, spend } from '../core/ledger.js';
 import { unitCost } from './pricing.js';
-import { closeBusiness, openBusiness } from './business.js';
+import { changeQuality, closeBusiness, openBusiness } from './business.js';
 import { findLot, graphPosition, placeBuilding } from '../world/space.js';
 
 export const actions = {
@@ -84,6 +84,23 @@ export const actions = {
       }
     }
     return openBusiness(town, type, 'opened by the player', chosenQuality);
+  },
+
+  /**
+   * Debug: changes the quality a business makes. Its stock keeps the quality it was made at and is sold first, at its
+   * old price (see changeQuality).
+   *
+   * @param {Town} town - the simulation state
+   * @param {string} businessId - the business's id
+   * @param {string} quality - e.g. 'good'
+   * @returns {boolean} true if it changed
+   */
+  changeQuality(town, businessId, quality) {
+    const business = town.byId[businessId];
+    if (!business || business.kind !== 'firm' || !business.open) {
+      return false;
+    }
+    return changeQuality(town, business, quality);
   },
 
   /**

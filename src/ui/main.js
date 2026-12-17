@@ -4,7 +4,7 @@
 // where they are at that very moment, so they move smoothly), and the numbers, card and panels refresh four times a
 // second. "Fast" runs whole days, as many as fit in each frame.
 
-import { MINUTES_A_DAY, SETTINGS, advanceMinutes, createTown, stockAt } from '../engine/index.js';
+import { MINUTES_A_DAY, SETTINGS, actions, advanceMinutes, createTown, stockAt } from '../engine/index.js';
 import { STANDARD_MINUTES_A_SECOND, app, readColors } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
@@ -272,8 +272,9 @@ function start() {
   document.querySelector('#zoom-out').addEventListener('click', () => zoomBy(1 / 1.5));
   document.querySelector('#fit').addEventListener('click', frameVillage);
   window.addEventListener('resize', positionCard);
-  // for the smoke test and the browser console: the page's state, and where a node is on the screen
-  window.tinyTown = { app, anchorRect, selectNode, setSpeed, drawnPeople, advanceMinutes, stockAt };
+  // for the smoke test and the browser console: the page's state, where a node is on the screen, and the actions
+  // (debug ones too, such as actions.changeQuality(app.town, businessId, 'good'))
+  window.tinyTown = { app, anchorRect, selectNode, setSpeed, drawnPeople, advanceMinutes, stockAt, actions };
   startOver();
   requestAnimationFrame(function (time) {
     loop.last = time;

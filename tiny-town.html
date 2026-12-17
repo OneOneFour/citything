@@ -157,6 +157,11 @@ table.grid.lines th.num{text-align:right}
 table.grid.lines td.num{padding-right:0;padding-left:8px}
 table.ledger.stock td:nth-child(2){white-space:nowrap}
 .capbar.stockbar{display:inline-block;vertical-align:middle;width:70px;height:10px}
+/* a store's rows by quality, under its total: the quality's chip, indented */
+table.ledger.kept tr.kq td{font-size:.8rem;padding-top:0}
+table.ledger.kept tr.kq td:first-child{padding-left:1.9em}
+table.ledger.kept td:first-child{width:auto;white-space:nowrap}
+table.ledger.kept tr.kq.note td{white-space:normal;font-size:.76rem;color:var(--muted);padding-left:2.4em}
 
 /* a good's icon in an outline: a circle for goods (they can be stored), a diamond for services (used when bought) */
 .gb{position:relative;z-index:0;display:inline-grid;place-items:center;width:1.6em;height:1.6em;flex:none;line-height:1;vertical-align:middle}
@@ -533,7 +538,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   <section id="view-how" class="page how" role="tabpanel" aria-labelledby="tab-how" hidden><div class="page-inner">
     <h2>How the model works</h2>
     <p><b>One set of rules.</b> Every good has a unit and a price per unit: a night of shelter, a bag of groceries, a meal, a unit of power or water, a basket of produce, a log, a piece of furniture, a barrel of oil and a worker-day of labour. Money moves only as payment for units, profits paid to owners and savings, so the town’s total can only change through the outside world.</p>
-    <p><b>Whole units.</b> Goods are bought, sold and made in whole units only: nobody buys part of a meal. What someone wants is a rate, and each day the whole part is always wanted and the fraction is a fresh chance that day: coffee at 1.3 cups a day is one cup and a 30% chance of a second; French food half a meal a week is a 7% chance a day. A household that can afford only part of something buys the whole units its money covers, and a renter who can’t pay a whole night gets no night and sleeps rough. <b>Services</b> (power, water, meals, coffee) can’t be kept: a buyer who needs 1.5 units buys 2, and a business’s power and water come through one meter for the building, rounded up once a day; the part paid for but not used is shown as rounding on its card and in its unit cost. A kitchen’s part-made meal at closing is lost. <b>Storable goods</b> (produce, groceries, timber, furniture, oil) are kept: inputs are bought in whole units and what isn’t used is kept for tomorrow, unsold output is kept up to each line’s storage cap, and part of a unit’s work carries over. A grocery tops its shelves up each morning to a target stock instead of making fresh each day.</p>
+    <p><b>Whole units.</b> Goods are bought, sold and made in whole units only: nobody buys part of a meal. What someone wants is a rate, and each day the whole part is always wanted and the fraction is a fresh chance that day: coffee at 1.3 cups a day is one cup and a 30% chance of a second; French food half a meal a week is a 7% chance a day. A household that can afford only part of something buys the whole units its money covers, and a renter who can’t pay a whole night gets no night and sleeps rough. <b>Services</b> (power, water, meals, coffee) can’t be kept: a buyer who needs 1.5 units buys 2, and a business’s power and water come through one meter for the building, rounded up once a day; the part paid for but not used is shown as rounding on its card and in its unit cost. A kitchen’s part-made meal at closing is lost. <b>Storable goods</b> (produce, groceries, timber, furniture, oil) are kept: inputs are bought in whole units and what isn’t used is kept for tomorrow, unsold output is kept up to each line’s storage cap, and part of a unit’s work carries over. A grocery tops its shelves up each morning to a target stock instead of making fresh each day. Every store (a business’s output and inputs, a home’s pantry) keeps its goods by quality, and the cards list each quality with its total against the cap. Stock keeps the quality it was made at: if a business changes quality, its old stock is sold first, at its old quality and price.</p>
     <p><b>Quality levels.</b> Shelter, food, produce, timber and furniture come in qualities: Poor (−) meets 60% of a need per unit, Standard 75%, Good (+) 90% and Enhanced (++) 100%. Power, water, oil and labour have no quality. Each quality has its own price.</p>
     <p><b>Businesses.</b> Every kind of business is an entry in a catalogue, and runs one or more <b>production lines</b>: a café has a kitchen (chefs, making meals) and a coffee bar (baristas, making coffee). Each line follows a recipe at the business’s one quality, written as a batch in whole numbers: one worker packs 30 Standard bags from 30 baskets, a Standard chair takes 3 logs. Better qualities pack more input into each unit. A line hires up to its <b>crew cap</b> and makes the smaller of its <b>output cap</b> and what its staff can make; it hires, sets its wage and sets its price on its own, but all the lines share one till. Its <b>efficiency</b> is its staff’s wellbeing × an input quality factor (inputs a level better than the recipe expects give +10%, a level worse −50%), and every input of the recipe, labour included, is divided by it. Power and water are businesses like any other, delivered through the network to every lot on a road; the outside world also sells them, with haulage on top.</p>
     <p><b>People.</b> A household is one adult or a couple (45% and 55% of new households), sharing one budget and one home. Each adult can work, and the household earns its members’ wages; a second adult looks for work like anyone else. Needs belong to people: each person has their own appetite (portions, meals out), their own tastes and their own wellbeing, and the household pays for everyone from one purse. The home’s needs (shelter, power, water) are shared.</p>
@@ -1027,6 +1032,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       this.paidInT = 0;
       this.paidOutT = 0;
       this.paused = false;
+      this.outputStock = {};
+      this.inputStock = {};
     }
   };
   defineTrackedFields(ProductionLine.prototype, LINE_TRACKED_FIELDS);
@@ -2027,6 +2034,158 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return place;
   }
 
+  // src/engine/economy/inventory.js
+  function stockKey(good, quality) {
+    return good + "|" + (quality || "");
+  }
+  function stockKeyParts(key) {
+    const parts = key.split("|");
+    return { good: parts[0], quality: parts[1] || null };
+  }
+  function unitsHeld(inventory, good, quality) {
+    if (!inventory) {
+      return 0;
+    }
+    return inventory[stockKey(good, quality)] || 0;
+  }
+  function goodTotal(inventory, good) {
+    let total = 0;
+    for (const key in inventory || {}) {
+      if (stockKeyParts(key).good === good) {
+        total += inventory[key];
+      }
+    }
+    return total;
+  }
+  function inventoryTotal(inventory) {
+    let total = 0;
+    for (const key in inventory || {}) {
+      total += inventory[key];
+    }
+    return total;
+  }
+  function addUnits(inventory, good, quality, units) {
+    if (!(units > 0)) {
+      return;
+    }
+    const key = stockKey(good, quality);
+    inventory[key] = (inventory[key] || 0) + units;
+  }
+  function setUnits(inventory, good, quality, units) {
+    inventory[stockKey(good, quality)] = units;
+  }
+  function removeUnits(inventory, good, quality, units) {
+    const key = stockKey(good, quality);
+    const held = inventory[key] || 0;
+    const removed = Math.max(0, Math.min(held, units));
+    inventory[key] = held - removed;
+    return removed;
+  }
+  function pickUnits(inventory, good, quality, units, options) {
+    const held = inventory || {};
+    const otherQualities = Boolean(options && options.otherQualities);
+    const spokenFor = options && options.spokenFor || {};
+    let keys;
+    if (otherQualities) {
+      keys = Object.keys(held).filter((key) => stockKeyParts(key).good === good);
+      keys.sort(function(a, b) {
+        const qualityA = stockKeyParts(a).quality;
+        const qualityB = stockKeyParts(b).quality;
+        const askedForFirst = Number(qualityB === quality) - Number(qualityA === quality);
+        if (askedForFirst) {
+          return askedForFirst;
+        }
+        return qualityIndex(qualityB) - qualityIndex(qualityA);
+      });
+    } else {
+      keys = [stockKey(good, quality)];
+    }
+    const picked = [];
+    let wanted = units;
+    for (const key of keys) {
+      if (wanted <= 0) {
+        break;
+      }
+      const free = (held[key] || 0) - (spokenFor[key] || 0);
+      const take = Math.min(free, wanted);
+      if (take > 0) {
+        picked.push({ quality: stockKeyParts(key).quality, units: take });
+        wanted -= take;
+      }
+    }
+    return picked;
+  }
+  function throwOrder(keys, order) {
+    const ordered = keys.slice();
+    if (order === "newestFirst") {
+      return ordered.reverse();
+    }
+    ordered.sort(function(a, b) {
+      return qualityIndex(stockKeyParts(a).quality) - qualityIndex(stockKeyParts(b).quality);
+    });
+    return ordered;
+  }
+  function throwAway(inventory, keys, over, keep) {
+    let left = over;
+    let thrown = 0;
+    for (const key of keys) {
+      if (left <= 0) {
+        break;
+      }
+      const free = inventory[key] - (keep[key] || 0);
+      const amount = Math.min(free, left);
+      if (amount > 0) {
+        inventory[key] -= amount;
+        left -= amount;
+        thrown += amount;
+      }
+    }
+    return thrown;
+  }
+  function trimGoodToCap(inventory, good, cap, order) {
+    const keys = Object.keys(inventory).filter((key) => stockKeyParts(key).good === good);
+    const over = goodTotal(inventory, good) - cap;
+    if (over <= 1e-9) {
+      return 0;
+    }
+    return throwAway(inventory, throwOrder(keys, order), over, {});
+  }
+  function trimToTotalCap(inventory, cap, order, keep) {
+    const over = inventoryTotal(inventory) - cap;
+    if (over <= 1e-9) {
+      return 0;
+    }
+    return throwAway(inventory, throwOrder(Object.keys(inventory), order), over, keep || {});
+  }
+  function dropEmpty(inventory) {
+    for (const key of Object.keys(inventory)) {
+      if (inventory[key] <= 0) {
+        delete inventory[key];
+      }
+    }
+  }
+  function goodsHeld(inventory) {
+    const goods = [];
+    for (const key in inventory || {}) {
+      const good = stockKeyParts(key).good;
+      if (inventory[key] > 1e-9 && !goods.includes(good)) {
+        goods.push(good);
+      }
+    }
+    return goods;
+  }
+  function listByQuality(inventory, good) {
+    const list = [];
+    for (const key in inventory || {}) {
+      const parts = stockKeyParts(key);
+      if (parts.good === good && inventory[key] > 1e-9) {
+        list.push({ quality: parts.quality, units: inventory[key] });
+      }
+    }
+    list.sort((a, b) => qualityIndex(b.quality) - qualityIndex(a.quality));
+    return list;
+  }
+
   // src/engine/economy/production.js
   function averageStaffSpeed(town, line) {
     const staff = staffOf(town, line);
@@ -2301,7 +2460,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function reserveMaterial(town, good) {
     const material = LOCAL_MATERIALS[good];
     for (const supplier of linesMaking(town, good)) {
-      supplier.left = (supplier.capT || 0) + (supplier.stock || 0);
+      supplier.left = (supplier.capT || 0) + currentStock(supplier);
     }
     const buyers = material.usedFor.flatMap((product) => linesMaking(town, product));
     for (const buyer of buyers) {
@@ -2417,9 +2576,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       line.demVar = Math.pow(line.capT * 0.15, 2);
     }
     const z = 4.91 * (Math.pow(coverRatio, 0.14) - Math.pow(1 - coverRatio, 0.14));
-    const cap = storageCap(line.profile, productOf(line));
-    const target = Math.min(cap, Math.round(line.demEMA + z * Math.sqrt(Math.max(0, line.demVar))));
-    const stock = line.stock || 0;
+    const room = storageCap(line.profile, productOf(line)) - oldStockUnits(line);
+    const target = Math.min(room, Math.round(line.demEMA + z * Math.sqrt(Math.max(0, line.demVar))));
+    const stock = currentStock(line);
     line.cr = coverRatio;
     line.stockStart = stock;
     line.targetStock = target;
@@ -2427,60 +2586,83 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     line.onHand = stock + line.plan;
     line.atCap = line.plan >= line.capT - 1e-6;
   }
+  function currentStock(line) {
+    return unitsHeld(line.outputStock, productOf(line), line.quality);
+  }
+  function oldStockOf(line) {
+    const held = listByQuality(line.outputStock, productOf(line));
+    return held.filter((part) => part.quality !== line.quality);
+  }
+  function oldStockUnits(line) {
+    let units = 0;
+    for (const part of oldStockOf(line)) {
+      units += part.units;
+    }
+    return units;
+  }
+  function oldStockPrice(line, quality) {
+    const prices = line.oldStockPrices || {};
+    return prices[quality || ""] ?? line.price;
+  }
+  function sellOldStock(town, line, buyerId, quality, units, price) {
+    const good = productOf(line);
+    const paid = trade(town, line.id, buyerId, good, units, price, quality);
+    removeUnits(line.outputStock, good, quality, units);
+    line.revT = (line.revT || 0) + units * price;
+    line.oldStockSoldT = (line.oldStockSoldT || 0) + units;
+    if (unitsHeld(line.outputStock, good, quality) <= 0) {
+      dropEmpty(line.outputStock);
+      if (line.oldStockPrices) {
+        delete line.oldStockPrices[quality || ""];
+      }
+    }
+    return paid;
+  }
+  function sellOldStockAbroad(town, line) {
+    const good = productOf(line);
+    for (const part of oldStockOf(line)) {
+      const price = exportPrice(town, good, part.quality);
+      if (price == null) {
+        continue;
+      }
+      sellOldStock(town, line, "world", part.quality, part.units, price);
+      line.exportT = (line.exportT || 0) + part.units;
+    }
+  }
   function keepUnsold(line, unsold) {
     const product = productOf(line);
     let kept = 0;
     if (isStorable(product)) {
-      kept = Math.min(storageCap(line.profile, product), Math.max(0, unsold));
+      const room = storageCap(line.profile, product) - oldStockUnits(line);
+      kept = Math.min(room, Math.max(0, unsold));
     }
-    line.stock = kept;
+    setUnits(line.outputStock, product, line.quality, kept);
+    dropEmpty(line.outputStock);
     line.wasteT = (line.wasteT || 0) + Math.max(0, unsold - kept);
   }
-  function inputStockKey(good, quality) {
-    return good + "|" + (quality || "");
-  }
-  function wholeUnitsToBuy(line, key, needed) {
-    const inStock = line.inputStock[key] || 0;
-    const fromStock = Math.min(inStock, needed);
-    line.inputStock[key] = inStock - fromStock;
+  function wholeUnitsToBuy(line, good, quality, needed) {
+    const fromStock = removeUnits(line.inputStock, good, quality, needed);
     const toBuy = Math.ceil(needed - fromStock - 1e-9);
     return Math.max(0, toBuy);
   }
-  function keepLeftover(line, key, bought, stillNeeded) {
-    const left = (line.inputStock[key] || 0) + bought - stillNeeded;
-    line.inputStock[key] = Math.max(0, left);
-    capInputStock(line, key.split("|")[0]);
+  function keepLeftover(line, good, quality, bought, stillNeeded) {
+    addUnits(line.inputStock, good, quality, bought);
+    removeUnits(line.inputStock, good, quality, stillNeeded);
+    capInputStock(line, good);
   }
   function capInputStock(line, good) {
-    const cap = storageCap(line.profile, good);
-    let total = 0;
-    const keys = [];
-    for (const key in line.inputStock) {
-      if (key.split("|")[0] === good) {
-        total += line.inputStock[key];
-        keys.push(key);
-      }
-    }
-    let excess = total - cap;
-    if (excess <= 1e-9) {
+    const thrown = trimGoodToCap(line.inputStock, good, storageCap(line.profile, good), "newestFirst");
+    if (thrown <= 0) {
       return;
     }
     if (!line.inputWasteT) {
       line.inputWasteT = {};
     }
-    line.inputWasteT[good] = (line.inputWasteT[good] || 0) + excess;
-    for (const key of keys.reverse()) {
-      const removed = Math.min(excess, line.inputStock[key]);
-      line.inputStock[key] -= removed;
-      excess -= removed;
-    }
+    line.inputWasteT[good] = (line.inputWasteT[good] || 0) + thrown;
   }
   function deliverMaterial(town, buyer, made) {
     const recipe = recipeOf(buyer);
     const good = materialOf(recipe);
-    if (!buyer.inputStock) {
-      buyer.inputStock = {};
-    }
     let share;
     if (buyer.capWork > 1e-9) {
       share = Math.min(1, made / buyer.capWork);
@@ -2491,14 +2673,13 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     for (const reservation of buyer.from) {
       const needed = reservation.amount * share;
       if (needed <= 1e-12) continue;
-      const key = inputStockKey(good, reservation.quality);
-      const stockBefore = buyer.inputStock[key] || 0;
-      const toBuy = wholeUnitsToBuy(buyer, key, needed);
+      const stockBefore = unitsHeld(buyer.inputStock, good, reservation.quality);
+      const toBuy = wholeUnitsToBuy(buyer, good, reservation.quality, needed);
       const stillNeeded = needed - Math.min(stockBefore, needed);
       let fromWorld = toBuy;
       if (reservation.id !== "world" && toBuy > 0) {
         const supplier = town.byId[reservation.id];
-        const supplierHas = wholeUnitsIn((supplier.capT || 0) + (supplier.stock || 0) - (supplier.servedT || 0));
+        const supplierHas = wholeUnitsIn((supplier.capT || 0) + currentStock(supplier) - (supplier.servedT || 0));
         const fromSupplier = Math.min(toBuy, supplierHas);
         if (fromSupplier > 0) {
           sell(town, supplier, buyer.id, good, fromSupplier, reservation.price, reservation.quality);
@@ -2512,7 +2693,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         }
         trade(town, "world", buyer.id, good, fromWorld, price, reservation.quality);
       }
-      keepLeftover(buyer, key, toBuy, stillNeeded);
+      keepLeftover(buyer, good, reservation.quality, toBuy, stillNeeded);
       boughtInAll += toBuy;
     }
     if (buyer.inputs[good]) {
@@ -2546,8 +2727,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function exportOutput(town, line, made) {
     const good = productOf(line);
-    const toWorld = Math.max(0, (line.stock || 0) + made - (line.servedT || 0));
-    line.stock = 0;
+    const toWorld = Math.max(0, currentStock(line) + made - (line.servedT || 0));
+    setUnits(line.outputStock, good, line.quality, 0);
+    dropEmpty(line.outputStock);
     line.made = made;
     if (toWorld > 0) {
       sell(town, line, "world", good, toWorld, exportPrice(town, good, line.quality), line.quality);
@@ -2658,21 +2840,17 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function buyRecipe(town, line, made) {
     const recipe = recipeOf(line);
-    if (!line.inputStock) {
-      line.inputStock = {};
-    }
     for (const good in recipe.inputs) {
       if (isMaterial(good)) continue;
       const units = made * recipe.inputs[good] * line.inputScale;
       if (isUtilityGood(good)) {
         meterUse(line, good, units);
       } else if (units > 1e-12) {
-        const key = inputStockKey(good, null);
-        const stockBefore = line.inputStock[key] || 0;
-        const toBuy = wholeUnitsToBuy(line, key, units);
+        const stockBefore = unitsHeld(line.inputStock, good, null);
+        const toBuy = wholeUnitsToBuy(line, good, null, units);
         const stillNeeded = units - Math.min(stockBefore, units);
         trade(town, "world", line.id, good, toBuy, importPrice(town, good), null);
-        keepLeftover(line, key, toBuy, stillNeeded);
+        keepLeftover(line, good, null, toBuy, stillNeeded);
       }
     }
   }
@@ -3341,7 +3519,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       return;
     }
     if (sellsFromStock(line)) {
-      line.stock = (line.stock || 0) + added;
+      addUnits(line.outputStock, productOf(line), line.quality, added);
     }
     line.madeSoFar = made;
   }
@@ -3351,13 +3529,19 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     if (sellsFromStock(line)) {
       settleMaking(town, line, clock);
-      return wholeUnitsIn(line.stock || 0);
+      return wholeUnitsIn(currentStock(line));
     }
     return wholeUnitsIn((line.plan || 0) - (line.servedT || 0));
   }
+  function oldStockOnSale(town, line, quality, clock) {
+    if (!makingToday(town, line) || clock >= line.closeAt) {
+      return 0;
+    }
+    return wholeUnitsIn(unitsHeld(line.outputStock, productOf(line), quality));
+  }
   function takeSold(line, units) {
     if (sellsFromStock(line)) {
-      line.stock = (line.stock || 0) - units;
+      removeUnits(line.outputStock, productOf(line), line.quality, units);
     } else {
       line.madeSoFar = line.servedT || 0;
     }
@@ -3368,12 +3552,19 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return Math.max(line.madeSoFar || 0, unitsMadeBy(line, clock));
   }
-  function stockAt(town, line, clock) {
-    const stock = line.stock || 0;
-    if (!makingToday(town, line) || !sellsFromStock(line)) {
-      return stock;
+  function stockByQualityAt(town, line, clock) {
+    const held = { ...line.outputStock || {} };
+    if (makingToday(town, line) && sellsFromStock(line)) {
+      addUnits(held, productOf(line), line.quality, Math.max(0, unitsMadeBy(line, clock) - (line.madeSoFar || 0)));
     }
-    return stock + Math.max(0, unitsMadeBy(line, clock) - (line.madeSoFar || 0));
+    return listByQuality(held, productOf(line));
+  }
+  function stockAt(town, line, clock) {
+    let units = 0;
+    for (const part of stockByQualityAt(town, line, clock)) {
+      units += part.units;
+    }
+    return units;
   }
   function serviceCapacity(town, line) {
     const profile = line.profile;
@@ -3387,13 +3578,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
 
   // src/engine/economy/pantry.js
-  function pantryKey(good, quality) {
-    return good + ":" + (quality || "");
-  }
-  function pantryKeyParts(key) {
-    const [good, quality] = key.split(":");
-    return { good, quality: quality || null };
-  }
   function pantryCap(town, household) {
     const home = town.byId[household.home];
     if (!home || !HOME_TYPES[home.homeType]) {
@@ -3402,104 +3586,47 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return HOME_TYPES[home.homeType].pantry || 0;
   }
   function pantryUnits(household) {
-    let total = 0;
-    for (const key in household.pantry || {}) {
-      total += household.pantry[key];
-    }
-    return total;
+    return inventoryTotal(household.pantry);
   }
   function pantryFree(household, basket) {
     let setAside = 0;
     if (basket && basket.setAside) {
-      for (const key in basket.setAside) {
-        setAside += basket.setAside[key];
-      }
+      setAside = inventoryTotal(basket.setAside);
     }
     return pantryUnits(household) - setAside;
   }
-  function addToPantry(household, good, quality, units) {
-    if (!(units > 0)) {
-      return;
-    }
-    if (!household.pantry) {
-      household.pantry = {};
-    }
-    const key = pantryKey(good, quality);
-    household.pantry[key] = (household.pantry[key] || 0) + units;
-  }
   function setAsideFromPantry(household, basket, good, quality, units) {
-    const pantry = household.pantry || {};
     if (!basket.setAside) {
       basket.setAside = {};
     }
-    const keys = Object.keys(pantry).filter((key) => pantryKeyParts(key).good === good);
-    keys.sort(function(a, b) {
-      const wantedFirst = Number(pantryKeyParts(b).quality === quality) - Number(pantryKeyParts(a).quality === quality);
-      if (wantedFirst) {
-        return wantedFirst;
-      }
-      return qualityIndex(pantryKeyParts(b).quality) - qualityIndex(pantryKeyParts(a).quality);
-    });
-    const taken = [];
-    let wanted = units;
-    for (const key of keys) {
-      if (wanted <= 0) {
-        break;
-      }
-      const free = pantry[key] - (basket.setAside[key] || 0);
-      const take = Math.min(free, wanted);
-      if (take > 0) {
-        basket.setAside[key] = (basket.setAside[key] || 0) + take;
-        taken.push({ quality: pantryKeyParts(key).quality, units: take });
-        wanted -= take;
-      }
+    const options = { otherQualities: true, spokenFor: basket.setAside };
+    const picked = pickUnits(household.pantry, good, quality, units, options);
+    for (const part of picked) {
+      addUnits(basket.setAside, good, part.quality, part.units);
     }
-    return taken;
+    return picked;
   }
   function cookFromPantry(town, household) {
-    const pantry = household.pantry || {};
     const basket = household.basket;
     let cooked = 0;
     if (basket && basket.setAside) {
       for (const key in basket.setAside) {
-        const units = Math.min(pantry[key] || 0, basket.setAside[key]);
-        pantry[key] = (pantry[key] || 0) - units;
-        cooked += units;
+        const parts = stockKeyParts(key);
+        cooked += removeUnits(household.pantry, parts.good, parts.quality, basket.setAside[key]);
       }
       basket.setAside = {};
     }
     trimPantryToCap(town, household);
-    household.pantry = pantry;
     return cooked;
   }
   function trimPantryToCap(town, household) {
-    const pantry = household.pantry || {};
     const basket = household.basket;
     let setAside = {};
     if (basket && basket.day === town.day && basket.setAside) {
       setAside = basket.setAside;
     }
-    let over = pantryUnits(household) - pantryCap(town, household);
-    let thrownAway = 0;
-    const worstFirst = Object.keys(pantry).sort((a, b) => qualityIndex(pantryKeyParts(a).quality) - qualityIndex(pantryKeyParts(b).quality));
-    for (const key of worstFirst) {
-      if (over <= 0) {
-        break;
-      }
-      const free = pantry[key] - (setAside[key] || 0);
-      const thrown = Math.min(free, over);
-      if (thrown > 0) {
-        pantry[key] -= thrown;
-        over -= thrown;
-        thrownAway += thrown;
-      }
-    }
-    for (const key of Object.keys(pantry)) {
-      if (pantry[key] <= 0) {
-        delete pantry[key];
-      }
-    }
-    household.pantry = pantry;
+    const thrownAway = trimToTotalCap(household.pantry, pantryCap(town, household), "worstFirst", setAside);
+    dropEmpty(household.pantry);
     return thrownAway;
   }
   function pantryRunningLow(household, basket, cookingToday) {
@@ -3517,7 +3644,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const cap = pantryCap(town, household);
     const units = Math.min(cap, Math.max(portions, Math.round(cap * (share.from + fraction * (share.to - share.from)))));
     household.pantry = {};
-    addToPantry(household, "groceries", quality, units);
+    addUnits(household.pantry, "groceries", quality, units);
   }
 
   // src/engine/economy/shopping.js
@@ -3555,6 +3682,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           q: satisfaction(kind.quality)
         });
       }
+      options.push(...oldStockOptions(town, good));
     }
     const timeCost = outsideTimeCost(town, household);
     for (const good of SHOP_GOODS) {
@@ -3574,6 +3702,28 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
     }
     return options.filter((option) => option.tradePrice === void 0 ? option.price > 0 : option.tradePrice > 0);
+  }
+  function oldStockOptions(town, good) {
+    const options = [];
+    for (const line of linesMaking(town, good)) {
+      if (!sellsFromStock(line)) {
+        continue;
+      }
+      for (const part of oldStockOf(line)) {
+        options.push({
+          key: "oldStock:" + line.id + ":" + part.quality,
+          good,
+          quality: part.quality,
+          adds: line.adds,
+          addsKey: line.addsKey,
+          firm: line,
+          price: oldStockPrice(line, part.quality),
+          q: satisfaction(part.quality),
+          oldStock: true
+        });
+      }
+    }
+    return options;
   }
   function shoppingBudget(town, household, home, wants, options, utilities, pantryValue2) {
     const shopping = SETTINGS.shopping;
@@ -3671,7 +3821,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     function totalCost() {
       return moneySpent;
     }
-    function addUnits(choiceIndex, units2) {
+    function addUnits2(choiceIndex, units2) {
       const choice = choices[choiceIndex];
       unitsPerChoice[choiceIndex] += units2;
       moneySpent += units2 * options[choice.optionIndex].price;
@@ -3760,13 +3910,13 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           if (best < 0) {
             const part = cheapestAffordablePart(candidates, units2, totalCost());
             if (part.units > 1e-6) {
-              addUnits(part.choiceIndex, part.units);
+              addUnits2(part.choiceIndex, part.units);
               slots.push({ choiceIndex: part.choiceIndex, units: part.units, candidates });
             }
             unaffordable.add(needKey);
             continue;
           }
-          addUnits(best, units2);
+          addUnits2(best, units2);
           slots.push({ choiceIndex: best, units: units2, candidates });
           unitsLeft[rowKey] -= units2;
           filledOne = true;
@@ -3775,7 +3925,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     function makeSteps(steps) {
       for (const step of steps) {
-        addUnits(step.choiceIndex, step.units);
+        addUnits2(step.choiceIndex, step.units);
       }
     }
     function scoreChange(steps) {
@@ -3955,8 +4105,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function pantryValue(household, options) {
     let value = 0;
     for (const key in household.pantry || {}) {
-      const [good, quality] = key.split(":");
-      const sameKind2 = options.filter((option) => option.good === good && (option.quality || "") === quality);
+      const parts = stockKeyParts(key);
+      const sameKind2 = options.filter((option) => option.good === parts.good && (option.quality || null) === parts.quality);
       sameKind2.sort((a, b) => Number(Boolean(b.firm)) - Number(Boolean(a.firm)));
       if (sameKind2.length) {
         value += household.pantry[key] * (sameKind2[0].tradePrice ?? sameKind2[0].price);
@@ -4239,6 +4389,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return Math.max(0, Math.floor(money2 / price + 1e-9));
   }
   function buyFromPlaces(town, household, option, units, maxSpend, clock, countTurnedAway) {
+    if (option.oldStock) {
+      return buyOldStock(town, household, option, units, maxSpend, clock);
+    }
     const usualPlace = option.firm;
     const optionSatisfaction = option.q;
     function usualThenMostAppealing(a, b) {
@@ -4277,6 +4430,19 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
     }
     return { bought: units - unitsLeft, from, turned };
+  }
+  function buyOldStock(town, household, option, units, maxSpend, clock) {
+    const line = option.firm;
+    const cash = Math.max(0, Math.min(maxSpend, household.cash));
+    const affordable = Math.min(units, wholeUnitsFor(cash, option.price));
+    const onSale = oldStockOnSale(town, line, option.quality, clock);
+    const canBuy = Math.min(affordable, onSale);
+    const from = [];
+    if (canBuy > 0) {
+      sellOldStock(town, line, household.id, option.quality, canBuy, option.price);
+      from.push({ id: line.id, good: option.good, quality: option.quality, units: canBuy });
+    }
+    return { bought: canBuy, from, turned: onSale < affordable - 1e-6 };
   }
 
   // src/engine/economy/errands.js
@@ -4439,9 +4605,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       for (const part of purchase.from) {
         const asBought = optionAtQuality(option, part.quality);
         if (errand.run) {
-          addToPantry(household, option.good, part.quality, part.units);
-          const setAsideKey = pantryKey(option.good, part.quality);
-          basket.setAside[setAsideKey] = (basket.setAside[setAsideKey] || 0) + part.units;
+          addUnits(household.pantry, option.good, part.quality, part.units);
+          addUnits(basket.setAside, option.good, part.quality, part.units);
         }
         handOutToItems(basket, asBought, part.units, items);
         addUnitsAt(town, unitsByPlace, part);
@@ -4489,7 +4654,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const purchase = buyOption(town, household, basket, option, units, clock, maxSpend, false);
     basket.moneyLeft = moneyLeftBefore;
     for (const part of purchase.from) {
-      addToPantry(household, option.good, part.quality, part.units);
+      addUnits(household.pantry, option.good, part.quality, part.units);
       addUnitsAt(town, unitsByPlace, part);
     }
   }
@@ -5094,6 +5259,33 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       decide(town, business, `Opened by an outside company, ${what}, ${why}. ${plan}`);
     }
     return business;
+  }
+  function changeQuality(town, business, quality) {
+    const oldQuality = business.quality;
+    if (quality === oldQuality || !typeQualities(business.type).includes(quality)) {
+      return false;
+    }
+    for (const line of business.lines) {
+      settleMaking(town, line, town.clock);
+      const moved = currentStock(line);
+      if (moved > 0) {
+        if (!line.oldStockPrices) {
+          line.oldStockPrices = {};
+        }
+        line.oldStockPrices[oldQuality || ""] = line.price;
+        if (line.onHand != null) {
+          line.onHand -= moved;
+        }
+      }
+    }
+    business.quality = quality;
+    for (const line of business.lines) {
+      line.price = openingPrice(town, line);
+      line.priceLogged = line.price;
+    }
+    town.index.invalidate();
+    decide(town, business, `Changed from ${qualityLabel(oldQuality)} to ${qualityLabel(quality)}; what it had made already keeps its quality and is sold first, at its old price`);
+    return true;
   }
 
   // src/engine/economy/pricing.js
@@ -7156,6 +7348,22 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       return openBusiness(town, type, "opened by the player", chosenQuality);
     },
     /**
+     * Debug: changes the quality a business makes. Its stock keeps the quality it was made at and is sold first, at its
+     * old price (see changeQuality).
+     *
+     * @param {Town} town - the simulation state
+     * @param {string} businessId - the business's id
+     * @param {string} quality - e.g. 'good'
+     * @returns {boolean} true if it changed
+     */
+    changeQuality(town, businessId, quality) {
+      const business = town.byId[businessId];
+      if (!business || business.kind !== "firm" || !business.open) {
+        return false;
+      }
+      return changeQuality(town, business, quality);
+    },
+    /**
      * Opens a furniture workshop.
      *
      * @param {Town} town - the simulation state
@@ -7883,7 +8091,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     "cr",
     "stockStart",
     "targetStock",
-    "stock",
+    "outputStock",
+    "oldStockSoldT",
     "exportPays",
     "exportInputs"
   ];
@@ -7893,6 +8102,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       for (const field of LAST_DAY_FIELDS) {
         kept[field] = line[field];
       }
+      kept.outputStock = { ...line.outputStock || {} };
+      kept.madeQuality = line.quality;
       line.lastDay = kept;
     }
   }
@@ -7907,6 +8118,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       seller.unmetT = 0;
       seller.wasteT = 0;
       seller.inputWasteT = {};
+      seller.oldStockSoldT = 0;
       seller.capT = 0;
       seller.made = 0;
       seller.revT = 0;
@@ -7967,10 +8179,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (!materialOf(recipeOf(line))) line.made = line.servedT;
     }
     for (const line of exporters) {
+      sellOldStockAbroad(town, line);
       if (line.exportPays) {
         exportOutput(town, line, line.capT);
       } else {
-        const stock = line.stock || 0;
+        const stock = currentStock(line);
         const made = Math.min(line.capT, Math.max(0, Math.ceil((line.servedT || 0) - 1e-9) - stock));
         line.made = made;
         keepUnsold(line, stock + made - (line.servedT || 0));
@@ -10375,7 +10588,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const peopleIcons = people2.join("") || none;
     let plan = "";
     if (line.targetStock != null && SHOP_GOODS.includes(product)) {
-      plan = `<p class="facts">Had ${shortNumber(line.stockStart || 0)} in stock that morning and made ${shortNumber(line.plan || 0)} through the day towards a target of ${shortNumber(line.targetStock)} (a forecast of ${shortNumber(line.demEMA)} customers, covering demand on ${percentText(line.cr)} of days; leftovers are kept) · ${shortNumber(line.stock || 0)} kept that night</p>`;
+      plan = `<p class="facts">Had ${shortNumber(line.stockStart || 0)} in stock that morning and made ${shortNumber(line.plan || 0)} through the day towards a target of ${shortNumber(line.targetStock)} (a forecast of ${shortNumber(line.demEMA)} customers, covering demand on ${percentText(line.cr)} of days; leftovers are kept) · ${shortNumber(goodTotal(line.outputStock, product))} kept that night</p>`;
     } else if (line.plan != null && SHOP_GOODS.includes(product)) {
       plan = `<p class="facts">Planned ${shortNumber(line.plan)} that morning from a forecast of ${shortNumber(line.demEMA)} customers, cooked to order · aims to cover demand on ${percentText(line.cr)} of days (its margin)</p>`;
     }
@@ -10822,39 +11035,59 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return `<span class="capbar stockbar" aria-hidden="true"><span class="now" style="width:${width}%"></span></span> <b>${shortNumber(units)}</b> <span class="muted">/ ${shortNumber(cap)}</span>`;
   }
+  function storeRows(label, title, held, cap, notes) {
+    let total = 0;
+    for (const part of held) {
+      total += part.units;
+    }
+    const rows = [`<tr><td title="${title}">${label}</td><td class="num">${stockLevel(total, cap)}</td></tr>`];
+    const goods = [];
+    for (const part of held) {
+      if (!goods.includes(part.good)) {
+        goods.push(part.good);
+      }
+    }
+    for (const part of held) {
+      if (!part.quality) {
+        continue;
+      }
+      let name = qualityChip(part.quality);
+      if (goods.length > 1) {
+        name += ` ${GOODS[part.good].label.toLowerCase()}`;
+      }
+      rows.push(`<tr class="kq"><td>${name}</td><td class="num">${unitsOf(part.units, part.good)}</td></tr>`);
+      if (notes[part.quality]) {
+        rows.push(`<tr class="kq note"><td colspan="2">${notes[part.quality]}</td></tr>`);
+      }
+    }
+    return rows.join("");
+  }
   function lineStock(liveLine) {
     const town = app.town;
     const line = lastDayOf(liveLine);
     const product = productOf(line);
     const recipe = recipeOf(line);
-    const productBadge = goodBadge(product, line.quality);
     const kept = [];
     if (isStorable(product)) {
-      const now = stockAt(town, liveLine, town.clock);
-      kept.push(`<tr><td>${productBadge} ${goodName(product, line.quality)}</td><td class="num">${stockLevel(now, storageCap(line.profile, product))}</td></tr>`);
+      const held = stockByQualityAt(town, liveLine, town.clock);
+      const notes = {};
+      for (const part of held) {
+        if (part.quality !== liveLine.quality) {
+          notes[part.quality || ""] = `made before the change to ${qualityName(liveLine.quality)}: sold first, at its old price of ${priceText(oldStockPrice(liveLine, part.quality))}`;
+        }
+      }
+      const label = `${goodBadge(product, null)} ${GOODS[product].label}`;
+      const title = "What it made and hasn’t sold yet";
+      kept.push(storeRows(label, title, held.map((part) => ({ good: product, ...part })), storageCap(line.profile, product), notes));
     }
     for (const good of Object.keys(recipe.inputs)) {
       if (!isStorable(good)) {
         continue;
       }
-      let total = 0;
-      const byQuality = [];
-      for (const key in liveLine.inputStock || {}) {
-        const [stockGood, quality] = key.split("|");
-        const units = liveLine.inputStock[key];
-        if (stockGood !== good) {
-          continue;
-        }
-        total += units;
-        if (units > 5e-3) {
-          byQuality.push(`${unitsOf(units, good)} ${goodName(good, quality || null)}`);
-        }
-      }
-      let title = `Input: whole units are bought, and what isn't used is kept`;
-      if (byQuality.length) {
-        title += ` (${byQuality.join(", ")})`;
-      }
-      kept.push(`<tr><td title="${title}">${goodBadge(good, null)} ${GOODS[good].label} <small class="muted">(input)</small></td><td class="num">${stockLevel(total, storageCap(line.profile, good))}</td></tr>`);
+      const held = listByQuality(liveLine.inputStock, good).map((part) => ({ good, ...part }));
+      const label = `${goodBadge(good, null)} ${GOODS[good].label} <small class="muted">(input)</small>`;
+      const title = "Input: whole units are bought, and what isn’t used is kept";
+      kept.push(storeRows(label, title, held, storageCap(line.profile, good), {}));
     }
     let keptHtml = `<p class="facts">Keeps nothing overnight: <span class="gb service"><span class="gbi">${goodIcon(product)}</span></span> ${GOODS[product].label.toLowerCase()} is a service, made and used the same day.</p>`;
     if (kept.length) {
@@ -10900,8 +11133,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const made = line.made || 0;
     const sold = line.servedT || 0;
     const waste = line.wasteT || 0;
-    rows.push(`<tr><td>made</td><td>${productBadge} ${goodName(product, line.quality)}</td><td class="num">${unitsOf(made, product)}</td></tr>`);
+    const madeQuality = line.madeQuality === void 0 ? line.quality : line.madeQuality;
+    rows.push(`<tr><td>made</td><td>${goodBadge(product, madeQuality)} ${goodName(product, madeQuality)}</td><td class="num">${unitsOf(made, product)}</td></tr>`);
     rows.push(`<tr><td>sold</td><td></td><td class="num">${unitsOf(sold, product)}</td></tr>`);
+    if ((line.oldStockSoldT || 0) > 0) {
+      rows.push(`<tr><td>sold</td><td>older stock, at its own quality and price</td><td class="num">${unitsOf(line.oldStockSoldT, product)}</td></tr>`);
+    }
     if (waste > 0.05) {
       let why = "unsold at closing";
       if (isStorable(product)) {
@@ -11258,6 +11495,28 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return number + "th";
   }
+  function pantryTable(household) {
+    const town = app.town;
+    const held = [];
+    for (const good of goodsHeld(household.pantry)) {
+      for (const part of listByQuality(household.pantry, good)) {
+        held.push({ good, quality: part.quality, units: part.units });
+      }
+    }
+    const label = `${goodBadge("groceries", null)} Groceries at home`;
+    const title = "The pantry: cooking uses it up each night, and the shopper fills it when it runs low";
+    const rows = storeRows(label, title, held, pantryCap(town, household), {});
+    let setAside = "";
+    const basket = household.basket;
+    if (basket && basket.day === town.day && basket.setAside) {
+      const units = inventoryTotal(basket.setAside);
+      if (units > 0) {
+        setAside = ` · ${shortNumber(units)} set aside for tonight’s cooking`;
+      }
+    }
+    const note = `<p class="facts">Cooking uses them up each night, and the shopper fills the pantry when it runs low${setAside}</p>`;
+    return `<table class="ledger kept">${rows}</table>${note}`;
+  }
   function wentWithoutText(household) {
     const town = app.town;
     const shopping = household.shopping || {};
@@ -11556,9 +11815,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         label: "Overview",
         render: function() {
           const decisions = decisionList(household, 6) || '<p class="facts">None yet.</p>';
-          const pantry = `Groceries at home: <b>${pantryUnits(household)}</b> of ${pantryCap(town, household)} bags (the pantry; cooking uses them up each night, and the shopper fills it when it runs low)`;
-          const wentWithout = facts([wentWithoutText(household), pantry]);
-          return keyNumbers + statusLine(tone, text) + wentWithout + basicNeedBars(household, basics) + `<h3>Recent decisions</h3>` + decisions;
+          const wentWithout = facts([wentWithoutText(household)]);
+          return keyNumbers + statusLine(tone, text) + wentWithout + pantryTable(household) + basicNeedBars(household, basics) + `<h3>Recent decisions</h3>` + decisions;
         }
       },
       {
@@ -13069,6 +13327,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       ["Wants", "a need’s amount is a rate: the whole part every day, the fraction a fresh chance each day", "drawn once a day for each person; a weekly rate is spread over its 7 days, and a weekly want missed today doesn’t carry over"],
       ["Services", "power, water, meals and coffee: never kept", "a buyer who needs part of a unit buys a whole one; a business’s power and water come through one meter for the building, rounded up once a day and split between its lines by use; a part-made meal or cup at closing is lost"],
       ["Storable goods", "kept up to each line’s storage cap (the catalogue above)", "inputs are bought in whole units and what isn’t used is kept; unsold output is kept, thrown away only over the cap; part of a unit’s work carries over"],
+      ["Stores", "a business’s output and inputs and a home’s pantry are kept the same way: units by good and quality, up to a cap", "a business’s caps are one for each good; a pantry’s is one for all its groceries; cards list each quality with its chip and the total against the cap"],
+      ["Old stock", "keeps the quality it was made at when a business changes quality", "sold first: a shop offers it as a choice of its own at its old quality and price until it’s gone; an exporter sends it abroad at the next rollover"],
       ["Target stock", `a grocery tops its stock up each morning to its forecast plus a margin covering demand on ${percentPrecise(SETTINGS.stock.cover)} of days`, "at most its storage cap; lines that export keep none, since the outside world buys what the town doesn’t"],
       ["Rounding", "unit cost includes the power and water paid for but not used (30-day billed ÷ used)", "shown on each business’s Production tab"]
     ]) + settingsSection("Households", householdRows()) + settingsSection("Needs and wants (config/needs.jsonc), in order", needsRows()) + settingsSection("Prices and wages", pricesAndWagesRows()) + settingsSection("Business decisions", businessDecisionRows()) + settingsSection("The clock and people’s days", clockRows()) + settingsSection("Homes", homeRows()) + settingsSection("The outside world", outsideWorldRows());
@@ -13706,7 +13966,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     document.querySelector("#zoom-out").addEventListener("click", () => zoomBy(1 / 1.5));
     document.querySelector("#fit").addEventListener("click", frameVillage);
     window.addEventListener("resize", positionCard);
-    window.tinyTown = { app, anchorRect, selectNode, setSpeed, drawnPeople, advanceMinutes, stockAt };
+    window.tinyTown = { app, anchorRect, selectNode, setSpeed, drawnPeople, advanceMinutes, stockAt, actions };
     startOver();
     requestAnimationFrame(function(time) {
       loop.last = time;

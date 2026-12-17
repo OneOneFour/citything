@@ -19,6 +19,7 @@ export * from './core/ledger.js';
 
 export * from './economy/market.js';
 export * from './economy/choice.js';
+export * from './economy/inventory.js';
 export * from './economy/production.js';
 export * from './economy/making.js';
 export * from './economy/pantry.js';
