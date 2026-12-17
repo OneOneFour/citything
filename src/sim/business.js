@@ -1,6 +1,6 @@
 // business.js: Businesses' slow decisions: each production line's wage, hiring, pay cuts and layoffs; the business's
 // closing (and reopening); and new businesses opening. A business's lines decide separately, but share one till: a line
-// that loses money cuts pay and lays off, while only the business as a whole goes bankrupt.
+// that loses money cuts pay and lays off, while only the business as a whole closes, by a daily chance once in debt.
 
 import { formatPrice, percent } from './util.js';
 import {
@@ -132,8 +132,8 @@ export function affordableWage(town, line, workerCount) {
 // --- a business's daily decisions
 
 /**
- * A business's decisions for the day, in order: a closed one may reopen or disappear; an open one ages, counts its days
- * of losses, lets each production line make its own decisions (lineDecisions), may go bankrupt, and records each
+ * A business's decisions for the day, in order: a closed one may reopen or disappear; an open one ages, lets each
+ * production line make its own decisions (lineDecisions), may close if it is in debt (considerClosing), and records each
  * line's status.
  *
  * @param {Town} town - the simulation state
@@ -146,17 +146,15 @@ export function businessDecisions(town, business) {
     return;
   }
   business.age++;
-  business.lossDays = business.profitEMA < 0 ? business.lossDays + 1 : 0;
 
   // each line's staff today; lineDecisions edits these lists in place as people leave
   const staffByLine = new Map();
   for (const line of business.lines) {
     const staff = staffOf(town, line);
     staffByLine.set(line, staff);
-    const closed = lineDecisions(town, line, staff);
-    if (closed) return;
+    lineDecisions(town, line, staff);
   }
-  considerBankruptcy(town, business);
+  considerClosing(town, business);
   for (const line of business.lines) {
     line.status = statusOf(town, line, staffByLine.get(line));
   }
@@ -169,12 +167,11 @@ export function businessDecisions(town, business) {
  * @param {Town} town - the simulation state
  * @param {Line} line - the production line deciding
  * @param {Array<Household>} staff - its staff today; edited in place as people leave
- * @returns {boolean} true if the business closed (and so makes no more decisions today)
+ * @returns {void}
  */
 export function lineDecisions(town, line, staff) {
   if (line.wanted > staff.length) {
-    const closed = setWageWhileHiring(town, line, staff);
-    if (closed) return true;
+    setWageWhileHiring(town, line, staff);
   } else {
     line.vacantDays = 0;
     cutPayIfNeeded(town, line, staff);
@@ -185,7 +182,6 @@ export function lineDecisions(town, line, staff) {
   if (staff.length === 0) line.wanted = 1;      // with no staff at all, it starts again from one worker
   considerMakingLess(town, line, staff);
   considerLayoff(town, line, staff, short);
-  return false;
 }
 
 /**
@@ -209,7 +205,6 @@ function decideWhileClosed(town, business) {
     business.open = true;
     business.closedDays = 0;
     business.age = 0;
-    business.lossDays = 0;
     business.profitEMA = 0;
     // its lines start afresh too
     for (const line of business.lines) {
@@ -226,12 +221,13 @@ function decideWhileClosed(town, business) {
 
 /**
  * Wages while hiring: the pricing rule from the buyer's side. A job left unfilled means labour is scarce, so the
- * line's wage rises. A job nobody takes for long enough is withdrawn; a business nobody will work at at all closes.
+ * line's wage rises, up to what it can afford. A line with some staff withdraws a job nobody takes for long enough; a
+ * line with none never gives up (and never closes its business): it keeps the job open.
  *
  * @param {Town} town - the simulation state
  * @param {Line} line - a production line that wants more staff than it has
  * @param {Array<Household>} staff - its staff today
- * @returns {boolean} true if the business closed (and so makes no more decisions today)
+ * @returns {void}
  */
 function setWageWhileHiring(town, line, staff) {
   const wages = SETTINGS.wages;
@@ -265,13 +261,6 @@ function setWageWhileHiring(town, line, staff) {
     line.vacantDays = 0;
     decide(town, line, `Stopped trying to hire: the job went unfilled for ${wages.giveUpAfterDays} days`);
   }
-  // the business closes only when no one works on any of its lines
-  const nobodyAtTheBusiness = staffOf(town, line.business).length === 0;
-  if (staff.length === 0 && nobodyAtTheBusiness && line.vacantDays > wages.giveUpAfterDays && line.open) {
-    closeBusiness(town, line.business, `no one would work there for ${wages.giveUpAfterDays} days`);
-    return true;
-  }
-  return false;
 }
 
 /**
@@ -466,17 +455,34 @@ function considerLayoff(town, line, staff, short) {
 }
 
 /**
- * Bankruptcy: a month of losses and deep in debt (the business as a whole, with all its lines). A closed utility's
- * customers buy from outside instead.
+ * The daily chance a business closes: none while its cash is above zero; once in debt, perCapital × (debt ÷ the
+ * capital it opened with), at most maxDaily. More capital at opening gives a longer cushion before it gets into debt,
+ * and makes the same debt less of a risk.
+ *
+ * @param {Business} business - the business
+ * @returns {number} the chance of closing today, from 0 to maxDaily
+ */
+export function closingChance(business) {
+  const closing = SETTINGS.closing;
+  if (!(business.cash < 0)) return 0;
+  const debtShare = -business.cash / Math.max(1, business.openingCost);
+  return Math.min(closing.maxDaily, closing.perCapital * debtShare);
+}
+
+/**
+ * Closing (the business as a whole, with all its lines): once in debt, a daily chance that grows with the debt
+ * (closingChance). A closed utility's customers buy from outside instead.
  *
  * @param {Town} town - the simulation state
  * @param {Business} business - the business deciding
  * @returns {void}
  */
-function considerBankruptcy(town, business) {
-  const closing = SETTINGS.closing;
-  if (business.cash < closing.cashBelow && business.lossDays > closing.lossDays && business.age > closing.minAgeDays) {
-    closeBusiness(town, business, `a month of losses and over $${Math.round(-closing.cashBelow)} in debt`);
+function considerClosing(town, business) {
+  const chance = closingChance(business);
+  if (chance > 0 && town.rng() < chance) {
+    const debt = -business.cash;
+    const capital = business.openingCost;
+    closeBusiness(town, business, `$${Math.round(debt)} in debt, ${percent(debt / capital)} of the $${capital} it opened with`);
   }
 }
 

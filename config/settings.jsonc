@@ -91,9 +91,9 @@
   // Wages move in steps. A new business offers startBelowLowest under the lowest wage paid in town (when people are out of
   // work it fills at that, so wages drift down). Every raiseAfterVacantDays nobody takes a job, it raises its offer by
   // raiseStep, but never above (1 − keepShare) of what each worker brings in (what it expects to sell × its margin before
-  // wages, shared over its staff). A job unfilled for giveUpAfterDays is withdrawn. A business that's losing money, or pays
-  // more than each worker brings in, cuts its wage by cutShare at most once every cutEveryDays (never below the starting
-  // offer); every worker then checks the open jobs at once, and leaves for one that pays more. A business with no staff
+  // wages, shared over its staff). A job unfilled for giveUpAfterDays is withdrawn from a line that has some staff; a line
+  // with none never gives up. A line that's losing money, or pays more than each worker brings in, cuts its wage by cutShare at most once every cutEveryDays (never below the starting
+  // offer); every worker then checks the open jobs at once, and leaves for one that pays more. A line with no staff
   // offers poachPremium over the town's median wage only when it has to poach (nobody out of work, no free home). Employers
   // counter-offer a worker leaving for better pay when they could pay all the staff they employ or want that much and
   // still make money. Each line's baseWage (the business catalogue in economy.jsonc) is only the starting town's wage and a
@@ -112,7 +112,11 @@
   // everything the town buys, with spareShare to spare, and anything extra would only be exported at a price that, less
   // inputs, doesn't cover the wage); dailyChance a day, one at a time.
   "layoffs": {"dailyChance": 0.04, "lossShareOfWage": 0.15, "spareShare": 0.25},
-  "closing": {"cashBelow": -800, "lossDays": 30, "minAgeDays": 90, "goneAfterDays": 5},
+  // A business runs on its capital: what it opened with (its catalogue entry's openingCost) is its cushion. Once its cash
+  // is below zero, each day it has a chance of closing: perCapital × (debt ÷ opening capital), at most maxDaily. So a
+  // business $900 in debt that opened with $900 closes with a 1% chance a day, one $4,500 in debt with 5%. A closed
+  // business is gone after goneAfterDays (a closed logging camp can reopen instead; see world.loggingReopen).
+  "closing": {"perCapital": 0.01, "maxDaily": 0.10, "goneAfterDays": 5},
   "dividends": {"buffer": 1500, "share": 0.15},
 
   // Condition falls by decayPerDay times the share of the day's upkeep that wasn't paid. Owners pay upkeep when they can

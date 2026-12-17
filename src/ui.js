@@ -1,5 +1,5 @@
 import {
-  BUSINESS_TYPES, ECONOMY, FOOD_GOODS, GOODS, HOMES, LOCAL_MATERIALS, QUALITIES, QUALITY_KEYS, RECIPES, UTILITIES,
+  BUSINESS_TYPES, ECONOMY, FOOD_GOODS, closingChance, GOODS, HOMES, LOCAL_MATERIALS, QUALITIES, QUALITY_KEYS, RECIPES, UTILITIES,
   SETTINGS, STARTING_TOWNS, WANTS, WORLD, actions, createTown, businesses, freeHomes, households, isExporter,
   isLocalOnly, isOpen, isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, productOf, materialOf,
   affordableWage, maxWorkersOf, percent, qualityIndex, qualityLabel, qualityRecipe, recipeOf, recipeQualities,
@@ -296,11 +296,11 @@ function limitPhrase(n){
   return '';
 }
 function firmStatus(n){
-  const st=staffOf(S,n).length, Cl=SETTINGS.closing;
-  if(!n.open){ const d=(n.decisions.find(x=>/^Closed/.test(x.text))||{}).day; return ['bad', `Closed${d?` on day ${d}`:''}: a month of losses and debt.`]; }
+  const st=staffOf(S,n).length;
+  if(!n.open){ const closedAt=n.decisions.find(x=>/^Closed/.test(x.text))||{}; return ['bad', `${closedAt.day?`Day ${closedAt.day}: `:''}${closedAt.text||'Closed'}.`]; }
   let tone, s;
   if(!st){ tone='bad'; const mw=affordableWage(S,n); s=`Idle: no staff. Offers $${Math.round(n.wage)} a day${isFinite(mw)?`, can afford up to $${Math.round(mw)}`:''}.`; }
-  else if(n.profitEMA<0){ tone='bad'; s=`Losing $${Math.round(-n.profitEMA)} a day`+(n.lossDays>5?` for ${n.lossDays} days; closes at ${Cl.lossDays} if debt passes $${-Cl.cashBelow}.`:'.'); }
+  else if(n.profitEMA<0){ tone='bad'; s=`Losing $${Math.round(-n.profitEMA)} a day`+(n.cash<0?`; ${money(-n.cash)} in debt, a ${pcs(closingChance(n))} chance a day of closing.`:'.'); }
   else { tone='good'; s=`Making $${Math.round(n.profitEMA)} a day.`; }
   let a='';
   const free = households(S).some(h=>!h.job) || freeHomes(S).length;
@@ -953,7 +953,7 @@ function renderSettings(){
       ['Hire', `when workers are what limits output and it keeps selling out, or making over ${pcs(SETTINGS.hiring.profitShareOfWage)} of a wage a day at ${pcs(SETTINGS.hiring.minUse)} of capacity`, 'up to its crew cap'],
       ['Lay off', `when losing more than ${pcs(SETTINGS.layoffs.lossShareOfWage)} of a wage a day, or to make less: when the last worker's output isn't worth their wage`, 'one fewer could still make everything the town buys, and anything extra would only be exported at a price that, less inputs, doesn\'t cover the wage'],
       ['Pay cuts', `${pcs(SETTINGS.wages.cutShare)} at a time, at most once every ${SETTINGS.wages.cutEveryDays} days, while losing money or paying more than each worker brings in`, 'never below the starting offer; every worker then checks the open jobs and leaves for one that pays more'],
-      ['Close', `after ${SETTINGS.closing.lossDays} days of losses with over ${money(-SETTINGS.closing.cashBelow)} of debt, once at least ${SETTINGS.closing.minAgeDays} days old`, ''],
+      ['Close', `once in debt: a chance a day of ${pcs(SETTINGS.closing.perCapital)} for each opening capital's worth of debt, at most ${pcs(SETTINGS.closing.maxDaily)}`, 'a business runs on the capital it opened with; a line nobody will work at keeps its job open and never closes the business'],
       ['Profits paid out', `${pcs(SETTINGS.dividends.share)} a day of cash above ${money(SETTINGS.dividends.buffer)}`, 'to the owner, in town or outside'],
       ['New shops and restaurants', `when a kind has none, or every one of a quality keeps selling out (${pcs(E.dailyChance)} chance a day)`, ''],
       ['New qualities', `when a quality no one in town makes looks profitable by more than ${pcs(E.newQualityMinProfitShareOfWage)} of a wage a day (${pcs(E.newQualityDailyChance)} chance a day)`, 'shops, restaurants, farms and utilities; a new business picks the quality with the best expected profit']]) +
