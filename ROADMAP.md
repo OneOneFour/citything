@@ -30,6 +30,10 @@ Target: a playable prototype of a ~100-person village on a top-down grid. People
 | Opening hours (Phase 2) | **Per production line** in the catalogue (e.g. café kitchen 7–15, coffee bar 7–12, diner 11–22, grocery 8–20); staff work those hours and customers buy only while it's open. Shifts maybe later. **Profit, pricing and hiring stay on the daily clock** (whole-day totals): a shop shut at night never looks like it's losing money. |
 | Shopping (Phase 2) | **The household plans each morning as now; trips are per person:** one adult does the grocery run, each person eats their own meals out, coffee on the way to work. |
 | Movement (Phase 2) | **Walking only** until cars (Phase 6). |
+| Households (Phase 2) | **Singles and couples** drawn from a mix; both adults in a couple can work. |
+| Carrying (Phase 2) | **People walk and carry everything.** Shoppers carry their shopping; between businesses **the seller's staff deliver** on foot, their walking time coming out of their shift. Each good has a **carry** amount (units per person per trip) in config; big orders take several trips. Power and water still come **through the network**. Households stop buying trips; transport leaves the recipes (real carrying replaces it). |
+| Outside shopping (Phase 2) | Households can **walk to the edge of the map** to buy imports; it takes long, so it's rare. |
+| On the map (Phase 2) | People walk; **business-to-business freight is drawn as vans** on the roads (still costing the carriers' time) until real vans in Phase 6. |
 | Children & seniors | **Not in Phase 2:** Phase 2 has adults only; children and seniors arrive with the school in Phase 3. |
 | Closing | **Only through debt:** in debt, a daily chance of closing = 1% × debt ÷ opening capital (max 10%). No fixed loss or no-staff deadlines; an unstaffed line keeps trying to hire. |
 | Government | **Early, but no politics.** The town runs under a county-style authority that can do broadly what it likes; politics comes as the town grows. |
