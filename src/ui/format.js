@@ -1,0 +1,427 @@
+// format.js: Shared formatting for the page: money, prices, percentages, quantities, goods with their quality marks,
+// links to nodes, and the small HTML pieces every view uses (number tiles, status lines, need bars).
+
+import { GOODS, QUALITIES, qualityLabel } from '../sim/index.js';
+import { app } from './state.js';
+
+/**
+ * Money, rounded to the dollar: "$1,234", or "−$1,234" when negative.
+ *
+ * @param {number} value - in $
+ * @returns {string} the text
+ */
+export function money(value) {
+  let sign = '$';
+  if (value < 0) {
+    sign = '−$';
+  }
+  return sign + Math.abs(value).toLocaleString('en-US', { maximumFractionDigits: 0 });
+}
+
+/**
+ * Money with its sign, coloured: green "+$12" or red "−$12".
+ *
+ * @param {number} value - in $
+ * @returns {string} the HTML
+ */
+export function signedMoney(value) {
+  let tone = 'good';
+  let sign = '+';
+  if (value < 0) {
+    tone = 'bad';
+    sign = '−';
+  }
+  const amount = Math.abs(value).toLocaleString('en-US', { maximumFractionDigits: 0 });
+  return `<span style="color:var(--${tone})">${sign}$${amount}</span>`;
+}
+
+/**
+ * A price: to the cent under $100 ("$6.50"), to the dollar from $100 ("$169").
+ *
+ * @param {number} price - in $
+ * @returns {string} the text
+ */
+export function priceText(price) {
+  if (price >= 100) {
+    return '$' + Math.round(price);
+  }
+  return '$' + (price || 0).toFixed(2);
+}
+
+/**
+ * A share as a whole percentage: 0.845 → "85%".
+ *
+ * @param {number} share - 1 = 100%
+ * @returns {string} the text
+ */
+export function percentText(share) {
+  return Math.round(share * 100) + '%';
+}
+
+/**
+ * A share as a percentage with as many decimals as it needs to show a small number: 0.003 → "0.3%", 0.25 → "25%".
+ *
+ * @param {number} share - 1 = 100%
+ * @returns {string} the text
+ */
+export function percentPrecise(share) {
+  const value = share * 100;
+  const size = Math.abs(value);
+  let shown;
+  if (size >= 10 || (Number.isInteger(Math.round(value * 10) / 10) && size >= 1)) {
+    shown = Math.round(value);
+  } else if (size >= 1) {
+    shown = Math.round(value * 10) / 10;
+  } else {
+    shown = Math.round(value * 100) / 100;
+  }
+  return shown + '%';
+}
+
+/**
+ * A number with about two significant figures: 123.4 → "123", 4.56 → "4.6", 0.456 → "0.46".
+ *
+ * @param {number} value - the number
+ * @returns {string} the text
+ */
+export function shortNumber(value) {
+  if (value >= 10) {
+    return Math.round(value).toString();
+  }
+  if (value >= 1) {
+    return (Math.round(value * 10) / 10).toString();
+  }
+  if (value >= 0.1) {
+    return (Math.round(value * 100) / 100).toString();
+  }
+  return Number(value.toPrecision(2)).toString();
+}
+
+// the fractions recipes use, written as fractions
+const FRACTIONS = { 0.25: '¼', 0.5: '½', 0.75: '¾' };
+
+/**
+ * A recipe quantity, with quarters and halves written as fractions: 1.5 → "1½", 0.75 → "¾".
+ *
+ * @param {number} value - the quantity
+ * @returns {string} the text
+ */
+export function quantity(value) {
+  const whole = Math.floor(value + 1e-9);
+  const fraction = Math.round((value - whole) * 100) / 100;
+  if (FRACTIONS[fraction]) {
+    let wholeText = '';
+    if (whole) {
+      wholeText = String(whole);
+    }
+    return wholeText + FRACTIONS[fraction];
+  }
+  return shortNumber(value);
+}
+
+/**
+ * The plural of a word: "box" → "boxes", "meal" → "meals".
+ *
+ * @param {string} word - the singular
+ * @returns {string} the plural
+ */
+export function plural(word) {
+  if (/(x|s|ch|sh)$/.test(word)) {
+    return word + 'es';
+  }
+  return word + 's';
+}
+
+/**
+ * An amount of a good in its unit: "3 meals", "1 crate".
+ *
+ * @param {number} amount - how many units
+ * @param {string} good - the good
+ * @returns {string} the text
+ */
+export function unitsOf(amount, good) {
+  const shown = shortNumber(amount);
+  let unit = plural(GOODS[good].unit);
+  if (shown === '1') {
+    unit = GOODS[good].unit;
+  }
+  return `${shown} ${unit}`;
+}
+
+/**
+ * "a meal", "a crate": a good's unit, for "$6 a meal".
+ *
+ * @param {string} good - the good
+ * @returns {string} the text
+ */
+export function perUnit(good) {
+  return `a ${GOODS[good].unit}`;
+}
+
+/**
+ * A good's icon.
+ *
+ * @param {string} good - the good
+ * @returns {string} the emoji
+ */
+export function goodIcon(good) {
+  return GOODS[good].icon;
+}
+
+/**
+ * A quality's mark: "−" for Poor, "" for Standard, "+" for Good, "++" for Enhanced.
+ *
+ * @param {string|null} quality - the quality's key
+ * @returns {string} the mark
+ */
+export function qualityMarkOf(quality) {
+  if (!quality) {
+    return '';
+  }
+  const found = QUALITIES.find(entry => entry.key === quality);
+  if (found && found.mark) {
+    return found.mark;
+  }
+  return '';
+}
+
+/**
+ * A quality's name with its mark: "Good+".
+ *
+ * @param {string|null} quality - the quality's key
+ * @returns {string} the name, or '' for none
+ */
+export function qualityName(quality) {
+  if (!quality) {
+    return '';
+  }
+  return qualityLabel(quality) + qualityMarkOf(quality);
+}
+
+/** The CSS colour token for each quality, so qualities look the same everywhere. */
+export const QUALITY_TOKEN = { poor: 'bad', standard: 'line', good: 'good', enhanced: 'best' };
+
+/**
+ * A quality as a small chip, outlined in its colour.
+ *
+ * @param {string|null} quality - the quality's key
+ * @returns {string} the HTML, or '' for none
+ */
+export function qualityChip(quality) {
+  if (!quality) {
+    return '';
+  }
+  const token = QUALITY_TOKEN[quality] || 'line';
+  return `<span class="q" style="--qc:var(--${token})">${qualityName(quality)}</span>`;
+}
+
+/**
+ * A good's icon with its quality's mark as a superscript, matching the map.
+ *
+ * @param {string} good - the good
+ * @param {string|null} quality - its quality
+ * @returns {string} the HTML
+ */
+export function goodIconWithMark(good, quality) {
+  const mark = qualityMarkOf(quality);
+  let superscript = '';
+  if (mark) {
+    superscript = `<sup>${mark}</sup>`;
+  }
+  return `<span class="gi">${goodIcon(good)}${superscript}</span>`;
+}
+
+/**
+ * A good's name with its quality: "Good+ meals".
+ *
+ * @param {string} good - the good
+ * @param {string|null} quality - its quality
+ * @returns {string} the text
+ */
+export function goodName(good, quality) {
+  let prefix = '';
+  if (quality) {
+    prefix = qualityName(quality) + ' ';
+  }
+  return prefix + GOODS[good].label.toLowerCase();
+}
+
+// units read as "a crate of produce" rather than "a Standard crate"
+const UNITS_OF_SOMETHING = ['unit', 'piece', 'crate', 'box', 'sack', 'barrel'];
+
+/**
+ * One unit, said naturally: "1 Good+ meal", "1 crate of Standard produce", "1 unit of power".
+ *
+ * @param {string} good - the good
+ * @param {string|null} quality - its quality
+ * @returns {string} the text
+ */
+export function oneUnit(good, quality) {
+  const unit = GOODS[good].unit;
+  if (UNITS_OF_SOMETHING.includes(unit)) {
+    return `1 ${unit} of ${goodName(good, quality)}`;
+  }
+  let prefix = '';
+  if (quality) {
+    prefix = qualityName(quality) + ' ';
+  }
+  return `1 ${prefix}${unit}`;
+}
+
+/**
+ * Adds up a node's flows ('category|otherId' → $) whose category and other party pass a test.
+ *
+ * @param {Object<string, number>} flows - the flows
+ * @param {function(string, string): boolean} test - given the category and the other party's id
+ * @returns {number} the total, in $
+ */
+export function flowSum(flows, test) {
+  let total = 0;
+  for (const key in flows) {
+    const [category, otherId] = key.split('|');
+    if (test(category, otherId)) {
+      total += flows[key];
+    }
+  }
+  return total;
+}
+
+/**
+ * Who a node paid for one category of flow, biggest first.
+ *
+ * @param {Object<string, number>} flows - the node's outgoing flows
+ * @param {string} category - e.g. 'power'
+ * @returns {Array<string>} the payees' ids
+ */
+export function payees(flows, category) {
+  const entries = Object.entries(flows).filter(function ([key, value]) {
+    return key.startsWith(category + '|') && value > 0.02;
+  });
+  entries.sort((a, b) => b[1] - a[1]);
+  return entries.map(([key]) => key.split('|')[1]);
+}
+
+/**
+ * A row of key-number tiles: a big number with a small label under it.
+ *
+ * @param {Array<Array<string>|null|false>} list - each tile as [big, small, tone]; falsy entries are skipped
+ * @returns {string} the HTML
+ */
+export function tiles(list) {
+  const shown = list.filter(Boolean).map(function ([big, small, tone]) {
+    let toneClass = '';
+    if (tone) {
+      toneClass = ' ' + tone;
+    }
+    return `<div class="tile${toneClass}"><b>${big}</b><span>${small}</span></div>`;
+  });
+  return `<div class="tiles">${shown.join('')}</div>`;
+}
+
+/**
+ * One status sentence, with a bar in its tone's colour.
+ *
+ * @param {string} tone - 'good', 'bad', 'warn' or '' (neutral)
+ * @param {string} text - the sentence
+ * @returns {string} the HTML, or '' with no text
+ */
+export function statusLine(tone, text) {
+  if (!text) {
+    return '';
+  }
+  return `<p class="status" style="--tone:var(--${tone || 'line'})">${text}</p>`;
+}
+
+/**
+ * Small print: one paragraph per line, skipping empty ones.
+ *
+ * @param {Array<string>} lines - the lines
+ * @returns {string} the HTML
+ */
+export function facts(lines) {
+  return lines.filter(Boolean).map(line => `<p class="facts">${line}</p>`).join('');
+}
+
+/**
+ * The colour of a share: green from 80%, amber from a lower threshold, red below.
+ *
+ * @param {number} share - 1 = 100%
+ * @param {number} amberFrom - the share where amber starts
+ * @returns {string} a CSS colour
+ */
+export function shareColor(share, amberFrom) {
+  if (share >= 0.8) {
+    return 'var(--good)';
+  }
+  if (share >= amberFrom) {
+    return 'var(--warn)';
+  }
+  return 'var(--bad)';
+}
+
+/**
+ * A need's bar: icon, label, a filled track and the share, with an optional note under it.
+ *
+ * @param {string} icon - the icon (HTML)
+ * @param {string} label - the need
+ * @param {number|null} value - how much of it is met, 1 = all
+ * @param {string} [note] - a line under the bar
+ * @returns {string} the HTML, or '' with no value
+ */
+export function needBar(icon, label, value, note) {
+  if (value == null) {
+    return '';
+  }
+  const width = Math.max(3, Math.min(1, value) * 100);
+  let noteHtml = '';
+  if (note) {
+    noteHtml = `<small>${note}</small>`;
+  }
+  return `<div class="need"><span class="ni" aria-hidden="true">${icon}</span><span>${label}</span><span class="track"><span style="width:${width}%;background:${shareColor(value, 0.5)}"></span></span><span class="v">${percentText(value)}</span>${noteHtml}</div>`;
+}
+
+/**
+ * A node's name, from its id.
+ *
+ * @param {string} id - the node's id
+ * @returns {string} its name, or the id if there's no such node
+ */
+export function nameOf(id) {
+  const node = app.town.byId[id];
+  if (node) {
+    return node.name;
+  }
+  return id;
+}
+
+/**
+ * A link to a node: a button that selects it (and pans the map to it). The outside world is plain text.
+ *
+ * @param {string} id - the node's id
+ * @returns {string} the HTML
+ */
+export function link(id) {
+  if (id === 'world') {
+    return '🌍 outside';
+  }
+  return `<button class="lnk" data-id="${id}">${nameOf(id)}</button>`;
+}
+
+/**
+ * A face for a wellbeing.
+ *
+ * @param {number} wellbeing - 1 = 100%
+ * @returns {string} the emoji
+ */
+export function face(wellbeing) {
+  if (wellbeing >= 0.85) {
+    return '😀';
+  }
+  if (wellbeing >= 0.75) {
+    return '🙂';
+  }
+  if (wellbeing >= 0.6) {
+    return '😐';
+  }
+  return '🙁';
+}

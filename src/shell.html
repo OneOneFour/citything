@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Tiny town economy</title>
-<meta name="claude:search" content="An interactive simulation of a tiny town’s economy drawn as a hand-sketched graph: households, homes of varying condition, competing restaurants, cafés and groceries, farms, a logging company, workshops, utilities and the outside world. Goods move as icons marked by their quality. You can crash timber prices, spike oil prices, disrupt imports, open rival businesses and build apartments, then tap any node to see its recipe, its needs and the reasons for its decisions. Like the economy view of a city-builder or a small system dynamics model.">
+<title>Tiny town</title>
+<meta name="claude:search" content="An interactive simulation of a tiny town’s economy on a top-down tile map: households, homes of varying condition, competing restaurants, cafés and groceries, farms, a logging camp, workshops, utilities and the road to the outside world. Goods move between buildings as icons marked by their quality. You can crash timber prices, spike oil prices, open rival businesses and build homes, then click any building to see its recipe, its needs and the reasons for its decisions. A second tab shows the same economy as a graph. Like a small city-builder over a system dynamics model.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,8 +15,14 @@
   --panel:#FFFFFF; --line:#C7D2DF; --bad:#C8372B; --good:#24894F; --warn:#B7791F; --best:#8A3FC4;
   --c-wages:#2F6FD6; --c-spend:#E08A1E; --c-rent:#C2477F; --c-fees:#B89200; --c-exports:#24894F;
   --c-leak:#D64535; --c-dividends:#16929F; --c-supplies:#7A55C8; --c-move:#8A93A3;
+  --map-land:#CFE3B6; --map-land-alt:#C1D8A5; --map-road:#9EA5AF; --map-road-edge:#8A919B; --map-road-line:#F6F3E8;
+  --map-water:#8FC4E8; --map-water-edge:#72AED8; --map-forest:#86B571; --map-tree:#4F8B47;
+  --map-field:#EBDB9E; --map-field-alt:#D9C47C; --map-rural-yard:#D6C79F;
+  --map-building:#FFFFFF; --map-building-edge:#5B6B85; --map-home:#FCF1DC; --map-home-edge:#A9845A;
+  --map-label:#1F2633; --map-label-halo:rgba(255,255,255,.88); --map-select:#E0601E;
+  --shadow:0 10px 30px rgba(20,30,50,.18);
   --hand:"Patrick Hand","Comic Sans MS",cursive; --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
-  box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+  box-sizing:border-box;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
@@ -25,6 +31,12 @@
     --panel:#15243A; --line:#2A3D5A; --bad:#FF7468; --good:#5FD08F; --warn:#E8B34F; --best:#C99BFF;
     --c-wages:#6FA3FF; --c-spend:#FFB052; --c-rent:#F07AB0; --c-fees:#E8C53A; --c-exports:#5FD08F;
     --c-leak:#FF7468; --c-dividends:#4FD1DD; --c-supplies:#B597FF; --c-move:#9AA6B8;
+    --map-land:#263D25; --map-land-alt:#2F482E; --map-road:#4B5463; --map-road-edge:#5A6372; --map-road-line:#9AA2AE;
+    --map-water:#1C4A6E; --map-water-edge:#24597F; --map-forest:#16301A; --map-tree:#2C6230;
+    --map-field:#55502F; --map-field-alt:#464126; --map-rural-yard:#3D3829;
+    --map-building:#1D2C44; --map-building-edge:#9DB8F0; --map-home:#2F2A22; --map-home-edge:#C9A26E;
+    --map-label:#E8EDF5; --map-label-halo:rgba(14,23,38,.9); --map-select:#FFB052;
+    --shadow:0 10px 30px rgba(0,0,0,.5);
   }
 }
 :root[data-theme="dark"]{
@@ -33,16 +45,102 @@
   --panel:#15243A; --line:#2A3D5A; --bad:#FF7468; --good:#5FD08F; --warn:#E8B34F; --best:#C99BFF;
   --c-wages:#6FA3FF; --c-spend:#FFB052; --c-rent:#F07AB0; --c-fees:#E8C53A; --c-exports:#5FD08F;
   --c-leak:#FF7468; --c-dividends:#4FD1DD; --c-supplies:#B597FF; --c-move:#9AA6B8;
+  --map-land:#263D25; --map-land-alt:#2F482E; --map-road:#4B5463; --map-road-edge:#5A6372; --map-road-line:#9AA2AE;
+  --map-water:#1C4A6E; --map-water-edge:#24597F; --map-forest:#16301A; --map-tree:#2C6230;
+  --map-field:#55502F; --map-field-alt:#464126; --map-rural-yard:#3D3829;
+  --map-building:#1D2C44; --map-building-edge:#9DB8F0; --map-home:#2F2A22; --map-home-edge:#C9A26E;
+  --map-label:#E8EDF5; --map-label-halo:rgba(14,23,38,.9); --map-select:#FFB052;
+  --shadow:0 10px 30px rgba(0,0,0,.5);
 }
 *,*::before,*::after{box-sizing:inherit}
-html{scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--text);font:16px/1.5 var(--body);display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden;
+  padding-top:env(safe-area-inset-top,0px)}
+[hidden]{display:none !important}
+button{font:inherit;font-size:.95rem;color:var(--ink);background:var(--sheet);border:1.6px solid var(--ink);
+  border-radius:9px;padding:6px 12px;cursor:pointer}
+button:hover{background:var(--panel)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible,[tabindex]:focus-visible,.rbox:focus-visible,.rout:focus-visible{outline:3px solid var(--c-spend);outline-offset:2px}
+button.primary{background:var(--ink);color:var(--sheet)}
+button.shock{border-color:var(--bad);color:var(--bad)}
+button.lnk{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:2px;border-radius:2px;font-size:inherit}
+select{font:inherit;font-size:.95rem;padding:6px;border:1.6px solid var(--ink);border-radius:8px;background:var(--sheet);color:var(--ink);max-width:100%}
+
+/* top bar */
+.topbar{flex:none;display:flex;align-items:center;gap:6px 18px;padding:6px 14px;background:var(--panel);border-bottom:1px solid var(--line);min-width:0}
+.brand{font:400 1.7rem/1 var(--hand);color:var(--ink);margin:0;white-space:nowrap}
+.clock{display:flex;align-items:center;gap:10px;flex:none}
+#play{display:inline-flex;align-items:center;gap:6px;min-width:6.2em;justify-content:center}
+label.speed{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:.85rem}
+input[type=range]{accent-color:var(--ink);width:110px}
+#speed-out{font-variant-numeric:tabular-nums;min-width:4.6em}
+.stats{display:flex;gap:2px 20px;margin:0 0 0 auto;overflow-x:auto;scrollbar-width:thin;min-width:0;padding:2px 0}
+.stat{display:flex;flex-direction:column;flex:none}
+.stat b{font:400 1.35rem/1.05 var(--hand);color:var(--ink);font-variant-numeric:tabular-nums}
+.stat span{font-size:.72rem;color:var(--muted);white-space:nowrap}
+.stat.alarm b{color:var(--bad)}
+
+/* tabs */
+.tabs{flex:none;display:flex;gap:2px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:7px 12px 6px;color:var(--muted);white-space:nowrap;font-size:.92rem}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--ink);font-weight:700}
+.tabs button:hover{color:var(--ink)}
+
+.views{flex:1;min-height:0;position:relative}
+
+/* workspace: the palette beside the map or graph */
+.workspace{height:100%;display:grid;grid-template-columns:auto minmax(0,1fr);position:relative}
+.palette{display:flex;flex-direction:column;gap:4px;padding:8px 6px;background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;z-index:6}
+.tool{display:flex;flex-direction:column;align-items:center;gap:1px;width:74px;padding:7px 2px 6px;border:1.5px solid transparent;border-radius:10px;background:none;color:var(--text)}
+.tool:hover{background:var(--paper)}
+.tool[aria-expanded="true"]{background:var(--paper);border-color:var(--ink);color:var(--ink)}
+.tool .ti{font-size:1.45rem;line-height:1.1}
+.tool .tl{font-size:.7rem;line-height:1.15;text-align:center}
+.flyout{position:absolute;left:96px;top:8px;width:min(300px,calc(100vw - 112px));z-index:15;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:12px 14px}
+.flyout h3{font:400 1.3rem/1.1 var(--hand);color:var(--ink);margin:0 0 8px}
+.flyout label{display:flex;flex-direction:column;gap:2px;font-size:.82rem;color:var(--muted);margin:0 0 8px}
+.flyout select{width:100%}
+.flyout .row{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0}
+.flyout .facts{margin:8px 0 0}
+#fly-debug{width:min(420px,calc(100vw - 112px))}
+#fly-debug .wide{max-height:40vh;overflow:auto}
+.stage{position:relative;min-width:0;min-height:0;overflow:hidden}
+.view-map,.view-graph{position:absolute;inset:0}
+canvas#map{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.view-graph{background-color:var(--sheet);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
+canvas#graph{display:block;width:100%;height:100%;touch-action:manipulation}
+.graph-key{position:absolute;left:10px;top:8px;margin:0;max-width:52ch;font-size:.8rem;color:var(--muted);background:color-mix(in srgb,var(--sheet) 80%,transparent);padding:2px 6px;border-radius:6px;pointer-events:none}
+.map-zoom{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px;z-index:4}
+.map-zoom button{width:40px;height:40px;padding:0;font-size:1.2rem;line-height:1;background:var(--panel);border-color:var(--line);color:var(--text);box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.map-zoom button.fit{width:auto;height:auto;padding:6px 8px;font-size:.75rem;font-weight:700}
+.map-legend{position:absolute;left:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;max-width:calc(100% - 90px);font-size:.75rem;color:var(--muted);background:color-mix(in srgb,var(--panel) 88%,transparent);border:1px solid var(--line);border-radius:8px;padding:4px 8px;z-index:3}
+.map-legend .lk{display:inline-flex;align-items:center;gap:4px}
+.map-legend .ln{display:inline-block;width:16px;height:0;border-top:2px solid}
+.news-strip{position:absolute;left:10px;right:70px;top:8px;margin:0;font-size:.82rem;color:var(--text);background:color-mix(in srgb,var(--panel) 90%,transparent);border:1px solid var(--line);border-radius:8px;padding:3px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:3;width:fit-content;max-width:calc(100% - 80px)}
+.news-strip:empty{display:none}
+.news-strip .d{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:4px}
+.news-strip .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--muted);margin-right:6px;vertical-align:1px}
+.news-strip .dot.t-good{background:var(--good)} .news-strip .dot.t-bad{background:var(--bad)} .news-strip .dot.t-warn{background:var(--warn)}
+
+/* the floating inspector card */
+.card{position:fixed;z-index:20;left:0;top:0;width:min(400px,calc(100vw - 24px));max-height:80vh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.card-body{overflow:auto;padding:12px 16px 16px;overscroll-behavior:contain;border-radius:12px}
+.card-body:focus{outline:none}
+.card-body:focus-visible{outline:3px solid var(--c-spend);outline-offset:-3px}
+.card-close{position:absolute;top:6px;right:8px;z-index:1;width:34px;height:34px;padding:0;border-radius:50%;font-size:1.3rem;line-height:1;border-color:var(--line);color:var(--text);background:var(--panel)}
+.card h2{font:400 1.6rem/1.1 var(--hand);color:var(--ink);margin:4px 0 6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-right:40px}
+
+/* page tabs */
+.page{height:100%;overflow:auto}
+.page-inner{max-width:1280px;margin:0 auto;padding:16px clamp(12px,3vw,28px) 40px}
+.page h2{font:400 1.8rem/1.1 var(--hand);color:var(--ink);margin:6px 0 4px}
+.page p{max-width:78ch}
+.twocol{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}
+.how p{max-width:72ch}
+
+*,*::before,*::after{box-sizing:inherit}
 body{margin:0;background:var(--paper);color:var(--text);font:16px/1.5 var(--body)}
-.wrap{max-width:1280px;margin:0 auto;padding:20px clamp(12px,3vw,28px) 40px}
-header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px;margin-bottom:12px}
-h1{font:400 clamp(2rem,4vw,2.7rem)/1 var(--hand);color:var(--ink);margin:0}
-header p{margin:0;color:var(--muted);max-width:62ch}
-.controls{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:14px 0}
-.group{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 button{font:inherit;font-size:.95rem;color:var(--ink);background:var(--sheet);border:1.6px solid var(--ink);
   border-radius:9px 12px 8px 11px;padding:6px 12px;cursor:pointer}
 button:hover{background:var(--panel)}
@@ -51,18 +149,9 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 button.primary{background:var(--ink);color:var(--sheet);min-width:5.5em}
 button.shock{border-color:var(--bad);color:var(--bad)}
 button.lnk{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:2px;border-radius:2px;font-size:inherit}
-label.speed{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.9rem}
-input[type=range]{accent-color:var(--ink);width:120px}
-.main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
-.sheet{position:relative;background-color:var(--sheet);
-  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
-  background-size:24px 24px;border:1px solid var(--line);border-radius:4px;height:clamp(440px,58vw,660px);overflow:hidden}
-canvas#graph{display:block;width:100%;height:100%;touch-action:manipulation}
-aside{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:14px 16px;max-height:clamp(440px,58vw,660px);overflow:auto}
-aside select{width:100%;font:inherit;font-size:.95rem;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--sheet);color:var(--text);margin-bottom:10px}
-aside h2{font:400 1.6rem/1.1 var(--hand);color:var(--ink);margin:4px 0 6px;display:flex;gap:8px;align-items:center}
-aside h3{font-size:.95rem;margin:14px 0 4px}
-aside p{margin:6px 0}
+.card h2{font:400 1.6rem/1.1 var(--hand);color:var(--ink);margin:4px 0 6px;display:flex;gap:8px;align-items:center}
+.card h3{font-size:.95rem;margin:14px 0 4px}
+.card p{margin:6px 0}
 .sub{color:var(--muted);font-size:.9rem;margin:0 0 4px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(62px,1fr));gap:4px 10px;margin:6px 0 8px}
 .tile b{display:block;font:400 1.4rem/1.05 var(--hand);color:var(--ink);font-variant-numeric:tabular-nums}
@@ -79,21 +168,14 @@ table.card tr.note td{border-top:0}
 .money{font-size:.86rem;font-variant-numeric:tabular-nums}
 .facts{font-size:.82rem;color:var(--muted);margin:2px 0}
 .facts b{color:var(--text)}
-aside details{margin:2px 0;border:0;padding:0}
-aside summary{font:.82rem var(--body);color:var(--muted)}
+.card details{margin:2px 0;border:0;padding:0}
+.card summary{font:.82rem var(--body);color:var(--muted)}
 .muted,.empty{color:var(--muted);font-size:.92rem}
 dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:8px 0;font-size:.95rem}
 dt{color:var(--muted)} dd{margin:0}
 table{width:100%;border-collapse:collapse;font-size:.88rem}
 td{padding:3px 4px 3px 0;border-bottom:1px solid var(--line);vertical-align:top}
 td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.stats{display:flex;flex-wrap:wrap;gap:6px 26px;margin:16px 0 10px;padding:10px 0;border-top:1.6px solid var(--ink);border-bottom:1px solid var(--line)}
-.stat{display:flex;flex-direction:column}
-.stat[hidden]{display:none}
-.stat b{font:400 1.45rem/1.1 var(--hand);color:var(--ink);font-variant-numeric:tabular-nums}
-.stat span{font-size:.82rem;color:var(--muted)}
-.lower{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}
-.lower > .prices,.lower > .recipes{grid-column:1/-1}
 .rbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 10px}
 #rsearch{flex:1 1 240px;font:inherit;font-size:.95rem;padding:6px 10px;border:1.6px solid var(--ink);border-radius:8px;background:var(--sheet);color:var(--text)}
 .rchips{display:flex;flex-wrap:wrap;gap:4px}
@@ -122,10 +204,6 @@ h4{font:400 1.25rem var(--hand);color:var(--ink);margin:6px 0}
 #log li::before{content:"";position:absolute;left:0;top:.75em;width:7px;height:7px;border-radius:50%;background:var(--muted)}
 #log li.t-good::before{background:var(--good)} #log li.t-bad::before{background:var(--bad)} #log li.t-warn::before{background:var(--warn)}
 #log .d{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:4px}
-details{margin-top:22px;border-top:1px solid var(--line);padding-top:10px}
-summary{cursor:pointer;font:400 1.3rem var(--hand);color:var(--ink)}
-details p{max-width:72ch}
-.banner{position:absolute;left:10px;right:10px;top:10px;margin:0;padding:8px 12px;background:var(--panel);border:1.6px solid var(--bad);color:var(--bad);border-radius:8px 11px 7px 10px;font-size:.92rem;z-index:1}
 .need{display:grid;grid-template-columns:3.2em 3.6em 1fr 2.8em;align-items:center;gap:2px 8px;font-size:.9rem;margin:3px 0}
 .need small{grid-column:3/5;color:var(--muted);font-size:.8rem;line-height:1.3;margin-top:-1px}
 .need .v{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
@@ -147,11 +225,10 @@ ul.dec .d{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:4px}
 .pr.ph span{font-size:.72rem;color:var(--muted)}
 .spark{display:block;width:70px;height:20px}
 select{font:inherit;font-size:.95rem;padding:6px;border:1.6px solid var(--ink);border-radius:8px;background:var(--sheet);color:var(--ink)}
-.debug{margin-top:10px;display:flex;gap:6px;flex-wrap:wrap}
 .lineblock{border-top:1.5px dashed var(--line);margin-top:14px;padding-top:2px}
 .lineblock h3{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;font-size:1rem}
-aside h4.lh{font-size:.86rem;margin:10px 0 3px}
-aside h4.lh small{font-weight:400;font-size:.74rem}
+.card h4.lh{font-size:.86rem;margin:10px 0 3px}
+.card h4.lh small{font-weight:400;font-size:.74rem}
 .flow{display:flex;align-items:center;gap:4px;margin:8px 0 2px}
 .flow .ins{display:flex;flex-direction:column;gap:4px}
 .flow .ib small{font-size:.66rem;color:var(--muted)}
@@ -218,7 +295,7 @@ ul.wk li.hiring .nm{color:var(--ink);font-weight:700;font-size:.84rem}
 .sdb{font-size:.8rem;color:var(--muted);margin-top:3px}
 .sdb b{color:var(--text)}
 .bad{color:var(--bad)}
-aside h3 small{font-weight:400;font-size:.75rem}
+.card h3 small{font-weight:400;font-size:.75rem}
 ul.wk{list-style:none;margin:2px 0;padding:0 0 0 1.4em;font-size:.88rem}
 ul.wk li{display:grid;grid-template-columns:1.4em 1fr auto;gap:6px;align-items:center}
 ul.wk li .muted{white-space:nowrap;font-size:.8rem}
@@ -257,80 +334,154 @@ ul.workers{list-style:none;margin:4px 0;padding:0;font-size:.92rem;display:grid;
 ul.workers li{display:flex;justify-content:space-between;gap:6px}
 @media (max-width:400px){ ul.workers{grid-template-columns:1fr} }
 ul.workers span{color:var(--muted);font-size:.8rem}
+.debug{margin-top:10px;display:flex;gap:6px;flex-wrap:wrap}
 
 @media (max-width:860px){
-  .main{grid-template-columns:1fr}
-  .sheet{height:clamp(480px,135vw,640px)}
-  aside{max-height:none}
-  .lower{grid-template-columns:1fr}
+  .twocol{grid-template-columns:1fr}
+}
+@media (max-width:720px){
+  .topbar{flex-wrap:wrap;padding:6px 10px;gap:4px 12px}
+  .brand{font-size:1.35rem}
+  #play{min-width:0;padding:4px 10px}
+  label.speed .sl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  input[type=range]{width:84px}
+  .stats{order:3;flex-basis:100%;margin:0;gap:2px 14px}
+  .stat b{font-size:1.1rem}
+  .stat span{font-size:.66rem}
+  .tabs button{padding:5px 9px 4px;font-size:.86rem}
+  .tool .tl{font-size:.64rem}
+  .workspace{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .palette{flex-direction:row;border-right:0;border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden;padding:4px 6px}
+  .tool{width:auto;min-width:62px;flex:none;padding:4px 6px}
+  .tool .ti{font-size:1.2rem}
+  .flyout,#fly-debug{left:8px;right:8px;top:70px !important;width:auto}
+  .card{left:0 !important;right:0;top:auto !important;bottom:0;width:auto;max-height:58vh !important;border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom,0px)}
+  .card-body{border-radius:16px 16px 0 0}
+  .map-legend{display:none}
+  .graph-key{display:none}
 }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <h1>A tiny town, drawn as a graph</h1>
-    <p>Each line is a relationship; moving icons are goods, marked by quality (− Poor, + Good, ++ Enhanced). Tap anything to see its numbers.</p>
-  </header>
-
-  <div class="controls">
-    <div class="group">
-      <button id="play" class="primary" aria-pressed="false">Pause</button>
-      <label class="speed">Speed <input id="speed" type="range" min="1" max="30" value="1" aria-label="Days per second"> <output id="speed-out">1 day per second</output></label>
-    </div>
-    <div class="group" aria-label="Things to try">
-      <button id="a-crash" class="shock">Crash timber prices</button>
-      <button id="a-energy" class="shock">Oil price spike</button>
-      <select id="town" aria-label="Starting town"></select>
-      <button id="a-reset">Start over</button>
-    </div>
-    <div class="group" aria-label="Open a business">
-      <select id="open-kind" aria-label="Kind of business"></select>
-      <select id="open-quality" aria-label="Quality"></select>
-      <button id="a-open">Open it</button>
-      <select id="build-quality" aria-label="Quality of the new flats"></select>
-      <button id="a-housing">Build 4 flats</button>
-    </div>
+<header class="topbar">
+  <h1 class="brand">Tiny town</h1>
+  <div class="clock">
+    <button id="play" class="primary" aria-pressed="false"><span class="pi" aria-hidden="true">⏸</span><span class="pl">Pause</span></button>
+    <label class="speed"><span class="sl">Speed</span><input id="speed" type="range" min="1" max="30" value="1" aria-label="Days per second"><output id="speed-out">1 day/s</output></label>
   </div>
-
-  <div class="main">
-    <div class="sheet"><p id="banner" class="banner" hidden></p><canvas id="graph" aria-label="Town economy graph. Use the Inspect menu to explore nodes."></canvas></div>
-    <aside>
-      <select id="picker" aria-label="Inspect a node"></select>
-      <div id="inspector-body"></div>
-    </aside>
-  </div>
-
-  <div class="stats">
+  <div class="stats" aria-label="The town today">
     <div class="stat"><b id="s-day">0</b><span>Day</span></div>
     <div class="stat"><b id="s-pop">0</b><span>Households</span></div>
     <div class="stat"><b id="s-unemp">0</b><span>Out of work</span></div>
     <div class="stat"><b id="s-money">$0</b><span>Money in town</span></div>
     <div class="stat"><b id="s-net">$0</b><span>Net from outside, a day</span></div>
     <div class="stat"><b id="s-wb">0%</b><span>Average wellbeing</span></div>
-    <div class="stat" id="s-check-box" hidden><b id="s-check" style="color:var(--bad)">error</b><span>Money check failed</span></div>
+    <div class="stat alarm" id="s-check-box" hidden><b id="s-check">error</b><span>Money check failed</span></div>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist" aria-label="Views">
+  <button role="tab" id="tab-map" data-view="map" aria-selected="true" aria-controls="view-map">Map</button>
+  <button role="tab" id="tab-graph" data-view="graph" aria-selected="false" aria-controls="view-graph" tabindex="-1">Economy graph</button>
+  <button role="tab" id="tab-prices" data-view="prices" aria-selected="false" aria-controls="view-prices" tabindex="-1">Prices</button>
+  <button role="tab" id="tab-numbers" data-view="numbers" aria-selected="false" aria-controls="view-numbers" tabindex="-1">Numbers</button>
+  <button role="tab" id="tab-how" data-view="how" aria-selected="false" aria-controls="view-how" tabindex="-1">How it works</button>
+</nav>
+
+<main class="views">
+  <div id="workspace" class="workspace">
+    <nav class="palette" aria-label="Tools">
+      <button class="tool" aria-expanded="false" aria-controls="fly-open"><span class="ti" aria-hidden="true">🏪</span><span class="tl">Open business</span></button>
+      <button class="tool" aria-expanded="false" aria-controls="fly-build"><span class="ti" aria-hidden="true">🏘️</span><span class="tl">Build homes</span></button>
+      <button class="tool" aria-expanded="false" aria-controls="fly-shocks"><span class="ti" aria-hidden="true">⚡</span><span class="tl">Shocks</span></button>
+      <button class="tool" aria-expanded="false" aria-controls="fly-find"><span class="ti" aria-hidden="true">🔍</span><span class="tl">Find</span></button>
+      <button class="tool" aria-expanded="false" aria-controls="fly-town"><span class="ti" aria-hidden="true">🗺️</span><span class="tl">Town</span></button>
+      <button class="tool" aria-expanded="false" aria-controls="fly-debug"><span class="ti" aria-hidden="true">🐞</span><span class="tl">Debug</span></button>
+    </nav>
+
+    <section class="flyout" id="fly-open" aria-label="Open a business" hidden>
+      <h3>Open a business</h3>
+      <label>Kind <select id="open-kind"></select></label>
+      <label>Quality <select id="open-quality"></select></label>
+      <button id="a-open" class="primary">Open it</button>
+      <p class="facts" id="open-note"></p>
+    </section>
+    <section class="flyout" id="fly-build" aria-label="Build homes" hidden>
+      <h3>Build homes</h3>
+      <label>Kind of building <select id="build-type"></select></label>
+      <label>Quality and cost <select id="build-quality"></select></label>
+      <button id="a-housing" class="primary">Build</button>
+      <p class="facts">A local investor builds them and lets them if one is rich enough; otherwise an outside developer does, and the rent leaves town. They go on the free lot nearest the village centre.</p>
+    </section>
+    <section class="flyout" id="fly-shocks" aria-label="Shocks" hidden>
+      <h3>Shocks</h3>
+      <div class="row"><button id="a-crash" class="shock">Crash timber prices</button><button id="a-energy" class="shock">Oil price spike</button></div>
+      <p class="facts">World prices jump, then drift back over months.</p>
+    </section>
+    <section class="flyout" id="fly-find" aria-label="Find" hidden>
+      <h3>Find</h3>
+      <label>Any business, home or household <select id="find"></select></label>
+      <p class="facts">Opens its card and moves the map to it.</p>
+    </section>
+    <section class="flyout" id="fly-town" aria-label="Town" hidden>
+      <h3>Town</h3>
+      <label>Starting town <select id="town"></select></label>
+      <button id="a-reset">Start over</button>
+    </section>
+    <section class="flyout" id="fly-debug" aria-label="Debug" hidden>
+      <h3>Debug</h3>
+      <p class="facts" id="debug-target"></p>
+      <div class="row"><button data-debug="close">Force close</button><button data-debug="addWorker">Add a worker</button></div>
+      <h4>Outside market</h4>
+      <div id="debug-market"></div>
+    </section>
+
+    <div id="stage" class="stage">
+      <div id="view-map" class="view-map" role="tabpanel" aria-labelledby="tab-map">
+        <canvas id="map" tabindex="0" aria-label="Town map. Drag or use the arrow keys to pan; scroll, pinch or press + and − to zoom; 0 fits the village. Click a building to open its card. The Find tool lists everything."></canvas>
+        <p id="news-strip" class="news-strip"></p>
+        <div class="map-zoom">
+          <button id="zoom-in" aria-label="Zoom in">+</button>
+          <button id="zoom-out" aria-label="Zoom out">−</button>
+          <button id="fit" class="fit">Fit village</button>
+        </div>
+        <div class="map-legend" aria-hidden="true">
+          <span class="lk"><span class="q" style="--qc:var(--bad)">Poor−</span><span class="q" style="--qc:var(--line)">Standard</span><span class="q" style="--qc:var(--good)">Good+</span><span class="q" style="--qc:var(--best)">Enhanced++</span></span>
+          <span class="lk"><span class="ln" style="border-color:var(--c-wages)"></span>staff</span>
+          <span class="lk"><span class="ln" style="border-color:var(--c-spend);border-top-style:dotted"></span>customers</span>
+          <span class="lk"><span class="ln" style="border-color:var(--c-supplies)"></span>supply</span>
+          <span class="lk"><span class="ln" style="border-color:var(--c-dividends);border-top-style:dashed"></span>owner</span>
+        </div>
+      </div>
+      <div id="view-graph" class="view-graph" role="tabpanel" aria-labelledby="tab-graph" hidden>
+        <canvas id="graph" aria-label="The town's economy as a graph. Use Find in the tools to open any node's card."></canvas>
+        <p class="graph-key">Each line is a relationship; moving icons are goods, marked by quality (− Poor, + Good, ++ Enhanced). Tap anything to see its numbers.</p>
+      </div>
+    </div>
   </div>
 
-  <div class="lower">
-    <div class="prices"><h4>Prices</h4><p class="facts">For each quality: the cheapest price in town; what the <b>outside sells</b> at (the town’s import price: outside price + haulage) and <b>pays</b> (the town’s export price: outside price − haulage); net <b>trade</b> per day (← imports, → exports); and 18 months of prices (solid = town, dashed = outside). A local business always prices between the two outside prices, so the town buys locally first. Meals and homes are local only: never traded with the outside world. Groceries can be imported but not exported.</p><div id="world"></div></div>
-    <div class="recipes"><h4>Recipe book</h4><p class="facts">Every recipe a business can be set up with: what a batch takes at 100% efficiency (usually one worker’s day), who in town uses it now, and what a unit costs at today’s prices. Search by business, product, input or quality; tap an icon to search for that good.</p>
-      <div class="rbar"><input id="rsearch" type="search" placeholder="Search: produce, Good, restaurant, power…" aria-label="Search recipes"><div id="rchips" class="rchips"></div></div>
-      <div id="recipes"></div></div>
-    <div><h4>Last 18 months</h4><canvas id="chart"></canvas></div>
-    <div><h4>Town news</h4><ul id="log"></ul></div>
-  </div>
+  <section id="view-prices" class="page" role="tabpanel" aria-labelledby="tab-prices" hidden><div class="page-inner">
+    <h2>Prices</h2>
+    <p class="facts">For each quality: the cheapest price in town; what the <b>outside sells</b> at (the town’s import price: outside price + haulage) and <b>pays</b> (the town’s export price: outside price − haulage); net <b>trade</b> per day (← imports, → exports); and 18 months of prices (solid = town, dashed = outside). A local business always prices between the two outside prices, so the town buys locally first. Meals and homes are local only: never traded with the outside world. Groceries can be imported but not exported.</p>
+    <div id="world"></div>
+    <h2>Recipe book</h2>
+    <p class="facts">Every recipe a business can be set up with: what a batch takes at 100% efficiency (usually one worker’s day), who in town uses it now, and what a unit costs at today’s prices. Search by business, product, input or quality; tap an icon to search for that good.</p>
+    <div class="rbar"><input id="rsearch" type="search" placeholder="Search: produce, Good, restaurant, power…" aria-label="Search recipes"><div id="rchips" class="rchips"></div></div>
+    <div id="recipes"></div>
+  </div></section>
 
-  <details>
-    <summary>Debug</summary>
-    <div id="debug-body"></div>
-  </details>
-  <details>
-    <summary>All the numbers</summary>
+  <section id="view-numbers" class="page" role="tabpanel" aria-labelledby="tab-numbers" hidden><div class="page-inner">
+    <div class="twocol">
+      <div><h4>Last 18 months</h4><canvas id="chart"></canvas></div>
+      <div><h4>Town news</h4><ul id="log"></ul></div>
+    </div>
+    <h2>All the numbers</h2>
     <p>Every setting the model uses, in one place. Nothing else is hidden in the code.</p>
     <div id="settings-body"></div>
-  </details>
-  <details>
-    <summary>How the model works</summary>
+  </div></section>
+
+  <section id="view-how" class="page how" role="tabpanel" aria-labelledby="tab-how" hidden><div class="page-inner">
+    <h2>How the model works</h2>
     <p><b>One set of rules.</b> Every good has a unit and a price per unit: a night of shelter, a bag of groceries, a meal, a unit of power or water, a trip, a basket of produce, a log, a piece of furniture, a barrel of oil, a box of parts, and a worker-day of labour. Money moves only as payment for units, profits paid to owners and savings, so the town’s total can only change through the outside world.</p>
     <p><b>Quality levels.</b> Shelter, food, produce, timber and furniture come in qualities: Poor (−) meets 60% of a need per unit, Standard 75%, Good (+) 90% and Enhanced (++) 100%. Power, water, transport, oil, parts and labour have no quality. Each quality has its own price.</p>
     <p><b>Businesses.</b> Every kind of business is an entry in a catalogue, and runs one or more <b>production lines</b>: a café has a kitchen (chefs, making meals) and a coffee bar (baristas, making coffee). Each line follows a recipe at the business’s one quality, written as a batch in whole numbers: one worker packs 30 Standard bags from 30 baskets, a Standard chair takes 3 logs. Better qualities pack more input into each unit. A line hires up to its <b>crew cap</b> and makes the smaller of its <b>output cap</b> and what its staff can make; it hires, sets its wage and sets its price on its own, but all the lines share one till. Its <b>efficiency</b> is its staff’s wellbeing × an input quality factor (inputs a level better than the recipe expects give +10%, a level worse −50%), and every input of the recipe, labour included, is divided by it. Power, water and transport are businesses like any other; the outside world also sells them, with haulage on top.</p>
@@ -339,8 +490,13 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     <p><b>Shopping.</b> A household has its home, buys its utilities, then shops with one rule: it meets its must-meet needs (every portion) first with the best value for money, then makes whatever swap or extra (a coffee) adds the most per extra dollar, while that beats what a dollar is worth to it (richer households upgrade more readily). Wellbeing, which is also how fast someone works, is mostly the basic needs plus a little contentment from the wants.</p>
     <p><b>Pricing.</b> Every seller aims for cost × (1 + markup), where cost is (labour + inputs) ÷ efficiency (for homes, their daily upkeep). It goes above that only while sold out, and below it only while under-used with a rival, never below cost, and moves at most 0.3% a day (2% while it’s under cost). Exporters take the world price. A new line first offers 25% under the lowest wage in town for work needing the same education. Wages rise while a job stays unfilled, but a line never pays more than 85% of what a worker brings in.</p>
     <p><b>Slowly</b>, using 30-day averages: businesses hire when their staff are the limit and they keep selling out or making good money, and lay off when losing money. A business runs on the money it opened with; once it is in debt, it has a chance each day of closing, which grows with the debt. A line nobody will work at keeps its job open and never closes the business. New businesses open when no one sells meals, when every one of a kind keeps selling out, or when a quality no one makes looks profitable. Homes are built to a quality and stay there while their upkeep is paid; unpaid upkeep lets them slip, and owners repair them when it pays. People out of work for a few weeks may leave, the sooner the less savings they have; when a job and a home are both free, someone moves in.</p>
-  </details>
-</div>
+  </div></section>
+</main>
+
+<section id="card" class="card" role="dialog" aria-label="Inspector" hidden>
+  <button class="card-close" aria-label="Close">×</button>
+  <div class="card-body" tabindex="-1"></div>
+</section>
 <script>
 /*APP*/
 </script>

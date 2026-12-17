@@ -1,5 +1,7 @@
-// Page smoke test: opens tiny-town.html in headless Chrome, lets it run for a few seconds, and reports any JavaScript
-// errors plus a few numbers read off the page (day, households). Fails if there was an error or the day didn't advance.
+// Page smoke test: opens tiny-town.html in headless Chrome at 1400×900, lets it run for a few seconds, and reports any
+// JavaScript errors plus a few numbers read off the top bar (day, households). Then it clicks a building on the map and
+// checks its inspector card opens with content. Fails if there was an error, the day didn't advance or the card didn't
+// open.
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
 
@@ -56,6 +58,33 @@ function connect(url, onEvent) {
   return new Promise(resolve => { socket.onopen = () => resolve({ send: send, close: () => socket.close() }); });
 }
 
+// Clicks the middle of a business's lot on the map (the grocery, or else the first business), as a mouse would, and
+// reads what the card shows.
+async function clickABuilding(client) {
+  const where = await client.send('Runtime.evaluate', {
+    expression: `(() => {
+      const page = window.tinyTown;
+      const firms = page.app.town.nodes.filter(node => node.kind === 'firm' && node.lot && !node.gone);
+      const building = firms.find(node => node.type === 'grocery') || firms[0];
+      const box = page.anchorRect(building);
+      return JSON.stringify({ name: building.name, x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 });
+    })()`,
+    returnByValue: true,
+  });
+  const target = JSON.parse(where.result.value);
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+    await client.send('Input.dispatchMouseEvent', { type: type, x: target.x, y: target.y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+  }
+  await sleep(500);
+  const read = await client.send('Runtime.evaluate', {
+    expression: `JSON.stringify({ open: !document.querySelector('#card').hidden,
+                                  title: document.querySelector('#card .card-body h2')?.textContent,
+                                  length: document.querySelector('#card .card-body').innerHTML.length })`,
+    returnByValue: true,
+  });
+  return Object.assign({ clicked: target.name }, JSON.parse(read.result.value));
+}
+
 const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiny-town-chrome-'));
 const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', `--remote-debugging-port=${PORT}`,
   `--user-data-dir=${profileDir}`, 'about:blank'], { stdio: 'ignore' });
@@ -73,6 +102,7 @@ try {
   });
   await client.send('Runtime.enable');
   await client.send('Page.enable');
+  await client.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
   await client.send('Page.navigate', { url: 'file://' + PAGE });
   await sleep(SECONDS * 1000);
   const read = await client.send('Runtime.evaluate', {
@@ -83,6 +113,8 @@ try {
   });
   const numbers = JSON.parse(read.result.value);
   console.log('page:', numbers);
+  const card = await clickABuilding(client);
+  console.log('card:', card);
   client.close();
   if (errors.length) {
     console.log('JavaScript errors:\n  ' + errors.join('\n  '));
@@ -90,8 +122,11 @@ try {
   } else if (!(Number(numbers.day) > 0)) {
     console.log('The day did not advance.');
     process.exitCode = 1;
+  } else if (!card.open || !card.title || card.length < 200) {
+    console.log('Clicking a building on the map did not open its card with content.');
+    process.exitCode = 1;
   } else {
-    console.log('OK: no errors, and the town is running.');
+    console.log('OK: no errors, the town is running, and a building’s card opens.');
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end
