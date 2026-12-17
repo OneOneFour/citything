@@ -11,7 +11,7 @@ import {
 import { pay, ship, updateAverages } from './core/ledger.js';
 import {
   buyRecipe, deliverMaterial, exportOutput, noteExportPays, planCapacity, planProduction, reserveMaterial,
-  settleUtilities, settleWholeUnits,
+  settleUtilities, settleWholeUnits, billMeter, splitMeterBills,
 } from './economy/production.js';
 import { maintainHomes, renovations } from './economy/homes.js';
 import { arrivals, householdDay, householdDecisions } from './economy/households.js';
@@ -101,6 +101,10 @@ export function step(town) {
  */
 function resetDailyCounters(sellers) {
   for (const seller of sellers) {
+    if (seller.business) {
+      seller.business.meterT = {};
+      seller.meterT = {};
+    }
     seller.servedT = 0;
     seller.exportT = 0;
     seller.unmetT = 0;
@@ -200,21 +204,37 @@ function finishMaking(town, sellsInTown, exporters) {
 }
 
 /**
- * Phase 6: every line buys the rest of its recipe for what it made. Utilities made what they sold; a utility that can
- * export (e.g. spare power) sells what it has left abroad when that pays, and buys the inputs for that too.
+ * Phase 6: every line buys the rest of its recipe for what it made: its power and water go on its building's meter,
+ * billed in whole units once the day's use is known (rounded up once per building) and split between its lines by
+ * use. Utilities made what they sold; a utility that can export (e.g. spare power) sells what it has left abroad when
+ * that pays, and uses the inputs for that too.
  *
  * @param {Town} town - the simulation state
  * @param {Array<ProductionLine>} openLines - the open businesses' production lines
  * @returns {void}
  */
 function buyRestOfRecipes(town, openLines) {
+  const openBusinesses = [];
+  for (const line of openLines) {
+    if (!openBusinesses.includes(line.business)) {
+      openBusinesses.push(line.business);
+    }
+  }
   for (const line of openLines) {
     if (!isUtility(line)) buyRecipe(town, line, line.made || 0);
+  }
+  // each building's meter, rounded up once: the businesses that aren't utilities first, so the utilities know what
+  // they sold
+  for (const business of openBusinesses) {
+    if (!business.lines.some(isUtility)) {
+      billMeter(town, business);
+    }
   }
   for (const line of openLines) {
     if (isUtility(line)) {
       line.made = line.servedT;
       buyRecipe(town, line, line.made);
+      billMeter(town, line.business);
     }
   }
   for (const line of openLines) {
@@ -225,8 +245,12 @@ function buyRestOfRecipes(town, openLines) {
         line.left = 0;
         exportOutput(town, line, line.servedT + spare);
         buyRecipe(town, line, spare);
+        billMeter(town, line.business);
       }
     }
+  }
+  for (const business of openBusinesses) {
+    splitMeterBills(business);
   }
 }
 

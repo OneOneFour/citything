@@ -621,8 +621,53 @@ export function planProduction(town, line) {
 }
 
 /**
- * Takes delivery of the reserved material for the units actually made: each reservation scaled to what was made, and
- * paid for (to the local supplier or the outside world).
+ * The key a line's input stock is kept under: the good and its quality ('produce|standard'; 'oil|' for a good without
+ * a quality).
+ *
+ * @param {string} good - e.g. 'produce'
+ * @param {string|null} quality - e.g. 'standard'; null for goods without a quality
+ * @returns {string} the key
+ */
+export function inputStockKey(good, quality) {
+  return good + '|' + (quality || '');
+}
+
+/**
+ * Uses some of an input from a line's input stock and works out the whole units to buy for the rest (rounded up).
+ * Whatever is bought beyond what's needed is kept as input stock for tomorrow.
+ *
+ * @param {ProductionLine} line - the production line using the input
+ * @param {string} key - the input stock's key (inputStockKey)
+ * @param {number} needed - units of the input used today
+ * @returns {number} whole units to buy, 0 or more
+ */
+function wholeUnitsToBuy(line, key, needed) {
+  const inStock = line.inputStock[key] || 0;
+  const fromStock = Math.min(inStock, needed);
+  line.inputStock[key] = inStock - fromStock;
+  const toBuy = Math.ceil(needed - fromStock - 1e-9);
+  return Math.max(0, toBuy);
+}
+
+/**
+ * Adds what was bought of an input, less what of it was still needed after the stock, to the line's input stock.
+ *
+ * @param {ProductionLine} line - the production line
+ * @param {string} key - the input stock's key (inputStockKey)
+ * @param {number} bought - whole units bought
+ * @param {number} stillNeeded - units of today's use that the stock didn't cover
+ * @returns {void}
+ */
+function keepLeftover(line, key, bought, stillNeeded) {
+  const left = (line.inputStock[key] || 0) + bought - stillNeeded;
+  line.inputStock[key] = Math.max(0, left);
+}
+
+/**
+ * Takes delivery of the material used for the units actually made: each reservation scaled to what was made, taken
+ * from the line's input stock of that quality first, then bought in whole units (rounded up) from the source (the
+ * local supplier, or the outside world), the part not used kept as input stock. A local supplier sells only the whole
+ * units it has left; the outside world sells any amount and covers the rest.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} buyer - the production line taking delivery
@@ -632,22 +677,47 @@ export function planProduction(town, line) {
 export function deliverMaterial(town, buyer, made) {
   const recipe = recipeOf(buyer);
   const good = materialOf(recipe);
+  if (!buyer.inputStock) {
+    buyer.inputStock = {};
+  }
   let share;
   if (buyer.capWork > 1e-9) {
     share = Math.min(1, made / buyer.capWork);
   } else {
     share = 0;
   }
+  let boughtInAll = 0;
   for (const reservation of buyer.from) {
-    const amount = reservation.amount * share;
-    if (amount <= 1e-12) continue;
-    if (reservation.id === 'world') {
-      trade(town, 'world', buyer.id, good, amount, reservation.price, reservation.quality);
-    } else {
-      sell(town, town.byId[reservation.id], buyer.id, good, amount, reservation.price, reservation.quality);
+    const needed = reservation.amount * share;
+    if (needed <= 1e-12) continue;
+    const key = inputStockKey(good, reservation.quality);
+    const stockBefore = buyer.inputStock[key] || 0;
+    const toBuy = wholeUnitsToBuy(buyer, key, needed);
+    const stillNeeded = needed - Math.min(stockBefore, needed);
+    let fromWorld = toBuy;
+    if (reservation.id !== 'world' && toBuy > 0) {
+      const supplier = town.byId[reservation.id];
+      const supplierHas = wholeUnitsIn((supplier.capT || 0) - (supplier.servedT || 0));
+      const fromSupplier = Math.min(toBuy, supplierHas);
+      if (fromSupplier > 0) {
+        sell(town, supplier, buyer.id, good, fromSupplier, reservation.price, reservation.quality);
+      }
+      fromWorld = toBuy - fromSupplier;
     }
+    if (fromWorld > 0) {
+      let price = reservation.price;
+      if (reservation.id !== 'world') {
+        price = importPrice(town, good, reservation.quality);
+      }
+      trade(town, 'world', buyer.id, good, fromWorld, price, reservation.quality);
+    }
+    keepLeftover(buyer, key, toBuy, stillNeeded);
+    boughtInAll += toBuy;
   }
-  if (buyer.inputs[good]) buyer.inputs[good].used = made * recipe.inputs[good] * buyer.inputScale;
+  if (buyer.inputs[good]) {
+    buyer.inputs[good].used = made * recipe.inputs[good] * buyer.inputScale;
+    buyer.inputs[good].bought = boughtInAll;
+  }
 }
 
 /**
@@ -705,34 +775,39 @@ export function exportOutput(town, line, made) {
 }
 
 /**
- * Buying a utility: the town's share of whatever is asked today, from the cheapest local utility with room, then the
- * outside world, then dearer local ones. A household buys whole units (its home's amounts are whole; in a shortage
- * its share rounds down), takes whole units from each seller and can only take what it can pay for.
+ * Buying a utility, in whole units: from the cheapest local utility with room, then the outside world, then dearer
+ * local ones, taking whole units from each. A household asks for its home's whole amount and gets the town's share of
+ * it today (rounded down in a shortage), as much as it can pay for. A business (its building's meter) asks for whole
+ * units already within today's share (its lines planned their output on it), so it gets them all; its demand counts
+ * as what it would have asked for without the shortage.
  *
  * @param {Town} town - the simulation state
- * @param {string} buyerId - id of the household or production line buying
+ * @param {string} buyerId - id of the household or business buying
  * @param {string} good - the utility, e.g. 'power'
- * @param {number} units - how much it asks for
- * @returns {{units: number, cost: number, local: number}} units got, what they cost, and how many came from local
- *   utilities
+ * @param {number} units - how much it asks for: whole units
+ * @returns {{units: number, cost: number, local: number, localCost: number}} units got, what they cost, and how many
+ *   came from local utilities and what those cost
  */
 export function buyService(town, buyerId, good, units) {
-  town.svcDemandT[good] += units;
   const buyer = town.byId[buyerId];
   const worldPrice = importPrice(town, good) ?? Infinity;
   const isHousehold = buyer.kind === 'household';
   const localSellers = town.svcSellers[good] || [];
-  let want = units * town.avail[good];
+  let want;
   if (isHousehold) {
-    want = Math.floor(want + 1e-6);
+    town.svcDemandT[good] += units;
+    want = Math.floor(units * town.avail[good] + 1e-6);
+  } else {
+    town.svcDemandT[good] += units / Math.max(1e-9, town.avail[good]);
+    want = units;
   }
   let got = 0;
   let cost = 0;
   let local = 0;
+  let localCost = 0;
 
   /**
-   * How much of an offer the buyer takes: no more than it still wants and, for a household, whole units it can pay
-   * for.
+   * How much of an offer the buyer takes: whole units, no more than it still wants and, for a household, can pay for.
    *
    * @param {number} offered - units on offer
    * @param {number} price - unit price
@@ -742,9 +817,8 @@ export function buyService(town, buyerId, good, units) {
     let amount = Math.min(offered, want);
     if (isHousehold) {
       amount = Math.min(amount, Math.max(0, buyer.cash) / price);
-      amount = Math.floor(amount + 1e-9);
     }
-    return Math.max(0, amount);
+    return Math.max(0, Math.floor(amount + 1e-9));
   }
 
   /**
@@ -762,6 +836,7 @@ export function buyService(town, buyerId, good, units) {
       got += amount;
       cost += amount * seller.price;
       local += amount;
+      localCost += amount * seller.price;
     }
   }
 
@@ -780,12 +855,91 @@ export function buyService(town, buyerId, good, units) {
   for (const seller of localSellers.filter(utility => utility.price > worldPrice)) {
     buyFromLocal(seller);
   }
-  return { units: got, cost: cost, local: local };
+  return { units: got, cost: cost, local: local, localCost: localCost };
+}
+
+// --- The building's meter. A business's power and water come through one meter for the whole building: each day its
+// lines' use is added up, rounded up once to whole units and bought (billMeter, which can be called again later in the
+// day: it buys only what the meter is still short of), and the bill is split between the lines by their use
+// (splitMeterBills). The part billed but not used is rounding waste.
+
+/**
+ * Adds a line's use of a utility today to its building's meter.
+ *
+ * @param {ProductionLine} line - the production line using it
+ * @param {string} good - the utility, e.g. 'power'
+ * @param {number} units - units used, possibly fractional
+ * @returns {void}
+ */
+export function meterUse(line, good, units) {
+  const business = line.business;
+  if (!business.meterT) {
+    business.meterT = {};
+  }
+  if (!business.meterT[good]) {
+    business.meterT[good] = { used: 0, billed: 0, cost: 0, local: 0, localCost: 0, byLine: {} };
+  }
+  const meter = business.meterT[good];
+  meter.used += units;
+  meter.byLine[line.id] = (meter.byLine[line.id] || 0) + units;
 }
 
 /**
- * Every production line buys the rest of its recipe for what it made, divided by its yield: utility units and
- * qualityless imports.
+ * Bills a building's meters: for each utility, the whole units its use so far rounds up to, less what's already been
+ * billed today, bought as one purchase (buyService).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business} business - the business
+ * @returns {void}
+ */
+export function billMeter(town, business) {
+  for (const good in business.meterT || {}) {
+    const meter = business.meterT[good];
+    const toBill = Math.ceil(meter.used - 1e-9) - meter.billed;
+    if (toBill <= 0) {
+      continue;
+    }
+    const bought = buyService(town, business.id, good, toBill);
+    meter.billed += bought.units;
+    meter.cost += bought.cost;
+    meter.local += bought.local;
+    meter.localCost += bought.localCost;
+  }
+}
+
+/**
+ * Splits each of a building's meter bills between its lines by their use today: each line's share of the units
+ * billed and of the cost (line.meterT, for the line's ledger and its rounding), and the cost on its own tally of
+ * money paid out (the purchase itself was the business's).
+ *
+ * @param {Business} business - the business
+ * @returns {void}
+ */
+export function splitMeterBills(business) {
+  for (const line of business.lines) {
+    line.meterT = {};
+  }
+  for (const good in business.meterT || {}) {
+    const meter = business.meterT[good];
+    for (const line of business.lines) {
+      const used = meter.byLine[line.id] || 0;
+      let share = 0;
+      if (meter.used > 1e-12) {
+        share = used / meter.used;
+      }
+      line.meterT[good] = {
+        used, billed: meter.billed * share, cost: meter.cost * share, local: meter.local * share,
+        localCost: meter.localCost * share,
+      };
+      line.paidOutT += meter.cost * share;
+    }
+  }
+}
+
+/**
+ * Every production line uses the rest of its recipe for what it made, divided by its efficiency: utility units go on
+ * its building's meter (billed by billMeter), and qualityless imports (oil, a storable good) come from its input stock
+ * first and are bought from the outside world in whole units (rounded up), the rest kept as input stock.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line
@@ -794,13 +948,21 @@ export function buyService(town, buyerId, good, units) {
  */
 export function buyRecipe(town, line, made) {
   const recipe = recipeOf(line);
+  if (!line.inputStock) {
+    line.inputStock = {};
+  }
   for (const good in recipe.inputs) {
     if (isMaterial(good)) continue;
     const units = made * recipe.inputs[good] * line.inputScale;
     if (isUtilityGood(good)) {
-      buyService(town, line.id, good, units / Math.max(1e-9, town.avail[good]));
-    } else {
-      trade(town, 'world', line.id, good, units, importPrice(town, good), null);
+      meterUse(line, good, units);
+    } else if (units > 1e-12) {
+      const key = inputStockKey(good, null);
+      const stockBefore = line.inputStock[key] || 0;
+      const toBuy = wholeUnitsToBuy(line, key, units);
+      const stillNeeded = units - Math.min(stockBefore, units);
+      trade(town, 'world', line.id, good, toBuy, importPrice(town, good), null);
+      keepLeftover(line, key, toBuy, stillNeeded);
     }
   }
 }

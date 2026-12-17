@@ -1892,25 +1892,64 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     line.plan = Math.max(0, Math.min(line.capT, Math.round(target)));
     line.atCap = line.plan >= line.capT - 1e-6;
   }
+  function inputStockKey(good, quality) {
+    return good + "|" + (quality || "");
+  }
+  function wholeUnitsToBuy(line, key, needed) {
+    const inStock = line.inputStock[key] || 0;
+    const fromStock = Math.min(inStock, needed);
+    line.inputStock[key] = inStock - fromStock;
+    const toBuy = Math.ceil(needed - fromStock - 1e-9);
+    return Math.max(0, toBuy);
+  }
+  function keepLeftover(line, key, bought, stillNeeded) {
+    const left = (line.inputStock[key] || 0) + bought - stillNeeded;
+    line.inputStock[key] = Math.max(0, left);
+  }
   function deliverMaterial(town, buyer, made) {
     const recipe = recipeOf(buyer);
     const good = materialOf(recipe);
+    if (!buyer.inputStock) {
+      buyer.inputStock = {};
+    }
     let share;
     if (buyer.capWork > 1e-9) {
       share = Math.min(1, made / buyer.capWork);
     } else {
       share = 0;
     }
+    let boughtInAll = 0;
     for (const reservation of buyer.from) {
-      const amount = reservation.amount * share;
-      if (amount <= 1e-12) continue;
-      if (reservation.id === "world") {
-        trade(town, "world", buyer.id, good, amount, reservation.price, reservation.quality);
-      } else {
-        sell(town, town.byId[reservation.id], buyer.id, good, amount, reservation.price, reservation.quality);
+      const needed = reservation.amount * share;
+      if (needed <= 1e-12) continue;
+      const key = inputStockKey(good, reservation.quality);
+      const stockBefore = buyer.inputStock[key] || 0;
+      const toBuy = wholeUnitsToBuy(buyer, key, needed);
+      const stillNeeded = needed - Math.min(stockBefore, needed);
+      let fromWorld = toBuy;
+      if (reservation.id !== "world" && toBuy > 0) {
+        const supplier = town.byId[reservation.id];
+        const supplierHas = wholeUnitsIn((supplier.capT || 0) - (supplier.servedT || 0));
+        const fromSupplier = Math.min(toBuy, supplierHas);
+        if (fromSupplier > 0) {
+          sell(town, supplier, buyer.id, good, fromSupplier, reservation.price, reservation.quality);
+        }
+        fromWorld = toBuy - fromSupplier;
       }
+      if (fromWorld > 0) {
+        let price = reservation.price;
+        if (reservation.id !== "world") {
+          price = importPrice(town, good, reservation.quality);
+        }
+        trade(town, "world", buyer.id, good, fromWorld, price, reservation.quality);
+      }
+      keepLeftover(buyer, key, toBuy, stillNeeded);
+      boughtInAll += toBuy;
     }
-    if (buyer.inputs[good]) buyer.inputs[good].used = made * recipe.inputs[good] * buyer.inputScale;
+    if (buyer.inputs[good]) {
+      buyer.inputs[good].used = made * recipe.inputs[good] * buyer.inputScale;
+      buyer.inputs[good].bought = boughtInAll;
+    }
   }
   function noteExportPays(town, line) {
     const cost = line.cost;
@@ -1946,25 +1985,28 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
   }
   function buyService(town, buyerId, good, units) {
-    town.svcDemandT[good] += units;
     const buyer = town.byId[buyerId];
     const worldPrice2 = importPrice(town, good) ?? Infinity;
     const isHousehold = buyer.kind === "household";
     const localSellers = town.svcSellers[good] || [];
-    let want = units * town.avail[good];
+    let want;
     if (isHousehold) {
-      want = Math.floor(want + 1e-6);
+      town.svcDemandT[good] += units;
+      want = Math.floor(units * town.avail[good] + 1e-6);
+    } else {
+      town.svcDemandT[good] += units / Math.max(1e-9, town.avail[good]);
+      want = units;
     }
     let got = 0;
     let cost = 0;
     let local = 0;
+    let localCost = 0;
     function amountToTake(offered, price) {
       let amount = Math.min(offered, want);
       if (isHousehold) {
         amount = Math.min(amount, Math.max(0, buyer.cash) / price);
-        amount = Math.floor(amount + 1e-9);
       }
-      return Math.max(0, amount);
+      return Math.max(0, Math.floor(amount + 1e-9));
     }
     function buyFromLocal(seller) {
       const amount = amountToTake(seller.left, seller.price);
@@ -1975,6 +2017,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         got += amount;
         cost += amount * seller.price;
         local += amount;
+        localCost += amount * seller.price;
       }
     }
     for (const seller of localSellers.filter((utility) => utility.price <= worldPrice2)) {
@@ -1992,17 +2035,74 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     for (const seller of localSellers.filter((utility) => utility.price > worldPrice2)) {
       buyFromLocal(seller);
     }
-    return { units: got, cost, local };
+    return { units: got, cost, local, localCost };
+  }
+  function meterUse(line, good, units) {
+    const business = line.business;
+    if (!business.meterT) {
+      business.meterT = {};
+    }
+    if (!business.meterT[good]) {
+      business.meterT[good] = { used: 0, billed: 0, cost: 0, local: 0, localCost: 0, byLine: {} };
+    }
+    const meter = business.meterT[good];
+    meter.used += units;
+    meter.byLine[line.id] = (meter.byLine[line.id] || 0) + units;
+  }
+  function billMeter(town, business) {
+    for (const good in business.meterT || {}) {
+      const meter = business.meterT[good];
+      const toBill = Math.ceil(meter.used - 1e-9) - meter.billed;
+      if (toBill <= 0) {
+        continue;
+      }
+      const bought = buyService(town, business.id, good, toBill);
+      meter.billed += bought.units;
+      meter.cost += bought.cost;
+      meter.local += bought.local;
+      meter.localCost += bought.localCost;
+    }
+  }
+  function splitMeterBills(business) {
+    for (const line of business.lines) {
+      line.meterT = {};
+    }
+    for (const good in business.meterT || {}) {
+      const meter = business.meterT[good];
+      for (const line of business.lines) {
+        const used = meter.byLine[line.id] || 0;
+        let share = 0;
+        if (meter.used > 1e-12) {
+          share = used / meter.used;
+        }
+        line.meterT[good] = {
+          used,
+          billed: meter.billed * share,
+          cost: meter.cost * share,
+          local: meter.local * share,
+          localCost: meter.localCost * share
+        };
+        line.paidOutT += meter.cost * share;
+      }
+    }
   }
   function buyRecipe(town, line, made) {
     const recipe = recipeOf(line);
+    if (!line.inputStock) {
+      line.inputStock = {};
+    }
     for (const good in recipe.inputs) {
       if (isMaterial(good)) continue;
       const units = made * recipe.inputs[good] * line.inputScale;
       if (isUtilityGood(good)) {
-        buyService(town, line.id, good, units / Math.max(1e-9, town.avail[good]));
-      } else {
-        trade(town, "world", line.id, good, units, importPrice(town, good), null);
+        meterUse(line, good, units);
+      } else if (units > 1e-12) {
+        const key = inputStockKey(good, null);
+        const stockBefore = line.inputStock[key] || 0;
+        const toBuy = wholeUnitsToBuy(line, key, units);
+        const stillNeeded = units - Math.min(stockBefore, units);
+        trade(town, "world", line.id, good, toBuy, importPrice(town, good), null);
+        keepLeftover(line, key, toBuy, stillNeeded);
       }
     }
   }
@@ -6193,6 +6293,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function resetDailyCounters(sellers2) {
     for (const seller of sellers2) {
+      if (seller.business) {
+        seller.business.meterT = {};
+        seller.meterT = {};
+      }
       seller.servedT = 0;
       seller.exportT = 0;
       seller.unmetT = 0;
@@ -6262,13 +6366,25 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
   }
   function buyRestOfRecipes(town, openLines) {
+    const openBusinesses = [];
+    for (const line of openLines) {
+      if (!openBusinesses.includes(line.business)) {
+        openBusinesses.push(line.business);
+      }
+    }
     for (const line of openLines) {
       if (!isUtility(line)) buyRecipe(town, line, line.made || 0);
+    }
+    for (const business of openBusinesses) {
+      if (!business.lines.some(isUtility)) {
+        billMeter(town, business);
+      }
     }
     for (const line of openLines) {
       if (isUtility(line)) {
         line.made = line.servedT;
         buyRecipe(town, line, line.made);
+        billMeter(town, line.business);
       }
     }
     for (const line of openLines) {
@@ -6279,8 +6395,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           line.left = 0;
           exportOutput(town, line, line.servedT + spare);
           buyRecipe(town, line, spare);
+          billMeter(town, line.business);
         }
       }
+    }
+    for (const business of openBusinesses) {
+      splitMeterBills(business);
     }
   }
   function payDividendsAndSavings(town, openBusinesses, allHouseholds) {
