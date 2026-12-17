@@ -13,10 +13,10 @@ Open `tiny-town.html` in a browser. It is a single self-contained file; the only
 | `tiny-town.html` | The page, ready to open (built; don't edit it by hand) |
 | `DESIGN.md` | Design notes: the ideas for a full game, the prototype's model, and its limitations |
 | `ROADMAP.md` | The plan from economy sim to village city-builder, with the decisions made so far |
-| `config/economy.jsonc` | Qualities, goods (with the tags needs count), recipes, roles, the business catalogue (each kind of business as a list of production lines), homes and the outside world |
+| `config/economy.jsonc` | Qualities, goods (with the tags needs count), recipes, roles, the business catalogue (each kind of business as a list of production lines, with its footprint on the map), homes, home types (house, small flats, block of flats) and the outside world |
 | `config/needs.jsonc` | What households need and want (each need: what counts towards it, how much, its weight, curve, level and unlock, and whether it feeds basic wellbeing or contentment), their traits and their attitudes. A new need or want is a new entry, no code |
 | `config/settings.jsonc` | How people and businesses behave: every other number |
-| `config/town.jsonc` | The starting towns |
+| `config/town.jsonc` | The starting towns: each one's map (water, forest, roads, the road to the outside) and its businesses, homes (each on a lot) and households |
 | `src/sim/` | The simulation, as ES modules, one file per part (`index.js` lists them). No browser code |
 | `src/ui.js` | Drawing, the inspector, controls and charts; imports what it needs from `src/sim/` |
 | `src/shell.html` | Page structure and styles, with an `/*APP*/` placeholder for the script |
@@ -39,7 +39,8 @@ All the model's numbers are in `config/`: recipes per quality, the business cata
 
 ## Test it
 
-    npm test                              # every scenario for two years, seed 5, checking money is conserved
+    npm test                              # every scenario for two years, seed 5, checking money is conserved; then the map checks
+    node tests/space.js                   # just the map checks: starting lots, finding new lots, buildingAt
     node tests/scenarios.js 9 crash       # one scenario, another seed
     npm run fingerprint                   # hashes of the full daily state, for refactors
     npm run smoke                         # build, open the page in headless Chrome, check it runs without errors
