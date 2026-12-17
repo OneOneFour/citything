@@ -163,6 +163,24 @@ export function walkersAt(town, clock, everyone) {
 }
 
 /**
+ * How many people are inside each building at a moment (at home, at work, eating or shopping), by building id.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} clock - the moment, as a clock reading
+ * @param {Array<Person>} everyone - the people to count (people(town))
+ * @returns {Map<string, number>} building id → people inside
+ */
+export function peopleInside(town, clock, everyone) {
+  const inside = new Map();
+  for (const person of everyone) {
+    const position = personPosition(town, person, clock);
+    if (position.moving || !position.place) continue;
+    inside.set(position.place, (inside.get(position.place) || 0) + 1);
+  }
+  return inside;
+}
+
+/**
  * How many of a production line's staff are in at work at a moment (not on their way, not out at lunch).
  *
  * @param {Town} town - the simulation state

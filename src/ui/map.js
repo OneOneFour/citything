@@ -3,7 +3,7 @@
 // doing), and the selected building's connections. The camera pans by dragging, zooms with the wheel, a pinch or a
 // double-click (around the pointer), and only visible tiles are drawn.
 
-import { buildingAt, buildings, households, people, tileAt, walkersAt } from '../engine/index.js';
+import { buildingAt, buildings, households, people, peopleInside, tileAt, walkersAt } from '../engine/index.js';
 import { app } from './state.js';
 import { EDGE_COLOR, edges, isVisible, mapNode } from './relations.js';
 import { BODY_FONT, QUALITY_STYLE, drawEmoji, drawQualityMark } from './canvas-kit.js';
@@ -608,6 +608,7 @@ export function drawMap() {
     related = connections.related;
   }
   const occupancy = occupancyByHome();
+  view.inside = peopleInside(town, town.clock, people(town));
   for (const building of buildings(town)) {
     drawBuilding(building, related, occupancy);
   }
@@ -1045,6 +1046,37 @@ function drawBuildingContents(building, block, occupancy, closed, alpha) {
   if (isHome) {
     drawOccupancy(building, block, occupancy.get(building.id) || 0);
   }
+  drawInsideBadge(view.inside ? view.inside.get(building.id) || 0 : 0, block, shortest);
+}
+
+/**
+ * A small count, top left of a building, of the people inside it right now (at home, at work, eating or shopping).
+ * Shown only when zoomed in far enough and someone is in.
+ *
+ * @param {number} count - people inside
+ * @param {{left: number, top: number, width: number, height: number}} block - the building's block on screen
+ * @param {number} shortest - the block's shorter side, in pixels
+ * @returns {void}
+ */
+function drawInsideBadge(count, block, shortest) {
+  if (count <= 0 || shortest < 22) {
+    return;
+  }
+  const context = view.context;
+  const colors = app.colors;
+  const text = String(count);
+  context.font = `700 10px ${BODY_FONT}`;
+  const width = Math.max(14, context.measureText(text).width + 8);
+  const left = block.left + 3;
+  const top = block.top + 3;
+  context.fillStyle = colors.ink;
+  context.beginPath();
+  context.roundRect(left, top, width, 14, 7);
+  context.fill();
+  context.fillStyle = colors.panel;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText(text, left + width / 2, top + 7.5);
 }
 
 /**

@@ -394,9 +394,11 @@ function planWorkingDay(town, day, line, places, isShopper, rng) {
     day.notes.push(`late for work: ${work.name} is too far to walk to by the opening`);
   }
 
+  // anyone whose shift runs across noon and lasts at least minShiftHours takes a lunch
   const lunch = traffic.lunch;
-  const coversLunch = hours.open <= lunch.from * 60 && hours.close >= lunch.to * 60;
-  if (coversLunch && places.meal) {
+  const acrossNoon = hours.open < 12 * 60 && hours.close > 12 * 60;
+  const longEnough = hours.close - hours.open >= lunch.minShiftHours * 60;
+  if (acrossNoon && longEnough && places.meal) {
     takeLunch(town, day, places.meal, line, rng);
   }
 
@@ -452,14 +454,17 @@ function takeLunch(town, day, meal, line, rng) {
   const lunch = SETTINGS.traffic.lunch;
   const work = line.business;
   const minutes = lunch.minutes;
+  const hours = openingMinutes(line);
+  const windowFrom = Math.max(lunch.from * 60, hours.open);
+  const windowTo = Math.min(lunch.to * 60, hours.close);
   if (meal.business === work) {
-    const sitDown = drawnTime(rng, lunch.from * 60, lunch.to * 60 - minutes);
+    const sitDown = drawnTime(rng, windowFrom, windowTo - minutes);
     switchActivity(day, sitDown, 'lunch', null);
     switchActivity(day, sitDown + minutes, 'working', line.id);
     return;
   }
   const walk = walkMinutes(town, day.plan, work, meal.business);
-  const leave = drawnTime(rng, lunch.from * 60, lunch.to * 60 - minutes - 2 * walk);
+  const leave = drawnTime(rng, windowFrom, windowTo - minutes - 2 * walk);
   if (!openThroughout(meal, leave + walk, leave + walk + minutes)) {
     return;
   }

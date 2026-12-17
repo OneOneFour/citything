@@ -1,3 +1,4 @@
+import { SETTINGS } from '../engine/index.js';
 // state.js: What the page's modules share: the town being simulated, what is selected, the clock, which tab is showing
 // and the colours read from the page's CSS tokens. Every module reads app.town rather than keeping its own copy, so
 // starting over swaps the town everywhere at once.
@@ -31,7 +32,8 @@ const COLOR_TOKENS = [
 ];
 
 /** Game minutes a real second at the standard speed: a game day in 2 real minutes. */
-export const STANDARD_MINUTES_A_SECOND = 12;
+// game minutes per real second at 1× (settings: traffic.standardMinutesPerSecond)
+export const STANDARD_MINUTES_A_SECOND = SETTINGS.traffic.standardMinutesPerSecond;
 
 /** Roughly how many game days a real second "fast" runs, for deciding how many moving goods to show. */
 const FAST_DAYS_A_SECOND = 30;
