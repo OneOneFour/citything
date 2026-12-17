@@ -1,12 +1,14 @@
-// schedule.js: Everyone's day on the map, planned each morning right after the economy has run (clock.js). A person's
-// day is a list of LEGS covering the planned day from 03:00 to 03:00 the next day: STAYS (somewhere, from one minute
-// to another, doing something) and TRIPS (walking a route from one place to another, leaving at a minute). Minutes in
-// a plan count from the midnight before it (so 08:00 is 480 and 01:00 the next night is 1500).
+// schedule.js: Everyone's day on the map, planned at each rollover right after the households have planned their
+// shopping (clock.js). A person's day is a list of LEGS covering the planned day from 03:00 to 03:00 the next day:
+// STAYS (somewhere, from one minute to another, doing something) and TRIPS (walking a route from one place to another,
+// leaving at a minute). Minutes in a plan count from the midnight before it (so 08:00 is 480 and 01:00 the next night
+// is 1500).
 //
-// In Phase 2b this is what people are seen doing; the economy has already settled the day's buying and making. So the
-// places come from what the household actually bought today (household.usedMost: its meal place, coffee bar and
-// grocery), and the plan never touches anything economic. It draws its own random numbers (lunch times, errands)
-// from a stream seeded from the town's seed and the day, never town.rng, so watching people can't change the economy.
+// The places come from the household's plan for the day (household.basket.places: its grocery, and each person's meal
+// place and coffee bar), and the plan never touches anything economic: the clock reads when each person first stays
+// at a place (firstStayAt) and tells the economy, which settles the purchase then. It draws its own random numbers
+// (lunch times, errands) from a stream seeded from the town's seed and the day, never town.rng, so watching people
+// can't change the economy.
 //
 // Activities: 'home', 'toWork' (walking to work, or back after lunch), 'working', 'lunch' (walking to lunch or eating),
 // 'shopping' (walking to a shop or in it) and 'walking' (walking home).
@@ -15,6 +17,7 @@ import { makeRng } from '../core/util.js';
 import { SETTINGS } from '../core/config.js';
 import { households, isOpen, membersOf } from '../core/queries.js';
 import { entranceOf, routeBetween } from '../world/routes.js';
+import { openingHours } from '../economy/making.js';
 
 /**
  * One part of a person's day: a stay somewhere, or a walk from one place to another.
@@ -36,6 +39,7 @@ import { entranceOf, routeBetween } from '../world/routes.js';
  *
  * @typedef {object} PersonPlan
  * @property {string} home - their home building's id
+ * @property {string|null} job - the production line they work on today (their job when the day was planned), if any
  * @property {Array<Leg>} legs - the day, in order, with no gaps from the plan's start to its end
  * @property {Array<string>} notes - anything that didn't go as it should, in plain words (e.g. late for work and why)
  */
@@ -80,14 +84,13 @@ function trafficRng(town) {
 }
 
 /**
- * A line's opening hours, in minutes from midnight.
+ * A line's opening hours, in minutes from midnight (the economy's own, making.js).
  *
  * @param {ProductionLine} line - the production line
  * @returns {{open: number, close: number}} when it opens and closes
  */
 export function openingMinutes(line) {
-  const [openHour, closeHour] = line.profile.hours;
-  return { open: openHour * 60, close: closeHour * 60 };
+  return openingHours(line);
 }
 
 /**
@@ -104,8 +107,8 @@ function openThroughout(line, from, to) {
 }
 
 /**
- * Plans everyone's day, from the economy's run (03:00) to the next: who walks where and when. Called by
- * advanceMinutes() straight after step(). Reads the town; changes nothing but town.traffic.
+ * Plans everyone's day, from the rollover (03:00) to the next: who walks where and when. Called at the rollover
+ * straight after the economy has opened the day. Reads the town; changes nothing but town.traffic.
  *
  * @param {Town} town - the simulation state
  * @param {number} midnight - the clock reading of the midnight before this 03:00
@@ -113,7 +116,7 @@ function openThroughout(line, from, to) {
  */
 export function planDay(town, midnight) {
   const traffic = SETTINGS.traffic;
-  const start = traffic.economyAtHour * 60;
+  const start = SETTINGS.clock.rolloverAtHour * 60;
   const plan = {
     day: town.day,
     midnight,
@@ -131,17 +134,14 @@ export function planDay(town, midnight) {
 }
 
 /**
- * A household's place for one good today: the production line it bought most of that good from (household.usedMost),
- * if that line's business is still open and has an entrance on the roads.
+ * A place in a household's plan for today, if that line's business is open and has an entrance on the roads.
  *
  * @param {Town} town - the simulation state
- * @param {Household} household - the household
- * @param {string} good - 'meals', 'coffee' or 'groceries'
+ * @param {string|null|undefined} lineId - the production line's id, from the household's plan
  * @returns {ProductionLine|null} the line, or null
  */
-function placeFor(town, household, good) {
-  const usedMost = household.usedMost || {};
-  const line = town.byId[usedMost[good]];
+function placeOnMap(town, lineId) {
+  const line = town.byId[lineId];
   if (!line || !isOpen(line) || !line.business.lot) {
     return null;
   }
@@ -149,6 +149,22 @@ function placeFor(town, household, good) {
     return null;
   }
   return line;
+}
+
+/**
+ * The places in a household's plan for today (household.basket.places): its grocery, and each person's meal place
+ * and coffee bar. Nothing if it has no plan for today (it arrived after the rollover).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @returns {{grocery: string|null, meal: Object<string, string>, coffee: Object<string, string>}} line ids
+ */
+function plannedPlaces(town, household) {
+  const basket = household.basket;
+  if (!basket || basket.day !== town.day) {
+    return { grocery: null, meal: {}, coffee: {} };
+  }
+  return basket.places;
 }
 
 /**
@@ -165,14 +181,16 @@ function planHousehold(town, plan, household, rng) {
   if (!home || !home.lot) {
     return;
   }
-  const places = {
-    meal: placeFor(town, household, 'meals'),
-    coffee: placeFor(town, household, 'coffee'),
-    grocery: placeFor(town, household, 'groceries'),
-  };
+  const planned = plannedPlaces(town, household);
+  const grocery = placeOnMap(town, planned.grocery);
   const members = membersOf(town, household);
-  const shopper = groceryShopper(town, plan, home, members, places.grocery);
+  const shopper = groceryShopper(town, plan, home, members, grocery);
   for (const person of members) {
+    const places = {
+      meal: placeOnMap(town, planned.meal[person.id]),
+      coffee: placeOnMap(town, planned.coffee[person.id]),
+      grocery,
+    };
     const day = newDay(town, plan, person, home);
     const line = jobToday(town, person);
     if (line) {
@@ -181,7 +199,11 @@ function planHousehold(town, plan, household, rng) {
       planDayOff(town, day, places, person === shopper, rng);
     }
     finishAtHome(day);
-    plan.plans.set(person.id, { home: home.id, legs: day.legs, notes: day.notes });
+    let job = null;
+    if (line) {
+      job = line.id;
+    }
+    plan.plans.set(person.id, { home: home.id, job, legs: day.legs, notes: day.notes });
   }
 }
 
@@ -337,6 +359,7 @@ function walkTo(day, destination, leaveAt, walkingActivity, stayActivity, line) 
     day.notes.push(`no road from ${day.place.name} to ${destination.name}`);
     return null;
   }
+  startEarlyIfNeeded(day, leaveAt);
   endStay(day, leaveAt);
   const arrival = day.time + (route.length - 1) * day.plan.minutesPerTile;
   day.legs.push({
@@ -347,6 +370,26 @@ function walkTo(day, destination, leaveAt, walkingActivity, stayActivity, line) 
   day.activity = stayActivity;
   day.line = line || null;
   return arrival;
+}
+
+// the earliest a day's first trip may set off, in minutes before the day's plan starts (the rollover)
+const EARLIEST_START_BEFORE_PLAN = 12 * 60;
+
+/**
+ * Lets the day's first trip from home set off before the plan starts (the rollover), when it must: a long walk to an
+ * early shift (a farm opening at 06:00 an hour and a half away). The plan is made at the rollover, so until then the
+ * person is still shown at home by yesterday's plan, and appears part-way along the road at the rollover; they still
+ * arrive on time. Later trips can't go back in time.
+ *
+ * @param {DayInProgress} day - the day so far
+ * @param {number} leaveAt - when they want to leave, in minutes from midnight
+ * @returns {void}
+ */
+function startEarlyIfNeeded(day, leaveAt) {
+  const firstTripFromHome = day.legs.length === 0 && day.place === day.home;
+  if (firstTripFromHome && leaveAt < day.time) {
+    day.time = Math.max(leaveAt, day.plan.start - EARLIEST_START_BEFORE_PLAN);
+  }
 }
 
 /**
@@ -398,17 +441,48 @@ function planWorkingDay(town, day, line, places, isShopper, rng) {
   const lunch = traffic.lunch;
   const acrossNoon = hours.open < 12 * 60 && hours.close > 12 * 60;
   const longEnough = hours.close - hours.open >= lunch.minShiftHours * 60;
+  let hadLunch = true;
   if (acrossNoon && longEnough && places.meal) {
-    takeLunch(town, day, places.meal, line, rng);
+    hadLunch = takeLunch(town, day, places.meal, line, rng);
+  }
+  endStay(day, hours.close);
+  // a lunch trip that didn't fit the break is made up after work: twice as long at the table (two meals' worth)
+  if (!hadLunch) {
+    eatAfterWork(town, day, places.meal);
   }
 
+  // the grocery run on the way home, if there's still time to shop before it shuts
   if (isShopper) {
-    const reached = walkTo(day, places.grocery.business, hours.close, 'shopping', 'shopping');
-    if (reached !== null) {
-      endStay(day, reached + traffic.shopMinutes);
+    const walk = walkMinutes(town, day.plan, day.place, places.grocery.business);
+    if (openThroughout(places.grocery, day.time + walk, day.time + walk + traffic.shopMinutes)) {
+      const reached = walkTo(day, places.grocery.business, day.time, 'shopping', 'shopping');
+      if (reached !== null) {
+        endStay(day, reached + traffic.shopMinutes);
+      }
     }
-  } else {
-    endStay(day, hours.close);
+  }
+}
+
+/**
+ * A meal after work for a worker whose lunch trip didn't fit the break: from wherever they are, to their meal place
+ * (if it's open for the whole stay), lunch.minutes × 2 at the table (two meals' worth: the lunch they missed and the
+ * one they'd have had anyway), then on with their day. Skipped if the place is shut by then.
+ *
+ * @param {Town} town - the simulation state
+ * @param {DayInProgress} day - the day so far (at work, at closing)
+ * @param {ProductionLine} meal - their meal place today
+ * @returns {void}
+ */
+function eatAfterWork(town, day, meal) {
+  const minutes = 2 * SETTINGS.traffic.lunch.minutes;
+  const walk = walkMinutes(town, day.plan, day.place, meal.business);
+  const sitDown = day.time + walk;
+  if (!Number.isFinite(walk) || !openThroughout(meal, sitDown, sitDown + minutes)) {
+    return;
+  }
+  const arrival = walkTo(day, meal.business, day.time, 'lunch', 'lunch');
+  if (arrival !== null) {
+    endStay(day, arrival + minutes);
   }
 }
 
@@ -440,16 +514,16 @@ function stopForCoffee(town, day, work, arriveBy, coffee) {
 }
 
 /**
- * Lunch for a worker: at a time of their own in the lunch window, ~30 minutes at the household's meal place (and the
- * walks there and back, unless it's their own workplace), then back to work. No lunch if the walks and the meal don't
- * fit inside the window and the shift.
+ * Lunch for a worker: at a time of their own in the lunch window, ~30 minutes at their meal place (and the walks there
+ * and back, unless it's their own workplace), then back to work. No lunch trip if the walks and the meal don't fit
+ * inside the window and the shift, or the place isn't open then (they eat after work instead).
  *
  * @param {Town} town - the simulation state
  * @param {DayInProgress} day - the day so far (at work)
  * @param {ProductionLine} meal - the household's meal place today
  * @param {ProductionLine} line - their job
  * @param {function(): number} rng - the plan's random numbers
- * @returns {void}
+ * @returns {boolean} true if they had lunch in the break; false if no lunch trip fitted
  */
 function takeLunch(town, day, meal, line, rng) {
   const lunch = SETTINGS.traffic.lunch;
@@ -462,28 +536,29 @@ function takeLunch(town, day, meal, line, rng) {
     const sitDown = drawnTime(rng, windowFrom, windowTo - minutes);
     switchActivity(day, sitDown, 'lunch', null);
     switchActivity(day, sitDown + minutes, 'working', line.id);
-    return;
+    return true;
   }
   const walk = walkMinutes(town, day.plan, work, meal.business);
   const latestLeave = windowTo - minutes - 2 * walk;
-  // a lunch place too far to get there, eat and get back inside the break: skip lunch (2c: they eat twice after work)
+  // a lunch place too far to get there, eat and get back inside the break: no lunch trip (they eat after work)
   if (latestLeave < windowFrom) {
-    return;
+    return false;
   }
   const leave = drawnTime(rng, windowFrom, latestLeave);
   if (!openThroughout(meal, leave + walk, leave + walk + minutes)) {
-    return;
+    return false;
   }
   const arrival = walkTo(day, meal.business, leave, 'lunch', 'lunch');
   if (arrival === null) {
-    return;
+    return false;
   }
   walkTo(day, work, arrival + minutes, 'toWork', 'working', line.id);
+  return true;
 }
 
 /**
- * A day without work: the grocery run in the morning (if they're the household's shopper), and lunch at the
- * household's meal place.
+ * A day without work: the grocery run in the morning (if they're the household's shopper), and lunch at their meal
+ * place.
  *
  * @param {Town} town - the simulation state
  * @param {DayInProgress} day - the day so far (at home)
@@ -550,4 +625,37 @@ function drawnTime(rng, earliest, latest) {
     return earliest;
   }
   return Math.round(earliest + draw * (latest - earliest));
+}
+
+/**
+ * When the first of some people first stays at a building doing one of some activities today (the start of that
+ * stay), from today's plan: the clock uses it to tell the economy when a visit happens.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Array<string>} personIds - whose days to look at
+ * @param {string|null} placeId - the building's id (null: nowhere, so never)
+ * @param {Array<string>} activities - the activities that count, e.g. ['shopping']
+ * @returns {number|null} the clock reading of the earliest such stay, or null if there's none
+ */
+export function firstStayAt(town, personIds, placeId, activities) {
+  const traffic = town.traffic;
+  if (!traffic || !placeId) {
+    return null;
+  }
+  let earliest = null;
+  for (const personId of personIds) {
+    const plan = traffic.plans.get(personId);
+    if (!plan) continue;
+    for (const leg of plan.legs) {
+      if (leg.kind !== 'stay' || leg.place !== placeId || !activities.includes(leg.activity)) continue;
+      if (earliest === null || leg.start < earliest) {
+        earliest = leg.start;
+      }
+      break;
+    }
+  }
+  if (earliest === null) {
+    return null;
+  }
+  return traffic.midnight + earliest;
 }

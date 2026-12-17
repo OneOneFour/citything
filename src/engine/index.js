@@ -6,8 +6,9 @@
 //   world/     the map: tiles, lots, buildings, finding a lot, entrances and routes along the roads
 //   traffic/   people on the map: each day's schedules (schedule.js) and where everyone is at any minute (movement.js);
 //              it reads the economy and the world but never changes them, and the economy never imports it
-// town.js builds a town (economy and world together), day.js runs the economy's day and clock.js runs the minutes
-// clock (the economy at 03:00, then the day's schedules); they're the only files that orchestrate the engines.
+// town.js builds a town (economy and world together), day.js runs the economy's day in its pieces (the rollover, the
+// fast step, the slow reviews) and clock.js runs the one scheduler that calls them, and the traffic, in game-time
+// order; they're the only files that orchestrate the engines.
 
 export * from './core/util.js';
 export * from './core/config.js';
@@ -18,6 +19,8 @@ export * from './core/ledger.js';
 export * from './economy/market.js';
 export * from './economy/choice.js';
 export * from './economy/production.js';
+export * from './economy/making.js';
+export * from './economy/visits.js';
 export * from './economy/homes.js';
 export * from './economy/households.js';
 export * from './economy/needs.js';

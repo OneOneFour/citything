@@ -10,7 +10,8 @@ import {
   exportPrice, freeHomes, hasWork, homeAmounts, householdWages, households, isExporter, isLocalOnly,
   isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, materialOf, maxWorkersOf, membersOf, needUnit,
   openingMinutes, people, peopleOutOfWork, personPosition, productOf, propertiesLabel, qualityIndex, recipeOf, staffInNow,
-  staffOf, staffSpeed, storageCap, sum, timeOfDayText, upkeepPerHome, vacancies, wealth, isStorable,
+  staffOf, staffSpeed, storageCap, sum, timeOfDayText, upkeepPerHome, vacancies, wealth, isStorable, madeSoFarAt, stockAt,
+  sellsFromStock, cooksToOrder,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -28,6 +29,21 @@ let earlierOpen = false;
 let splitLedger = false;
 // a worker is "new" for this many days
 const NEW_DAYS = 30;
+
+/**
+ * A line as it was over its last full day: its figures for that day (kept at the rollover as line.lastDay: made,
+ * served, turned away, wasted, its inputs, its plan...) over the line itself, so a view of "the day" reads the whole
+ * day that has just closed rather than the few hours of today so far. A line with no full day yet is itself.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {ProductionLine} a read-only view of it as of its last full day
+ */
+function lastDayOf(line) {
+  if (!line.lastDay) {
+    return line;
+  }
+  return Object.assign(Object.create(line), line.lastDay);
+}
 
 /**
  * A node's recent decisions as a list. A run of price changes for the same unit (a business with several lines logs
@@ -626,7 +642,7 @@ function capacityBar(line) {
     staffWord = roleName(line);
   }
   return `<div class="cap"><div class="capbar" aria-hidden="true"><span class="now" style="width:${widthOf(canMakeToday)}%"></span><span class="made" style="width:${widthOf(made)}%"></span></div>
-    <div class="capkey"><span><i class="sw made"></i><b>${shortNumber(made)}</b> made</span><span><i class="sw now"></i><b>${shortNumber(canMakeToday)}</b> can make today <small>(${staffCount} ${staffWord})</small></span><span><i class="sw max"></i><b>${shortNumber(outputCap)}</b> output cap</span></div>
+    <div class="capkey"><span><i class="sw made"></i><b>${shortNumber(made)}</b> made</span><span><i class="sw now"></i><b>${shortNumber(canMakeToday)}</b> could make <small>(${staffCount} ${staffWord})</small></span><span><i class="sw max"></i><b>${shortNumber(outputCap)}</b> output cap</span></div>
     ${chain}</div>`;
 }
 
@@ -645,7 +661,7 @@ function personIcon(served) {
 }
 
 /**
- * Supply and demand today, drawn: units made (crossed out if wasted) against customers (filled if served, hollow if
+ * Supply and demand over the last full day, drawn: units made (crossed out if wasted) against customers (filled if served, hollow if
  * turned away); for a line that plans each morning, its plan and forecast.
  *
  * @param {ProductionLine} line - the production line
@@ -688,9 +704,9 @@ function supplyDemand(line) {
   const peopleIcons = people.join('') || none;
   let plan = '';
   if (line.targetStock != null && SHOP_GOODS.includes(product)) {
-    plan = `<p class="facts">Had ${shortNumber(line.stockStart || 0)} in stock this morning and made ${shortNumber(line.plan || 0)} towards a target of ${shortNumber(line.targetStock)} (a forecast of ${shortNumber(line.demEMA)} customers, covering demand on ${percentText(line.cr)} of days; leftovers are kept) · ${shortNumber(line.stock || 0)} kept tonight</p>`;
+    plan = `<p class="facts">Had ${shortNumber(line.stockStart || 0)} in stock that morning and made ${shortNumber(line.plan || 0)} through the day towards a target of ${shortNumber(line.targetStock)} (a forecast of ${shortNumber(line.demEMA)} customers, covering demand on ${percentText(line.cr)} of days; leftovers are kept) · ${shortNumber(line.stock || 0)} kept that night</p>`;
   } else if (line.plan != null && SHOP_GOODS.includes(product)) {
-    plan = `<p class="facts">Planned ${shortNumber(line.plan)} this morning from a forecast of ${shortNumber(line.demEMA)} customers · aims to cover demand on ${percentText(line.cr)} of days (its margin)</p>`;
+    plan = `<p class="facts">Planned ${shortNumber(line.plan)} that morning from a forecast of ${shortNumber(line.demEMA)} customers, cooked to order · aims to cover demand on ${percentText(line.cr)} of days (its margin)</p>`;
   }
   let wasteText = '';
   if (waste > 0.05) {
@@ -704,7 +720,7 @@ function supplyDemand(line) {
   if (perIcon > 1) {
     perIconText = ` · each icon = ${perIcon}`;
   }
-  return `<h4 class="lh">Supply and demand <small class="muted">today${perIconText}</small></h4>
+  return `<h4 class="lh">Supply and demand <small class="muted">yesterday, the last full day${perIconText}</small></h4>
     <div class="sd"><div><div class="sdh">Supply</div><div class="icons">${unitIcons}</div><div class="sdb"><b>${shortNumber(made)}</b> made${wasteText}</div></div>
     <div><div class="sdh">Demand</div><div class="icons">${peopleIcons}</div><div class="sdb"><b>${shortNumber(sold)}</b> served${awayText}</div></div></div>${plan}`;
 }
@@ -855,7 +871,7 @@ function lineLedger(line) {
       side[category].town += amount;
     }
   }
-  for (const transfer of town.transfers) {
+  for (const transfer of town.lastDayTransfers || []) {
     if (transfer.from === line.id) {
       addMoney(moneyOut, transfer.cat, transfer.to, transfer.amt);
     }
@@ -865,7 +881,7 @@ function lineLedger(line) {
   }
   const unitsIn = {};
   const unitsOut = { town: 0, world: 0 };
-  for (const shipment of town.goods) {
+  for (const shipment of town.lastDayGoods || []) {
     if (shipment.good === 'labour') {
       continue;
     }
@@ -1024,7 +1040,7 @@ function ownerRows(business, beforeOwner) {
  */
 function lineNetYesterday(line) {
   let net = 0;
-  for (const transfer of app.town.transfers) {
+  for (const transfer of app.town.lastDayTransfers || []) {
     if (transfer.to === line.id) {
       net += transfer.amt;
     }
@@ -1111,6 +1127,7 @@ function lineSections(business, renderLine) {
  * @returns {string} the HTML
  */
 function lineSummary(business) {
+  const town = app.town;
   const rows = business.lines.map(function (line) {
     const product = productOf(line);
     const profit = line.profitEMA || 0;
@@ -1118,9 +1135,10 @@ function lineSummary(business) {
     if (profit < 0) {
       profitClass = 'num bad';
     }
-    return `<tr><td>${goodIcon(product)} ${line.profile.label}</td><td class="num">${shortNumber(line.made || 0)}</td><td class="num">${priceText(line.price)}</td><td class="${profitClass}">${signedMoney(profit)}</td></tr>`;
+    const madeSoFar = madeSoFarAt(town, line, town.clock) ?? 0;
+    return `<tr><td>${goodIcon(product)} ${line.profile.label}</td><td class="num">${shortNumber(madeSoFar)}</td><td class="num">${priceText(line.price)}</td><td class="${profitClass}">${signedMoney(profit)}</td></tr>`;
   });
-  return `<table class="grid lines"><tr><th>Line</th><th class="num">made today</th><th class="num">price</th><th class="num" title="30-day average">profit a day</th></tr>${rows.join('')}</table>`;
+  return `<table class="grid lines"><tr><th>Line</th><th class="num" title="Made so far today, at ${timeOfDayText(town.clock)}">made so far today</th><th class="num">price</th><th class="num" title="30-day average">profit a day</th></tr>${rows.join('')}</table>`;
 }
 
 /**
@@ -1132,7 +1150,7 @@ function lineSummary(business) {
 function lineStatuses(business) {
   let html = '';
   for (const line of business.lines) {
-    const [tone, text] = lineStatus(line);
+    const [tone, text] = lineStatus(lastDayOf(line));
     if (!text) {
       continue;
     }
@@ -1182,7 +1200,7 @@ function visitorsNow(business) {
 }
 
 /**
- * A line's customers today: how much it sold, and how much customers wanted but couldn't get.
+ * A line's customers so far today: how much it has sold, and how much customers wanted but couldn't get.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
@@ -1194,7 +1212,44 @@ function customersToday(line) {
   if (away > 0.05) {
     awayText = ` · <span class="bad">${shortNumber(away)} turned away</span>`;
   }
-  return `<p class="facts">Customers today: <b>${shortNumber(sold)}</b> served${awayText}</p>`;
+  return `<p class="facts">Customers so far today: <b>${shortNumber(sold)}</b> served${awayText}</p>`;
+}
+
+/**
+ * A line's day so far, at the clock's time: what it has made (of what it means to make today), sold and turned away,
+ * and what a shop selling from stock holds now. It makes at a steady rate through its opening hours; a kitchen or
+ * coffee bar cooks to order up to its morning plan.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML
+ */
+function todaySoFar(line) {
+  const town = app.town;
+  const product = productOf(line);
+  const hours = openingMinutes(line);
+  const hoursText = `open ${timeOfDayText(hours.open)}–${timeOfDayText(hours.close)}`;
+  const made = madeSoFarAt(town, line, town.clock);
+  if (made === null) {
+    return `<p class="facts"><b>Today so far:</b> nothing yet; it opened after this morning's rollover and starts tomorrow (${hoursText}).</p>`;
+  }
+  const parts = [];
+  if (cooksToOrder(line)) {
+    parts.push(`cooked <b>${shortNumber(made)}</b> to order of ${shortNumber(line.plan || 0)} planned`);
+  } else if (isUtility(line)) {
+    parts.push(`supplied <b>${unitsOf(line.servedT || 0, product)}</b> through the network`);
+  } else {
+    parts.push(`made <b>${unitsOf(made, product)}</b> of ${shortNumber(line.makeTarget || 0)}`);
+  }
+  if (!isUtility(line)) {
+    parts.push(`sold <b>${shortNumber(line.servedT || 0)}</b>`);
+  }
+  if ((line.unmetT || 0) > 0.05) {
+    parts.push(`<span class="bad">${shortNumber(line.unmetT)} turned away</span>`);
+  }
+  if (sellsFromStock(line)) {
+    parts.push(`<b>${shortNumber(stockAt(town, line, town.clock))}</b> in stock now`);
+  }
+  return `<p class="facts"><b>Today so far</b> <small class="muted">(${timeOfDayText(town.clock)}, ${hoursText})</small>: ${parts.join(' · ')}</p>`;
 }
 
 /**
@@ -1210,13 +1265,15 @@ function lineWorkers(line) {
 }
 
 /**
- * One line's part of the Production tab: its recipe drawn (efficiency and capacity) and its supply and demand.
+ * One line's part of the Production tab: its day so far, then its last full day: its recipe drawn (efficiency and
+ * capacity) and its supply and demand.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
  */
 function lineProduction(line) {
-  return recipeFlow(line) + supplyDemand(line);
+  const lastDay = lastDayOf(line);
+  return todaySoFar(line) + recipeFlow(lastDay) + supplyDemand(lastDay);
 }
 
 /**
@@ -1226,7 +1283,7 @@ function lineProduction(line) {
  * @returns {string} the HTML
  */
 function lineFinances(line) {
-  return priceLine(line) + lineLedger(line);
+  return priceLine(line) + lineLedger(lastDayOf(line));
 }
 
 /**
@@ -1245,23 +1302,26 @@ function stockLevel(units, cap) {
 }
 
 /**
- * One line's part of the Store / Stockpile tab: what it keeps overnight (its output and each storable input, against
- * its storage caps: services are never kept), then today's goods in and out: delivered (by good and quality; power
- * and water as its share of the building's meter, billed in whole units), made, sold, and anything thrown away.
+ * One line's part of the Store / Stockpile tab: what it holds now (its output, which a grocery sells from and fills
+ * through the day, and each storable input, against its storage caps: services are never kept), then its last full
+ * day's goods in and out: delivered (by good and quality; power and water as its share of the building's meter,
+ * billed in whole units), made, sold, and anything thrown away.
  *
- * @param {ProductionLine} line - the production line
+ * @param {ProductionLine} liveLine - the production line
  * @returns {string} the HTML
  */
-function lineStock(line) {
+function lineStock(liveLine) {
   const town = app.town;
+  const line = lastDayOf(liveLine);
   const product = productOf(line);
   const recipe = recipeOf(line);
   const productBadge = goodBadge(product, line.quality);
 
-  // what it keeps overnight
+  // what it holds now
   const kept = [];
   if (isStorable(product)) {
-    kept.push(`<tr><td>${productBadge} ${goodName(product, line.quality)}</td><td class="num">${stockLevel(line.stock || 0, storageCap(line.profile, product))}</td></tr>`);
+    const now = stockAt(town, liveLine, town.clock);
+    kept.push(`<tr><td>${productBadge} ${goodName(product, line.quality)}</td><td class="num">${stockLevel(now, storageCap(line.profile, product))}</td></tr>`);
   }
   for (const good of Object.keys(recipe.inputs)) {
     if (!isStorable(good)) {
@@ -1269,9 +1329,9 @@ function lineStock(line) {
     }
     let total = 0;
     const byQuality = [];
-    for (const key in line.inputStock || {}) {
+    for (const key in liveLine.inputStock || {}) {
       const [stockGood, quality] = key.split('|');
-      const units = line.inputStock[key];
+      const units = liveLine.inputStock[key];
       if (stockGood !== good) {
         continue;
       }
@@ -1291,10 +1351,10 @@ function lineStock(line) {
     keptHtml = `<table class="ledger kept">${kept.join('')}</table>`;
   }
 
-  // today: deliveries (power and water through the building's meter), made, sold, thrown away
+  // the last full day: deliveries (power and water through the building's meter), made, sold, thrown away
   const delivered = {};
   const order = [];
-  for (const shipment of town.goods) {
+  for (const shipment of town.lastDayGoods || []) {
     if (shipment.to !== line.id || shipment.good === 'labour') {
       continue;
     }
@@ -1349,7 +1409,7 @@ function lineStock(line) {
       rows.push(`<tr><td>thrown away</td><td class="bad">${GOODS[good].label.toLowerCase()} over its storage cap</td><td class="num bad">${unitsOf(line.inputWasteT[good], good)}</td></tr>`);
     }
   }
-  return `<h4 class="lh">Kept overnight</h4>${keptHtml}<h4 class="lh">Today</h4><table class="ledger stock">${rows.join('')}</table>`;
+  return `<h4 class="lh">In stock now <small class="muted">${timeOfDayText(town.clock)}</small></h4>${keptHtml}<h4 class="lh">Yesterday <small class="muted">the last full day</small></h4><table class="ledger stock">${rows.join('')}</table>`;
 }
 
 /**
@@ -1359,7 +1419,7 @@ function lineStock(line) {
  * @returns {string} the HTML
  */
 function businessStock(business) {
-  const note = '<p class="facts">Goods are bought, made and sold in whole units. Storable goods are kept overnight up to each line’s storage cap; anything over it is thrown away. <span class="gb service"><span class="gbi">⚡</span></span> Services are used when bought, so they’re never stored: power and water come through one meter for the building, billed in whole units.</p>';
+  const note = '<p class="facts">Goods are bought, made and sold in whole units, and made at a steady rate through each line’s opening hours. Storable goods are kept up to each line’s storage cap; anything over it is thrown away at night. <span class="gb service"><span class="gbi">⚡</span></span> Services are used when bought, so they’re never stored: power and water come through one meter for the building, billed in whole units.</p>';
   return note + lineSections(business, lineStock);
 }
 
@@ -1379,8 +1439,12 @@ function renderBusiness(business) {
   } else if (business.owner) {
     owner = link(business.owner);
   }
-  const openedDay = town.day - (business.age || 0);
-  let opened = `open ${business.age || 0} days`;
+  // the day it opened (worked out from its age if it wasn't recorded)
+  let openedDay = business.openedOnDay;
+  if (openedDay == null) {
+    openedDay = town.day - (business.age || 0);
+  }
+  let opened = `open ${town.day - openedDay} days`;
   if (openedDay > 0) {
     opened = `opened on day ${openedDay}`;
   }
@@ -1491,7 +1555,7 @@ function householdLedger(household) {
   const moneyIn = household.yIn || {};
   const moneyOut = household.yOut || {};
   const units = {};
-  for (const shipment of town.goods) {
+  for (const shipment of town.lastDayGoods || []) {
     if (shipment.to === household.id && shipment.good !== 'labour') {
       const key = shipment.good + '|' + shipment.from;
       units[key] = (units[key] || 0) + shipment.units;
@@ -1602,7 +1666,7 @@ function householdLedger(household) {
     previousLabel = row.label;
     return `<tr><td>${label}</td><td>${row.detail}</td><td class="num">${row.amount}</td></tr>`;
   });
-  return `<h3>Today</h3><table class="ledger">${html.join('')}<tr class="net"><td>net</td><td></td><td class="num">${signedMoney(net)}</td></tr></table>`;
+  return `<h3>Yesterday <small class="muted">the last full day</small></h3><table class="ledger">${html.join('')}<tr class="net"><td>net</td><td></td><td class="num">${signedMoney(net)}</td></tr></table>`;
 }
 
 /**
@@ -1770,7 +1834,7 @@ function wantsBlock(household) {
   if (later.length) {
     laterText = `<p class="facts">Not yet: ${later.join(' · ')}</p>`;
   }
-  return `<h3>Wants <small class="muted">contentment ${percentText(household.contentmentToday ?? 1)}</small></h3><table class="ledger wants">${rows}</table>${laterText}`;
+  return `<h3>Wants <small class="muted">yesterday, the last full day · contentment ${percentText(household.contentmentToday ?? 1)}</small></h3><table class="ledger wants">${rows}</table>${laterText}`;
 }
 
 /**

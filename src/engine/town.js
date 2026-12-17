@@ -46,7 +46,7 @@ export function createTown(seed, townKey) {
   }
 
   const town = {
-    town: townConfig, day: 0, clock: 0, seed: townSeed, traffic: null, nodes: [], byId: {}, rng, log: [], culture: newCulture(), transfers: [], goods: [],
+    town: townConfig, day: 0, clock: 0, minuteDone: -1, trafficMinute: -1, seed: townSeed, traffic: null, nodes: [], byId: {}, rng, log: [], culture: newCulture(), transfers: [], goods: [],
     history: [], nextId: 1, world, worldHist: [], worldToday: { in: {}, out: {} }, priceHist: [], nameUse: {},
     avail: {}, svcPrice: {}, svcSellers: {}, svcDemand: {}, svcDemandT: {},
   };
@@ -299,7 +299,7 @@ export function newBusiness(town, type, options) {
     name: entry.names[(nameCount - 1) % entry.names.length],
     emoji: entry.icons[(nameCount - 1) % entry.icons.length],
     open: true, owner: null, openingCost: entry.openingCost,
-    profitEMA: 0, age: 0,
+    profitEMA: 0, age: 0, openedOnDay: town.day,
     ...businessOptions, quality, taste,
   });
   for (const lineSetup of entry.lines) {
@@ -442,16 +442,22 @@ export function newCulture() {
 }
 
 /**
- * A day of the outside culture's slow random walk: each item drifts randomly and is pulled back towards its base.
+ * The outside culture's slow random walk over some days at once (it is one of the tendencies, run about weekly by
+ * the clock): each item drifts randomly and is pulled back towards its base. The drift and pull in needs.jsonc are a
+ * day's, so a step of several days drifts by √days as much (a random walk's spread) and is pulled back by what that
+ * many days' pulls add up to; one day's step is exactly a day's drift and pull.
  *
  * @param {Town} town - the simulation state
+ * @param {number} [days] - how many days the step covers (1 if not given)
  * @returns {void}
  */
-export function updateCulture(town) {
+export function updateCulture(town, days) {
+  const stepDays = days || 1;
   const culture = town.culture;
   for (const key of ATTITUDE_KEYS) {
-    const pullBack = CULTURE.revert * (culture.base[key] - culture.outside[key]);
-    culture.outside[key] += CULTURE.drift * randomNormal(town) + pullBack;
+    const pulledBackShare = 1 - Math.pow(1 - CULTURE.revert, stepDays);
+    const pullBack = pulledBackShare * (culture.base[key] - culture.outside[key]);
+    culture.outside[key] += CULTURE.drift * Math.sqrt(stepDays) * randomNormal(town) + pullBack;
   }
 }
 

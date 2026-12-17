@@ -408,7 +408,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     <div class="speeds" role="group" aria-label="Speed">
       <button data-speed="0.125" aria-pressed="false" title="An eighth of standard: watch people walk">⅛×</button>
       <button data-speed="0.5" aria-pressed="false" title="Half standard speed">½×</button>
-      <button data-speed="1" aria-pressed="true" title="Standard speed (settings: traffic.standardMinutesPerSecond)">1×</button>
+      <button data-speed="1" aria-pressed="true" title="Standard speed (settings: clock.standardMinutesPerSecond)">1×</button>
       <button data-speed="4" aria-pressed="false" title="A day in 30 seconds">4×</button>
       <button data-speed="16" aria-pressed="false" title="A day in 7½ seconds">16×</button>
       <button data-speed="60" aria-pressed="false" title="A day in 2 seconds; people hidden">60×</button>
@@ -537,7 +537,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     <p><b>Quality levels.</b> Shelter, food, produce, timber and furniture come in qualities: Poor (−) meets 60% of a need per unit, Standard 75%, Good (+) 90% and Enhanced (++) 100%. Power, water, oil and labour have no quality. Each quality has its own price.</p>
     <p><b>Businesses.</b> Every kind of business is an entry in a catalogue, and runs one or more <b>production lines</b>: a café has a kitchen (chefs, making meals) and a coffee bar (baristas, making coffee). Each line follows a recipe at the business’s one quality, written as a batch in whole numbers: one worker packs 30 Standard bags from 30 baskets, a Standard chair takes 3 logs. Better qualities pack more input into each unit. A line hires up to its <b>crew cap</b> and makes the smaller of its <b>output cap</b> and what its staff can make; it hires, sets its wage and sets its price on its own, but all the lines share one till. Its <b>efficiency</b> is its staff’s wellbeing × an input quality factor (inputs a level better than the recipe expects give +10%, a level worse −50%), and every input of the recipe, labour included, is divided by it. Power and water are businesses like any other, delivered through the network to every lot on a road; the outside world also sells them, with haulage on top.</p>
     <p><b>People.</b> A household is one adult or a couple (45% and 55% of new households), sharing one budget and one home. Each adult can work, and the household earns its members’ wages; a second adult looks for work like anyone else. Needs belong to people: each person has their own appetite (portions, meals out), their own tastes and their own wellbeing, and the household pays for everyone from one purse. The home’s needs (shelter, power, water) are shared.</p>
-    <p><b>The clock.</b> Time runs in game minutes: at the standard speed a day takes 8 real minutes (a setting). At 03:00 the economy runs the whole day at once: buying, making, prices, wages and hiring. Then everyone’s day is planned, and you can watch it on the map: workers walk the roads to arrive just before their line opens (each line has opening hours) and go home at closing, stopping for coffee on the way if their household drinks it; whoever works through 11:30–14:00 walks to the household’s usual place for a 30-minute lunch at a time of their own; one adult does the grocery run; everyone ends the day at home. People walk slowly on purpose (0.35 km/h, so you can follow them), on roads only. For now the walking only shows the day the economy has settled; soon shops will sell to whoever arrives.</p>
+    <p><b>The clock.</b> Time runs in game minutes: at the standard speed a day takes 8 real minutes (a setting), and everything happens on one schedule in game time, so the town comes out the same at any speed. There are four clocks. <b>Traffic</b> moves every minute. <b>The fast economy</b> runs every 30 minutes: what each business has made so far is settled, and everyone whose visit fell in the last half hour buys what their household planned, from what the place has at that moment. <b>The slow economy</b> runs once a day for each household, business and rented home, each at its own minute of the day, so decisions are spread out: prices, wages, hiring and layoffs, closing; jobs, homes and leaving town. <b>Tendencies</b>, such as the outside culture drifting, move about once a week. At 03:00, a quiet hour when every business is shut, the day <b>rolls over</b>: the day just ended is added up (what was made, wasted and billed, the 30-day averages, the money check, how well everyone’s needs were met), and the new day starts with wages, rent and bills, each business working out what it can make, and each household planning its shopping.</p>
+    <p><b>A day on the map.</b> Each household’s plan sends its people out: workers walk the roads to arrive just before their line opens (each line has opening hours), leaving as early as the walk needs, and go home at closing, stopping for coffee on the way if they drink it; whoever works through 11:30–14:00 walks to their usual place for a 30-minute lunch at a time of their own, or, if it’s too far to get there and back in the break, eats there after work instead; one adult does the household’s grocery run; everyone ends the day at home. People walk slowly on purpose (0.35 km/h, so you can follow them), on roads only. A purchase no trip fits into still happens, at the place’s middle hour, unseen.</p>
+    <p><b>Making and selling through the day.</b> Each business makes things at a steady rate while it’s open, from what its staff and inputs allow. A grocery sells from its stock, which fills as it makes more, so it can run out by evening: later shoppers are turned away and their household plans again (another place, or going without). A kitchen or coffee bar cooks to order while it’s open, up to what it planned that morning; what’s left of the plan at closing is wasted. Farms, the logging camp, the workshop and the utilities sell to businesses and the outside world, settled once a day. A business’s card shows its day so far (made, sold, turned away, in stock now) next to its last full day.</p>
     <p><b>Buying.</b> Businesses buy each input from whichever source makes their own output cheapest, yield included. Households need a night of shelter, 2–4 portions of food per adult, and power and water for their home (its bedrooms × 3 to 10 units of each a day, more in a better home): their basic needs. A home has 1 to 3 bedrooms, and its upkeep, rent and bills grow with them. Everyone walks, so there are no fares.</p>
     <p><b>Needs and wants.</b> Every need and want is one entry in a list (<code>config/needs.jsonc</code>): what counts towards it, how much each person (or the home) wants on average, a day or a week, how much it matters, and whether it feeds basic wellbeing or contentment. Goods carry tags (a meal is food eaten out; a bag of groceries is food cooked at home), and a production line can add a property to what it makes (a bistro’s meals are French), so a need counts any unit with its tag or property. Beyond being fed, each household wants, in order of how much they matter: cooking at home, eating out, coffee, Good food, then Asian or French food a few times a week. How much comes from each person’s own traits and attitudes (each person draws their own once, from the town’s culture, which drifts slowly as people come and go). Higher wants unlock with time in town and income, once the ones below are met, and grow as each person tries them. One unit can meet several needs at once: a noodle-bar meal is a portion, a meal out and the Asian want; better quality counts for more, by less and less. Each want is worth less and less as it fills, so hunger matters far more than missing Asian food, and Poor Asian beats no Asian.</p>
     <p><b>Shopping.</b> A household has its home, buys its utilities, then shops for all its people with one rule: it meets everyone’s must-meet needs (every portion) first at the cheapest, taking turns (everyone’s 1st portion, then everyone’s 2nd), so when money runs short everyone goes without about the same and the household’s card says who went without what; then it makes whatever upgrade (a Poor bag to a Standard one, or to a meal out) or extra (a coffee for someone) adds the most per extra dollar, while that beats what a dollar is worth to it (richer households upgrade more readily). Each unit counts only for the person it was bought for. Wellbeing, which is also how fast someone works, is each person’s own: mostly the basic needs plus a little contentment from their wants. A household’s wellbeing is its people’s average.</p>
@@ -553,7 +555,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
 <script>
 (() => {
   // <define:globalThis.TOWN_CONFIG>
-  var define_globalThis_TOWN_CONFIG_default = { economy: { qualities: [{ key: "poor", label: "Poor", satisfaction: 0.6, mark: "−" }, { key: "standard", label: "Standard", satisfaction: 0.75, mark: "" }, { key: "good", label: "Good", satisfaction: 0.9, mark: "+" }, { key: "enhanced", label: "Enhanced", satisfaction: 1, mark: "++" }], inputQualityYield: { "0": 1, "1": 1.1, "2": 1.2, "3": 1.3, "-3": 0, "-2": 0, "-1": 0.5 }, goods: { shelter: { icon: "🏠", label: "Shelter", unit: "night", hasQuality: true, tags: ["shelter"] }, groceries: { icon: "🧺", label: "Groceries", unit: "bag", hasQuality: true, tags: ["food", "homeCooked"] }, meals: { icon: "🍲", label: "Meals", unit: "meal", hasQuality: true, tags: ["food", "eatenOut"], service: true }, coffee: { icon: "☕", label: "Coffee", unit: "cup", hasQuality: true, tags: ["coffee"], service: true }, power: { icon: "⚡", label: "Power", unit: "unit", hasQuality: false, tags: ["power"], utility: true, service: true }, water: { icon: "💧", label: "Water", unit: "unit", hasQuality: false, tags: ["water"], utility: true, service: true }, labour: { icon: "👷", label: "Labour", unit: "worker-day", hasQuality: false }, produce: { icon: "🥕", label: "Produce", unit: "basket", hasQuality: true }, timber: { icon: "🪵", label: "Timber", unit: "log", hasQuality: true }, furniture: { icon: "🪑", label: "Furniture", unit: "piece", hasQuality: true }, oil: { icon: "🛢️", label: "Oil", unit: "barrel", hasQuality: false } }, propertyLabels: { cuisine: { french: "French", asian: "Asian" } }, recipes: { timber: { makes: "timber", qualities: { poor: { labour: 1, output: 20, inputs: { power: 5, water: 2.5 } }, standard: { labour: 1, output: 16, inputs: { power: 5, water: 2.5 } }, good: { labour: 1, output: 12, inputs: { power: 5, water: 2.5 } } } }, furniture: { makes: "furniture", qualities: { poor: { labour: 0.75, inputs: { timber: { poor: 2 }, power: 5, water: 2.5 } }, standard: { labour: 1, inputs: { timber: { standard: 3 }, power: 5, water: 2.5 } }, good: { labour: 1.25, inputs: { timber: { standard: 2, good: 2 }, power: 5, water: 2.5 } }, enhanced: { labour: 1.75, inputs: { timber: { standard: 2, good: 2, enhanced: 1 }, power: 5, water: 2.5 } } } }, produce: { makes: "produce", qualities: { poor: { labour: 1, output: 80, inputs: { power: 5, water: 7.5 } }, standard: { labour: 1, output: 50, inputs: { power: 5, water: 7.5 } }, good: { labour: 1, output: 35, inputs: { power: 5, water: 7.5 } }, enhanced: { labour: 1, output: 25, inputs: { power: 5, water: 7.5 } } } }, groceries: { makes: "groceries", qualities: { poor: { labour: 1, output: 40, inputs: { produce: { poor: 30 }, power: 5, water: 2.5 } }, standard: { labour: 1, output: 30, inputs: { produce: { standard: 30 }, power: 5, water: 2.5 } }, good: { labour: 1, output: 20, inputs: { produce: { good: 25 }, power: 5, water: 2.5 } }, enhanced: { labour: 1, output: 16, inputs: { produce: { enhanced: 24 }, power: 5, water: 2.5 } } } }, meal: { makes: "meals", qualities: { poor: { labour: 1, output: 30, inputs: { produce: { poor: 15 }, power: 5, water: 2.5 } }, standard: { labour: 1, output: 12, inputs: { produce: { standard: 12 }, power: 5, water: 2.5 } }, good: { labour: 1, output: 8, inputs: { produce: { standard: 6, good: 4 }, power: 5, water: 2.5 } }, enhanced: { labour: 1, output: 6, inputs: { produce: { standard: 4, good: 3, enhanced: 3 }, power: 5, water: 2.5 } } } }, coffee: { makes: "coffee", qualities: { poor: { labour: 1, output: 60, inputs: { produce: { poor: 2 }, power: 2.5, water: 10 } }, standard: { labour: 1, output: 40, inputs: { produce: { standard: 2 }, power: 2.5, water: 10 } }, good: { labour: 1, output: 30, inputs: { produce: { standard: 1, good: 1 }, power: 2.5, water: 10 } }, enhanced: { labour: 1, output: 20, inputs: { produce: { standard: 1, good: 1, enhanced: 1 }, power: 2.5, water: 10 } } } }, power: { makes: "power", labour: 1, output: 200, inputs: { oil: 4, water: 2.5 } }, water: { makes: "water", labour: 1, output: 150, inputs: { power: 15 } } }, roles: { chef: { label: "Chef", education: 0, type: "culinary" }, barista: { label: "Barista", education: 0, type: "culinary" }, shopAssistant: { label: "Shop assistant", education: 0, type: "retail" }, farmHand: { label: "Farm hand", education: 0, type: "agriculture" }, logger: { label: "Logger", education: 0, type: "forestry" }, joiner: { label: "Joiner", education: 0, type: "trades" }, operator: { label: "Operator", education: 0, type: "utilities" } }, businesses: { cafe: { label: "Café", footprint: [2, 2], names: ["Café", "Bean There", "The Daily Grind"], icons: ["☕", "🥐", "🍰"], openingCost: 900, opensBySelf: true, qualities: ["standard", "good"], fills: "coffee", lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", maxCrew: 2, maxOutput: 20, baseWage: 70, markup: 0.4, hours: [7, 15], storage: { produce: 10 } }, { key: "coffee", label: "Coffee bar", role: "barista", recipe: "coffee", maxCrew: 4, maxOutput: 40, baseWage: 70, markup: 0.4, hours: [7, 12], storage: { produce: 10 } }] }, diner: { label: "Diner", footprint: [2, 3], names: ["Diner", "Grill", "Canteen", "Taco stand", "Pizzeria"], icons: ["🍔", "🥩", "🥘", "🌮", "🍕"], openingCost: 900, opensBySelf: true, qualities: ["good", "enhanced"], lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", maxCrew: 6, maxOutput: 36, baseWage: 70, markup: 0.4, hours: [11, 22], storage: { produce: 10 } }] }, bistro: { label: "Bistro", footprint: [2, 2], names: ["Bistro", "Le Petit Coin", "Chez Marie"], icons: ["🥖", "🍷", "🧀"], openingCost: 900, opensBySelf: true, qualities: ["good"], fills: "french", lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", adds: { cuisine: "french" }, maxCrew: 5, maxOutput: 36, baseWage: 70, markup: 0.4, hours: [11, 22], storage: { produce: 10 } }] }, noodle: { label: "Noodle bar", footprint: [2, 2], names: ["Noodle bar", "Wok & Roll", "Pho House"], icons: ["🍜", "🥢", "🍱"], openingCost: 900, opensBySelf: true, qualities: ["poor", "standard"], fills: "asian", lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", adds: { cuisine: "asian" }, maxCrew: 3, maxOutput: 36, baseWage: 70, markup: 0.4, hours: [11, 22], storage: { produce: 10 } }] }, grocery: { label: "Grocery", footprint: [3, 3], names: ["Grocery", "Corner shop", "Market hall", "Food co-op"], icons: ["🛒", "🏪", "🧺", "🏬"], openingCost: 900, opensBySelf: true, qualities: ["poor", "standard"], lines: [{ key: "shop", label: "Shop floor", role: "shopAssistant", recipe: "groceries", maxCrew: 3, maxOutput: 90, baseWage: 72, markup: 0.25, hours: [8, 20], storage: { groceries: 300, produce: 300 } }] }, farm: { label: "Farm", rural: true, footprint: [12, 12], names: ["Hill Farm", "River Farm", "Orchard", "Market garden"], icons: ["🌾", "🚜", "🍎", "🥬"], openingCost: 1e3, opensBySelf: true, qualities: ["standard", "good", "enhanced"], lines: [{ key: "fields", label: "Fields", role: "farmHand", recipe: "produce", maxCrew: 6, maxOutput: 150, baseWage: 80, markup: 0.25, hours: [6, 14], storage: { produce: 600 } }] }, logging: { label: "Logging camp", rural: true, footprint: [12, 12], names: ["Logging Co.", "Pine Ridge Timber", "North Woods"], icons: ["🌲", "🪵", "🌳"], openingCost: 2500, opensBySelf: false, qualities: ["standard"], lines: [{ key: "crew", label: "Felling", role: "logger", recipe: "timber", maxCrew: 7, maxOutput: 112, baseWage: 118, markup: 0, hours: [7, 15], storage: { timber: 300 } }] }, workshop: { label: "Workshop", footprint: [3, 3], names: ["Oak Workshop", "Birch Joinery", "Pine & Co.", "Cedar Works"], icons: ["🪑"], openingCost: 1200, opensBySelf: false, qualities: ["standard", "good", "enhanced"], lines: [{ key: "bench", label: "Bench", role: "joiner", recipe: "furniture", maxCrew: 7, maxOutput: 4, baseWage: 90, markup: 0, hours: [8, 16], storage: { timber: 50, furniture: 20 } }] }, power: { label: "Power", footprint: [4, 4], names: ["Power Co.", "Riverside Power", "Hilltop Solar"], icons: ["⚡", "🔌", "☀️"], openingCost: 3e3, opensBySelf: true, lines: [{ key: "plant", label: "Plant", role: "operator", recipe: "power", maxCrew: 3, maxOutput: 600, baseWage: 100, markup: 0.25, hours: [9, 17], storage: { oil: 10 } }] }, water: { label: "Water", footprint: [4, 4], names: ["Water Works", "Spring Water", "Lakeside Water"], icons: ["💧", "🚰", "🌊"], openingCost: 3e3, opensBySelf: true, lines: [{ key: "plant", label: "Plant", role: "operator", recipe: "water", maxCrew: 4, maxOutput: 600, baseWage: 85, markup: 0.25, hours: [9, 17] }] } }, homes: { upkeepPerHome: { base: { poor: 0.6875, standard: 1.375, good: 2.0625, enhanced: 2.75 }, perBedroom: { poor: 0.6875, standard: 1.375, good: 2.0625, enhanced: 2.75 } }, qualityDrops: [0.7, 0.4], buildCostPerHome: { base: { poor: 200, standard: 350, good: 550, enhanced: 800 }, perBedroom: { poor: 200, standard: 350, good: 550, enhanced: 800 } }, markupFlat: 1, markupHouse: 0 }, homeTypes: { house: { label: "House", homes: 1, bedrooms: 3, footprint: [1, 1], icon: "🏠" }, smallFlats: { label: "Small flats", homes: 4, bedrooms: 2, footprint: [2, 2], icon: "🏘️" }, block: { label: "Block of flats", homes: 8, bedrooms: 1, footprint: [3, 3], icon: "🏢" } }, world: { haulage: 0.1, localOnly: ["meals", "shelter", "coffee"], importOnly: ["groceries"], prices: { produce: { poor: 2.5, standard: 3.5, good: 5, enhanced: 7 }, groceries: { poor: 6, standard: 9 }, timber: { poor: 10, standard: 13, good: 18, enhanced: 24 }, furniture: { poor: 160, standard: 230, good: 320, enhanced: 440 }, oil: 30, power: 2.2, water: 1.6 }, depth: { produce: [400, 1100], groceries: [300, 900], timber: [600, 1800], furniture: [20, 60], oil: [100, 300], power: [1e3, 2500], water: [750, 2e3] }, index: { produce: "food", groceries: "food", timber: "timber", furniture: "furniture", oil: "energy", power: ["energy", 0.5], water: ["energy", 0.1] } } }, settings: { shopping: { incomeFloor: 30, budgetShareOfSpare: 0.5, budgetShareOfSavings: 5e-3, savingsReserve: 150 }, savings: { bankAbove: 1500, bankShare: 0.02, cashInHand: 150 }, wellbeing: { smoothingDays: 10, contentmentShare: 0.15 }, choice: { priceWeight: 3, satisfactionWeight: 3, busyWeight: 2, personalTasteSpread: 0.5, placeTasteSpread: 0.2, switchCost: 0.15, moveCost: 0.6, reconsiderShare: 0.03, homeCostShareMax: 0.5 }, pricing: { step: 3e-3, belowCostStep: 0.02, soldOutAbove: 0.05, underUsedBelow: 0.6, averagingDays: 30 }, wages: { startBelowLowest: 0.25, raiseStep: 0.1, raiseAfterVacantDays: 5, cutShare: 0.1, cutEveryDays: 30, giveUpAfterDays: 60, poachPremium: 0.12, keepShare: 0.15, startAnchor: "median", startBelowMedian: 0.25, livingWageFloor: 0, raises: { enabled: true, step: 0.05, everyDays: 30, profitShareOfWage: 0.25, upToMedian: 1 } }, hiring: { dailyChance: 0.05, profitShareOfWage: 0.25, minUse: 0.85, minCash: 600, utilityFullAbove: 0.9, shortageDailyChance: 0.3 }, layoffs: { dailyChance: 0.04, lossShareOfWage: 0.15, spareShare: 0.25 }, closing: { perCapital: 0.01, maxDaily: 0.1, goneAfterDays: 5 }, dividends: { buffer: 1500, share: 0.15 }, homes: { decayPerDay: 2e-3, minCondition: 0.05, repair: { costPerHome: { base: 1250, perBedroom: 1250 }, paybackDays: 540, considerBelow: 0.7, dailyChance: 0.02, investorWealthMultiple: 1.2 }, outsideOwner: { upkeepShare: 0.5, repairBelow: 0.2, repairGain: 0.2 } }, migration: { jobFindChance: 0.25, betterJobPremium: 0.1, leaving: { graceDays: 20, dailyChance: 0.04, minDailyChance: 5e-4, cushionDays: 60, discontentBoost: 0.5, shape: "power", power: 2 }, reservation: { enabled: true, floorShare: 0.8, topShare: 1.5, patienceDays: 60, desperateDays: 60, newcomerShare: 1 }, arriveChance: 0.08, arriveCash: 250, fullHomesUnmet: 0.1 }, entry: { noneDailyChance: 0.25, dailyChance: 0.01, soldOutShare: 0.15, newQualityDailyChance: 5e-3, newQualityMinProfitShareOfWage: 0.25, localInvestorWealthMultiple: 1.2, minHouseholds: 3, newQualityPick: "best" }, world: { tradeDays: 30, tradePullLimits: [0.5, 2], recoverDays: 300, revert: 0.02, dailyNoise: 0.015, loggingReopen: { afterClosedDays: 60, timberIndexAbove: 0.85, dailyChance: 0.02, investment: 2e3, workers: 2 } }, stock: { cover: 0.95 }, utilities: { demandSmoothingDays: 3 }, shocks: { timberCrash: 0.35, oilSpike: 2.5, oilSpikeCap: 3 }, housingAction: { investorWealthMultiple: 1.2 }, traffic: { standardMinutesPerSecond: 3, economyAtHour: 3, walkKmPerHour: 0.35, tileMetres: 10, arriveEarlyMinutes: 5, lunch: { from: 11.5, to: 14, minutes: 30, minShiftHours: 4 }, coffeeMinutes: 5, shopMinutes: 15, errands: { from: 9.5, to: 11 }, pageStartsAtHour: 5.5 } }, needs: { households: { mix: { single: { label: "Single", adults: 1, share: 0.45, bedroomsNeeded: 1 }, couple: { label: "Couple", adults: 2, share: 0.55, bedroomsNeeded: 1 } } }, needs: { shelter: { label: "Shelter", for: "home", icon: "🏠", counts: { good: "shelter" }, amount: 1, per: "day", level: 0, feeds: "basic", metBy: "home" }, hunger: { label: "Hunger", for: "person", icon: "🍲", unit: "portion", counts: { tag: "food" }, amount: { trait: "portions" }, per: "day", level: 1, feeds: "basic", mustMeet: true, weight: 1, curve: 0.3, budgetFloor: { tag: "homeCooked" } }, power: { label: "Power", for: "home", icon: "⚡", counts: { tag: "power" }, amount: { perBedroom: { poor: 3, standard: 5, good: 7, enhanced: 10 } }, per: "day", level: 0, feeds: "basic", mustMeet: true }, water: { label: "Water", for: "home", icon: "💧", counts: { tag: "water" }, amount: { perBedroom: { poor: 3, standard: 5, good: 7, enhanced: 10 } }, per: "day", level: 0, feeds: "basic", mustMeet: true }, homeCooking: { label: "Home cooking", for: "person", icon: "🧺", counts: { tag: "homeCooked" }, amount: { need: "hunger", minus: "eatingOut" }, per: "day", level: 2, feeds: "contentment", weight: 0.3, curve: 1.5 }, eatingOut: { label: "Meals out", for: "person", icon: "🍽️", counts: { tag: "eatenOut" }, amount: { trait: "mealsOut" }, per: "day", level: 3, feeds: "contentment", weight: 0.45, curve: 1.5 }, coffee: { label: "Coffee", for: "person", icon: "☕", counts: { tag: "coffee" }, amount: { attitude: "coffee", max: 2 }, per: "day", level: 4, feeds: "contentment", weight: 0.5, curve: 1.5, unlock: { afterDays: 30, minIncome: 60 } }, goodFood: { label: "Good food", for: "person", icon: "⭐", counts: { tag: "food", minQuality: "good" }, amount: { attitude: "goodFood", shareOf: "hunger" }, per: "week", level: 4, feeds: "contentment", weight: 0.6, curve: 1.5, unlock: { afterDays: 90, minIncome: 100 } }, asian: { label: "Asian food", phrase: "Asian food", for: "person", icon: "🍜", counts: { property: { cuisine: "asian" } }, amount: { attitude: "asian", shareOf: "eatingOut" }, per: "week", level: 5, feeds: "contentment", weight: 0.65, curve: 1.5, unlock: { afterDays: 60, minIncome: 70 } }, french: { label: "French food", phrase: "French food", for: "person", icon: "🥖", counts: { property: { cuisine: "french" } }, amount: { attitude: "french", shareOf: "eatingOut" }, per: "week", level: 5, feeds: "contentment", weight: 0.7, curve: 1.5, unlock: { afterDays: 120, minIncome: 90 } } }, traits: { portions: { label: "Portions a day", draw: "wholeNumber", range: [2, 4], combine: "sum" }, mealsOut: { label: "Meals out a day", draw: "count", of: "portions", chance: { attitude: "eatOut" }, combine: "sum" }, moneyValue: { label: "Value of money", draw: "logUniform", range: [6e-3, 0.06], combine: "average" } }, attitudes: { eatOut: { label: "eating out", mean: 0.45, spread: 1 }, asian: { label: "Asian food", mean: 0.25, spread: 1.2 }, french: { label: "French food", mean: 0.15, spread: 1.2 }, coffee: { label: "coffee", mean: 0.35, spread: 1.2 }, goodFood: { label: "good food", mean: 0.15, spread: 1.2 } }, culture: { residentsPull: 0.5, drift: 6e-3, revert: 5e-4 }, unlocking: { levelsMetAt: 0.8, exposure: { start: 0.4, perUnit: 0.1 }, startingDaysInTown: 365 } }, town: { default: "riverside", towns: { riverside: { label: "Riverside (26 households, a mixed economy)", welcome: "Welcome to Riverside: twenty-six households, a sawmill, a joinery, two farms and room to grow.", map: { size: [128, 128], centre: [52, 60], water: [[84, 0, 4, 66], [80, 64, 8, 4], [80, 66, 4, 62]], forest: [[88, 8, 40, 20], [88, 28, 8, 22], [109, 28, 19, 22], [97, 42, 12, 8], [4, 20, 20, 30], [104, 70, 24, 30]], roads: [[28, 60, 127, 60], [40, 48, 40, 72], [48, 48, 48, 72], [56, 48, 56, 72], [64, 48, 64, 72], [40, 52, 64, 52], [40, 68, 64, 68], [48, 73, 48, 102], [96, 28, 96, 59]], outside: [127, 60] }, firms: [{ ref: "power", type: "power", lot: [30, 61], x: 0.3, y: 0.08, cash: 2500, owner: "world" }, { ref: "water", type: "water", lot: [79, 56], x: 0.5, y: 0.08, cash: 2500, owner: "household:3" }, { ref: "logging", type: "logging", lot: [97, 30], quality: "standard", x: 0.86, y: 0.24, cash: 2500, owner: "world" }, { ref: "workshop", type: "workshop", lot: [66, 61], quality: "standard", x: 0.7, y: 0.34, cash: 2e3, owner: "household:5" }, { ref: "farm", type: "farm", lot: [36, 76], quality: "standard", x: 0.62, y: 0.72, cash: 2e3, owner: "world" }, { ref: "orchard", type: "farm", lot: [49, 90], quality: "good", x: 0.8, y: 0.62, cash: 2e3, owner: "household:6" }, { ref: "grocery", type: "grocery", lot: [49, 61], quality: "standard", x: 0.48, y: 0.88, cash: 2e3, taste: 0, owner: "household:2" }, { ref: "diner", type: "diner", lot: [53, 61], quality: "good", x: 0.52, y: 0.5, cash: 2e3, taste: 0.25, owner: "household:0" }], homes: [{ name: "Elm block", homeType: "block", lot: [41, 53], x: 0.1, y: 0.3, tenure: "rent", built: "standard", condition: 0.95, landlord: "household:0" }, { name: "Harbour flats", homeType: "smallFlats", lot: [57, 53], x: 0.27, y: 0.44, tenure: "rent", built: "standard", condition: 0.6, landlord: "world" }, { name: "Maple flats", homeType: "smallFlats", lot: [41, 61], x: 0.1, y: 0.62, tenure: "rent", built: "good", condition: 0.95, landlord: "household:3" }, { name: "Oak court", homeType: "block", lot: [49, 53], x: 0.24, y: 0.25, tenure: "rent", built: "standard", condition: 0.9, landlord: "household:7" }, { name: "Birch row", homeType: "smallFlats", lot: [41, 65], x: 0.36, y: 0.7, tenure: "rent", built: "poor", condition: 0.9, landlord: "world" }, { name: "House 1", homeType: "house", lot: [44, 69], x: 0.07, y: 0.89, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "House 2", homeType: "house", lot: [46, 69], x: 0.2, y: 0.9, tenure: "own", built: "standard", condition: 0.95, landlord: "occupant" }, { name: "House 3", homeType: "house", lot: [50, 69], x: 0.32, y: 0.88, tenure: "own", built: "enhanced", condition: 0.95, landlord: "occupant" }, { name: "House 4", homeType: "house", lot: [52, 69], x: 0.07, y: 0.08, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "House 5", homeType: "house", lot: [54, 69], x: 0.18, y: 0.08, tenure: "own", built: "standard", condition: 0.9, landlord: "occupant" }], householdNames: ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo", "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"], households: [{ home: "House 1", job: "logging", cash: 900 }, { home: "House 2", job: "logging", cash: 900 }, { home: "House 3", job: "logging", cash: 900 }, { home: "House 4", job: "logging", cash: 900 }, { home: "House 5", job: "logging", cash: 900 }, { home: "Elm block", job: "logging", cash: 600 }, { home: "Elm block", job: "logging", cash: 600 }, { home: "Elm block", job: "workshop", cash: 600 }, { home: "Elm block", job: "workshop", cash: 600 }, { home: "Elm block", job: "workshop", cash: 600 }, { home: "Oak court", job: "farm", cash: 600 }, { home: "Oak court", job: "farm", cash: 600 }, { home: "Oak court", job: "orchard", cash: 600 }, { home: "Oak court", job: "orchard", cash: 600 }, { home: "Oak court", job: "grocery", cash: 600 }, { home: "Harbour flats", job: "grocery", cash: 600 }, { home: "Harbour flats", job: "diner", cash: 600 }, { home: "Harbour flats", job: "diner", cash: 600 }, { home: "Harbour flats", job: "diner", cash: 600 }, { home: "Birch row", job: "power", cash: 600 }, { home: "Maple flats", job: "water", cash: 600 }, { home: "Maple flats", job: "grocery", cash: 600 }, { home: "Maple flats", job: "power", cash: 600 }, { home: "Maple flats", job: "water", cash: 600 }, { home: "Birch row", job: "diner", cash: 600 }, { home: "Birch row", job: null, cash: 600 }] }, tiny: { label: "Tiny town (13 households, one sawmill)", welcome: "Welcome to town: thirteen households, one sawmill-scented economy.", map: { size: [128, 128], centre: [60, 60], water: [[0, 84, 128, 3]], forest: [[8, 32, 36, 12], [8, 44, 13, 24], [33, 44, 11, 12], [8, 57, 36, 11], [96, 20, 24, 30]], roads: [[60, 44, 60, 127], [20, 56, 76, 56], [48, 64, 72, 64], [52, 52, 52, 68], [68, 52, 68, 68]], outside: [60, 127] }, firms: [{ ref: "power", type: "power", lot: [61, 70], x: 0.3, y: 0.08, cash: 1600, owner: "world" }, { ref: "water", type: "water", lot: [56, 70], x: 0.5, y: 0.08, cash: 1600, owner: "household:3" }, { ref: "logging", type: "logging", lot: [21, 44], quality: "standard", x: 0.78, y: 0.28, cash: 1e3, owner: "world" }, { ref: "diner", type: "diner", lot: [57, 57], quality: "good", x: 0.5, y: 0.5, cash: 1e3, taste: 0.25, owner: "household:0" }, { ref: "grocery", type: "grocery", lot: [61, 57], quality: "standard", x: 0.5, y: 0.87, cash: 1e3, taste: 0, owner: "household:2" }], homes: [{ name: "Elm block", homeType: "block", lot: [53, 57], x: 0.1, y: 0.28, tenure: "rent", built: "standard", condition: 0.9, landlord: "household:0" }, { name: "Harbour flats", homeType: "smallFlats", lot: [61, 65], x: 0.28, y: 0.42, tenure: "rent", built: "standard", condition: 0.6, landlord: "world" }, { name: "Maple flats", homeType: "smallFlats", lot: [57, 65], x: 0.1, y: 0.63, tenure: "rent", built: "good", condition: 0.9, landlord: "household:3" }, { name: "House 1", homeType: "house", lot: [53, 65], x: 0.07, y: 0.89, tenure: "own", built: "good", condition: 0.9, landlord: "occupant" }, { name: "House 2", homeType: "house", lot: [55, 65], x: 0.21, y: 0.9, tenure: "own", built: "standard", condition: 0.9, landlord: "occupant" }, { name: "House 3", homeType: "house", lot: [64, 65], x: 0.33, y: 0.8, tenure: "own", built: "enhanced", condition: 0.95, landlord: "occupant" }, { name: "House 4", homeType: "house", lot: [66, 65], x: 0.3, y: 0.63, tenure: "own", built: "standard", condition: 0.65, landlord: "occupant" }, { name: "House 5", homeType: "house", lot: [65, 57], x: 0.07, y: 0.08, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }], householdNames: ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo", "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"], households: [{ home: "House 1", job: "logging", cash: 400 }, { home: "House 2", job: "logging", cash: 400 }, { home: "House 3", job: "logging", cash: 400 }, { home: "House 4", job: "logging", cash: 400 }, { home: "House 5", job: "logging", cash: 400 }, { home: "Elm block", job: "logging", cash: 400 }, { home: "Elm block", job: "logging", cash: 400 }, { home: "Elm block", job: "diner", cash: 400 }, { home: "Elm block", job: "grocery", cash: 400 }, { home: "Elm block", job: "grocery", cash: 400 }, { home: "Harbour flats", job: "power", cash: 400 }, { home: "Harbour flats", job: "water", cash: 400 }, { home: "Harbour flats", job: "diner", cash: 400 }] } } } };
+  var define_globalThis_TOWN_CONFIG_default = { economy: { qualities: [{ key: "poor", label: "Poor", satisfaction: 0.6, mark: "−" }, { key: "standard", label: "Standard", satisfaction: 0.75, mark: "" }, { key: "good", label: "Good", satisfaction: 0.9, mark: "+" }, { key: "enhanced", label: "Enhanced", satisfaction: 1, mark: "++" }], inputQualityYield: { "0": 1, "1": 1.1, "2": 1.2, "3": 1.3, "-3": 0, "-2": 0, "-1": 0.5 }, goods: { shelter: { icon: "🏠", label: "Shelter", unit: "night", hasQuality: true, tags: ["shelter"] }, groceries: { icon: "🧺", label: "Groceries", unit: "bag", hasQuality: true, tags: ["food", "homeCooked"] }, meals: { icon: "🍲", label: "Meals", unit: "meal", hasQuality: true, tags: ["food", "eatenOut"], service: true }, coffee: { icon: "☕", label: "Coffee", unit: "cup", hasQuality: true, tags: ["coffee"], service: true }, power: { icon: "⚡", label: "Power", unit: "unit", hasQuality: false, tags: ["power"], utility: true, service: true }, water: { icon: "💧", label: "Water", unit: "unit", hasQuality: false, tags: ["water"], utility: true, service: true }, labour: { icon: "👷", label: "Labour", unit: "worker-day", hasQuality: false }, produce: { icon: "🥕", label: "Produce", unit: "basket", hasQuality: true }, timber: { icon: "🪵", label: "Timber", unit: "log", hasQuality: true }, furniture: { icon: "🪑", label: "Furniture", unit: "piece", hasQuality: true }, oil: { icon: "🛢️", label: "Oil", unit: "barrel", hasQuality: false } }, propertyLabels: { cuisine: { french: "French", asian: "Asian" } }, recipes: { timber: { makes: "timber", qualities: { poor: { labour: 1, output: 20, inputs: { power: 5, water: 2.5 } }, standard: { labour: 1, output: 16, inputs: { power: 5, water: 2.5 } }, good: { labour: 1, output: 12, inputs: { power: 5, water: 2.5 } } } }, furniture: { makes: "furniture", qualities: { poor: { labour: 0.75, inputs: { timber: { poor: 2 }, power: 5, water: 2.5 } }, standard: { labour: 1, inputs: { timber: { standard: 3 }, power: 5, water: 2.5 } }, good: { labour: 1.25, inputs: { timber: { standard: 2, good: 2 }, power: 5, water: 2.5 } }, enhanced: { labour: 1.75, inputs: { timber: { standard: 2, good: 2, enhanced: 1 }, power: 5, water: 2.5 } } } }, produce: { makes: "produce", qualities: { poor: { labour: 1, output: 80, inputs: { power: 5, water: 7.5 } }, standard: { labour: 1, output: 50, inputs: { power: 5, water: 7.5 } }, good: { labour: 1, output: 35, inputs: { power: 5, water: 7.5 } }, enhanced: { labour: 1, output: 25, inputs: { power: 5, water: 7.5 } } } }, groceries: { makes: "groceries", qualities: { poor: { labour: 1, output: 40, inputs: { produce: { poor: 30 }, power: 5, water: 2.5 } }, standard: { labour: 1, output: 30, inputs: { produce: { standard: 30 }, power: 5, water: 2.5 } }, good: { labour: 1, output: 20, inputs: { produce: { good: 25 }, power: 5, water: 2.5 } }, enhanced: { labour: 1, output: 16, inputs: { produce: { enhanced: 24 }, power: 5, water: 2.5 } } } }, meal: { makes: "meals", qualities: { poor: { labour: 1, output: 30, inputs: { produce: { poor: 15 }, power: 5, water: 2.5 } }, standard: { labour: 1, output: 12, inputs: { produce: { standard: 12 }, power: 5, water: 2.5 } }, good: { labour: 1, output: 8, inputs: { produce: { standard: 6, good: 4 }, power: 5, water: 2.5 } }, enhanced: { labour: 1, output: 6, inputs: { produce: { standard: 4, good: 3, enhanced: 3 }, power: 5, water: 2.5 } } } }, coffee: { makes: "coffee", qualities: { poor: { labour: 1, output: 60, inputs: { produce: { poor: 2 }, power: 2.5, water: 10 } }, standard: { labour: 1, output: 40, inputs: { produce: { standard: 2 }, power: 2.5, water: 10 } }, good: { labour: 1, output: 30, inputs: { produce: { standard: 1, good: 1 }, power: 2.5, water: 10 } }, enhanced: { labour: 1, output: 20, inputs: { produce: { standard: 1, good: 1, enhanced: 1 }, power: 2.5, water: 10 } } } }, power: { makes: "power", labour: 1, output: 200, inputs: { oil: 4, water: 2.5 } }, water: { makes: "water", labour: 1, output: 150, inputs: { power: 15 } } }, roles: { chef: { label: "Chef", education: 0, type: "culinary" }, barista: { label: "Barista", education: 0, type: "culinary" }, shopAssistant: { label: "Shop assistant", education: 0, type: "retail" }, farmHand: { label: "Farm hand", education: 0, type: "agriculture" }, logger: { label: "Logger", education: 0, type: "forestry" }, joiner: { label: "Joiner", education: 0, type: "trades" }, operator: { label: "Operator", education: 0, type: "utilities" } }, businesses: { cafe: { label: "Café", footprint: [2, 2], names: ["Café", "Bean There", "The Daily Grind"], icons: ["☕", "🥐", "🍰"], openingCost: 900, opensBySelf: true, qualities: ["standard", "good"], fills: "coffee", lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", maxCrew: 2, maxOutput: 20, baseWage: 70, markup: 0.4, hours: [7, 15], storage: { produce: 10 } }, { key: "coffee", label: "Coffee bar", role: "barista", recipe: "coffee", maxCrew: 4, maxOutput: 40, baseWage: 70, markup: 0.4, hours: [7, 12], storage: { produce: 10 } }] }, diner: { label: "Diner", footprint: [2, 3], names: ["Diner", "Grill", "Canteen", "Taco stand", "Pizzeria"], icons: ["🍔", "🥩", "🥘", "🌮", "🍕"], openingCost: 900, opensBySelf: true, qualities: ["good", "enhanced"], lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", maxCrew: 6, maxOutput: 36, baseWage: 70, markup: 0.4, hours: [11, 22], storage: { produce: 10 } }] }, bistro: { label: "Bistro", footprint: [2, 2], names: ["Bistro", "Le Petit Coin", "Chez Marie"], icons: ["🥖", "🍷", "🧀"], openingCost: 900, opensBySelf: true, qualities: ["good"], fills: "french", lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", adds: { cuisine: "french" }, maxCrew: 5, maxOutput: 36, baseWage: 70, markup: 0.4, hours: [11, 22], storage: { produce: 10 } }] }, noodle: { label: "Noodle bar", footprint: [2, 2], names: ["Noodle bar", "Wok & Roll", "Pho House"], icons: ["🍜", "🥢", "🍱"], openingCost: 900, opensBySelf: true, qualities: ["poor", "standard"], fills: "asian", lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", adds: { cuisine: "asian" }, maxCrew: 3, maxOutput: 36, baseWage: 70, markup: 0.4, hours: [11, 22], storage: { produce: 10 } }] }, grocery: { label: "Grocery", footprint: [3, 3], names: ["Grocery", "Corner shop", "Market hall", "Food co-op"], icons: ["🛒", "🏪", "🧺", "🏬"], openingCost: 900, opensBySelf: true, qualities: ["poor", "standard"], lines: [{ key: "shop", label: "Shop floor", role: "shopAssistant", recipe: "groceries", maxCrew: 3, maxOutput: 90, baseWage: 72, markup: 0.25, hours: [8, 20], storage: { groceries: 300, produce: 300 } }] }, farm: { label: "Farm", rural: true, footprint: [12, 12], names: ["Hill Farm", "River Farm", "Orchard", "Market garden"], icons: ["🌾", "🚜", "🍎", "🥬"], openingCost: 1e3, opensBySelf: true, qualities: ["standard", "good", "enhanced"], lines: [{ key: "fields", label: "Fields", role: "farmHand", recipe: "produce", maxCrew: 6, maxOutput: 150, baseWage: 80, markup: 0.25, hours: [6, 14], storage: { produce: 600 } }] }, logging: { label: "Logging camp", rural: true, footprint: [12, 12], names: ["Logging Co.", "Pine Ridge Timber", "North Woods"], icons: ["🌲", "🪵", "🌳"], openingCost: 2500, opensBySelf: false, qualities: ["standard"], lines: [{ key: "crew", label: "Felling", role: "logger", recipe: "timber", maxCrew: 7, maxOutput: 112, baseWage: 118, markup: 0, hours: [7, 15], storage: { timber: 300 } }] }, workshop: { label: "Workshop", footprint: [3, 3], names: ["Oak Workshop", "Birch Joinery", "Pine & Co.", "Cedar Works"], icons: ["🪑"], openingCost: 1200, opensBySelf: false, qualities: ["standard", "good", "enhanced"], lines: [{ key: "bench", label: "Bench", role: "joiner", recipe: "furniture", maxCrew: 7, maxOutput: 4, baseWage: 90, markup: 0, hours: [8, 16], storage: { timber: 50, furniture: 20 } }] }, power: { label: "Power", footprint: [4, 4], names: ["Power Co.", "Riverside Power", "Hilltop Solar"], icons: ["⚡", "🔌", "☀️"], openingCost: 3e3, opensBySelf: true, lines: [{ key: "plant", label: "Plant", role: "operator", recipe: "power", maxCrew: 3, maxOutput: 600, baseWage: 100, markup: 0.25, hours: [9, 17], storage: { oil: 10 } }] }, water: { label: "Water", footprint: [4, 4], names: ["Water Works", "Spring Water", "Lakeside Water"], icons: ["💧", "🚰", "🌊"], openingCost: 3e3, opensBySelf: true, lines: [{ key: "plant", label: "Plant", role: "operator", recipe: "water", maxCrew: 4, maxOutput: 600, baseWage: 85, markup: 0.25, hours: [9, 17] }] } }, homes: { upkeepPerHome: { base: { poor: 0.6875, standard: 1.375, good: 2.0625, enhanced: 2.75 }, perBedroom: { poor: 0.6875, standard: 1.375, good: 2.0625, enhanced: 2.75 } }, qualityDrops: [0.7, 0.4], buildCostPerHome: { base: { poor: 200, standard: 350, good: 550, enhanced: 800 }, perBedroom: { poor: 200, standard: 350, good: 550, enhanced: 800 } }, markupFlat: 1, markupHouse: 0 }, homeTypes: { house: { label: "House", homes: 1, bedrooms: 3, footprint: [1, 1], icon: "🏠" }, smallFlats: { label: "Small flats", homes: 4, bedrooms: 2, footprint: [2, 2], icon: "🏘️" }, block: { label: "Block of flats", homes: 8, bedrooms: 1, footprint: [3, 3], icon: "🏢" } }, world: { haulage: 0.1, localOnly: ["meals", "shelter", "coffee"], importOnly: ["groceries"], prices: { produce: { poor: 2.5, standard: 3.5, good: 5, enhanced: 7 }, groceries: { poor: 6, standard: 9 }, timber: { poor: 10, standard: 13, good: 18, enhanced: 24 }, furniture: { poor: 160, standard: 230, good: 320, enhanced: 440 }, oil: 30, power: 2.2, water: 1.6 }, depth: { produce: [400, 1100], groceries: [300, 900], timber: [600, 1800], furniture: [20, 60], oil: [100, 300], power: [1e3, 2500], water: [750, 2e3] }, index: { produce: "food", groceries: "food", timber: "timber", furniture: "furniture", oil: "energy", power: ["energy", 0.5], water: ["energy", 0.1] } } }, settings: { shopping: { incomeFloor: 30, budgetShareOfSpare: 0.5, budgetShareOfSavings: 5e-3, savingsReserve: 150 }, savings: { bankAbove: 1500, bankShare: 0.02, cashInHand: 150 }, wellbeing: { smoothingDays: 10, contentmentShare: 0.15 }, choice: { priceWeight: 3, satisfactionWeight: 3, busyWeight: 2, personalTasteSpread: 0.5, placeTasteSpread: 0.2, switchCost: 0.15, moveCost: 0.6, reconsiderShare: 0.03, homeCostShareMax: 0.5 }, pricing: { step: 3e-3, belowCostStep: 0.02, soldOutAbove: 0.05, underUsedBelow: 0.6, averagingDays: 30 }, wages: { startBelowLowest: 0.25, raiseStep: 0.1, raiseAfterVacantDays: 5, cutShare: 0.1, cutEveryDays: 30, giveUpAfterDays: 60, poachPremium: 0.12, keepShare: 0.15, startAnchor: "median", startBelowMedian: 0.25, livingWageFloor: 0, raises: { enabled: true, step: 0.05, everyDays: 30, profitShareOfWage: 0.25, upToMedian: 1 } }, hiring: { dailyChance: 0.05, profitShareOfWage: 0.25, minUse: 0.85, minCash: 600, utilityFullAbove: 0.9, shortageDailyChance: 0.3 }, layoffs: { dailyChance: 0.04, lossShareOfWage: 0.15, spareShare: 0.25 }, closing: { perCapital: 0.01, maxDaily: 0.1, goneAfterDays: 5 }, dividends: { buffer: 1500, share: 0.15 }, homes: { decayPerDay: 2e-3, minCondition: 0.05, repair: { costPerHome: { base: 1250, perBedroom: 1250 }, paybackDays: 540, considerBelow: 0.7, dailyChance: 0.02, investorWealthMultiple: 1.2 }, outsideOwner: { upkeepShare: 0.5, repairBelow: 0.2, repairGain: 0.2 } }, migration: { jobFindChance: 0.25, betterJobPremium: 0.1, leaving: { graceDays: 20, dailyChance: 0.04, minDailyChance: 5e-4, cushionDays: 60, discontentBoost: 0.5, shape: "power", power: 2 }, reservation: { enabled: true, floorShare: 0.8, topShare: 1.5, patienceDays: 60, desperateDays: 60, newcomerShare: 1 }, arriveChance: 0.08, arriveCash: 250, fullHomesUnmet: 0.1 }, entry: { noneDailyChance: 0.25, dailyChance: 0.01, soldOutShare: 0.15, newQualityDailyChance: 5e-3, newQualityMinProfitShareOfWage: 0.25, localInvestorWealthMultiple: 1.2, minHouseholds: 3, newQualityPick: "best" }, world: { tradeDays: 30, tradePullLimits: [0.5, 2], recoverDays: 300, revert: 0.02, dailyNoise: 0.015, loggingReopen: { afterClosedDays: 60, timberIndexAbove: 0.85, dailyChance: 0.02, investment: 2e3, workers: 2 } }, stock: { cover: 0.95 }, utilities: { demandSmoothingDays: 3 }, shocks: { timberCrash: 0.35, oilSpike: 2.5, oilSpikeCap: 3 }, housingAction: { investorWealthMultiple: 1.2 }, clock: { standardMinutesPerSecond: 3, rolloverAtHour: 3, trafficStepMinutes: 1, fastEconomyStepMinutes: 30, tendenciesEveryDays: 7, pageStartsAtHour: 5.5 }, traffic: { walkKmPerHour: 0.35, tileMetres: 10, arriveEarlyMinutes: 5, lunch: { from: 11.5, to: 14, minutes: 30, minShiftHours: 4 }, coffeeMinutes: 5, shopMinutes: 15, errands: { from: 9.5, to: 11 } } }, needs: { households: { mix: { single: { label: "Single", adults: 1, share: 0.45, bedroomsNeeded: 1 }, couple: { label: "Couple", adults: 2, share: 0.55, bedroomsNeeded: 1 } } }, needs: { shelter: { label: "Shelter", for: "home", icon: "🏠", counts: { good: "shelter" }, amount: 1, per: "day", level: 0, feeds: "basic", metBy: "home" }, hunger: { label: "Hunger", for: "person", icon: "🍲", unit: "portion", counts: { tag: "food" }, amount: { trait: "portions" }, per: "day", level: 1, feeds: "basic", mustMeet: true, weight: 1, curve: 0.3, budgetFloor: { tag: "homeCooked" } }, power: { label: "Power", for: "home", icon: "⚡", counts: { tag: "power" }, amount: { perBedroom: { poor: 3, standard: 5, good: 7, enhanced: 10 } }, per: "day", level: 0, feeds: "basic", mustMeet: true }, water: { label: "Water", for: "home", icon: "💧", counts: { tag: "water" }, amount: { perBedroom: { poor: 3, standard: 5, good: 7, enhanced: 10 } }, per: "day", level: 0, feeds: "basic", mustMeet: true }, homeCooking: { label: "Home cooking", for: "person", icon: "🧺", counts: { tag: "homeCooked" }, amount: { need: "hunger", minus: "eatingOut" }, per: "day", level: 2, feeds: "contentment", weight: 0.3, curve: 1.5 }, eatingOut: { label: "Meals out", for: "person", icon: "🍽️", counts: { tag: "eatenOut" }, amount: { trait: "mealsOut" }, per: "day", level: 3, feeds: "contentment", weight: 0.45, curve: 1.5 }, coffee: { label: "Coffee", for: "person", icon: "☕", counts: { tag: "coffee" }, amount: { attitude: "coffee", max: 2 }, per: "day", level: 4, feeds: "contentment", weight: 0.5, curve: 1.5, unlock: { afterDays: 30, minIncome: 60 } }, goodFood: { label: "Good food", for: "person", icon: "⭐", counts: { tag: "food", minQuality: "good" }, amount: { attitude: "goodFood", shareOf: "hunger" }, per: "week", level: 4, feeds: "contentment", weight: 0.6, curve: 1.5, unlock: { afterDays: 90, minIncome: 100 } }, asian: { label: "Asian food", phrase: "Asian food", for: "person", icon: "🍜", counts: { property: { cuisine: "asian" } }, amount: { attitude: "asian", shareOf: "eatingOut" }, per: "week", level: 5, feeds: "contentment", weight: 0.65, curve: 1.5, unlock: { afterDays: 60, minIncome: 70 } }, french: { label: "French food", phrase: "French food", for: "person", icon: "🥖", counts: { property: { cuisine: "french" } }, amount: { attitude: "french", shareOf: "eatingOut" }, per: "week", level: 5, feeds: "contentment", weight: 0.7, curve: 1.5, unlock: { afterDays: 120, minIncome: 90 } } }, traits: { portions: { label: "Portions a day", draw: "wholeNumber", range: [2, 4], combine: "sum" }, mealsOut: { label: "Meals out a day", draw: "count", of: "portions", chance: { attitude: "eatOut" }, combine: "sum" }, moneyValue: { label: "Value of money", draw: "logUniform", range: [6e-3, 0.06], combine: "average" } }, attitudes: { eatOut: { label: "eating out", mean: 0.45, spread: 1 }, asian: { label: "Asian food", mean: 0.25, spread: 1.2 }, french: { label: "French food", mean: 0.15, spread: 1.2 }, coffee: { label: "coffee", mean: 0.35, spread: 1.2 }, goodFood: { label: "good food", mean: 0.15, spread: 1.2 } }, culture: { residentsPull: 0.5, drift: 6e-3, revert: 5e-4 }, unlocking: { levelsMetAt: 0.8, exposure: { start: 0.4, perUnit: 0.1 }, startingDaysInTown: 365 } }, town: { default: "riverside", towns: { riverside: { label: "Riverside (26 households, a mixed economy)", welcome: "Welcome to Riverside: twenty-six households, a sawmill, a joinery, two farms and room to grow.", map: { size: [128, 128], centre: [52, 60], water: [[84, 0, 4, 66], [80, 64, 8, 4], [80, 66, 4, 62]], forest: [[88, 8, 40, 20], [88, 28, 8, 22], [109, 28, 19, 22], [97, 42, 12, 8], [4, 20, 20, 30], [104, 70, 24, 30]], roads: [[28, 60, 127, 60], [40, 48, 40, 72], [48, 48, 48, 72], [56, 48, 56, 72], [64, 48, 64, 72], [40, 52, 64, 52], [40, 68, 64, 68], [48, 73, 48, 102], [96, 28, 96, 59]], outside: [127, 60] }, firms: [{ ref: "power", type: "power", lot: [30, 61], x: 0.3, y: 0.08, cash: 2500, owner: "world" }, { ref: "water", type: "water", lot: [79, 56], x: 0.5, y: 0.08, cash: 2500, owner: "household:3" }, { ref: "logging", type: "logging", lot: [97, 30], quality: "standard", x: 0.86, y: 0.24, cash: 2500, owner: "world" }, { ref: "workshop", type: "workshop", lot: [66, 61], quality: "standard", x: 0.7, y: 0.34, cash: 2e3, owner: "household:5" }, { ref: "farm", type: "farm", lot: [36, 76], quality: "standard", x: 0.62, y: 0.72, cash: 2e3, owner: "world" }, { ref: "orchard", type: "farm", lot: [49, 90], quality: "good", x: 0.8, y: 0.62, cash: 2e3, owner: "household:6" }, { ref: "grocery", type: "grocery", lot: [49, 61], quality: "standard", x: 0.48, y: 0.88, cash: 2e3, taste: 0, owner: "household:2" }, { ref: "diner", type: "diner", lot: [53, 61], quality: "good", x: 0.52, y: 0.5, cash: 2e3, taste: 0.25, owner: "household:0" }], homes: [{ name: "Elm block", homeType: "block", lot: [41, 53], x: 0.1, y: 0.3, tenure: "rent", built: "standard", condition: 0.95, landlord: "household:0" }, { name: "Harbour flats", homeType: "smallFlats", lot: [57, 53], x: 0.27, y: 0.44, tenure: "rent", built: "standard", condition: 0.6, landlord: "world" }, { name: "Maple flats", homeType: "smallFlats", lot: [41, 61], x: 0.1, y: 0.62, tenure: "rent", built: "good", condition: 0.95, landlord: "household:3" }, { name: "Oak court", homeType: "block", lot: [49, 53], x: 0.24, y: 0.25, tenure: "rent", built: "standard", condition: 0.9, landlord: "household:7" }, { name: "Birch row", homeType: "smallFlats", lot: [41, 65], x: 0.36, y: 0.7, tenure: "rent", built: "poor", condition: 0.9, landlord: "world" }, { name: "House 1", homeType: "house", lot: [44, 69], x: 0.07, y: 0.89, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "House 2", homeType: "house", lot: [46, 69], x: 0.2, y: 0.9, tenure: "own", built: "standard", condition: 0.95, landlord: "occupant" }, { name: "House 3", homeType: "house", lot: [50, 69], x: 0.32, y: 0.88, tenure: "own", built: "enhanced", condition: 0.95, landlord: "occupant" }, { name: "House 4", homeType: "house", lot: [52, 69], x: 0.07, y: 0.08, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "House 5", homeType: "house", lot: [54, 69], x: 0.18, y: 0.08, tenure: "own", built: "standard", condition: 0.9, landlord: "occupant" }], householdNames: ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo", "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"], households: [{ home: "House 1", job: "logging", cash: 900 }, { home: "House 2", job: "logging", cash: 900 }, { home: "House 3", job: "logging", cash: 900 }, { home: "House 4", job: "logging", cash: 900 }, { home: "House 5", job: "logging", cash: 900 }, { home: "Elm block", job: "logging", cash: 600 }, { home: "Elm block", job: "logging", cash: 600 }, { home: "Elm block", job: "workshop", cash: 600 }, { home: "Elm block", job: "workshop", cash: 600 }, { home: "Elm block", job: "workshop", cash: 600 }, { home: "Oak court", job: "farm", cash: 600 }, { home: "Oak court", job: "farm", cash: 600 }, { home: "Oak court", job: "orchard", cash: 600 }, { home: "Oak court", job: "orchard", cash: 600 }, { home: "Oak court", job: "grocery", cash: 600 }, { home: "Harbour flats", job: "grocery", cash: 600 }, { home: "Harbour flats", job: "diner", cash: 600 }, { home: "Harbour flats", job: "diner", cash: 600 }, { home: "Harbour flats", job: "diner", cash: 600 }, { home: "Birch row", job: "power", cash: 600 }, { home: "Maple flats", job: "water", cash: 600 }, { home: "Maple flats", job: "grocery", cash: 600 }, { home: "Maple flats", job: "power", cash: 600 }, { home: "Maple flats", job: "water", cash: 600 }, { home: "Birch row", job: "diner", cash: 600 }, { home: "Birch row", job: null, cash: 600 }] }, tiny: { label: "Tiny town (13 households, one sawmill)", welcome: "Welcome to town: thirteen households, one sawmill-scented economy.", map: { size: [128, 128], centre: [60, 60], water: [[0, 84, 128, 3]], forest: [[8, 32, 36, 12], [8, 44, 13, 24], [33, 44, 11, 12], [8, 57, 36, 11], [96, 20, 24, 30]], roads: [[60, 44, 60, 127], [20, 56, 76, 56], [48, 64, 72, 64], [52, 52, 52, 68], [68, 52, 68, 68]], outside: [60, 127] }, firms: [{ ref: "power", type: "power", lot: [61, 70], x: 0.3, y: 0.08, cash: 1600, owner: "world" }, { ref: "water", type: "water", lot: [56, 70], x: 0.5, y: 0.08, cash: 1600, owner: "household:3" }, { ref: "logging", type: "logging", lot: [21, 44], quality: "standard", x: 0.78, y: 0.28, cash: 1e3, owner: "world" }, { ref: "diner", type: "diner", lot: [57, 57], quality: "good", x: 0.5, y: 0.5, cash: 1e3, taste: 0.25, owner: "household:0" }, { ref: "grocery", type: "grocery", lot: [61, 57], quality: "standard", x: 0.5, y: 0.87, cash: 1e3, taste: 0, owner: "household:2" }], homes: [{ name: "Elm block", homeType: "block", lot: [53, 57], x: 0.1, y: 0.28, tenure: "rent", built: "standard", condition: 0.9, landlord: "household:0" }, { name: "Harbour flats", homeType: "smallFlats", lot: [61, 65], x: 0.28, y: 0.42, tenure: "rent", built: "standard", condition: 0.6, landlord: "world" }, { name: "Maple flats", homeType: "smallFlats", lot: [57, 65], x: 0.1, y: 0.63, tenure: "rent", built: "good", condition: 0.9, landlord: "household:3" }, { name: "House 1", homeType: "house", lot: [53, 65], x: 0.07, y: 0.89, tenure: "own", built: "good", condition: 0.9, landlord: "occupant" }, { name: "House 2", homeType: "house", lot: [55, 65], x: 0.21, y: 0.9, tenure: "own", built: "standard", condition: 0.9, landlord: "occupant" }, { name: "House 3", homeType: "house", lot: [64, 65], x: 0.33, y: 0.8, tenure: "own", built: "enhanced", condition: 0.95, landlord: "occupant" }, { name: "House 4", homeType: "house", lot: [66, 65], x: 0.3, y: 0.63, tenure: "own", built: "standard", condition: 0.65, landlord: "occupant" }, { name: "House 5", homeType: "house", lot: [65, 57], x: 0.07, y: 0.08, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }], householdNames: ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo", "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"], households: [{ home: "House 1", job: "logging", cash: 400 }, { home: "House 2", job: "logging", cash: 400 }, { home: "House 3", job: "logging", cash: 400 }, { home: "House 4", job: "logging", cash: 400 }, { home: "House 5", job: "logging", cash: 400 }, { home: "Elm block", job: "logging", cash: 400 }, { home: "Elm block", job: "logging", cash: 400 }, { home: "Elm block", job: "diner", cash: 400 }, { home: "Elm block", job: "grocery", cash: 400 }, { home: "Elm block", job: "grocery", cash: 400 }, { home: "Harbour flats", job: "power", cash: 400 }, { home: "Harbour flats", job: "water", cash: 400 }, { home: "Harbour flats", job: "diner", cash: 400 }] } } } };
 
   // src/engine/core/util.js
   function makeRng(seed) {
@@ -583,6 +585,19 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       return `$${Math.round(price)}`;
     }
     return `$${price.toFixed(2)}`;
+  }
+  function hashText(text) {
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    hash ^= hash >>> 16;
+    hash = Math.imul(hash, 2246822507);
+    hash ^= hash >>> 13;
+    hash = Math.imul(hash, 3266489909);
+    hash ^= hash >>> 16;
+    return hash >>> 0;
   }
 
   // src/engine/core/config.js
@@ -2818,6 +2833,957 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return `${trait.range[0]}–${trait.range[1]}, log-uniform`;
   }
 
+  // src/engine/economy/making.js
+  function openingHours(line) {
+    const [openHour, closeHour] = line.profile.hours;
+    return { open: openHour * 60, close: closeHour * 60 };
+  }
+  function sellsFromStock(line) {
+    const product = productOf(line);
+    return SHOP_GOODS.includes(product) && isStorable(product);
+  }
+  function cooksToOrder(line) {
+    const product = productOf(line);
+    return SHOP_GOODS.includes(product) && !isStorable(product);
+  }
+  function startMaking(town, lines, midnight) {
+    for (const line of lines) {
+      const hours = openingHours(line);
+      line.plannedDay = town.day;
+      line.openAt = midnight + hours.open;
+      line.closeAt = midnight + hours.close;
+      const work = line.capWork || 0;
+      line.workStart = Math.min(work, carriedProgress(line));
+      line.workRate = Math.max(0, work - line.workStart) / Math.max(1, line.closeAt - line.openAt);
+      if (SHOP_GOODS.includes(productOf(line))) {
+        line.makeTarget = line.plan || 0;
+      } else {
+        line.makeTarget = line.capT || 0;
+      }
+      line.madeSoFar = 0;
+    }
+  }
+  function makingToday(town, line) {
+    return line.plannedDay === town.day && isOpen(line);
+  }
+  function workDoneBy(line, clock) {
+    const until = Math.min(Math.max(clock, line.openAt), line.closeAt);
+    return line.workStart + line.workRate * (until - line.openAt);
+  }
+  function unitsMadeBy(line, clock) {
+    if (cooksToOrder(line)) {
+      return line.servedT || 0;
+    }
+    return Math.min(line.makeTarget, wholeUnitsIn(workDoneBy(line, clock)));
+  }
+  function settleMaking(town, line, clock) {
+    if (!makingToday(town, line)) {
+      return;
+    }
+    const made = unitsMadeBy(line, clock);
+    const added = made - (line.madeSoFar || 0);
+    if (added <= 0) {
+      return;
+    }
+    if (sellsFromStock(line)) {
+      line.stock = (line.stock || 0) + added;
+    }
+    line.madeSoFar = made;
+  }
+  function unitsOnSale(town, line, clock) {
+    if (!makingToday(town, line) || clock < line.openAt || clock >= line.closeAt) {
+      return 0;
+    }
+    if (sellsFromStock(line)) {
+      settleMaking(town, line, clock);
+      return wholeUnitsIn(line.stock || 0);
+    }
+    return wholeUnitsIn((line.plan || 0) - (line.servedT || 0));
+  }
+  function takeSold(line, units) {
+    if (sellsFromStock(line)) {
+      line.stock = (line.stock || 0) - units;
+    } else {
+      line.madeSoFar = line.servedT || 0;
+    }
+  }
+  function madeSoFarAt(town, line, clock) {
+    if (!makingToday(town, line)) {
+      return null;
+    }
+    return Math.max(line.madeSoFar || 0, unitsMadeBy(line, clock));
+  }
+  function stockAt(town, line, clock) {
+    const stock = line.stock || 0;
+    if (!makingToday(town, line) || !sellsFromStock(line)) {
+      return stock;
+    }
+    return stock + Math.max(0, unitsMadeBy(line, clock) - (line.madeSoFar || 0));
+  }
+
+  // src/engine/economy/shopping.js
+  function slotNeedOf(option, wants) {
+    for (const want of wants) {
+      if (want.need.mustMeet && countsTowards(option, want.need)) {
+        return want.key;
+      }
+    }
+    return null;
+  }
+  function shopOptions(town, household) {
+    const options = [];
+    for (const good of SHOP_GOODS) {
+      const kinds = /* @__PURE__ */ new Map();
+      for (const line of linesMaking(town, good)) {
+        const kindKey = line.quality + "|" + line.addsKey;
+        if (!kinds.has(kindKey)) {
+          kinds.set(kindKey, { quality: line.quality, adds: line.adds, addsKey: line.addsKey });
+        }
+      }
+      for (const kind of kinds.values()) {
+        const place = usualFirm(town, household, good, kind.quality, kind.addsKey);
+        if (!place) {
+          continue;
+        }
+        options.push({
+          key: usualKey(good, kind.quality, kind.addsKey),
+          good,
+          quality: kind.quality,
+          adds: kind.adds,
+          addsKey: kind.addsKey,
+          firm: place,
+          price: place.price,
+          q: satisfaction(kind.quality)
+        });
+      }
+    }
+    for (const good of SHOP_GOODS) {
+      for (const quality of worldQualities("sells", good)) {
+        options.push({
+          key: "outside:" + good + ":" + quality,
+          good,
+          quality,
+          adds: {},
+          addsKey: "",
+          firm: null,
+          price: importPrice(town, good, quality),
+          q: satisfaction(quality)
+        });
+      }
+    }
+    return options.filter((option) => option.price > 0);
+  }
+  function shoppingBudget(town, household, home, wants, options, utilities) {
+    const shopping = SETTINGS.shopping;
+    let utilitiesCost = 0;
+    for (const utility of utilities) {
+      utilitiesCost = utilitiesCost + town.svcPrice[utility.good] * utility.amount;
+    }
+    const rent = home.tenure === "rent" ? home.price : 0;
+    const fixed = rent + utilitiesCost;
+    let basic = 0;
+    const basicByPerson = {};
+    for (const want of wants) {
+      if (!(want.person in basicByPerson)) {
+        basicByPerson[want.person] = 0;
+      }
+      if (!want.need.mustMeet) {
+        continue;
+      }
+      const forIt = options.filter((option) => slotNeedOf(option, wants) === want.key);
+      let pool = forIt;
+      const floor = want.need.budgetFloor;
+      if (floor) {
+        const floorOptions = forIt.filter((option) => matchesCounts(option.good, option.quality, option.adds, floor));
+        if (floorOptions.length) {
+          pool = floorOptions;
+        }
+      }
+      if (pool.length) {
+        const cheapest = Math.min(...pool.map((option) => want.amount * option.price));
+        basic += cheapest;
+        basicByPerson[want.person] += cheapest;
+      }
+    }
+    const fromIncome = shopping.budgetShareOfSpare * Math.max(0, household.incomeEMA - fixed - basic);
+    const fromSavings = shopping.budgetShareOfSavings * Math.max(0, household.cash - shopping.savingsReserve);
+    const total = Math.min(Math.max(0, household.cash), basic + fromIncome + fromSavings);
+    return { total, basic, basicByPerson, fromIncome, fromSavings, fixed };
+  }
+  function planShopping(wants, had, options, mustMeetLeft, budget, moneyValue) {
+    const activeRows = wants.filter((want) => want.amount > 1e-9);
+    const people2 = [];
+    for (const want of wants) {
+      if (!people2.includes(want.person)) {
+        people2.push(want.person);
+      }
+    }
+    const choices = [];
+    for (const person of people2) {
+      options.forEach(function(option, optionIndex) {
+        const adds = [];
+        activeRows.forEach(function(row, rowIndex) {
+          if (row.person !== person) {
+            return;
+          }
+          const perUnit2 = option.q * countsTowards(option, row.need);
+          if (perUnit2 > 0) {
+            adds.push({ rowIndex, perUnit: perUnit2 });
+          }
+        });
+        choices.push({ optionIndex, person, adds });
+      });
+    }
+    const gotPerRow = activeRows.map((row) => had[row.rowKey] || 0);
+    const valuePerRow = activeRows.map((row, rowIndex) => rowValue(rowIndex, gotPerRow[rowIndex]));
+    const unitsPerChoice = choices.map(() => 0);
+    let moneySpent = 0;
+    function rowValue(rowIndex, got) {
+      const row = activeRows[rowIndex];
+      return row.need.weight * row.amount * curveOf(row.need.curve, got / row.amount);
+    }
+    function sumOf(values) {
+      let total = 0;
+      for (const value of values) {
+        total += value;
+      }
+      return total;
+    }
+    const slotChoices = {};
+    const extraChoices = [];
+    const slotNeedByOption = options.map((option) => slotNeedOf(option, wants));
+    choices.forEach(function(choice, choiceIndex) {
+      const slotNeed = slotNeedByOption[choice.optionIndex];
+      if (!slotNeed) {
+        extraChoices.push(choiceIndex);
+        return;
+      }
+      if (!slotChoices[choice.person]) {
+        slotChoices[choice.person] = {};
+      }
+      if (!slotChoices[choice.person][slotNeed]) {
+        slotChoices[choice.person][slotNeed] = [];
+      }
+      slotChoices[choice.person][slotNeed].push(choiceIndex);
+    });
+    function totalCost() {
+      return moneySpent;
+    }
+    function addUnits(choiceIndex, units2) {
+      const choice = choices[choiceIndex];
+      unitsPerChoice[choiceIndex] += units2;
+      moneySpent += units2 * options[choice.optionIndex].price;
+      for (const add of choice.adds) {
+        const rowIndex = add.rowIndex;
+        gotPerRow[rowIndex] += units2 * add.perUnit;
+        valuePerRow[rowIndex] = rowValue(rowIndex, gotPerRow[rowIndex]);
+      }
+    }
+    function tryChange(steps) {
+      const newGot = /* @__PURE__ */ new Map();
+      let extraCost = 0;
+      for (const step of steps) {
+        const choice = choices[step.choiceIndex];
+        extraCost += step.units * options[choice.optionIndex].price;
+        for (const add of choice.adds) {
+          let got = gotPerRow[add.rowIndex];
+          if (newGot.has(add.rowIndex)) {
+            got = newGot.get(add.rowIndex);
+          }
+          newGot.set(add.rowIndex, got + step.units * add.perUnit);
+        }
+      }
+      let valueGained = 0;
+      for (const [rowIndex, got] of newGot) {
+        valueGained += rowValue(rowIndex, got) - valuePerRow[rowIndex];
+      }
+      return { valueGained, extraCost };
+    }
+    function cheapestToAdd(candidates, units2) {
+      const costBefore = totalCost();
+      let best = -1;
+      let bestCost = Infinity;
+      let bestValue = -Infinity;
+      for (const choiceIndex of candidates) {
+        const trial = tryChange([{ choiceIndex, units: units2 }]);
+        const extraCost = trial.extraCost;
+        if (costBefore + extraCost > budget + 1e-9) {
+          continue;
+        }
+        const cheaper = extraCost < bestCost - 1e-9;
+        const sameCostButBetter = Math.abs(extraCost - bestCost) <= 1e-9 && trial.valueGained > bestValue;
+        if (cheaper || sameCostButBetter) {
+          bestCost = extraCost;
+          bestValue = trial.valueGained;
+          best = choiceIndex;
+        }
+      }
+      return best;
+    }
+    function cheapestAffordablePart(candidates, units2, costBefore) {
+      const byPrice = [...candidates].sort(function(a, b) {
+        return options[choices[a].optionIndex].price - options[choices[b].optionIndex].price;
+      });
+      const cheapest = byPrice[0];
+      const price = options[choices[cheapest].optionIndex].price;
+      const wholeUnits = Math.floor(Math.max(0, budget - costBefore) / price + 1e-9);
+      return { choiceIndex: cheapest, units: Math.min(units2, wholeUnits) };
+    }
+    const mustMeetNeeds = [];
+    for (const want of wants) {
+      if (want.need.mustMeet && !mustMeetNeeds.includes(want.key)) {
+        mustMeetNeeds.push(want.key);
+      }
+    }
+    const unitsLeft = {};
+    for (const want of wants) {
+      if (want.need.mustMeet) {
+        unitsLeft[want.rowKey] = mustMeetLeft[want.rowKey] || 0;
+      }
+    }
+    const unaffordable = /* @__PURE__ */ new Set();
+    const slots = [];
+    let filledOne = true;
+    while (filledOne) {
+      filledOne = false;
+      for (const person of people2) {
+        for (const needKey of mustMeetNeeds) {
+          const candidates = (slotChoices[person] || {})[needKey];
+          const rowKey = wantRowKey(person, needKey);
+          if (unaffordable.has(needKey) || !candidates || !(unitsLeft[rowKey] > 1e-6)) {
+            continue;
+          }
+          const units2 = Math.min(1, unitsLeft[rowKey]);
+          const best = cheapestToAdd(candidates, units2);
+          if (best < 0) {
+            const part = cheapestAffordablePart(candidates, units2, totalCost());
+            if (part.units > 1e-6) {
+              addUnits(part.choiceIndex, part.units);
+              slots.push({ choiceIndex: part.choiceIndex, units: part.units, candidates });
+            }
+            unaffordable.add(needKey);
+            continue;
+          }
+          addUnits(best, units2);
+          slots.push({ choiceIndex: best, units: units2, candidates });
+          unitsLeft[rowKey] -= units2;
+          filledOne = true;
+        }
+      }
+    }
+    function makeSteps(steps) {
+      for (const step of steps) {
+        addUnits(step.choiceIndex, step.units);
+      }
+    }
+    function scoreChange(steps) {
+      const trial = tryChange(steps);
+      const valueGained = trial.valueGained;
+      const extraCost = trial.extraCost;
+      const netGain = valueGained - moneyValue * extraCost;
+      if (totalCost() + extraCost > budget + 1e-9 || netGain <= 1e-9) {
+        return null;
+      }
+      if (extraCost <= 1e-9) {
+        return 1e9 + netGain;
+      }
+      return valueGained / extraCost;
+    }
+    for (let round = 0; round < 4 * slots.length + 8; round++) {
+      let consider = function(change) {
+        const score = scoreChange(change.steps);
+        if (score !== null && score > bestScore) {
+          bestScore = score;
+          bestChange = change;
+        }
+      };
+      let bestChange = null;
+      let bestScore = -Infinity;
+      const triedSlots = /* @__PURE__ */ new Set();
+      for (const slot of slots) {
+        const slotKind = slot.choiceIndex + "|" + slot.units;
+        if (triedSlots.has(slotKind)) {
+          continue;
+        }
+        triedSlots.add(slotKind);
+        for (const other of slot.candidates) {
+          if (other === slot.choiceIndex) {
+            continue;
+          }
+          consider({
+            steps: [{ choiceIndex: slot.choiceIndex, units: -slot.units }, { choiceIndex: other, units: slot.units }],
+            slot,
+            newChoice: other
+          });
+        }
+      }
+      for (const extra of extraChoices) {
+        consider({ steps: [{ choiceIndex: extra, units: 1 }] });
+        if (unitsPerChoice[extra] >= 1 - 1e-9) {
+          consider({ steps: [{ choiceIndex: extra, units: -1 }] });
+        }
+      }
+      if (!bestChange) {
+        break;
+      }
+      makeSteps(bestChange.steps);
+      if (bestChange.slot) {
+        bestChange.slot.choiceIndex = bestChange.newChoice;
+      }
+    }
+    const units = {};
+    const byPerson = {};
+    for (const person of people2) {
+      byPerson[person] = {};
+    }
+    choices.forEach(function(choice, choiceIndex) {
+      const choiceUnits = unitsPerChoice[choiceIndex];
+      if (choiceUnits > 1e-9) {
+        const key = options[choice.optionIndex].key;
+        units[key] = (units[key] || 0) + choiceUnits;
+        byPerson[choice.person][key] = (byPerson[choice.person][key] || 0) + choiceUnits;
+      }
+    });
+    const handOut2 = [];
+    for (const slot of slots) {
+      const choice = choices[slot.choiceIndex];
+      handOut2.push({ person: choice.person, optionKey: options[choice.optionIndex].key, units: slot.units });
+    }
+    let mostOfAnExtra = 0;
+    for (const extra of extraChoices) {
+      mostOfAnExtra = Math.max(mostOfAnExtra, unitsPerChoice[extra]);
+    }
+    for (let unitNumber = 0; unitNumber < mostOfAnExtra - 1e-9; unitNumber++) {
+      for (const extra of extraChoices) {
+        const left = unitsPerChoice[extra] - unitNumber;
+        if (left > 1e-9) {
+          const choice = choices[extra];
+          handOut2.push({ person: choice.person, optionKey: options[choice.optionIndex].key, units: Math.min(1, left) });
+        }
+      }
+    }
+    return { units, byPerson, handOut: handOut2, cost: totalCost(), value: sumOf(valuePerRow) };
+  }
+  function moneyValueToday(household) {
+    return household.traits.moneyValue * 100 / Math.max(SETTINGS.shopping.incomeFloor, household.incomeEMA || 0);
+  }
+  function mustMeetAmounts(wants) {
+    const amounts = {};
+    for (const want of wants) {
+      if (want.need.mustMeet) {
+        amounts[want.rowKey] = want.amount;
+      }
+    }
+    return amounts;
+  }
+  function planShoppingDay(town, household, home, utilities) {
+    const rates = todaysWants(town, household);
+    const wants = drawTodaysWants(town, household, rates);
+    const options = shopOptions(town, household);
+    const budget = shoppingBudget(town, household, home, wants, options, utilities);
+    const moneyValue = moneyValueToday(household);
+    household.wantRates = rates;
+    household.wantsToday = wants;
+    const optionsByKey = {};
+    for (const option of options) {
+      optionsByKey[option.key] = option;
+    }
+    const mustMeetLeft = mustMeetAmounts(wants);
+    const mustMeetGot = {};
+    for (const rowKey in mustMeetLeft) {
+      mustMeetGot[rowKey] = 0;
+    }
+    const rowsByPerson = {};
+    for (const want of wants) {
+      if (!rowsByPerson[want.person]) {
+        rowsByPerson[want.person] = [];
+      }
+      rowsByPerson[want.person].push(want);
+    }
+    const plan = planShopping(wants, {}, options, mustMeetLeft, budget.total, moneyValue);
+    const items = [];
+    for (const personId of household.members) {
+      const planned = plan.byPerson[personId] || {};
+      for (const key in planned) {
+        if (planned[key] > 1e-9) {
+          items.push({ person: personId, key, units: planned[key], done: false });
+        }
+      }
+    }
+    return {
+      day: town.day,
+      wants,
+      options,
+      optionsByKey,
+      budget,
+      moneyValue,
+      plan,
+      items,
+      rowsByPerson,
+      places: placesOf(household, items, optionsByKey),
+      had: {},
+      counted: {},
+      bought: [],
+      outside: { units: 0, level: 0 },
+      turnedAway: {},
+      unitsBought: {},
+      unavailable: {},
+      mustMeetLeft,
+      mustMeetGot,
+      moneyLeft: budget.total,
+      plans: 1
+    };
+  }
+  function placesOf(household, items, optionsByKey) {
+    const places = { grocery: mostUnitsAt(items, optionsByKey, "groceries", null), meal: {}, coffee: {} };
+    for (const personId of household.members) {
+      const meal = mostUnitsAt(items, optionsByKey, "meals", personId);
+      if (meal) {
+        places.meal[personId] = meal;
+      }
+      const coffee = mostUnitsAt(items, optionsByKey, "coffee", personId);
+      if (coffee) {
+        places.coffee[personId] = coffee;
+      }
+    }
+    return places;
+  }
+  function mostUnitsAt(items, optionsByKey, good, personId) {
+    const unitsByLine = /* @__PURE__ */ new Map();
+    for (const item of items) {
+      const option = optionsByKey[item.key];
+      if (option.good !== good || !option.firm) continue;
+      if (personId && item.person !== personId) continue;
+      unitsByLine.set(option.firm.id, (unitsByLine.get(option.firm.id) || 0) + item.units);
+    }
+    let best = null;
+    let bestUnits = 0;
+    for (const [lineId, units] of unitsByLine) {
+      if (units > bestUnits) {
+        best = lineId;
+        bestUnits = units;
+      }
+    }
+    return best;
+  }
+  function countPurchase(basket, option, person, units) {
+    for (const want of basket.rowsByPerson[person] || []) {
+      const tag = countsTowards(option, want.need);
+      if (tag) {
+        basket.had[want.rowKey] = (basket.had[want.rowKey] || 0) + units * option.q * tag;
+        basket.counted[want.rowKey] = (basket.counted[want.rowKey] || 0) + units * tag;
+      }
+    }
+    const slotNeed = slotNeedOf(option, basket.wants);
+    if (slotNeed) {
+      const rowKey = wantRowKey(person, slotNeed);
+      if (rowKey in basket.mustMeetGot) {
+        basket.mustMeetGot[rowKey] += units;
+        basket.mustMeetLeft[rowKey] -= units;
+      }
+    }
+  }
+  function handOut(basket, plan, option, units, forPeople) {
+    basket.unitsBought[option.key] = (basket.unitsBought[option.key] || 0) + units;
+    let unitsLeft = units;
+    for (const entry of plan.handOut) {
+      if (unitsLeft <= 1e-9) {
+        break;
+      }
+      if (entry.optionKey !== option.key || forPeople && !forPeople.has(entry.person)) {
+        continue;
+      }
+      const given = Math.min(entry.units, unitsLeft);
+      countPurchase(basket, option, entry.person, given);
+      unitsLeft -= given;
+    }
+  }
+  function buyOption(town, household, basket, option, wanted, clock) {
+    const cashBefore = household.cash;
+    let units = 0;
+    if (!option.firm) {
+      units = Math.min(wanted, wholeUnitsFor(Math.max(0, household.cash), option.price));
+      trade(town, "world", household.id, option.good, units, option.price, option.quality);
+      basket.outside.units += units;
+      basket.outside.level += units * option.q;
+      if (units > 1e-6) {
+        basket.bought.push({ id: "world", good: option.good, quality: option.quality, units });
+      }
+    } else {
+      const purchase = buyFromPlaces(town, household, option, wanted, household.cash, clock);
+      units = purchase.bought;
+      basket.bought.push(...purchase.from);
+      if (purchase.turned) {
+        basket.turnedAway[option.key] = true;
+      }
+    }
+    basket.moneyLeft -= cashBefore - household.cash;
+    return units;
+  }
+  function buyOnVisit(town, household, visit) {
+    const basket = household.basket;
+    if (!basket || basket.day !== town.day || household.gone) {
+      return;
+    }
+    const byKey = /* @__PURE__ */ new Map();
+    for (const item of visit.items) {
+      if (item.done) continue;
+      item.done = true;
+      if (!byKey.has(item.key)) {
+        byKey.set(item.key, { units: 0, people: /* @__PURE__ */ new Set() });
+      }
+      const entry = byKey.get(item.key);
+      entry.units += item.units;
+      entry.people.add(item.person);
+    }
+    let missing = false;
+    for (const [key, entry] of byKey) {
+      const option = basket.optionsByKey[key];
+      const got = buyOption(town, household, basket, option, entry.units, visit.minute);
+      if (got > 1e-9) {
+        handOut(basket, basket.plan, option, got, entry.people);
+      }
+      if (got < entry.units - 1e-6) {
+        basket.unavailable[key] = true;
+        missing = true;
+      }
+    }
+    if (missing) {
+      replanAfterShortfall(town, household, basket, visit.minute);
+    }
+  }
+  function replanAfterShortfall(town, household, basket, clock) {
+    let missing = true;
+    while (missing && basket.plans < 3 && basket.moneyLeft > 1e-6) {
+      const coming = stillToCome(basket);
+      const covered = Object.keys(coming.mustMeetLeft).every((rowKey) => coming.mustMeetLeft[rowKey] <= 1e-6);
+      if (covered) {
+        return;
+      }
+      const available = basket.options.filter((option) => !basket.unavailable[option.key]);
+      const budget = basket.moneyLeft - coming.cost;
+      const plan = planShopping(basket.wants, coming.had, available, coming.mustMeetLeft, budget, basket.moneyValue);
+      basket.plans++;
+      missing = false;
+      for (const option of available) {
+        const wanted = plan.units[option.key] || 0;
+        if (wanted <= 1e-6) {
+          continue;
+        }
+        const got = buyOption(town, household, basket, option, wanted, clock);
+        if (got > 1e-9) {
+          handOut(basket, plan, option, got, null);
+        }
+        if (got < wanted - 1e-6) {
+          basket.unavailable[option.key] = true;
+          missing = true;
+        }
+      }
+    }
+  }
+  function stillToCome(basket) {
+    const had = { ...basket.had };
+    const mustMeetLeft = { ...basket.mustMeetLeft };
+    let cost = 0;
+    for (const item of basket.items) {
+      if (item.done) continue;
+      const option = basket.optionsByKey[item.key];
+      cost += item.units * option.price;
+      for (const want of basket.rowsByPerson[item.person] || []) {
+        const tag = countsTowards(option, want.need);
+        if (tag) {
+          had[want.rowKey] = (had[want.rowKey] || 0) + item.units * option.q * tag;
+        }
+      }
+      const slotNeed = slotNeedOf(option, basket.wants);
+      if (slotNeed) {
+        const rowKey = wantRowKey(item.person, slotNeed);
+        if (rowKey in mustMeetLeft) {
+          mustMeetLeft[rowKey] -= item.units;
+        }
+      }
+    }
+    return { had, mustMeetLeft, cost };
+  }
+  function finishShoppingDay(town, household) {
+    const basket = household.basket;
+    const wants = basket.wants;
+    for (const key in household.usual) {
+      const turnedAwayToday = basket.turnedAway[key] ? 1 : 0;
+      household.away[key] = (household.away[key] || 0) + (turnedAwayToday - (household.away[key] || 0)) / 10;
+    }
+    household.usedMost = {};
+    for (const good of SHOP_GOODS) {
+      const unitsByLine = {};
+      for (const purchase of basket.bought) {
+        if (purchase.id !== "world" && purchase.good === good) {
+          unitsByLine[purchase.id] = (unitsByLine[purchase.id] || 0) + purchase.units;
+        }
+      }
+      const mostUsed = Object.entries(unitsByLine).sort((a, b) => b[1] - a[1])[0];
+      household.usedMost[good] = mostUsed ? mostUsed[0] : null;
+    }
+    for (const want of wants) {
+      const person = town.byId[want.person];
+      const today = basket.had[want.rowKey] || 0;
+      if (want.need.unlock && today > 1e-9) {
+        const strengthBefore = person.strength[want.key] ?? EXPOSURE.start;
+        const gained = EXPOSURE.perUnit * today / Math.max(1e-9, satisfaction("standard"));
+        person.strength[want.key] = Math.min(1, strengthBefore + gained);
+      }
+    }
+    const scored = scoreWants(town, wants, basket.had, basket.counted, basket.options, basket.turnedAway);
+    return {
+      wants: scored,
+      mustMeetGot: basket.mustMeetGot,
+      wentWithout: wentWithoutOf(wants, basket.mustMeetGot, scored),
+      budget: basket.budget,
+      plan: basket.plan,
+      bought: basket.bought,
+      outside: basket.outside,
+      units: basket.unitsBought
+    };
+  }
+  function wentWithoutOf(wants, mustMeetGot, scored) {
+    const whyByRow = {};
+    for (const entry of scored) {
+      whyByRow[entry.rowKey] = entry.why;
+    }
+    const list = [];
+    for (const want of wants) {
+      if (!want.need.mustMeet || !want.on) {
+        continue;
+      }
+      const got = mustMeetGot[want.rowKey] || 0;
+      if (got >= want.amount * 0.95) {
+        continue;
+      }
+      let why = "money ran short";
+      if (whyByRow[want.rowKey] === "sold out") {
+        why = "sold out";
+      } else if (whyByRow[want.rowKey] === "nobody in town sells it") {
+        why = "nobody sells it";
+      }
+      list.push({ person: want.person, need: want.key, got, amount: want.amount, why });
+    }
+    return list;
+  }
+  function scoreWants(town, wants, had, counted, options, turnedAway) {
+    const scored = [];
+    for (const want of wants) {
+      const got = had[want.rowKey] || 0;
+      const units = counted[want.rowKey] || 0;
+      const score = needPoints(want.need, want.amount, got);
+      let why = "";
+      if (want.on && want.amount > 1e-9 && units < want.amount * 0.95) {
+        const optionsForIt = options.filter((option) => countsTowards(option, want.need) > 0);
+        if (!optionsForIt.length) {
+          why = "nobody in town sells it";
+        } else if (optionsForIt.some((option) => turnedAway[option.key])) {
+          why = "sold out";
+        } else {
+          const cheapest = Math.min(...optionsForIt.map((option) => option.price));
+          why = `not worth $${cheapest.toFixed(2)} to them`;
+        }
+      }
+      const person = town.byId[want.person];
+      scored.push({
+        key: want.key,
+        person: want.person,
+        rowKey: want.rowKey,
+        label: want.need.label,
+        level: want.need.level,
+        per: want.need.per,
+        feeds: want.need.feeds,
+        buying: want.need.buying,
+        on: want.on,
+        strength: want.strength,
+        unlocked: person.unlocked[want.key] ?? null,
+        amount: want.amount,
+        rate: want.rate,
+        got,
+        n: units,
+        quality: units > 1e-9 ? got / units : 0,
+        points: score.points,
+        max: score.max,
+        why
+      });
+    }
+    return scored;
+  }
+  function householdScore(need, rows) {
+    const merged = {
+      key: need.key,
+      person: null,
+      rowKey: need.key,
+      label: need.label,
+      level: need.level,
+      per: need.per,
+      feeds: need.feeds,
+      buying: need.buying,
+      on: false,
+      strength: 0,
+      unlocked: null,
+      amount: 0,
+      rate: 0,
+      got: 0,
+      n: 0,
+      quality: 0,
+      points: 0,
+      max: 0,
+      why: ""
+    };
+    for (const row of rows) {
+      merged.on = merged.on || row.on;
+      merged.strength = Math.max(merged.strength, row.strength);
+      merged.amount += row.amount;
+      merged.rate += row.rate || 0;
+      merged.got += row.got;
+      merged.n += row.n;
+      merged.points += row.points;
+      merged.max += row.max;
+      if (!merged.why && row.why) {
+        merged.why = row.why;
+      }
+    }
+    if (merged.n > 1e-9) {
+      merged.quality = merged.got / merged.n;
+    }
+    return merged;
+  }
+  function wholeUnitsFor(money2, price) {
+    if (!(price > 0)) {
+      return 0;
+    }
+    return Math.max(0, Math.floor(money2 / price + 1e-9));
+  }
+  function buyFromPlaces(town, household, option, units, maxSpend, clock) {
+    const usualPlace = option.firm;
+    const optionSatisfaction = option.q;
+    function usualThenMostAppealing(a, b) {
+      const usualFirst = Number(b === usualPlace) - Number(a === usualPlace);
+      if (usualFirst) {
+        return usualFirst;
+      }
+      return appeal(town, household, b, optionSatisfaction) - appeal(town, household, a, optionSatisfaction);
+    }
+    const places = linesMaking(town, option.good).filter((place) => sameKind(place, option.quality, option.addsKey)).sort(usualThenMostAppealing);
+    let unitsLeft = units;
+    let cash = Math.max(0, Math.min(maxSpend, household.cash));
+    let turned = false;
+    const from = [];
+    for (const place of places) {
+      if (unitsLeft <= 1e-6 || cash <= 1e-6) {
+        break;
+      }
+      const affordable = Math.min(unitsLeft, wholeUnitsFor(cash, place.price));
+      const onSale = unitsOnSale(town, place, clock);
+      if (place === usualPlace && onSale < affordable - 1e-6) {
+        turned = true;
+        place.unmetT += affordable - onSale;
+      }
+      const canBuy = Math.min(affordable, onSale);
+      if (canBuy > 0) {
+        unitsLeft -= canBuy;
+        cash -= sell(town, place, household.id, option.good, canBuy, place.price, place.quality);
+        takeSold(place, canBuy);
+        from.push({ id: place.id, good: option.good, quality: place.quality, units: canBuy });
+      }
+    }
+    return { bought: units - unitsLeft, from, turned };
+  }
+
+  // src/engine/economy/visits.js
+  var NOON = 12 * 60;
+  function hoursToday(line, midnight) {
+    const hours = openingHours(line);
+    return {
+      open: midnight + hours.open,
+      close: midnight + hours.close,
+      middle: midnight + Math.round((hours.open + hours.close) / 2)
+    };
+  }
+  function plannedVisits(town, dayHouseholds, midnight) {
+    const visits = [];
+    for (const household of dayHouseholds) {
+      const basket = household.basket;
+      if (!basket || basket.day !== town.day) continue;
+      const groceryLine = town.byId[basket.places.grocery] || null;
+      let groceryRun = null;
+      const byPersonAndPlace = /* @__PURE__ */ new Map();
+      for (const item of basket.items) {
+        const option = basket.optionsByKey[item.key];
+        if (option.good === "groceries" || !option.firm) {
+          if (!groceryRun) {
+            groceryRun = newVisit(household, null, groceryLine, "groceries", midnight);
+            visits.push(groceryRun);
+          }
+          groceryRun.items.push(item);
+          continue;
+        }
+        const key = item.person + "|" + option.firm.business.id + "|" + option.good;
+        let visit = byPersonAndPlace.get(key);
+        if (!visit) {
+          visit = newVisit(household, item.person, option.firm, option.good, midnight);
+          byPersonAndPlace.set(key, visit);
+          visits.push(visit);
+        }
+        visit.items.push(item);
+      }
+    }
+    visits.forEach(function(visit, index) {
+      visit.order = index;
+    });
+    return visits;
+  }
+  function newVisit(household, personId, line, good, midnight) {
+    let place = null;
+    let opensAt = midnight;
+    let fallback = midnight + NOON;
+    if (line) {
+      const hours = hoursToday(line, midnight);
+      place = line.business.id;
+      opensAt = hours.open;
+      fallback = hours.middle;
+    }
+    return {
+      household: household.id,
+      person: personId,
+      place,
+      good,
+      items: [],
+      opensAt,
+      fallback,
+      minute: fallback,
+      onMap: false,
+      order: 0
+    };
+  }
+  function queueVisits(town, visits) {
+    for (const visit of visits) {
+      visit.minute = Math.max(visit.minute, visit.opensAt);
+    }
+    visits.sort(function(a, b) {
+      return a.minute - b.minute || a.order - b.order;
+    });
+    town.today.visits = visits;
+    town.today.nextVisit = 0;
+  }
+  function settleVisitsBefore(town, clock) {
+    const today = town.today;
+    let settled = 0;
+    while (today.nextVisit < today.visits.length && today.visits[today.nextVisit].minute < clock) {
+      const visit = today.visits[today.nextVisit];
+      today.nextVisit++;
+      const household = town.byId[visit.household];
+      if (household && !household.gone) {
+        buyOnVisit(town, household, visit);
+        settled++;
+      }
+    }
+    return settled;
+  }
+
   // src/engine/world/space.js
   var TILES = { land: 0, road: 1, water: 2, forest: 3 };
   var TILE_NAMES = ["land", "road", "water", "forest"];
@@ -3071,655 +4037,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return { x: within(0.45 + across, 0.04, 0.86), y: within(0.5 + down, 0.06, 0.94) };
   }
 
-  // src/engine/economy/shopping.js
-  function slotNeedOf(option, wants) {
-    for (const want of wants) {
-      if (want.need.mustMeet && countsTowards(option, want.need)) {
-        return want.key;
-      }
-    }
-    return null;
-  }
-  function shopOptions(town, household) {
-    const options = [];
-    for (const good of SHOP_GOODS) {
-      const kinds = /* @__PURE__ */ new Map();
-      for (const line of linesMaking(town, good)) {
-        const kindKey = line.quality + "|" + line.addsKey;
-        if (!kinds.has(kindKey)) {
-          kinds.set(kindKey, { quality: line.quality, adds: line.adds, addsKey: line.addsKey });
-        }
-      }
-      for (const kind of kinds.values()) {
-        const place = usualFirm(town, household, good, kind.quality, kind.addsKey);
-        if (!place) {
-          continue;
-        }
-        options.push({
-          key: usualKey(good, kind.quality, kind.addsKey),
-          good,
-          quality: kind.quality,
-          adds: kind.adds,
-          addsKey: kind.addsKey,
-          firm: place,
-          price: place.price,
-          q: satisfaction(kind.quality)
-        });
-      }
-    }
-    for (const good of SHOP_GOODS) {
-      for (const quality of worldQualities("sells", good)) {
-        options.push({
-          key: "outside:" + good + ":" + quality,
-          good,
-          quality,
-          adds: {},
-          addsKey: "",
-          firm: null,
-          price: importPrice(town, good, quality),
-          q: satisfaction(quality)
-        });
-      }
-    }
-    return options.filter((option) => option.price > 0);
-  }
-  function shoppingBudget(town, household, home, wants, options, utilities) {
-    const shopping = SETTINGS.shopping;
-    let utilitiesCost = 0;
-    for (const utility of utilities) {
-      utilitiesCost = utilitiesCost + town.svcPrice[utility.good] * utility.amount;
-    }
-    const rent = home.tenure === "rent" ? home.price : 0;
-    const fixed = rent + utilitiesCost;
-    let basic = 0;
-    const basicByPerson = {};
-    for (const want of wants) {
-      if (!(want.person in basicByPerson)) {
-        basicByPerson[want.person] = 0;
-      }
-      if (!want.need.mustMeet) {
-        continue;
-      }
-      const forIt = options.filter((option) => slotNeedOf(option, wants) === want.key);
-      let pool = forIt;
-      const floor = want.need.budgetFloor;
-      if (floor) {
-        const floorOptions = forIt.filter((option) => matchesCounts(option.good, option.quality, option.adds, floor));
-        if (floorOptions.length) {
-          pool = floorOptions;
-        }
-      }
-      if (pool.length) {
-        const cheapest = Math.min(...pool.map((option) => want.amount * option.price));
-        basic += cheapest;
-        basicByPerson[want.person] += cheapest;
-      }
-    }
-    const fromIncome = shopping.budgetShareOfSpare * Math.max(0, household.incomeEMA - fixed - basic);
-    const fromSavings = shopping.budgetShareOfSavings * Math.max(0, household.cash - shopping.savingsReserve);
-    const total = Math.min(Math.max(0, household.cash), basic + fromIncome + fromSavings);
-    return { total, basic, basicByPerson, fromIncome, fromSavings, fixed };
-  }
-  function planShopping(wants, had, options, mustMeetLeft, budget, moneyValue) {
-    const activeRows = wants.filter((want) => want.amount > 1e-9);
-    const people2 = [];
-    for (const want of wants) {
-      if (!people2.includes(want.person)) {
-        people2.push(want.person);
-      }
-    }
-    const choices = [];
-    for (const person of people2) {
-      options.forEach(function(option, optionIndex) {
-        const adds = [];
-        activeRows.forEach(function(row, rowIndex) {
-          if (row.person !== person) {
-            return;
-          }
-          const perUnit2 = option.q * countsTowards(option, row.need);
-          if (perUnit2 > 0) {
-            adds.push({ rowIndex, perUnit: perUnit2 });
-          }
-        });
-        choices.push({ optionIndex, person, adds });
-      });
-    }
-    const gotPerRow = activeRows.map((row) => had[row.rowKey] || 0);
-    const valuePerRow = activeRows.map((row, rowIndex) => rowValue(rowIndex, gotPerRow[rowIndex]));
-    const unitsPerChoice = choices.map(() => 0);
-    let moneySpent = 0;
-    function rowValue(rowIndex, got) {
-      const row = activeRows[rowIndex];
-      return row.need.weight * row.amount * curveOf(row.need.curve, got / row.amount);
-    }
-    function sumOf(values) {
-      let total = 0;
-      for (const value of values) {
-        total += value;
-      }
-      return total;
-    }
-    const slotChoices = {};
-    const extraChoices = [];
-    const slotNeedByOption = options.map((option) => slotNeedOf(option, wants));
-    choices.forEach(function(choice, choiceIndex) {
-      const slotNeed = slotNeedByOption[choice.optionIndex];
-      if (!slotNeed) {
-        extraChoices.push(choiceIndex);
-        return;
-      }
-      if (!slotChoices[choice.person]) {
-        slotChoices[choice.person] = {};
-      }
-      if (!slotChoices[choice.person][slotNeed]) {
-        slotChoices[choice.person][slotNeed] = [];
-      }
-      slotChoices[choice.person][slotNeed].push(choiceIndex);
-    });
-    function totalCost() {
-      return moneySpent;
-    }
-    function addUnits(choiceIndex, units2) {
-      const choice = choices[choiceIndex];
-      unitsPerChoice[choiceIndex] += units2;
-      moneySpent += units2 * options[choice.optionIndex].price;
-      for (const add of choice.adds) {
-        const rowIndex = add.rowIndex;
-        gotPerRow[rowIndex] += units2 * add.perUnit;
-        valuePerRow[rowIndex] = rowValue(rowIndex, gotPerRow[rowIndex]);
-      }
-    }
-    function tryChange(steps) {
-      const newGot = /* @__PURE__ */ new Map();
-      let extraCost = 0;
-      for (const step2 of steps) {
-        const choice = choices[step2.choiceIndex];
-        extraCost += step2.units * options[choice.optionIndex].price;
-        for (const add of choice.adds) {
-          let got = gotPerRow[add.rowIndex];
-          if (newGot.has(add.rowIndex)) {
-            got = newGot.get(add.rowIndex);
-          }
-          newGot.set(add.rowIndex, got + step2.units * add.perUnit);
-        }
-      }
-      let valueGained = 0;
-      for (const [rowIndex, got] of newGot) {
-        valueGained += rowValue(rowIndex, got) - valuePerRow[rowIndex];
-      }
-      return { valueGained, extraCost };
-    }
-    function cheapestToAdd(candidates, units2) {
-      const costBefore = totalCost();
-      let best = -1;
-      let bestCost = Infinity;
-      let bestValue = -Infinity;
-      for (const choiceIndex of candidates) {
-        const trial = tryChange([{ choiceIndex, units: units2 }]);
-        const extraCost = trial.extraCost;
-        if (costBefore + extraCost > budget + 1e-9) {
-          continue;
-        }
-        const cheaper = extraCost < bestCost - 1e-9;
-        const sameCostButBetter = Math.abs(extraCost - bestCost) <= 1e-9 && trial.valueGained > bestValue;
-        if (cheaper || sameCostButBetter) {
-          bestCost = extraCost;
-          bestValue = trial.valueGained;
-          best = choiceIndex;
-        }
-      }
-      return best;
-    }
-    function cheapestAffordablePart(candidates, units2, costBefore) {
-      const byPrice = [...candidates].sort(function(a, b) {
-        return options[choices[a].optionIndex].price - options[choices[b].optionIndex].price;
-      });
-      const cheapest = byPrice[0];
-      const price = options[choices[cheapest].optionIndex].price;
-      const wholeUnits = Math.floor(Math.max(0, budget - costBefore) / price + 1e-9);
-      return { choiceIndex: cheapest, units: Math.min(units2, wholeUnits) };
-    }
-    const mustMeetNeeds = [];
-    for (const want of wants) {
-      if (want.need.mustMeet && !mustMeetNeeds.includes(want.key)) {
-        mustMeetNeeds.push(want.key);
-      }
-    }
-    const unitsLeft = {};
-    for (const want of wants) {
-      if (want.need.mustMeet) {
-        unitsLeft[want.rowKey] = mustMeetLeft[want.rowKey] || 0;
-      }
-    }
-    const unaffordable = /* @__PURE__ */ new Set();
-    const slots = [];
-    let filledOne = true;
-    while (filledOne) {
-      filledOne = false;
-      for (const person of people2) {
-        for (const needKey of mustMeetNeeds) {
-          const candidates = (slotChoices[person] || {})[needKey];
-          const rowKey = wantRowKey(person, needKey);
-          if (unaffordable.has(needKey) || !candidates || !(unitsLeft[rowKey] > 1e-6)) {
-            continue;
-          }
-          const units2 = Math.min(1, unitsLeft[rowKey]);
-          const best = cheapestToAdd(candidates, units2);
-          if (best < 0) {
-            const part = cheapestAffordablePart(candidates, units2, totalCost());
-            if (part.units > 1e-6) {
-              addUnits(part.choiceIndex, part.units);
-              slots.push({ choiceIndex: part.choiceIndex, units: part.units, candidates });
-            }
-            unaffordable.add(needKey);
-            continue;
-          }
-          addUnits(best, units2);
-          slots.push({ choiceIndex: best, units: units2, candidates });
-          unitsLeft[rowKey] -= units2;
-          filledOne = true;
-        }
-      }
-    }
-    function makeSteps(steps) {
-      for (const step2 of steps) {
-        addUnits(step2.choiceIndex, step2.units);
-      }
-    }
-    function scoreChange(steps) {
-      const trial = tryChange(steps);
-      const valueGained = trial.valueGained;
-      const extraCost = trial.extraCost;
-      const netGain = valueGained - moneyValue * extraCost;
-      if (totalCost() + extraCost > budget + 1e-9 || netGain <= 1e-9) {
-        return null;
-      }
-      if (extraCost <= 1e-9) {
-        return 1e9 + netGain;
-      }
-      return valueGained / extraCost;
-    }
-    for (let round = 0; round < 4 * slots.length + 8; round++) {
-      let consider = function(change) {
-        const score = scoreChange(change.steps);
-        if (score !== null && score > bestScore) {
-          bestScore = score;
-          bestChange = change;
-        }
-      };
-      let bestChange = null;
-      let bestScore = -Infinity;
-      const triedSlots = /* @__PURE__ */ new Set();
-      for (const slot of slots) {
-        const slotKind = slot.choiceIndex + "|" + slot.units;
-        if (triedSlots.has(slotKind)) {
-          continue;
-        }
-        triedSlots.add(slotKind);
-        for (const other of slot.candidates) {
-          if (other === slot.choiceIndex) {
-            continue;
-          }
-          consider({
-            steps: [{ choiceIndex: slot.choiceIndex, units: -slot.units }, { choiceIndex: other, units: slot.units }],
-            slot,
-            newChoice: other
-          });
-        }
-      }
-      for (const extra of extraChoices) {
-        consider({ steps: [{ choiceIndex: extra, units: 1 }] });
-        if (unitsPerChoice[extra] >= 1 - 1e-9) {
-          consider({ steps: [{ choiceIndex: extra, units: -1 }] });
-        }
-      }
-      if (!bestChange) {
-        break;
-      }
-      makeSteps(bestChange.steps);
-      if (bestChange.slot) {
-        bestChange.slot.choiceIndex = bestChange.newChoice;
-      }
-    }
-    const units = {};
-    const byPerson = {};
-    for (const person of people2) {
-      byPerson[person] = {};
-    }
-    choices.forEach(function(choice, choiceIndex) {
-      const choiceUnits = unitsPerChoice[choiceIndex];
-      if (choiceUnits > 1e-9) {
-        const key = options[choice.optionIndex].key;
-        units[key] = (units[key] || 0) + choiceUnits;
-        byPerson[choice.person][key] = (byPerson[choice.person][key] || 0) + choiceUnits;
-      }
-    });
-    const handOut = [];
-    for (const slot of slots) {
-      const choice = choices[slot.choiceIndex];
-      handOut.push({ person: choice.person, optionKey: options[choice.optionIndex].key, units: slot.units });
-    }
-    let mostOfAnExtra = 0;
-    for (const extra of extraChoices) {
-      mostOfAnExtra = Math.max(mostOfAnExtra, unitsPerChoice[extra]);
-    }
-    for (let unitNumber = 0; unitNumber < mostOfAnExtra - 1e-9; unitNumber++) {
-      for (const extra of extraChoices) {
-        const left = unitsPerChoice[extra] - unitNumber;
-        if (left > 1e-9) {
-          const choice = choices[extra];
-          handOut.push({ person: choice.person, optionKey: options[choice.optionIndex].key, units: Math.min(1, left) });
-        }
-      }
-    }
-    return { units, byPerson, handOut, cost: totalCost(), value: sumOf(valuePerRow) };
-  }
-  function moneyValueToday(household) {
-    return household.traits.moneyValue * 100 / Math.max(SETTINGS.shopping.incomeFloor, household.incomeEMA || 0);
-  }
-  function mustMeetAmounts(wants) {
-    const amounts = {};
-    for (const want of wants) {
-      if (want.need.mustMeet) {
-        amounts[want.rowKey] = want.amount;
-      }
-    }
-    return amounts;
-  }
-  function shop(town, household, home, room, utilities) {
-    const rates = todaysWants(town, household);
-    const wants = drawTodaysWants(town, household, rates);
-    const options = shopOptions(town, household);
-    const budget = shoppingBudget(town, household, home, wants, options, utilities);
-    const moneyValue = moneyValueToday(household);
-    household.wantRates = rates;
-    household.wantsToday = wants;
-    const had = {};
-    const counted = {};
-    const bought = [];
-    const outside = { units: 0, level: 0 };
-    const turnedAway = {};
-    const unitsBought = {};
-    const unavailable = /* @__PURE__ */ new Set();
-    const mustMeetLeft = mustMeetAmounts(wants);
-    const mustMeetGot = {};
-    for (const rowKey in mustMeetLeft) {
-      mustMeetGot[rowKey] = 0;
-    }
-    const rowsByPerson = {};
-    for (const want of wants) {
-      if (!rowsByPerson[want.person]) {
-        rowsByPerson[want.person] = [];
-      }
-      rowsByPerson[want.person].push(want);
-    }
-    let moneyLeft = budget.total;
-    let firstPlan = null;
-    function countPurchase(option, person, units) {
-      for (const want of rowsByPerson[person] || []) {
-        const tag = countsTowards(option, want.need);
-        if (tag) {
-          had[want.rowKey] = (had[want.rowKey] || 0) + units * option.q * tag;
-          counted[want.rowKey] = (counted[want.rowKey] || 0) + units * tag;
-        }
-      }
-      const slotNeed = slotNeedOf(option, wants);
-      if (slotNeed) {
-        const rowKey = wantRowKey(person, slotNeed);
-        if (rowKey in mustMeetGot) {
-          mustMeetGot[rowKey] += units;
-          mustMeetLeft[rowKey] -= units;
-        }
-      }
-    }
-    function handOut(plan, option, units) {
-      unitsBought[option.key] = (unitsBought[option.key] || 0) + units;
-      let unitsLeft = units;
-      for (const entry of plan.handOut) {
-        if (unitsLeft <= 1e-9) {
-          break;
-        }
-        if (entry.optionKey !== option.key) {
-          continue;
-        }
-        const given = Math.min(entry.units, unitsLeft);
-        countPurchase(option, entry.person, given);
-        unitsLeft -= given;
-      }
-    }
-    function allMustMeetBought() {
-      return Object.values(mustMeetLeft).every((units) => units <= 1e-6);
-    }
-    for (let round = 0; round < 3 && moneyLeft > 1e-6; round++) {
-      const available = options.filter((option) => !unavailable.has(option.key));
-      const plan = planShopping(wants, had, available, mustMeetLeft, moneyLeft, moneyValue);
-      if (!firstPlan) {
-        firstPlan = plan;
-      }
-      let missing = false;
-      for (const option of available) {
-        const wanted = plan.units[option.key] || 0;
-        if (wanted <= 1e-6) {
-          continue;
-        }
-        const cashBefore = household.cash;
-        let units = 0;
-        if (!option.firm) {
-          units = Math.min(wanted, wholeUnitsFor(Math.max(0, household.cash), option.price));
-          trade(town, "world", household.id, option.good, units, option.price, option.quality);
-          outside.units += units;
-          outside.level += units * option.q;
-          if (units > 1e-6) {
-            bought.push({ id: "world", good: option.good, quality: option.quality, units });
-          }
-        } else {
-          const purchase = buyFromPlaces(town, household, option, wanted, moneyLeft, room);
-          units = purchase.bought;
-          bought.push(...purchase.from);
-          if (purchase.turned) {
-            turnedAway[option.key] = true;
-          }
-        }
-        if (units > 1e-9) {
-          handOut(plan, option, units);
-        }
-        moneyLeft -= cashBefore - household.cash;
-        if (units < wanted - 1e-6) {
-          unavailable.add(option.key);
-          missing = true;
-        }
-      }
-      if (!missing || allMustMeetBought()) {
-        break;
-      }
-    }
-    for (const key in household.usual) {
-      const turnedAwayToday = turnedAway[key] ? 1 : 0;
-      household.away[key] = (household.away[key] || 0) + (turnedAwayToday - (household.away[key] || 0)) / 10;
-    }
-    household.usedMost = {};
-    for (const good of SHOP_GOODS) {
-      const unitsByLine = {};
-      for (const purchase of bought) {
-        if (purchase.id !== "world" && purchase.good === good) {
-          unitsByLine[purchase.id] = (unitsByLine[purchase.id] || 0) + purchase.units;
-        }
-      }
-      const mostUsed = Object.entries(unitsByLine).sort((a, b) => b[1] - a[1])[0];
-      household.usedMost[good] = mostUsed ? mostUsed[0] : null;
-    }
-    for (const want of wants) {
-      const person = town.byId[want.person];
-      const today = had[want.rowKey] || 0;
-      if (want.need.unlock && today > 1e-9) {
-        const strengthBefore = person.strength[want.key] ?? EXPOSURE.start;
-        const gained = EXPOSURE.perUnit * today / Math.max(1e-9, satisfaction("standard"));
-        person.strength[want.key] = Math.min(1, strengthBefore + gained);
-      }
-    }
-    const scored = scoreWants(town, wants, had, counted, options, turnedAway);
-    return {
-      wants: scored,
-      mustMeetGot,
-      wentWithout: wentWithoutOf(wants, mustMeetGot, scored),
-      budget,
-      plan: firstPlan,
-      bought,
-      outside,
-      units: unitsBought
-    };
-  }
-  function wentWithoutOf(wants, mustMeetGot, scored) {
-    const whyByRow = {};
-    for (const entry of scored) {
-      whyByRow[entry.rowKey] = entry.why;
-    }
-    const list = [];
-    for (const want of wants) {
-      if (!want.need.mustMeet || !want.on) {
-        continue;
-      }
-      const got = mustMeetGot[want.rowKey] || 0;
-      if (got >= want.amount * 0.95) {
-        continue;
-      }
-      let why = "money ran short";
-      if (whyByRow[want.rowKey] === "sold out") {
-        why = "sold out";
-      } else if (whyByRow[want.rowKey] === "nobody in town sells it") {
-        why = "nobody sells it";
-      }
-      list.push({ person: want.person, need: want.key, got, amount: want.amount, why });
-    }
-    return list;
-  }
-  function scoreWants(town, wants, had, counted, options, turnedAway) {
-    const scored = [];
-    for (const want of wants) {
-      const got = had[want.rowKey] || 0;
-      const units = counted[want.rowKey] || 0;
-      const score = needPoints(want.need, want.amount, got);
-      let why = "";
-      if (want.on && want.amount > 1e-9 && units < want.amount * 0.95) {
-        const optionsForIt = options.filter((option) => countsTowards(option, want.need) > 0);
-        if (!optionsForIt.length) {
-          why = "nobody in town sells it";
-        } else if (optionsForIt.some((option) => turnedAway[option.key])) {
-          why = "sold out";
-        } else {
-          const cheapest = Math.min(...optionsForIt.map((option) => option.price));
-          why = `not worth $${cheapest.toFixed(2)} to them`;
-        }
-      }
-      const person = town.byId[want.person];
-      scored.push({
-        key: want.key,
-        person: want.person,
-        rowKey: want.rowKey,
-        label: want.need.label,
-        level: want.need.level,
-        per: want.need.per,
-        feeds: want.need.feeds,
-        buying: want.need.buying,
-        on: want.on,
-        strength: want.strength,
-        unlocked: person.unlocked[want.key] ?? null,
-        amount: want.amount,
-        rate: want.rate,
-        got,
-        n: units,
-        quality: units > 1e-9 ? got / units : 0,
-        points: score.points,
-        max: score.max,
-        why
-      });
-    }
-    return scored;
-  }
-  function householdScore(need, rows) {
-    const merged = {
-      key: need.key,
-      person: null,
-      rowKey: need.key,
-      label: need.label,
-      level: need.level,
-      per: need.per,
-      feeds: need.feeds,
-      buying: need.buying,
-      on: false,
-      strength: 0,
-      unlocked: null,
-      amount: 0,
-      rate: 0,
-      got: 0,
-      n: 0,
-      quality: 0,
-      points: 0,
-      max: 0,
-      why: ""
-    };
-    for (const row of rows) {
-      merged.on = merged.on || row.on;
-      merged.strength = Math.max(merged.strength, row.strength);
-      merged.amount += row.amount;
-      merged.rate += row.rate || 0;
-      merged.got += row.got;
-      merged.n += row.n;
-      merged.points += row.points;
-      merged.max += row.max;
-      if (!merged.why && row.why) {
-        merged.why = row.why;
-      }
-    }
-    if (merged.n > 1e-9) {
-      merged.quality = merged.got / merged.n;
-    }
-    return merged;
-  }
-  function wholeUnitsFor(money2, price) {
-    if (!(price > 0)) {
-      return 0;
-    }
-    return Math.max(0, Math.floor(money2 / price + 1e-9));
-  }
-  function buyFromPlaces(town, household, option, units, maxSpend, room) {
-    const usualPlace = option.firm;
-    const optionSatisfaction = option.q;
-    function usualThenMostAppealing(a, b) {
-      const usualFirst = Number(b === usualPlace) - Number(a === usualPlace);
-      if (usualFirst) {
-        return usualFirst;
-      }
-      return appeal(town, household, b, optionSatisfaction) - appeal(town, household, a, optionSatisfaction);
-    }
-    const places = linesMaking(town, option.good).filter((place) => sameKind(place, option.quality, option.addsKey)).sort(usualThenMostAppealing);
-    let unitsLeft = units;
-    let cash = Math.max(0, Math.min(maxSpend, household.cash));
-    let turned = false;
-    const from = [];
-    for (const place of places) {
-      if (unitsLeft <= 1e-6 || cash <= 1e-6) {
-        break;
-      }
-      const affordable = Math.min(unitsLeft, wholeUnitsFor(cash, place.price));
-      const roomFor = Math.floor((room[place.id] || 0) + 1e-9);
-      if (place === usualPlace && roomFor < affordable - 1e-6) {
-        turned = true;
-        place.unmetT += affordable - roomFor;
-      }
-      const canBuy = Math.min(affordable, roomFor);
-      if (canBuy > 0) {
-        room[place.id] -= canBuy;
-        unitsLeft -= canBuy;
-        cash -= sell(town, place, household.id, option.good, canBuy, place.price, place.quality);
-        from.push({ id: place.id, good: option.good, quality: place.quality, units: canBuy });
-      }
-    }
-    return { bought: units - unitsLeft, from, turned };
-  }
-
   // src/engine/economy/households.js
-  function householdDay(town, household, room) {
+  function startHouseholdDay(town, household) {
     const home = town.byId[household.home];
     const met = {};
     if (household.cash < SETTINGS.savings.cashInHand) {
@@ -3746,8 +4065,14 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const dividends = categoryTotal(household.inByCategory, "dividends");
     const rentIncome = categoryTotal(household.inByCategory, "shelter");
     household.incomeEMA += (wage + dividends + rentIncome - household.incomeEMA) / SETTINGS.pricing.averagingDays;
-    const shopping = shop(town, household, home, room, utilities);
     household.needs = met;
+    household.basket = planShoppingDay(town, household, home, utilities);
+    household.basket.homeAmounts = amounts;
+  }
+  function finishHouseholdDay(town, household) {
+    const met = household.needs;
+    const amounts = household.basket.homeAmounts;
+    const shopping = finishShoppingDay(town, household);
     household.shopping = shopping;
     const homeScores = {};
     for (const need of NEEDS) {
@@ -3762,7 +4087,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       rowsByPerson[row.person][row.key] = row;
     }
-    const members = membersOf(town, household);
+    const members = membersOf(town, household).filter((person) => rowsByPerson[person.id]);
     const contentmentShare = SETTINGS.wellbeing.contentmentShare;
     const smoothingDays = SETTINGS.wellbeing.smoothingDays;
     for (const person of members) {
@@ -4932,6 +5257,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       town: townConfig,
       day: 0,
       clock: 0,
+      minuteDone: -1,
+      trafficMinute: -1,
       seed: townSeed,
       traffic: null,
       nodes: [],
@@ -5123,6 +5450,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       openingCost: entry.openingCost,
       profitEMA: 0,
       age: 0,
+      openedOnDay: town.day,
       ...businessOptions,
       quality,
       taste
@@ -5222,11 +5550,13 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return { outside: logOdds, base: { ...logOdds } };
   }
-  function updateCulture(town) {
+  function updateCulture(town, days) {
+    const stepDays = days || 1;
     const culture = town.culture;
     for (const key of ATTITUDE_KEYS) {
-      const pullBack = CULTURE.revert * (culture.base[key] - culture.outside[key]);
-      culture.outside[key] += CULTURE.drift * randomNormal(town) + pullBack;
+      const pulledBackShare = 1 - Math.pow(1 - CULTURE.revert, stepDays);
+      const pullBack = pulledBackShare * (culture.base[key] - culture.outside[key]);
+      culture.outside[key] += CULTURE.drift * Math.sqrt(stepDays) * randomNormal(town) + pullBack;
     }
   }
   function residentMeans(town, inLogits) {
@@ -5935,9 +6265,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       let index = from;
       let heading = null;
       while (index !== to) {
-        const step2 = downhillStep(map, field, index, heading);
-        heading = step2.heading;
-        index = step2.index;
+        const step = downhillStep(map, field, index, heading);
+        heading = step.heading;
+        index = step.index;
         route.push(index);
       }
     }
@@ -5980,8 +6310,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return rng;
   }
   function openingMinutes(line) {
-    const [openHour, closeHour] = line.profile.hours;
-    return { open: openHour * 60, close: closeHour * 60 };
+    return openingHours(line);
   }
   function openThroughout(line, from, to) {
     const hours = openingMinutes(line);
@@ -5989,7 +6318,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function planDay(town, midnight) {
     const traffic = SETTINGS.traffic;
-    const start2 = traffic.economyAtHour * 60;
+    const start2 = SETTINGS.clock.rolloverAtHour * 60;
     const plan = {
       day: town.day,
       midnight,
@@ -6005,9 +6334,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     town.traffic = plan;
     return plan;
   }
-  function placeFor(town, household, good) {
-    const usedMost = household.usedMost || {};
-    const line = town.byId[usedMost[good]];
+  function placeOnMap(town, lineId) {
+    const line = town.byId[lineId];
     if (!line || !isOpen(line) || !line.business.lot) {
       return null;
     }
@@ -6016,19 +6344,28 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return line;
   }
+  function plannedPlaces(town, household) {
+    const basket = household.basket;
+    if (!basket || basket.day !== town.day) {
+      return { grocery: null, meal: {}, coffee: {} };
+    }
+    return basket.places;
+  }
   function planHousehold(town, plan, household, rng) {
     const home = town.byId[household.home];
     if (!home || !home.lot) {
       return;
     }
-    const places = {
-      meal: placeFor(town, household, "meals"),
-      coffee: placeFor(town, household, "coffee"),
-      grocery: placeFor(town, household, "groceries")
-    };
+    const planned = plannedPlaces(town, household);
+    const grocery = placeOnMap(town, planned.grocery);
     const members = membersOf(town, household);
-    const shopper = groceryShopper(town, plan, home, members, places.grocery);
+    const shopper = groceryShopper(town, plan, home, members, grocery);
     for (const person of members) {
+      const places = {
+        meal: placeOnMap(town, planned.meal[person.id]),
+        coffee: placeOnMap(town, planned.coffee[person.id]),
+        grocery
+      };
       const day = newDay(town, plan, person, home);
       const line = jobToday(town, person);
       if (line) {
@@ -6037,7 +6374,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         planDayOff(town, day, places, person === shopper, rng);
       }
       finishAtHome(day);
-      plan.plans.set(person.id, { home: home.id, legs: day.legs, notes: day.notes });
+      let job = null;
+      if (line) {
+        job = line.id;
+      }
+      plan.plans.set(person.id, { home: home.id, job, legs: day.legs, notes: day.notes });
     }
   }
   function jobToday(town, person) {
@@ -6107,6 +6448,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       day.notes.push(`no road from ${day.place.name} to ${destination.name}`);
       return null;
     }
+    startEarlyIfNeeded(day, leaveAt);
     endStay(day, leaveAt);
     const arrival = day.time + (route.length - 1) * day.plan.minutesPerTile;
     day.legs.push({
@@ -6123,6 +6465,13 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     day.activity = stayActivity;
     day.line = line || null;
     return arrival;
+  }
+  var EARLIEST_START_BEFORE_PLAN = 12 * 60;
+  function startEarlyIfNeeded(day, leaveAt) {
+    const firstTripFromHome = day.legs.length === 0 && day.place === day.home;
+    if (firstTripFromHome && leaveAt < day.time) {
+      day.time = Math.max(leaveAt, day.plan.start - EARLIEST_START_BEFORE_PLAN);
+    }
   }
   function walkToArriveBy(day, destination, arriveBy, walkingActivity, stayActivity, line) {
     const walk = walkMinutes(day.town, day.plan, day.place, destination);
@@ -6144,16 +6493,34 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const lunch = traffic.lunch;
     const acrossNoon = hours.open < 12 * 60 && hours.close > 12 * 60;
     const longEnough = hours.close - hours.open >= lunch.minShiftHours * 60;
+    let hadLunch = true;
     if (acrossNoon && longEnough && places.meal) {
-      takeLunch(town, day, places.meal, line, rng);
+      hadLunch = takeLunch(town, day, places.meal, line, rng);
+    }
+    endStay(day, hours.close);
+    if (!hadLunch) {
+      eatAfterWork(town, day, places.meal);
     }
     if (isShopper) {
-      const reached = walkTo(day, places.grocery.business, hours.close, "shopping", "shopping");
-      if (reached !== null) {
-        endStay(day, reached + traffic.shopMinutes);
+      const walk = walkMinutes(town, day.plan, day.place, places.grocery.business);
+      if (openThroughout(places.grocery, day.time + walk, day.time + walk + traffic.shopMinutes)) {
+        const reached = walkTo(day, places.grocery.business, day.time, "shopping", "shopping");
+        if (reached !== null) {
+          endStay(day, reached + traffic.shopMinutes);
+        }
       }
-    } else {
-      endStay(day, hours.close);
+    }
+  }
+  function eatAfterWork(town, day, meal) {
+    const minutes = 2 * SETTINGS.traffic.lunch.minutes;
+    const walk = walkMinutes(town, day.plan, day.place, meal.business);
+    const sitDown = day.time + walk;
+    if (!Number.isFinite(walk) || !openThroughout(meal, sitDown, sitDown + minutes)) {
+      return;
+    }
+    const arrival = walkTo(day, meal.business, day.time, "lunch", "lunch");
+    if (arrival !== null) {
+      endStay(day, arrival + minutes);
     }
   }
   function stopForCoffee(town, day, work, arriveBy, coffee) {
@@ -6182,22 +6549,23 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       const sitDown = drawnTime(rng, windowFrom, windowTo - minutes);
       switchActivity(day, sitDown, "lunch", null);
       switchActivity(day, sitDown + minutes, "working", line.id);
-      return;
+      return true;
     }
     const walk = walkMinutes(town, day.plan, work, meal.business);
     const latestLeave = windowTo - minutes - 2 * walk;
     if (latestLeave < windowFrom) {
-      return;
+      return false;
     }
     const leave = drawnTime(rng, windowFrom, latestLeave);
     if (!openThroughout(meal, leave + walk, leave + walk + minutes)) {
-      return;
+      return false;
     }
     const arrival = walkTo(day, meal.business, leave, "lunch", "lunch");
     if (arrival === null) {
-      return;
+      return false;
     }
     walkTo(day, work, arrival + minutes, "toWork", "working", line.id);
+    return true;
   }
   function planDayOff(town, day, places, isShopper, rng) {
     const traffic = SETTINGS.traffic;
@@ -6241,8 +6609,33 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return Math.round(earliest + draw * (latest - earliest));
   }
+  function firstStayAt(town, personIds, placeId, activities) {
+    const traffic = town.traffic;
+    if (!traffic || !placeId) {
+      return null;
+    }
+    let earliest = null;
+    for (const personId of personIds) {
+      const plan = traffic.plans.get(personId);
+      if (!plan) continue;
+      for (const leg of plan.legs) {
+        if (leg.kind !== "stay" || leg.place !== placeId || !activities.includes(leg.activity)) continue;
+        if (earliest === null || leg.start < earliest) {
+          earliest = leg.start;
+        }
+        break;
+      }
+    }
+    if (earliest === null) {
+      return null;
+    }
+    return traffic.midnight + earliest;
+  }
 
   // src/engine/traffic/movement.js
+  function trafficStep(town, minute) {
+    town.trafficMinute = minute;
+  }
   function legAt(legs, minute) {
     for (const leg of legs) {
       if (minute < leg.end) {
@@ -6359,18 +6752,17 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
 
   // src/engine/day.js
-  function step(town) {
+  var MINUTES_A_DAY = 1440;
+  function startDay(town, midnight) {
     town.day++;
     town.transfers = [];
     town.goods = [];
     town.worldToday = { in: {}, out: {} };
     const moneyBefore = townMoney(town);
     updateWorld(town);
-    updateCulture(town);
     for (const good of UTILITIES) {
       town.svcDemandT[good] = 0;
     }
-    const allHouseholds = households(town);
     const openBusinesses = businesses(town).filter(isOpen);
     const openLines = productionLines(town).filter(isOpen);
     resetDailyCounters([...openLines, ...residences(town)]);
@@ -6382,15 +6774,57 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     const exporters = openLines.filter((line) => !isUtility(line) && isExporter(line));
     startExports(town, exporters);
-    const room = {};
-    for (const line of openLines) {
-      if (SHOP_GOODS.includes(productOf(line))) room[line.id] = line.onHand;
+    startMaking(town, openLines, midnight);
+    const dayHouseholds = [...households(town)].sort(() => town.rng() - 0.5);
+    for (const household of dayHouseholds) {
+      startHouseholdDay(town, household);
     }
-    const shuffled = [...allHouseholds].sort(() => town.rng() - 0.5);
-    for (const household of shuffled) {
-      householdDay(town, household, room);
+    town.today = {
+      day: town.day,
+      midnight,
+      moneyBefore,
+      lines: openLines,
+      openAtStart: new Set(openBusinesses.map((business) => business.id)),
+      households: dayHouseholds,
+      visits: [],
+      nextVisit: 0,
+      reviews: [],
+      nextReview: 0,
+      tendencies: [],
+      nextTendency: 0
+    };
+    town.today.reviews = slowReviewsFor(town, midnight);
+    town.today.tendencies = tendenciesFor(town, midnight);
+  }
+  function fastStep(town, clock) {
+    if (!town.today) {
+      return;
+    }
+    settleVisitsBefore(town, clock);
+    for (const line of town.today.lines) {
+      settleMaking(town, line, clock);
+    }
+  }
+  function finishDay(town) {
+    const today = town.today;
+    settleVisitsBefore(town, Infinity);
+    for (const household of today.households) {
+      if (!household.gone && household.basket && household.basket.day === today.day) {
+        finishHouseholdDay(town, household);
+      }
+    }
+    const openLines = today.lines.filter(isOpen);
+    for (const line of openLines) {
+      settleMaking(town, line, Infinity);
+    }
+    const openBusinesses = [];
+    for (const line of openLines) {
+      if (!openBusinesses.includes(line.business)) {
+        openBusinesses.push(line.business);
+      }
     }
     const sellsInTown = openLines.filter((line) => !isUtility(line) && !isExporter(line));
+    const exporters = openLines.filter((line) => !isUtility(line) && isExporter(line));
     finishMaking(town, sellsInTown, exporters);
     buyRestOfRecipes(town, openLines);
     for (const good of UTILITIES) {
@@ -6398,12 +6832,59 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     settleWholeUnits(openLines);
     maintainHomes(town);
-    payDividendsAndSavings(town, openBusinesses, allHouseholds);
+    payDividendsAndSavings(town, openBusinesses, households(town));
     for (const node of town.nodes) {
+      if (node.kind === "firm" && isOpen(node) && !today.openAtStart.has(node.id)) {
+        continue;
+      }
       updateAverages(town, node);
     }
-    slowLayer(town);
-    recordHistory(town, moneyBefore);
+    recordHistory(town, today.moneyBefore);
+    keepLastDay(today.lines);
+    town.lastDayGoods = town.goods;
+    town.lastDayTransfers = town.transfers;
+    town.today = null;
+  }
+  var LAST_DAY_FIELDS = [
+    "made",
+    "servedT",
+    "unmetT",
+    "wasteT",
+    "partLostT",
+    "inputWasteT",
+    "exportT",
+    "revT",
+    "atCap",
+    "capT",
+    "capWork",
+    "capPlan",
+    "staffCap",
+    "speed",
+    "eff",
+    "qualityF",
+    "inputScale",
+    "ingredientFactors",
+    "limitBy",
+    "from",
+    "inputs",
+    "meterT",
+    "plan",
+    "onHand",
+    "cr",
+    "stockStart",
+    "targetStock",
+    "stock",
+    "exportPays",
+    "exportInputs"
+  ];
+  function keepLastDay(lines) {
+    for (const line of lines) {
+      const kept = {};
+      for (const field of LAST_DAY_FIELDS) {
+        kept[field] = line[field];
+      }
+      line.lastDay = kept;
+    }
   }
   function resetDailyCounters(sellers2) {
     for (const seller of sellers2) {
@@ -6540,50 +7021,161 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
     }
   }
-  function slowLayer(town) {
-    for (const seller of sellers(town)) {
-      setPrice(town, seller);
-      if (!seller.ph) seller.ph = [];
-      seller.ph.push(seller.price);
-      if (seller.ph.length > 31) seller.ph.shift();
+  var TOWN_AGENT = "town";
+  function slowMinuteOf(id) {
+    return hashText(id) % MINUTES_A_DAY;
+  }
+  function tendencySlotOf(id) {
+    const every = Math.max(1, SETTINGS.clock.tendenciesEveryDays);
+    return { day: hashText("tendencies|" + id) % every, minute: hashText("tendency minute|" + id) % MINUTES_A_DAY };
+  }
+  function clockInDay(midnight, minute) {
+    const rollover2 = SETTINGS.clock.rolloverAtHour * 60;
+    if (minute >= rollover2) {
+      return midnight + minute;
     }
-    for (const business of businesses(town)) {
-      businessDecisions(town, business);
+    return midnight + MINUTES_A_DAY + minute;
+  }
+  function slowReviewsFor(town, midnight) {
+    const reviews = [];
+    if (town.day <= 1) {
+      return reviews;
     }
-    renovations(town);
-    for (const household of households(town)) {
-      householdDecisions(town, household);
+    reviews.push({ at: clockInDay(midnight, slowMinuteOf(TOWN_AGENT)), id: TOWN_AGENT, order: -1 });
+    town.nodes.forEach(function(node, order) {
+      if (node.gone) return;
+      const isBusiness = node.kind === "firm";
+      const isRental = node.kind === "residence" && node.tenure === "rent";
+      if (isBusiness || isRental || node.kind === "household") {
+        reviews.push({ at: clockInDay(midnight, slowMinuteOf(node.id)), id: node.id, order });
+      }
+    });
+    reviews.sort((a, b) => a.at - b.at || a.order - b.order);
+    return reviews;
+  }
+  function tendenciesFor(town, midnight) {
+    const every = Math.max(1, SETTINGS.clock.tendenciesEveryDays);
+    const due = [];
+    const slot = tendencySlotOf(TOWN_AGENT);
+    if (town.day % every === slot.day) {
+      due.push({ at: clockInDay(midnight, slot.minute), id: TOWN_AGENT });
     }
-    arrivals(town);
-    openNewBusinesses(town);
+    return due;
+  }
+  function slowStep(town, clock) {
+    const today = town.today;
+    if (!today) {
+      return;
+    }
+    while (today.nextReview < today.reviews.length && today.reviews[today.nextReview].at <= clock) {
+      const review = today.reviews[today.nextReview];
+      today.nextReview++;
+      slowReview(town, review.id);
+    }
+    while (today.nextTendency < today.tendencies.length && today.tendencies[today.nextTendency].at <= clock) {
+      today.nextTendency++;
+      updateCulture(town, Math.max(1, SETTINGS.clock.tendenciesEveryDays));
+    }
+  }
+  function slowReview(town, id) {
+    if (id === TOWN_AGENT) {
+      renovations(town);
+      arrivals(town);
+      openNewBusinesses(town);
+      return;
+    }
+    const node = town.byId[id];
+    if (!node || node.gone) {
+      return;
+    }
+    if (node.kind === "firm") {
+      if (isOpen(node)) {
+        for (const line of node.lines) {
+          setDailyPrice(town, line);
+        }
+      }
+      businessDecisions(town, node);
+    } else if (node.kind === "residence") {
+      if (node.tenure === "rent") {
+        setDailyPrice(town, node);
+      }
+    } else if (node.kind === "household") {
+      householdDecisions(town, node);
+    }
+  }
+  function setDailyPrice(town, seller) {
+    setPrice(town, seller);
+    if (!seller.ph) seller.ph = [];
+    seller.ph.push(seller.price);
+    if (seller.ph.length > 31) seller.ph.shift();
   }
 
   // src/engine/clock.js
-  var MINUTES_A_DAY = 1440;
-  function economyMinute() {
-    return SETTINGS.traffic.economyAtHour * 60;
+  var MINUTES_A_DAY2 = 1440;
+  function rolloverMinute() {
+    return SETTINGS.clock.rolloverAtHour * 60;
   }
-  function nextEconomyRun(clock) {
-    const runAt = economyMinute();
-    const daysDone = Math.floor((clock - runAt) / MINUTES_A_DAY) + 1;
-    return runAt + daysDone * MINUTES_A_DAY;
+  function happensAt(minute, every) {
+    return every > 0 && minute % every === 0;
+  }
+  function runMinute(town, minute) {
+    const clock = SETTINGS.clock;
+    let daysDone = 0;
+    if (happensAt(minute, clock.trafficStepMinutes)) {
+      trafficStep(town, minute);
+    }
+    if (happensAt(minute, clock.fastEconomyStepMinutes)) {
+      fastStep(town, minute);
+    }
+    if (minuteOfDay(minute) === rolloverMinute()) {
+      daysDone = rollover(town, minute);
+    }
+    slowStep(town, minute);
+    return daysDone;
+  }
+  var VISIT_ACTIVITIES = {
+    groceries: ["shopping"],
+    meals: ["lunch"],
+    coffee: ["shopping", "working"]
+  };
+  function rollover(town, minute) {
+    let daysDone = 0;
+    if (town.today) {
+      finishDay(town);
+      daysDone = 1;
+    }
+    const midnight = minute - rolloverMinute();
+    startDay(town, midnight);
+    planDay(town, midnight);
+    const visits = plannedVisits(town, town.today.households, midnight);
+    for (const visit of visits) {
+      let goers = [visit.person];
+      if (!visit.person) {
+        goers = town.byId[visit.household].members;
+      }
+      const arrival = firstStayAt(town, goers, visit.place, VISIT_ACTIVITIES[visit.good]);
+      if (arrival !== null) {
+        visit.minute = arrival;
+        visit.onMap = true;
+      }
+    }
+    queueVisits(town, visits);
+    return daysDone;
   }
   function advanceMinutes(town, minutes) {
     const target = town.clock + Math.max(0, minutes);
-    let daysRun = 0;
-    let nextRun = nextEconomyRun(town.clock);
-    while (nextRun <= target) {
-      town.clock = nextRun;
-      step(town);
-      planDay(town, nextRun - economyMinute());
-      daysRun++;
-      nextRun += MINUTES_A_DAY;
+    let daysDone = 0;
+    let minute = town.minuteDone + 1;
+    while (minute <= target) {
+      daysDone += runMinute(town, minute);
+      town.minuteDone = minute;
+      minute++;
     }
     town.clock = target;
-    return daysRun;
+    return daysDone;
   }
   function minuteOfDay(clock) {
-    return (clock % MINUTES_A_DAY + MINUTES_A_DAY) % MINUTES_A_DAY;
+    return (clock % MINUTES_A_DAY2 + MINUTES_A_DAY2) % MINUTES_A_DAY2;
   }
   function timeOfDayText(clock) {
     const minutes = Math.floor(minuteOfDay(clock));
@@ -6661,7 +7253,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     "person-home",
     "person-edge"
   ];
-  var STANDARD_MINUTES_A_SECOND = SETTINGS.traffic.standardMinutesPerSecond;
+  var STANDARD_MINUTES_A_SECOND = SETTINGS.clock.standardMinutesPerSecond;
   var FAST_DAYS_A_SECOND = 30;
   function daysPerSecond() {
     if (app.speed === "fast") {
@@ -7413,8 +8005,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     zoomAt(point.x, point.y, Math.exp(-delta * 18e-4));
   }
   function onKeyDown(event) {
-    const step2 = 60;
-    const moves = { ArrowLeft: [-step2, 0], ArrowRight: [step2, 0], ArrowUp: [0, -step2], ArrowDown: [0, step2] };
+    const step = 60;
+    const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
     if (moves[event.key]) {
       event.preventDefault();
       panBy(moves[event.key][0], moves[event.key][1]);
@@ -8256,6 +8848,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   var earlierOpen = false;
   var splitLedger = false;
   var NEW_DAYS = 30;
+  function lastDayOf(line) {
+    if (!line.lastDay) {
+      return line;
+    }
+    return Object.assign(Object.create(line), line.lastDay);
+  }
   function decisionList(node, show = 3) {
     const decisions = node.decisions || [];
     if (!decisions.length) {
@@ -8702,7 +9300,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       staffWord = roleName(line);
     }
     return `<div class="cap"><div class="capbar" aria-hidden="true"><span class="now" style="width:${widthOf(canMakeToday)}%"></span><span class="made" style="width:${widthOf(made)}%"></span></div>
-    <div class="capkey"><span><i class="sw made"></i><b>${shortNumber(made)}</b> made</span><span><i class="sw now"></i><b>${shortNumber(canMakeToday)}</b> can make today <small>(${staffCount2} ${staffWord})</small></span><span><i class="sw max"></i><b>${shortNumber(outputCap)}</b> output cap</span></div>
+    <div class="capkey"><span><i class="sw made"></i><b>${shortNumber(made)}</b> made</span><span><i class="sw now"></i><b>${shortNumber(canMakeToday)}</b> could make <small>(${staffCount2} ${staffWord})</small></span><span><i class="sw max"></i><b>${shortNumber(outputCap)}</b> output cap</span></div>
     ${chain}</div>`;
   }
   function personIcon(served) {
@@ -8743,9 +9341,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const peopleIcons = people2.join("") || none;
     let plan = "";
     if (line.targetStock != null && SHOP_GOODS.includes(product)) {
-      plan = `<p class="facts">Had ${shortNumber(line.stockStart || 0)} in stock this morning and made ${shortNumber(line.plan || 0)} towards a target of ${shortNumber(line.targetStock)} (a forecast of ${shortNumber(line.demEMA)} customers, covering demand on ${percentText(line.cr)} of days; leftovers are kept) · ${shortNumber(line.stock || 0)} kept tonight</p>`;
+      plan = `<p class="facts">Had ${shortNumber(line.stockStart || 0)} in stock that morning and made ${shortNumber(line.plan || 0)} through the day towards a target of ${shortNumber(line.targetStock)} (a forecast of ${shortNumber(line.demEMA)} customers, covering demand on ${percentText(line.cr)} of days; leftovers are kept) · ${shortNumber(line.stock || 0)} kept that night</p>`;
     } else if (line.plan != null && SHOP_GOODS.includes(product)) {
-      plan = `<p class="facts">Planned ${shortNumber(line.plan)} this morning from a forecast of ${shortNumber(line.demEMA)} customers · aims to cover demand on ${percentText(line.cr)} of days (its margin)</p>`;
+      plan = `<p class="facts">Planned ${shortNumber(line.plan)} that morning from a forecast of ${shortNumber(line.demEMA)} customers, cooked to order · aims to cover demand on ${percentText(line.cr)} of days (its margin)</p>`;
     }
     let wasteText = "";
     if (waste > 0.05) {
@@ -8759,7 +9357,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (perIcon > 1) {
       perIconText = ` · each icon = ${perIcon}`;
     }
-    return `<h4 class="lh">Supply and demand <small class="muted">today${perIconText}</small></h4>
+    return `<h4 class="lh">Supply and demand <small class="muted">yesterday, the last full day${perIconText}</small></h4>
     <div class="sd"><div><div class="sdh">Supply</div><div class="icons">${unitIcons}</div><div class="sdb"><b>${shortNumber(made)}</b> made${wasteText}</div></div>
     <div><div class="sdh">Demand</div><div class="icons">${peopleIcons}</div><div class="sdb"><b>${shortNumber(sold)}</b> served${awayText}</div></div></div>${plan}`;
   }
@@ -8867,7 +9465,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         side[category].town += amount;
       }
     }
-    for (const transfer of town.transfers) {
+    for (const transfer of town.lastDayTransfers || []) {
       if (transfer.from === line.id) {
         addMoney(moneyOut, transfer.cat, transfer.to, transfer.amt);
       }
@@ -8877,7 +9475,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     const unitsIn = {};
     const unitsOut = { town: 0, world: 0 };
-    for (const shipment of town.goods) {
+    for (const shipment of town.lastDayGoods || []) {
       if (shipment.good === "labour") {
         continue;
       }
@@ -8997,7 +9595,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function lineNetYesterday(line) {
     let net = 0;
-    for (const transfer of app.town.transfers) {
+    for (const transfer of app.town.lastDayTransfers || []) {
       if (transfer.to === line.id) {
         net += transfer.amt;
       }
@@ -9053,6 +9651,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return sections.join("");
   }
   function lineSummary(business) {
+    const town = app.town;
     const rows = business.lines.map(function(line) {
       const product = productOf(line);
       const profit = line.profitEMA || 0;
@@ -9060,14 +9659,15 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (profit < 0) {
         profitClass = "num bad";
       }
-      return `<tr><td>${goodIcon(product)} ${line.profile.label}</td><td class="num">${shortNumber(line.made || 0)}</td><td class="num">${priceText(line.price)}</td><td class="${profitClass}">${signedMoney(profit)}</td></tr>`;
+      const madeSoFar = madeSoFarAt(town, line, town.clock) ?? 0;
+      return `<tr><td>${goodIcon(product)} ${line.profile.label}</td><td class="num">${shortNumber(madeSoFar)}</td><td class="num">${priceText(line.price)}</td><td class="${profitClass}">${signedMoney(profit)}</td></tr>`;
     });
-    return `<table class="grid lines"><tr><th>Line</th><th class="num">made today</th><th class="num">price</th><th class="num" title="30-day average">profit a day</th></tr>${rows.join("")}</table>`;
+    return `<table class="grid lines"><tr><th>Line</th><th class="num" title="Made so far today, at ${timeOfDayText(town.clock)}">made so far today</th><th class="num">price</th><th class="num" title="30-day average">profit a day</th></tr>${rows.join("")}</table>`;
   }
   function lineStatuses(business) {
     let html = "";
     for (const line of business.lines) {
-      const [tone, text] = lineStatus(line);
+      const [tone, text] = lineStatus(lastDayOf(line));
       if (!text) {
         continue;
       }
@@ -9105,16 +9705,45 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (away > 0.05) {
       awayText = ` · <span class="bad">${shortNumber(away)} turned away</span>`;
     }
-    return `<p class="facts">Customers today: <b>${shortNumber(sold)}</b> served${awayText}</p>`;
+    return `<p class="facts">Customers so far today: <b>${shortNumber(sold)}</b> served${awayText}</p>`;
+  }
+  function todaySoFar(line) {
+    const town = app.town;
+    const product = productOf(line);
+    const hours = openingMinutes(line);
+    const hoursText = `open ${timeOfDayText(hours.open)}–${timeOfDayText(hours.close)}`;
+    const made = madeSoFarAt(town, line, town.clock);
+    if (made === null) {
+      return `<p class="facts"><b>Today so far:</b> nothing yet; it opened after this morning's rollover and starts tomorrow (${hoursText}).</p>`;
+    }
+    const parts = [];
+    if (cooksToOrder(line)) {
+      parts.push(`cooked <b>${shortNumber(made)}</b> to order of ${shortNumber(line.plan || 0)} planned`);
+    } else if (isUtility(line)) {
+      parts.push(`supplied <b>${unitsOf(line.servedT || 0, product)}</b> through the network`);
+    } else {
+      parts.push(`made <b>${unitsOf(made, product)}</b> of ${shortNumber(line.makeTarget || 0)}`);
+    }
+    if (!isUtility(line)) {
+      parts.push(`sold <b>${shortNumber(line.servedT || 0)}</b>`);
+    }
+    if ((line.unmetT || 0) > 0.05) {
+      parts.push(`<span class="bad">${shortNumber(line.unmetT)} turned away</span>`);
+    }
+    if (sellsFromStock(line)) {
+      parts.push(`<b>${shortNumber(stockAt(town, line, town.clock))}</b> in stock now`);
+    }
+    return `<p class="facts"><b>Today so far</b> <small class="muted">(${timeOfDayText(town.clock)}, ${hoursText})</small>: ${parts.join(" · ")}</p>`;
   }
   function lineWorkers(line) {
     return staffBlock(line) + customersToday(line) + `<p class="debug"><button data-dbg="addWorker" data-id="${line.id}">Debug: spawn a ${roleName(line)}</button></p>`;
   }
   function lineProduction(line) {
-    return recipeFlow(line) + supplyDemand(line);
+    const lastDay = lastDayOf(line);
+    return todaySoFar(line) + recipeFlow(lastDay) + supplyDemand(lastDay);
   }
   function lineFinances(line) {
-    return priceLine(line) + lineLedger(line);
+    return priceLine(line) + lineLedger(lastDayOf(line));
   }
   function stockLevel(units, cap) {
     let width = 0;
@@ -9123,14 +9752,16 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return `<span class="capbar stockbar" aria-hidden="true"><span class="now" style="width:${width}%"></span></span> <b>${shortNumber(units)}</b> <span class="muted">/ ${shortNumber(cap)}</span>`;
   }
-  function lineStock(line) {
+  function lineStock(liveLine) {
     const town = app.town;
+    const line = lastDayOf(liveLine);
     const product = productOf(line);
     const recipe = recipeOf(line);
     const productBadge = goodBadge(product, line.quality);
     const kept = [];
     if (isStorable(product)) {
-      kept.push(`<tr><td>${productBadge} ${goodName(product, line.quality)}</td><td class="num">${stockLevel(line.stock || 0, storageCap(line.profile, product))}</td></tr>`);
+      const now = stockAt(town, liveLine, town.clock);
+      kept.push(`<tr><td>${productBadge} ${goodName(product, line.quality)}</td><td class="num">${stockLevel(now, storageCap(line.profile, product))}</td></tr>`);
     }
     for (const good of Object.keys(recipe.inputs)) {
       if (!isStorable(good)) {
@@ -9138,9 +9769,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       let total = 0;
       const byQuality = [];
-      for (const key in line.inputStock || {}) {
+      for (const key in liveLine.inputStock || {}) {
         const [stockGood, quality] = key.split("|");
-        const units = line.inputStock[key];
+        const units = liveLine.inputStock[key];
         if (stockGood !== good) {
           continue;
         }
@@ -9161,7 +9792,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     const delivered = {};
     const order = [];
-    for (const shipment of town.goods) {
+    for (const shipment of town.lastDayGoods || []) {
       if (shipment.to !== line.id || shipment.good === "labour") {
         continue;
       }
@@ -9216,10 +9847,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         rows.push(`<tr><td>thrown away</td><td class="bad">${GOODS[good].label.toLowerCase()} over its storage cap</td><td class="num bad">${unitsOf(line.inputWasteT[good], good)}</td></tr>`);
       }
     }
-    return `<h4 class="lh">Kept overnight</h4>${keptHtml}<h4 class="lh">Today</h4><table class="ledger stock">${rows.join("")}</table>`;
+    return `<h4 class="lh">In stock now <small class="muted">${timeOfDayText(town.clock)}</small></h4>${keptHtml}<h4 class="lh">Yesterday <small class="muted">the last full day</small></h4><table class="ledger stock">${rows.join("")}</table>`;
   }
   function businessStock(business) {
-    const note = '<p class="facts">Goods are bought, made and sold in whole units. Storable goods are kept overnight up to each line’s storage cap; anything over it is thrown away. <span class="gb service"><span class="gbi">⚡</span></span> Services are used when bought, so they’re never stored: power and water come through one meter for the building, billed in whole units.</p>';
+    const note = '<p class="facts">Goods are bought, made and sold in whole units, and made at a steady rate through each line’s opening hours. Storable goods are kept up to each line’s storage cap; anything over it is thrown away at night. <span class="gb service"><span class="gbi">⚡</span></span> Services are used when bought, so they’re never stored: power and water come through one meter for the building, billed in whole units.</p>';
     return note + lineSections(business, lineStock);
   }
   function renderBusiness(business) {
@@ -9231,8 +9862,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     } else if (business.owner) {
       owner = link(business.owner);
     }
-    const openedDay = town.day - (business.age || 0);
-    let opened = `open ${business.age || 0} days`;
+    let openedDay = business.openedOnDay;
+    if (openedDay == null) {
+      openedDay = town.day - (business.age || 0);
+    }
+    let opened = `open ${town.day - openedDay} days`;
     if (openedDay > 0) {
       opened = `opened on day ${openedDay}`;
     }
@@ -9325,7 +9959,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const moneyIn = household.yIn || {};
     const moneyOut = household.yOut || {};
     const units = {};
-    for (const shipment of town.goods) {
+    for (const shipment of town.lastDayGoods || []) {
       if (shipment.to === household.id && shipment.good !== "labour") {
         const key = shipment.good + "|" + shipment.from;
         units[key] = (units[key] || 0) + shipment.units;
@@ -9407,7 +10041,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       previousLabel = row.label;
       return `<tr><td>${label}</td><td>${row.detail}</td><td class="num">${row.amount}</td></tr>`;
     });
-    return `<h3>Today</h3><table class="ledger">${html.join("")}<tr class="net"><td>net</td><td></td><td class="num">${signedMoney(net)}</td></tr></table>`;
+    return `<h3>Yesterday <small class="muted">the last full day</small></h3><table class="ledger">${html.join("")}<tr class="net"><td>net</td><td></td><td class="num">${signedMoney(net)}</td></tr></table>`;
   }
   function rateText(perDay) {
     if (perDay < 1 - 1e-9) {
@@ -9525,7 +10159,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (later.length) {
       laterText = `<p class="facts">Not yet: ${later.join(" · ")}</p>`;
     }
-    return `<h3>Wants <small class="muted">contentment ${percentText(household.contentmentToday ?? 1)}</small></h3><table class="ledger wants">${rows}</table>${laterText}`;
+    return `<h3>Wants <small class="muted">yesterday, the last full day · contentment ${percentText(household.contentmentToday ?? 1)}</small></h3><table class="ledger wants">${rows}</table>${laterText}`;
   }
   function mustMeetGotFor(shopping, needKey) {
     const gotByRow = shopping.mustMeetGot || {};
@@ -11260,17 +11894,27 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     ];
   }
   function clockRows() {
+    const clock = SETTINGS.clock;
     const traffic = SETTINGS.traffic;
     const lunch = traffic.lunch;
     const errands = traffic.errands;
     const secondsATile = shortNumber(minutesPerTile() * 60);
+    let trafficStep2 = `${clock.trafficStepMinutes} game minutes`;
+    if (clock.trafficStepMinutes === 1) {
+      trafficStep2 = "game minute";
+    }
     return [
-      ["The clock", `at the standard speed (1×) a game minute passes every ${(1 / SETTINGS.traffic.standardMinutesPerSecond).toFixed(2)} real seconds (a day in ${Math.round(1440 / SETTINGS.traffic.standardMinutesPerSecond / 60)} real minutes); ⅛× and ½× slow it down to watch people walk, 4×, 16× and 60× speed it up, and Fast runs whole days`, "people are drawn below 60× and when zoomed in; buildings show how many people are inside"],
-      ["The economy’s day", `runs at ${timeOfDayText(traffic.economyAtHour * 60)} on the whole day at once`, "buying, making, prices, wages and hiring; people’s days are planned straight after"],
+      ["The clock", `at the standard speed (1×) a game minute passes every ${(1 / SETTINGS.clock.standardMinutesPerSecond).toFixed(2)} real seconds (a day in ${Math.round(1440 / SETTINGS.clock.standardMinutesPerSecond / 60)} real minutes); ⅛× and ½× slow it down to watch people walk, 4×, 16× and 60× speed it up, and Fast runs whole days`, "people are drawn below 60× and when zoomed in; buildings show how many people are inside"],
+      ["Traffic", `moves every ${trafficStep2}`, "people’s walks are worked out from each day’s plan for now"],
+      ["Fast economy", `every ${clock.fastEconomyStepMinutes} game minutes`, "what each business has made so far is settled, and the purchases of everyone whose visit fell in the last step are settled against what the place has then"],
+      ["Slow economy", "once a day for each household, business and rented home, at its own minute of the day (from its id)", "prices, wages, hiring and layoffs, closing; jobs, homes, leaving; the town has its own minute for newcomers, new businesses and repairs; nothing is decided on a town’s first day"],
+      ["Tendencies", `about every ${clock.tendenciesEveryDays} days, on a day and minute of their own`, "the outside culture’s drift (a week’s worth at once)"],
+      ["The rollover", `at ${timeOfDayText(clock.rolloverAtHour * 60)}, when every business is shut`, "bookkeeping only: the day is added up (made, wasted, billed in whole units, averages, history, the money check, needs scored) and the next begins (wages, rent and bills, what each line can make, each household’s plan, everyone’s walk)"],
+      ["Making", "at a steady rate through each line’s opening hours", "a grocery sells from stock as it fills, so it can run out; a kitchen or coffee bar cooks to order up to its morning plan"],
       ["Walking", `${traffic.walkKmPerHour} km/h on roads only, ${secondsATile} game seconds a ${traffic.tileMetres} m tile`, "from entrance to entrance, the shortest way"],
-      ["Work", `in ${traffic.arriveEarlyMinutes} minutes before the line opens; home at closing`, "each line’s hours are in the business catalogue above"],
-      ["Lunch", `${lunch.minutes} minutes at the household’s meal place, at each person’s own time between ${timeOfDayText(lunch.from * 60)} and ${timeOfDayText(lunch.to * 60)}`, "for workers whose shift covers that window, and adults without work"],
-      ["Coffee", `${traffic.coffeeMinutes} minutes at the household’s coffee bar on the way to work`, "when it’s open then"],
+      ["Work", `in ${traffic.arriveEarlyMinutes} minutes before the line opens, leaving as early as the walk needs; home at closing`, "each line’s hours are in the business catalogue above"],
+      ["Lunch", `${lunch.minutes} minutes at their meal place, at each person’s own time between ${timeOfDayText(lunch.from * 60)} and ${timeOfDayText(lunch.to * 60)}`, `for workers whose shift runs across noon for ${lunch.minShiftHours} hours or more, and adults without work; a lunch trip that doesn’t fit the break becomes ${2 * lunch.minutes} minutes there after work`],
+      ["Coffee", `${traffic.coffeeMinutes} minutes at their coffee bar on the way to work`, "when it’s open then"],
       ["Groceries", `one adult a household, ${traffic.shopMinutes} minutes at its grocery`, `an adult without work goes between ${timeOfDayText(errands.from * 60)} and ${timeOfDayText(errands.to * 60)}; otherwise a worker after work`]
     ];
   }
@@ -11297,8 +11941,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const qualityRows = QUALITIES.map((quality) => `<tr><td>${quality.label}</td><td>${percentPrecise(quality.satisfaction)}</td></tr>`).join("");
     const qualitiesTable = `<table class="grid"><tr><th>Quality</th><th>Satisfaction per unit</th></tr>${qualityRows}</table>`;
     const steps = Object.keys(ECONOMY.inputQualityYield).sort((a, b) => a - b);
-    const stepHeads = steps.map((step2) => `<th>${Number(step2) > 0 ? "+" + step2 : step2}</th>`).join("");
-    const stepCells = steps.map((step2) => `<td>${percentPrecise(ECONOMY.inputQualityYield[step2])}</td>`).join("");
+    const stepHeads = steps.map((step) => `<th>${Number(step) > 0 ? "+" + step : step}</th>`).join("");
+    const stepCells = steps.map((step) => `<td>${percentPrecise(ECONOMY.inputQualityYield[step])}</td>`).join("");
     const yieldTable = `<table class="grid"><tr><th>Input quality vs. expected</th>${stepHeads}</tr><tr><td>Quality factor</td>${stepCells}</tr></table>`;
     element2.innerHTML = `<p class="muted">Every number here is read from <code>config/economy.jsonc</code>, <code>config/settings.jsonc</code>, <code>config/needs.jsonc</code> and <code>config/town.jsonc</code>.</p><h4>Quality levels</h4><div class="wide">${qualitiesTable}</div><p class="muted">Input quality factor in efficiency, by how far an input's quality is from the one the recipe expects:</p><div class="wide">${yieldTable}</div><h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make. Every business of a kind is set up the same.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Hours</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Storage cap</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${catalogueRows()}</table></div><h4>Recipes</h4><p class="muted">Every recipe is in the <b>Recipe book</b> on the Prices tab, searchable. Each line, labour included, is divided by efficiency.</p>` + settingsSection("Businesses: caps and efficiency", [
       ["Caps", "each line hires up to its crew cap and makes up to its output cap a day", "both set in the business catalogue; a line makes the smaller of its output cap and what its staff can make"],
@@ -11486,17 +12130,17 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         showView(tab.dataset.view);
       });
       tab.addEventListener("keydown", function(event) {
-        let step2 = 0;
+        let step = 0;
         if (event.key === "ArrowRight") {
-          step2 = 1;
+          step = 1;
         } else if (event.key === "ArrowLeft") {
-          step2 = -1;
+          step = -1;
         }
-        if (!step2) {
+        if (!step) {
           return;
         }
         event.preventDefault();
-        const next = tabs[(tabs.indexOf(tab) + step2 + tabs.length) % tabs.length];
+        const next = tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length];
         next.focus();
         showView(next.dataset.view);
       });
@@ -11795,7 +12439,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function startOver() {
     app.town = createTown(Math.floor(Math.random() * 1e6), chosenTown());
-    advanceMinutes(app.town, SETTINGS.traffic.pageStartsAtHour * 60);
+    advanceMinutes(app.town, SETTINGS.clock.pageStartsAtHour * 60);
     resetMapView();
     resetGraph();
     selectNode(null);
@@ -11871,13 +12515,13 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (app.speed === "fast") {
       const started = performance.now();
       while (performance.now() - started < FAST_FRAME_BUDGET_MS) {
-        daysRun += advanceMinutes(app.town, MINUTES_A_DAY);
+        daysRun += advanceMinutes(app.town, MINUTES_A_DAY2);
       }
     } else {
       daysRun = advanceMinutes(app.town, seconds * STANDARD_MINUTES_A_SECOND * app.speed);
     }
     if (daysRun > 0 && app.view === "graph") {
-      for (const shipment of app.town.goods) spawnGraphGood(shipment);
+      for (const shipment of app.town.lastDayGoods || []) spawnGraphGood(shipment);
     }
   }
   function frame(now) {
@@ -11945,7 +12589,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     document.querySelector("#zoom-out").addEventListener("click", () => zoomBy(1 / 1.5));
     document.querySelector("#fit").addEventListener("click", frameVillage);
     window.addEventListener("resize", positionCard);
-    window.tinyTown = { app, anchorRect, selectNode, setSpeed, drawnPeople, advanceMinutes };
+    window.tinyTown = { app, anchorRect, selectNode, setSpeed, drawnPeople, advanceMinutes, stockAt };
     startOver();
     requestAnimationFrame(function(time) {
       loop.last = time;

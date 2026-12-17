@@ -35,8 +35,8 @@ const COLOR_TOKENS = [
 ];
 
 /** Game minutes a real second at the standard speed (3 = a game day in 8 real minutes). */
-// game minutes per real second at 1× (settings: traffic.standardMinutesPerSecond)
-export const STANDARD_MINUTES_A_SECOND = SETTINGS.traffic.standardMinutesPerSecond;
+// game minutes per real second at 1× (settings: clock.standardMinutesPerSecond)
+export const STANDARD_MINUTES_A_SECOND = SETTINGS.clock.standardMinutesPerSecond;
 
 /** Roughly how many game days a real second "fast" runs, for deciding how many moving goods to show. */
 const FAST_DAYS_A_SECOND = 30;

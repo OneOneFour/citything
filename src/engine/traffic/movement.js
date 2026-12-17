@@ -9,6 +9,19 @@ import { isOpen } from '../core/queries.js';
 import { entranceOf, tilePosition } from '../world/routes.js';
 
 /**
+ * The traffic step, every clock.trafficStepMinutes: the traffic engine catches up to a minute. In 2c-2 everyone's
+ * position is still worked out from their day's plan (personPosition), so all it keeps is the minute it has reached;
+ * from 2c-3 people will ask to set off here, and arrivals will be reported to the economy from here.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} minute - the clock reading it has reached
+ * @returns {void}
+ */
+export function trafficStep(town, minute) {
+  town.trafficMinute = minute;
+}
+
+/**
  * Where a person is and what they're doing.
  *
  * @typedef {object} PersonPosition

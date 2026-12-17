@@ -231,18 +231,24 @@ for (const testCase of COUPLE_CASES) {
   // their wants for today were drawn during the day just run: draw them again from the new traits
   first.wantsDay = -1;
   second.wantsDay = -1;
-  // every shop has plenty of room; the household has the money for the dearest portion and one of the cheapest, so
+  // every shop has plenty on sale; the household has the money for the dearest portion and one of the cheapest, so
   // the first person's one portion (the first slot) is always bought and the second person's 1st after it
-  const room = {};
   for (const line of C.productionLines(town)) {
-    room[line.id] = 1000;
+    if (C.sellsFromStock(line)) {
+      line.stock = 1000;
+    } else {
+      line.plan = 1000;
+    }
   }
   const home = town.byId[couple.home];
   const options = C.shopOptions(town, couple);
   const foodPrices = options.filter(choice => C.GOODS[choice.good].tags.includes('food')).map(choice => choice.price);
   couple.bank = 0;
   couple.cash = Math.max(...foodPrices) + Math.min(...foodPrices) * 1.001;
-  const shopping = C.shop(town, couple, home, room, []);
+  // plan the day again, then buy everything planned on one visit at 11:30, when every shop is open
+  couple.basket = C.planShoppingDay(town, couple, home, []);
+  C.buyOnVisit(town, couple, { items: couple.basket.items, minute: town.today.midnight + 11.5 * 60 });
+  const shopping = C.finishShoppingDay(town, couple);
   const short = shopping.wentWithout;
   check(short.length === 1, `expected one person to go without, got ${JSON.stringify(short)}`);
   if (short.length === 1) {

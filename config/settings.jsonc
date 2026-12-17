@@ -182,31 +182,52 @@
   // local investor pays (and becomes the landlord) if they have this multiple of the cost.
   "housingAction": {"investorWealthMultiple": 1.2},
 
-  // THE CLOCK AND PEOPLE'S DAYS (Phase 2b). Time runs in game minutes; the economy still runs once a day, at
-  // economyAtHour (3 = 03:00), on the whole day at once. Right after it, everyone's day is planned: workers walk in for
-  // their line's opening hours (economy.jsonc, "hours"), arriving arriveEarlyMinutes early, and go home at closing.
-  // Lunch: a worker whose shift covers the whole lunch window (lunch.from to lunch.to, in hours) walks to their
-  // household's meal place at a time of their own in that window, stays lunch.minutes and walks back; so do adults
-  // without a job. Coffee: a worker whose household drinks coffee stops at its coffee bar on the way to work
-  // (coffeeMinutes there), when it's open. Groceries: one adult a household walks to its grocery (shopMinutes there):
-  // an adult without a job sets out between errands.from and errands.to (hours); otherwise a worker after work.
-  // Walking: on roads only, at walkKmPerHour, tileMetres a tile (5 km/h over 10 m tiles is 7.2 game seconds a tile).
-  // Places are where the household actually bought today: its meal place, coffee bar and grocery.
-  // pageStartsAtHour: the time of day a new town starts at on the page (after its first economic day has run).
-  "traffic": {
+  // THE CLOCK (step 2c-2). Time runs in game minutes, and one scheduler runs everything in game-time order (ties in a
+  // fixed order), so the result is the same at any speed, frame rate or chunking. Four clocks, all tunable:
+  //   traffic        every trafficStepMinutes: people moving (in 2c-2 still worked out from each day's plan)
+  //   fast economy   every fastEconomyStepMinutes: lines settle what they've made so far, and the purchases of
+  //                  everyone whose visit fell in the last step are settled against what the place has then
+  //   slow economy   once a day for each household, business and rented home, at its own minute of the day (from its
+  //                  id): prices, wages, hiring and layoffs, closing; jobs, homes, leaving; plus the town's own minute
+  //                  for newcomers, new businesses and repairs
+  //   tendencies     about every tendenciesEveryDays, on a day and minute of its own: the outside culture's drift
+  // and once a day, at rolloverAtHour (03:00, a quiet hour: every line is shut), the ROLLOVER: bookkeeping only. It
+  // closes the day (what lines made and wasted, inputs and power and water billed in whole units, dividends and
+  // savings, people's needs scored, the 30-day averages, history and the money check) and opens the next (wages, rent
+  // and utilities, what each line can make, each household's plan, and everyone's walk on the map).
+  "clock": {
     // how fast the clock runs at 1×, in game minutes per real second (3 = a day in 8 real minutes, 4 = 6 minutes, 12 = 2
     // minutes); the other speed buttons are multiples of it.
     "standardMinutesPerSecond": 3,
-    "economyAtHour": 3,
+    "rolloverAtHour": 3,
+    "trafficStepMinutes": 1,
+    "fastEconomyStepMinutes": 30,
+    "tendenciesEveryDays": 7,
+    // the time of day a new town starts at on the page (after its first rollover)
+    "pageStartsAtHour": 5.5
+  },
+
+  // PEOPLE'S DAYS (Phase 2b). Right after each rollover everyone's day is planned from their household's plan: workers
+  // walk in for their line's opening hours (economy.jsonc, "hours"), arriving arriveEarlyMinutes early, and go home at
+  // closing. Lunch: a worker whose shift runs across noon for at least lunch.minShiftHours walks to their meal place
+  // at a time of their own in the lunch window (lunch.from to lunch.to, in hours), stays lunch.minutes and walks back;
+  // so do adults without a job. A worker whose meal place is too far for the break eats after work instead, staying
+  // twice as long (two meals' worth). Coffee: a worker who drinks coffee stops at their coffee bar on the way to work
+  // (coffeeMinutes there), when it's open. Groceries: one adult a household walks to its grocery (shopMinutes there):
+  // an adult without a job sets out between errands.from and errands.to (hours); otherwise a worker after work.
+  // Walking: on roads only, at walkKmPerHour, tileMetres a tile (0.35 km/h over 10 m tiles is about 1.7 game minutes
+  // a tile).
+  // Places are the ones in the household's plan for the day: each person's meal place and coffee bar, and its grocery.
+  "traffic": {
     // walking speed on the roads; much slower than real life (5) on purpose, so people can be followed at 1× (user,
-    // 2026-12-17: 1.5 still felt 4-5× too fast)
+    // 2026-12-17: 1.5 still felt 4-5× too fast). At 0.35 a 10 m tile takes about 1.7 game minutes, so a trip across
+    // the village can take an hour or more.
     "walkKmPerHour": 0.35,
     "tileMetres": 10,
     "arriveEarlyMinutes": 5,
     "lunch": {"from": 11.5, "to": 14, "minutes": 30, "minShiftHours": 4},
     "coffeeMinutes": 5,
     "shopMinutes": 15,
-    "errands": {"from": 9.5, "to": 11},
-    "pageStartsAtHour": 5.5
+    "errands": {"from": 9.5, "to": 11}
   }
 }

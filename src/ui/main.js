@@ -4,7 +4,7 @@
 // where they are at that very moment, so they move smoothly), and the numbers, card and panels refresh four times a
 // second. "Fast" runs whole days, as many as fit in each frame.
 
-import { MINUTES_A_DAY, SETTINGS, advanceMinutes, createTown } from '../engine/index.js';
+import { MINUTES_A_DAY, SETTINGS, advanceMinutes, createTown, stockAt } from '../engine/index.js';
 import { STANDARD_MINUTES_A_SECOND, app, readColors } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
@@ -50,7 +50,7 @@ function inWorkspace() {
 function startOver() {
   app.town = createTown(Math.floor(Math.random() * 1e6), chosenTown());
   // start early in the morning of the first day (the economy has run its first day at 03:00)
-  advanceMinutes(app.town, SETTINGS.traffic.pageStartsAtHour * 60);
+  advanceMinutes(app.town, SETTINGS.clock.pageStartsAtHour * 60);
   resetMapView();
   resetGraph();
   selectNode(null);
@@ -183,7 +183,7 @@ function runClock(seconds) {
   }
   // goods move only on the graph tab; on the map, vans come with Phase 2's deliveries
   if (daysRun > 0 && app.view === 'graph') {
-    for (const shipment of app.town.goods) spawnGraphGood(shipment);
+    for (const shipment of app.town.lastDayGoods || []) spawnGraphGood(shipment);
   }
 }
 
@@ -273,7 +273,7 @@ function start() {
   document.querySelector('#fit').addEventListener('click', frameVillage);
   window.addEventListener('resize', positionCard);
   // for the smoke test and the browser console: the page's state, and where a node is on the screen
-  window.tinyTown = { app, anchorRect, selectNode, setSpeed, drawnPeople, advanceMinutes };
+  window.tinyTown = { app, anchorRect, selectNode, setSpeed, drawnPeople, advanceMinutes, stockAt };
   startOver();
   requestAnimationFrame(function (time) {
     loop.last = time;
