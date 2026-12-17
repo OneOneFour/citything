@@ -149,6 +149,26 @@ for (const testCase of SINGLE_CASES) {
   }
 }
 
+// ----- 1b. every portion the money can buy is bought before anything is upgraded --------------------------------
+// Three Poor bags cost $16.50. With any budget from there up, all 3 portions must be bought: nobody splurges on a meal
+// out (or a Standard bag) and then can't afford a portion.
+
+for (const budget of [16.5, 18, 20, 25, 30, 40]) {
+  const rows = rowsFor('ada', { hunger: 3, homeCooking: 2, eatingOut: 1, coffee: 1 });
+  const plan = C.planShopping(rows, {}, OPTIONS, C.mustMeetAmounts(rows), budget, 0.01);
+  const portions = slotUnits(plan, rows, 'ada', 'hunger');
+  check(same(portions, 3), `cheapest first: with $${budget}, ${portions} portions, not all 3`);
+  check(plan.cost <= budget + 1e-9, `cheapest first: with $${budget}, the plan costs ${plan.cost}, over the budget`);
+}
+// the case the old planner got wrong: a fan of good Asian meals with $24.50 bought the $21 Asian meal first and then
+// couldn't afford a 2nd portion; now both portions come first
+{
+  const rows = rowsFor('ada', { hunger: 2, homeCooking: 0, eatingOut: 2, goodFood: 1, asian: 1 });
+  const plan = C.planShopping(rows, {}, OPTIONS, C.mustMeetAmounts(rows), 24.5, 0.001);
+  const portions = slotUnits(plan, rows, 'ada', 'hunger');
+  check(same(portions, 2), `cheapest first: the Asian-meal fan with $24.50 gets ${portions} portions, not 2`);
+}
+
 // ----- 2. a couple short of money: round-robin, at most one portion apart -----------------------------------------
 
 const COUPLE_CASES = [

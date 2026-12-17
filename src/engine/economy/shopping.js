@@ -152,11 +152,13 @@ export function shoppingBudget(town, household, home, wants, options, utilities)
 }
 
 // THE PLANNER. One greedy rule across every person's wants, with one budget:
-//   1. fill every must-meet want in full, ROUND-ROBIN: everyone's 1st unit (each slot, one unit for one person, with
-//      whatever adds the most value per dollar), then everyone's 2nd, and so on, so when money runs short everyone
-//      goes without about the same (nobody skips a portion to save money);
-//   2. then make the single change (swap one slot's option for another that fills the same want for the same person,
-//      or add or drop one unit of an extra for one person) with the most value per extra dollar, as long as that beats
+//   1. cover every must-meet want in full at the CHEAPEST, ROUND-ROBIN: everyone's 1st unit (each slot, one unit for
+//      one person, with the cheapest option that fills it), then everyone's 2nd, and so on, so every portion the money
+//      can buy is bought before anything is upgraded, and when money runs short everyone goes without about the same
+//      (nobody skips a portion to save money, and nobody splurges on a meal out and then can't afford a portion);
+//   2. then make the single change (swap one slot's option for another that fills the same want for the same person:
+//      an upgrade, such as a Poor bag to a Standard one or to a meal out; or add or drop one unit of an extra for one
+//      person) with the most value per extra dollar, as long as that beats
 //      the household's value of money (moneyValueToday) and the budget allows; changes that save money are made when
 //      the money saved is worth more to them than the value lost. Repeat until nothing pays.
 // (Internally each choice, an option bought for one person, is a short list of what one unit adds to that person's
@@ -316,26 +318,29 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
   }
 
   /**
-   * Step 1's choice: the choice for a slot that adds the most value per dollar, within budget.
+   * Step 1's choice: the cheapest choice for a slot that the money left can pay for (step 2 upgrades it later if that
+   * pays). Of choices at the same price, the one adding the most value.
    *
    * @param {Array<number>} candidates - the choices that can fill the slot, by index
    * @param {number} units - the size of the slot (1, or what's left of the last one)
    * @returns {number} the choice's index, or -1 if none is affordable
    */
-  function bestToAdd(candidates, units) {
+  function cheapestToAdd(candidates, units) {
     const costBefore = totalCost();
     let best = -1;
-    let bestValuePerDollar = -Infinity;
+    let bestCost = Infinity;
+    let bestValue = -Infinity;
     for (const choiceIndex of candidates) {
       const trial = tryChange([{ choiceIndex, units }]);
-      const valueGained = trial.valueGained;
       const extraCost = trial.extraCost;
       if (costBefore + extraCost > budget + 1e-9) {
         continue;
       }
-      const valuePerDollar = valueGained / Math.max(1e-9, extraCost);
-      if (valuePerDollar > bestValuePerDollar) {
-        bestValuePerDollar = valuePerDollar;
+      const cheaper = extraCost < bestCost - 1e-9;
+      const sameCostButBetter = Math.abs(extraCost - bestCost) <= 1e-9 && trial.valueGained > bestValue;
+      if (cheaper || sameCostButBetter) {
+        bestCost = extraCost;
+        bestValue = trial.valueGained;
         best = choiceIndex;
       }
     }
@@ -390,7 +395,7 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
           continue;
         }
         const units = Math.min(1, unitsLeft[rowKey]);
-        const best = bestToAdd(candidates, units);
+        const best = cheapestToAdd(candidates, units);
         if (best < 0) {
           // can't afford it: whatever whole units of the cheapest the money left buys (none, for a slot of one), and no
           // more of this need

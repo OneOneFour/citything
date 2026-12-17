@@ -540,7 +540,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     <p><b>The clock.</b> Time runs in game minutes: at the standard speed a day takes 8 real minutes (a setting). At 03:00 the economy runs the whole day at once: buying, making, prices, wages and hiring. Then everyone’s day is planned, and you can watch it on the map: workers walk the roads to arrive just before their line opens (each line has opening hours) and go home at closing, stopping for coffee on the way if their household drinks it; whoever works through 11:30–14:00 walks to the household’s usual place for a 30-minute lunch at a time of their own; one adult does the grocery run; everyone ends the day at home. People walk at 5 km/h, on roads only. For now the walking only shows the day the economy has settled; soon shops will sell to whoever arrives.</p>
     <p><b>Buying.</b> Businesses buy each input from whichever source makes their own output cheapest, yield included. Households need a night of shelter, 2–4 portions of food per adult, and power and water for their home (its bedrooms × 3 to 10 units of each a day, more in a better home): their basic needs. A home has 1 to 3 bedrooms, and its upkeep, rent and bills grow with them. Everyone walks, so there are no fares.</p>
     <p><b>Needs and wants.</b> Every need and want is one entry in a list (<code>config/needs.jsonc</code>): what counts towards it, how much each person (or the home) wants on average, a day or a week, how much it matters, and whether it feeds basic wellbeing or contentment. Goods carry tags (a meal is food eaten out; a bag of groceries is food cooked at home), and a production line can add a property to what it makes (a bistro’s meals are French), so a need counts any unit with its tag or property. Beyond being fed, each household wants, in order of how much they matter: cooking at home, eating out, coffee, Good food, then Asian or French food a few times a week. How much comes from each person’s own traits and attitudes (each person draws their own once, from the town’s culture, which drifts slowly as people come and go). Higher wants unlock with time in town and income, once the ones below are met, and grow as each person tries them. One unit can meet several needs at once: a noodle-bar meal is a portion, a meal out and the Asian want; better quality counts for more, by less and less. Each want is worth less and less as it fills, so hunger matters far more than missing Asian food, and Poor Asian beats no Asian.</p>
-    <p><b>Shopping.</b> A household has its home, buys its utilities, then shops for all its people with one rule: it meets everyone’s must-meet needs (every portion) first with the best value for money, taking turns (everyone’s 1st portion, then everyone’s 2nd), so when money runs short everyone goes without about the same and the household’s card says who went without what; then it makes whatever swap or extra (a coffee for someone) adds the most per extra dollar, while that beats what a dollar is worth to it (richer households upgrade more readily). Each unit counts only for the person it was bought for. Wellbeing, which is also how fast someone works, is each person’s own: mostly the basic needs plus a little contentment from their wants. A household’s wellbeing is its people’s average.</p>
+    <p><b>Shopping.</b> A household has its home, buys its utilities, then shops for all its people with one rule: it meets everyone’s must-meet needs (every portion) first at the cheapest, taking turns (everyone’s 1st portion, then everyone’s 2nd), so when money runs short everyone goes without about the same and the household’s card says who went without what; then it makes whatever upgrade (a Poor bag to a Standard one, or to a meal out) or extra (a coffee for someone) adds the most per extra dollar, while that beats what a dollar is worth to it (richer households upgrade more readily). Each unit counts only for the person it was bought for. Wellbeing, which is also how fast someone works, is each person’s own: mostly the basic needs plus a little contentment from their wants. A household’s wellbeing is its people’s average.</p>
     <p><b>Pricing.</b> Every seller aims for cost × (1 + markup), where cost is (labour + inputs) ÷ efficiency, plus the rounding on its power and water (for homes, their daily upkeep). It goes above that only while sold out, and below it only while under-used with a rival, never below cost, and moves at most 0.3% a day (2% while it’s under cost). Exporters take the world price. A new line first offers 25% under the lowest wage in town for work needing the same education. Wages rise while a job stays unfilled, but a line never pays more than 85% of what a worker brings in.</p>
     <p><b>Slowly</b>, using 30-day averages: businesses hire when their staff are the limit and they keep selling out or making good money, and lay off when losing money. A business runs on the money it opened with; once it is in debt, it has a chance each day of closing, which grows with the debt. A line nobody will work at keeps its job open and never closes the business. New businesses open when no one sells meals, when every one of a kind keeps selling out, or when a quality no one makes looks profitable. Homes are built to a quality and stay there while their upkeep (a cash cost a day) is paid; unpaid upkeep lets them slip, and owners repair them when it pays. A household where nobody has worked for a few weeks may leave, the sooner the less savings it has; when a job and a home are both free, a household moves in and one of its adults takes the job.</p>
   </div></section>
@@ -3249,20 +3249,22 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       return { valueGained, extraCost };
     }
-    function bestToAdd(candidates, units2) {
+    function cheapestToAdd(candidates, units2) {
       const costBefore = totalCost();
       let best = -1;
-      let bestValuePerDollar = -Infinity;
+      let bestCost = Infinity;
+      let bestValue = -Infinity;
       for (const choiceIndex of candidates) {
         const trial = tryChange([{ choiceIndex, units: units2 }]);
-        const valueGained = trial.valueGained;
         const extraCost = trial.extraCost;
         if (costBefore + extraCost > budget + 1e-9) {
           continue;
         }
-        const valuePerDollar = valueGained / Math.max(1e-9, extraCost);
-        if (valuePerDollar > bestValuePerDollar) {
-          bestValuePerDollar = valuePerDollar;
+        const cheaper = extraCost < bestCost - 1e-9;
+        const sameCostButBetter = Math.abs(extraCost - bestCost) <= 1e-9 && trial.valueGained > bestValue;
+        if (cheaper || sameCostButBetter) {
+          bestCost = extraCost;
+          bestValue = trial.valueGained;
           best = choiceIndex;
         }
       }
@@ -3302,7 +3304,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
             continue;
           }
           const units2 = Math.min(1, unitsLeft[rowKey]);
-          const best = bestToAdd(candidates, units2);
+          const best = cheapestToAdd(candidates, units2);
           if (best < 0) {
             const part = cheapestAffordablePart(candidates, units2, totalCost());
             if (part.units > 1e-6) {
