@@ -1,0 +1,1385 @@
+// map.js: The top-down map, drawn with Canvas 2D: flat tiles (land, roads, water, woodland), buildings as rounded
+// blocks filling their lots, goods moving between lots, and the selected building's connections. The camera pans by
+// dragging, zooms with the wheel, a pinch or a double-click (around the pointer), and only visible tiles are drawn.
+
+import { GOODS, buildingAt, buildings, households, tileAt } from '../sim/index.js';
+import { app } from './state.js';
+import { EDGE_COLOR, edges, isVisible, mapNode, shipmentShows } from './relations.js';
+import { BODY_FONT, QUALITY_STYLE, drawEmoji, drawGoodBadge, drawQualityMark } from './canvas-kit.js';
+import { qualityMarkOf } from './format.js';
+import { selectNode } from './selection.js';
+
+// pixels per tile: the camera's zoom range
+const MIN_SCALE = 3;
+const MAX_SCALE = 72;
+// a pointer that moves less than this between down and up is a click, not a drag
+const CLICK_SLOP = 5;
+// the closest "fit village" zooms in, in pixels per tile
+const FRAME_MAX_SCALE = 18;
+// moving goods show from this zoom (pixels per tile), and only this share of the graph's
+const GOODS_FROM_SCALE = 9;
+const GOODS_SHARE = 0.5;
+// names show under businesses' lots from this zoom, and under blocks of flats from the next
+const BUSINESS_NAMES_FROM_SCALE = 14;
+const HOME_NAMES_FROM_SCALE = 24;
+// how long a pan to a building takes, in seconds
+const PAN_SECONDS = 0.35;
+// the most moving goods on the map at once
+const MAX_PARTICLES = 400;
+
+const view = {
+  canvas: null,
+  context: null,
+  width: 0,
+  height: 0,
+  ratio: 1,
+  // the tile at the screen's top-left corner, and pixels per tile
+  camera: { x: 0, y: 0, scale: 10 },
+  // bumped whenever the camera moves, so the card knows to follow its building
+  cameraVersion: 0,
+  pointers: new Map(),
+  drag: null,
+  pinch: null,
+  hover: null,
+  hoverPoint: null,
+  particles: [],
+  pan: null,
+  framed: false,
+};
+
+/**
+ * Sets up the map on its canvas: pointer, wheel and keyboard controls, and resizing with its container.
+ *
+ * @param {HTMLCanvasElement} canvas - the map's canvas
+ * @returns {void}
+ */
+export function initMap(canvas) {
+  view.canvas = canvas;
+  view.context = canvas.getContext('2d');
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('pointercancel', onPointerCancel);
+  canvas.addEventListener('pointerleave', function () {
+    view.hover = null;
+  });
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+  canvas.addEventListener('dblclick', function (event) {
+    const point = canvasPoint(event);
+    zoomAt(point.x, point.y, 2);
+  });
+  canvas.addEventListener('keydown', onKeyDown);
+  new ResizeObserver(resizeMap).observe(canvas.parentElement);
+  resizeMap();
+}
+
+/**
+ * Matches the canvas to its container's size (at the screen's pixel ratio), keeping the centre of the view where it was.
+ *
+ * @returns {void}
+ */
+export function resizeMap() {
+  const box = view.canvas.parentElement.getBoundingClientRect();
+  if (!box.width || !box.height) {
+    return;
+  }
+  const camera = view.camera;
+  const centreX = camera.x + view.width / 2 / camera.scale;
+  const centreY = camera.y + view.height / 2 / camera.scale;
+  view.ratio = window.devicePixelRatio || 1;
+  view.width = box.width;
+  view.height = box.height;
+  view.canvas.width = Math.round(box.width * view.ratio);
+  view.canvas.height = Math.round(box.height * view.ratio);
+  if (view.framed) {
+    camera.x = centreX - view.width / 2 / camera.scale;
+    camera.y = centreY - view.height / 2 / camera.scale;
+  }
+  cameraMoved();
+}
+
+/**
+ * Notes that the camera moved (so the card follows its building), after keeping it near the map.
+ *
+ * @returns {void}
+ */
+function cameraMoved() {
+  const map = app.town && app.town.map;
+  const camera = view.camera;
+  if (map && view.width) {
+    const spanX = view.width / camera.scale;
+    const spanY = view.height / camera.scale;
+    camera.x = Math.min(Math.max(camera.x, -spanX * 0.6), map.width - spanX * 0.4);
+    camera.y = Math.min(Math.max(camera.y, -spanY * 0.6), map.height - spanY * 0.4);
+  }
+  view.cameraVersion++;
+}
+
+/**
+ * How many times the camera has moved: the card repositions when this changes.
+ *
+ * @returns {number} the count
+ */
+export function cameraVersion() {
+  return view.cameraVersion;
+}
+
+/**
+ * Frames the village: every building but the farms and logging camps (which sprawl), with a margin, as large as fits
+ * up to a comfortable zoom. Falls back on every building, then the whole map.
+ *
+ * @returns {void}
+ */
+export function frameVillage() {
+  const town = app.town;
+  if (!town || !town.map || !view.width) {
+    return;
+  }
+  const all = buildings(town);
+  let framed = all.filter(building => !isRuralBusiness(building));
+  if (!framed.length) {
+    framed = all;
+  }
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const building of framed) {
+    const lot = building.lot;
+    left = Math.min(left, lot.x);
+    top = Math.min(top, lot.y);
+    right = Math.max(right, lot.x + lot.w);
+    bottom = Math.max(bottom, lot.y + lot.h);
+  }
+  if (!isFinite(left)) {
+    left = 0;
+    top = 0;
+    right = town.map.width;
+    bottom = town.map.height;
+  }
+  const margin = 4;
+  left -= margin;
+  top -= margin;
+  right += margin;
+  bottom += margin;
+  const camera = view.camera;
+  const scale = Math.min(view.width / (right - left), view.height / (bottom - top), FRAME_MAX_SCALE);
+  camera.scale = Math.min(Math.max(scale, MIN_SCALE), MAX_SCALE);
+  camera.x = (left + right) / 2 - view.width / 2 / camera.scale;
+  camera.y = (top + bottom) / 2 - view.height / 2 / camera.scale;
+  view.framed = true;
+  view.pan = null;
+  cameraMoved();
+}
+
+/**
+ * Whether the map has been framed on a town yet (it frames itself once it has a size).
+ *
+ * @returns {boolean} true once framed
+ */
+export function isFramed() {
+  return view.framed;
+}
+
+/**
+ * Forgets the framing and moving goods (for a new town), so the map frames the new village.
+ *
+ * @returns {void}
+ */
+export function resetMapView() {
+  view.framed = false;
+  view.particles = [];
+  view.pan = null;
+}
+
+/**
+ * Zooms around a point on the screen, keeping the tile under it in place.
+ *
+ * @param {number} screenX - in CSS pixels from the canvas's left
+ * @param {number} screenY - in CSS pixels from the canvas's top
+ * @param {number} factor - more than 1 zooms in
+ * @returns {void}
+ */
+export function zoomAt(screenX, screenY, factor) {
+  const camera = view.camera;
+  const tileX = camera.x + screenX / camera.scale;
+  const tileY = camera.y + screenY / camera.scale;
+  camera.scale = Math.min(Math.max(camera.scale * factor, MIN_SCALE), MAX_SCALE);
+  camera.x = tileX - screenX / camera.scale;
+  camera.y = tileY - screenY / camera.scale;
+  view.pan = null;
+  cameraMoved();
+}
+
+/**
+ * Zooms around the centre of the view (the + and − buttons).
+ *
+ * @param {number} factor - more than 1 zooms in
+ * @returns {void}
+ */
+export function zoomBy(factor) {
+  zoomAt(view.width / 2, view.height / 2, factor);
+}
+
+/**
+ * Moves the camera by some pixels.
+ *
+ * @param {number} dx - pixels to move the view right
+ * @param {number} dy - pixels to move the view down
+ * @returns {void}
+ */
+function panBy(dx, dy) {
+  view.camera.x += dx / view.camera.scale;
+  view.camera.y += dy / view.camera.scale;
+  view.pan = null;
+  cameraMoved();
+}
+
+/**
+ * Where a pointer event is, in CSS pixels from the canvas's top-left.
+ *
+ * @param {MouseEvent} event - the event
+ * @returns {{x: number, y: number}} the point
+ */
+function canvasPoint(event) {
+  const box = view.canvas.getBoundingClientRect();
+  return { x: event.clientX - box.left, y: event.clientY - box.top };
+}
+
+/**
+ * Starts a drag (one pointer) or a pinch (two).
+ *
+ * @param {PointerEvent} event - the event
+ * @returns {void}
+ */
+function onPointerDown(event) {
+  view.canvas.setPointerCapture(event.pointerId);
+  const point = canvasPoint(event);
+  view.pointers.set(event.pointerId, point);
+  if (view.pointers.size === 1) {
+    view.drag = { startX: point.x, startY: point.y, lastX: point.x, lastY: point.y, moved: false };
+  } else if (view.pointers.size === 2) {
+    const [first, second] = [...view.pointers.values()];
+    view.pinch = { distance: Math.hypot(first.x - second.x, first.y - second.y), centreX: (first.x + second.x) / 2, centreY: (first.y + second.y) / 2 };
+    if (view.drag) {
+      view.drag.moved = true;
+    }
+  }
+}
+
+/**
+ * Drags, pinches, or (with no button down) updates what's under the pointer.
+ *
+ * @param {PointerEvent} event - the event
+ * @returns {void}
+ */
+function onPointerMove(event) {
+  const point = canvasPoint(event);
+  if (!view.pointers.has(event.pointerId)) {
+    view.hoverPoint = point;
+    view.hover = nodeAtScreen(point.x, point.y);
+    let cursor = 'grab';
+    if (view.hover) {
+      cursor = 'pointer';
+    }
+    view.canvas.style.cursor = cursor;
+    return;
+  }
+  view.pointers.set(event.pointerId, point);
+  if (view.pinch && view.pointers.size >= 2) {
+    const [first, second] = [...view.pointers.values()];
+    const distance = Math.hypot(first.x - second.x, first.y - second.y);
+    const centreX = (first.x + second.x) / 2;
+    const centreY = (first.y + second.y) / 2;
+    panBy(view.pinch.centreX - centreX, view.pinch.centreY - centreY);
+    if (view.pinch.distance > 0) {
+      zoomAt(centreX, centreY, distance / view.pinch.distance);
+    }
+    view.pinch = { distance, centreX, centreY };
+    return;
+  }
+  const drag = view.drag;
+  if (!drag) {
+    return;
+  }
+  if (Math.hypot(point.x - drag.startX, point.y - drag.startY) > CLICK_SLOP) {
+    drag.moved = true;
+  }
+  if (drag.moved) {
+    panBy(drag.lastX - point.x, drag.lastY - point.y);
+    view.canvas.style.cursor = 'grabbing';
+  }
+  drag.lastX = point.x;
+  drag.lastY = point.y;
+}
+
+/**
+ * Ends a drag or pinch; a pointer that barely moved is a click, which selects the building under it (or clears the
+ * selection on empty map).
+ *
+ * @param {PointerEvent} event - the event
+ * @returns {void}
+ */
+function onPointerUp(event) {
+  const point = canvasPoint(event);
+  const drag = view.drag;
+  const wasClick = drag && !drag.moved && view.pointers.size === 1;
+  endPointer(event);
+  if (wasClick) {
+    const node = nodeAtScreen(point.x, point.y);
+    selectNode(node, { from: 'map' });
+  }
+}
+
+/**
+ * Forgets a pointer that was cancelled (a touch taken over by the browser).
+ *
+ * @param {PointerEvent} event - the event
+ * @returns {void}
+ */
+function onPointerCancel(event) {
+  endPointer(event);
+}
+
+/**
+ * Forgets a pointer; a pinch that loses a finger carries on as a drag with the other (never a click).
+ *
+ * @param {PointerEvent} event - the event
+ * @returns {void}
+ */
+function endPointer(event) {
+  view.pointers.delete(event.pointerId);
+  if (view.pointers.size < 2) {
+    view.pinch = null;
+  }
+  if (view.pointers.size === 0) {
+    view.drag = null;
+    view.canvas.style.cursor = 'grab';
+  } else if (view.pointers.size === 1) {
+    const remaining = [...view.pointers.values()][0];
+    view.drag = { startX: remaining.x, startY: remaining.y, lastX: remaining.x, lastY: remaining.y, moved: true };
+  }
+}
+
+/**
+ * Zooms with the wheel or a trackpad pinch, around the pointer.
+ *
+ * @param {WheelEvent} event - the event
+ * @returns {void}
+ */
+function onWheel(event) {
+  event.preventDefault();
+  const point = canvasPoint(event);
+  let delta = event.deltaY;
+  if (event.deltaMode === 1) {
+    delta = delta * 16;
+  }
+  zoomAt(point.x, point.y, Math.exp(-delta * 0.0018));
+}
+
+/**
+ * Keyboard control of the camera: arrows pan, + and − zoom, 0 frames the village.
+ *
+ * @param {KeyboardEvent} event - the event
+ * @returns {void}
+ */
+function onKeyDown(event) {
+  const step = 60;
+  const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+  if (moves[event.key]) {
+    event.preventDefault();
+    panBy(moves[event.key][0], moves[event.key][1]);
+  } else if (event.key === '+' || event.key === '=') {
+    event.preventDefault();
+    zoomBy(1.4);
+  } else if (event.key === '-' || event.key === '_') {
+    event.preventDefault();
+    zoomBy(1 / 1.4);
+  } else if (event.key === '0') {
+    event.preventDefault();
+    frameVillage();
+  }
+}
+
+/**
+ * The lot a node is drawn on: its own; for a household its home's; for the outside world the tile where the road
+ * leaves the map.
+ *
+ * @param {object} node - any node
+ * @returns {{x: number, y: number, w: number, h: number}|null} the lot, or null
+ */
+export function lotOf(node) {
+  if (!node) {
+    return null;
+  }
+  const town = app.town;
+  if (node.kind === 'household') {
+    const home = town.byId[node.home];
+    if (home && home.lot) {
+      return home.lot;
+    }
+    return null;
+  }
+  if (node.kind === 'world') {
+    const outside = town.map.outside;
+    return { x: outside.x, y: outside.y, w: 1, h: 1 };
+  }
+  return node.lot || null;
+}
+
+/**
+ * The centre of a lot, in tiles.
+ *
+ * @param {{x: number, y: number, w: number, h: number}} lot - the lot
+ * @returns {{x: number, y: number}} its centre
+ */
+function lotCentre(lot) {
+  return { x: lot.x + lot.w / 2, y: lot.y + lot.h / 2 };
+}
+
+/**
+ * The building (or the outside world's road) under a point on the screen.
+ *
+ * @param {number} screenX - in CSS pixels from the canvas's left
+ * @param {number} screenY - in CSS pixels from the canvas's top
+ * @returns {object|null} the node, or null for empty map
+ */
+function nodeAtScreen(screenX, screenY) {
+  const town = app.town;
+  if (!town || !town.map) {
+    return null;
+  }
+  const camera = view.camera;
+  const tileX = Math.floor(camera.x + screenX / camera.scale);
+  const tileY = Math.floor(camera.y + screenY / camera.scale);
+  const building = buildingAt(town, tileX, tileY);
+  if (building && !building.gone) {
+    return building;
+  }
+  const marker = outsideMarker();
+  if (Math.hypot(screenX - marker.x, screenY - marker.y) <= marker.radius + 6) {
+    return town.byId.world;
+  }
+  return null;
+}
+
+/**
+ * A node's place on the screen, as a rectangle in client (viewport) pixels: what the card sits next to.
+ *
+ * @param {object} node - any node
+ * @returns {{left: number, top: number, right: number, bottom: number}|null} the rectangle, or null
+ */
+export function anchorRect(node) {
+  if (!node || !view.canvas) {
+    return null;
+  }
+  const box = view.canvas.getBoundingClientRect();
+  if (node.kind === 'world') {
+    const marker = outsideMarker();
+    return { left: box.left + marker.x - marker.radius, top: box.top + marker.y - marker.radius, right: box.left + marker.x + marker.radius, bottom: box.top + marker.y + marker.radius };
+  }
+  const lot = lotOf(node);
+  if (!lot) {
+    return null;
+  }
+  const camera = view.camera;
+  const left = box.left + (lot.x - camera.x) * camera.scale;
+  const top = box.top + (lot.y - camera.y) * camera.scale;
+  return { left, top, right: left + lot.w * camera.scale, bottom: top + lot.h * camera.scale };
+}
+
+/**
+ * Pans (and if need be zooms in) so a node's lot sits where the card leaves room for it: left of centre beside a
+ * floating card, or in the middle of the strip above a bottom sheet.
+ *
+ * @param {object} node - any node
+ * @param {number|null} sheetTop - where a bottom sheet starts, in client pixels (null for a floating card)
+ * @returns {void}
+ */
+export function panToNode(node, sheetTop) {
+  const lot = lotOf(node);
+  if (!lot || !view.width) {
+    return;
+  }
+  const camera = view.camera;
+  const centre = lotCentre(lot);
+  const targetScale = Math.max(camera.scale, Math.min(22, 140 / Math.max(lot.w, lot.h)));
+  let screenX = view.width * 0.36;
+  let screenY = view.height / 2;
+  if (sheetTop != null) {
+    const canvasTop = view.canvas.getBoundingClientRect().top;
+    const visible = Math.max(40, Math.min(view.height, sheetTop - canvasTop));
+    screenX = view.width / 2;
+    screenY = visible / 2;
+  }
+  const target = { x: centre.x - screenX / targetScale, y: centre.y - screenY / targetScale, scale: targetScale };
+  if (app.reduceMotion) {
+    camera.x = target.x;
+    camera.y = target.y;
+    camera.scale = target.scale;
+    cameraMoved();
+    return;
+  }
+  view.pan = { from: { x: camera.x, y: camera.y, scale: camera.scale }, to: target, time: 0 };
+}
+
+/**
+ * Adds a moving icon for one of today's shipments, from the seller's lot to the buyer's (households: their home's).
+ *
+ * @param {{from: string, to: string, good: string, units: number, quality: string|null}} shipment - the shipment
+ * @returns {void}
+ */
+export function spawnMapGood(shipment) {
+  if (app.reduceMotion || Math.random() > GOODS_SHARE || !shipmentShows(shipment, app.speed)) {
+    return;
+  }
+  const from = mapNode(shipment.from);
+  const to = mapNode(shipment.to);
+  if (!from || !to || from.gone || to.gone) {
+    return;
+  }
+  const fromLot = lotOf(from);
+  const toLot = lotOf(to);
+  if (!fromLot || !toLot || fromLot === toLot) {
+    return;
+  }
+  view.particles.push({ from, to, time: 0, life: 1.4 + Math.random() * 0.4, good: shipment.good, quality: shipment.quality });
+}
+
+/**
+ * Moves things on: the goods in transit and any pan in progress.
+ *
+ * @param {number} seconds - real time since the last frame
+ * @returns {void}
+ */
+export function updateMap(seconds) {
+  for (const particle of view.particles) {
+    particle.time += seconds;
+  }
+  view.particles = view.particles.filter(particle => particle.time < particle.life);
+  if (view.particles.length > MAX_PARTICLES) {
+    view.particles.splice(0, view.particles.length - MAX_PARTICLES);
+  }
+  const pan = view.pan;
+  if (pan) {
+    pan.time += seconds;
+    const progress = Math.min(1, pan.time / PAN_SECONDS);
+    const eased = progress * progress * (3 - 2 * progress);
+    const camera = view.camera;
+    // move in a straight line on screen: interpolate the view's centre and the zoom
+    const fromCentreX = pan.from.x + view.width / 2 / pan.from.scale;
+    const fromCentreY = pan.from.y + view.height / 2 / pan.from.scale;
+    const toCentreX = pan.to.x + view.width / 2 / pan.to.scale;
+    const toCentreY = pan.to.y + view.height / 2 / pan.to.scale;
+    camera.scale = pan.from.scale + (pan.to.scale - pan.from.scale) * eased;
+    camera.x = fromCentreX + (toCentreX - fromCentreX) * eased - view.width / 2 / camera.scale;
+    camera.y = fromCentreY + (toCentreY - fromCentreY) * eased - view.height / 2 / camera.scale;
+    if (progress >= 1) {
+      view.pan = null;
+    }
+    cameraMoved();
+  }
+}
+
+// ----- Drawing ----------------------------------------------------------------------------------------------------------
+
+/**
+ * Draws the whole map: terrain, roads, buildings, the selected building's connections, goods in transit, the road to
+ * the outside world and the name of what's under the pointer.
+ *
+ * @returns {void}
+ */
+export function drawMap() {
+  const town = app.town;
+  const context = view.context;
+  if (!town || !town.map || !view.width) {
+    return;
+  }
+  context.setTransform(view.ratio, 0, 0, view.ratio, 0, 0);
+  const colors = app.colors;
+  context.fillStyle = colors.paper;
+  context.fillRect(0, 0, view.width, view.height);
+  const camera = view.camera;
+  const map = town.map;
+  const range = {
+    left: Math.max(0, Math.floor(camera.x)),
+    top: Math.max(0, Math.floor(camera.y)),
+    right: Math.min(map.width - 1, Math.ceil(camera.x + view.width / camera.scale)),
+    bottom: Math.min(map.height - 1, Math.ceil(camera.y + view.height / camera.scale)),
+  };
+  context.fillStyle = colors['map-land'];
+  context.fillRect(screenX(0), screenY(0), map.width * camera.scale, map.height * camera.scale);
+  drawTerrain(range);
+  drawTileGrid(range);
+  drawRoadLines(range);
+  const connections = selectedConnections();
+  let related = null;
+  if (connections) {
+    related = connections.related;
+  }
+  const occupancy = occupancyByHome();
+  for (const building of buildings(town)) {
+    drawBuilding(building, related, occupancy);
+  }
+  if (connections) {
+    drawConnections(connections);
+  }
+  drawParticles(related);
+  drawOutsideMarker();
+  drawHoverLabel();
+}
+
+/**
+ * A tile column's left edge on the screen.
+ *
+ * @param {number} tileX - the column (may be fractional)
+ * @returns {number} CSS pixels from the canvas's left
+ */
+function screenX(tileX) {
+  return (tileX - view.camera.x) * view.camera.scale;
+}
+
+/**
+ * A tile row's top edge on the screen.
+ *
+ * @param {number} tileY - the row (may be fractional)
+ * @returns {number} CSS pixels from the canvas's top
+ */
+function screenY(tileY) {
+  return (tileY - view.camera.y) * view.camera.scale;
+}
+
+/**
+ * A number between 0 and 1 that is always the same for a tile (for scattering trees).
+ *
+ * @param {number} x - tile column
+ * @param {number} y - tile row
+ * @param {number} salt - a different salt gives a different number
+ * @returns {number} from 0 to 1
+ */
+function tileNoise(x, y, salt) {
+  const value = Math.sin(x * 127.1 + y * 311.7 + salt * 74.7) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+/**
+ * Draws the visible water, woodland and road tiles (land is the background), with tree marks when zoomed in.
+ *
+ * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
+ * @returns {void}
+ */
+function drawTerrain(range) {
+  const town = app.town;
+  const context = view.context;
+  const colors = app.colors;
+  const scale = view.camera.scale;
+  const size = Math.ceil(scale) + 0.5;
+  const trees = [];
+  for (let y = range.top; y <= range.bottom; y++) {
+    for (let x = range.left; x <= range.right; x++) {
+      const kind = tileAt(town, x, y);
+      if (kind === 'land') {
+        continue;
+      }
+      if (kind === 'water') {
+        context.fillStyle = colors['map-water'];
+      } else if (kind === 'forest') {
+        context.fillStyle = colors['map-forest'];
+        trees.push(x, y);
+      } else {
+        context.fillStyle = colors['map-road'];
+      }
+      context.fillRect(Math.floor(screenX(x)), Math.floor(screenY(y)), size, size);
+    }
+  }
+  if (scale >= 10) {
+    context.fillStyle = colors['map-tree'];
+    context.beginPath();
+    for (let i = 0; i < trees.length; i += 2) {
+      addTreeMarks(trees[i], trees[i + 1]);
+    }
+    context.fill();
+  }
+}
+
+/**
+ * Adds a tile's tree marks (two small crowns, scattered the same way every frame) to the current path.
+ *
+ * @param {number} x - tile column
+ * @param {number} y - tile row
+ * @returns {void}
+ */
+function addTreeMarks(x, y) {
+  const context = view.context;
+  const scale = view.camera.scale;
+  for (let i = 0; i < 2; i++) {
+    const offsetX = 0.2 + tileNoise(x, y, i) * 0.6;
+    const offsetY = 0.2 + tileNoise(x, y, i + 7) * 0.6;
+    const radius = scale * (0.14 + tileNoise(x, y, i + 3) * 0.08);
+    const centreX = screenX(x + offsetX);
+    const centreY = screenY(y + offsetY);
+    context.moveTo(centreX + radius, centreY);
+    context.arc(centreX, centreY, radius, 0, Math.PI * 2);
+  }
+}
+
+/**
+ * Draws faint tile lines when zoomed in far enough to place things by eye.
+ *
+ * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
+ * @returns {void}
+ */
+function drawTileGrid(range) {
+  if (view.camera.scale < 22) {
+    return;
+  }
+  const context = view.context;
+  context.strokeStyle = app.colors['map-land-alt'];
+  context.lineWidth = 1;
+  context.beginPath();
+  for (let x = range.left; x <= range.right + 1; x++) {
+    const left = Math.round(screenX(x)) + 0.5;
+    context.moveTo(left, screenY(range.top));
+    context.lineTo(left, screenY(range.bottom + 1));
+  }
+  for (let y = range.top; y <= range.bottom + 1; y++) {
+    const top = Math.round(screenY(y)) + 0.5;
+    context.moveTo(screenX(range.left), top);
+    context.lineTo(screenX(range.right + 1), top);
+  }
+  context.stroke();
+}
+
+/**
+ * Draws a dashed centre line along the roads when zoomed in: from each road tile's centre to its road neighbours'.
+ *
+ * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
+ * @returns {void}
+ */
+function drawRoadLines(range) {
+  const scale = view.camera.scale;
+  if (scale < 16) {
+    return;
+  }
+  const town = app.town;
+  const context = view.context;
+  context.strokeStyle = app.colors['map-road-line'];
+  context.lineWidth = Math.max(1, scale * 0.06);
+  context.setLineDash([scale * 0.28, scale * 0.22]);
+  context.beginPath();
+  for (let y = range.top; y <= range.bottom; y++) {
+    for (let x = range.left; x <= range.right; x++) {
+      if (tileAt(town, x, y) !== 'road') {
+        continue;
+      }
+      const centreX = screenX(x + 0.5);
+      const centreY = screenY(y + 0.5);
+      if (tileAt(town, x + 1, y) === 'road') {
+        context.moveTo(centreX, centreY);
+        context.lineTo(centreX + scale, centreY);
+      }
+      if (tileAt(town, x, y + 1) === 'road') {
+        context.moveTo(centreX, centreY);
+        context.lineTo(centreX, centreY + scale);
+      }
+    }
+  }
+  context.stroke();
+  context.setLineDash([]);
+}
+
+/**
+ * How many households live in each home.
+ *
+ * @returns {Map<string, number>} by home id
+ */
+function occupancyByHome() {
+  const counts = new Map();
+  for (const household of households(app.town)) {
+    counts.set(household.home, (counts.get(household.home) || 0) + 1);
+  }
+  return counts;
+}
+
+/**
+ * The block a building draws within its lot: the whole lot, or for a farm or logging camp a yard building in the
+ * middle (the rest is fields or woodland).
+ *
+ * @param {object} building - the business or home
+ * @returns {{x: number, y: number, w: number, h: number}} the block, in tiles
+ */
+function blockOf(building) {
+  const lot = building.lot;
+  if (isRuralBusiness(building)) {
+    const width = Math.min(3, lot.w);
+    const height = Math.min(3, lot.h);
+    return { x: lot.x + (lot.w - width) / 2, y: lot.y + (lot.h - height) / 2, w: width, h: height };
+  }
+  return lot;
+}
+
+/**
+ * Whether a building is a farm or a logging camp (drawn as fields or woodland with a yard building).
+ *
+ * @param {object} building - the business or home
+ * @returns {boolean} true if rural
+ */
+function isRuralBusiness(building) {
+  return building.kind === 'firm' && (building.type === 'farm' || building.type === 'logging');
+}
+
+/**
+ * Draws one building: its fields or woodland if rural, then a rounded block outlined by its quality, with its icon and,
+ * zoomed in, its name, quality mark, a profit pip (businesses) or occupancy dots (homes). Closed businesses are faded;
+ * with something selected, unrelated buildings are dimmed.
+ *
+ * @param {object} building - the business or home
+ * @param {Set<string>|null} related - ids connected to the selection, or null with nothing selected
+ * @param {Map<string, number>} occupancy - households living in each home
+ * @returns {void}
+ */
+function drawBuilding(building, related, occupancy) {
+  const context = view.context;
+  const colors = app.colors;
+  const scale = view.camera.scale;
+  const lot = building.lot;
+  const lotLeft = screenX(lot.x);
+  const lotTop = screenY(lot.y);
+  const lotWidth = lot.w * scale;
+  const lotHeight = lot.h * scale;
+  if (lotLeft > view.width || lotTop > view.height || lotLeft + lotWidth < 0 || lotTop + lotHeight < 0) {
+    return;
+  }
+  const closed = building.kind === 'firm' && !building.open;
+  let alpha = 1;
+  if (related && !related.has(building.id)) {
+    alpha = alpha * 0.4;
+  }
+  if (closed) {
+    alpha = alpha * 0.45;
+  }
+  context.globalAlpha = alpha;
+  if (building.type === 'farm' && building.kind === 'firm') {
+    drawFields(lotLeft, lotTop, lotWidth, lotHeight);
+  } else if (building.type === 'logging' && building.kind === 'firm') {
+    drawLoggingYard(building, lotLeft, lotTop, lotWidth, lotHeight);
+  }
+  const block = blockOf(building);
+  const inset = Math.max(1, scale * 0.09);
+  const left = screenX(block.x) + inset;
+  const top = screenY(block.y) + inset;
+  const width = block.w * scale - inset * 2;
+  const height = block.h * scale - inset * 2;
+  const radius = Math.min(10, Math.min(width, height) * 0.2);
+  const isHome = building.kind === 'residence';
+  const style = QUALITY_STYLE[building.quality] || QUALITY_STYLE.standard;
+  context.fillStyle = colors['map-building'];
+  let edgeColor = colors['map-building-edge'];
+  if (isHome) {
+    context.fillStyle = colors['map-home'];
+    edgeColor = colors['map-home-edge'];
+  }
+  context.beginPath();
+  context.roundRect(left, top, width, height, radius);
+  context.fill();
+  // outline by quality: Standard plain, Poor dashed red, Good green, Enhanced double purple
+  const lineWidth = Math.min(2.5, Math.max(1, scale * 0.09));
+  context.lineWidth = lineWidth;
+  context.strokeStyle = edgeColor;
+  if (building.quality && building.quality !== 'standard') {
+    context.strokeStyle = colors[style.color];
+    context.lineWidth = lineWidth * 1.2;
+  }
+  if (closed) {
+    context.strokeStyle = colors.muted;
+    context.setLineDash([4, 3]);
+  } else if (building.quality === 'poor') {
+    context.setLineDash([Math.max(2, scale * 0.2), Math.max(1.5, scale * 0.15)]);
+  }
+  context.stroke();
+  context.setLineDash([]);
+  if (style.double && !closed && width > 8) {
+    context.beginPath();
+    context.roundRect(left + lineWidth * 2, top + lineWidth * 2, width - lineWidth * 4, height - lineWidth * 4, Math.max(1, radius - lineWidth));
+    context.lineWidth = 1;
+    context.stroke();
+  }
+  if (app.selected === building) {
+    context.globalAlpha = 1;
+    context.strokeStyle = colors['map-select'];
+    context.lineWidth = 3;
+    context.beginPath();
+    context.roundRect(lotLeft - 2, lotTop - 2, lotWidth + 4, lotHeight + 4, Math.min(12, radius + 3));
+    context.stroke();
+    context.globalAlpha = alpha;
+  }
+  drawBuildingContents(building, { left, top, width, height }, occupancy, closed, alpha);
+  context.globalAlpha = 1;
+}
+
+/**
+ * Draws what's on a building's block: its icon, and as room allows its name, quality mark, profit pip or occupancy
+ * dots. Its name goes under the lot when the block is too small to hold it.
+ *
+ * @param {object} building - the business or home
+ * @param {{left: number, top: number, width: number, height: number}} block - the block, in pixels
+ * @param {Map<string, number>} occupancy - households living in each home
+ * @param {boolean} closed - whether it's a closed business
+ * @param {number} alpha - its opacity
+ * @returns {void}
+ */
+function drawBuildingContents(building, block, occupancy, closed, alpha) {
+  const context = view.context;
+  const colors = app.colors;
+  const scale = view.camera.scale;
+  const isHome = building.kind === 'residence';
+  const shortest = Math.min(block.width, block.height);
+  const nameInside = block.width >= 70 && block.height >= 52;
+  const centreX = block.left + block.width / 2;
+  let iconY = block.top + block.height / 2;
+  if (nameInside) {
+    iconY = block.top + block.height * 0.42;
+  }
+  let iconSize = Math.min(44, shortest * 0.55);
+  if (isHome && block.height < 52) {
+    // leave room for the occupancy dots underneath
+    iconSize = iconSize * 0.85;
+    iconY -= Math.min(3.2, Math.max(1.4, scale * 0.08)) * 1.3;
+  }
+  if (iconSize >= 6) {
+    const style = QUALITY_STYLE[building.quality] || QUALITY_STYLE.standard;
+    if (isHome) {
+      context.globalAlpha = alpha * style.fade;
+    }
+    drawEmoji(context, building.emoji, centreX, iconY, iconSize);
+    context.globalAlpha = alpha;
+  }
+  let name = building.name;
+  if (closed) {
+    name += ' · closed';
+  }
+  if (nameInside) {
+    const fontSize = Math.min(13, Math.max(10, block.width / 9));
+    context.font = `700 ${fontSize}px ${BODY_FONT}`;
+    context.fillStyle = colors['map-label'];
+    context.textAlign = 'center';
+    context.textBaseline = 'top';
+    context.fillText(fitText(name, block.width - 8), centreX, iconY + iconSize * 0.62);
+  } else if (showsNameUnder(building)) {
+    drawHaloLabel(name, centreX, block.top + block.height + 3, 11);
+  }
+  if (qualityMarkOf(building.quality) && shortest >= 18) {
+    const markSize = Math.min(12, Math.max(8, scale * 0.32));
+    drawQualityMark(context, building.quality, block.left + block.width - markSize * 0.6, block.top + markSize * 0.55, markSize);
+  }
+  if (building.kind === 'firm' && building.open && shortest >= 22) {
+    const pipRadius = Math.min(4, Math.max(2.5, scale * 0.1));
+    context.fillStyle = colors.good;
+    if (building.profitEMA < 0) {
+      context.fillStyle = colors.bad;
+    }
+    context.beginPath();
+    context.arc(block.left + pipRadius + 3, block.top + pipRadius + 3, pipRadius, 0, Math.PI * 2);
+    context.fill();
+  }
+  if (isHome) {
+    drawOccupancy(building, block, occupancy.get(building.id) || 0);
+  }
+}
+
+/**
+ * Whether a building's name goes under its lot at this zoom: businesses from one zoom, blocks of flats from a closer
+ * one, single houses never (they're all "House").
+ *
+ * @param {object} building - the business or home
+ * @returns {boolean} true to label it
+ */
+function showsNameUnder(building) {
+  const scale = view.camera.scale;
+  if (building.kind === 'firm') {
+    return scale >= BUSINESS_NAMES_FROM_SCALE;
+  }
+  return building.cap > 1 && scale >= HOME_NAMES_FROM_SCALE;
+}
+
+/**
+ * Draws a home's occupancy as dots along the bottom of its block (filled = a household lives there), or as "3/6" when
+ * the dots won't fit.
+ *
+ * @param {Home} home - the home
+ * @param {{left: number, top: number, width: number, height: number}} block - its block, in pixels
+ * @param {number} living - how many households live there
+ * @returns {void}
+ */
+function drawOccupancy(home, block, living) {
+  const context = view.context;
+  const colors = app.colors;
+  const capacity = Math.max(home.cap || 1, living);
+  const radius = Math.min(3.2, Math.max(1.4, view.camera.scale * 0.08));
+  const spacing = radius * 2.8;
+  const rowWidth = capacity * spacing;
+  if (rowWidth <= block.width - 4 && block.height >= 14) {
+    const firstX = block.left + block.width / 2 - rowWidth / 2 + spacing / 2;
+    const dotY = block.top + block.height - radius - 3;
+    context.lineWidth = 1;
+    context.strokeStyle = colors.ink;
+    for (let i = 0; i < capacity; i++) {
+      context.beginPath();
+      context.arc(firstX + i * spacing, dotY, radius, 0, Math.PI * 2);
+      if (i < living) {
+        context.fillStyle = colors.ink;
+        context.fill();
+      } else {
+        context.fillStyle = colors.panel;
+        context.fill();
+        context.stroke();
+      }
+    }
+  } else if (block.width >= 26 && block.height >= 20) {
+    context.font = `700 9px ${BODY_FONT}`;
+    context.fillStyle = colors['map-label'];
+    context.textAlign = 'center';
+    context.textBaseline = 'bottom';
+    context.fillText(`${living}/${capacity}`, block.left + block.width / 2, block.top + block.height - 1);
+  }
+}
+
+/**
+ * Shortens text with an ellipsis until it fits a width (in the context's current font).
+ *
+ * @param {string} text - the text
+ * @param {number} width - the most pixels it may take
+ * @returns {string} the text, shortened if need be
+ */
+function fitText(text, width) {
+  const context = view.context;
+  if (context.measureText(text).width <= width) {
+    return text;
+  }
+  let shortened = text;
+  while (shortened.length > 1 && context.measureText(shortened + '…').width > width) {
+    shortened = shortened.slice(0, -1);
+  }
+  return shortened + '…';
+}
+
+/**
+ * Draws a label with a halo, so it reads on any tile.
+ *
+ * @param {string} text - the label
+ * @param {number} x - its centre, in pixels
+ * @param {number} y - its top, in pixels
+ * @param {number} size - font size, in pixels
+ * @returns {void}
+ */
+function drawHaloLabel(text, x, y, size) {
+  const context = view.context;
+  context.font = `700 ${size}px ${BODY_FONT}`;
+  context.textAlign = 'center';
+  context.textBaseline = 'top';
+  context.lineJoin = 'round';
+  context.lineWidth = 3;
+  context.strokeStyle = app.colors['map-label-halo'];
+  context.strokeText(text, x, y);
+  context.fillStyle = app.colors['map-label'];
+  context.fillText(text, x, y);
+}
+
+/**
+ * Draws a farm's fields: stripes across its lot.
+ *
+ * @param {number} left - the lot's left, in pixels
+ * @param {number} top - the lot's top, in pixels
+ * @param {number} width - in pixels
+ * @param {number} height - in pixels
+ * @returns {void}
+ */
+function drawFields(left, top, width, height) {
+  const context = view.context;
+  const colors = app.colors;
+  const scale = view.camera.scale;
+  const inset = Math.max(1, scale * 0.15);
+  context.save();
+  context.beginPath();
+  context.roundRect(left + inset, top + inset, width - inset * 2, height - inset * 2, Math.min(8, scale * 0.6));
+  context.clip();
+  context.fillStyle = colors['map-field'];
+  context.fillRect(left, top, width, height);
+  context.fillStyle = colors['map-field-alt'];
+  const stripe = Math.max(2, scale * 0.5);
+  for (let y = top; y < top + height; y += stripe * 2) {
+    context.fillRect(left, y, width, stripe);
+  }
+  context.restore();
+}
+
+/**
+ * Draws a logging camp's yard: cleared ground with stands of trees round the edge.
+ *
+ * @param {object} building - the logging camp
+ * @param {number} left - the lot's left, in pixels
+ * @param {number} top - the lot's top, in pixels
+ * @param {number} width - in pixels
+ * @param {number} height - in pixels
+ * @returns {void}
+ */
+function drawLoggingYard(building, left, top, width, height) {
+  const context = view.context;
+  const colors = app.colors;
+  const scale = view.camera.scale;
+  const inset = Math.max(1, scale * 0.15);
+  context.fillStyle = colors['map-rural-yard'];
+  context.beginPath();
+  context.roundRect(left + inset, top + inset, width - inset * 2, height - inset * 2, Math.min(8, scale * 0.6));
+  context.fill();
+  if (scale < 5) {
+    return;
+  }
+  const lot = building.lot;
+  const block = blockOf(building);
+  context.fillStyle = colors['map-tree'];
+  context.beginPath();
+  for (let y = lot.y; y < lot.y + lot.h; y++) {
+    for (let x = lot.x; x < lot.x + lot.w; x++) {
+      const nearBlock = x >= block.x - 1 && x < block.x + block.w + 1 && y >= block.y - 1 && y < block.y + block.h + 1;
+      if (nearBlock || tileNoise(x, y, 11) < 0.35) {
+        continue;
+      }
+      addTreeMarks(x, y);
+    }
+  }
+  context.fill();
+}
+
+/**
+ * The selected node's connections on the map, each to another building's lot: for a business, where its staff and
+ * customers live, its suppliers and owner; for a home, its residents' workplaces and shops, and its landlord; for a
+ * household, its home, work and shops; for the outside world, who trades with it. Lines to the same lot of the same
+ * kind are merged and counted.
+ *
+ * @returns {{from: object, lines: Array<object>, related: Set<string>}|null} the selected lot, the lines and the ids of
+ *   every building connected, or null with nothing selected
+ */
+function selectedConnections() {
+  const selected = app.selected;
+  if (!selected) {
+    return null;
+  }
+  const fromLot = lotOf(selected);
+  if (!fromLot) {
+    return null;
+  }
+  const town = app.town;
+  const subjects = new Set([selected]);
+  if (selected.kind === 'residence') {
+    for (const household of households(town)) {
+      if (household.home === selected.id) {
+        subjects.add(household);
+      }
+    }
+  }
+  const lines = new Map();
+  const related = new Set([selected.id]);
+  for (const edge of edges()) {
+    let other = null;
+    if (subjects.has(edge.a)) {
+      other = edge.b;
+    } else if (subjects.has(edge.b)) {
+      other = edge.a;
+    }
+    if (!other || !isVisible(other)) {
+      continue;
+    }
+    let building = other;
+    if (other.kind === 'household') {
+      building = town.byId[other.home];
+    }
+    const toLot = lotOf(building);
+    if (!building || !toLot || toLot === fromLot) {
+      continue;
+    }
+    related.add(building.id);
+    const key = building.id + '|' + edge.type;
+    const line = lines.get(key);
+    if (line) {
+      line.count++;
+    } else {
+      lines.set(key, { toLot, type: edge.type, count: 1 });
+    }
+  }
+  return { fromLot, lines: [...lines.values()], related };
+}
+
+/**
+ * Draws the selected building's connections as thin lines from its lot to each connected lot, coloured by kind (work,
+ * shopping and eating, supply, ownership); more households down one line make it a little thicker.
+ *
+ * @param {{fromLot: object, lines: Array<object>}} connections - from selectedConnections()
+ * @returns {void}
+ */
+function drawConnections(connections) {
+  const context = view.context;
+  const colors = app.colors;
+  const from = lotCentre(connections.fromLot);
+  const startX = screenX(from.x);
+  const startY = screenY(from.y);
+  const dashes = { own: [5, 4], eat: [2, 4] };
+  for (const line of connections.lines) {
+    const to = lotCentre(line.toLot);
+    const endX = screenX(to.x);
+    const endY = screenY(to.y);
+    context.strokeStyle = colors[EDGE_COLOR[line.type]];
+    context.fillStyle = context.strokeStyle;
+    context.globalAlpha = 0.85;
+    context.lineWidth = Math.min(4, 1.3 + Math.log2(line.count) * 0.7);
+    context.setLineDash(dashes[line.type] || []);
+    context.beginPath();
+    context.moveTo(startX, startY);
+    context.lineTo(endX, endY);
+    context.stroke();
+    context.setLineDash([]);
+    context.beginPath();
+    context.arc(endX, endY, 3, 0, Math.PI * 2);
+    context.fill();
+  }
+  context.globalAlpha = 1;
+}
+
+/**
+ * Draws the goods in transit: a good's icon in a badge marked by quality, moving in a straight line from lot to lot.
+ * Hidden when zoomed far out; faint when neither end is connected to the selection.
+ *
+ * @param {Set<string>|null} related - ids connected to the selection, or null
+ * @returns {void}
+ */
+function drawParticles(related) {
+  const scale = view.camera.scale;
+  if (scale < GOODS_FROM_SCALE || !view.particles.length) {
+    return;
+  }
+  const context = view.context;
+  const radius = Math.min(9, Math.max(5, scale * 0.3));
+  for (const particle of view.particles) {
+    const fromLot = lotOf(particle.from);
+    const toLot = lotOf(particle.to);
+    if (!fromLot || !toLot) {
+      continue;
+    }
+    const from = lotCentre(fromLot);
+    const to = lotCentre(toLot);
+    const progress = particle.time / particle.life;
+    const x = screenX(from.x + (to.x - from.x) * progress);
+    const y = screenY(from.y + (to.y - from.y) * progress);
+    if (x < -20 || y < -20 || x > view.width + 20 || y > view.height + 20) {
+      continue;
+    }
+    let alpha = Math.min(1, 4 * progress * (1 - progress) + 0.25);
+    if (related && !related.has(particle.from.id) && !related.has(particle.to.id)) {
+      alpha = 0.12;
+    }
+    context.globalAlpha = alpha;
+    drawGoodBadge(context, x, y, radius, GOODS[particle.good].icon, particle.quality, radius * 1.15);
+  }
+  context.globalAlpha = 1;
+}
+
+/**
+ * Where the road to the outside world is marked: a globe badge just inside the map edge, by the road, on the screen.
+ *
+ * @returns {{x: number, y: number, radius: number, arrow: string}} the badge's centre and radius, and the arrow pointing
+ *   off the map
+ */
+function outsideMarker() {
+  const map = app.town.map;
+  const outside = map.outside;
+  const scale = view.camera.scale;
+  let inwardX = 0;
+  let inwardY = 0;
+  let arrow = '→';
+  if (outside.x <= 0) {
+    inwardX = 1;
+    arrow = '←';
+  } else if (outside.x >= map.width - 1) {
+    inwardX = -1;
+    arrow = '→';
+  } else if (outside.y <= 0) {
+    inwardY = 1;
+    arrow = '↑';
+  } else {
+    inwardY = -1;
+    arrow = '↓';
+  }
+  const radius = Math.min(16, Math.max(9, scale * 0.6));
+  const offset = Math.max(1.5, radius * 1.6 / scale);
+  const x = screenX(outside.x + 0.5 + inwardX * offset);
+  const y = screenY(outside.y + 0.5 + inwardY * offset) - radius - scale * 0.6;
+  return { x, y, radius, arrow };
+}
+
+/**
+ * Marks where the road leaves the map: a globe badge and "To the outside world".
+ *
+ * @returns {void}
+ */
+function drawOutsideMarker() {
+  const context = view.context;
+  const colors = app.colors;
+  const marker = outsideMarker();
+  if (marker.x < -200 || marker.y < -60 || marker.x > view.width + 200 || marker.y > view.height + 60) {
+    return;
+  }
+  context.fillStyle = colors.panel;
+  context.strokeStyle = colors.ink;
+  context.lineWidth = 2;
+  if (app.selected && app.selected.kind === 'world') {
+    context.strokeStyle = colors['map-select'];
+    context.lineWidth = 3;
+  }
+  context.beginPath();
+  context.arc(marker.x, marker.y, marker.radius, 0, Math.PI * 2);
+  context.fill();
+  context.stroke();
+  drawEmoji(context, '🌍', marker.x, marker.y, marker.radius * 1.3);
+  const label = `To the outside world ${marker.arrow}`;
+  context.font = `700 12px ${BODY_FONT}`;
+  const labelWidth = context.measureText(label).width;
+  let labelX = marker.x - marker.radius - 6 - labelWidth / 2;
+  if (marker.arrow === '←') {
+    labelX = marker.x + marker.radius + 6 + labelWidth / 2;
+  }
+  drawHaloLabel(label, labelX, marker.y - 7, 12);
+}
+
+/**
+ * Shows the name of the building under the pointer, when it isn't already labelled.
+ *
+ * @returns {void}
+ */
+function drawHoverLabel() {
+  const hover = view.hover;
+  const point = view.hoverPoint;
+  if (!hover || !point || hover.kind === 'world' || view.drag) {
+    return;
+  }
+  const context = view.context;
+  const colors = app.colors;
+  let text = hover.name;
+  if (hover.kind === 'firm' && !hover.open) {
+    text += ' · closed';
+  }
+  context.font = `700 12px ${BODY_FONT}`;
+  const width = context.measureText(text).width + 14;
+  const left = Math.min(view.width - width - 4, point.x + 14);
+  const top = Math.max(4, point.y - 30);
+  context.fillStyle = colors.panel;
+  context.strokeStyle = colors.line;
+  context.lineWidth = 1;
+  context.beginPath();
+  context.roundRect(left, top, width, 22, 6);
+  context.fill();
+  context.stroke();
+  context.fillStyle = colors.text;
+  context.textAlign = 'left';
+  context.textBaseline = 'middle';
+  context.fillText(text, left + 7, top + 11.5);
+}

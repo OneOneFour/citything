@@ -1,0 +1,526 @@
+// controls.js: The top bar (play and pause, speed, the day and the town's key numbers), the tabs, and the tool palette
+// docked beside the map: open a business, build homes, shocks, find anything, the town picker and debug actions. Each
+// tool opens a small panel (a flyout) next to the palette.
+
+import {
+  BUSINESS_TYPES, HOMES, HOME_TYPES, QUALITY_KEYS, STARTING_TOWNS, actions, businesses, households, townMoney,
+  typeQualities,
+} from '../sim/index.js';
+import { app } from './state.js';
+import { money, percentText, qualityName } from './format.js';
+import { isVisible } from './relations.js';
+import { outsideMarketHtml, setHtml } from './panels.js';
+import { selectNode } from './selection.js';
+
+// the most businesses the player can have in town at once (as before: the three utilities and twelve more)
+const MOST_BUSINESSES = 15;
+
+const hooks = {
+  onReset: null,
+  onBuilt: null,
+  onAction: null,
+  onView: null,
+};
+
+/**
+ * Finds an element by CSS selector.
+ *
+ * @param {string} selector - the selector
+ * @returns {HTMLElement} the element
+ */
+function element(selector) {
+  return document.querySelector(selector);
+}
+
+/**
+ * Sets up every control.
+ *
+ * @param {object} options - what the controls call back
+ * @param {function(): void} options.onReset - start over with the chosen town
+ * @param {function(object): void} options.onBuilt - a business opened or homes built (to select and pan to)
+ * @param {function(): void} options.onAction - after any action (to refresh the news and buttons)
+ * @param {function(string): void} options.onView - a tab was chosen
+ * @returns {void}
+ */
+export function initControls(options) {
+  hooks.onReset = options.onReset;
+  hooks.onBuilt = options.onBuilt;
+  hooks.onAction = options.onAction;
+  hooks.onView = options.onView;
+  initClock();
+  initTabs();
+  initPalette();
+  initOpenTool();
+  initBuildTool();
+  initShocksTool();
+  initTownTool();
+  initFindTool();
+  initDebugTool();
+}
+
+// ----- Top bar ----------------------------------------------------------------------------------------------------------
+
+/**
+ * Sets up play and pause and the speed slider.
+ *
+ * @returns {void}
+ */
+function initClock() {
+  const play = element('#play');
+  play.addEventListener('click', function () {
+    app.playing = !app.playing;
+    let label = 'Pause';
+    let icon = '⏸';
+    if (!app.playing) {
+      label = 'Play';
+      icon = '▶';
+    }
+    play.querySelector('.pl').textContent = label;
+    play.querySelector('.pi').textContent = icon;
+    play.setAttribute('aria-pressed', String(!app.playing));
+  });
+  element('#speed').addEventListener('input', function (event) {
+    app.speed = Number(event.target.value);
+    let unit = 'days';
+    if (app.speed === 1) {
+      unit = 'day';
+    }
+    element('#speed-out').textContent = `${app.speed} ${unit}/s`;
+  });
+}
+
+/**
+ * Shows the town's key numbers in the top bar: day, households, out of work, money in town, net from outside a day,
+ * average wellbeing (30-day averages), and a warning if the money check ever failed.
+ *
+ * @returns {void}
+ */
+export function renderStats() {
+  const town = app.town;
+  const all = households(town);
+  const recent = town.history.slice(-30);
+  /**
+   * A 30-day average of one of the history's columns.
+   *
+   * @param {string} key - the column
+   * @returns {number} the average
+   */
+  function average(key) {
+    let total = 0;
+    for (const row of recent) {
+      total += row[key];
+    }
+    return total / Math.max(1, recent.length);
+  }
+  element('#s-day').textContent = town.day;
+  element('#s-pop').textContent = all.length;
+  element('#s-unemp').textContent = all.filter(household => !household.job).length;
+  element('#s-money').textContent = money(townMoney(town));
+  const net = average('wIn') - average('wOut');
+  let sign = '+';
+  if (net < 0) {
+    sign = '−';
+  }
+  element('#s-net').textContent = sign + money(Math.abs(net));
+  element('#s-wb').textContent = percentText(average('wb'));
+  element('#s-check-box').hidden = Math.abs(town.conservationError || 0) < 1e-6;
+}
+
+// ----- Tabs -------------------------------------------------------------------------------------------------------------
+
+/**
+ * Sets up the tabs: a click or the arrow keys choose one.
+ *
+ * @returns {void}
+ */
+function initTabs() {
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  for (const tab of tabs) {
+    tab.addEventListener('click', function () {
+      showView(tab.dataset.view);
+    });
+    tab.addEventListener('keydown', function (event) {
+      let step = 0;
+      if (event.key === 'ArrowRight') {
+        step = 1;
+      } else if (event.key === 'ArrowLeft') {
+        step = -1;
+      }
+      if (!step) {
+        return;
+      }
+      event.preventDefault();
+      const next = tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length];
+      next.focus();
+      showView(next.dataset.view);
+    });
+  }
+}
+
+/**
+ * Shows one tab: the map and the graph share the workspace (with the palette); the other tabs are pages.
+ *
+ * @param {string} view - 'map', 'graph', 'prices', 'numbers' or 'how'
+ * @returns {void}
+ */
+export function showView(view) {
+  app.view = view;
+  for (const tab of document.querySelectorAll('[role="tab"]')) {
+    const selected = tab.dataset.view === view;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = -1;
+    if (selected) {
+      tab.tabIndex = 0;
+    }
+  }
+  const inWorkspace = view === 'map' || view === 'graph';
+  element('#workspace').hidden = !inWorkspace;
+  element('#view-map').hidden = view !== 'map';
+  element('#view-graph').hidden = view !== 'graph';
+  for (const page of document.querySelectorAll('.page')) {
+    page.hidden = page.id !== 'view-' + view;
+  }
+  if (!inWorkspace) {
+    closeFlyout();
+  }
+  hooks.onView(view);
+}
+
+// ----- The palette ------------------------------------------------------------------------------------------------------
+
+/**
+ * Sets up the palette: each tool button opens its flyout (and closes any other); clicking elsewhere closes it.
+ *
+ * @returns {void}
+ */
+function initPalette() {
+  for (const button of document.querySelectorAll('.tool')) {
+    button.addEventListener('click', function () {
+      const flyout = element('#' + button.getAttribute('aria-controls'));
+      const opening = flyout.hidden;
+      closeFlyout();
+      if (opening) {
+        openFlyout(button, flyout);
+      }
+    });
+  }
+  document.addEventListener('pointerdown', function (event) {
+    const inside = event.target.closest('.flyout') || event.target.closest('.tool');
+    if (!inside) {
+      closeFlyout();
+    }
+  });
+}
+
+/**
+ * Opens a tool's flyout beside its button and moves focus into it.
+ *
+ * @param {HTMLElement} button - the tool's button
+ * @param {HTMLElement} flyout - its flyout
+ * @returns {void}
+ */
+function openFlyout(button, flyout) {
+  button.setAttribute('aria-expanded', 'true');
+  flyout.hidden = false;
+  const workspace = element('#workspace').getBoundingClientRect();
+  const buttonBox = button.getBoundingClientRect();
+  if (window.matchMedia('(max-width: 720px)').matches) {
+    flyout.style.top = '';
+  } else {
+    const top = Math.min(buttonBox.top - workspace.top, workspace.height - flyout.offsetHeight - 8);
+    flyout.style.top = Math.max(8, top) + 'px';
+  }
+  if (flyout.id === 'fly-debug') {
+    renderDebugTool();
+  }
+  if (flyout.id === 'fly-find') {
+    syncFind();
+  }
+  const first = flyout.querySelector('select, button, input');
+  if (first) {
+    first.focus();
+  }
+}
+
+/**
+ * Closes the open flyout, if any, returning focus to its tool if focus was inside it.
+ *
+ * @returns {boolean} true if one was open
+ */
+export function closeFlyout() {
+  let closed = false;
+  for (const button of document.querySelectorAll('.tool[aria-expanded="true"]')) {
+    const flyout = element('#' + button.getAttribute('aria-controls'));
+    const hadFocus = flyout.contains(document.activeElement);
+    flyout.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+    if (hadFocus) {
+      button.focus();
+    }
+    closed = true;
+  }
+  return closed;
+}
+
+/**
+ * Hands a newly opened business or newly built homes to the page (to select and pan to), and refreshes.
+ *
+ * @param {object|null|undefined} node - what was built, or nothing if there was no room
+ * @returns {void}
+ */
+function built(node) {
+  hooks.onAction();
+  if (node) {
+    closeFlyout();
+    hooks.onBuilt(node);
+  }
+}
+
+/**
+ * Sets up "Open a business": every kind in the catalogue, at any quality all its lines have recipes for (or the best).
+ *
+ * @returns {void}
+ */
+function initOpenTool() {
+  const kind = element('#open-kind');
+  let options = '';
+  for (const [type, entry] of Object.entries(BUSINESS_TYPES)) {
+    options += `<option value="${type}">${entry.icons[0]} ${entry.label}</option>`;
+  }
+  kind.innerHTML = options;
+  kind.addEventListener('change', fillQualities);
+  fillQualities();
+  element('#a-open').addEventListener('click', function () {
+    const quality = element('#open-quality').value || undefined;
+    built(actions.open(app.town, kind.value, quality));
+  });
+}
+
+/**
+ * Fills the quality menu with the qualities every line of the chosen kind of business has a recipe for, and says what
+ * it costs to open.
+ *
+ * @returns {void}
+ */
+function fillQualities() {
+  const type = element('#open-kind').value;
+  const qualities = typeQualities(type).filter(Boolean);
+  const select = element('#open-quality');
+  if (qualities.length) {
+    let options = '<option value="">best quality</option>';
+    for (const quality of qualities) {
+      options += `<option value="${quality}">${qualityName(quality)}</option>`;
+    }
+    select.innerHTML = options;
+  } else {
+    select.innerHTML = '<option value="">no qualities</option>';
+  }
+  select.disabled = !qualities.length;
+  const entry = BUSINESS_TYPES[type];
+  let size = '';
+  if (entry.footprint) {
+    size = ` · takes ${entry.footprint[0]}×${entry.footprint[1]} tiles`;
+  }
+  element('#open-note').textContent = `Opens with ${money(entry.openingCost)} from a local investor or an outside company${size}. It goes on the free lot nearest the village centre.`;
+}
+
+/**
+ * Sets up "Build homes": a home type and a quality, priced as homes × build cost a home.
+ *
+ * @returns {void}
+ */
+function initBuildTool() {
+  const typeSelect = element('#build-type');
+  let options = '';
+  for (const [key, homeType] of Object.entries(HOME_TYPES)) {
+    let selected = '';
+    if (key === 'smallFlats') {
+      selected = ' selected';
+    }
+    let homesWord = 'homes';
+    if (homeType.homes === 1) {
+      homesWord = 'home';
+    }
+    options += `<option value="${key}"${selected}>${homeType.icon} ${homeType.label} (${homeType.homes} ${homesWord}, ${homeType.footprint[0]}×${homeType.footprint[1]})</option>`;
+  }
+  typeSelect.innerHTML = options;
+  typeSelect.addEventListener('change', fillBuildQualities);
+  fillBuildQualities();
+  element('#a-housing').addEventListener('click', function () {
+    built(actions.housing(app.town, element('#build-quality').value, typeSelect.value));
+  });
+}
+
+/**
+ * Fills the build quality menu, each with what the chosen home type costs at that quality.
+ *
+ * @returns {void}
+ */
+function fillBuildQualities() {
+  const homeType = HOME_TYPES[element('#build-type').value];
+  const select = element('#build-quality');
+  const chosen = select.value || 'standard';
+  let options = '';
+  for (const quality of QUALITY_KEYS) {
+    let selected = '';
+    if (quality === chosen) {
+      selected = ' selected';
+    }
+    const cost = HOMES.buildCostPerHome[quality] * homeType.homes;
+    options += `<option value="${quality}"${selected}>${qualityName(quality)} · ${money(cost)}</option>`;
+  }
+  select.innerHTML = options;
+}
+
+/**
+ * Sets up the shocks: timber prices crash, oil prices spike.
+ *
+ * @returns {void}
+ */
+function initShocksTool() {
+  element('#a-crash').addEventListener('click', function () {
+    actions.crash(app.town);
+    hooks.onAction();
+  });
+  element('#a-energy').addEventListener('click', function () {
+    actions.energy(app.town);
+    hooks.onAction();
+  });
+}
+
+/**
+ * Sets up the town picker and "Start over".
+ *
+ * @returns {void}
+ */
+function initTownTool() {
+  const select = element('#town');
+  let options = '';
+  for (const [key, town] of Object.entries(STARTING_TOWNS.towns)) {
+    let selected = '';
+    if (key === STARTING_TOWNS.default) {
+      selected = ' selected';
+    }
+    options += `<option value="${key}"${selected}>${town.label || key}</option>`;
+  }
+  select.innerHTML = options;
+  select.addEventListener('change', function () {
+    closeFlyout();
+    hooks.onReset();
+  });
+  element('#a-reset').addEventListener('click', function () {
+    closeFlyout();
+    hooks.onReset();
+  });
+}
+
+/**
+ * The starting town chosen in the town picker.
+ *
+ * @returns {string|undefined} its key
+ */
+export function chosenTown() {
+  return element('#town').value || undefined;
+}
+
+/**
+ * Sets up "Find": choosing anything from the list selects it, pans the map to it and moves focus into the card.
+ *
+ * @returns {void}
+ */
+function initFindTool() {
+  element('#find').addEventListener('change', function (event) {
+    const node = app.town.byId[event.target.value];
+    if (node) {
+      closeFlyout();
+      selectNode(node, { pan: true, focus: true });
+    }
+  });
+}
+
+/**
+ * Fills the "Find" list: businesses, homes, households and the outside world, in groups.
+ *
+ * @returns {void}
+ */
+export function syncFind() {
+  const town = app.town;
+  const groups = [
+    { label: 'Businesses', test: node => node.kind === 'firm' },
+    { label: 'Homes', test: node => node.kind === 'residence' },
+    { label: 'Households', test: node => node.kind === 'household' },
+    { label: 'Outside', test: node => node.kind === 'world' },
+  ];
+  let html = '<option value="">Choose…</option>';
+  for (const group of groups) {
+    const nodes = town.nodes.filter(node => isVisible(node) && !node.business && group.test(node));
+    if (!nodes.length) {
+      continue;
+    }
+    html += `<optgroup label="${group.label}">`;
+    for (const node of nodes) {
+      let selected = '';
+      if (node === app.selected) {
+        selected = ' selected';
+      }
+      let icon = '';
+      if (node.emoji) {
+        icon = node.emoji + ' ';
+      }
+      html += `<option value="${node.id}"${selected}>${icon}${node.name}</option>`;
+    }
+    html += '</optgroup>';
+  }
+  setHtml(element('#find'), html);
+}
+
+/**
+ * Sets up the debug actions on the selected business: force it closed, or bring in a worker.
+ *
+ * @returns {void}
+ */
+function initDebugTool() {
+  for (const button of document.querySelectorAll('#fly-debug [data-debug]')) {
+    button.addEventListener('click', function () {
+      const selected = app.selected;
+      if (!selected || selected.kind !== 'firm') {
+        return;
+      }
+      actions[button.dataset.debug](app.town, selected.id);
+      hooks.onAction();
+      renderDebugTool();
+    });
+  }
+}
+
+/**
+ * Draws the debug flyout (when open): which business the actions apply to, and the outside market's inertia.
+ *
+ * @returns {void}
+ */
+export function renderDebugTool() {
+  const flyout = element('#fly-debug');
+  if (flyout.hidden) {
+    return;
+  }
+  const selected = app.selected;
+  const isBusiness = Boolean(selected && selected.kind === 'firm' && selected.open);
+  let target = 'Select an open business on the map to use these.';
+  if (isBusiness) {
+    target = `On ${selected.name}:`;
+  }
+  element('#debug-target').textContent = target;
+  for (const button of flyout.querySelectorAll('[data-debug]')) {
+    button.disabled = !isBusiness;
+  }
+  setHtml(element('#debug-market'), outsideMarketHtml());
+}
+
+/**
+ * Enables or disables the buttons that depend on the town: opening a business needs room for one more.
+ *
+ * @returns {void}
+ */
+export function updateButtons() {
+  element('#a-open').disabled = businesses(app.town).length >= MOST_BUSINESSES;
+}
