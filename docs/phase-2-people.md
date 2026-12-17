@@ -163,6 +163,7 @@ Scale target: well over 1,000 people soon, up to ~100,000 later (maybe beyond JS
     - Businesses: **one meter per building**; the lines' use is added up, rounded up once a day, and split between lines by use.
     - **Attitudes and unlocks are fully personal** (each person draws their own).
     - **Rent is whole nights, and no debt for it.** A household that can't pay a whole night pays nothing and gets no night (sleeps rough). Debt for rent was considered and dropped (user, 2026-12-17): households leaving town in debt would break money conservation.
+    - Part B (merged): no budget reserve for the must-meet portions still to come (user: leave it). Households may still splurge on meals out and then go short when the grocery sells out; revisit once the pantry and buying through the day arrive.
     - Claude's defaults (not asked): storable leftovers carry over already in 2c-1 with §11's caps; upkeep and build costs = a base + per bedroom; rounding waste is a visible row in unit cost; wellbeing and work speed per person (the household's = the mean); groceries planned per person now, a shared pantry with 2c's groceries at home; a person's living share = their own cheapest diet + an equal share of home costs; the water works just drops parts; a weekly want missed today doesn't carry over; cash upkeep = today's parts cost in fixed dollars.
 - **2c-5.** Learned departure times, places' busy times and their slow spread (see 10c).
 - **2d.** Cards for people and households, the night tint, polish and docs.
