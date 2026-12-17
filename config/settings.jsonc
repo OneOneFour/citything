@@ -185,7 +185,8 @@
     // minutes); the other speed buttons are multiples of it.
     "standardMinutesPerSecond": 3,
     "economyAtHour": 3,
-    "walkKmPerHour": 5,
+    // walking speed on the roads; slower than real life (5) on purpose, so people can be followed at 1× (user, 2026-12-17)
+    "walkKmPerHour": 1.5,
     "tileMetres": 10,
     "arriveEarlyMinutes": 5,
     "lunch": {"from": 11.5, "to": 14, "minutes": 30, "minShiftHours": 4},

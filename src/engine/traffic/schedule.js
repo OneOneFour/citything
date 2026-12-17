@@ -441,7 +441,8 @@ function stopForCoffee(town, day, work, arriveBy, coffee) {
 
 /**
  * Lunch for a worker: at a time of their own in the lunch window, ~30 minutes at the household's meal place (and the
- * walks there and back, unless it's their own workplace), then back to work.
+ * walks there and back, unless it's their own workplace), then back to work. No lunch if the walks and the meal don't
+ * fit inside the window and the shift.
  *
  * @param {Town} town - the simulation state
  * @param {DayInProgress} day - the day so far (at work)
@@ -464,7 +465,12 @@ function takeLunch(town, day, meal, line, rng) {
     return;
   }
   const walk = walkMinutes(town, day.plan, work, meal.business);
-  const leave = drawnTime(rng, windowFrom, windowTo - minutes - 2 * walk);
+  const latestLeave = windowTo - minutes - 2 * walk;
+  // a lunch place too far to get there, eat and get back inside the break: skip lunch (2c: they eat twice after work)
+  if (latestLeave < windowFrom) {
+    return;
+  }
+  const leave = drawnTime(rng, windowFrom, latestLeave);
   if (!openThroughout(meal, leave + walk, leave + walk + minutes)) {
     return;
   }
