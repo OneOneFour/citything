@@ -105,7 +105,9 @@ The day's ledger feeds yesterday's totals into the slow layer at 03:00: served a
 
 ## Build order
 
-- **2a.** Remove transport (the need, the recipes' trips, the bus company). People as nodes: households of 1–2 adults, jobs per person. The economy still runs in daily batches.
+- **2a. Done.** Remove transport (the need, the recipes' trips, the bus company). People as nodes: households of 1–2 adults, jobs per person. The economy still runs in daily batches.
+  - Built: `Person` nodes (kind `person`) with their own traits and job; households with `members`, drawn from `households.mix`; traits combine per household (`combine`: portions and meals out summed, value of money averaged); income = members' wages; a household is out of work when nobody in it works. The bus company's workers moved to the grocery and diner. Shopping out of town is free to get to until 2c.
+  - People hold no cash (wages go to the household); job decisions go in the household's log under the person's name; a person's link opens their household's card until 2d. Coffee, power and water stay one amount per household for now.
 - **2b.** The traffic engine and the clock: one-minute ticks, schedules, routes on roads, people walking. The sim moves into a Web Worker with snapshots; people and the clock appear on the map. Purchases still settle in the daily batch.
 - **2c.** The economy through the day: production through opening hours, storage caps, orders and vans, purchases on arrival, groceries at home, walks to the road out, staggered lunch.
 - **2d.** Cards for people and households, the night tint, polish and docs.
