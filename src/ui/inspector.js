@@ -1202,7 +1202,7 @@ function visitorsNow(business) {
       const since = tripOf(town, personId);
       let sinceText = '';
       if (since && since.waitingSince !== null) {
-        sinceText = ` for ${shortNumber(town.clock - since.waitingSince)} minutes`;
+        sinceText = ` for ${Math.round(town.clock - since.waitingSince)} minutes`;
       }
       waitingRows.push(`<li><span class="face">⏳</span><span class="nm">${link(personId)}</span><span class="muted">waiting at ${nameOf(position.at)}${sinceText}: full here</span></li>`);
     }

@@ -480,7 +480,7 @@ function placePhrase(place) {
  * @param {Town} town - the simulation state
  * @param {{activity: string, moving: boolean, place: string}} position - where they are and what they're doing
  * @returns {string} e.g. 'walking to work at the Grocery', 'having lunch at the Diner', 'queueing at the Diner',
- *   'waiting at home until there's room at the Diner', 'at home'
+ *   'waiting at home: the Diner is full', 'at home'
  */
 export function activityText(town, position) {
   let place = town.byId[position.place];
@@ -494,7 +494,7 @@ export function activityText(town, position) {
     if (at && at.kind === 'residence') {
       atText = 'home';
     }
-    return `waiting at ${atText} until there's room at ${where}`;
+    return `waiting at ${atText}: ${where} is full`;
   }
   if (position.activity === 'queueing') {
     return `queueing at ${where}`;

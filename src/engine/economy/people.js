@@ -207,8 +207,8 @@ function errandsToGoOn(town, person) {
 
 /**
  * The minute a household plans its day: the fast step at least PLAN_AHEAD_MINUTES before its first worker has to set
- * off for work (or traffic.dayOffPlansAtHour for a household with nobody working early), never before the first fast
- * step after the rollover.
+ * off for work (or, for a household with nobody working early, a time of its own between traffic.dayOffPlans.from and
+ * .to, fixed by its id), never before the first fast step after the rollover.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household
@@ -218,7 +218,8 @@ function errandsToGoOn(town, person) {
 export function morningPlanMinute(town, household, rolloverClock) {
   const traffic = SETTINGS.traffic;
   const midnight = rolloverClock - minuteOfDay(rolloverClock);
-  let planAt = midnight + traffic.dayOffPlansAtHour * 60;
+  const window = (traffic.dayOffPlans.to - traffic.dayOffPlans.from) * 60;
+  let planAt = midnight + traffic.dayOffPlans.from * 60 + (hashText('plan|' + household.id) % Math.max(1, window));
   for (const person of membersOf(town, household)) {
     const shift = shiftOf(town, person, rolloverClock);
     if (!shift) continue;

@@ -55,13 +55,15 @@ export function slotNeedOf(option, wants) {
 /**
  * The ways to buy things today: for each good households shop for, each quality and set of properties on sale, the
  * household's usual place (a production line: a café's kitchen for its meals, its coffee bar for its cups); and goods
- * the outside world sells (groceries), bought out of town (a walk to the road out). May pick a new usual place.
+ * the outside world sells (groceries), bought out of town: a walk to the road out, so their price for choosing is the
+ * outside price plus the walk's time cost on each unit (outsideTimeCost), and tradePrice is what is paid. May pick a
+ * new usual place.
  *
  * @param {Town} town - the simulation state
  * @param {object} household - the household
  * @returns {Array<object>} the options with a price above 0. Each has key (also its usual place's key), good, quality,
  *   adds and addsKey (the properties its maker added), firm (the usual place's production line; null for out of
- *   town), price and q (satisfaction)
+ *   town), price (for choosing), tradePrice (out of town: what is paid) and q (satisfaction)
  */
 export function shopOptions(town, household) {
   const options = [];
@@ -86,15 +88,17 @@ export function shopOptions(town, household) {
     }
   }
 
+  const timeCost = outsideTimeCost(town, household);
   for (const good of SHOP_GOODS) {
     for (const quality of worldQualities('sells', good)) {
+      const tradePrice = importPrice(town, good, quality);
       options.push({
         key: 'outside:' + good + ':' + quality, good, quality, adds: {}, addsKey: '', firm: null,
-        price: importPrice(town, good, quality), q: satisfaction(quality),
+        price: tradePrice + timeCost, tradePrice, q: satisfaction(quality),
       });
     }
   }
-  return options.filter(option => option.price > 0);
+  return options.filter(option => option.tradePrice === undefined ? option.price > 0 : option.tradePrice > 0);
 }
 
 /**
@@ -589,8 +593,8 @@ export function mustMeetAmounts(wants) {
 
 /**
  * Plans a household's shopping for the day: works out its people's wants, its options and budget, and plans with
- * planShopping(). Nothing is bought yet. Out-of-town options carry the time the walk to the road out takes, as a cost
- * on each unit (outsideTimeCost), for the plan only. Returns the day's BASKET: the plan, the units planned for each
+ * planShopping(). Nothing is bought yet (out-of-town options carry the walk to the road out as a time cost on each
+ * unit, for choosing only: see shopOptions). Returns the day's BASKET: the plan, the units planned for each
  * person (items, bought on errands later in the day) and the tallies the day's purchases fill in.
  *
  * @param {Town} town - the simulation state
@@ -606,13 +610,6 @@ export function planShoppingDay(town, household, home, utilities) {
   const rates = todaysWants(town, household);
   const wants = drawTodaysWants(town, household, rates);
   const options = shopOptions(town, household);
-  const timeCost = outsideTimeCost(town, household);
-  for (const option of options) {
-    if (!option.firm) {
-      option.tradePrice = option.price;
-      option.price = option.price + timeCost;
-    }
-  }
   const budget = shoppingBudget(town, household, home, wants, options, utilities, pantryValue(household, options));
   const moneyValue = moneyValueToday(household);
   household.wantRates = rates;
@@ -641,7 +638,7 @@ export function planShoppingDay(town, household, home, utilities) {
   return {
     day: town.day, wants, options, optionsByKey, budget, moneyValue, plan, items, rowsByPerson, errands: [],
     had: {}, counted: {}, bought: [], outside: { units: 0, level: 0 }, turnedAway: {}, noTime: {}, unitsBought: {},
-    unavailable: {}, mustMeetLeft, mustMeetGot, moneyLeft: budget.total, plans: 1, setAside: {}, timeCost,
+    unavailable: {}, mustMeetLeft, mustMeetGot, moneyLeft: budget.total, plans: 1, setAside: {},
   };
 }
 
@@ -1111,12 +1108,16 @@ export function buyFromPlaces(town, household, option, units, maxSpend, clock, c
     if (usualFirst) {
       return usualFirst;
     }
-    return appeal(town, household, b, optionSatisfaction) - appeal(town, household, a, optionSatisfaction);
+    return appealByPlace.get(b) - appealByPlace.get(a);
   }
 
-  const places = linesMaking(town, option.good)
-    .filter(place => sameKind(place, option.quality, option.addsKey))
-    .sort(usualThenMostAppealing);
+  const places = linesMaking(town, option.good).filter(place => sameKind(place, option.quality, option.addsKey));
+  // each place's appeal, worked out once (in the order the places come) for sorting
+  const appealByPlace = new Map();
+  for (const place of places) {
+    appealByPlace.set(place, appeal(town, household, place, optionSatisfaction));
+  }
+  places.sort(usualThenMostAppealing);
 
   let unitsLeft = units;
   let cash = Math.max(0, Math.min(maxSpend, household.cash));

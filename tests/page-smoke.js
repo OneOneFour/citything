@@ -166,8 +166,8 @@ async function clickATab(client) {
 }
 
 // At ⅛× speed with the grocery's card open on its Store / Stockpile tab, moves the clock on hour by hour through one
-// day (the page keeps running at ⅛× in between) and reads the stock the card shows each time, after the card has
-// refreshed by itself: it should change through the day and fall at least once (shoppers buying), and match the
+// day (the page runs at ⅛× for a moment each time, then pauses) and reads the stock the card shows each time, after
+// the card has refreshed by itself: it should change through the day and fall at least once (shoppers buying), and match the
 // engine's own figure.
 async function watchGroceryStock(client) {
   const read = await client.send('Runtime.evaluate', {
@@ -187,12 +187,17 @@ async function watchGroceryStock(client) {
       const readings = [];
       for (let hour = 0; hour <= 13; hour++) {
         if (hour > 0) page.advanceMinutes(town, 60);
+        // paused while the card refreshes and is read, so a big purchase (a pantry's worth) can't fall in between
+        page.app.playing = true;
+        await wait(300);
+        page.app.playing = false;
         await wait(700);
         const cell = document.querySelector('#card .card-panel .ledger.kept td.num b');
         const shown = cell ? Number(cell.textContent.replace(/[^0-9.]/g, '')) : null;
         const line = grocery.lines[0];
         readings.push({ time: document.querySelector('#s-time').textContent, shown, engine: Math.round(page.stockAt(town, line, town.clock)) });
       }
+      page.app.playing = true;
       page.setSpeed('1');
       page.app.inspectorTabs.business = 'overview';
       return JSON.stringify({ found: true, name: grocery.name, readings });

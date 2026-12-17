@@ -268,9 +268,13 @@ function runDue(town, item, now, events) {
   if (item.type === 'depart') {
     tryToSetOff(town, trip, now, events);
   } else if (item.type === 'arrive') {
+    let waited = 0;
+    if (trip.waitingSince !== null) {
+      waited = trip.setOffAt - trip.waitingSince;
+    }
     events.push({
-      type: 'arrived', person: trip.person, seq: trip.seq, place: trip.to, minute: now,
-      waited: trip.setOffAt - trip.leaveAt, queued: trip.serveAt - trip.arriveAt, walked: trip.walk,
+      type: 'arrived', person: trip.person, seq: trip.seq, place: trip.to, minute: now, waited,
+      queued: trip.serveAt - trip.arriveAt, walked: trip.walk,
     });
     if (trip.finishAt !== null) {
       scheduleOrRun(town, trip.finishAt, { type: 'finish', person: trip.person, seq: trip.seq }, now, events);
@@ -296,7 +300,7 @@ function tryToSetOff(town, trip, now, events) {
   const plan = plannedTrip(town, trip, now);
   const waitedSoFar = trip.waitingSince === null ? 0 : now - trip.waitingSince;
   const giveUpWaiting = waitedSoFar >= traffic.maxWaitMinutes;
-  if (plan.full && !giveUpWaiting) {
+  if ((plan.full || !roomOnTheRoads(town, now)) && !giveUpWaiting) {
     if (trip.waitingSince === null) {
       trip.waitingSince = now;
       let waiting = state.waiting.get(trip.line);
@@ -559,6 +563,18 @@ export function lineVisitors(town, lineId, clock) {
  */
 export function tripOf(town, personId) {
   return trafficStateOf(town).trips.get(personId) || null;
+}
+
+/**
+ * Whether there's room on the roads for one more walker: the hook for step 2c-4's traffic cap (traffic.maxTrafficAgents,
+ * 0 = no cap), which will count vans too and decide who waits. Until then there's always room.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} now - the moment
+ * @returns {boolean} true (2c-4 will compare walkersOnTheRoads with the cap)
+ */
+function roomOnTheRoads(town, now) {
+  return true;
 }
 
 /**

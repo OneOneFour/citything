@@ -6,8 +6,8 @@
   // the income left after rent, utilities and that + budgetShareOfSavings of savings above savingsReserve, never more
   // than the cash in hand. Money left over is worth something: a household pays for more only if each extra dollar buys
   // at least its moneyValue trait of satisfaction (a portion's worth = 1), scaled by $100 ÷ its daily income (never less
-  // than incomeFloor). Goods the outside world sells (groceries) can also be bought out of town, at the outside price and
-  // free to get to for now (Phase 2's walking will make it a walk to the road out).
+  // than incomeFloor). Goods the outside world sells (groceries) can also be bought out of town, at the outside price: a
+  // walk to the road out (see pantry for the time it costs). Groceries already at home (the pantry) count first.
   "shopping": {
     "incomeFloor": 30,
     "budgetShareOfSpare": 0.5,
@@ -20,8 +20,9 @@
   // feed "contentment" are met), smoothed over smoothingDays.
   "wellbeing": {"smoothingDays": 10, "contentmentShare": 0.15},
 
-  // appeal = −priceWeight·log(price) + satisfactionWeight·satisfaction + tastes − busyWeight·(how often it was too busy).
-  // A place must beat the current one by the switching cost.
+  // appeal = −priceWeight·log(price) + satisfactionWeight·satisfaction + tastes − busyWeight·(how often it was sold out
+  // when they came to buy) − travel.appealWeight·(1 − how trips there feel; see travel). A place must beat the current
+  // one by the switching cost.
   "choice": {
     "priceWeight": 3,
     "satisfactionWeight": 3,
@@ -184,17 +185,20 @@
 
   // THE CLOCK (step 2c-2). Time runs in game minutes, and one scheduler runs everything in game-time order (ties in a
   // fixed order), so the result is the same at any speed, frame rate or chunking. Four clocks, all tunable:
-  //   traffic        every trafficStepMinutes: people moving (in 2c-2 still worked out from each day's plan)
-  //   fast economy   every fastEconomyStepMinutes: lines settle what they've made so far, and the purchases of
-  //                  everyone whose visit fell in the last step are settled against what the place has then
+  //   traffic        every trafficStepMinutes: people set off (checking there's room first), arrive and finish their
+  //                  stays, and the economy hears of it (people then think what to do next)
+  //   fast economy   every fastEconomyStepMinutes: households due to plan their day plan it, everyone whose time to
+  //                  think has come decides (buying what they set off for, there and then), and lines settle what
+  //                  they've made so far
   //   slow economy   once a day for each household, business and rented home, at its own minute of the day (from its
   //                  id): prices, wages, hiring and layoffs, closing; jobs, homes, leaving; plus the town's own minute
   //                  for newcomers, new businesses and repairs
   //   tendencies     about every tendenciesEveryDays, on a day and minute of its own: the outside culture's drift
   // and once a day, at rolloverAtHour (03:00, a quiet hour: every line is shut), the ROLLOVER: bookkeeping only. It
   // closes the day (what lines made and wasted, inputs and power and water billed in whole units, dividends and
-  // savings, people's needs scored, the 30-day averages, history and the money check) and opens the next (wages, rent
-  // and utilities, what each line can make, each household's plan, and everyone's walk on the map).
+  // savings, people's needs scored, tonight's cooking from the pantry, the 30-day averages, history and the money
+  // check) and opens the next (wages, rent and utilities, what each line can make). Each household plans its shopping
+  // later, in the morning, at a fast step of its own (see traffic).
   "clock": {
     // how fast the clock runs at 1×, in game minutes per real second (3 = a day in 8 real minutes, 4 = 6 minutes, 12 = 2
     // minutes); the other speed buttons are multiples of it.
@@ -242,8 +246,9 @@
     "coffeeMinutes": 5,
     "shopMinutes": 15,
     "errands": {"from": 9.5, "to": 11},
-    // a household with nobody setting off for work earlier plans its day's shopping at this hour
-    "dayOffPlansAtHour": 7,
+    // a household with nobody setting off for work earlier plans its day's shopping at a time of its own (fixed by its
+    // id) between these hours, so the plans are spread over the morning
+    "dayOffPlans": {"from": 6, "to": 8},
     // the longest break from work for an errand that fits nowhere else (the walks and the stay); an errand that can't
     // be fitted in at all today isn't bought, and the household plans again without it
     "maxBreakMinutes": 90,
