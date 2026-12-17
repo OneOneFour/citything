@@ -1,11 +1,11 @@
 // day.js: One day: step() runs the day's phases in order, then slowLayer() makes the decisions. Making and selling are
 // done by production lines (each business's lines, in business order); money paid out to owners is the business's.
 
-import { FOOD_SECTORS, LOCAL_MATERIALS, SERVICES, SETTINGS, isExporter, materialOf, recipeOf } from './config.js';
+import { FOOD_GOODS, LOCAL_MATERIALS, SETTINGS, UTILITIES, isExporter, materialOf, productOf, recipeOf } from './config.js';
 import { updateWorld } from './world.js';
 import { updateCulture } from './town.js';
 import {
-  businesses, households, isOpen, isService, productionLines, residences, sellers, staffOf, townMoney,
+  businesses, households, isOpen, isUtility, productionLines, residences, sellers, staffOf, townMoney,
 } from './queries.js';
 import { pay, ship, updateAverages } from './ledger.js';
 import {
@@ -33,7 +33,7 @@ export function step(town) {
   const moneyBefore = townMoney(town);
   updateWorld(town);
   updateCulture(town);
-  for (const good of SERVICES) {
+  for (const good of UTILITIES) {
     town.svcDemandT[good] = 0;
   }
   const allHouseholds = households(town);
@@ -41,7 +41,7 @@ export function step(town) {
   const openLines = productionLines(town).filter(isOpen);
   resetDailyCounters([...openLines, ...residences(town)]);
 
-  // 1. what each line can make today (size, staff × speed, inputs × yield), and its yield
+  // 1. what each line can make today (output cap, staff × speed, inputs × yield), and its yield
   planToday(town, allHouseholds, openLines);
 
   // 2. wages: the price of labour, each line paying its own staff its own wage (from the business's till)
@@ -53,13 +53,13 @@ export function step(town) {
 
   // 3. lines that can export make all they can, if the outside price covers what a unit's inputs cost (otherwise they
   // make only what the town buys); those that use a local material take delivery of it first
-  const exporters = openLines.filter(line => !isService(line) && isExporter(line));
+  const exporters = openLines.filter(line => !isUtility(line) && isExporter(line));
   startExports(town, exporters);
 
   // 4. households buy shelter, services and food; shops sell up to their capacity
   const room = {};
   for (const line of openLines) {
-    if (FOOD_SECTORS.includes(line.sector)) room[line.id] = line.plan;
+    if (FOOD_GOODS.includes(productOf(line))) room[line.id] = line.plan;
   }
   const shuffled = [...allHouseholds].sort(() => town.rng() - 0.5);
   for (const household of shuffled) {
@@ -68,12 +68,12 @@ export function step(town) {
 
   // 5. lines that sell in town take delivery of the materials they actually used; then their suppliers know what they
   // sold. Exporters send whatever the town didn't buy to the outside world.
-  const sellsInTown = openLines.filter(line => !isService(line) && !isExporter(line));
+  const sellsInTown = openLines.filter(line => !isUtility(line) && !isExporter(line));
   finishMaking(town, sellsInTown, exporters);
 
   // 6. every line buys the rest of its recipe for what it made: utility units, and qualityless imports
   buyRestOfRecipes(town, openLines);
-  for (const good of SERVICES) {
+  for (const good of UTILITIES) {
     town.svcDemand[good] += (town.svcDemandT[good] - town.svcDemand[good]) / SETTINGS.utilities.demandSmoothingDays;
   }
   maintainHomes(town);
@@ -128,13 +128,13 @@ function planToday(town, allHouseholds, openLines) {
   }
   settleUtilities(town);
   for (const line of openLines) {
-    if (!isService(line)) planCapacity(town, line);
+    if (!isUtility(line)) planCapacity(town, line);
   }
   for (const good in LOCAL_MATERIALS) {
     reserveMaterial(town, good);
   }
   for (const line of openLines) {
-    if (FOOD_SECTORS.includes(line.sector)) planProduction(town, line);
+    if (FOOD_GOODS.includes(productOf(line))) planProduction(town, line);
   }
 }
 
@@ -174,7 +174,7 @@ function startExports(town, exporters) {
 function finishMaking(town, sellsInTown, exporters) {
   for (const line of sellsInTown) {
     if (materialOf(recipeOf(line))) {
-      if (FOOD_SECTORS.includes(line.sector)) {
+      if (FOOD_GOODS.includes(productOf(line))) {
         line.made = line.plan;
       } else {
         line.made = line.servedT;
@@ -207,16 +207,16 @@ function finishMaking(town, sellsInTown, exporters) {
  */
 function buyRestOfRecipes(town, openLines) {
   for (const line of openLines) {
-    if (!isService(line)) buyRecipe(town, line, line.made || 0);
+    if (!isUtility(line)) buyRecipe(town, line, line.made || 0);
   }
   for (const line of openLines) {
-    if (isService(line)) {
+    if (isUtility(line)) {
       line.made = line.servedT;
       buyRecipe(town, line, line.made);
     }
   }
   for (const line of openLines) {
-    if (isService(line) && isExporter(line)) {
+    if (isUtility(line) && isExporter(line)) {
       noteExportPays(town, line);
       if (line.exportPays && line.left > 1e-6) {
         const spare = line.left;

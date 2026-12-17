@@ -1,7 +1,7 @@
 // choice.js: Choosing a place: appeal (price, quality, taste), and each household's usual shop or restaurant.
 
 import { SETTINGS, satisfaction } from './config.js';
-import { isOpen, sectorBusinesses } from './queries.js';
+import { isOpen, linesMaking } from './queries.js';
 
 /**
  * A household's lasting personal taste for a place, drawn the first time it is asked for and kept. It is a Gumbel
@@ -45,48 +45,48 @@ export function appeal(town, household, node, sat, awayFrac) {
   return priceTerm + satisfactionTerm + placeTaste + personalTaste - busyTerm;
 }
 
-// For each kind of food, quality and speciality, a household has a usual place: a business's production line making
-// that kind (household.usual holds the line's id). How much it buys there is planFood's job.
+// For each kind of food (or coffee), quality and cuisine, a household has a usual place: a business's production line
+// making that kind (household.usual holds the line's id). How much it buys there is planFood's job.
 
 /**
  * The key a household's usual place (and how often it was too busy) is stored under.
  *
- * @param {string} sector - e.g. 'restaurant'
+ * @param {string} good - e.g. 'meals'
  * @param {string|null} quality - e.g. 'good'
- * @param {string|null} spec - the speciality, e.g. 'bistro', or null
- * @returns {string} e.g. 'restaurant:good:bistro'
+ * @param {string|null} cuisine - e.g. 'french', or null for goods without one
+ * @returns {string} e.g. 'meals:good:french'
  */
-export function usualKey(sector, quality, spec) {
-  return sector + ':' + quality + ':' + (spec || '');
+export function usualKey(good, quality, cuisine) {
+  return good + ':' + quality + ':' + (cuisine || '');
 }
 
 /**
- * Whether a production line makes this quality and speciality.
+ * Whether a production line makes this quality and cuisine.
  *
  * @param {Line} line - the production line
  * @param {string|null} quality - e.g. 'good'
- * @param {string|null} spec - the speciality, e.g. 'bistro', or null
+ * @param {string|null} cuisine - e.g. 'french', or null
  * @returns {boolean} true if it matches both
  */
-export function sameKind(line, quality, spec) {
-  return line.quality === quality && (line.spec || null) === (spec || null);
+export function sameKind(line, quality, cuisine) {
+  return line.quality === quality && (line.cuisine || null) === (cuisine || null);
 }
 
 /**
- * The most appealing open production line of one sector, quality and speciality for a household. The household's
- * current place gets a bonus (the cost of switching), so people don't hop between near-identical shops.
+ * The most appealing open production line making one good, at one quality and cuisine, for a household. The
+ * household's current place gets a bonus (the cost of switching), so people don't hop between near-identical shops.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - who is choosing
- * @param {string} sector - e.g. 'restaurant'
+ * @param {string} good - e.g. 'meals'
  * @param {string|null} quality - e.g. 'good'; null for goods without a quality
  * @param {Line|null} current - the household's current place, if any
- * @param {string|null} spec - the speciality, e.g. 'bistro', or null
+ * @param {string|null} cuisine - e.g. 'french', or null
  * @returns {Line|null} the chosen line, or null if none is open
  */
-export function choose(town, household, sector, quality, current, spec) {
-  const key = usualKey(sector, quality, spec);
-  const options = sectorBusinesses(town, sector).filter(line => sameKind(line, quality, spec));
+export function choose(town, household, good, quality, current, cuisine) {
+  const key = usualKey(good, quality, cuisine);
+  const options = linesMaking(town, good).filter(line => sameKind(line, quality, cuisine));
   if (!options.length) {
     return null;
   }
@@ -110,23 +110,23 @@ export function choose(town, household, sector, quality, current, spec) {
 }
 
 /**
- * A household's usual place for one sector, quality and speciality. It keeps its usual place while that is open and
- * still sells the same kind; otherwise it chooses a new one and starts afresh on how often it was too busy.
+ * A household's usual place for one good, quality and cuisine. It keeps its usual place while that is open and still
+ * sells the same kind; otherwise it chooses a new one and starts afresh on how often it was too busy.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - whose usual place
- * @param {string} sector - e.g. 'restaurant'
+ * @param {string} good - e.g. 'meals'
  * @param {string|null} quality - e.g. 'good'
- * @param {string|null} spec - the speciality, e.g. 'bistro', or null
+ * @param {string|null} cuisine - e.g. 'french', or null
  * @returns {Line|null} the usual place's production line, or null if none is open
  */
-export function usualFirm(town, household, sector, quality, spec) {
-  const key = usualKey(sector, quality, spec);
+export function usualFirm(town, household, good, quality, cuisine) {
+  const key = usualKey(good, quality, cuisine);
   const current = town.byId[household.usual[key]];
-  if (isOpen(current) && sameKind(current, quality, spec)) {
+  if (isOpen(current) && sameKind(current, quality, cuisine)) {
     return current;
   }
-  const place = choose(town, household, sector, quality, null, spec);
+  const place = choose(town, household, good, quality, null, cuisine);
   if (place) {
     household.usual[key] = place.id;
   } else {

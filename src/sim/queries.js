@@ -5,7 +5,7 @@
 // again is free. Results that callers may sort or edit (staff, vacancies, free homes) are handed out as copies. The
 // others are shared, so callers must not change them in place.
 
-import { GOODS, QUALITY_KEYS, SECTORS, SERVICES, productOf } from './config.js';
+import { GOODS, QUALITY_KEYS, isUtilityGood, productOf } from './config.js';
 import { exportPrice, importPrice } from './world.js';
 
 export const NO_NODES = Object.freeze([]);
@@ -140,28 +140,29 @@ export function isOpen(business) {
 }
 
 /**
- * Whether a production line is a utility's (its sector is marked as a service in economy.jsonc).
+ * Whether a production line is a utility's: its product is marked as a utility in economy.jsonc (power, water,
+ * transport).
  *
- * @param {Line} business - a production line (or, through the inspector's compatibility layer, a business)
- * @returns {boolean} true if it's a utility (power, water, transport)
+ * @param {Line} line - a production line (or, through the inspector's compatibility layer, a business)
+ * @returns {boolean} true if it makes a utility good
  */
-export function isService(business) {
-  return business.kind === 'firm' && Boolean(SECTORS[business.sector].service);
+export function isUtility(line) {
+  return line.kind === 'firm' && Boolean(line.recipeKey) && isUtilityGood(productOf(line));
 }
 
 /**
- * The open production lines of one sector, in business order (then line order).
+ * The open production lines that make one good, in business order (then line order).
  *
  * @param {Town} town - the simulation state
- * @param {string} sector - a sector's key, e.g. 'grocery'
- * @returns {Array<Line>} the open lines of that sector (shared; don't edit)
+ * @param {string} good - a good's key, e.g. 'groceries'
+ * @returns {Array<Line>} the open lines making it (shared; don't edit)
  */
-export function sectorBusinesses(town, sector) {
-  const bySector = cachedQuery(town, 'bySector', function () {
+export function linesMaking(town, good) {
+  const byProduct = cachedQuery(town, 'byProduct', function () {
     const openLines = productionLines(town).filter(line => line.open);
-    return groupBy(openLines, line => line.sector);
+    return groupBy(openLines, line => productOf(line));
   });
-  return bySector.get(sector) || NO_NODES;
+  return byProduct.get(good) || NO_NODES;
 }
 
 // --- jobs and homes
@@ -362,7 +363,7 @@ export function decide(town, node, text) {
  * @returns {number} the share that arrives, from 0 to 1
  */
 export function availabilityOf(town, good) {
-  if (SERVICES.includes(good)) return town.avail[good];
+  if (isUtilityGood(good)) return town.avail[good];
   return 1;
 }
 
@@ -375,7 +376,7 @@ export function availabilityOf(town, good) {
  * @returns {number} the price per unit today, in $
  */
 export function inputPrice(town, good) {
-  if (SERVICES.includes(good)) return town.svcPrice[good];
+  if (isUtilityGood(good)) return town.svcPrice[good];
   return importPrice(town, good);
 }
 

@@ -5,7 +5,7 @@
 // A business runs one or more PRODUCTION LINES (Line): each makes one product by one recipe, with its own staff, wage,
 // price, capacity and daily tallies. The business holds what the lines share: one till (cash), one owner, one quality,
 // open or closed together, its place on the map and its decision log. A line is not a node of the town (it isn't in
-// town.nodes), but it is in town.byId under its own id ('n12:main'), so jobs, payments and sales can name it; its
+// town.nodes), but it is in town.byId under its own id ('n12:kitchen'), so jobs, payments and sales can name it; its
 // shared fields read and write the business's (FORWARDED_TO_BUSINESS).
 //
 // TRACKED fields are the ones the town's queries depend on (who works where, who lives where, which businesses are open,
@@ -94,8 +94,9 @@ defineTrackedFields(Entity.prototype, TRACKED_FIELDS);
 export class Household extends Entity {}
 
 /**
- * A business (shop, restaurant, farm, utility, exporter): runs one or more production lines (for now always one), all
- * at the business's quality and paid from its one till. kind 'firm'.
+ * A business (shop, restaurant, farm, utility, exporter) of one kind from the business catalogue (its type): runs one
+ * production line for each line of its catalogue entry, all at the business's quality and paid from its one till.
+ * kind 'firm'.
  */
 export class Business extends Entity {
   /**
@@ -111,7 +112,7 @@ export class Business extends Entity {
 // each of these per-line fields reads the business's first line (business.lines[0]). Only the page should use them; the
 // simulation works on lines. To be removed when the inspector shows lines (Stage 3).
 export const INSPECTOR_LINE_FIELDS = [
-  'sector', 'spec', 'profile', 'wanted', 'wage', 'price', 'cost', 'target', 'util', 'vacantDays', 'expectUnits',
+  'recipeKey', 'cuisine', 'profile', 'wanted', 'wage', 'price', 'cost', 'target', 'util', 'vacantDays', 'expectUnits',
   'exportPays', 'exportInputs', 'plan', 'cr', 'demEMA', 'made', 'capT', 'capPlan', 'capEMA', 'servedT', 'servedEMA',
   'unmetT', 'unmetEMA', 'wasteT', 'revEMA', 'inputs', 'from', 'left', 'eff', 'speed', 'inputScale', 'ingredientFactors',
   'limitBy', 'wdpu', 'secondaryY', 'ph', 'status',
@@ -126,8 +127,8 @@ for (const field of INSPECTOR_LINE_FIELDS) {
 }
 
 /**
- * A production line inside a business: one recipe (its sector, speciality and profile), its own staff (households
- * whose job is its id), wage, price, capacity and today's tallies. Lines of one business hire, set wages and set prices
+ * A production line inside a business: one recipe (its recipeKey, cuisine and profile: its set-up from the business
+ * catalogue), its own staff (households whose job is its id), wage, price, capacity and today's tallies. Lines of one business hire, set wages and set prices
  * separately, but share the business's till, owner, quality and open/closed state (FORWARDED_TO_BUSINESS).
  *
  * Its own money tallies (paidInT and paidOutT: what it was paid and what it paid today) give its profit. Dividends,
@@ -137,7 +138,7 @@ export class Line extends Tracked {
   /**
    * @param {TownIndex} index - the town's query cache
    * @param {Business} business - the business it belongs to
-   * @param {string} key - its name within the business, e.g. 'main'; its id is the business's id, ':' and the key
+   * @param {string} key - its name within the business, e.g. 'kitchen'; its id is the business's id, ':' and the key
    */
   constructor(index, business, key) {
     super(index);

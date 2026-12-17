@@ -96,8 +96,8 @@
   // offer); every worker then checks the open jobs at once, and leaves for one that pays more. A business with no staff
   // offers poachPremium over the town's median wage only when it has to poach (nobody out of work, no free home). Employers
   // counter-offer a worker leaving for better pay when they could pay all the staff they employ or want that much and
-  // still make money. Each sector's baseWage (economy.jsonc) is only the starting town's wage and a first guess for
-  // estimates before anyone in town has a job.
+  // still make money. Each line's baseWage (the business catalogue in economy.jsonc) is only the starting town's wage and a
+  // first guess for estimates before anyone in town has a job.
   "wages": {"startBelowLowest": 0.25, "raiseStep": 0.1, "raiseAfterVacantDays": 5, "cutShare": 0.1, "cutEveryDays": 30, "giveUpAfterDays": 60, "poachPremium": 0.12, "keepShare": 0.15},
 
   // A business hires when its staff are the limit, it isn't losing money, it could afford one more worker at its wage (see
@@ -114,8 +114,6 @@
   "layoffs": {"dailyChance": 0.04, "lossShareOfWage": 0.15, "spareShare": 0.25},
   "closing": {"cashBelow": -800, "lossDays": 30, "minAgeDays": 90, "goneAfterDays": 5},
   "dividends": {"buffer": 1500, "share": 0.15},
-  // New businesses vary this much either way on size, wage and markup.
-  "variation": {"share": 0.15},
 
   // Condition falls by decayPerDay times the share of the day's upkeep that wasn't paid. Owners pay upkeep when they can
   // afford it; outside owners pay only upkeepShare of it. Any owner repairs (back to 100%) when the quality it regains pays
@@ -142,9 +140,12 @@
     "fullHomesUnmet": 0.1
   },
 
-  // New businesses open only if someone could work there: more people out of work plus room for newcomers than jobs
-  // already open. Then: when nobody in town makes a local-only good (noneDailyChance), when every shop or restaurant of a quality
-  // is sold out and fully staffed (dailyChance), or when a missing quality looks profitable enough (newQualityDailyChance).
+  // Kinds of business with opensBySelf in the catalogue open by themselves, only if someone could work there: more people
+  // out of work plus room for newcomers than jobs already open. Then: when nobody in town sells meals (noneDailyChance: the
+  // most profitable kind and quality that sells them opens), when every business of a kind and quality keeps selling out on
+  // one of its lines (customers turned away above soldOutShare of what it can make) with a full crew (dailyChance), or when
+  // a quality of a kind nobody runs looks profitable enough, its lines' expected profits summed (newQualityDailyChance, a
+  // roll for each kind).
   "entry": {
     "noneDailyChance": 0.25,
     "dailyChance": 0.01,

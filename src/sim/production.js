@@ -6,12 +6,12 @@
 // one good at one quality, e.g. "6 Standard baskets", each sourced on its own.
 
 import {
-  LOCAL_MATERIALS, SERVICES, WORLD, inputYield, isMaterial, ingredientsOf, productOf, materialOf, qualityIndex, recipeOf,
-  staffSpeed,
+  LOCAL_MATERIALS, UTILITIES, WORLD, inputYield, isMaterial, isUtilityGood, ingredientsOf, productOf, materialOf,
+  qualityIndex, recipeOf, staffSpeed,
 } from './config.js';
 import { exportPrice, worldQualities, importPrice } from './world.js';
 import {
-  availabilityOf, decide, inputPrice, isOpen, isService, productionLines, sectorBusinesses, staffOf,
+  availabilityOf, decide, inputPrice, isOpen, isUtility, linesMaking, productionLines, staffOf,
 } from './queries.js';
 import { sell, trade } from './ledger.js';
 
@@ -35,7 +35,7 @@ export function averageStaffSpeed(town, line) {
 
 // --- Utilities (power, water, transport) are ordinary businesses whose goods have no quality. Local utilities feed
 // each other (water needs power, power needs water...), so what each can make today is solved together: plan each
-// one's capacity (size, staff × speed, inputs), then work out what share of the demand the town can get, local first
+// one's capacity (output cap, staff × speed, inputs), then work out what share of the demand the town can get, local first
 // and imports for the rest. If that share is short (local utilities can't cover demand and the good can't be
 // imported), every buyer gets that share.
 
@@ -49,9 +49,9 @@ export function averageStaffSpeed(town, line) {
  */
 export function settleUtilities(town) {
   // Utilities get first call on each other's output (it's a small amount), so a shortage can't spiral them all down.
-  const utilities = productionLines(town).filter(line => isOpen(line) && isService(line));
+  const utilities = productionLines(town).filter(line => isOpen(line) && isUtility(line));
   town.availU = {};
-  for (const good of SERVICES) {
+  for (const good of UTILITIES) {
     town.avail[good] = 1;
     town.availU[good] = 1;
   }
@@ -59,10 +59,10 @@ export function settleUtilities(town) {
     for (const utility of utilities) {
       planCapacity(town, utility);
     }
-    for (const good of SERVICES) {
+    for (const good of UTILITIES) {
       const demand = town.svcDemand[good] || 0;
       const localCapacity = utilities
-        .filter(utility => utility.sector === good)
+        .filter(utility => productOf(utility) === good)
         .reduce((total, utility) => total + utility.capT, 0);
       const importable = WORLD.sells[good] != null ? 1 : 0;
       const supply = localCapacity + importable * Math.max(0, demand - localCapacity);
@@ -85,9 +85,9 @@ export function settleUtilities(town) {
   }
 
   // demand the town can't meet counts against its local utilities, so they hire (or a new one opens)
-  for (const good of SERVICES) {
+  for (const good of UTILITIES) {
     const demand = town.svcDemand[good] || 0;
-    const mine = utilities.filter(utility => utility.sector === good);
+    const mine = utilities.filter(utility => productOf(utility) === good);
     const shortfall = demand * (1 - town.avail[good]);
     const localCapacity = mine.reduce((total, utility) => total + utility.capT, 0);
     if (shortfall > 1e-6) {
@@ -104,10 +104,10 @@ export function settleUtilities(town) {
   }
 
   // who supplies first: local utilities cheaper than the world, then the world, then dearer local ones
-  for (const good of SERVICES) {
+  for (const good of UTILITIES) {
     const worldPrice = importPrice(town, good) ?? Infinity;
     const local = utilities
-      .filter(utility => utility.sector === good && utility.capT > 0)
+      .filter(utility => productOf(utility) === good && utility.capT > 0)
       .sort((a, b) => a.price - b.price);
     for (const utility of local) {
       utility.left = utility.capT;
@@ -141,7 +141,7 @@ export function settleUtilities(town) {
 }
 
 /**
- * What a production line can make today before materials: the smaller of its size and what its staff can make.
+ * What a production line can make today before materials: the smaller of its output cap and what its staff can make.
  *   staff output = worker-days (cut by any input without a quality that didn't fully arrive) × efficiency ÷ worker-days
  *   per unit
  * A line that uses no local material finishes its plan here: its efficiency is just its staff's speed. Sets speed,
@@ -160,8 +160,8 @@ export function planCapacity(town, line) {
   for (const good in recipe.inputs) {
     if (isMaterial(good)) continue;
     let available;
-    if (isService(line)) {
-      if (SERVICES.includes(good)) {
+    if (isUtility(line)) {
+      if (isUtilityGood(good)) {
         available = town.availU[good];
       } else {
         available = 1;
@@ -177,12 +177,12 @@ export function planCapacity(town, line) {
   line.speed = averageStaffSpeed(town, line);
   line.from = [];
   line.staffCap = staff.length * share * line.speed / recipe.labour;
-  const size = line.profile.size || Infinity;
-  line.capPlan = Math.min(size, line.staffCap);
+  const outputCap = line.profile.maxOutput;
+  line.capPlan = Math.min(outputCap, line.staffCap);
   if (!staff.length) {
     line.limitBy = 'labour';
-  } else if (size < line.staffCap) {
-    line.limitBy = 'size';
+  } else if (outputCap < line.staffCap) {
+    line.limitBy = 'outputCap';
   } else {
     line.limitBy = limitedBy;
   }
@@ -261,7 +261,7 @@ export function otherInputsPerUnit(town, recipe) {
  *   local only), qualityYield, yield, unitCost}
  */
 export function materialSources(town, good, expect, speed, labour, other, need, capAt1) {
-  const local = sectorBusinesses(town, LOCAL_MATERIALS[good].madeBy)
+  const local = linesMaking(town, good)
     .filter(supplier => supplier.price > 0)
     .map(function (supplier) {
       return { id: supplier.id, quality: supplier.quality, price: supplier.price, supplier: supplier };
@@ -415,7 +415,7 @@ function fillIngredients(entries, speed, units, factor, commit) {
 }
 
 /**
- * Local materials: each buyer (a production line) reserves material for as much output as its size and staff allow.
+ * Local materials: each buyer (a production line) reserves material for as much output as its output cap and staff allow.
  * Every ingredient is filled from its own ranked sources (cheapest first); an ingredient's factor is the blend of what
  * filled it, and the buyer's input quality factor is its worst ingredient. Efficiency (staff speed × that factor)
  * divides every input of the recipe, so a worse factor means more material and more staff time per unit. A shortfall
@@ -428,14 +428,14 @@ function fillIngredients(entries, speed, units, factor, commit) {
  */
 export function reserveMaterial(town, good) {
   const material = LOCAL_MATERIALS[good];
-  for (const supplier of sectorBusinesses(town, material.madeBy)) {
+  for (const supplier of linesMaking(town, good)) {
     supplier.left = supplier.capT || 0;
   }
-  const buyers = material.boughtBy.flatMap(sector => sectorBusinesses(town, sector));
+  const buyers = material.usedFor.flatMap(product => linesMaking(town, product));
   for (const buyer of buyers) {
     const recipe = recipeOf(buyer);
     const speed = buyer.speed || 1;
-    const size = buyer.profile.size || Infinity;
+    const outputCap = buyer.profile.maxOutput;
     const labour = labourCostAtFullEfficiency(buyer, recipe);
     const other = otherInputsPerUnit(town, recipe);
     const entries = ingredientSources(town, recipe, good, speed, labour, other);
@@ -445,7 +445,7 @@ export function reserveMaterial(town, good) {
     let units = 0;
     let results = [];
     for (let round = 0; round < 4 && factor > 0; round++) {
-      units = Math.min(size, buyer.staffCap * factor);
+      units = Math.min(outputCap, buyer.staffCap * factor);
       results = fillIngredients(entries, speed, units, factor, false);
       const newFactor = worstIngredient(results.map(result => result.factor));
       if (Math.abs(newFactor - factor) < 1e-6 || newFactor <= 0) break;
@@ -495,18 +495,18 @@ export function reserveMaterial(town, good) {
     buyer.inputScale = 1 / Math.max(1e-9, buyer.eff);
     buyer.ingredientFactors = results.map(result => ({ quality: result.entry.ingredient.quality, y: result.factor }));
 
-    const roomSize = size - units;
+    const roomUnderCap = outputCap - units;
     const roomStaff = buyer.staffCap * buyer.qualityF - units;
-    if (roomSize > 1e-6 && roomStaff > 1e-6 && buyer.staffCap > 0) {
+    if (roomUnderCap > 1e-6 && roomStaff > 1e-6 && buyer.staffCap > 0) {
       buyer.limitBy = good;
-    } else if (roomSize <= 1e-6) {
-      buyer.limitBy = 'size';
-    } else if (buyer.limitBy === 'size') {
+    } else if (roomUnderCap <= 1e-6) {
+      buyer.limitBy = 'outputCap';
+    } else if (buyer.limitBy === 'outputCap') {
       buyer.limitBy = 'labour';
     }
 
     // what it wanted and got, ingredient by ingredient (for the inspector)
-    const wantedUnits = Math.min(size, buyer.staffCap * buyer.qualityF);
+    const wantedUnits = Math.min(outputCap, buyer.staffCap * buyer.qualityF);
     const ingredients = ingredientsOf(recipe, good).map(function (ingredient) {
       const forThisIngredient = buyer.from.filter(reservation => reservation.ingredient === ingredient.quality);
       return {
@@ -723,7 +723,7 @@ export function buyRecipe(town, line, made) {
   for (const good in recipe.inputs) {
     if (isMaterial(good)) continue;
     const units = made * recipe.inputs[good] * line.inputScale;
-    if (SERVICES.includes(good)) {
+    if (isUtilityGood(good)) {
       buyService(town, line.id, good, units / Math.max(1e-9, town.avail[good]));
     } else {
       trade(town, 'world', line.id, good, units, importPrice(town, good), null);
