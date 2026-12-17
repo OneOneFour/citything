@@ -18,13 +18,14 @@ import { expectedWage } from './business.js';
 
 /**
  * Unit cost, worked out the same way for every seller: labour per unit (worker-days ÷ speed, at the wage), every other
- * input per unit at today's prices ÷ its yield; for a home, its daily upkeep. Also records the seller's worker-days
- * per unit (wdpu).
+ * input per unit at today's prices ÷ its yield, and the rounding on its power and water (its building's meter rounds
+ * up to whole units once a day: the 30-day billed ÷ used); for a home, its daily upkeep. Also records the seller's
+ * worker-days per unit (wdpu).
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine|Home} seller - the production line or rented home
  * @returns {{total: number, parts: Object<string, number>, good: string}} the cost of one unit in $, part by part
- *   (labour, then each input), and the good it is a unit of
+ *   (labour, then each input, then rounding if any), and the good it is a unit of
  */
 export function unitCost(town, seller) {
   const good = productOf(seller);
@@ -49,15 +50,37 @@ export function unitCost(town, seller) {
       seller.wdpu = 0;
     }
     parts.labour = seller.wage * seller.wdpu;
+    let rounding = 0;
     for (const input in recipe.inputs) {
       if (isMaterial(input)) {
         parts[input] = materialCostPerUnit(town, seller, recipe, input);
       } else {
         parts[input] = recipe.inputs[input] * inputPrice(town, input) * perYield;
+        rounding += parts[input] * (roundingFactor(seller, input) - 1);
       }
+    }
+    // power and water are billed in whole units for the building once a day: the part paid for but not used
+    if (rounding > 1e-12) {
+      parts.rounding = rounding;
     }
   }
   return { total: sum(parts), parts, good };
+}
+
+/**
+ * How much more of a utility a line pays for than it uses, from its share of its building's meter over 30 days:
+ * units billed ÷ units used (1 when it used none, or for an input that isn't metered).
+ *
+ * @param {ProductionLine} line - the production line
+ * @param {string} good - an input, e.g. 'power'
+ * @returns {number} billed ÷ used, 1 or more
+ */
+export function roundingFactor(line, good) {
+  const meter = (line.meterE || {})[good];
+  if (!meter || meter.used <= 1e-9) {
+    return 1;
+  }
+  return Math.max(1, meter.billed / meter.used);
 }
 
 /**

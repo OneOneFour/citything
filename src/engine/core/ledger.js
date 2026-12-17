@@ -223,6 +223,7 @@ export function updateAverages(town, node) {
     for (const line of node.lines) {
       averageLineProfit(line, days);
       averageSales(line, days);
+      averageMeters(line, days);
     }
   }
 
@@ -254,6 +255,30 @@ function averageLineProfit(line, days) {
     line.profitEMA = line.business.profitEMA;
   } else {
     line.profitEMA = movingAverage(line.profitEMA, line.paidInT - line.paidOutT, days);
+  }
+}
+
+/**
+ * Fold today into a production line's averages of its share of its building's power and water meters: units used and
+ * units billed (whole units, rounded up once a day for the building). Billed ÷ used is the rounding in its unit cost.
+ *
+ * @param {ProductionLine} line - a production line of an open business (meterT: today's share, by utility)
+ * @param {number} days - how many days the averages run over today
+ * @returns {void}
+ */
+function averageMeters(line, days) {
+  if (!line.meterE) {
+    line.meterE = {};
+  }
+  const today = line.meterT || {};
+  const goods = new Set([...Object.keys(line.meterE), ...Object.keys(today)]);
+  for (const good of goods) {
+    const average = line.meterE[good] || { used: 0, billed: 0 };
+    const meter = today[good] || { used: 0, billed: 0 };
+    line.meterE[good] = {
+      used: movingAverage(average.used, meter.used, days),
+      billed: movingAverage(average.billed, meter.billed, days),
+    };
   }
 }
 
