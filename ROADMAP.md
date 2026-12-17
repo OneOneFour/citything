@@ -15,6 +15,7 @@ Target: a playable prototype of a ~100-person village on a top-down grid. People
 | Building | **Zones, and the sim builds.** The player paints zones; the existing entry rules decide what opens on zoned lots. |
 | Zones | **Residential, Commercial, Industrial, Agricultural.** Farms *and* woodlots (logging) go on agricultural land. |
 | Map | **128×128 tiles** (~10 m each): land, road, water, lots. Bigger businesses take more lots. |
+| Starting map | **Empty map with one road to the outside**, which carries trade. You lay roads and zones; the first households arrive as homes are built. |
 | Graph view | **Kept as a second tab** next to the map. |
 | Government | **Early, but no politics.** The town runs under a county-style authority that can do broadly what it likes; politics comes as the town grows. |
 | Funds | **General fund + capital fund + bonds**, with a credit rating that sets the interest rate. |
@@ -206,6 +207,5 @@ Building $9,000 = $11,250 to build − 20% wear
 
 ## 11. Open questions
 
-- **Q27** Starting map (Phase 1): your answer to Q25 said "no houses to start": newcomers arrive as households drawn from a mix to fill the 65/20/15 split, and the town then grows by migration. Does the game start on an **empty map** (you lay roads and zones, the first households arrive as homes are built), or with a **small pre-built village** whose households are drawn from the mix rather than listed in `town.jsonc`?
 
 Further questions will come up phase by phase. I'll ask before choosing any mechanic not settled here.
