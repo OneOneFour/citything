@@ -22,12 +22,10 @@ import { expectedWage } from './business.js';
  *
  * @param {Town} town - the simulation state
  * @param {Business|Home} seller - the business or rented home
- * @param {number} [unitsOverride] - units sold a day to spread costs over (currently unused: no cost line depends
- *   on it)
  * @returns {{total: number, parts: Object<string, number>, good: string}} the cost of one unit in $, line by line
  *   (labour, then each input), and the good it is a unit of
  */
-export function unitCost(town, seller, unitsOverride) {
+export function unitCost(town, seller) {
   const recipe = recipeOf(seller);
   const good = productOf(seller);
   const parts = {};

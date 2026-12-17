@@ -125,7 +125,8 @@ export function householdDecisions(town, household) {
     household.unempDays++;
     const openJobs = vacancies(town).sort((a, b) => b.wage - a.wage);
     if (openJobs.length && rng() < migration.jobFindChance) {
-      const employer = openJobs[0];
+      // like anyone looking for work, they take the best-paid open job (ties: the first listed)
+    const employer = openJobs.slice().sort((a, b) => b.wage - a.wage)[0];
       household.job = employer.id;
       household.jobSince = town.day;
       household.unempDays = 0;
@@ -289,7 +290,8 @@ export function arrivals(town) {
   const jobCount = openJobs.reduce((total, business) => total + business.wanted - staffOf(town, business).length, 0);
   if (openJobs.length && emptyHomes.length && town.rng() < 1 - Math.pow(1 - migration.arriveChance, jobCount)) {
     const home = emptyHomes.sort((a, b) => satisfaction(b.quality) / b.price - satisfaction(a.quality) / a.price)[0];
-    const employer = openJobs[0];
+    // like anyone looking for work, they take the best-paid open job (ties: the first listed)
+    const employer = openJobs.slice().sort((a, b) => b.wage - a.wage)[0];
     const newcomer = newHousehold(town, home.id, employer.id, 0);
     pay(town, 'world', newcomer.id, migration.arriveCash, 'arrives');
     newcomer.jobSince = town.day;

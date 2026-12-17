@@ -1645,6 +1645,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         const satisfactionLevel = satisfaction(quality);
         options.push({
           key,
+          placeKey: key,
           sec: sector,
           quality,
           spec,
@@ -1664,6 +1665,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         if (secondary) {
           options.push({
             key: key + ":" + secondary.good,
+            placeKey: key,
             sec: sector,
             quality,
             spec,
@@ -1925,6 +1927,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const bought = [];
     const outside = { units: 0, level: 0 };
     const turnedAway = {};
+    const turnedAwayAt = {};
     const unitsBought = {};
     const unavailable = /* @__PURE__ */ new Set();
     let portionsLeft = household.portions;
@@ -1989,6 +1992,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           bought.push(...purchase.from);
           if (purchase.turned) {
             turnedAway[option.key] = true;
+            turnedAwayAt[option.placeKey] = true;
           }
         }
         if (units > 1e-9) {
@@ -2009,7 +2013,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
     }
     for (const key in household.usual) {
-      const turnedAwayToday = turnedAway[key] ? 1 : 0;
+      const turnedAwayToday = turnedAwayAt[key] ? 1 : 0;
       household.away[key] = (household.away[key] || 0) + (turnedAwayToday - (household.away[key] || 0)) / 10;
     }
     for (const [sector, field] of [["grocery", "shop"], ["restaurant", "eat"]]) {
@@ -2352,7 +2356,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       household.unempDays++;
       const openJobs = vacancies(town).sort((a, b) => b.wage - a.wage);
       if (openJobs.length && rng() < migration.jobFindChance) {
-        const employer = openJobs[0];
+        const employer = openJobs.slice().sort((a, b) => b.wage - a.wage)[0];
         household.job = employer.id;
         household.jobSince = town.day;
         household.unempDays = 0;
@@ -2474,7 +2478,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const jobCount = openJobs.reduce((total, business) => total + business.wanted - staffOf(town, business).length, 0);
     if (openJobs.length && emptyHomes.length && town.rng() < 1 - Math.pow(1 - migration.arriveChance, jobCount)) {
       const home = emptyHomes.sort((a, b) => satisfaction(b.quality) / b.price - satisfaction(a.quality) / a.price)[0];
-      const employer = openJobs[0];
+      const employer = openJobs.slice().sort((a, b) => b.wage - a.wage)[0];
       const newcomer = newHousehold(town, home.id, employer.id, 0);
       pay(town, "world", newcomer.id, migration.arriveCash, "arrives");
       newcomer.jobSince = town.day;
@@ -2679,26 +2683,27 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return null;
   }
+  function letLastWorkerGo(town, business, staff) {
+    const worker = staff[staff.length - 1];
+    worker.job = null;
+    worker.unempDays = 0;
+    business.wanted = staff.length - 1;
+    staff.pop();
+    return worker;
+  }
   function considerMakingLess(town, business, staff) {
     const why = reasonToMakeLess(town, business, staff);
     if (why && town.rng() < SETTINGS.layoffs.dailyChance) {
-      const worker = staff[staff.length - 1];
-      worker.job = null;
-      worker.unempDays = 0;
-      business.wanted = staff.length - 1;
+      const worker = letLastWorkerGo(town, business, staff);
       decide(town, business, `Let ${worker.name} go: ${why}`);
       decide(town, worker, `Let go by ${business.name}: it is making less`);
       log(town, `${business.name} lets ${worker.name} go to make less.`, "warn");
-      staff.pop();
     }
   }
   function considerLayoff(town, business, staff, short) {
     const layoffs = SETTINGS.layoffs;
     if (business.profitEMA < -layoffs.lossShareOfWage * business.wage && !short && staff.length > 1 && town.rng() < layoffs.dailyChance) {
-      const worker = staff[staff.length - 1];
-      worker.job = null;
-      worker.unempDays = 0;
-      business.wanted = staff.length - 1;
+      const worker = letLastWorkerGo(town, business, staff);
       decide(town, business, `Laid off ${worker.name}: losing $${Math.round(-business.profitEMA)} a day`);
       decide(town, worker, `Laid off by ${business.name}, which was losing money`);
       log(town, `${business.name} lays off ${worker.name}.`, "warn");
@@ -2870,7 +2875,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
 
   // src/sim/pricing.js
-  function unitCost(town, seller, unitsOverride) {
+  function unitCost(town, seller) {
     const recipe = recipeOf(seller);
     const good = productOf(seller);
     const parts = {};
@@ -3215,6 +3220,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         return "world";
       }
       if (who === "occupant") {
+        if (!home) throw new Error(`town.jsonc: only a home can be owned by its 'occupant'; use 'world' or 'household:N' for a business`);
         return households(town).find((household) => household.home === home.id)?.id || null;
       }
       return startingHouseholds[+who.split(":")[1]].id;
@@ -3239,7 +3245,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
     }
     for (const home of residences(town)) {
-      const price = unitCost(town, home, home.cap).total * (1 + home.profile.markup);
+      const price = unitCost(town, home).total * (1 + home.profile.markup);
       home.priceLogged = price;
       home.price = price;
     }
@@ -3884,7 +3890,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       } else {
         block.landlord = "world";
       }
-      const rent = unitCost(town, block, block.cap).total * (1 + block.profile.markup);
+      const rent = unitCost(town, block).total * (1 + block.profile.markup);
       block.priceLogged = rent;
       block.price = rent;
       const flats = `${housingAction.homes} ${qualityLabel(quality)} flats`;
@@ -3925,7 +3931,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       const bestValueFirst = freeHomes(town).sort(function(a, b) {
         return satisfaction(b.quality) / b.price - satisfaction(a.quality) / a.price;
       });
-      const home = bestValueFirst[0] || rentals(town)[0];
+      const home = bestValueFirst[0];
       if (!home) {
         log(town, "There’s nowhere for a new worker to live.", "warn");
         return;

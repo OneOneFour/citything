@@ -130,6 +130,7 @@ export function createTown(seed, townKey) {
       return 'world';
     }
     if (who === 'occupant') {
+      if (!home) throw new Error(`town.jsonc: only a home can be owned by its 'occupant'; use 'world' or 'household:N' for a business`);
       return households(town).find(household => household.home === home.id)?.id || null;
     }
     return startingHouseholds[+who.split(':')[1]].id;
@@ -157,7 +158,7 @@ export function createTown(seed, townKey) {
     }
   }
   for (const home of residences(town)) {
-    const price = unitCost(town, home, home.cap).total * (1 + home.profile.markup);
+    const price = unitCost(town, home).total * (1 + home.profile.markup);
     home.priceLogged = price;
     home.price = price;
   }

@@ -2,7 +2,7 @@
 
 import { HOMES, SECTORS, SETTINGS, qualityLabel, satisfaction } from './config.js';
 import { newHome, newHousehold } from './town.js';
-import { decide, freeHomes, isOpen, localInvestor, log, rentals, residences, staffOf } from './queries.js';
+import { decide, freeHomes, isOpen, localInvestor, log, residences, staffOf } from './queries.js';
 import { pay, spend } from './ledger.js';
 import { unitCost } from './pricing.js';
 import { closeBusiness, openBusiness } from './business.js';
@@ -172,7 +172,7 @@ export const actions = {
     } else {
       block.landlord = 'world';
     }
-    const rent = unitCost(town, block, block.cap).total * (1 + block.profile.markup);
+    const rent = unitCost(town, block).total * (1 + block.profile.markup);
     block.priceLogged = rent;
     block.price = rent;
     const flats = `${housingAction.homes} ${qualityLabel(quality)} flats`;
@@ -215,7 +215,7 @@ export const actions = {
     const bestValueFirst = freeHomes(town).sort(function (a, b) {
       return satisfaction(b.quality) / b.price - satisfaction(a.quality) / a.price;
     });
-    const home = bestValueFirst[0] || rentals(town)[0];
+    const home = bestValueFirst[0];   // only a home with room: never squeeze them into a full one
     if (!home) {
       log(town, 'There’s nowhere for a new worker to live.', 'warn');
       return;

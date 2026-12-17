@@ -373,6 +373,24 @@ function reasonToMakeLess(town, business, staff) {
 }
 
 /**
+ * Let the most recently listed worker go: they lose the job, the business wants one fewer, and they leave today's staff
+ * list, so the rest of today's decisions (and the status line) count only the staff who are left.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business} business - the employer
+ * @param {Array<Household>} staff - today's staff list for this business; edited in place
+ * @returns {Household} the worker who was let go
+ */
+function letLastWorkerGo(town, business, staff) {
+  const worker = staff[staff.length - 1];
+  worker.job = null;
+  worker.unempDays = 0;
+  business.wanted = staff.length - 1;
+  staff.pop();
+  return worker;
+}
+
+/**
  * Making less: a business lets its last worker go when that worker's output isn't worth their wage (reasonToMakeLess).
  * One at a time, gently: only on a dailyChance.
  *
@@ -384,14 +402,10 @@ function reasonToMakeLess(town, business, staff) {
 function considerMakingLess(town, business, staff) {
   const why = reasonToMakeLess(town, business, staff);
   if (why && town.rng() < SETTINGS.layoffs.dailyChance) {
-    const worker = staff[staff.length - 1];
-    worker.job = null;
-    worker.unempDays = 0;
-    business.wanted = staff.length - 1;
+    const worker = letLastWorkerGo(town, business, staff);
     decide(town, business, `Let ${worker.name} go: ${why}`);
     decide(town, worker, `Let go by ${business.name}: it is making less`);
     log(town, `${business.name} lets ${worker.name} go to make less.`, 'warn');
-    staff.pop();
   }
 }
 
@@ -413,10 +427,7 @@ function considerLayoff(town, business, staff, short) {
     staff.length > 1 &&
     town.rng() < layoffs.dailyChance
   ) {
-    const worker = staff[staff.length - 1];
-    worker.job = null;
-    worker.unempDays = 0;
-    business.wanted = staff.length - 1;
+    const worker = letLastWorkerGo(town, business, staff);
     decide(town, business, `Laid off ${worker.name}: losing $${Math.round(-business.profitEMA)} a day`);
     decide(town, worker, `Laid off by ${business.name}, which was losing money`);
     log(town, `${business.name} lays off ${worker.name}.`, 'warn');

@@ -195,14 +195,14 @@ export function foodOptions(town, household) {
       const key = usualKey(sector, quality, spec);
       const satisfactionLevel = satisfaction(quality);
       options.push({
-        key, sec: sector, quality, spec, good, firm: business, price: business.price, q: satisfactionLevel,
+        key, placeKey: key, sec: sector, quality, spec, good, firm: business, price: business.price, q: satisfactionLevel,
         trip: 0, portion: 1, home: !isMeal, out: isMeal, cuisine: isMeal ? cuisineOf(business) : null,
         coffee: false, share: 1,
       });
       const secondary = secondaryOf(business);
       if (secondary) {
         options.push({
-          key: key + ':' + secondary.good, sec: sector, quality, spec, good: secondary.good, firm: business,
+          key: key + ':' + secondary.good, placeKey: key, sec: sector, quality, spec, good: secondary.good, firm: business,
           price: business.price * secondary.share, q: satisfactionLevel, trip: 0,
           portion: 0, home: false, out: false, cuisine: null, coffee: secondary.good === 'coffee',
           share: secondary.share, secondary: true,
@@ -647,6 +647,7 @@ export function eat(town, household, home, room) {
   const bought = [];                          // {id, good, quality, units} per purchase
   const outside = { units: 0, level: 0 };
   const turnedAway = {};                      // option keys whose usual place turned them away
+  const turnedAwayAt = {};                    // usual places (by usual key) that turned them away for anything
   const unitsBought = {};                     // by option key
   const unavailable = new Set();              // option keys to leave out of the next plan
   let portionsLeft = household.portions;
@@ -723,6 +724,7 @@ export function eat(town, household, home, room) {
         bought.push(...purchase.from);
         if (purchase.turned) {
           turnedAway[option.key] = true;
+          turnedAwayAt[option.placeKey] = true;   // a café that runs out of coffee was too busy too
         }
       }
 
@@ -746,7 +748,7 @@ export function eat(town, household, home, room) {
 
   // how often each usual place has turned them away lately (a running average)
   for (const key in household.usual) {
-    const turnedAwayToday = turnedAway[key] ? 1 : 0;
+    const turnedAwayToday = turnedAwayAt[key] ? 1 : 0;
     household.away[key] = (household.away[key] || 0) + (turnedAwayToday - (household.away[key] || 0)) / 10;
   }
 
