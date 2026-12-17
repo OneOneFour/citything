@@ -116,7 +116,8 @@ export function maintainHomes(town) {
 }
 
 /**
- * A night at home: renters pay what they can of the rent (and get that share of a night); owners just live there.
+ * A night at home: owners just live there; renters pay a whole night's rent, or, if they can't, pay nothing and get no
+ * night at all (they sleep rough: shelter unmet). There are no part nights and no debt for rent.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - who is sleeping there
@@ -127,7 +128,10 @@ export function maintainHomes(town) {
 export function takeShelter(town, household, home) {
   const homeSatisfaction = satisfaction(home.quality);
   if (home.tenure === 'rent') {
-    const nights = Math.min(1, Math.max(0, household.cash) / home.price);
+    let nights = 0;
+    if (household.cash >= home.price) {
+      nights = 1;
+    }
     pay(town, household.id, home.landlord, nights * home.price, 'shelter');
     ship(town, home.id, household.id, 'shelter', nights, home.quality);
     home.servedT += nights;

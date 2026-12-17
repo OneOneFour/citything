@@ -21,8 +21,10 @@
   // first (cheapest first) and then the outside world. They come through the network (a lot touching a road is
   // connected), so nobody carries them.
   // 'service' marks power, water, meals and coffee: a service is used where and when it's bought, so it's never stored
-  // or carried (and later it will always be traded in whole units). The page draws services as diamonds and goods as
-  // circles. The engine doesn't read it yet.
+  // or carried. Every good is bought, sold and made in whole units; a buyer who needs 1.5 units of a service buys 2, and
+  // a maker's part-made unit of a service is lost. Every other good (but labour and shelter) is storable: leftovers are
+  // kept up to the line's storage cap (see businesses), and part of a unit's work carries over. The page draws services
+  // as diamonds and goods as circles.
   // Power and water come in small units: since step 2c-1 one unit is a fifth of what it was (every recipe's power and
   // water, the plants' output caps, outside prices and depths were scaled to match), so homes' amounts can be whole
   // numbers (needs.jsonc). The scale, like those amounts, is a first guess and meant to be retuned later.
@@ -126,6 +128,12 @@
   // hours = [open, close]: the line's opening hours, in hours of the day (0 to 24; 11.5 is 11:30). Its staff walk in for
   // the opening and go home at closing. For now (Phase 2b) only people's days on the map use them: the economy still
   // makes and sells a whole day at once. Power and water supply runs all day; their hours are when the staff are in.
+  // storage = the most of each storable good (any good that isn't a service: produce, groceries, timber, furniture,
+  // oil) the line keeps overnight, in units: its own output (sold from stock) and its inputs (whole units are bought,
+  // and what isn't used is kept). Anything above it is thrown away. Every storable good a line makes or uses needs an
+  // entry. Services (meals, coffee, power, water) are never kept. The grocery, farm, logging and workshop caps are the
+  // approved defaults (phase-2 plan §11); the kitchens' 10 baskets and the power plant's 10 barrels are first guesses
+  // (2c-1) for the part of a unit left over when whole units are bought.
   // rural = true: a new one goes on a free lot at the edge of town (just outside the built-up area), not near the centre.
   // Groceries stop at Standard and diners start at Good, so eating out is how households get better food: at the same
   // quality a meal is just groceries plus labour, so it could never compete.
@@ -133,33 +141,33 @@
     "cafe": {"label": "Café", "footprint": [2, 2], "names": ["Café", "Bean There", "The Daily Grind"], "icons": ["☕", "🥐", "🍰"],
              "openingCost": 900, "opensBySelf": true, "qualities": ["standard", "good"], "fills": "coffee",
              "lines": [
-               {"key": "kitchen", "label": "Kitchen",    "role": "chef",    "recipe": "meal",                                   "maxCrew": 2, "maxOutput": 20, "baseWage": 70, "markup": 0.4, "hours": [7, 15]},
-               {"key": "coffee",  "label": "Coffee bar", "role": "barista", "recipe": "coffee",                                   "maxCrew": 4, "maxOutput": 40, "baseWage": 70, "markup": 0.4, "hours": [7, 12]}
+               {"key": "kitchen", "label": "Kitchen",    "role": "chef",    "recipe": "meal",                                   "maxCrew": 2, "maxOutput": 20, "baseWage": 70, "markup": 0.4, "hours": [7, 15], "storage": {"produce": 10}},
+               {"key": "coffee",  "label": "Coffee bar", "role": "barista", "recipe": "coffee",                                   "maxCrew": 4, "maxOutput": 40, "baseWage": 70, "markup": 0.4, "hours": [7, 12], "storage": {"produce": 10}}
              ]},
     "diner": {"label": "Diner", "footprint": [2, 3], "names": ["Diner", "Grill", "Canteen", "Taco stand", "Pizzeria"], "icons": ["🍔", "🥩", "🥘", "🌮", "🍕"],
               "openingCost": 900, "opensBySelf": true, "qualities": ["good", "enhanced"],
-              "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "maxCrew": 6, "maxOutput": 36, "baseWage": 70, "markup": 0.4, "hours": [11, 22]}]},
+              "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "maxCrew": 6, "maxOutput": 36, "baseWage": 70, "markup": 0.4, "hours": [11, 22], "storage": {"produce": 10}}]},
     "bistro": {"label": "Bistro", "footprint": [2, 2], "names": ["Bistro", "Le Petit Coin", "Chez Marie"], "icons": ["🥖", "🍷", "🧀"],
                "openingCost": 900, "opensBySelf": true, "qualities": ["good"], "fills": "french",
-               "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "adds": {"cuisine": "french"}, "maxCrew": 5, "maxOutput": 36, "baseWage": 70, "markup": 0.4, "hours": [11, 22]}]},
+               "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "adds": {"cuisine": "french"}, "maxCrew": 5, "maxOutput": 36, "baseWage": 70, "markup": 0.4, "hours": [11, 22], "storage": {"produce": 10}}]},
     "noodle": {"label": "Noodle bar", "footprint": [2, 2], "names": ["Noodle bar", "Wok & Roll", "Pho House"], "icons": ["🍜", "🥢", "🍱"],
                "openingCost": 900, "opensBySelf": true, "qualities": ["poor", "standard"], "fills": "asian",
-               "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "adds": {"cuisine": "asian"}, "maxCrew": 3, "maxOutput": 36, "baseWage": 70, "markup": 0.4, "hours": [11, 22]}]},
+               "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "adds": {"cuisine": "asian"}, "maxCrew": 3, "maxOutput": 36, "baseWage": 70, "markup": 0.4, "hours": [11, 22], "storage": {"produce": 10}}]},
     "grocery": {"label": "Grocery", "footprint": [3, 3], "names": ["Grocery", "Corner shop", "Market hall", "Food co-op"], "icons": ["🛒", "🏪", "🧺", "🏬"],
                 "openingCost": 900, "opensBySelf": true, "qualities": ["poor", "standard"],
-                "lines": [{"key": "shop", "label": "Shop floor", "role": "shopAssistant", "recipe": "groceries", "maxCrew": 3, "maxOutput": 90, "baseWage": 72, "markup": 0.25, "hours": [8, 20]}]},
+                "lines": [{"key": "shop", "label": "Shop floor", "role": "shopAssistant", "recipe": "groceries", "maxCrew": 3, "maxOutput": 90, "baseWage": 72, "markup": 0.25, "hours": [8, 20], "storage": {"groceries": 300, "produce": 300}}]},
     "farm": {"label": "Farm", "rural": true, "footprint": [12, 12], "names": ["Hill Farm", "River Farm", "Orchard", "Market garden"], "icons": ["🌾", "🚜", "🍎", "🥬"],
              "openingCost": 1000, "opensBySelf": true, "qualities": ["standard", "good", "enhanced"],
-             "lines": [{"key": "fields", "label": "Fields", "role": "farmHand", "recipe": "produce", "maxCrew": 6, "maxOutput": 150, "baseWage": 80, "markup": 0.25, "hours": [6, 14]}]},
+             "lines": [{"key": "fields", "label": "Fields", "role": "farmHand", "recipe": "produce", "maxCrew": 6, "maxOutput": 150, "baseWage": 80, "markup": 0.25, "hours": [6, 14], "storage": {"produce": 600}}]},
     "logging": {"label": "Logging camp", "rural": true, "footprint": [12, 12], "names": ["Logging Co.", "Pine Ridge Timber", "North Woods"], "icons": ["🌲", "🪵", "🌳"],
                 "openingCost": 2500, "opensBySelf": false, "qualities": ["standard"],
-                "lines": [{"key": "crew", "label": "Felling", "role": "logger", "recipe": "timber", "maxCrew": 7, "maxOutput": 112, "baseWage": 118, "markup": 0, "hours": [7, 15]}]},
+                "lines": [{"key": "crew", "label": "Felling", "role": "logger", "recipe": "timber", "maxCrew": 7, "maxOutput": 112, "baseWage": 118, "markup": 0, "hours": [7, 15], "storage": {"timber": 300}}]},
     "workshop": {"label": "Workshop", "footprint": [3, 3], "names": ["Oak Workshop", "Birch Joinery", "Pine & Co.", "Cedar Works"], "icons": ["🪑"],
                  "openingCost": 1200, "opensBySelf": false, "qualities": ["standard", "good", "enhanced"],
-                 "lines": [{"key": "bench", "label": "Bench", "role": "joiner", "recipe": "furniture", "maxCrew": 7, "maxOutput": 4, "baseWage": 90, "markup": 0, "hours": [8, 16]}]},
+                 "lines": [{"key": "bench", "label": "Bench", "role": "joiner", "recipe": "furniture", "maxCrew": 7, "maxOutput": 4, "baseWage": 90, "markup": 0, "hours": [8, 16], "storage": {"timber": 50, "furniture": 20}}]},
     "power": {"label": "Power", "footprint": [4, 4], "names": ["Power Co.", "Riverside Power", "Hilltop Solar"], "icons": ["⚡", "🔌", "☀️"],
               "openingCost": 3000, "opensBySelf": true,
-              "lines": [{"key": "plant", "label": "Plant", "role": "operator", "recipe": "power", "maxCrew": 3, "maxOutput": 600, "baseWage": 100, "markup": 0.25, "hours": [9, 17]}]},
+              "lines": [{"key": "plant", "label": "Plant", "role": "operator", "recipe": "power", "maxCrew": 3, "maxOutput": 600, "baseWage": 100, "markup": 0.25, "hours": [9, 17], "storage": {"oil": 10}}]},
     "water": {"label": "Water", "footprint": [4, 4], "names": ["Water Works", "Spring Water", "Lakeside Water"], "icons": ["💧", "🚰", "🌊"],
               "openingCost": 3000, "opensBySelf": true,
               "lines": [{"key": "plant", "label": "Plant", "role": "operator", "recipe": "water", "maxCrew": 4, "maxOutput": 600, "baseWage": 85, "markup": 0.25, "hours": [9, 17]}]}

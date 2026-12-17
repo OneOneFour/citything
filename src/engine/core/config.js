@@ -117,6 +117,18 @@ for (const type in BUSINESS_TYPES) {
 }
 
 /**
+ * The most of a good a line keeps overnight (its catalogue entry's storage), in units: 0 if it lists none.
+ *
+ * @param {object} lineSetup - a line of the business catalogue (a production line's profile)
+ * @param {string} good - e.g. 'produce'
+ * @returns {number} the cap, in units
+ */
+export function storageCap(lineSetup, good) {
+  const storage = lineSetup.storage || {};
+  return storage[good] || 0;
+}
+
+/**
  * Checks a line's opening hours from the config: [open, close] in hours of the day, with 0 ≤ open < close ≤ 24.
  *
  * @param {*} hours - the hours as written in the config
@@ -333,13 +345,25 @@ export function isUtilityGood(good) {
 
 /**
  * Whether a good is a service (power, water, meals, coffee): used where and when it's bought, so never stored or
- * carried. Only the page uses it for now (services are drawn as diamonds, goods as circles).
+ * carried. A buyer who needs part of a unit buys a whole one, and a maker's part-made unit is lost (services are drawn
+ * as diamonds, goods as circles).
  *
  * @param {string} good - e.g. 'meals'
  * @returns {boolean} true for a service
  */
 export function isService(good) {
   return Boolean(GOODS[good] && GOODS[good].service);
+}
+
+/**
+ * Whether a good is made and kept as stock (produce, groceries, timber, furniture, oil): any good that isn't a
+ * service, labour or a night's shelter. Leftovers carry over, and so does part of a unit's work.
+ *
+ * @param {string} good - e.g. 'timber'
+ * @returns {boolean} true for a storable good
+ */
+export function isStorable(good) {
+  return Boolean(GOODS[good]) && !isService(good) && good !== 'labour' && good !== 'shelter';
 }
 
 // --- recipes and production lines
@@ -531,6 +555,34 @@ for (const recipeKey in RECIPES) {
     const materialCount = Object.keys(qualityRecipe(recipeKey, quality).inputs).filter(isMaterial).length;
     if (materialCount > 1) {
       throw new Error(`Recipe ${recipeKey}/${quality} uses ${materialCount} local materials; at most one is supported`);
+    }
+  }
+}
+
+// every storable good a line of the catalogue makes or uses (at any quality it has a recipe for) needs a storage cap,
+// and a cap may only name a storable good it makes or uses, as a whole number of units
+for (const type in BUSINESS_TYPES) {
+  for (const lineSetup of BUSINESS_TYPES[type].lines) {
+    const where = `Business "${type}", line "${lineSetup.key}"`;
+    const handled = new Set([RECIPES[lineSetup.recipe].makes]);
+    for (const quality of recipeQualities(lineSetup.recipe)) {
+      for (const good in qualityRecipe(lineSetup.recipe, quality).inputs) {
+        handled.add(good);
+      }
+    }
+    const storage = lineSetup.storage || {};
+    for (const good of handled) {
+      if (isStorable(good) && storage[good] == null) {
+        throw new Error(`${where}: needs a "storage" cap for ${good} (it makes or uses it, and it's storable)`);
+      }
+    }
+    for (const good in storage) {
+      if (!handled.has(good) || !isStorable(good)) {
+        throw new Error(`${where}: "storage" names ${good}, which isn't a storable good it makes or uses`);
+      }
+      if (!Number.isInteger(storage[good]) || storage[good] < 0) {
+        throw new Error(`${where}: the storage cap for ${good} must be a whole number of units, 0 or more`);
+      }
     }
   }
 }

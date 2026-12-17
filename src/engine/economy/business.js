@@ -885,8 +885,8 @@ export function expectedSalesText(estimate) {
 export function wantReason(town, type) {
   const wantKey = BUSINESS_TYPES[type].fills;
   if (!wantKey) return null;
-  const wanting = households(town).filter(household => (household.wantsToday || [])
-    .some(want => want.key === wantKey && want.amount > 1e-6)).length;
+  const wanting = households(town).filter(household => (household.wantRates || [])
+    .some(want => want.key === wantKey && want.rate > 1e-6)).length;
   if (!wanting) return null;
   return `because ${wanting} households want ${needPhrase(NEED_BY_KEY[wantKey])} and nobody sells it`;
 }

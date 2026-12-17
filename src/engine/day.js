@@ -1,7 +1,7 @@
 // day.js: One day: step() runs the day's phases in order, then slowLayer() makes the decisions. Making and selling are
 // done by production lines (each business's lines, in business order); money paid out to owners is the business's.
 
-import { LOCAL_MATERIALS, SETTINGS, UTILITIES, isExporter, materialOf, productOf, recipeOf } from './core/config.js';
+import { LOCAL_MATERIALS, SETTINGS, UTILITIES, isExporter, isStorable, materialOf, productOf, recipeOf } from './core/config.js';
 import { SHOP_GOODS } from './economy/needs.js';
 import { updateWorld } from './economy/market.js';
 import { updateCulture } from './town.js';
@@ -10,8 +10,8 @@ import {
 } from './core/queries.js';
 import { pay, ship, updateAverages } from './core/ledger.js';
 import {
-  buyRecipe, deliverMaterial, exportOutput, noteExportPays, planCapacity, planProduction, reserveMaterial,
-  settleUtilities,
+  buyRecipe, deliverMaterial, exportOutput, keepUnsold, noteExportPays, planCapacity, planProduction,
+  planStockedProduction, reserveMaterial, settleUtilities, settleWholeUnits, billMeter, splitMeterBills,
 } from './economy/production.js';
 import { maintainHomes, renovations } from './economy/homes.js';
 import { arrivals, householdDay, householdDecisions } from './economy/households.js';
@@ -61,7 +61,7 @@ export function step(town) {
   // 4. households buy shelter, services and food; shops sell up to their capacity
   const room = {};
   for (const line of openLines) {
-    if (SHOP_GOODS.includes(productOf(line))) room[line.id] = line.plan;
+    if (SHOP_GOODS.includes(productOf(line))) room[line.id] = line.onHand;
   }
   const shuffled = [...allHouseholds].sort(() => town.rng() - 0.5);
   for (const household of shuffled) {
@@ -78,6 +78,8 @@ export function step(town) {
   for (const good of UTILITIES) {
     town.svcDemand[good] += (town.svcDemandT[good] - town.svcDemand[good]) / SETTINGS.utilities.demandSmoothingDays;
   }
+  // what's left of each line's work: a storable good's unfinished unit carries over, a service's part-made unit is lost
+  settleWholeUnits(openLines);
   maintainHomes(town);
 
   // 7. profits to owners; big savings to banks out of town
@@ -92,17 +94,23 @@ export function step(town) {
 }
 
 /**
- * Starts today's counters (served, exported, unmet, wasted, capacity, made, revenue, inputs...) afresh on each seller.
+ * Starts today's counters (served, exported, unmet, wasted, capacity, made, revenue, inputs...) afresh on each seller,
+ * and a production line's power and water meters (its own share and its building's).
  *
  * @param {Array<ProductionLine|Home>} sellers - open businesses' production lines, and homes
  * @returns {void}
  */
 function resetDailyCounters(sellers) {
   for (const seller of sellers) {
+    if (seller.business) {
+      seller.business.meterT = {};
+      seller.meterT = {};
+    }
     seller.servedT = 0;
     seller.exportT = 0;
     seller.unmetT = 0;
     seller.wasteT = 0;
+    seller.inputWasteT = {};
     seller.capT = 0;
     seller.made = 0;
     seller.revT = 0;
@@ -134,7 +142,12 @@ function planToday(town, openLines) {
     reserveMaterial(town, good);
   }
   for (const line of openLines) {
-    if (SHOP_GOODS.includes(productOf(line))) planProduction(town, line);
+    if (!SHOP_GOODS.includes(productOf(line))) continue;
+    if (isStorable(productOf(line))) {
+      planStockedProduction(line);
+    } else {
+      planProduction(town, line);
+    }
   }
 }
 
@@ -163,8 +176,9 @@ function startExports(town, exporters) {
 }
 
 /**
- * Phase 5: what each line that sells in town made (shops made their plan, and what didn't sell is wasted; others made
- * what they sold), with delivery of the material used; then exporters send what the town didn't buy abroad.
+ * Phase 5: what each line that sells in town made (shops made their plan; others made what they sold), with delivery
+ * of the material used. What a shop didn't sell is kept as stock if it's storable (up to its cap), otherwise wasted.
+ * Then exporters send what the town didn't buy abroad (or, when exporting doesn't pay, keep it).
  *
  * @param {Town} town - the simulation state
  * @param {Array<ProductionLine>} sellsInTown - open lines (not utilities) that can't export
@@ -179,7 +193,8 @@ function finishMaking(town, sellsInTown, exporters) {
       } else {
         line.made = line.servedT;
       }
-      line.wasteT = Math.max(0, line.made - line.servedT);
+      // what's left: a storable good is kept up to the cap; a service's leftovers are thrown away at closing
+      keepUnsold(line, (line.onHand ?? line.made) - line.servedT);
       deliverMaterial(town, line, line.made);
     }
   }
@@ -187,32 +202,50 @@ function finishMaking(town, sellsInTown, exporters) {
     if (!materialOf(recipeOf(line))) line.made = line.servedT;
   }
   for (const line of exporters) {
-    let made;
     if (line.exportPays) {
-      made = line.capT;
+      exportOutput(town, line, line.capT);
     } else {
-      made = Math.min(line.capT, line.servedT || 0);
+      // exporting doesn't pay: it sells from its stock first and makes only the rest of what the town bought
+      const stock = line.stock || 0;
+      const made = Math.min(line.capT, Math.max(0, Math.ceil((line.servedT || 0) - 1e-9) - stock));
+      line.made = made;
+      keepUnsold(line, stock + made - (line.servedT || 0));
     }
-    exportOutput(town, line, made);
   }
 }
 
 /**
- * Phase 6: every line buys the rest of its recipe for what it made. Utilities made what they sold; a utility that can
- * export (e.g. spare power) sells what it has left abroad when that pays, and buys the inputs for that too.
+ * Phase 6: every line buys the rest of its recipe for what it made: its power and water go on its building's meter,
+ * billed in whole units once the day's use is known (rounded up once per building) and split between its lines by
+ * use. Utilities made what they sold; a utility that can export (e.g. spare power) sells what it has left abroad when
+ * that pays, and uses the inputs for that too.
  *
  * @param {Town} town - the simulation state
  * @param {Array<ProductionLine>} openLines - the open businesses' production lines
  * @returns {void}
  */
 function buyRestOfRecipes(town, openLines) {
+  const openBusinesses = [];
+  for (const line of openLines) {
+    if (!openBusinesses.includes(line.business)) {
+      openBusinesses.push(line.business);
+    }
+  }
   for (const line of openLines) {
     if (!isUtility(line)) buyRecipe(town, line, line.made || 0);
+  }
+  // each building's meter, rounded up once: the businesses that aren't utilities first, so the utilities know what
+  // they sold
+  for (const business of openBusinesses) {
+    if (!business.lines.some(isUtility)) {
+      billMeter(town, business);
+    }
   }
   for (const line of openLines) {
     if (isUtility(line)) {
       line.made = line.servedT;
       buyRecipe(town, line, line.made);
+      billMeter(town, line.business);
     }
   }
   for (const line of openLines) {
@@ -223,8 +256,12 @@ function buyRestOfRecipes(town, openLines) {
         line.left = 0;
         exportOutput(town, line, line.servedT + spare);
         buyRecipe(town, line, spare);
+        billMeter(town, line.business);
       }
     }
+  }
+  for (const business of openBusinesses) {
+    splitMeterBills(business);
   }
 }
 

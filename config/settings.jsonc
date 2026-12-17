@@ -165,6 +165,13 @@
     "loggingReopen": {"afterClosedDays": 60, "timberIndexAbove": 0.85, "dailyChance": 0.02, "investment": 2000, "workers": 2}
   },
 
+  // STOCK. A line making a storable good (groceries, produce, timber, furniture) keeps what it doesn't sell, up to its
+  // storage cap (economy.jsonc). A shop selling a storable good to households (a grocery) makes each morning up to a
+  // target stock: its forecast (a week's average of customers, served or turned away) plus a margin for the day's ups
+  // and downs, chosen to cover demand on cover of days (leftovers aren't lost, so it aims high), at most its storage
+  // cap. Lines that export keep no stock of their own output: the outside world buys whatever the town doesn't.
+  "stock": {"cover": 0.95},
+
   // Power and water: local utilities sell first when they're cheaper than the outside world; the world supplies
   // the rest. Utilities plan from demand smoothed over this many days.
   "utilities": {"demandSmoothingDays": 3},

@@ -10,7 +10,7 @@ import {
   exportPrice, freeHomes, hasWork, homeAmounts, householdWages, households, isExporter, isLocalOnly,
   isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, materialOf, maxWorkersOf, membersOf, needUnit,
   openingMinutes, people, peopleOutOfWork, personPosition, productOf, propertiesLabel, qualityIndex, recipeOf, staffInNow,
-  staffOf, staffSpeed, sum, timeOfDayText, upkeepPerHome, vacancies, wealth,
+  staffOf, staffSpeed, storageCap, sum, timeOfDayText, upkeepPerHome, vacancies, wealth, isStorable,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -355,7 +355,51 @@ function efficiencyBreakdown(line, recipe) {
       parts.push(`<span class="efl">worst of ${items.map(chip).join(' ')}</span>`);
     }
   }
-  return `<div class="effk">${parts.join('<span class="x">×</span>')}<span class="x">=</span><b class="eftot">${percentText(line.eff ?? speed)}</b></div>`;
+  return `<div class="effk">${parts.join('<span class="x">×</span>')}<span class="x">=</span><b class="eftot">${percentText(line.eff ?? speed)}</b></div>${roundingLoss(line, recipe)}`;
+}
+
+/**
+ * A meter reading in units: to one decimal place under 100 (so 17.6 used of 18 billed doesn't read "18 of 18").
+ *
+ * @param {number} units - the units
+ * @returns {string} the text
+ */
+function meterNumber(units) {
+  if (units >= 100) {
+    return Math.round(units).toString();
+  }
+  return (Math.round(units * 10) / 10).toString();
+}
+
+/**
+ * What whole units cost a line today, as a row under its efficiency: for each of its power and water, the share of
+ * the bill it used (the building's meter rounds up to whole units once a day), and for a service its part-made unit
+ * lost at closing. Nothing when nothing was lost.
+ *
+ * @param {ProductionLine} line - the production line
+ * @param {object} recipe - its per-unit recipe
+ * @returns {string} the HTML, or ''
+ */
+function roundingLoss(line, recipe) {
+  const chips = [];
+  for (const good of Object.keys(recipe.inputs)) {
+    const meter = (line.meterT || {})[good];
+    if (!isUtilityGood(good) || !meter || meter.billed <= 1e-9 || meter.used / meter.billed > 0.995) {
+      continue;
+    }
+    const usedShare = meter.used / meter.billed;
+    const title = `${GOODS[good].label}: ${meterNumber(meter.used)} used of ${meterNumber(meter.billed)} billed. The meter rounds up to whole units once a day for the whole building; the rest is paid for and not used.`;
+    chips.push(`<span class="ef" title="${title}">${goodIcon(good)} ${meterNumber(meter.used)}<span class="muted">/</span>${meterNumber(meter.billed)} <b>${percentText(usedShare)}</b></span>`);
+  }
+  const product = productOf(line);
+  if ((line.partLostT || 0) > 0.005) {
+    const title = `A ${GOODS[product].unit} it had started but couldn't finish by closing: a service can't be kept, so it's lost.`;
+    chips.push(`<span class="ef" title="${title}">${goodIcon(product)} <b>${shortNumber(line.partLostT)}</b> part-made, lost</span>`);
+  }
+  if (!chips.length) {
+    return '';
+  }
+  return `<div class="effk"><span class="muted" title="Goods are bought and made in whole units only">Rounding loss</span>${chips.join(' ')}</div>`;
 }
 
 /**
@@ -487,8 +531,24 @@ function recipeFlow(line) {
     if (short) {
       shortClass = ' short';
     }
-    const title = `${unitsOf(perUnitAmount, good)} of ${label} per ${GOODS[product].unit} × ${shortNumber(made)} made · ${percentText(share)} of what it needs arrives`;
-    return `<div class="ib${shortClass}" title="${title}"><span class="ibf" style="width:${share * 100}%"></span>${goodBadge(good, quality)}<b>${shortNumber(perUnitAmount * made)}</b><small>${unitWord}</small></div>`;
+    const used = perUnitAmount * made;
+    let title = `${unitsOf(perUnitAmount, good)} of ${label} per ${GOODS[product].unit} × ${shortNumber(made)} made · ${percentText(share)} of what it needs arrives`;
+    // power and water: the bar shows the share of the bill used (the building's meter rounds up to whole units)
+    const meter = (line.meterT || {})[good];
+    let fill = share;
+    if (isUtilityGood(good) && meter && meter.billed > 1e-9) {
+      fill = Math.min(1, meter.used / meter.billed);
+      unitWord = `billed ${meterNumber(meter.billed)}`;
+      title = `${meterNumber(meter.used)} of ${label} used, ${meterNumber(meter.billed)} billed: the building's meter rounds up to whole units once a day, and this line pays its share by use · ${percentText(fill)} of what it pays for is used`;
+      if (short) {
+        title += ` · only ${percentText(share)} of what it needs arrives`;
+      }
+    }
+    let usedText = shortNumber(used);
+    if (isUtilityGood(good)) {
+      usedText = meterNumber(used);
+    }
+    return `<div class="ib${shortClass}" title="${title}"><span class="ibf" style="width:${fill * 100}%"></span>${goodBadge(good, quality)}<b>${usedText}</b><small>${unitWord}</small></div>`;
   }).join('');
   let qualityChipHtml = '';
   if (line.quality) {
@@ -627,7 +687,9 @@ function supplyDemand(line) {
   const unitIcons = unitIconList.join('') || none;
   const peopleIcons = people.join('') || none;
   let plan = '';
-  if (line.plan != null && SHOP_GOODS.includes(product)) {
+  if (line.targetStock != null && SHOP_GOODS.includes(product)) {
+    plan = `<p class="facts">Had ${shortNumber(line.stockStart || 0)} in stock this morning and made ${shortNumber(line.plan || 0)} towards a target of ${shortNumber(line.targetStock)} (a forecast of ${shortNumber(line.demEMA)} customers, covering demand on ${percentText(line.cr)} of days; leftovers are kept) · ${shortNumber(line.stock || 0)} kept tonight</p>`;
+  } else if (line.plan != null && SHOP_GOODS.includes(product)) {
     plan = `<p class="facts">Planned ${shortNumber(line.plan)} this morning from a forecast of ${shortNumber(line.demEMA)} customers · aims to cover demand on ${percentText(line.cr)} of days (its margin)</p>`;
   }
   let wasteText = '';
@@ -857,6 +919,12 @@ function lineLedger(line) {
   }
   const rows = [];
   let spent = 0;
+  // power and water come through the building's meter, bought by the business: the line's share by use
+  for (const good in line.meterT || {}) {
+    const meter = line.meterT[good];
+    unitsIn[good] = { town: meter.local, world: meter.billed - meter.local };
+    moneyOut[good] = { town: meter.localCost, world: meter.cost - meter.localCost };
+  }
   for (const good of Object.keys(recipeOf(line).inputs)) {
     const units = unitsIn[good] || { town: 0, world: 0 };
     const paid = moneyOut[good] || { town: 0, world: 0 };
@@ -1162,8 +1230,24 @@ function lineFinances(line) {
 }
 
 /**
- * One line's part of the Store / Stockpile tab: what was delivered to it today, by good and quality (a service with a
- * diamond, goods with a circle), and what it made, sold and threw away. Nothing is kept overnight yet.
+ * A stock level against its cap, as a small bar and "120 / 300".
+ *
+ * @param {number} units - units in stock
+ * @param {number} cap - the storage cap
+ * @returns {string} the HTML
+ */
+function stockLevel(units, cap) {
+  let width = 0;
+  if (cap > 0) {
+    width = Math.max(0, Math.min(100, units / cap * 100));
+  }
+  return `<span class="capbar stockbar" aria-hidden="true"><span class="now" style="width:${width}%"></span></span> <b>${shortNumber(units)}</b> <span class="muted">/ ${shortNumber(cap)}</span>`;
+}
+
+/**
+ * One line's part of the Store / Stockpile tab: what it keeps overnight (its output and each storable input, against
+ * its storage caps: services are never kept), then today's goods in and out: delivered (by good and quality; power
+ * and water as its share of the building's meter, billed in whole units), made, sold, and anything thrown away.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
@@ -1171,6 +1255,43 @@ function lineFinances(line) {
 function lineStock(line) {
   const town = app.town;
   const product = productOf(line);
+  const recipe = recipeOf(line);
+  const productBadge = goodBadge(product, line.quality);
+
+  // what it keeps overnight
+  const kept = [];
+  if (isStorable(product)) {
+    kept.push(`<tr><td>${productBadge} ${goodName(product, line.quality)}</td><td class="num">${stockLevel(line.stock || 0, storageCap(line.profile, product))}</td></tr>`);
+  }
+  for (const good of Object.keys(recipe.inputs)) {
+    if (!isStorable(good)) {
+      continue;
+    }
+    let total = 0;
+    const byQuality = [];
+    for (const key in line.inputStock || {}) {
+      const [stockGood, quality] = key.split('|');
+      const units = line.inputStock[key];
+      if (stockGood !== good) {
+        continue;
+      }
+      total += units;
+      if (units > 0.005) {
+        byQuality.push(`${unitsOf(units, good)} ${goodName(good, quality || null)}`);
+      }
+    }
+    let title = `Input: whole units are bought, and what isn't used is kept`;
+    if (byQuality.length) {
+      title += ` (${byQuality.join(', ')})`;
+    }
+    kept.push(`<tr><td title="${title}">${goodBadge(good, null)} ${GOODS[good].label} <small class="muted">(input)</small></td><td class="num">${stockLevel(total, storageCap(line.profile, good))}</td></tr>`);
+  }
+  let keptHtml = `<p class="facts">Keeps nothing overnight: <span class="gb service"><span class="gbi">${goodIcon(product)}</span></span> ${GOODS[product].label.toLowerCase()} is a service, made and used the same day.</p>`;
+  if (kept.length) {
+    keptHtml = `<table class="ledger kept">${kept.join('')}</table>`;
+  }
+
+  // today: deliveries (power and water through the building's meter), made, sold, thrown away
   const delivered = {};
   const order = [];
   for (const shipment of town.goods) {
@@ -1193,30 +1314,52 @@ function lineStock(line) {
     }
     rows.push(`<tr><td>${label}</td><td>${goodBadge(entry.good, entry.quality)} ${goodName(entry.good, entry.quality)}</td><td class="num">${unitsOf(entry.units, entry.good)}</td></tr>`);
   }
+  for (const good in line.meterT || {}) {
+    const meter = line.meterT[good];
+    if (meter.billed <= 1e-9) {
+      continue;
+    }
+    let label = '';
+    if (!rows.length) {
+      label = 'delivered';
+    }
+    const title = `Its share of the building's meter, billed in whole units once a day: ${meterNumber(meter.used)} used of ${meterNumber(meter.billed)} billed`;
+    rows.push(`<tr><td>${label}</td><td title="${title}">${goodBadge(good, null)} ${GOODS[good].label} <small class="muted">${meterNumber(meter.used)} used</small></td><td class="num">${meterNumber(meter.billed)} billed</td></tr>`);
+  }
   if (!rows.length) {
     rows.push(`<tr><td>delivered</td><td class="muted">nothing</td><td></td></tr>`);
   }
   const made = line.made || 0;
   const sold = line.servedT || 0;
   const waste = line.wasteT || 0;
-  const productBadge = goodBadge(product, line.quality);
   rows.push(`<tr><td>made</td><td>${productBadge} ${goodName(product, line.quality)}</td><td class="num">${unitsOf(made, product)}</td></tr>`);
   rows.push(`<tr><td>sold</td><td></td><td class="num">${unitsOf(sold, product)}</td></tr>`);
   if (waste > 0.05) {
-    rows.push(`<tr><td>thrown away</td><td class="bad">unsold at closing</td><td class="num bad">${unitsOf(waste, product)}</td></tr>`);
+    let why = 'unsold at closing';
+    if (isStorable(product)) {
+      why = 'over its storage cap';
+    }
+    rows.push(`<tr><td>thrown away</td><td class="bad">${why}</td><td class="num bad">${unitsOf(waste, product)}</td></tr>`);
   }
-  return `<h4 class="lh">Today</h4><table class="ledger stock">${rows.join('')}</table>`;
+  if ((line.partLostT || 0) > 0.005) {
+    rows.push(`<tr><td>lost</td><td class="bad">part-made at closing</td><td class="num bad">${shortNumber(line.partLostT)}</td></tr>`);
+  }
+  for (const good in line.inputWasteT || {}) {
+    if (line.inputWasteT[good] > 0.005) {
+      rows.push(`<tr><td>thrown away</td><td class="bad">${GOODS[good].label.toLowerCase()} over its storage cap</td><td class="num bad">${unitsOf(line.inputWasteT[good], good)}</td></tr>`);
+    }
+  }
+  return `<h4 class="lh">Kept overnight</h4>${keptHtml}<h4 class="lh">Today</h4><table class="ledger stock">${rows.join('')}</table>`;
 }
 
 /**
- * A business's Store / Stockpile tab: a plain note that nothing is kept overnight yet, then each line's deliveries and
- * output today.
+ * A business's Store / Stockpile tab: a plain note on what's kept, then each line's stock and today's goods.
  *
  * @param {Business} business - the business
  * @returns {string} the HTML
  */
 function businessStock(business) {
-  const note = '<p class="facts">Nothing is kept overnight yet: inputs arrive as they’re used, and whatever isn’t sold by closing is thrown away. Stockpiles arrive with the next phase (2c). <span class="gb service"><span class="gbi">⚡</span></span> Services are used when bought, so they’re never stored.</p>';
+  const note = '<p class="facts">Goods are bought, made and sold in whole units. Storable goods are kept overnight up to each line’s storage cap; anything over it is thrown away. <span class="gb service"><span class="gbi">⚡</span></span> Services are used when bought, so they’re never stored: power and water come through one meter for the building, billed in whole units.</p>';
   return note + lineSections(business, lineStock);
 }
 
@@ -1463,13 +1606,30 @@ function householdLedger(household) {
 }
 
 /**
- * An amount of a need, per day or, under one a day (or for a weekly need), per week.
+ * A rate of a need in words: per day, or per week when under one a day (or for a weekly need).
  *
- * @param {object} want - the want, with per ('day' or 'week')
- * @param {number} value - the amount, per want.per
+ * @param {number} perDay - the rate a day
+ * @returns {string} e.g. '1.3 a day', '0.5 a week'
+ */
+function rateText(perDay) {
+  if (perDay < 1 - 1e-9) {
+    return `${shortNumber(perDay * 7)} a week`;
+  }
+  return `${shortNumber(perDay)} a day`;
+}
+
+/**
+ * An amount of a need: for a want drawn for today (it has a rate), the whole units wanted today; otherwise per day or,
+ * under one a day (or for a weekly need), per week.
+ *
+ * @param {object} want - the want, with per ('day' or 'week') and, if drawn for today, its rate a day
+ * @param {number} value - the amount: today's units for a drawn want, otherwise per want.per
  * @returns {string} the text
  */
 function wantAmount(want, value) {
+  if (want.rate != null) {
+    return `${shortNumber(value)} today`;
+  }
   if (want.per === 'week') {
     return `${shortNumber(value)} a week`;
   }
@@ -1517,8 +1677,18 @@ function wantRow(want) {
   if (need.unlock && want.strength < 0.999) {
     notes.push(`${percentText(want.strength)} strength (grows as they try it)`);
   }
-  const [markClass, mark] = wantMark(want);
-  return `<tr><td title="${countsInWords(need)} · ${amountInWords(need)}">${need.icon || ''} ${want.label}</td><td>${wantAmount(want, want.amount)}</td><td class="${markClass}">${mark}</td><td class="muted">${notes.join(' · ')}</td></tr>`;
+  let markClass = 'muted';
+  let mark = '–';
+  if (want.amount > 1e-6) {
+    [markClass, mark] = wantMark(want);
+  } else {
+    notes.push('not today');
+  }
+  let rate = '';
+  if (want.rate != null && Math.abs(want.rate - want.amount) > 1e-6) {
+    rate = ` <small class="muted" title="Wanted on average; today's amount is drawn from it in whole units">(${rateText(want.rate)})</small>`;
+  }
+  return `<tr><td title="${countsInWords(need)} · ${amountInWords(need)}">${need.icon || ''} ${want.label}</td><td>${wantAmount(want, want.amount)}${rate}</td><td class="${markClass}">${mark}</td><td class="muted">${notes.join(' · ')}</td></tr>`;
 }
 
 /**
@@ -1567,7 +1737,7 @@ function wantsBlock(household) {
   }
   let rows = '';
   for (const person of membersOf(town, household)) {
-    const own = shopping.wants.filter(want => want.person === person.id && want.on && want.amount > 1e-6);
+    const own = shopping.wants.filter(want => want.person === person.id && want.on && (want.amount > 1e-6 || want.rate > 1e-6));
     const contentmentText = `contentment ${percentText(person.contentmentToday ?? 1)}`;
     rows += `<tr><td colspan="4"><b>${person.name}</b> <small class="muted">${contentmentText}</small></td></tr>`;
     rows += own.map(wantRow).join('');
