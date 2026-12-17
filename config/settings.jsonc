@@ -135,5 +135,28 @@
   "shocks": {"timberCrash": 0.35, "oilSpike": 2.5, "oilSpikeCap": 3},
   // Build homes: the player picks a home type (economy.jsonc homeTypes) and a quality, costing buildCostPerHome a home. A
   // local investor pays (and becomes the landlord) if they have this multiple of the cost.
-  "housingAction": {"investorWealthMultiple": 1.2}
+  "housingAction": {"investorWealthMultiple": 1.2},
+
+  // THE CLOCK AND PEOPLE'S DAYS (Phase 2b). Time runs in game minutes; the economy still runs once a day, at
+  // economyAtHour (3 = 03:00), on the whole day at once. Right after it, everyone's day is planned: workers walk in for
+  // their line's opening hours (economy.jsonc, "hours"), arriving arriveEarlyMinutes early, and go home at closing.
+  // Lunch: a worker whose shift covers the whole lunch window (lunch.from to lunch.to, in hours) walks to their
+  // household's meal place at a time of their own in that window, stays lunch.minutes and walks back; so do adults
+  // without a job. Coffee: a worker whose household drinks coffee stops at its coffee bar on the way to work
+  // (coffeeMinutes there), when it's open. Groceries: one adult a household walks to its grocery (shopMinutes there):
+  // an adult without a job sets out between errands.from and errands.to (hours); otherwise a worker after work.
+  // Walking: on roads only, at walkKmPerHour, tileMetres a tile (5 km/h over 10 m tiles is 7.2 game seconds a tile).
+  // Places are where the household actually bought today: its meal place, coffee bar and grocery.
+  // pageStartsAtHour: the time of day a new town starts at on the page (after its first economic day has run).
+  "traffic": {
+    "economyAtHour": 3,
+    "walkKmPerHour": 5,
+    "tileMetres": 10,
+    "arriveEarlyMinutes": 5,
+    "lunch": {"from": 11.5, "to": 14, "minutes": 30},
+    "coffeeMinutes": 5,
+    "shopMinutes": 15,
+    "errands": {"from": 9.5, "to": 11},
+    "pageStartsAtHour": 5.5
+  }
 }

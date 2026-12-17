@@ -28,7 +28,8 @@ import { estimateCost, unitCost } from './economy/pricing.js';
  */
 export function createTown(seed, townKey) {
   const townConfig = STARTING_TOWNS.towns[townKey || STARTING_TOWNS.default];
-  const rng = makeRng(seed || 7);
+  const townSeed = seed || 7;
+  const rng = makeRng(townSeed);
 
   const world = { idx: {}, mean: {}, depth: {}, netImports: {} };
   for (const key of WORLD_INDEX_NAMES) {
@@ -43,7 +44,7 @@ export function createTown(seed, townKey) {
   }
 
   const town = {
-    town: townConfig, day: 0, nodes: [], byId: {}, rng, log: [], culture: newCulture(), transfers: [], goods: [],
+    town: townConfig, day: 0, clock: 0, seed: townSeed, traffic: null, nodes: [], byId: {}, rng, log: [], culture: newCulture(), transfers: [], goods: [],
     history: [], nextId: 1, world, worldHist: [], worldToday: { in: {}, out: {} }, priceHist: [], nameUse: {},
     avail: {}, svcPrice: {}, svcSellers: {}, svcDemand: {}, svcDemandT: {},
   };

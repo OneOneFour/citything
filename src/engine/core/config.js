@@ -112,6 +112,21 @@ for (const type in BUSINESS_TYPES) {
     if (!ROLES[lineSetup.role]) {
       throw new Error(`${where}: "${lineSetup.role}" isn't a role in economy.jsonc`);
     }
+    checkHours(lineSetup.hours, where);
+  }
+}
+
+/**
+ * Checks a line's opening hours from the config: [open, close] in hours of the day, with 0 ≤ open < close ≤ 24.
+ *
+ * @param {*} hours - the hours as written in the config
+ * @param {string} where - which line, for the error message
+ * @returns {void}
+ */
+function checkHours(hours, where) {
+  const isPair = Array.isArray(hours) && hours.length === 2 && hours.every(Number.isFinite);
+  if (!isPair || hours[0] < 0 || hours[1] > 24 || hours[0] >= hours[1]) {
+    throw new Error(`${where}: "hours" must be [open, close], hours of the day from 0 to 24 with open before close`);
   }
 }
 
