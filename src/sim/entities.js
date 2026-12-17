@@ -2,7 +2,7 @@
 // Household, Business, Home and Outside add their own defaults. `kind` stays a plain field ('household', 'firm',
 // 'residence', 'world') because the page and the config files use it.
 //
-// A business runs one or more PRODUCTION LINES (Line): each makes one product by one recipe, with its own staff, wage,
+// A business runs one or more PRODUCTION LINES (ProductionLine): each makes one product by one recipe, with its own staff, wage,
 // price, capacity and daily tallies. The business holds what the lines share: one till (cash), one owner, one quality,
 // open or closed together, its place on the map and its decision log. A line is not a node of the town (it isn't in
 // town.nodes), but it is in town.byId under its own id ('n12:kitchen'), so jobs, payments and sales can name it; its
@@ -116,7 +116,7 @@ export class Business extends Entity {
  * Its own money tallies (paidInT and paidOutT: what it was paid and what it paid today) give its profit. Dividends,
  * investment and debts go to and from the business, never a line, so they never touch a line's tallies.
  */
-export class Line extends Tracked {
+export class ProductionLine extends Tracked {
   /**
    * @param {TownIndex} index - the town's query cache
    * @param {Business} business - the business it belongs to
@@ -132,7 +132,7 @@ export class Line extends Tracked {
   }
 }
 
-defineTrackedFields(Line.prototype, LINE_TRACKED_FIELDS);
+defineTrackedFields(ProductionLine.prototype, LINE_TRACKED_FIELDS);
 
 // What a line shares with its business: reading or setting one of these on a line reads or sets the business's. So
 // kind checks and isOpen() work on a line, pay() moves money in and out of the one till and records the flows on the
@@ -143,7 +143,7 @@ export const FORWARDED_TO_BUSINESS = [
 ];
 
 for (const field of FORWARDED_TO_BUSINESS) {
-  Object.defineProperty(Line.prototype, field, {
+  Object.defineProperty(ProductionLine.prototype, field, {
     get() {
       return this.business[field];
     },

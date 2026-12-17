@@ -10,7 +10,7 @@ import { isOpen, linesMaking } from './queries.js';
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - whose taste
- * @param {Entity|Line} node - the place: a home, or a business's production line
+ * @param {Entity|ProductionLine} node - the place: a home, or a business's production line
  * @returns {number} the taste, added to the place's appeal for this household
  */
 export function tasteOf(town, household, node) {
@@ -30,7 +30,7 @@ export function tasteOf(town, household, node) {
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - who is choosing
- * @param {Entity|Line} node - the place: a home, or a business's production line
+ * @param {Entity|ProductionLine} node - the place: a home, or a business's production line
  * @param {number} sat - how much of the need one unit meets there (its quality's satisfaction)
  * @param {number} [awayFrac] - the share of recent visits the place was too busy to serve the household
  * @returns {number} the appeal; higher is better
@@ -63,7 +63,7 @@ export function usualKey(good, quality, cuisine) {
 /**
  * Whether a production line makes this quality and cuisine.
  *
- * @param {Line} line - the production line
+ * @param {ProductionLine} line - the production line
  * @param {string|null} quality - e.g. 'good'
  * @param {string|null} cuisine - e.g. 'french', or null
  * @returns {boolean} true if it matches both
@@ -80,9 +80,9 @@ export function sameKind(line, quality, cuisine) {
  * @param {Household} household - who is choosing
  * @param {string} good - e.g. 'meals'
  * @param {string|null} quality - e.g. 'good'; null for goods without a quality
- * @param {Line|null} current - the household's current place, if any
+ * @param {ProductionLine|null} current - the household's current place, if any
  * @param {string|null} cuisine - e.g. 'french', or null
- * @returns {Line|null} the chosen line, or null if none is open
+ * @returns {ProductionLine|null} the chosen line, or null if none is open
  */
 export function choose(town, household, good, quality, current, cuisine) {
   const key = usualKey(good, quality, cuisine);
@@ -118,7 +118,7 @@ export function choose(town, household, good, quality, current, cuisine) {
  * @param {string} good - e.g. 'meals'
  * @param {string|null} quality - e.g. 'good'
  * @param {string|null} cuisine - e.g. 'french', or null
- * @returns {Line|null} the usual place's production line, or null if none is open
+ * @returns {ProductionLine|null} the usual place's production line, or null if none is open
  */
 export function usualFirm(town, household, good, quality, cuisine) {
   const key = usualKey(good, quality, cuisine);

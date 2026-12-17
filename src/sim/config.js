@@ -13,6 +13,7 @@ export const STARTING_TOWNS = CONFIG.town;
 export const GOODS = ECONOMY.goods;
 export const RECIPES = ECONOMY.recipes;
 export const BUSINESS_TYPES = ECONOMY.businesses;
+export const ROLES = ECONOMY.roles;
 export const WORLD = ECONOMY.world;
 export const HOMES = ECONOMY.homes;
 export const QUALITIES = ECONOMY.qualities;
@@ -94,14 +95,46 @@ for (const recipeKey in RECIPES) {
   }
 }
 
-// and every line in the business catalogue must name a recipe
+// and every line in the business catalogue must have its own key and name a recipe and a role
 for (const type in BUSINESS_TYPES) {
-  for (const lineKey in BUSINESS_TYPES[type].lines) {
-    const recipeKey = BUSINESS_TYPES[type].lines[lineKey].recipe;
-    if (!RECIPES[recipeKey]) {
-      throw new Error(`Business "${type}", line "${lineKey}": "${recipeKey}" isn't a recipe in economy.jsonc`);
+  const keys = new Set();
+  for (const lineSetup of BUSINESS_TYPES[type].lines) {
+    const where = `Business "${type}", line "${lineSetup.key}"`;
+    if (!lineSetup.key || keys.has(lineSetup.key)) {
+      throw new Error(`${where}: every line needs a key of its own`);
+    }
+    keys.add(lineSetup.key);
+    if (!RECIPES[lineSetup.recipe]) {
+      throw new Error(`${where}: "${lineSetup.recipe}" isn't a recipe in economy.jsonc`);
+    }
+    if (!ROLES[lineSetup.role]) {
+      throw new Error(`${where}: "${lineSetup.role}" isn't a role in economy.jsonc`);
     }
   }
+}
+
+/**
+ * What a line of the business catalogue adds to what it makes: its kitchen's cuisine, if any.
+ *
+ * @param {object} lineSetup - a line of the business catalogue
+ * @returns {string|null} e.g. 'french', or null
+ */
+export function lineCuisine(lineSetup) {
+  if (lineSetup.adds && lineSetup.adds.cuisine) {
+    return lineSetup.adds.cuisine;
+  }
+  return null;
+}
+
+/**
+ * The education level a production line's role needs (0 = no qualifications).
+ *
+ * @param {ProductionLine|object} line - a production line, or a line of the business catalogue
+ * @returns {number} the education level
+ */
+export function educationOf(line) {
+  const lineSetup = line.profile || line;
+  return ROLES[lineSetup.role].education;
 }
 
 // the food eaten away from home (meals), which each household limits to its own mealsOut a day
@@ -225,7 +258,7 @@ export function qualityRecipe(recipeKey, quality) {
  * The per-unit recipe a node works to: a home's by how it was built, a production line's by its recipe and its
  * business's quality.
  *
- * @param {Line|Home} node - a production line or a home
+ * @param {ProductionLine|Home} node - a production line or a home
  * @returns {object} the recipe
  */
 export function recipeOf(node) {
@@ -238,7 +271,7 @@ export function recipeOf(node) {
 /**
  * The good a node produces: shelter for a home, its recipe's product for a production line.
  *
- * @param {Line|Home} node - a production line or a home
+ * @param {ProductionLine|Home} node - a production line or a home
  * @returns {string} the good, e.g. 'produce'
  */
 export function productOf(node) {
@@ -268,7 +301,7 @@ export function recipeQualities(recipeKey) {
  * @returns {Array<string>} the goods, e.g. ['meals', 'coffee']
  */
 export function typeProducts(type) {
-  return Object.values(BUSINESS_TYPES[type].lines).map(lineSetup => RECIPES[lineSetup.recipe].makes);
+  return BUSINESS_TYPES[type].lines.map(lineSetup => RECIPES[lineSetup.recipe].makes);
 }
 
 /**
@@ -291,7 +324,7 @@ export function typeQualities(type) {
   if (!typeHasQuality(type)) {
     return [null];
   }
-  const lineSetups = Object.values(BUSINESS_TYPES[type].lines);
+  const lineSetups = BUSINESS_TYPES[type].lines;
   return QUALITY_KEYS.filter(function (quality) {
     return lineSetups.every(lineSetup => qualityRecipe(lineSetup.recipe, quality));
   });
@@ -316,7 +349,7 @@ export function selfOpeningQualities(type) {
 export const LOCAL_MATERIALS = {};
 const CATALOGUE_RECIPES = new Set();
 for (const type in BUSINESS_TYPES) {
-  for (const lineSetup of Object.values(BUSINESS_TYPES[type].lines)) {
+  for (const lineSetup of BUSINESS_TYPES[type].lines) {
     CATALOGUE_RECIPES.add(lineSetup.recipe);
   }
 }
@@ -398,7 +431,7 @@ export function canExport(good, quality) {
 /**
  * Whether a node is a production line that can sell its product to the outside world.
  *
- * @param {Entity|Line} node - any node or production line
+ * @param {Entity|ProductionLine} node - any node or production line
  * @returns {boolean} true for an exporting line
  */
 export function isExporter(node) {
@@ -426,7 +459,7 @@ export function staffSpeed(wellbeing) {
 /**
  * The most workers a production line hires: its crew cap from the business catalogue.
  *
- * @param {Line} line - the production line
+ * @param {ProductionLine} line - the production line
  * @returns {number} the most staff it hires
  */
 export function maxWorkersOf(line) {
@@ -471,8 +504,8 @@ export function kindLabel(quality, good, cuisine) {
  * @returns {string} e.g. 'Standard meals and Standard coffee'
  */
 export function typeMakesLabel(type, quality) {
-  const labels = Object.values(BUSINESS_TYPES[type].lines).map(function (lineSetup) {
-    return kindLabel(quality, RECIPES[lineSetup.recipe].makes, lineSetup.cuisine || null);
+  const labels = BUSINESS_TYPES[type].lines.map(function (lineSetup) {
+    return kindLabel(quality, RECIPES[lineSetup.recipe].makes, lineCuisine(lineSetup));
   });
   return labels.join(' and ');
 }

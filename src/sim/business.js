@@ -4,7 +4,7 @@
 
 import { formatPrice, percent } from './util.js';
 import {
-  BUSINESS_TYPES, GOODS, RECIPES, SETTINGS, isExporter, isLocalOnly, maxWorkersOf, productOf, recipeOf,
+  BUSINESS_TYPES, GOODS, RECIPES, ROLES, SETTINGS, educationOf, isExporter, isLocalOnly, maxWorkersOf, productOf, recipeOf,
   selfOpeningQualities, typeMakesLabel, typeProducts,
 } from './config.js';
 import { exportPrice } from './world.js';
@@ -21,16 +21,20 @@ import { bestQuality, expectedProfit } from './pricing.js';
 // --- wages
 
 /**
- * The lowest wage any production line in town pays (counting only lines with staff), or null if nobody works here.
+ * The lowest wage paid in town to workers whose role needs a given education level (counting only open lines with
+ * staff), or null if nobody at that level works here.
  *
  * @param {Town} town - the simulation state
- * @returns {number|null} the lowest daily wage, in $, or null if nobody works here
+ * @param {number} education - the education level (0 = no qualifications)
+ * @returns {number|null} the lowest daily wage, in $, or null if nobody at that level works here
  */
-export function lowestWage(town) {
-  return cachedQuery(town, 'lowestWage', function () {
+export function lowestWage(town, education) {
+  return cachedQuery(town, 'lowestWage|' + education, function () {
     let lowest = Infinity;
     for (const line of productionLines(town)) {
-      if (isOpen(line) && staffCount(town, line) > 0) lowest = Math.min(lowest, line.wage);
+      if (isOpen(line) && staffCount(town, line) > 0 && educationOf(line) === education) {
+        lowest = Math.min(lowest, line.wage);
+      }
     }
     return isFinite(lowest) ? lowest : null;
   });
@@ -56,16 +60,55 @@ export function typicalWage(town) {
 }
 
 /**
- * What a new business offers at first: startBelowLowest under the lowest wage in town. When people are out of work
- * those jobs fill at that offer, so wages drift down; when nobody takes them, the offer rises in steps.
+ * What a new production line offers at first: startBelowLowest under the lowest wage paid in town to workers whose
+ * role needs the same education. When people are out of work those jobs fill at that offer, so wages drift down; when
+ * nobody takes them, the offer rises in steps.
  *
  * @param {Town} town - the simulation state
- * @returns {number|null} the starting daily wage, in $, or null if nobody works here yet
+ * @param {number} education - the education level its role needs (0 = no qualifications)
+ * @returns {number|null} the starting daily wage, in $, or null if nobody at that level works here yet
  */
-export function startingOffer(town) {
-  const lowest = lowestWage(town);
+export function startingOffer(town, education) {
+  const lowest = lowestWage(town, education);
   if (lowest == null) return null;
   return lowest * (1 - SETTINGS.wages.startBelowLowest);
+}
+
+/**
+ * An education level in plain words: 0 is "no qualifications".
+ *
+ * @param {number} education - the education level
+ * @returns {string} e.g. 'no qualifications'
+ */
+export function educationLabel(education) {
+  if (education === 0) return 'no qualifications';
+  return `education level ${education}`;
+}
+
+/**
+ * Sets a new production line's first wage offer and records why: startBelowLowest under the lowest wage paid in town
+ * to workers with its role's education, or, if nobody at that level works here, its base wage from the catalogue.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the new line
+ * @returns {void}
+ */
+function setFirstOffer(town, line) {
+  const education = educationOf(line);
+  const offer = startingOffer(town, education);
+  const workers = `workers with ${educationLabel(education)}`;
+  const role = ROLES[line.profile.role].label.toLowerCase();
+  if (offer == null) {
+    line.wage = line.profile.baseWage;
+    decide(town, line, `${line.profile.label}: offers a ${role} its base wage of $${Math.round(line.wage)} a day, ` +
+      `since no ${workers} work in town yet`);
+    return;
+  }
+  line.wage = offer;
+  const below = percent(SETTINGS.wages.startBelowLowest);
+  const lowest = Math.round(lowestWage(town, education));
+  decide(town, line, `${line.profile.label}: offers a ${role} $${Math.round(offer)} a day, ${below} under the lowest ` +
+    `wage paid in town to ${workers} ($${lowest})`);
 }
 
 /**
@@ -99,7 +142,7 @@ export function roundForText(x) {
  * its own figures.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line employing them
+ * @param {ProductionLine} line - the production line employing them
  * @param {number} [workerCount] - how many staff to share it over (default: the staff it has or wants, at least 1)
  * @returns {number} the highest daily wage it can afford, in $ (Infinity if it has no costs yet or needs no labour)
  */
@@ -164,7 +207,7 @@ export function businessDecisions(town, business) {
  * and lays off.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line deciding
+ * @param {ProductionLine} line - the production line deciding
  * @param {Array<Household>} staff - its staff today; edited in place as people leave
  * @returns {void}
  */
@@ -224,7 +267,7 @@ function decideWhileClosed(town, business) {
  * line with none never gives up (and never closes its business): it keeps the job open.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - a production line that wants more staff than it has
+ * @param {ProductionLine} line - a production line that wants more staff than it has
  * @param {Array<Household>} staff - its staff today
  * @returns {void}
  */
@@ -269,14 +312,14 @@ function setWageWhileHiring(town, line, staff) {
  * the whole line, that's what "letting people go and re-advertising cheaper" amounts to.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - a production line with all the staff it wants
+ * @param {ProductionLine} line - a production line with all the staff it wants
  * @param {Array<Household>} staff - its staff today; refilled in place with whoever stays after a cut
  * @returns {void}
  */
 function cutPayIfNeeded(town, line, staff) {
   const wages = SETTINGS.wages;
   const breakEven = affordableWage(town, line) / (1 - wages.keepShare);
-  const floor = startingOffer(town) ?? 0;
+  const floor = startingOffer(town, educationOf(line)) ?? 0;
   const losingOrOverpaying = line.profitEMA < 0 || line.wage > breakEven;
   if (
     staff.length &&
@@ -309,7 +352,7 @@ function cutPayIfNeeded(town, line, staff) {
  * in town, so a utility then hires quickly and doesn't lay anyone off.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line to ask about
+ * @param {ProductionLine} line - the production line to ask about
  * @returns {boolean} true for a utility's line whose good the town can't fully get today
  */
 function townIsShortOf(town, line) {
@@ -324,7 +367,7 @@ function townIsShortOf(town, line) {
  * business has the cash.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line deciding
+ * @param {ProductionLine} line - the production line deciding
  * @param {Array<Household>} staff - its staff today
  * @param {boolean} short - whether the town is short of what it makes (townIsShortOf)
  * @returns {void}
@@ -368,7 +411,7 @@ function considerHiring(town, line, staff, short) {
  * at the outside price less a unit's inputs it's worth less than the wage.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line deciding
+ * @param {ProductionLine} line - the production line deciding
  * @param {Array<Household>} staff - its staff today
  * @returns {string|null} the reason, for its decision log, or null if it should keep everyone
  */
@@ -396,7 +439,7 @@ function reasonToMakeLess(town, line, staff) {
  * list, so the rest of today's decisions (and the status line) count only the staff who are left.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line employing them
+ * @param {ProductionLine} line - the production line employing them
  * @param {Array<Household>} staff - today's staff list for this line; edited in place
  * @returns {Household} the worker who was let go
  */
@@ -414,7 +457,7 @@ function letLastWorkerGo(town, line, staff) {
  * One at a time, gently: only on a dailyChance.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line deciding
+ * @param {ProductionLine} line - the production line deciding
  * @param {Array<Household>} staff - its staff today; the worker let go is removed from the end
  * @returns {void}
  */
@@ -433,7 +476,7 @@ function considerMakingLess(town, line, staff) {
  * deepen the shortage, which holds back every business; its price is rising instead).
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line deciding
+ * @param {ProductionLine} line - the production line deciding
  * @param {Array<Household>} staff - its staff today; the worker laid off is removed from the end
  * @param {boolean} short - whether the town is short of what it makes (townIsShortOf)
  * @returns {void}
@@ -489,7 +532,7 @@ function considerClosing(town, business) {
  * The one-line status the inspector shows for a production line.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line
+ * @param {ProductionLine} line - the production line
  * @param {Array<Household>} staff - its staff
  * @returns {string} the status text
  */
@@ -585,8 +628,8 @@ function openWhereSoldOut(town, type, existing) {
     .map(business => business.quality));
   for (const quality of qualities) {
     const sameKind = existing.filter(business => business.quality === quality);
-    const soldOut = Object.keys(BUSINESS_TYPES[type].lines).some(function (lineKey) {
-      const lines = sameKind.map(business => business.lines.find(line => line.key === lineKey));
+    const soldOut = BUSINESS_TYPES[type].lines.some(function (lineSetup) {
+      const lines = sameKind.map(business => business.lines.find(line => line.key === lineSetup.key));
       const turnedAway = lines.reduce((total, line) => total + line.unmetEMA, 0);
       const capacity = lines.reduce((total, line) => total + line.capEMA, 0);
       const fullCrews = lines.every(line => line.wanted >= maxWorkersOf(line));
@@ -614,7 +657,7 @@ function openMissingKind(town, type, existing) {
   if (missing.length && town.rng() < entry.newQualityDailyChance) {
     const estimates = missing.map(quality => expectedProfit(town, type, quality));
     const best = estimates.sort((a, b) => b.profit - a.profit)[0];
-    const firstLine = Object.values(BUSINESS_TYPES[type].lines)[0];
+    const firstLine = BUSINESS_TYPES[type].lines[0];
     if (best.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, firstLine)) {
       const why = wantReason(town, type) ||
         `because no one in town makes ${typeMakesLabel(type, best.quality)}: ${expectedSalesText(best)} would sell`;
@@ -634,7 +677,8 @@ export function expectedSalesText(estimate) {
   const parts = [];
   for (const lineKey in estimate.lines) {
     const lineEstimate = estimate.lines[lineKey];
-    const good = RECIPES[BUSINESS_TYPES[estimate.type].lines[lineKey].recipe].makes;
+    const lineSetup = BUSINESS_TYPES[estimate.type].lines.find(setup => setup.key === lineKey);
+    const good = RECIPES[lineSetup.recipe].makes;
     parts.push(`${lineEstimate.units.toFixed(1)} ${GOODS[good].unit}s a day at ${formatPrice(lineEstimate.price)}`);
   }
   return 'about ' + parts.join(' and ');
@@ -732,12 +776,11 @@ export function openBusiness(town, type, why, quality) {
   const business = newBusiness(town, type, {
     x: spot[0], y: spot[1], cash: 0, wanted: 1, quality: estimate.quality,
   });
-  const offer = startingOffer(town);
   for (const line of business.lines) {
+    setFirstOffer(town, line);   // it starts low: below the lowest wage paid in town at its education level
     line.price = openingPrice(town, line);
     line.priceLogged = line.price;
     line.expectUnits = estimate.lines[line.key].units;
-    if (offer != null) line.wage = offer;   // it starts low: below the lowest wage in town
   }
 
   const capital = business.openingCost;

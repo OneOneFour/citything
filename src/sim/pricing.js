@@ -3,7 +3,7 @@
 
 import { formatPrice, percent, sum } from './util.js';
 import {
-  BUSINESS_TYPES, FOOD_GOODS, GOODS, LOCAL_MATERIALS, RECIPES, SETTINGS, canExport, inputYield, isExporter,
+  BUSINESS_TYPES, FOOD_GOODS, GOODS, lineCuisine, LOCAL_MATERIALS, RECIPES, SETTINGS, canExport, inputYield, isExporter,
   isMaterial, isUtilityGood, ingredientsOf, productOf, materialOf, qualityIndex, qualityRecipe, recipeOf, satisfaction,
   SHOP_GOODS, selfOpeningQualities,
 } from './config.js';
@@ -21,7 +21,7 @@ import { expectedWage } from './business.js';
  * per unit (wdpu).
  *
  * @param {Town} town - the simulation state
- * @param {Line|Home} seller - the production line or rented home
+ * @param {ProductionLine|Home} seller - the production line or rented home
  * @returns {{total: number, parts: Object<string, number>, good: string}} the cost of one unit in $, part by part
  *   (labour, then each input), and the good it is a unit of
  */
@@ -64,7 +64,7 @@ export function unitCost(town, seller) {
  * none.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line buying the material
+ * @param {ProductionLine} line - the production line buying the material
  * @param {object} recipe - its recipe (recipeOf)
  * @param {string} material - the material good (e.g. 'produce', 'timber')
  * @returns {number} the material's cost per unit of output, in $
@@ -85,7 +85,7 @@ export function materialCostPerUnit(town, line, recipe, material) {
 /**
  * The share of revenue a seller keeps as profit (its 30-day averages), or 0 with no revenue.
  *
- * @param {Line|Home} seller - the seller
+ * @param {ProductionLine|Home} seller - the seller
  * @returns {number} profit ÷ revenue
  */
 function marginOf(seller) {
@@ -97,7 +97,7 @@ function marginOf(seller) {
  * food; for a rented home, any other rented home.
  *
  * @param {Town} town - the simulation state
- * @param {Line|Home} seller - the seller
+ * @param {ProductionLine|Home} seller - the seller
  * @returns {boolean} true if it has a rival
  */
 function hasRivals(town, seller) {
@@ -114,7 +114,7 @@ function hasRivals(town, seller) {
  * target, priceWhy, util and margin, and logs a decision when the price has moved more than 5% since last logged.
  *
  * @param {Town} town - the simulation state
- * @param {Line|Home} seller - the production line or rented home setting its price
+ * @param {ProductionLine|Home} seller - the production line or rented home setting its price
  * @returns {void}
  */
 export function setPrice(town, seller) {
@@ -278,9 +278,9 @@ export function expectedLineProfit(town, profile, quality) {
 export function expectedProfit(town, type, quality) {
   const lines = {};
   let profit = 0;
-  for (const lineKey in BUSINESS_TYPES[type].lines) {
-    lines[lineKey] = expectedLineProfit(town, BUSINESS_TYPES[type].lines[lineKey], quality);
-    profit += lines[lineKey].profit;
+  for (const lineSetup of BUSINESS_TYPES[type].lines) {
+    lines[lineSetup.key] = expectedLineProfit(town, lineSetup, quality);
+    profit += lines[lineSetup.key].profit;
   }
   return { type, quality, profit, lines };
 }
@@ -298,7 +298,7 @@ export function expectedProfit(town, type, quality) {
 export function foodDemandAt(town, profile, quality, price) {
   const good = RECIPES[profile.recipe].makes;
   const candidate = {
-    key: 'candidate', good, quality, cuisine: profile.cuisine || null, firm: {}, price, q: satisfaction(quality),
+    key: 'candidate', good, quality, cuisine: lineCuisine(profile), firm: {}, price, q: satisfaction(quality),
     trip: 0, ...tagsOf(good),
   };
   let demand = 0;

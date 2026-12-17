@@ -92,7 +92,7 @@ export function step(town) {
 /**
  * Starts today's counters (served, exported, unmet, wasted, capacity, made, revenue, inputs...) afresh on each seller.
  *
- * @param {Array<Line|Home>} sellers - open businesses' production lines, and homes
+ * @param {Array<ProductionLine|Home>} sellers - open businesses' production lines, and homes
  * @returns {void}
  */
 function resetDailyCounters(sellers) {
@@ -115,7 +115,7 @@ function resetDailyCounters(sellers) {
  *
  * @param {Town} town - the simulation state
  * @param {Array<Household>} allHouseholds - the town's households
- * @param {Array<Line>} openLines - the open businesses' production lines
+ * @param {Array<ProductionLine>} openLines - the open businesses' production lines
  * @returns {void}
  */
 function planToday(town, allHouseholds, openLines) {
@@ -141,7 +141,7 @@ function planToday(town, allHouseholds, openLines) {
  * nothing, if exporting doesn't pay) and take delivery of the material for it.
  *
  * @param {Town} town - the simulation state
- * @param {Array<Line>} exporters - open lines (not utilities) that can export
+ * @param {Array<ProductionLine>} exporters - open lines (not utilities) that can export
  * @returns {void}
  */
 function startExports(town, exporters) {
@@ -165,8 +165,8 @@ function startExports(town, exporters) {
  * what they sold), with delivery of the material used; then exporters send what the town didn't buy abroad.
  *
  * @param {Town} town - the simulation state
- * @param {Array<Line>} sellsInTown - open lines (not utilities) that can't export
- * @param {Array<Line>} exporters - open lines (not utilities) that can export
+ * @param {Array<ProductionLine>} sellsInTown - open lines (not utilities) that can't export
+ * @param {Array<ProductionLine>} exporters - open lines (not utilities) that can export
  * @returns {void}
  */
 function finishMaking(town, sellsInTown, exporters) {
@@ -200,7 +200,7 @@ function finishMaking(town, sellsInTown, exporters) {
  * export (e.g. spare power) sells what it has left abroad when that pays, and buys the inputs for that too.
  *
  * @param {Town} town - the simulation state
- * @param {Array<Line>} openLines - the open businesses' production lines
+ * @param {Array<ProductionLine>} openLines - the open businesses' production lines
  * @returns {void}
  */
 function buyRestOfRecipes(town, openLines) {

@@ -20,7 +20,7 @@ import { sell, trade } from './ledger.js';
  * staff counts as full speed.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line whose staff to average
+ * @param {ProductionLine} line - the production line whose staff to average
  * @returns {number} the average staff speed, 1 when there are no staff
  */
 export function averageStaffSpeed(town, line) {
@@ -148,7 +148,7 @@ export function settleUtilities(town) {
  * from, staffCap, capPlan and limitBy (and for such a line qualityF, eff, inputScale and capT).
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line to plan
+ * @param {ProductionLine} line - the production line to plan
  * @returns {void}
  */
 export function planCapacity(town, line) {
@@ -199,7 +199,7 @@ export function planCapacity(town, line) {
 /**
  * The wages in one unit of output at 100% efficiency: worker-days per unit at the line's wage.
  *
- * @param {Line|object} line - the production line (or a would-be one) paying the wage
+ * @param {ProductionLine|object} line - the production line (or a would-be one) paying the wage
  * @param {object} recipe - its recipe
  * @returns {number} labour cost per unit at 100% efficiency
  */
@@ -213,7 +213,7 @@ export function labourCostAtFullEfficiency(line, recipe) {
 /**
  * The wages in one unit of output at the line's actual efficiency.
  *
- * @param {Line} line - the production line paying the wage
+ * @param {ProductionLine} line - the production line paying the wage
  * @param {object} recipe - its recipe
  * @returns {number} labour cost per unit
  */
@@ -529,7 +529,7 @@ export function reserveMaterial(town, good) {
  * wasted. Sets cr, plan and atCap.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line (a shop's, restaurant's or coffee bar's)
+ * @param {ProductionLine} line - the production line (a shop's, restaurant's or coffee bar's)
  * @returns {void}
  */
 export function planProduction(town, line) {
@@ -559,7 +559,7 @@ export function planProduction(town, line) {
  * paid for (to the local supplier or the outside world).
  *
  * @param {Town} town - the simulation state
- * @param {Line} buyer - the production line taking delivery
+ * @param {ProductionLine} buyer - the production line taking delivery
  * @param {number} made - units it made today
  * @returns {void}
  */
@@ -591,7 +591,7 @@ export function deliverMaterial(town, buyer, made) {
  * exportInputs, and logs a decision when exportPays changes.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - a production line that can export
+ * @param {ProductionLine} line - a production line that can export
  * @returns {void}
  */
 export function noteExportPays(town, line) {
@@ -624,7 +624,7 @@ export function noteExportPays(town, line) {
  * haulage.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the exporting production line
+ * @param {ProductionLine} line - the exporting production line
  * @param {number} made - units it made today
  * @returns {void}
  */
@@ -676,7 +676,7 @@ export function buyService(town, buyerId, good, units) {
   /**
    * Buys what it can from one local utility, at its price, out of what it has left.
    *
-   * @param {Line} seller - the local utility's production line
+   * @param {ProductionLine} seller - the local utility's production line
    * @returns {void}
    */
   function buyFromLocal(seller) {
@@ -714,7 +714,7 @@ export function buyService(town, buyerId, good, units) {
  * qualityless imports.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line
+ * @param {ProductionLine} line - the production line
  * @param {number} made - units it made today
  * @returns {void}
  */

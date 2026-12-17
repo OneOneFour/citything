@@ -932,8 +932,8 @@ export function buyFood(town, household, option, units, maxSpend, room) {
   /**
    * Sort order: the usual place first, then the most appealing to this household.
    *
-   * @param {Line} a - a place's production line
-   * @param {Line} b - another
+   * @param {ProductionLine} a - a place's production line
+   * @param {ProductionLine} b - another
    * @returns {number} negative if a comes first
    */
   function usualThenMostAppealing(a, b) {

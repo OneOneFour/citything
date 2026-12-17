@@ -73,7 +73,7 @@ export function businesses(town) {
  * business's line order.
  *
  * @param {Town} town - the simulation state
- * @returns {Array<Line>} lines of businesses not gone (shared; don't edit)
+ * @returns {Array<ProductionLine>} lines of businesses not gone (shared; don't edit)
  */
 export function productionLines(town) {
   return cachedQuery(town, 'productionLines', function () {
@@ -114,7 +114,7 @@ export function rentals(town) {
  * business's lines in its line order, where the business is).
  *
  * @param {Town} town - the simulation state
- * @returns {Array<Line|Home>} open businesses' lines and rented homes (shared; don't edit)
+ * @returns {Array<ProductionLine|Home>} open businesses' lines and rented homes (shared; don't edit)
  */
 export function sellers(town) {
   return cachedQuery(town, 'sellers', function () {
@@ -132,7 +132,7 @@ export function sellers(town) {
 /**
  * Whether a node is a business that is currently open, or a line of one.
  *
- * @param {Business|Line} business - a business or a production line
+ * @param {Business|ProductionLine} business - a business or a production line
  * @returns {boolean} true if it's a business (or a business's line) that is open
  */
 export function isOpen(business) {
@@ -143,7 +143,7 @@ export function isOpen(business) {
  * Whether a production line is a utility's: its product is marked as a utility in economy.jsonc (power, water,
  * transport).
  *
- * @param {Line} line - a production line
+ * @param {ProductionLine} line - a production line
  * @returns {boolean} true if it makes a utility good
  */
 export function isUtility(line) {
@@ -155,7 +155,7 @@ export function isUtility(line) {
  *
  * @param {Town} town - the simulation state
  * @param {string} good - a good's key, e.g. 'groceries'
- * @returns {Array<Line>} the open lines making it (shared; don't edit)
+ * @returns {Array<ProductionLine>} the open lines making it (shared; don't edit)
  */
 export function linesMaking(town, good) {
   const byProduct = cachedQuery(town, 'byProduct', function () {
@@ -184,7 +184,7 @@ export function staffByLine(town) {
  * How many staff a production line has.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - a production line
+ * @param {ProductionLine} line - a production line
  * @returns {number} how many staff it has
  */
 export function staffCount(town, line) {
@@ -197,7 +197,7 @@ export function staffCount(town, line) {
  * copy, so callers may edit the list.
  *
  * @param {Town} town - the simulation state
- * @param {Line|Business} lineOrBusiness - a production line, or a business
+ * @param {ProductionLine|Business} lineOrBusiness - a production line, or a business
  * @returns {Array<Household>} its staff, as a copy
  */
 export function staffOf(town, lineOrBusiness) {
@@ -232,7 +232,7 @@ export function occupants(town, home) {
  * sort it.
  *
  * @param {Town} town - the simulation state
- * @returns {Array<Line>} lines wanting more staff than they have, as a copy
+ * @returns {Array<ProductionLine>} lines wanting more staff than they have, as a copy
  */
 export function vacancies(town) {
   const hiring = cachedQuery(town, 'vacancies', function () {
@@ -345,7 +345,7 @@ export function log(town, message, tone) {
  * decisions go in its business's log.
  *
  * @param {Town} town - the simulation state
- * @param {Entity|Line} node - any node, or a production line
+ * @param {Entity|ProductionLine} node - any node, or a production line
  * @param {string} text - the decision and its reason
  */
 export function decide(town, node, text) {

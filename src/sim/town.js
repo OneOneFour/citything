@@ -4,9 +4,9 @@
 import { makeRng } from './util.js';
 import {
   BUSINESS_TYPES, HOMES, QUALITY_KEYS, SETTINGS, STARTING_TOWNS, STARTING_WELLBEING, UTILITIES, WORLD, canExport,
-  productOf, qualityIndex, typeHasQuality,
+  lineCuisine, productOf, qualityIndex, typeHasQuality,
 } from './config.js';
-import { Line, TownIndex, makeEntity } from './entities.js';
+import { ProductionLine, TownIndex, makeEntity } from './entities.js';
 import { WORLD_INDEX_NAMES, exportPrice, importPrice } from './world.js';
 import { households, isUtility, linesMaking, log, productionLines, residences, staffOf } from './queries.js';
 import { resetFlows } from './ledger.js';
@@ -178,10 +178,10 @@ const LINE_OPTIONS = ['wanted', 'price', 'wage'];
  * @param {Business} business - the business it belongs to
  * @param {string} key - its name within the business, e.g. 'kitchen'
  * @param {object} fields - its own fields: recipeKey, cuisine, profile, wanted, wage, price and its starting averages
- * @returns {Line} the new line
+ * @returns {ProductionLine} the new line
  */
-export function addLine(town, business, key, fields) {
-  const line = new Line(town.index, business, key);
+export function addProductionLine(town, business, key, fields) {
+  const line = new ProductionLine(town.index, business, key);
   Object.assign(line, fields);
   business.lines.push(line);
   town.byId[line.id] = line;
@@ -232,10 +232,9 @@ export function newBusiness(town, type, options) {
     profitEMA: 0, age: 0,
     ...businessOptions, quality, taste,
   });
-  for (const lineKey in entry.lines) {
-    const lineSetup = entry.lines[lineKey];
-    addLine(town, business, lineKey, {
-      recipeKey: lineSetup.recipe, cuisine: lineSetup.cuisine || null,
+  for (const lineSetup of entry.lines) {
+    addProductionLine(town, business, lineSetup.key, {
+      recipeKey: lineSetup.recipe, cuisine: lineCuisine(lineSetup),
       wanted: 0, price: null, wage: lineSetup.baseWage,
       profitEMA: 0, revEMA: 0, vacantDays: 0, servedEMA: 0, capEMA: 0, unmetEMA: 0, made: 0,
       from: [],
@@ -252,7 +251,7 @@ export function newBusiness(town, type, options) {
  * outside world pays.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line opening
+ * @param {ProductionLine} line - the production line opening
  * @returns {number} its opening price
  */
 export function openingPrice(town, line) {

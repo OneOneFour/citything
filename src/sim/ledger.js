@@ -11,7 +11,7 @@
 
 import { sum } from './util.js';
 import { SETTINGS } from './config.js';
-import { Line } from './entities.js';
+import { ProductionLine } from './entities.js';
 import { isOpen } from './queries.js';
 
 /**
@@ -76,8 +76,8 @@ export function pay(town, fromId, toId, amount, category) {
   const payee = town.byId[toId];
   if (payer.kind !== 'world') payer.cash -= amount;
   if (payee.kind !== 'world') payee.cash += amount;
-  if (payer instanceof Line) payer.paidOutT += amount;
-  if (payee instanceof Line) payee.paidInT += amount;
+  if (payer instanceof ProductionLine) payer.paidOutT += amount;
+  if (payee instanceof ProductionLine) payee.paidInT += amount;
   addFlow(payee.inT, payee.inByCategory, category, fromId, amount);
   addFlow(payer.outT, payer.outByCategory, category, toId, amount);
   if (fromId === 'world') town.worldToday.in[category] = (town.worldToday.in[category] || 0) + amount;
@@ -153,7 +153,7 @@ export function trade(town, sellerId, buyerId, good, units, price, quality) {
  * A sale by a town seller: the trade, plus the seller's daily tallies of units served and revenue.
  *
  * @param {Town} town - the simulation state
- * @param {Line|Home} seller - the production line or rented home selling
+ * @param {ProductionLine|Home} seller - the production line or rented home selling
  * @param {string} buyerId - the buyer's id
  * @param {string} good - a good's key, e.g. 'groceries'
  * @param {number} units - how many units
@@ -245,7 +245,7 @@ export function updateAverages(town, node) {
  * from the business's flows, it can differ from the line's own tallies in the last bit, from the order of the sums).
  * With several lines, each line averages its own tallies.
  *
- * @param {Line} line - a production line of an open business (whose profitEMA is already up to date for today)
+ * @param {ProductionLine} line - a production line of an open business (whose profitEMA is already up to date for today)
  * @param {number} days - how many days the averages run over today
  * @returns {void}
  */
@@ -261,7 +261,7 @@ function averageLineProfit(line, days) {
  * Fold today into a seller's averages of its sales: revenue, units served (and the part exported), capacity, demand it
  * couldn't meet while sold out, waste, and for shops the demand forecast.
  *
- * @param {Line|Home} seller - a production line of an open business, or a rented home
+ * @param {ProductionLine|Home} seller - a production line of an open business, or a rented home
  * @param {number} days - how many days the averages run over today
  * @returns {void}
  */
