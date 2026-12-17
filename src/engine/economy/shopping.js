@@ -343,7 +343,8 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
   }
 
   /**
-   * When no whole slot is affordable: the cheapest choice for it, and as much of it as the money left buys.
+   * When the slot isn't affordable with any choice: the cheapest choice for it, and as many whole units of it as the
+   * money left buys (rounded down: nobody buys part of a unit), up to the slot's size.
    *
    * @param {Array<number>} candidates - the choices that can fill the slot, by index
    * @param {number} units - the size of the slot wanted
@@ -356,8 +357,8 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
     });
     const cheapest = byPrice[0];
     const price = options[choices[cheapest].optionIndex].price;
-    const affordable = Math.min(units, Math.max(0, budget - costBefore) / price);
-    return { choiceIndex: cheapest, units: affordable };
+    const wholeUnits = Math.floor(Math.max(0, budget - costBefore) / price + 1e-9);
+    return { choiceIndex: cheapest, units: Math.min(units, wholeUnits) };
   }
 
   // 1. fill the must-meet wants, round-robin: in each round, each person in turn gets one unit (or what's left of one)
@@ -391,7 +392,8 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
         const units = Math.min(1, unitsLeft[rowKey]);
         const best = bestToAdd(candidates, units);
         if (best < 0) {
-          // can't afford a whole one: as much of the cheapest as the money left buys, and no more of this need
+          // can't afford it: whatever whole units of the cheapest the money left buys (none, for a slot of one), and no
+          // more of this need
           const part = cheapestAffordablePart(candidates, units, totalCost());
           if (part.units > 1e-6) {
             addUnits(part.choiceIndex, part.units);
@@ -692,8 +694,8 @@ export function shop(town, household, home, room, utilities) {
       const cashBefore = household.cash;
       let units = 0;
       if (!option.firm) {
-        // out of town
-        units = Math.min(wanted, Math.max(0, household.cash) / option.price);
+        // out of town, in whole units: as many as the cash buys
+        units = Math.min(wanted, wholeUnitsFor(Math.max(0, household.cash), option.price));
         trade(town, 'world', household.id, option.good, units, option.price, option.quality);
         outside.units += units;
         outside.level += units * option.q;
@@ -876,8 +878,22 @@ export function householdScore(need, rows) {
 }
 
 /**
- * Buys an option from the usual place for its kind first, then the most appealing others of the same kind with room
- * left. Each place is a production line. Records when the usual place had to turn them away (as unmet demand on that
+ * How many whole units some money buys at a price (rounded down: nobody buys part of a unit).
+ *
+ * @param {number} money - the money to spend, in $
+ * @param {number} price - the price of one unit, in $
+ * @returns {number} a whole number of units, 0 or more
+ */
+export function wholeUnitsFor(money, price) {
+  if (!(price > 0)) {
+    return 0;
+  }
+  return Math.max(0, Math.floor(money / price + 1e-9));
+}
+
+/**
+ * Buys an option, in whole units, from the usual place for its kind first, then the most appealing others of the same
+ * kind with room left. Each place is a production line. Records when the usual place had to turn them away (as unmet demand on that
  * line).
  *
  * @param {Town} town - the simulation state
@@ -921,8 +937,9 @@ export function buyFromPlaces(town, household, option, units, maxSpend, room) {
     if (unitsLeft <= 1e-6 || cash <= 1e-6) {
       break;
     }
-    const affordable = Math.min(unitsLeft, cash / place.price);
-    const roomFor = room[place.id] || 0;
+    // whole units only: as many as the money buys, and as many whole ones as the place has left
+    const affordable = Math.min(unitsLeft, wholeUnitsFor(cash, place.price));
+    const roomFor = Math.floor((room[place.id] || 0) + 1e-9);
     if (place === usualPlace && roomFor < affordable - 1e-6) {
       turned = true;
       place.unmetT += affordable - roomFor;

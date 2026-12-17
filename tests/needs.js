@@ -1,5 +1,6 @@
 // Needs belong to people: checks the per-person planner with hand-made households. A single is planned exactly as the
-// merged planner of before (tests/reference/merged-planner.js) planned the same person; a couple short of money ends
+// merged planner of before (tests/reference/merged-planner.js) planned the same person (or, when money runs short, in
+// whole portions only); a couple short of money ends
 // with each person at most one portion apart (round-robin); a unit bought for one person counts only for them; the
 // household's record names the person who went without; and each person draws their own attitudes.
 //   node tests/needs.js
@@ -104,8 +105,9 @@ const SINGLE_CASES = [
     amounts: { hunger: 3, homeCooking: 2, eatingOut: 1, coffee: 1.4, goodFood: 3, asian: 2 }, hadAsian: 0 },
   { name: 'tight', budget: 30, moneyValue: 0.03,
     amounts: { hunger: 4, homeCooking: 3, eatingOut: 1, coffee: 0.8, goodFood: 2, asian: 1.5 }, hadAsian: 1 },
+  // the merged planner bought part of a portion here; whole units can't, so this one is checked on its own below
   { name: 'short of money', budget: 14, moneyValue: 0.05,
-    amounts: { hunger: 3, homeCooking: 3, eatingOut: 0, coffee: 1 }, hadAsian: 0 },
+    amounts: { hunger: 3, homeCooking: 3, eatingOut: 0, coffee: 1 }, hadAsian: 0, wholeUnitsOnly: true },
   { name: 'fussy and rich', budget: 200, moneyValue: 0.002,
     amounts: { hunger: 2, homeCooking: 0, eatingOut: 2, coffee: 2, goodFood: 6, asian: 4 }, hadAsian: 2 },
 ];
@@ -115,6 +117,15 @@ for (const testCase of SINGLE_CASES) {
   const had = { [C.wantRowKey('ada', 'asian')]: testCase.hadAsian };
   const mustMeet = C.mustMeetAmounts(rows);
   const plan = C.planShopping(rows, had, OPTIONS, mustMeet, testCase.budget, testCase.moneyValue);
+  if (testCase.wholeUnitsOnly) {
+    // short of money: as many whole portions as the budget buys, never part of one
+    for (const key in plan.units) {
+      check(same(plan.units[key], Math.round(plan.units[key])), `single "${testCase.name}": ${plan.units[key]} of ${key}, not a whole number`);
+    }
+    check(plan.cost <= testCase.budget + 1e-9, `single "${testCase.name}": the plan costs ${plan.cost}, over the budget`);
+    check(same(slotUnits(plan, rows, 'ada', 'hunger'), 2), `single "${testCase.name}": ${slotUnits(plan, rows, 'ada', 'hunger')} portions, not the 2 whole ones $14 buys`);
+    continue;
+  }
 
   // the merged planner keys everything by need
   const mergedHad = { asian: testCase.hadAsian };
