@@ -1,7 +1,7 @@
 // day.js: One day: step() runs the day's phases in order, then slowLayer() makes the decisions. Making and selling are
 // done by production lines (each business's lines, in business order); money paid out to owners is the business's.
 
-import { FOOD_GOODS, LOCAL_MATERIALS, SETTINGS, UTILITIES, isExporter, materialOf, productOf, recipeOf } from './config.js';
+import { LOCAL_MATERIALS, SETTINGS, SHOP_GOODS, UTILITIES, isExporter, materialOf, productOf, recipeOf } from './config.js';
 import { updateWorld } from './world.js';
 import { updateCulture } from './town.js';
 import {
@@ -59,7 +59,7 @@ export function step(town) {
   // 4. households buy shelter, services and food; shops sell up to their capacity
   const room = {};
   for (const line of openLines) {
-    if (FOOD_GOODS.includes(productOf(line))) room[line.id] = line.plan;
+    if (SHOP_GOODS.includes(productOf(line))) room[line.id] = line.plan;
   }
   const shuffled = [...allHouseholds].sort(() => town.rng() - 0.5);
   for (const household of shuffled) {
@@ -106,8 +106,6 @@ function resetDailyCounters(sellers) {
     seller.revT = 0;
     seller.inputs = {};
     seller.atCap = true;
-    seller.secondaryY = seller.secondaryT || 0;
-    seller.secondaryT = 0;
   }
 }
 
@@ -134,7 +132,7 @@ function planToday(town, allHouseholds, openLines) {
     reserveMaterial(town, good);
   }
   for (const line of openLines) {
-    if (FOOD_GOODS.includes(productOf(line))) planProduction(town, line);
+    if (SHOP_GOODS.includes(productOf(line))) planProduction(town, line);
   }
 }
 
@@ -174,7 +172,7 @@ function startExports(town, exporters) {
 function finishMaking(town, sellsInTown, exporters) {
   for (const line of sellsInTown) {
     if (materialOf(recipeOf(line))) {
-      if (FOOD_GOODS.includes(productOf(line))) {
+      if (SHOP_GOODS.includes(productOf(line))) {
         line.made = line.plan;
       } else {
         line.made = line.servedT;

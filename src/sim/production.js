@@ -522,14 +522,14 @@ export function reserveMaterial(town, good) {
 }
 
 /**
- * Shops' and restaurants' lines decide each morning how much to make, before customers arrive (the "newsvendor"
- * choice). Make the forecast (a week's average of customers, served or turned away) plus a nudge set by the margin: a
+ * Lines that sell to households (shops, restaurants, coffee bars) decide each morning how much to make, before
+ * customers arrive (the "newsvendor" choice). Make the forecast (a week's average of customers, served or turned away) plus a nudge set by the margin: a
  * missed sale costs the margin (price − input cost), a wasted unit costs its inputs (wages are paid either way). So a
  * high-margin line makes a little extra and a low-margin one a little less. Nothing carries over: leftovers are
  * wasted. Sets cr, plan and atCap.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the shop's or restaurant's production line
+ * @param {Line} line - the production line (a shop's, restaurant's or coffee bar's)
  * @returns {void}
  */
 export function planProduction(town, line) {

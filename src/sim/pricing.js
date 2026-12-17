@@ -3,14 +3,14 @@
 
 import { formatPrice, percent, sum } from './util.js';
 import {
-  BUSINESS_TYPES, EATEN_OUT, FOOD_GOODS, GOODS, LOCAL_MATERIALS, RECIPES, SETTINGS, canExport, inputYield, isExporter,
+  BUSINESS_TYPES, FOOD_GOODS, GOODS, LOCAL_MATERIALS, RECIPES, SETTINGS, canExport, inputYield, isExporter,
   isMaterial, isUtilityGood, ingredientsOf, productOf, materialOf, qualityIndex, qualityRecipe, recipeOf, satisfaction,
-  secondaryOf, selfOpeningQualities,
+  SHOP_GOODS, selfOpeningQualities,
 } from './config.js';
 import { exportPrice, importPrice } from './world.js';
 import { decide, households, inputPrice, isUtility, linesMaking, rentals, staffOf } from './queries.js';
 import { bestMaterial, labourCostAtFullEfficiency, materialSources, otherInputsPerUnit } from './production.js';
-import { foodMoneyValue, foodOptions, weightedUnitsBefore, planFood, todaysWants } from './food.js';
+import { foodMoneyValue, foodOptions, tagsOf, weightedUnitsBefore, planFood, todaysWants } from './food.js';
 import { expectedWage } from './business.js';
 
 // --- unit cost
@@ -253,7 +253,7 @@ export function expectedLineProfit(town, profile, quality) {
   let units;
   if (canExport(makes, quality) && !isUtilityGood(makes)) {
     units = Math.min(maxUnits, estimate.perWorker);
-  } else if (FOOD_GOODS.includes(makes)) {
+  } else if (SHOP_GOODS.includes(makes)) {
     units = Math.min(maxUnits, foodDemandAt(town, profile, quality, estimate.price));
   } else if (isUtilityGood(makes)) {
     units = Math.min(maxUnits, utilityDemandAt(town, makes, estimate.price));
@@ -286,42 +286,31 @@ export function expectedProfit(town, type, quality) {
 }
 
 /**
- * How much food a new production line would sell a day at this price: each household's diet planner is offered it
- * alongside what it can already buy (and, for a café's kitchen, its second product too).
+ * How much food (or coffee) a new production line would sell a day at this price: each household's diet planner is
+ * offered it alongside what it can already buy.
  *
  * @param {Town} town - the simulation state
  * @param {object} profile - the line's set-up from the business catalogue (its recipe and cuisine)
  * @param {string|null} quality - the quality it would sell
  * @param {number} price - its price per unit, in $
- * @returns {number} units of its main product a day (second-product units count at their share of a main unit)
+ * @returns {number} units a day
  */
 export function foodDemandAt(town, profile, quality, price) {
   const good = RECIPES[profile.recipe].makes;
-  const meal = good === EATEN_OUT;
-  const secondary = secondaryOf({ profile });
-  const quality01 = satisfaction(quality);
-  const cuisine = profile.cuisine || null;
-  const candidates = [{
-    key: 'candidate', good, quality, cuisine, firm: {}, price, q: quality01, trip: 0,
-    portion: 1, home: !meal, out: meal, coffee: false, share: 1,
-  }];
-  if (secondary) {
-    candidates.push({
-      key: 'candidate2', good: secondary.good, quality, cuisine: null, firm: {},
-      price: price * secondary.share, q: quality01, trip: 0, portion: 0, home: false, out: false,
-      coffee: secondary.good === 'coffee', share: secondary.share, secondary: true,
-    });
-  }
+  const candidate = {
+    key: 'candidate', good, quality, cuisine: profile.cuisine || null, firm: {}, price, q: satisfaction(quality),
+    trip: 0, ...tagsOf(good),
+  };
   let demand = 0;
   for (const household of households(town)) {
     const budget = household.needs.food && household.needs.food.budget;
     if (!budget) continue;
     const wants = household.wantsToday || todaysWants(town, household);
-    const options = [...foodOptions(town, household), ...candidates];
+    const options = [...foodOptions(town, household), candidate];
     const had = weightedUnitsBefore(household, wants);
     const plan = planFood(wants, had, options, household.portions, budget.total, foodMoneyValue(household));
     const units = plan.units;
-    demand += (units.candidate || 0) + (units.candidate2 || 0) * (secondary ? secondary.share : 0);
+    demand += units.candidate || 0;
   }
   return demand;
 }

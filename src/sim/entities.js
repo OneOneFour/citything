@@ -115,7 +115,7 @@ export const INSPECTOR_LINE_FIELDS = [
   'recipeKey', 'cuisine', 'profile', 'wanted', 'wage', 'price', 'cost', 'target', 'util', 'vacantDays', 'expectUnits',
   'exportPays', 'exportInputs', 'plan', 'cr', 'demEMA', 'made', 'capT', 'capPlan', 'capEMA', 'servedT', 'servedEMA',
   'unmetT', 'unmetEMA', 'wasteT', 'revEMA', 'inputs', 'from', 'left', 'eff', 'speed', 'inputScale', 'ingredientFactors',
-  'limitBy', 'wdpu', 'secondaryY', 'ph', 'status',
+  'limitBy', 'wdpu', 'ph', 'status',
 ];
 
 for (const field of INSPECTOR_LINE_FIELDS) {

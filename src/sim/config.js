@@ -200,6 +200,10 @@ export function isUtilityGood(good) {
 // the goods households eat: groceries and meals
 export const FOOD_GOODS = Object.keys(GOODS).filter(good => GOODS[good].meets === 'food');
 
+// the goods households buy from shops, restaurants and cafés with their food budget: food, and coffee (which fills the
+// coffee want but isn't a portion). Lines making these plan each morning and sell until they run out.
+export const SHOP_GOODS = [...FOOD_GOODS, 'coffee'];
+
 // --- recipes and production lines
 
 /**
@@ -215,21 +219,6 @@ export function qualityRecipe(recipeKey, quality) {
     return recipe.qualities[quality];
   }
   return recipe;
-}
-
-/**
- * A second product from the same kitchen (a café's cups of coffee), as {good, share}. A unit takes share of a main
- * unit's kitchen time and inputs and is priced at share of the main price, so one capacity and one pricing rule cover
- * both.
- *
- * @param {Line|object|null} place - the place's production line (or a would-be one, with a profile), if any
- * @returns {{good: string, share: number}|null} its second product, or null if it has none
- */
-export function secondaryOf(place) {
-  if (place && place.profile && place.profile.secondary) {
-    return place.profile.secondary;
-  }
-  return null;
 }
 
 /**

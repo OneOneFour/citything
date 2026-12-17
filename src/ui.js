@@ -3,7 +3,7 @@ import {
   SETTINGS, STARTING_TOWNS, WANTS, WORLD, actions, createTown, businesses, freeHomes, households, isExporter,
   isLocalOnly, isOpen, isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, productOf, materialOf,
   affordableWage, maxWorkersOf, percent, qualityIndex, qualityLabel, qualityRecipe, recipeOf, recipeQualities,
-  residences, secondaryOf, selfOpeningQualities, spend, staffOf, staffSpeed, step, sum, townMoney, typeQualities,
+  residences, selfOpeningQualities, spend, staffOf, staffSpeed, step, sum, townMoney, typeQualities,
   typicalWage, vacancies, wealth, exportPrice, worldQualities, importPrice
 } from './sim/index.js';
 
@@ -59,6 +59,7 @@ function edges(){
     if(h.job) E.push({a:h, b:mapNode(h.job), t:'work'});
     if(h.eat) E.push({a:h, b:mapNode(h.eat), t:'eat'});
     if(h.shop) E.push({a:h, b:mapNode(h.shop), t:'eat'});
+    if(h.coffee && mapNode(h.coffee)!==mapNode(h.eat)) E.push({a:h, b:mapNode(h.coffee), t:'eat'});
   }
   for(const n of S.nodes){
     if(!visible(n)) continue;
@@ -484,22 +485,20 @@ function ledger(n){
   const wages=flowSum(yo,c=>c==='wages'); if(wages>0) rows.push(`<tr><td>wages</td><td>👷 ${staffOf(S,n).length}</td><td class="num">−${money(wages)}</td></tr>`);
   const sales=money$(yi,g), town=outU.town||0, world=outU.world||0;
   rows.push(`<tr><td>sold</td><td>${gicon(g,n.quality)} ${unitsOf(town+world,g)}${(n.wasteT||0)>0.05?` <span class="bad">· ${n1(n.wasteT)} wasted</span>`:''}</td><td class="num">+${money(sales)}</td></tr>`);
-  { const sd=secondaryOf(n); if(sd){ const v=money$(yi,sd.good); if(v>0.005) rows.push(`<tr><td></td><td>${gicon(sd.good,n.quality)} ${unitsOf(n.secondaryY||0,sd.good)}</td><td class="num">+${money(v)}</td></tr>`); } }
   if(splitLedger){ rows.push(sub(town,money$(yi,g,'town'),'in town')); rows.push(sub(world,money$(yi,g,'world'),'exported')); }
   else if(world>0.05) rows[rows.length-1]=rows[rows.length-1].replace('</td><td class="num">+',` <span class="muted">(${n1(town)} in town, ${n1(world)} exported)</span></td><td class="num">+`);
-  const sd2=secondaryOf(n), net=sales+(sd2?money$(yi,sd2.good):0)-wages-Object.keys(recipeOf(n).inputs).reduce((a,k)=>a+money$(yo,k),0);
+  const net=sales-wages-Object.keys(recipeOf(n).inputs).reduce((a,k)=>a+money$(yo,k),0);
   rows.push(`<tr class="net"><td>net</td><td></td><td class="num">${smoney(net)}</td></tr>`);
   return `<h3>Today <button class="tgl" data-split aria-pressed="${splitLedger}">${splitLedger?'▾':'▸'} in town / outside</button></h3><table class="ledger">${rows.filter(Boolean).join('')}</table>`;
 }
 function renderFirm(n){
-  const entry=BUSINESS_TYPES[n.type], sd=secondaryOf(n);
+  const entry=BUSINESS_TYPES[n.type];
   let h=`<h2><span class="em">${n.emoji}</span>${n.name} ${tchip(n.quality)}</h2>`;
-  if(n.cuisine) h+=`<p class="sub">${entry.label}: ${n.cuisine==='homestyle'?'homestyle meals':n.cuisine+' food'}${sd?` and ${GOODS[sd.good].label.toLowerCase()}`:''}</p>`;
+  if(n.cuisine) h+=`<p class="sub">${entry.label}: ${n.cuisine==='homestyle'?'homestyle meals':n.cuisine+' food'}</p>`;
   const [tone,text]=firmStatus(n);
   if(!n.open) return h+statusLine(tone,text)+decisionList(n);
   h+=statusLine(tone,text);
   h+=recipeFlow(n);
-  if(sd) h+=`<p class="facts">${gi(sd.good)} <b>${n1(n.secondaryY||0)}</b> ${plural(GOODS[sd.good].unit)} of ${GOODS[sd.good].label.toLowerCase()} sold yesterday at ${priceStr(n.price*sd.share)} each: a ${GOODS[sd.good].unit} takes ${pc(sd.share)} of a meal's kitchen time and ingredients, so it's priced at ${pc(sd.share)} of a meal. Its capacity and sales above count cups as that share of a meal.</p>`;
   h+=supplyDemand(n)+staffBlock(n)+priceLine(n)+ledger(n);
   const owner = n.owner==='world' ? '🌍 an outside company' : n.owner ? link(n.owner) : 'nobody';
   h+=`<h3>Business</h3><table class="ledger"><tr><td>cash on hand</td><td class="num"${n.cash<0?' style="color:var(--bad)"':''}>${money(n.cash)}</td></tr><tr><td>owned by</td><td class="num">${owner}</td></tr><tr><td>profit (30 days)</td><td class="num">${smoney(n.profitEMA)} a day</td></tr>${n.openingCost?`<tr><td>opened for</td><td class="num">${money(n.openingCost)}</td></tr>`:''}</table>`;
@@ -939,7 +938,7 @@ function renderSettings(){
       ['Trying it', `a new want starts at ${pcs(SETTINGS.food.exposure.start)} of its amount and grows ${pcs(SETTINGS.food.exposure.perUnit)} per Standard unit tried, up to full`, 'starting households are settled: full strength'],
       ['Contentment', `points from every want but portions ÷ the most they could be`, `wellbeing = ${pcs(1-SETTINGS.wellbeing.contentmentShare)} basic needs + ${pcs(SETTINGS.wellbeing.contentmentShare)} contentment; a discontented household is up to ${pcs(SETTINGS.migration.leaving.discontentBoost)} more likely to leave when out of work`],
       ['Attitudes', `town medians: ${Object.entries(SETTINGS.attitudes.mean).map(([k,v])=>`${k} ${pcs(v)}`).join(', ')}`, `newcomers draw from ${pcs(1-SETTINGS.attitudes.residentsPull)} outside culture (which drifts slowly) + ${pcs(SETTINGS.attitudes.residentsPull)} the town's residents; residents never change`],
-      ['Kinds of eatery', Object.values(BUSINESS_TYPES).filter(entry=>Object.values(entry.lines).some(line=>line.cuisine)).map(entry=>`${entry.label}: ${Object.values(entry.lines).map(line=>line.cuisine?`${line.cuisine} meals`:GOODS[RECIPES[line.recipe].makes].label.toLowerCase()).join(' + ')}${Object.values(entry.lines).some(line=>line.secondary)?` + coffee (${pcs(Object.values(entry.lines).find(line=>line.secondary).secondary.share)} of a meal)`:''}`).join(' · '), 'one that fills a want opens when households want what it serves and nobody sells it']]) +
+      ['Kinds of eatery', Object.values(BUSINESS_TYPES).filter(entry=>Object.values(entry.lines).some(line=>line.cuisine)).map(entry=>`${entry.label}: ${Object.values(entry.lines).map(line=>line.cuisine?`${line.cuisine} meals`:GOODS[RECIPES[line.recipe].makes].label.toLowerCase()).join(' + ')}`).join(' · '), 'one that fills a want opens when households want what it serves and nobody sells it']]) +
     sec('Prices and wages',[
       ['Target price', 'unit cost × (1 + markup)', 'unit cost = (labour + inputs) ÷ efficiency (homes: daily upkeep)'],
       ['Above target', `only while sold out: customers want more than ${pcs(Pr.soldOutAbove)} of capacity beyond what it can supply`, ''],

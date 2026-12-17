@@ -1,6 +1,6 @@
 // food.js: Food and wants: what a household wants, the value-per-dollar diet planner, and shopping.
 
-import { EATEN_OUT, FOOD_GOODS, SETTINGS, UTILITIES, qualityIndex, satisfaction, secondaryOf } from './config.js';
+import { EATEN_OUT, FOOD_GOODS, SETTINGS, SHOP_GOODS, UTILITIES, qualityIndex, satisfaction } from './config.js';
 import { worldQualities, importPrice } from './world.js';
 import { linesMaking } from './queries.js';
 import { sell, trade } from './ledger.js';
@@ -9,7 +9,7 @@ import { buyService } from './production.js';
 
 // GOODS carry TAGS of what they satisfy, each scaled by the quality's satisfaction q (config qualities):
 //   a bag of groceries   portion + home            a meal   portion + out + its cuisine (homestyle, french, asian)
-//   a cup of coffee      coffee                    (cafés sell cups beside meals: a second product from one kitchen)
+//   a cup of coffee      coffee                    (from a café's coffee bar, a production line of its own)
 // A household has a short list of counted WANTS (settings food.wants), e.g. "3 portions a day", "1 meal out a day",
 // "a coffee a day", "Asian food 2 a week". Each sits on a level (Maslow): the level orders the weights and the unlocks.
 // A want's value = weight × amount × curve(fill), where fill = (quality-weighted units got) ÷ amount, capped at 1,
@@ -168,21 +168,32 @@ export function todaysWants(town, household) {
 }
 
 /**
- * The ways to buy food today: for each kind of food, quality and cuisine on sale, the household's usual place (a
- * production line; and a cup there, if it's a café); and groceries from out of town (plus one trip). May pick a new
- * usual place.
+ * What one unit of a good bought with the food budget counts towards: a portion (food), cooked at home (groceries), eaten
+ * out (meals), or a cup of coffee.
+ *
+ * @param {string} good - one of SHOP_GOODS, e.g. 'meals'
+ * @returns {{portion: number, home: boolean, out: boolean, coffee: boolean}} its tags
+ */
+export function tagsOf(good) {
+  const isFood = FOOD_GOODS.includes(good);
+  const isMeal = good === EATEN_OUT;
+  return { portion: isFood ? 1 : 0, home: isFood && !isMeal, out: isMeal, coffee: good === 'coffee' };
+}
+
+/**
+ * The ways to buy food (and coffee) today: for each good, quality and cuisine on sale, the household's usual place (a
+ * production line: a café's kitchen for its meals, its coffee bar for its cups); and groceries from out of town (plus
+ * one trip). May pick a new usual place.
  *
  * @param {Town} town - the simulation state
  * @param {object} household - the household
- * @returns {Array<object>} the options with a price above 0. Each has key, placeKey (its usual place's key), good,
- *   quality, cuisine, firm (the usual place's production line; null for out of town), price, q (satisfaction), trip
- *   (the fare, if it needs one), its tags (portion, home, out, coffee), share (of a meal's kitchen room) and, for a
- *   café's cups, secondary
+ * @returns {Array<object>} the options with a price above 0. Each has key (also its usual place's key), good, quality,
+ *   cuisine, firm (the usual place's production line; null for out of town), price, q (satisfaction), trip (the fare,
+ *   if it needs one) and its tags (portion, home, out, coffee)
  */
 export function foodOptions(town, household) {
   const options = [];
-  for (const good of FOOD_GOODS) {
-    const isMeal = good === EATEN_OUT;
+  for (const good of SHOP_GOODS) {
     const kinds = new Set(linesMaking(town, good).map(line => line.quality + '|' + (line.cuisine || '')));
     for (const kind of kinds) {
       const [quality, cuisineText] = kind.split('|');
@@ -191,21 +202,10 @@ export function foodOptions(town, household) {
       if (!place) {
         continue;
       }
-      const key = usualKey(good, quality, cuisine);
-      const satisfactionLevel = satisfaction(quality);
       options.push({
-        key, placeKey: key, good, quality, cuisine, firm: place, price: place.price, q: satisfactionLevel,
-        trip: 0, portion: 1, home: !isMeal, out: isMeal, coffee: false, share: 1,
+        key: usualKey(good, quality, cuisine), good, quality, cuisine, firm: place, price: place.price,
+        q: satisfaction(quality), trip: 0, ...tagsOf(good),
       });
-      const secondary = secondaryOf(place);
-      if (secondary) {
-        options.push({
-          key: key + ':' + secondary.good, placeKey: key, good: secondary.good, quality, cuisine, firm: place,
-          price: place.price * secondary.share, q: satisfactionLevel, trip: 0,
-          portion: 0, home: false, out: false, coffee: secondary.good === 'coffee',
-          share: secondary.share, secondary: true, mainGood: good,
-        });
-      }
     }
   }
 
@@ -215,7 +215,7 @@ export function foodOptions(town, household) {
         key: 'outside:' + quality, quality, cuisine: null, good: 'groceries', firm: null,
         price: importPrice(town, 'groceries', quality), q: satisfaction(quality),
         trip: town.svcPrice.transport * town.avail.transport,
-        portion: 1, home: true, out: false, coffee: false, share: 1,
+        ...tagsOf('groceries'),
       });
     }
   }
@@ -629,7 +629,7 @@ export function unitsBefore(household, wants) {
  * @param {Town} town - the simulation state
  * @param {object} household - the household
  * @param {object} home - the household's home
- * @param {Object<string, number>} room - what each food line can still serve today, by line id (used up here)
+ * @param {Object<string, number>} room - what each line selling to households can still serve today, by line id (used up here)
  * @returns {object} today's scores from scoreWants(), plus eaten, budget, plan (the first one), bought, outside
  *   (units and quality-weighted level bought out of town) and units (bought, by option key)
  */
@@ -644,8 +644,7 @@ export function eat(town, household, home, room) {
   const counted = unitsBefore(household, wants);
   const bought = [];                          // {id, good, quality, units} per purchase
   const outside = { units: 0, level: 0 };
-  const turnedAway = {};                      // option keys whose usual place turned them away
-  const turnedAwayAt = {};                    // usual places (by usual key) that turned them away for anything
+  const turnedAway = {};                      // option keys (= usual place keys) whose usual place turned them away
   const unitsBought = {};                     // by option key
   const unavailable = new Set();              // option keys to leave out of the next plan
   let portionsLeft = household.portions;
@@ -722,7 +721,6 @@ export function eat(town, household, home, room) {
         bought.push(...purchase.from);
         if (purchase.turned) {
           turnedAway[option.key] = true;
-          turnedAwayAt[option.placeKey] = true;   // a café that runs out of coffee was too busy too
         }
       }
 
@@ -746,12 +744,12 @@ export function eat(town, household, home, room) {
 
   // how often each usual place has turned them away lately (a running average)
   for (const key in household.usual) {
-    const turnedAwayToday = turnedAwayAt[key] ? 1 : 0;
+    const turnedAwayToday = turnedAway[key] ? 1 : 0;
     household.away[key] = (household.away[key] || 0) + (turnedAwayToday - (household.away[key] || 0)) / 10;
   }
 
-  // the shop and restaurant used most today (by production line id), for the map
-  for (const [good, field] of [['groceries', 'shop'], [EATEN_OUT, 'eat']]) {
+  // the shop, restaurant and coffee bar used most today (by production line id), for the map
+  for (const [good, field] of [['groceries', 'shop'], [EATEN_OUT, 'eat'], ['coffee', 'coffee']]) {
     const unitsByLine = {};
     for (const purchase of bought) {
       if (purchase.id !== 'world' && purchase.good === good) {
@@ -913,24 +911,23 @@ export function wantsLine(household) {
 }
 
 /**
- * Buys food from the usual place for a kind of food first, then the most appealing others of the same kind with
- * room left. Each place is a production line. A secondary product (a cup at a café) takes its share of a meal's room
- * in the kitchen. Records when the usual place had to turn them away (as unmet demand on that line).
+ * Buys food (or coffee) from the usual place for its kind first, then the most appealing others of the same kind with
+ * room left. Each place is a production line. Records when the usual place had to turn them away (as unmet demand on
+ * that line).
  *
  * @param {Town} town - the simulation state
  * @param {object} household - the household buying
  * @param {object} option - what to buy, from foodOptions(); option.firm is the usual place
  * @param {number} units - how many units to buy
  * @param {number} maxSpend - the most to spend (never more than the household's cash)
- * @param {Object<string, number>} room - what each food line can still serve today, in meals, by line id (used up
- *   here)
+ * @param {Object<string, number>} room - what each line selling to households can still serve today, in its own
+ *   units, by line id (used up here)
  * @returns {{bought: number, from: Array<object>, turned: boolean}} the units bought, one {id, good, quality, units}
  *   per place bought from (id: its line's), and whether the usual place turned them away
  */
 export function buyFood(town, household, option, units, maxSpend, room) {
   const usualPlace = option.firm;
   const optionSatisfaction = option.q;
-  const share = option.share || 1;
 
   /**
    * Sort order: the usual place first, then the most appealing to this household.
@@ -947,8 +944,7 @@ export function buyFood(town, household, option, units, maxSpend, room) {
     return appeal(town, household, b, optionSatisfaction) - appeal(town, household, a, optionSatisfaction);
   }
 
-  const placeGood = option.mainGood || option.good;
-  const places = linesMaking(town, placeGood)
+  const places = linesMaking(town, option.good)
     .filter(place => sameKind(place, option.quality, option.cuisine))
     .sort(usualThenMostAppealing);
 
@@ -960,26 +956,17 @@ export function buyFood(town, household, option, units, maxSpend, room) {
     if (unitsLeft <= 1e-6 || cash <= 1e-6) {
       break;
     }
-    const price = place.price * share;
-    const affordable = Math.min(unitsLeft, cash / price);
-    const roomFor = (room[place.id] || 0) / share;
+    const affordable = Math.min(unitsLeft, cash / place.price);
+    const roomFor = room[place.id] || 0;
     if (place === usualPlace && roomFor < affordable - 1e-6) {
       turned = true;
-      place.unmetT += (affordable - roomFor) * share;
+      place.unmetT += affordable - roomFor;
     }
     const canBuy = Math.min(affordable, roomFor);
     if (canBuy > 0) {
-      room[place.id] -= canBuy * share;
+      room[place.id] -= canBuy;
       unitsLeft -= canBuy;
-      if (option.secondary) {
-        const paid = trade(town, place.id, household.id, option.good, canBuy, price, place.quality);
-        place.servedT += canBuy * share;
-        place.revT += paid;
-        place.secondaryT = (place.secondaryT || 0) + canBuy;
-        cash -= paid;
-      } else {
-        cash -= sell(town, place, household.id, option.good, canBuy, place.price, place.quality);
-      }
+      cash -= sell(town, place, household.id, option.good, canBuy, place.price, place.quality);
       from.push({ id: place.id, good: option.good, quality: place.quality, units: canBuy });
     }
   }

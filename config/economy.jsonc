@@ -23,7 +23,7 @@
     "shelter":   {"icon": "🏠", "label": "Shelter",   "unit": "night",      "hasQuality": true},
     "groceries": {"icon": "🧺", "label": "Groceries", "unit": "bag",        "hasQuality": true,  "meets": "food"},
     "meals":     {"icon": "🍲", "label": "Meals",     "unit": "meal",       "hasQuality": true,  "meets": "food", "eatenOut": true},
-    // sold only by cafés, as a second product from the kitchen (see businesses.cafe), at the café's quality; local only
+    // sold by cafés' coffee bars (see businesses.cafe), at the café's quality; local only
     "coffee":    {"icon": "☕", "label": "Coffee",    "unit": "cup",        "hasQuality": true},
     "power":     {"icon": "⚡", "label": "Power",     "unit": "unit",       "hasQuality": false, "meets": "power",     "utility": true},
     "water":     {"icon": "💧", "label": "Water",     "unit": "unit",       "hasQuality": false, "meets": "water",     "utility": true},
@@ -79,6 +79,14 @@
       "good":     {"labour": 1, "output": 8,  "inputs": {"produce": {"standard": 6, "good": 4},               "power": 1, "water": 0.5, "transport": 0.5}},
       "enhanced": {"labour": 1, "output": 6,  "inputs": {"produce": {"standard": 4, "good": 3, "enhanced": 3}, "power": 1, "water": 0.5, "transport": 0.5}}
     }},
+    // A cup of coffee (cafés' coffee bar). Made from produce for now (may change later); uses more water than a meal.
+    // Draft numbers, to tune while playing. Better cups take a Standard base plus each quality up to their own, like meals.
+    "coffee": {"makes": "coffee", "qualities": {
+      "poor":     {"labour": 1, "output": 60, "inputs": {"produce": {"poor": 2},                             "power": 0.5, "water": 2}},
+      "standard": {"labour": 1, "output": 40, "inputs": {"produce": {"standard": 2},                         "power": 0.5, "water": 2}},
+      "good":     {"labour": 1, "output": 30, "inputs": {"produce": {"standard": 1, "good": 1},              "power": 0.5, "water": 2}},
+      "enhanced": {"labour": 1, "output": 20, "inputs": {"produce": {"standard": 1, "good": 1, "enhanced": 1}, "power": 0.5, "water": 2}}
+    }},
     "power":     {"makes": "power",     "labour": 1, "output": 40, "inputs": {"oil": 4,    "water": 0.5, "transport": 0.5}},
     "water":     {"makes": "water",     "labour": 1, "output": 30, "inputs": {"parts": 10, "power": 3,   "transport": 0.5}},
     "transport": {"makes": "transport", "labour": 1, "output": 30, "inputs": {"oil": 2,    "power": 1.5, "water": 0.5}},
@@ -105,10 +113,8 @@
     "cafe": {"label": "Café", "names": ["Café", "Bean There", "The Daily Grind"], "icons": ["☕", "🥐", "🍰"],
              "openingCost": 900, "opensBySelf": true, "qualities": ["standard", "good"], "fills": "coffee",
              "lines": {
-               // secondary: a second product from the same kitchen: each cup takes 'share' of a meal's kitchen time and
-               // ingredients and is priced at 'share' of the meal price
-               "kitchen": {"label": "Kitchen",    "staff": "chef",    "recipe": "meal", "cuisine": "homestyle", "maxCrew": 2, "maxOutput": 20, "baseWage": 70, "markup": 0.4,
-                           "secondary": {"good": "coffee", "share": 0.25}}
+               "kitchen": {"label": "Kitchen",    "staff": "chef",    "recipe": "meal", "cuisine": "homestyle", "maxCrew": 2, "maxOutput": 20, "baseWage": 70, "markup": 0.4},
+               "coffee":  {"label": "Coffee bar", "staff": "barista", "recipe": "coffee",                             "maxCrew": 4, "maxOutput": 40, "baseWage": 70, "markup": 0.4}
              }},
     "diner": {"label": "Diner", "names": ["Diner", "Grill", "Canteen", "Taco stand", "Pizzeria"], "icons": ["🍔", "🥩", "🥘", "🌮", "🍕"],
               "openingCost": 900, "opensBySelf": true, "qualities": ["good", "enhanced"],

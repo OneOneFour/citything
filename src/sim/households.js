@@ -21,7 +21,7 @@ import { affordableWage } from './business.js';
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household living its day
- * @param {Object<string, number>} room - what each food line can still serve today, by line id (eating uses it up)
+ * @param {Object<string, number>} room - what each line selling to households can still serve today, by line id (eating uses it up)
  * @returns {void}
  */
 export function householdDay(town, household, room) {
