@@ -828,7 +828,7 @@ export function closeBusiness(town, business, why) {
  */
 export function openBusiness(town, type, why, quality) {
   const footprint = BUSINESS_TYPES[type].footprint;
-  const spot = findLot(town, footprint);
+  const spot = findLot(town, footprint, BUSINESS_TYPES[type].rural ? 'edge' : 'centre');
   if (!spot) {
     log(town, `There’s no room left for another ${BUSINESS_TYPES[type].label.toLowerCase()}.`, 'warn');
     return null;

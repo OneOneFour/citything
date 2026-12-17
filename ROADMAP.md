@@ -87,6 +87,15 @@ At 120 households, about 65% of the time goes to lookup helpers that rescan ever
 - **Safety nets:** `npm run fingerprint` (bit-for-bit behaviour check for refactors), `npm test` (scenarios, money conservation), `npm run smoke` (the page in headless Chrome).
 - **Moved to Phase 2:** running the sim in a Web Worker. The current inspector reads sim state directly everywhere, and Phase 1 replaces most of that UI with the map, so the worker and snapshot interface are built with the minute clock in Phase 2.
 
+### Three engines (user, 2026-12-17)
+
+Keep the simulation in three engines with narrow interfaces, each in its own folder:
+- **Economy** (`src/engine/economy/`): businesses, production lines, needs, pricing, wages, the outside market (today's `src/sim/`). It never reads the map directly.
+- **World** (`src/engine/world/`): tiles, lots, buildings, footprints, finding lots (today's `space.js`); later zoning, land value, construction.
+- **Traffic** (`src/engine/traffic/`, from Phase 2): schedules, routes, movement, trips, later cars. It reads the world and reports trips and purchases to the economy as events (the fast/slow split below).
+
+The UI (`src/ui/`) is modular in the same spirit. The economy/world folder split happens right after Phase 1's map screen merges; the traffic engine starts in its own folder in Phase 2.
+
 ## 4. Two clocks
 
 ### Fast layer: minutes

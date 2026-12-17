@@ -44,16 +44,16 @@
     {"ref": "diner",     "type": "diner", "lot": [53, 61], "quality": "good",     "x": 0.52, "y": 0.5,  "cash": 2000, "taste": 0.25, "owner": "household:0"}
    ],
    "homes": [
-    {"name": "Elm block",     "homeType": "block",      "cap": 8, "lot": [41, 53], "x": 0.1,  "y": 0.3,  "tenure": "rent", "built": "standard", "condition": 0.95, "landlord": "household:0"},
-    {"name": "Harbour flats", "homeType": "smallFlats", "cap": 4, "lot": [57, 53], "x": 0.27, "y": 0.44, "tenure": "rent", "built": "standard", "condition": 0.6,  "landlord": "world"},
-    {"name": "Maple flats",   "homeType": "smallFlats", "cap": 4, "lot": [41, 61], "x": 0.1,  "y": 0.62, "tenure": "rent", "built": "good",     "condition": 0.95, "landlord": "household:3"},
-    {"name": "Oak court",     "homeType": "block",      "cap": 8, "lot": [49, 53], "x": 0.24, "y": 0.25, "tenure": "rent", "built": "standard", "condition": 0.9,  "landlord": "household:7"},
-    {"name": "Birch row",     "homeType": "smallFlats", "cap": 4, "lot": [41, 65], "x": 0.36, "y": 0.7,  "tenure": "rent", "built": "poor",     "condition": 0.9,  "landlord": "world"},
-    {"name": "House 1",       "homeType": "house",      "cap": 1, "lot": [44, 69], "x": 0.07, "y": 0.89, "tenure": "own",  "built": "good",     "condition": 0.95, "landlord": "occupant"},
-    {"name": "House 2",       "homeType": "house",      "cap": 1, "lot": [46, 69], "x": 0.2,  "y": 0.9,  "tenure": "own",  "built": "standard", "condition": 0.95, "landlord": "occupant"},
-    {"name": "House 3",       "homeType": "house",      "cap": 1, "lot": [50, 69], "x": 0.32, "y": 0.88, "tenure": "own",  "built": "enhanced", "condition": 0.95, "landlord": "occupant"},
-    {"name": "House 4",       "homeType": "house",      "cap": 1, "lot": [52, 69], "x": 0.07, "y": 0.08, "tenure": "own",  "built": "good",     "condition": 0.95, "landlord": "occupant"},
-    {"name": "House 5",       "homeType": "house",      "cap": 1, "lot": [54, 69], "x": 0.18, "y": 0.08, "tenure": "own",  "built": "standard", "condition": 0.9,  "landlord": "occupant"}
+    {"name": "Elm block",     "homeType": "block",      "lot": [41, 53], "x": 0.1,  "y": 0.3,  "tenure": "rent", "built": "standard", "condition": 0.95, "landlord": "household:0"},
+    {"name": "Harbour flats", "homeType": "smallFlats", "lot": [57, 53], "x": 0.27, "y": 0.44, "tenure": "rent", "built": "standard", "condition": 0.6,  "landlord": "world"},
+    {"name": "Maple flats",   "homeType": "smallFlats", "lot": [41, 61], "x": 0.1,  "y": 0.62, "tenure": "rent", "built": "good",     "condition": 0.95, "landlord": "household:3"},
+    {"name": "Oak court",     "homeType": "block",      "lot": [49, 53], "x": 0.24, "y": 0.25, "tenure": "rent", "built": "standard", "condition": 0.9,  "landlord": "household:7"},
+    {"name": "Birch row",     "homeType": "smallFlats", "lot": [41, 65], "x": 0.36, "y": 0.7,  "tenure": "rent", "built": "poor",     "condition": 0.9,  "landlord": "world"},
+    {"name": "House 1",       "homeType": "house",      "lot": [44, 69], "x": 0.07, "y": 0.89, "tenure": "own",  "built": "good",     "condition": 0.95, "landlord": "occupant"},
+    {"name": "House 2",       "homeType": "house",      "lot": [46, 69], "x": 0.2,  "y": 0.9,  "tenure": "own",  "built": "standard", "condition": 0.95, "landlord": "occupant"},
+    {"name": "House 3",       "homeType": "house",      "lot": [50, 69], "x": 0.32, "y": 0.88, "tenure": "own",  "built": "enhanced", "condition": 0.95, "landlord": "occupant"},
+    {"name": "House 4",       "homeType": "house",      "lot": [52, 69], "x": 0.07, "y": 0.08, "tenure": "own",  "built": "good",     "condition": 0.95, "landlord": "occupant"},
+    {"name": "House 5",       "homeType": "house",      "lot": [54, 69], "x": 0.18, "y": 0.08, "tenure": "own",  "built": "standard", "condition": 0.9,  "landlord": "occupant"}
    ],
    "householdNames": ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo",
                       "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"],
@@ -112,14 +112,14 @@
     {"ref": "grocery",   "type": "grocery", "lot": [61, 57], "quality": "standard", "x": 0.5,  "y": 0.87, "cash": 1000, "taste": 0,    "owner": "household:2"}
    ],
    "homes": [
-    {"name": "Elm block",     "homeType": "block",      "cap": 8, "lot": [53, 57], "x": 0.1,  "y": 0.28, "tenure": "rent", "built": "standard", "condition": 0.9,  "landlord": "household:0"},
-    {"name": "Harbour flats", "homeType": "smallFlats", "cap": 4, "lot": [61, 65], "x": 0.28, "y": 0.42, "tenure": "rent", "built": "standard", "condition": 0.6,  "landlord": "world"},
-    {"name": "Maple flats",   "homeType": "smallFlats", "cap": 4, "lot": [57, 65], "x": 0.1,  "y": 0.63, "tenure": "rent", "built": "good",     "condition": 0.9,  "landlord": "household:3"},
-    {"name": "House 1",       "homeType": "house",      "cap": 1, "lot": [53, 65], "x": 0.07, "y": 0.89, "tenure": "own",  "built": "good",     "condition": 0.9,  "landlord": "occupant"},
-    {"name": "House 2",       "homeType": "house",      "cap": 1, "lot": [55, 65], "x": 0.21, "y": 0.9,  "tenure": "own",  "built": "standard", "condition": 0.9,  "landlord": "occupant"},
-    {"name": "House 3",       "homeType": "house",      "cap": 1, "lot": [64, 65], "x": 0.33, "y": 0.8,  "tenure": "own",  "built": "enhanced", "condition": 0.95, "landlord": "occupant"},
-    {"name": "House 4",       "homeType": "house",      "cap": 1, "lot": [66, 65], "x": 0.3,  "y": 0.63, "tenure": "own",  "built": "standard", "condition": 0.65, "landlord": "occupant"},
-    {"name": "House 5",       "homeType": "house",      "cap": 1, "lot": [65, 57], "x": 0.07, "y": 0.08, "tenure": "own",  "built": "good",     "condition": 0.95, "landlord": "occupant"}
+    {"name": "Elm block",     "homeType": "block",      "lot": [53, 57], "x": 0.1,  "y": 0.28, "tenure": "rent", "built": "standard", "condition": 0.9,  "landlord": "household:0"},
+    {"name": "Harbour flats", "homeType": "smallFlats", "lot": [61, 65], "x": 0.28, "y": 0.42, "tenure": "rent", "built": "standard", "condition": 0.6,  "landlord": "world"},
+    {"name": "Maple flats",   "homeType": "smallFlats", "lot": [57, 65], "x": 0.1,  "y": 0.63, "tenure": "rent", "built": "good",     "condition": 0.9,  "landlord": "household:3"},
+    {"name": "House 1",       "homeType": "house",      "lot": [53, 65], "x": 0.07, "y": 0.89, "tenure": "own",  "built": "good",     "condition": 0.9,  "landlord": "occupant"},
+    {"name": "House 2",       "homeType": "house",      "lot": [55, 65], "x": 0.21, "y": 0.9,  "tenure": "own",  "built": "standard", "condition": 0.9,  "landlord": "occupant"},
+    {"name": "House 3",       "homeType": "house",      "lot": [64, 65], "x": 0.33, "y": 0.8,  "tenure": "own",  "built": "enhanced", "condition": 0.95, "landlord": "occupant"},
+    {"name": "House 4",       "homeType": "house",      "lot": [66, 65], "x": 0.3,  "y": 0.63, "tenure": "own",  "built": "standard", "condition": 0.65, "landlord": "occupant"},
+    {"name": "House 5",       "homeType": "house",      "lot": [65, 57], "x": 0.07, "y": 0.08, "tenure": "own",  "built": "good",     "condition": 0.95, "landlord": "occupant"}
    ],
    "householdNames": ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo",
                       "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"],

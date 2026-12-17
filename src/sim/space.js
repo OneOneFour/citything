@@ -352,25 +352,33 @@ export function buildings(town) {
 }
 
 /**
- * Where a new building of a footprint can go: the free lot nearest the town centre (measured from the lot's middle),
- * on land, clear of other buildings, inside the map and touching a road. Ties go to the higher lot, then the one
- * further left, so the same town always gives the same answer.
+ * The free lot for a new building of this footprint: on land, clear of other buildings, inside the map and with at
+ * least one edge tile next to a road. Deterministic (no random numbers); ties go to the top row, then the left.
+ *   'centre' (the default): the free lot nearest the village centre.
+ *   'edge': the free lot nearest the centre that lies wholly outside the village's built-up area (the furthest any
+ *           non-rural building reaches from the centre), so farms and logging camps go to the edge of town.
  *
  * @param {Town} town - the simulation state
- * @param {number[]} footprint - [w, h] in tiles
- * @returns {{x: number, y: number}|null} the lot's top-left tile, or null if there's no room left
+ * @param {Array<number>} footprint - [w, h] in tiles
+ * @param {string} [placement] - 'centre' or 'edge'
+ * @returns {{x: number, y: number}|null} the top-left tile of the lot, or null if there's no room
  */
-export function findLot(town, footprint) {
+export function findLot(town, footprint, placement) {
   const map = town.map;
   const [w, h] = footprint;
   const centreX = map.centre.x + 0.5;
   const centreY = map.centre.y + 0.5;
+  const halfDiagonal = Math.sqrt(w * w + h * h) / 2;
+  let innerLimit = 0;
+  if (placement === 'edge') innerLimit = builtUpRadius(town) + halfDiagonal;
   const candidates = [];
   for (let y = 0; y + h <= map.height; y++) {
     for (let x = 0; x + w <= map.width; x++) {
       const across = x + w / 2 - centreX;
       const down = y + h / 2 - centreY;
-      candidates.push({ x, y, distance: across * across + down * down });
+      const distance = Math.sqrt(across * across + down * down);
+      if (distance < innerLimit) continue;
+      candidates.push({ x, y, distance });
     }
   }
   candidates.sort(function (a, b) {
@@ -388,6 +396,31 @@ export function findLot(town, footprint) {
     }
   }
   return null;
+}
+
+/**
+ * How far the village's built-up area reaches from its centre: the furthest corner of any building that isn't a rural
+ * business (farms and logging camps sit outside the village, so they don't count).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {number} the distance in tiles
+ */
+function builtUpRadius(town) {
+  const centreX = town.map.centre.x + 0.5;
+  const centreY = town.map.centre.y + 0.5;
+  let furthest = 0;
+  for (const node of buildings(town)) {
+    if (node.kind === 'firm' && BUSINESS_TYPES[node.type].rural) continue;
+    const lot = node.lot;
+    for (const cornerX of [lot.x, lot.x + lot.w]) {
+      for (const cornerY of [lot.y, lot.y + lot.h]) {
+        const across = cornerX - centreX;
+        const down = cornerY - centreY;
+        furthest = Math.max(furthest, Math.sqrt(across * across + down * down));
+      }
+    }
+  }
+  return furthest;
 }
 
 // how many tiles across the graph view stands for, when a new building is given a place in it from its lot

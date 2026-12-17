@@ -87,12 +87,12 @@ export function createTown(seed, townKey) {
     firmsByRef[ref] = business;
   }
   for (const homeConfig of townConfig.homes) {
-    const { landlord, cap, lot, ...rest } = homeConfig;
-    const home = newHome(town, rest);
-    if (cap !== home.cap) {
-      throw new Error(`${where}: "${homeConfig.name}" has cap ${cap}, but a ${homeConfig.homeType} holds ${home.cap} `
-        + 'homes (economy.jsonc homeTypes)');
+    // how many households it holds comes from its home type (economy.jsonc homeTypes)
+    const { landlord, lot, ...rest } = homeConfig;
+    if ('cap' in rest) {
+      throw new Error(`${where}: "${homeConfig.name}" lists a cap; leave it out, its home type sets it`);
     }
+    const home = newHome(town, rest);
     placeStartingBuilding(town, home, lot, `${where}, home "${homeConfig.name}"`);
     homesByName[homeConfig.name] = home;
   }
