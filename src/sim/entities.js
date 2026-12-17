@@ -2,10 +2,16 @@
 // Household, Business, Home and Outside add their own defaults. `kind` stays a plain field ('household', 'firm',
 // 'residence', 'world') because the page and the config files use it.
 //
+// A business runs one or more PRODUCTION LINES (Line): each makes one product by one recipe, with its own staff, wage,
+// price, capacity and daily tallies. The business holds what the lines share: one till (cash), one owner, one quality,
+// open or closed together, its place on the map and its decision log. A line is not a node of the town (it isn't in
+// town.nodes), but it is in town.byId under its own id ('n12:main'), so jobs, payments and sales can name it; its
+// shared fields read and write the business's (FORWARDED_TO_BUSINESS).
+//
 // TRACKED fields are the ones the town's queries depend on (who works where, who lives where, which businesses are open,
-// how many staff they want, what they pay, who owns what). Setting one to a new value tells the town's index, which drops
-// its cached query results (queries.js). So queries are computed once per change instead of once per call, and code can
-// keep assigning `h.job = f.id` as before.
+// how many staff each line wants, what it pays, who owns what). Setting one to a new value tells the town's index, which
+// drops its cached query results (queries.js). So queries are computed once per change instead of once per call, and
+// code can keep assigning `household.job = line.id` as before.
 
 /**
  * The whole simulation state for one town, made by createTown() (town.js). Every sim function takes it first.
@@ -26,14 +32,17 @@
  * @property {Array<object>} history - one row a day for the charts
  */
 
-/** Fields the town's cached queries depend on; setting one to a new value drops the cache. */
-export const TRACKED_FIELDS = ['job', 'home', 'gone', 'open', 'wanted', 'wage', 'owner', 'landlord'];
+/** Fields of a node the town's cached queries depend on; setting one to a new value drops the cache. */
+export const TRACKED_FIELDS = ['job', 'home', 'gone', 'open', 'owner', 'landlord'];
+
+/** Fields of a production line the town's cached queries depend on (vacancies, wages). */
+export const LINE_TRACKED_FIELDS = ['wanted', 'wage'];
 
 /**
- * What every node in a town shares. The tracked fields above are accessors on this prototype: each stores its value
- * in a hidden '_field' property and tells the town's index when it changes.
+ * What nodes and production lines share: a link to the town's query cache, and tracked fields (see defineTrackedFields)
+ * that tell it when they change.
  */
-export class Entity {
+export class Tracked {
   /**
    * @param {TownIndex} index - the town's query cache, told whenever a tracked field changes
    */
@@ -44,7 +53,7 @@ export class Entity {
   /**
    * Set a tracked field. A new value drops the town's cached query results.
    *
-   * @param {string} field - one of TRACKED_FIELDS
+   * @param {string} field - a tracked field's name
    * @param {*} value - the new value
    */
   _set(field, value) {
@@ -55,22 +64,111 @@ export class Entity {
   }
 }
 
-for (const field of TRACKED_FIELDS) {
-  Object.defineProperty(Entity.prototype, field, {
-    get() {
-      return this['_' + field];
-    },
-    set(value) {
-      this._set(field, value);
-    },
-  });
+/**
+ * Make fields tracked on a class: each becomes an accessor on its prototype that stores the value in a hidden '_field'
+ * property and tells the town's index when it changes.
+ *
+ * @param {object} prototype - the prototype of a class that extends Tracked
+ * @param {Array<string>} fields - the fields to track
+ * @returns {void}
+ */
+function defineTrackedFields(prototype, fields) {
+  for (const field of fields) {
+    Object.defineProperty(prototype, field, {
+      get() {
+        return this['_' + field];
+      },
+      set(value) {
+        this._set(field, value);
+      },
+    });
+  }
 }
+
+/** What every node in a town shares. The tracked fields above are accessors on this prototype. */
+export class Entity extends Tracked {}
+
+defineTrackedFields(Entity.prototype, TRACKED_FIELDS);
 
 /** A household: shares a budget, a home and a job; buys food, shelter and services. kind 'household'. */
 export class Household extends Entity {}
 
-/** A business (shop, restaurant, farm, utility, exporter): makes one good at one quality. kind 'firm'. */
-export class Business extends Entity {}
+/**
+ * A business (shop, restaurant, farm, utility, exporter): runs one or more production lines (for now always one), all
+ * at the business's quality and paid from its one till. kind 'firm'.
+ */
+export class Business extends Entity {
+  /**
+   * @param {TownIndex} index - the town's query cache
+   */
+  constructor(index) {
+    super(index);
+    this.lines = [];
+  }
+}
+
+// Compatibility layer for the current inspector (src/ui.js), which still shows a business as if it made one product:
+// each of these per-line fields reads the business's first line (business.lines[0]). Only the page should use them; the
+// simulation works on lines. To be removed when the inspector shows lines (Stage 3).
+export const INSPECTOR_LINE_FIELDS = [
+  'sector', 'spec', 'profile', 'wanted', 'wage', 'price', 'cost', 'target', 'util', 'vacantDays', 'expectUnits',
+  'exportPays', 'exportInputs', 'plan', 'cr', 'demEMA', 'made', 'capT', 'capPlan', 'capEMA', 'servedT', 'servedEMA',
+  'unmetT', 'unmetEMA', 'wasteT', 'revEMA', 'inputs', 'from', 'left', 'eff', 'speed', 'inputScale', 'lineFactors',
+  'limitBy', 'wdpu', 'secondaryY', 'ph', 'status',
+];
+
+for (const field of INSPECTOR_LINE_FIELDS) {
+  Object.defineProperty(Business.prototype, field, {
+    get() {
+      return this.lines[0][field];
+    },
+  });
+}
+
+/**
+ * A production line inside a business: one recipe (its sector, speciality and profile), its own staff (households
+ * whose job is its id), wage, price, capacity and today's tallies. Lines of one business hire, set wages and set prices
+ * separately, but share the business's till, owner, quality and open/closed state (FORWARDED_TO_BUSINESS).
+ *
+ * Its own money tallies (paidInT and paidOutT: what it was paid and what it paid today) give its profit. Dividends,
+ * investment and debts go to and from the business, never a line, so they never touch a line's tallies.
+ */
+export class Line extends Tracked {
+  /**
+   * @param {TownIndex} index - the town's query cache
+   * @param {Business} business - the business it belongs to
+   * @param {string} key - its name within the business, e.g. 'main'; its id is the business's id, ':' and the key
+   */
+  constructor(index, business, key) {
+    super(index);
+    Object.defineProperty(this, 'business', { value: business, enumerable: false });
+    this.id = business.id + ':' + key;
+    this.key = key;
+    this.paidInT = 0;
+    this.paidOutT = 0;
+  }
+}
+
+defineTrackedFields(Line.prototype, LINE_TRACKED_FIELDS);
+
+// What a line shares with its business: reading or setting one of these on a line reads or sets the business's. So
+// kind checks and isOpen() work on a line, pay() moves money in and out of the one till and records the flows on the
+// business, and decide() writes to the business's decision log.
+export const FORWARDED_TO_BUSINESS = [
+  'kind', 'open', 'gone', 'quality', 'owner', 'name', 'emoji', 'x', 'y', 'taste', 'age', 'days', 'cash',
+  'inT', 'outT', 'inByCategory', 'outByCategory', 'inE', 'outE', 'yIn', 'yOut', 'decisions',
+];
+
+for (const field of FORWARDED_TO_BUSINESS) {
+  Object.defineProperty(Line.prototype, field, {
+    get() {
+      return this.business[field];
+    },
+    set(value) {
+      this.business[field] = value;
+    },
+  });
+}
 
 /** A block of homes (or one house): rented out or lived in by its owner. kind 'residence'. */
 export class Home extends Entity {}

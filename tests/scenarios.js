@@ -2,7 +2,9 @@
 //   node tests/scenarios.js [seed] [scenario]
 import * as C from '../src/sim-node.js';
 function sm(S,d){const hh=C.households(S);
- const b=C.businesses(S).map(e=>`${e.name.slice(0,8)}${e.quality?'['+e.quality[0].toUpperCase()+']':''}:${C.staffOf(S,e).length}${C.isOpen(e)?'':'X'}/$${e.cash.toFixed(0)}/p${e.price.toFixed(2)}/e${(e.eff||0).toFixed(2)}`).join(' ');
+ // each business: name[quality]:staff (X if closed)/cash/price/efficiency, the last three from its first production line
+ const b=C.businesses(S).map(function(business){ const line=business.lines[0];
+  return `${business.name.slice(0,8)}${business.quality?'['+business.quality[0].toUpperCase()+']':''}:${C.staffOf(S,line).length}${C.isOpen(business)?'':'X'}/$${business.cash.toFixed(0)}/p${line.price.toFixed(2)}/e${(line.eff||0).toFixed(2)}`; }).join(' ');
  const r=S.nodes.filter(n=>n.kind==='residence'&&n.tenure==='rent').map(r=>`${r.name.slice(0,6)}:${C.occupants(S,r)}/${r.cap} $${r.price.toFixed(1)} c${r.condition.toFixed(2)}${r.quality[0].toUpperCase()}`).join(' ');
  console.log(`d${d} pop ${hh.length} un ${hh.filter(h=>!h.job).length} $${C.townMoney(S).toFixed(0)} hh$ ${(hh.reduce((a,h)=>a+h.cash,0)/Math.max(1,hh.length)).toFixed(0)} wb ${(hh.reduce((a,h)=>a+h.wb,0)/Math.max(1,hh.length)).toFixed(2)}\n   ${b}\n   ${r}`);}
 const plan={base:{}, crash:{150:'crash'}, energy:{150:'energy'}, farm:{60:'farm'}, twogroc:{100:'grocery'}, divers:{80:'workshop',90:'housing',100:'workshop',110:'housing',250:'crash'}, grow:{60:'housing',70:'housing',80:'workshop',90:'restaurant'}};

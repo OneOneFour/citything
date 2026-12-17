@@ -522,15 +522,15 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     specialityRecipeCache[key] = recipe;
     return recipe;
   }
-  function cuisineOf(business) {
-    if (business && business.spec) {
-      return SPECS[business.spec].cuisine;
+  function cuisineOf(place) {
+    if (place && place.spec) {
+      return SPECS[place.spec].cuisine;
     }
     return "homestyle";
   }
-  function secondaryOf(business) {
-    if (business && business.spec && SPECS[business.spec].secondary) {
-      return SPECS[business.spec].secondary;
+  function secondaryOf(place) {
+    if (place && place.spec && SPECS[place.spec].secondary) {
+      return SPECS[place.spec].secondary;
     }
     return null;
   }
@@ -599,12 +599,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function staffSpeed(wellbeing) {
     return wellbeing;
   }
-  function maxWorkersOf(business) {
-    const recipe = recipeOf(business);
-    if (business.profile.size && recipe.labour > 0) {
-      return Math.max(1, Math.ceil(business.profile.size * recipe.labour - 1e-9));
+  function maxWorkersOf(line) {
+    const recipe = recipeOf(line);
+    if (line.profile.size && recipe.labour > 0) {
+      return Math.max(1, Math.ceil(line.profile.size * recipe.labour - 1e-9));
     }
-    return business.profile.maxWorkers || 1;
+    return line.profile.maxWorkers || 1;
   }
   function qualityGoodLabel(quality, good) {
     if (quality) {
@@ -621,8 +621,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
 
   // src/sim/entities.js
-  var TRACKED_FIELDS = ["job", "home", "gone", "open", "wanted", "wage", "owner", "landlord"];
-  var Entity = class {
+  var TRACKED_FIELDS = ["job", "home", "gone", "open", "owner", "landlord"];
+  var LINE_TRACKED_FIELDS = ["wanted", "wage"];
+  var Tracked = class {
     /**
      * @param {TownIndex} index - the town's query cache, told whenever a tracked field changes
      */
@@ -632,7 +633,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     /**
      * Set a tracked field. A new value drops the town's cached query results.
      *
-     * @param {string} field - one of TRACKED_FIELDS
+     * @param {string} field - a tracked field's name
      * @param {*} value - the new value
      */
     _set(field, value) {
@@ -642,20 +643,129 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (this._index) this._index.invalidate();
     }
   };
-  for (const field of TRACKED_FIELDS) {
-    Object.defineProperty(Entity.prototype, field, {
-      get() {
-        return this["_" + field];
-      },
-      set(value) {
-        this._set(field, value);
-      }
-    });
+  function defineTrackedFields(prototype, fields) {
+    for (const field of fields) {
+      Object.defineProperty(prototype, field, {
+        get() {
+          return this["_" + field];
+        },
+        set(value) {
+          this._set(field, value);
+        }
+      });
+    }
   }
+  var Entity = class extends Tracked {
+  };
+  defineTrackedFields(Entity.prototype, TRACKED_FIELDS);
   var Household = class extends Entity {
   };
   var Business = class extends Entity {
+    /**
+     * @param {TownIndex} index - the town's query cache
+     */
+    constructor(index) {
+      super(index);
+      this.lines = [];
+    }
   };
+  var INSPECTOR_LINE_FIELDS = [
+    "sector",
+    "spec",
+    "profile",
+    "wanted",
+    "wage",
+    "price",
+    "cost",
+    "target",
+    "util",
+    "vacantDays",
+    "expectUnits",
+    "exportPays",
+    "exportInputs",
+    "plan",
+    "cr",
+    "demEMA",
+    "made",
+    "capT",
+    "capPlan",
+    "capEMA",
+    "servedT",
+    "servedEMA",
+    "unmetT",
+    "unmetEMA",
+    "wasteT",
+    "revEMA",
+    "inputs",
+    "from",
+    "left",
+    "eff",
+    "speed",
+    "inputScale",
+    "lineFactors",
+    "limitBy",
+    "wdpu",
+    "secondaryY",
+    "ph",
+    "status"
+  ];
+  for (const field of INSPECTOR_LINE_FIELDS) {
+    Object.defineProperty(Business.prototype, field, {
+      get() {
+        return this.lines[0][field];
+      }
+    });
+  }
+  var Line = class extends Tracked {
+    /**
+     * @param {TownIndex} index - the town's query cache
+     * @param {Business} business - the business it belongs to
+     * @param {string} key - its name within the business, e.g. 'main'; its id is the business's id, ':' and the key
+     */
+    constructor(index, business, key) {
+      super(index);
+      Object.defineProperty(this, "business", { value: business, enumerable: false });
+      this.id = business.id + ":" + key;
+      this.key = key;
+      this.paidInT = 0;
+      this.paidOutT = 0;
+    }
+  };
+  defineTrackedFields(Line.prototype, LINE_TRACKED_FIELDS);
+  var FORWARDED_TO_BUSINESS = [
+    "kind",
+    "open",
+    "gone",
+    "quality",
+    "owner",
+    "name",
+    "emoji",
+    "x",
+    "y",
+    "taste",
+    "age",
+    "days",
+    "cash",
+    "inT",
+    "outT",
+    "inByCategory",
+    "outByCategory",
+    "inE",
+    "outE",
+    "yIn",
+    "yOut",
+    "decisions"
+  ];
+  for (const field of FORWARDED_TO_BUSINESS) {
+    Object.defineProperty(Line.prototype, field, {
+      get() {
+        return this.business[field];
+      },
+      set(value) {
+        this.business[field] = value;
+      }
+    });
+  }
   var Home = class extends Entity {
   };
   var Outside = class extends Entity {
@@ -794,6 +904,15 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       return town.nodes.filter((node) => node.kind === "firm" && !node.gone);
     });
   }
+  function productionLines(town) {
+    return cachedQuery(town, "productionLines", function() {
+      const lines = [];
+      for (const business of businesses(town)) {
+        for (const line of business.lines) lines.push(line);
+      }
+      return lines;
+    });
+  }
   function residences(town) {
     return cachedQuery(town, "residences", function() {
       return town.nodes.filter((node) => node.kind === "residence");
@@ -806,11 +925,14 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function sellers(town) {
     return cachedQuery(town, "sellers", function() {
-      return town.nodes.filter(function(node) {
-        const isOpenBusiness = node.kind === "firm" && isOpen(node);
-        const rentedHome = node.kind === "residence" && node.tenure === "rent";
-        return isOpenBusiness || rentedHome;
-      });
+      const all = [];
+      for (const node of town.nodes) {
+        if (node.kind === "firm" && isOpen(node)) {
+          for (const line of node.lines) all.push(line);
+        }
+        if (node.kind === "residence" && node.tenure === "rent") all.push(node);
+      }
+      return all;
     });
   }
   function isOpen(business) {
@@ -821,23 +943,30 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function sectorBusinesses(town, sector) {
     const bySector = cachedQuery(town, "bySector", function() {
-      const openFirms = businesses(town).filter((business) => business.open);
-      return groupBy(openFirms, (business) => business.sector);
+      const openLines = productionLines(town).filter((line) => line.open);
+      return groupBy(openLines, (line) => line.sector);
     });
     return bySector.get(sector) || NO_NODES;
   }
-  function staffByFirm(town) {
+  function staffByLine(town) {
     return cachedQuery(town, "staff", function() {
       const employed = households(town).filter((household) => household.job);
       return groupBy(employed, (household) => household.job);
     });
   }
-  function staffCount(town, business) {
-    const staff = staffByFirm(town).get(business.id);
+  function staffCount(town, line) {
+    const staff = staffByLine(town).get(line.id);
     return staff ? staff.length : 0;
   }
-  function staffOf(town, business) {
-    const staff = staffByFirm(town).get(business.id);
+  function staffOf(town, lineOrBusiness) {
+    if (lineOrBusiness.lines) {
+      const everyone = [];
+      for (const line of lineOrBusiness.lines) {
+        for (const household of staffOf(town, line)) everyone.push(household);
+      }
+      return everyone;
+    }
+    const staff = staffByLine(town).get(lineOrBusiness.id);
     return staff ? staff.slice() : [];
   }
   function occupants(town, home) {
@@ -849,7 +978,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function vacancies(town) {
     const hiring = cachedQuery(town, "vacancies", function() {
-      return businesses(town).filter((business) => isOpen(business) && business.wanted > staffCount(town, business));
+      return productionLines(town).filter((line) => isOpen(line) && line.wanted > staffCount(town, line));
     });
     return hiring.slice();
   }
@@ -935,6 +1064,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const payee = town.byId[toId];
     if (payer.kind !== "world") payer.cash -= amount;
     if (payee.kind !== "world") payee.cash += amount;
+    if (payer instanceof Line) payer.paidOutT += amount;
+    if (payee instanceof Line) payee.paidInT += amount;
     addFlow(payee.inT, payee.inByCategory, category, fromId, amount);
     addFlow(payer.outT, payer.outByCategory, category, toId, amount);
     if (fromId === "world") town.worldToday.in[category] = (town.worldToday.in[category] || 0) + amount;
@@ -985,44 +1116,63 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         else averages[key] = average;
       }
     }
-    const isSeller = isOpen(node) || node.kind === "residence" && node.tenure === "rent";
-    if (isSeller) {
-      let profit;
-      if (node.kind === "residence") {
-        profit = (node.revT || 0) - (node.upkeepT || 0);
-      } else {
-        profit = sum(node.inT) - sum(node.outT) + categoryTotal(node.outByCategory, "dividends") - categoryTotal(node.inByCategory, "investment") - categoryTotal(node.inByCategory, "debt written off") - categoryTotal(node.inByCategory, "debts paid");
-      }
+    if (node.kind === "residence" && node.tenure === "rent") {
+      const profit = (node.revT || 0) - (node.upkeepT || 0);
       node.profitEMA = movingAverage(node.profitEMA, profit, days);
-      node.revEMA = movingAverage(node.revEMA, node.revT || 0, days);
-      node.servedEMA = movingAverage(node.servedEMA, node.servedT || 0, days);
-      node.exportEMA = movingAverage(node.exportEMA || 0, node.exportT || 0, days);
-      let capacity;
-      if (node.kind === "residence") capacity = node.cap;
-      else capacity = isFinite(node.capT) ? node.capT : Infinity;
-      node.capEMA = isFinite(capacity) ? movingAverage(node.capEMA, capacity, days) : Infinity;
-      const soldOutToday = node.atCap !== false ? node.unmetT || 0 : 0;
-      node.unmetEMA = movingAverage(node.unmetEMA, soldOutToday, days);
-      node.wasteEMA = movingAverage(node.wasteEMA || 0, node.wasteT || 0, days);
-      if (node.demEMA != null) {
-        const demand = (node.servedT || 0) + (node.unmetT || 0);
-        node.demEMA = movingAverage(node.demEMA, demand, 7);
-        node.demVar = movingAverage(node.demVar, (demand - node.demEMA) ** 2, 14);
+      averageSales(node, days);
+    } else if (isOpen(node)) {
+      const profit = sum(node.inT) - sum(node.outT) + categoryTotal(node.outByCategory, "dividends") - categoryTotal(node.inByCategory, "investment") - categoryTotal(node.inByCategory, "debt written off") - categoryTotal(node.inByCategory, "debts paid");
+      node.profitEMA = movingAverage(node.profitEMA, profit, days);
+      for (const line of node.lines) {
+        averageLineProfit(line, days);
+        averageSales(line, days);
       }
     }
     node.yIn = node.inT;
     node.yOut = node.outT;
     resetFlows(node);
+    if (node.lines) {
+      for (const line of node.lines) {
+        line.paidInT = 0;
+        line.paidOutT = 0;
+      }
+    }
+  }
+  function averageLineProfit(line, days) {
+    if (line.business.lines.length === 1) {
+      line.profitEMA = line.business.profitEMA;
+    } else {
+      line.profitEMA = movingAverage(line.profitEMA, line.paidInT - line.paidOutT, days);
+    }
+  }
+  function averageSales(seller, days) {
+    seller.revEMA = movingAverage(seller.revEMA, seller.revT || 0, days);
+    seller.servedEMA = movingAverage(seller.servedEMA, seller.servedT || 0, days);
+    seller.exportEMA = movingAverage(seller.exportEMA || 0, seller.exportT || 0, days);
+    let capacity;
+    if (seller.kind === "residence") capacity = seller.cap;
+    else capacity = isFinite(seller.capT) ? seller.capT : Infinity;
+    seller.capEMA = isFinite(capacity) ? movingAverage(seller.capEMA, capacity, days) : Infinity;
+    const soldOutToday = seller.atCap !== false ? seller.unmetT || 0 : 0;
+    seller.unmetEMA = movingAverage(seller.unmetEMA, soldOutToday, days);
+    seller.wasteEMA = movingAverage(seller.wasteEMA || 0, seller.wasteT || 0, days);
+    if (seller.demEMA != null) {
+      const demand = (seller.servedT || 0) + (seller.unmetT || 0);
+      seller.demEMA = movingAverage(seller.demEMA, demand, 7);
+      seller.demVar = movingAverage(seller.demVar, (demand - seller.demEMA) ** 2, 14);
+    }
   }
 
   // src/sim/choice.js
   function tasteOf(town, household, node) {
+    let placeId = node.id;
+    if (node.business) placeId = node.business.id;
     household.tastes = household.tastes || {};
-    if (household.tastes[node.id] === void 0) {
+    if (household.tastes[placeId] === void 0) {
       const gumbel = -Math.log(-Math.log(town.rng() + 1e-9) + 1e-9);
-      household.tastes[node.id] = gumbel * SETTINGS.choice.personalTasteSpread;
+      household.tastes[placeId] = gumbel * SETTINGS.choice.personalTasteSpread;
     }
-    return household.tastes[node.id];
+    return household.tastes[placeId];
   }
   function appeal(town, household, node, sat, awayFrac) {
     const choice = SETTINGS.choice;
@@ -1036,29 +1186,29 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function usualKey(sector, quality, spec) {
     return sector + ":" + quality + ":" + (spec || "");
   }
-  function sameKind(business, quality, spec) {
-    return business.quality === quality && (business.spec || null) === (spec || null);
+  function sameKind(line, quality, spec) {
+    return line.quality === quality && (line.spec || null) === (spec || null);
   }
   function choose(town, household, sector, quality, current, spec) {
     const key = usualKey(sector, quality, spec);
-    const options = sectorBusinesses(town, sector).filter((business) => sameKind(business, quality, spec));
+    const options = sectorBusinesses(town, sector).filter((line) => sameKind(line, quality, spec));
     if (!options.length) {
       return null;
     }
     let best = null;
     let bestAppeal = -1e9;
-    for (const business of options) {
-      const isCurrent = business === current;
+    for (const line of options) {
+      const isCurrent = line === current;
       let awayShare = 0;
       let switchBonus = 0;
       if (isCurrent) {
         awayShare = household.away[key] || 0;
         switchBonus = SETTINGS.choice.switchCost;
       }
-      const businessAppeal = appeal(town, household, business, satisfaction(quality), awayShare) + switchBonus;
-      if (businessAppeal > bestAppeal) {
-        bestAppeal = businessAppeal;
-        best = business;
+      const lineAppeal = appeal(town, household, line, satisfaction(quality), awayShare) + switchBonus;
+      if (lineAppeal > bestAppeal) {
+        bestAppeal = lineAppeal;
+        best = line;
       }
     }
     return best;
@@ -1069,19 +1219,19 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (isOpen(current) && sameKind(current, quality, spec)) {
       return current;
     }
-    const business = choose(town, household, sector, quality, null, spec);
-    if (business) {
-      household.usual[key] = business.id;
+    const place = choose(town, household, sector, quality, null, spec);
+    if (place) {
+      household.usual[key] = place.id;
     } else {
       household.usual[key] = null;
     }
     household.away[key] = 0;
-    return business;
+    return place;
   }
 
   // src/sim/production.js
-  function averageStaffSpeed(town, business) {
-    const staff = staffOf(town, business);
+  function averageStaffSpeed(town, line) {
+    const staff = staffOf(town, line);
     if (!staff.length) return 1;
     let totalSpeed = 0;
     for (const household of staff) {
@@ -1090,23 +1240,23 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return totalSpeed / staff.length;
   }
   function settleUtilities(town) {
-    const utilities = businesses(town).filter((business) => isOpen(business) && isService(business));
+    const utilities = productionLines(town).filter((line) => isOpen(line) && isService(line));
     town.availU = {};
     for (const good of SERVICES) {
       town.avail[good] = 1;
       town.availU[good] = 1;
     }
     for (let round = 0; round < 6; round++) {
-      for (const business of utilities) {
-        planCapacity(town, business);
+      for (const utility of utilities) {
+        planCapacity(town, utility);
       }
       for (const good of SERVICES) {
         const demand = town.svcDemand[good] || 0;
-        const localCapacity = utilities.filter((business) => business.sector === good).reduce((total, business) => total + business.capT, 0);
+        const localCapacity = utilities.filter((utility) => utility.sector === good).reduce((total, utility) => total + utility.capT, 0);
         const importable = WORLD.sells[good] != null ? 1 : 0;
         const supply = localCapacity + importable * Math.max(0, demand - localCapacity);
-        const utilitiesNeed = utilities.reduce(function(total, business) {
-          return total + (business.capPlan || 0) * (recipeOf(business).inputs[good] || 0);
+        const utilitiesNeed = utilities.reduce(function(total, utility) {
+          return total + (utility.capPlan || 0) * (recipeOf(utility).inputs[good] || 0);
         }, 0);
         const utilityDemand = Math.min(demand, utilitiesNeed);
         if (utilityDemand > 1e-9) {
@@ -1124,35 +1274,35 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     for (const good of SERVICES) {
       const demand = town.svcDemand[good] || 0;
-      const mine = utilities.filter((business) => business.sector === good);
+      const mine = utilities.filter((utility) => utility.sector === good);
       const shortfall = demand * (1 - town.avail[good]);
-      const localCapacity = mine.reduce((total, business) => total + business.capT, 0);
+      const localCapacity = mine.reduce((total, utility) => total + utility.capT, 0);
       if (shortfall > 1e-6) {
-        for (const business of mine) {
+        for (const utility of mine) {
           let share;
           if (localCapacity > 0) {
-            share = business.capT / localCapacity;
+            share = utility.capT / localCapacity;
           } else {
             share = 1 / mine.length;
           }
-          business.unmetT = (business.unmetT || 0) + shortfall * share;
+          utility.unmetT = (utility.unmetT || 0) + shortfall * share;
         }
       }
     }
     for (const good of SERVICES) {
       const worldPrice2 = importPrice(town, good) ?? Infinity;
-      const local = utilities.filter((business) => business.sector === good && business.capT > 0).sort((a, b) => a.price - b.price);
-      for (const business of local) {
-        business.left = business.capT;
+      const local = utilities.filter((utility) => utility.sector === good && utility.capT > 0).sort((a, b) => a.price - b.price);
+      for (const utility of local) {
+        utility.left = utility.capT;
       }
       town.svcSellers[good] = local;
       let need = town.svcDemand[good] || 0;
       let units = 0;
       let cost = 0;
-      for (const business of local.filter((seller) => seller.price <= worldPrice2)) {
-        const taken = Math.min(need, business.capT);
+      for (const utility of local.filter((seller) => seller.price <= worldPrice2)) {
+        const taken = Math.min(need, utility.capT);
         units += taken;
-        cost += taken * business.price;
+        cost += taken * utility.price;
         need -= taken;
       }
       if (need > 0 && isFinite(worldPrice2)) {
@@ -1162,7 +1312,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (units > 0) {
         town.svcPrice[good] = cost / units;
       } else if (local.length) {
-        town.svcPrice[good] = Math.min(...local.map((business) => business.price));
+        town.svcPrice[good] = Math.min(...local.map((utility) => utility.price));
       } else if (isFinite(worldPrice2)) {
         town.svcPrice[good] = worldPrice2;
       } else {
@@ -1170,15 +1320,15 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
     }
   }
-  function planCapacity(town, business) {
-    const recipe = recipeOf(business);
-    const staff = staffOf(town, business);
+  function planCapacity(town, line) {
+    const recipe = recipeOf(line);
+    const staff = staffOf(town, line);
     let share = 1;
     let limitedBy = "labour";
     for (const good in recipe.inputs) {
       if (isMaterial(good)) continue;
       let available;
-      if (isService(business)) {
+      if (isService(line)) {
         if (SERVICES.includes(good)) {
           available = town.availU[good];
         } else {
@@ -1192,28 +1342,28 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         limitedBy = good;
       }
     }
-    business.speed = averageStaffSpeed(town, business);
-    business.from = [];
-    business.staffCap = staff.length * share * business.speed / recipe.labour;
-    const size = business.profile.size || Infinity;
-    business.capPlan = Math.min(size, business.staffCap);
+    line.speed = averageStaffSpeed(town, line);
+    line.from = [];
+    line.staffCap = staff.length * share * line.speed / recipe.labour;
+    const size = line.profile.size || Infinity;
+    line.capPlan = Math.min(size, line.staffCap);
     if (!staff.length) {
-      business.limitBy = "labour";
-    } else if (size < business.staffCap) {
-      business.limitBy = "size";
+      line.limitBy = "labour";
+    } else if (size < line.staffCap) {
+      line.limitBy = "size";
     } else {
-      business.limitBy = limitedBy;
+      line.limitBy = limitedBy;
     }
     if (!materialOf(recipe)) {
-      business.qualityF = 1;
-      business.eff = business.speed;
-      business.inputScale = 1 / Math.max(1e-9, business.eff);
-      business.capT = business.capPlan;
+      line.qualityF = 1;
+      line.eff = line.speed;
+      line.inputScale = 1 / Math.max(1e-9, line.eff);
+      line.capT = line.capPlan;
     }
   }
-  function labourCostAtFullEfficiency(business, recipe) {
+  function labourCostAtFullEfficiency(line, recipe) {
     if (recipe.labour > 0) {
-      return business.wage * recipe.labour;
+      return line.wage * recipe.labour;
     }
     return 0;
   }
@@ -1227,8 +1377,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return cost;
   }
   function materialSources(town, good, expect, speed, labour, other, need, capAt1) {
-    const local = sectorBusinesses(town, LOCAL_MATERIALS[good].madeBy).filter((business) => business.price > 0).map(function(business) {
-      return { id: business.id, quality: business.quality, price: business.price, business };
+    const local = sectorBusinesses(town, LOCAL_MATERIALS[good].madeBy).filter((supplier) => supplier.price > 0).map(function(supplier) {
+      return { id: supplier.id, quality: supplier.quality, price: supplier.price, supplier };
     });
     const world = worldQualities("sells", good).map(function(quality) {
       return { id: "world", quality, price: importPrice(town, good, quality) };
@@ -1282,16 +1432,16 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       for (const source of entry.sources) {
         if (got >= need - 1e-9) break;
         let key;
-        if (source.business) {
-          key = source.business.id;
+        if (source.supplier) {
+          key = source.supplier.id;
         } else {
           key = "world|" + source.quality;
         }
         let available;
         if (left.has(key)) {
           available = left.get(key);
-        } else if (source.business) {
-          available = source.business.left;
+        } else if (source.supplier) {
+          available = source.supplier.left;
         } else {
           available = Infinity;
         }
@@ -1313,7 +1463,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (commit) {
       for (const result of results) {
         for (const { source, amount } of result.used) {
-          if (source.business) source.business.left -= amount;
+          if (source.supplier) source.supplier.left -= amount;
         }
       }
     }
@@ -1321,8 +1471,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function reserveMaterial(town, good) {
     const material = LOCAL_MATERIALS[good];
-    for (const business of sectorBusinesses(town, material.madeBy)) {
-      business.left = business.capT || 0;
+    for (const supplier of sectorBusinesses(town, material.madeBy)) {
+      supplier.left = supplier.capT || 0;
     }
     const buyers = material.boughtBy.flatMap((sector) => sectorBusinesses(town, sector));
     for (const buyer of buyers) {
@@ -1392,12 +1542,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         buyer.limitBy = "labour";
       }
       const wantedUnits = Math.min(size, buyer.staffCap * buyer.qualityF);
-      const lines = linesOf(recipe, good).map(function(line) {
-        const fromThisLine = buyer.from.filter((reservation) => reservation.line === line.quality);
+      const lines = linesOf(recipe, good).map(function(materialLine) {
+        const fromThisLine = buyer.from.filter((reservation) => reservation.line === materialLine.quality);
         return {
-          quality: line.quality,
-          amount: line.amount,
-          wanted: wantedUnits * line.amount / Math.max(1e-9, buyer.eff),
+          quality: materialLine.quality,
+          amount: materialLine.amount,
+          wanted: wantedUnits * materialLine.amount / Math.max(1e-9, buyer.eff),
           got: fromThisLine.reduce((total, reservation) => total + reservation.amount, 0)
         };
       });
@@ -1405,9 +1555,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       buyer.inputs[good].got = buyer.inputs[good].lines.reduce((total, line) => total + line.got, 0);
     }
   }
-  function planProduction(town, business) {
-    const cost = business.cost;
-    const price = business.price || 1;
+  function planProduction(town, line) {
+    const cost = line.cost;
+    const price = line.price || 1;
     let inputs;
     if (cost) {
       inputs = Math.max(0, cost.total - (cost.parts.labour || 0));
@@ -1415,14 +1565,14 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       inputs = price * 0.5;
     }
     const coverRatio = Math.min(0.95, Math.max(0.05, (price - inputs) / price));
-    if (business.demEMA == null) {
-      business.demEMA = business.capT * 0.6;
-      business.demVar = Math.pow(business.capT * 0.15, 2);
+    if (line.demEMA == null) {
+      line.demEMA = line.capT * 0.6;
+      line.demVar = Math.pow(line.capT * 0.15, 2);
     }
     const z = 4.91 * (Math.pow(coverRatio, 0.14) - Math.pow(1 - coverRatio, 0.14));
-    business.cr = coverRatio;
-    business.plan = Math.max(0, Math.min(business.capT, business.demEMA + z * Math.sqrt(Math.max(0, business.demVar))));
-    business.atCap = business.plan >= business.capT - 1e-6;
+    line.cr = coverRatio;
+    line.plan = Math.max(0, Math.min(line.capT, line.demEMA + z * Math.sqrt(Math.max(0, line.demVar))));
+    line.atCap = line.plan >= line.capT - 1e-6;
   }
   function deliverMaterial(town, buyer, made) {
     const recipe = recipeOf(buyer);
@@ -1444,37 +1594,37 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     if (buyer.inputs[good]) buyer.inputs[good].used = made * recipe.inputs[good] * buyer.inputScale;
   }
-  function noteExportPays(town, business) {
-    const cost = business.cost;
+  function noteExportPays(town, line) {
+    const cost = line.cost;
     let inputs;
     if (cost) {
       inputs = cost.total - (cost.parts.labour || 0);
     } else {
       inputs = 0;
     }
-    const worldPrice2 = exportPrice(town, productOf(business), business.quality) ?? 0;
+    const worldPrice2 = exportPrice(town, productOf(line), line.quality) ?? 0;
     const pays = worldPrice2 >= inputs;
     const outsidePrice = `$${worldPrice2.toFixed(2)}`;
     const unitInputs = `$${inputs.toFixed(2)}`;
-    if (business.exportPays !== void 0 && pays !== business.exportPays) {
+    if (line.exportPays !== void 0 && pays !== line.exportPays) {
       let reason;
       if (pays) {
         reason = `Exporting again: the outside price (${outsidePrice}) covers a unit's inputs (${unitInputs})`;
       } else {
         reason = `Stopped exporting: the outside price (${outsidePrice}) is below a unit's inputs (${unitInputs})`;
       }
-      decide(town, business, reason);
+      decide(town, line, reason);
     }
-    business.exportPays = pays;
-    business.exportInputs = inputs;
+    line.exportPays = pays;
+    line.exportInputs = inputs;
   }
-  function exportOutput(town, business, made) {
-    const good = productOf(business);
-    const toWorld = Math.max(0, made - (business.servedT || 0));
-    business.made = made;
+  function exportOutput(town, line, made) {
+    const good = productOf(line);
+    const toWorld = Math.max(0, made - (line.servedT || 0));
+    line.made = made;
     if (toWorld > 0) {
-      sell(town, business, "world", good, toWorld, exportPrice(town, good, business.quality), business.quality);
-      business.exportT = (business.exportT || 0) + toWorld;
+      sell(town, line, "world", good, toWorld, exportPrice(town, good, line.quality), line.quality);
+      line.exportT = (line.exportT || 0) + toWorld;
     }
   }
   function buyService(town, buyerId, good, units) {
@@ -1503,7 +1653,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         local += amount;
       }
     }
-    for (const seller of localSellers.filter((business) => business.price <= worldPrice2)) {
+    for (const seller of localSellers.filter((utility) => utility.price <= worldPrice2)) {
       buyFromLocal(seller);
     }
     if (isFinite(worldPrice2)) {
@@ -1515,20 +1665,20 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         cost += amount * worldPrice2;
       }
     }
-    for (const seller of localSellers.filter((business) => business.price > worldPrice2)) {
+    for (const seller of localSellers.filter((utility) => utility.price > worldPrice2)) {
       buyFromLocal(seller);
     }
     return { units: got, cost, local };
   }
-  function buyRecipe(town, business, made) {
-    const recipe = recipeOf(business);
+  function buyRecipe(town, line, made) {
+    const recipe = recipeOf(line);
     for (const good in recipe.inputs) {
       if (isMaterial(good)) continue;
-      const units = made * recipe.inputs[good] * business.inputScale;
+      const units = made * recipe.inputs[good] * line.inputScale;
       if (SERVICES.includes(good)) {
-        buyService(town, business.id, good, units / Math.max(1e-9, town.avail[good]));
+        buyService(town, line.id, good, units / Math.max(1e-9, town.avail[good]));
       } else {
-        trade(town, "world", business.id, good, units, importPrice(town, good), null);
+        trade(town, "world", line.id, good, units, importPrice(town, good), null);
       }
     }
   }
@@ -1633,12 +1783,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     for (const sector of FOOD_SECTORS) {
       const good = RECIPES[sector].makes;
       const isMeal = good === EATEN_OUT;
-      const kinds = new Set(sectorBusinesses(town, sector).map((business) => business.quality + "|" + (business.spec || "")));
+      const kinds = new Set(sectorBusinesses(town, sector).map((line) => line.quality + "|" + (line.spec || "")));
       for (const kind of kinds) {
         const [quality, specText] = kind.split("|");
         const spec = specText || null;
-        const business = usualFirm(town, household, sector, quality, spec);
-        if (!business) {
+        const place = usualFirm(town, household, sector, quality, spec);
+        if (!place) {
           continue;
         }
         const key = usualKey(sector, quality, spec);
@@ -1650,18 +1800,18 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           quality,
           spec,
           good,
-          firm: business,
-          price: business.price,
+          firm: place,
+          price: place.price,
           q: satisfactionLevel,
           trip: 0,
           portion: 1,
           home: !isMeal,
           out: isMeal,
-          cuisine: isMeal ? cuisineOf(business) : null,
+          cuisine: isMeal ? cuisineOf(place) : null,
           coffee: false,
           share: 1
         });
-        const secondary = secondaryOf(business);
+        const secondary = secondaryOf(place);
         if (secondary) {
           options.push({
             key: key + ":" + secondary.good,
@@ -1670,8 +1820,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
             quality,
             spec,
             good: secondary.good,
-            firm: business,
-            price: business.price * secondary.share,
+            firm: place,
+            price: place.price * secondary.share,
             q: satisfactionLevel,
             trip: 0,
             portion: 0,
@@ -2017,13 +2167,13 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       household.away[key] = (household.away[key] || 0) + (turnedAwayToday - (household.away[key] || 0)) / 10;
     }
     for (const [sector, field] of [["grocery", "shop"], ["restaurant", "eat"]]) {
-      const unitsByBusiness = {};
+      const unitsByLine = {};
       for (const purchase of bought) {
         if (purchase.id !== "world" && town.byId[purchase.id].sector === sector) {
-          unitsByBusiness[purchase.id] = (unitsByBusiness[purchase.id] || 0) + purchase.units;
+          unitsByLine[purchase.id] = (unitsByLine[purchase.id] || 0) + purchase.units;
         }
       }
-      const mostUsed = Object.entries(unitsByBusiness).sort((a, b) => b[1] - a[1])[0];
+      const mostUsed = Object.entries(unitsByLine).sort((a, b) => b[1] - a[1])[0];
       household[field] = mostUsed ? mostUsed[0] : null;
     }
     for (const want of wants) {
@@ -2135,41 +2285,41 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       return appeal(town, household, b, optionSatisfaction) - appeal(town, household, a, optionSatisfaction);
     }
-    const places = sectorBusinesses(town, option.sec).filter((business) => sameKind(business, option.quality, option.spec)).sort(usualThenMostAppealing);
+    const places = sectorBusinesses(town, option.sec).filter((place) => sameKind(place, option.quality, option.spec)).sort(usualThenMostAppealing);
     let unitsLeft = units;
     let cash = Math.max(0, Math.min(maxSpend, household.cash));
     let turned = false;
     const from = [];
-    for (const business of places) {
+    for (const place of places) {
       if (unitsLeft <= 1e-6 || cash <= 1e-6) {
         break;
       }
-      const price = business.price * share;
+      const price = place.price * share;
       const affordable = Math.min(unitsLeft, cash / price);
-      const roomFor = (room[business.id] || 0) / share;
-      if (business === usualPlace && roomFor < affordable - 1e-6) {
+      const roomFor = (room[place.id] || 0) / share;
+      if (place === usualPlace && roomFor < affordable - 1e-6) {
         turned = true;
-        business.unmetT += (affordable - roomFor) * share;
+        place.unmetT += (affordable - roomFor) * share;
       }
       const canBuy = Math.min(affordable, roomFor);
       if (canBuy > 0) {
-        room[business.id] -= canBuy * share;
+        room[place.id] -= canBuy * share;
         unitsLeft -= canBuy;
         if (option.secondary) {
-          const paid = trade(town, business.id, household.id, option.good, canBuy, price, business.quality);
-          business.servedT += canBuy * share;
-          business.revT += paid;
-          business.secondaryT = (business.secondaryT || 0) + canBuy;
+          const paid = trade(town, place.id, household.id, option.good, canBuy, price, place.quality);
+          place.servedT += canBuy * share;
+          place.revT += paid;
+          place.secondaryT = (place.secondaryT || 0) + canBuy;
           cash -= paid;
         } else {
-          cash -= sell(town, business, household.id, option.good, canBuy, business.price, business.quality);
+          cash -= sell(town, place, household.id, option.good, canBuy, place.price, place.quality);
         }
         from.push({
-          id: business.id,
+          id: place.id,
           good: option.good,
-          quality: business.quality,
+          quality: place.quality,
           units: canBuy,
-          spec: business.spec || null
+          spec: place.spec || null
         });
       }
     }
@@ -2421,7 +2571,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function reconsiderJob(town, household, justCut) {
     if (!household.job) return;
     const currentWage = town.byId[household.job].wage;
-    const better = vacancies(town).filter((business) => business.wage >= (1 + SETTINGS.migration.betterJobPremium) * currentWage).sort((a, b) => b.wage - a.wage)[0];
+    const better = vacancies(town).filter((line) => line.wage >= (1 + SETTINGS.migration.betterJobPremium) * currentWage).sort((a, b) => b.wage - a.wage)[0];
     if (!better) return;
     const employer = town.byId[household.job];
     const staff = Math.max(staffOf(town, employer).length, employer.wanted);
@@ -2475,7 +2625,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         rental.unmetT = (rental.unmetT || 0) + migration.fullHomesUnmet;
       }
     }
-    const jobCount = openJobs.reduce((total, business) => total + business.wanted - staffOf(town, business).length, 0);
+    const jobCount = openJobs.reduce((total, line) => total + line.wanted - staffOf(town, line).length, 0);
     if (openJobs.length && emptyHomes.length && town.rng() < 1 - Math.pow(1 - migration.arriveChance, jobCount)) {
       const home = emptyHomes.sort((a, b) => satisfaction(b.quality) / b.price - satisfaction(a.quality) / a.price)[0];
       const employer = openJobs.slice().sort((a, b) => b.wage - a.wage)[0];
@@ -2491,8 +2641,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function lowestWage(town) {
     return cachedQuery(town, "lowestWage", function() {
       let lowest = Infinity;
-      for (const business of businesses(town)) {
-        if (isOpen(business) && staffCount(town, business) > 0) lowest = Math.min(lowest, business.wage);
+      for (const line of productionLines(town)) {
+        if (isOpen(line) && staffCount(town, line) > 0) lowest = Math.min(lowest, line.wage);
       }
       return isFinite(lowest) ? lowest : null;
     });
@@ -2521,24 +2671,24 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (x >= 10) return Math.round(x).toString();
     return (Math.round(x * 10) / 10).toString();
   }
-  function affordableWage(town, business, workerCount) {
-    const recipe = recipeOf(business);
-    const cost = business.cost;
+  function affordableWage(town, line, workerCount) {
+    const recipe = recipeOf(line);
+    const cost = line.cost;
     if (!cost || !(recipe.labour > 0)) return Infinity;
     const nonLabourCost = cost.total - (cost.parts.labour || 0);
-    const perWorker = (business.eff || business.speed || 1) / recipe.labour;
-    const workers = workerCount || Math.max(1, business.wanted, staffOf(town, business).length);
-    const canMake = Math.min(business.profile.size || Infinity, workers * perWorker);
+    const perWorker = (line.eff || line.speed || 1) / recipe.labour;
+    const workers = workerCount || Math.max(1, line.wanted, staffOf(town, line).length);
+    const canMake = Math.min(line.profile.size || Infinity, workers * perWorker);
     let sells;
-    let price = business.price;
-    if (isExporter(business)) {
+    let price = line.price;
+    if (isExporter(line)) {
       sells = canMake;
-      price = Math.min(business.price, exportPrice(town, productOf(business), business.quality) ?? business.price);
+      price = Math.min(line.price, exportPrice(town, productOf(line), line.quality) ?? line.price);
     } else {
-      const customersWant = (business.servedEMA || 0) + (business.unmetEMA || 0);
-      const isNew = (business.days || 0) < SETTINGS.pricing.averagingDays;
+      const customersWant = (line.servedEMA || 0) + (line.unmetEMA || 0);
+      const isNew = (line.days || 0) < SETTINGS.pricing.averagingDays;
       if (isNew) {
-        sells = Math.min(canMake, Math.max(customersWant, business.expectUnits || 0));
+        sells = Math.min(canMake, Math.max(customersWant, line.expectUnits || 0));
       } else {
         sells = Math.min(canMake, customersWant);
       }
@@ -2546,167 +2696,183 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return Math.max(0, (price - nonLabourCost) * sells / workers * (1 - SETTINGS.wages.keepShare));
   }
   function businessDecisions(town, business) {
-    const staff = staffOf(town, business);
     if (!business.open) {
       decideWhileClosed(town, business);
       return;
     }
     business.age++;
     business.lossDays = business.profitEMA < 0 ? business.lossDays + 1 : 0;
-    if (business.wanted > staff.length) {
-      const closed = setWageWhileHiring(town, business, staff);
+    const staffByLine2 = /* @__PURE__ */ new Map();
+    for (const line of business.lines) {
+      const staff = staffOf(town, line);
+      staffByLine2.set(line, staff);
+      const closed = lineDecisions(town, line, staff);
       if (closed) return;
-    } else {
-      business.vacantDays = 0;
-      cutPayIfNeeded(town, business, staff);
     }
-    const short = townIsShortOf(town, business);
-    considerHiring(town, business, staff, short);
-    if (staff.length === 0) business.wanted = 1;
-    considerMakingLess(town, business, staff);
-    considerLayoff(town, business, staff, short);
     considerBankruptcy(town, business);
-    business.status = statusOf(town, business, staff);
+    for (const line of business.lines) {
+      line.status = statusOf(town, line, staffByLine2.get(line));
+    }
+  }
+  function lineDecisions(town, line, staff) {
+    if (line.wanted > staff.length) {
+      const closed = setWageWhileHiring(town, line, staff);
+      if (closed) return true;
+    } else {
+      line.vacantDays = 0;
+      cutPayIfNeeded(town, line, staff);
+    }
+    const short = townIsShortOf(town, line);
+    considerHiring(town, line, staff, short);
+    if (staff.length === 0) line.wanted = 1;
+    considerMakingLess(town, line, staff);
+    considerLayoff(town, line, staff, short);
+    return false;
   }
   function decideWhileClosed(town, business) {
     business.closedDays = (business.closedDays || 0) + 1;
     const reopen = SETTINGS.world.loggingReopen;
-    if (business.sector === "logging" && business.closedDays > reopen.afterClosedDays && town.world.idx.timber > reopen.timberIndexAbove && town.rng() < reopen.dailyChance) {
+    const logging = business.lines.some((line) => line.sector === "logging");
+    if (logging && business.closedDays > reopen.afterClosedDays && town.world.idx.timber > reopen.timberIndexAbove && town.rng() < reopen.dailyChance) {
       business.open = true;
       business.closedDays = 0;
       business.age = 0;
       business.lossDays = 0;
       business.profitEMA = 0;
-      business.wanted = reopen.workers;
+      for (const line of business.lines) {
+        line.profitEMA = 0;
+        line.wanted = reopen.workers;
+      }
       business.owner = "world";
       pay(town, "world", business.id, reopen.investment, "investment");
       decide(town, business, "Reopened by an outside company: timber prices have recovered");
       log(town, "Timber prices have recovered, and an outside company reopens the logging operation.", "good");
     }
-    if (business.sector !== "logging" && business.closedDays > SETTINGS.closing.goneAfterDays) business.gone = true;
+    if (!logging && business.closedDays > SETTINGS.closing.goneAfterDays) business.gone = true;
   }
-  function setWageWhileHiring(town, business, staff) {
+  function setWageWhileHiring(town, line, staff) {
     const wages = SETTINGS.wages;
-    business.vacantDays++;
-    if (business.vacantDays % wages.raiseAfterVacantDays === 0) {
-      const nextWage = business.wage * (1 + wages.raiseStep);
-      const maxWage = affordableWage(town, business);
+    line.vacantDays++;
+    if (line.vacantDays % wages.raiseAfterVacantDays === 0) {
+      const nextWage = line.wage * (1 + wages.raiseStep);
+      const maxWage = affordableWage(town, line);
       if (nextWage <= maxWage) {
-        business.wage = nextWage;
-        const offerText = `$${business.wage.toFixed(0)} a day`;
+        line.wage = nextWage;
+        const offerText = `$${line.wage.toFixed(0)} a day`;
         const days = wages.raiseAfterVacantDays;
-        decide(town, business, `Raised its offer to ${offerText}: nobody took the job in ${days} days`);
+        decide(town, line, `Raised its offer to ${offerText}: nobody took the job in ${days} days`);
       }
     }
     if (staff.length === 0 && unemployedCount(town) === 0 && !freeHomes(town).length) {
-      const medianWage = typicalWage(town) ?? business.wage;
-      const offer = Math.min(affordableWage(town, business), medianWage * (1 + wages.poachPremium));
-      if (offer > business.wage * 1.001) {
-        business.wage = offer;
-        decide(town, business, `Offering $${business.wage.toFixed(0)} a worker-day to tempt someone from another job`);
+      const medianWage = typicalWage(town) ?? line.wage;
+      const offer = Math.min(affordableWage(town, line), medianWage * (1 + wages.poachPremium));
+      if (offer > line.wage * 1.001) {
+        line.wage = offer;
+        decide(town, line, `Offering $${line.wage.toFixed(0)} a worker-day to tempt someone from another job`);
       }
     }
-    if (staff.length > 0 && business.vacantDays > wages.giveUpAfterDays) {
-      business.wanted = staff.length;
-      business.vacantDays = 0;
-      decide(town, business, `Stopped trying to hire: the job went unfilled for ${wages.giveUpAfterDays} days`);
+    if (staff.length > 0 && line.vacantDays > wages.giveUpAfterDays) {
+      line.wanted = staff.length;
+      line.vacantDays = 0;
+      decide(town, line, `Stopped trying to hire: the job went unfilled for ${wages.giveUpAfterDays} days`);
     }
-    if (staff.length === 0 && business.vacantDays > wages.giveUpAfterDays && business.open) {
-      closeBusiness(town, business, `no one would work there for ${wages.giveUpAfterDays} days`);
+    const nobodyAtTheBusiness = staffOf(town, line.business).length === 0;
+    if (staff.length === 0 && nobodyAtTheBusiness && line.vacantDays > wages.giveUpAfterDays && line.open) {
+      closeBusiness(town, line.business, `no one would work there for ${wages.giveUpAfterDays} days`);
       return true;
     }
     return false;
   }
-  function cutPayIfNeeded(town, business, staff) {
+  function cutPayIfNeeded(town, line, staff) {
     const wages = SETTINGS.wages;
-    const breakEven = affordableWage(town, business) / (1 - wages.keepShare);
+    const breakEven = affordableWage(town, line) / (1 - wages.keepShare);
     const floor = startingOffer(town) ?? 0;
-    const losingOrOverpaying = business.profitEMA < 0 || business.wage > breakEven;
-    if (staff.length && business.age > SETTINGS.pricing.averagingDays && losingOrOverpaying && town.day - (business.lastCut ?? -1e9) >= wages.cutEveryDays && business.wage * (1 - wages.cutShare) >= floor) {
-      const oldWage = business.wage;
-      business.wage *= 1 - wages.cutShare;
-      business.lastCut = town.day;
+    const losingOrOverpaying = line.profitEMA < 0 || line.wage > breakEven;
+    if (staff.length && line.age > SETTINGS.pricing.averagingDays && losingOrOverpaying && town.day - (line.lastCut ?? -1e9) >= wages.cutEveryDays && line.wage * (1 - wages.cutShare) >= floor) {
+      const oldWage = line.wage;
+      line.wage *= 1 - wages.cutShare;
+      line.lastCut = town.day;
       let reason;
-      if (business.profitEMA < 0) {
-        reason = `losing $${Math.round(-business.profitEMA)} a day`;
+      if (line.profitEMA < 0) {
+        reason = `losing $${Math.round(-line.profitEMA)} a day`;
       } else {
         reason = `each worker brings in only about $${Math.round(breakEven)} a day`;
       }
-      const change = `$${oldWage.toFixed(0)} → $${business.wage.toFixed(0)} a day`;
-      decide(town, business, `Cut the wage ${percent(wages.cutShare)}, ${change}: ${reason}`);
+      const change = `$${oldWage.toFixed(0)} → $${line.wage.toFixed(0)} a day`;
+      decide(town, line, `Cut the wage ${percent(wages.cutShare)}, ${change}: ${reason}`);
       for (const household of staff) {
-        decide(town, household, `Pay cut at ${business.name}: ${change}`);
+        decide(town, household, `Pay cut at ${line.name}: ${change}`);
         reconsiderJob(town, household, true);
       }
-      staff.splice(0, staff.length, ...staffOf(town, business));
+      staff.splice(0, staff.length, ...staffOf(town, line));
     }
   }
-  function townIsShortOf(town, business) {
-    return isService(business) && (town.avail[business.sector] ?? 1) < 0.999;
+  function townIsShortOf(town, line) {
+    return isService(line) && (town.avail[line.sector] ?? 1) < 0.999;
   }
-  function considerHiring(town, business, staff, short) {
+  function considerHiring(town, line, staff, short) {
     const hiring = SETTINGS.hiring;
-    const labourBound = business.limitBy === "labour";
-    const busy = business.unmetEMA > SETTINGS.pricing.soldOutAbove * (business.capEMA || 1);
-    const earning = business.profitEMA > hiring.profitShareOfWage * business.wage && (business.util ?? 1) > hiring.minUse;
-    const nearFull = isService(business) && business.servedEMA > hiring.utilityFullAbove * (business.capEMA || Infinity);
-    const wouldSellMore = busy || nearFull || isExporter(business) && earning;
-    const notLosingMoney = business.profitEMA >= 0 || busy && business.cost && business.price > business.cost.total;
+    const labourBound = line.limitBy === "labour";
+    const busy = line.unmetEMA > SETTINGS.pricing.soldOutAbove * (line.capEMA || 1);
+    const earning = line.profitEMA > hiring.profitShareOfWage * line.wage && (line.util ?? 1) > hiring.minUse;
+    const nearFull = isService(line) && line.servedEMA > hiring.utilityFullAbove * (line.capEMA || Infinity);
+    const wouldSellMore = busy || nearFull || isExporter(line) && earning;
+    const notLosingMoney = line.profitEMA >= 0 || busy && line.cost && line.price > line.cost.total;
     const chance = short ? hiring.shortageDailyChance : hiring.dailyChance;
-    if (labourBound && wouldSellMore && notLosingMoney && business.wage <= affordableWage(town, business, business.wanted + 1) && business.cash > hiring.minCash && business.wanted < maxWorkersOf(business) && staff.length >= business.wanted && town.rng() < chance) {
-      business.wanted++;
+    if (labourBound && wouldSellMore && notLosingMoney && line.wage <= affordableWage(town, line, line.wanted + 1) && line.cash > hiring.minCash && line.wanted < maxWorkersOf(line) && staff.length >= line.wanted && town.rng() < chance) {
+      line.wanted++;
       let reason;
       if (busy) {
         reason = "it keeps selling out";
       } else if (nearFull) {
-        reason = `it sells ${percent(business.servedEMA / business.capEMA)} of what it can make`;
+        reason = `it sells ${percent(line.servedEMA / line.capEMA)} of what it can make`;
       } else {
-        reason = `making $${Math.round(business.profitEMA)} a day with its staff fully used`;
+        reason = `making $${Math.round(line.profitEMA)} a day with its staff fully used`;
       }
-      decide(town, business, `Decided to hire: ${reason}`);
+      decide(town, line, `Decided to hire: ${reason}`);
     }
   }
-  function reasonToMakeLess(town, business, staff) {
-    const recipe = recipeOf(business);
-    const perWorker = recipe.labour > 0 ? (business.eff || business.speed || 1) / recipe.labour : 0;
-    const townBuys = Math.max(0, (business.servedEMA || 0) - (business.exportEMA || 0)) + (business.unmetEMA || 0);
+  function reasonToMakeLess(town, line, staff) {
+    const recipe = recipeOf(line);
+    const perWorker = recipe.labour > 0 ? (line.eff || line.speed || 1) / recipe.labour : 0;
+    const townBuys = Math.max(0, (line.servedEMA || 0) - (line.exportEMA || 0)) + (line.unmetEMA || 0);
     const fewerCanCover = (staff.length - 1) * perWorker >= townBuys * (1 + SETTINGS.layoffs.spareShare);
-    if (!(perWorker && staff.length > 1 && business.wanted <= staff.length && fewerCanCover)) return null;
-    if (!isExporter(business)) {
+    if (!(perWorker && staff.length > 1 && line.wanted <= staff.length && fewerCanCover)) return null;
+    if (!isExporter(line)) {
       return `${staff.length - 1} staff can make the ${Math.round(townBuys)} a day customers buy`;
     }
-    const outsidePays = exportPrice(town, productOf(business), business.quality) ?? 0;
-    const inputs = business.exportInputs ?? 0;
+    const outsidePays = exportPrice(town, productOf(line), line.quality) ?? 0;
+    const inputs = line.exportInputs ?? 0;
     const worth = Math.max(0, outsidePays - inputs) * perWorker;
-    if (worth < business.wage) {
-      return `the last worker's ${roundForText(perWorker)} a day would only be exported, worth $${Math.round(worth)} after inputs, less than the $${Math.round(business.wage)} wage`;
+    if (worth < line.wage) {
+      return `the last worker's ${roundForText(perWorker)} a day would only be exported, worth $${Math.round(worth)} after inputs, less than the $${Math.round(line.wage)} wage`;
     }
     return null;
   }
-  function letLastWorkerGo(town, business, staff) {
+  function letLastWorkerGo(town, line, staff) {
     const worker = staff[staff.length - 1];
     worker.job = null;
     worker.unempDays = 0;
-    business.wanted = staff.length - 1;
+    line.wanted = staff.length - 1;
     staff.pop();
     return worker;
   }
-  function considerMakingLess(town, business, staff) {
-    const why = reasonToMakeLess(town, business, staff);
+  function considerMakingLess(town, line, staff) {
+    const why = reasonToMakeLess(town, line, staff);
     if (why && town.rng() < SETTINGS.layoffs.dailyChance) {
-      const worker = letLastWorkerGo(town, business, staff);
-      decide(town, business, `Let ${worker.name} go: ${why}`);
-      decide(town, worker, `Let go by ${business.name}: it is making less`);
-      log(town, `${business.name} lets ${worker.name} go to make less.`, "warn");
+      const worker = letLastWorkerGo(town, line, staff);
+      decide(town, line, `Let ${worker.name} go: ${why}`);
+      decide(town, worker, `Let go by ${line.name}: it is making less`);
+      log(town, `${line.name} lets ${worker.name} go to make less.`, "warn");
     }
   }
-  function considerLayoff(town, business, staff, short) {
+  function considerLayoff(town, line, staff, short) {
     const layoffs = SETTINGS.layoffs;
-    if (business.profitEMA < -layoffs.lossShareOfWage * business.wage && !short && staff.length > 1 && town.rng() < layoffs.dailyChance) {
-      const worker = letLastWorkerGo(town, business, staff);
-      decide(town, business, `Laid off ${worker.name}: losing $${Math.round(-business.profitEMA)} a day`);
-      decide(town, worker, `Laid off by ${business.name}, which was losing money`);
-      log(town, `${business.name} lays off ${worker.name}.`, "warn");
+    if (line.profitEMA < -layoffs.lossShareOfWage * line.wage && !short && staff.length > 1 && town.rng() < layoffs.dailyChance) {
+      const worker = letLastWorkerGo(town, line, staff);
+      decide(town, line, `Laid off ${worker.name}: losing $${Math.round(-line.profitEMA)} a day`);
+      decide(town, worker, `Laid off by ${line.name}, which was losing money`);
+      log(town, `${line.name} lays off ${worker.name}.`, "warn");
     }
   }
   function considerBankruptcy(town, business) {
@@ -2715,14 +2881,14 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       closeBusiness(town, business, `a month of losses and over $${Math.round(-closing.cashBelow)} in debt`);
     }
   }
-  function statusOf(town, business, staff) {
-    if (!business.open) return "Closed";
+  function statusOf(town, line, staff) {
+    if (!line.open) return "Closed";
     if (staff.length === 0) return "No staff, so it can’t make anything";
-    if (business.wanted > staff.length) {
+    if (line.wanted > staff.length) {
       if (unemployedCount(town) > 0 || freeHomes(town).length) return "Hiring";
       return "Wants to hire, but no one is free and there are no empty homes";
     }
-    if (business.profitEMA < 0) return "Losing money";
+    if (line.profitEMA < 0) return "Losing money";
     return "Making money";
   }
   var SELF_OPENING_SECTORS = [
@@ -2735,7 +2901,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const outOfWork = households(town).filter((household) => !household.job).length;
     const roomForNewcomers = freeHomes(town).reduce((total, home) => total + home.cap - occupants(town, home), 0);
     const free = outOfWork + roomForNewcomers;
-    const openJobs = vacancies(town).reduce((total, business) => total + business.wanted - staffOf(town, business).length, 0);
+    const openJobs = vacancies(town).reduce((total, line) => total + line.wanted - staffOf(town, line).length, 0);
     if (free <= openJobs) return;
     for (const sector of SELF_OPENING_SECTORS) {
       const existing = sectorBusinesses(town, sector);
@@ -2752,13 +2918,13 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function openWhereSoldOut(town, sector, existing) {
     const entry = SETTINGS.entry;
-    const kindKeys = new Set(existing.filter((business) => !isExporter(business)).map((business) => business.quality + "|" + (business.spec || "")));
+    const kindKeys = new Set(existing.filter((line) => !isExporter(line)).map((line) => line.quality + "|" + (line.spec || "")));
     for (const kindKey of kindKeys) {
       const [quality, specKey] = kindKey.split("|");
-      const sameKindBusinesses = existing.filter((business) => sameKind(business, quality, specKey || null));
-      const turnedAway = sameKindBusinesses.reduce((total, business) => total + business.unmetEMA, 0);
-      const capacity = sameKindBusinesses.reduce((total, business) => total + business.capEMA, 0);
-      if (turnedAway > entry.soldOutShare * Math.max(capacity, 1) && sameKindBusinesses.every((business) => business.wanted >= maxWorkersOf(business)) && town.rng() < entry.dailyChance) {
+      const sameKindLines = existing.filter((line) => sameKind(line, quality, specKey || null));
+      const turnedAway = sameKindLines.reduce((total, line) => total + line.unmetEMA, 0);
+      const capacity = sameKindLines.reduce((total, line) => total + line.capEMA, 0);
+      if (turnedAway > entry.soldOutShare * Math.max(capacity, 1) && sameKindLines.every((line) => line.wanted >= maxWorkersOf(line)) && town.rng() < entry.dailyChance) {
         openBusiness(town, sector, "because the existing ones keep selling out", quality, void 0, specKey || null);
       }
     }
@@ -2771,7 +2937,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     for (const [spec, qualities] of Object.entries(setup.specs || {})) {
       for (const quality of qualities) kinds.push({ quality, spec });
     }
-    const missing = kinds.filter((kind) => !existing.some((business) => sameKind(business, kind.quality, kind.spec)));
+    const missing = kinds.filter((kind) => !existing.some((line) => sameKind(line, kind.quality, kind.spec)));
     if (missing.length && town.rng() < entry.newQualityDailyChance) {
       const profile = draftProfile(town, sector, false);
       const estimates = missing.map((kind) => expectedProfit(town, sector, kind.quality, profile, kind.spec));
@@ -2796,7 +2962,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const staff = staffOf(town, business);
     business.open = false;
     business.closedDays = 0;
-    business.wanted = 0;
+    for (const line of business.lines) {
+      line.wanted = 0;
+    }
     for (const household of staff) {
       household.job = null;
       household.unempDays = 0;
@@ -2846,13 +3014,14 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       profile,
       spec: estimate.spec || null
     });
-    business.price = openingPrice(town, business);
-    business.priceLogged = business.price;
-    business.expectUnits = estimate.units;
+    const line = business.lines[0];
+    line.price = openingPrice(town, line);
+    line.priceLogged = line.price;
+    line.expectUnits = estimate.units;
     const offer = startingOffer(town);
-    if (offer != null) business.wage = offer;
+    if (offer != null) line.wage = offer;
     const capital = profile.openingCost || 0;
-    const what = `making ${kindLabel(business.quality, RECIPES[sector].makes, business.spec)}`;
+    const what = `making ${kindLabel(business.quality, RECIPES[sector].makes, line.spec)}`;
     const plan = `Expected about ${estimate.units.toFixed(1)} a day at ${formatPrice(estimate.price)}, $${Math.round(estimate.profit)} a day after costs`;
     const investor = localInvestor(town, capital * SETTINGS.entry.localInvestorWealthMultiple);
     if (investor) {
@@ -2904,14 +3073,14 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return { total: sum(parts), parts, good };
   }
-  function materialCostPerUnit(town, business, recipe, material) {
-    if ((business.from || []).length && business.capT > 1e-9) {
-      const reserved = business.from.reduce((total, reservation) => total + reservation.amount * reservation.price, 0);
-      return reserved / business.capT;
+  function materialCostPerUnit(town, line, recipe, material) {
+    if ((line.from || []).length && line.capT > 1e-9) {
+      const reserved = line.from.reduce((total, reservation) => total + reservation.amount * reservation.price, 0);
+      return reserved / line.capT;
     }
-    const labour = labourCostAtFullEfficiency(business, recipe);
+    const labour = labourCostAtFullEfficiency(line, recipe);
     const other = otherInputsPerUnit(town, recipe);
-    const best = bestMaterial(town, recipe, material, business.speed || 1, labour, other);
+    const best = bestMaterial(town, recipe, material, line.speed || 1, labour, other);
     return best ? best.perUnit : 0;
   }
   function marginOf(seller) {
@@ -2920,7 +3089,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function hasRivals(town, seller) {
     if (seller.kind === "residence") return rentals(town).some((home) => home !== seller);
     if (FOOD_SECTORS.includes(seller.sector)) return true;
-    return sectorBusinesses(town, seller.sector).filter((business) => business.quality === seller.quality).length > 1;
+    return sectorBusinesses(town, seller.sector).filter((line) => line.quality === seller.quality).length > 1;
   }
   function setPrice(town, seller) {
     const pricing = SETTINGS.pricing;
@@ -3091,7 +3260,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function utilityDemandAt(town, good, price) {
     if (price > (importPrice(town, good) ?? Infinity)) return 0;
-    const cheaperSupply = sectorBusinesses(town, good).filter((business) => business.price < price).reduce((total, business) => total + (business.capT || 0), 0);
+    const cheaperSupply = sectorBusinesses(town, good).filter((utility) => utility.price < price).reduce((total, utility) => total + (utility.capT || 0), 0);
     return Math.max(0, (town.svcDemand[good] || 0) - cheaperSupply);
   }
   function materialDemandAt(town, material, quality, price) {
@@ -3102,15 +3271,17 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       const labour = labourCostAtFullEfficiency(buyer, recipe);
       const other = otherInputsPerUnit(town, recipe);
       const speed = buyer.speed || 1;
-      const lines = linesOf(recipe, material);
+      const materialLines = linesOf(recipe, material);
       const units = Math.max(buyer.servedEMA || 0, buyer.capT || 0);
-      const severalLines = lines.length > 1;
-      for (const line of lines) {
-        const qualityYield = inputYield(qualityIndex(quality) - qualityIndex(line.quality));
+      const severalLines = materialLines.length > 1;
+      for (const materialLine of materialLines) {
+        const expect = materialLine.quality;
+        const need = materialLine.amount;
+        const qualityYield = inputYield(qualityIndex(quality) - qualityIndex(expect));
         const effectiveYield = speed * (severalLines ? Math.min(1, qualityYield) : qualityYield);
-        const best = materialSources(town, material, line.quality, speed, labour, other, line.amount, severalLines)[0];
-        if (qualityYield > 0 && (!best || (labour + other + line.amount * price) / effectiveYield < best.unitCost)) {
-          demand += units * line.amount / Math.max(1e-9, buyer.eff || speed);
+        const best = materialSources(town, material, expect, speed, labour, other, need, severalLines)[0];
+        if (qualityYield > 0 && (!best || (labour + other + need * price) / effectiveYield < best.unitCost)) {
+          demand += units * need / Math.max(1e-9, buyer.eff || speed);
         }
       }
     }
@@ -3205,7 +3376,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     };
     const startingHouseholds = townConfig.households.map(function(householdConfig) {
       const homeId = homesByName[householdConfig.home].id;
-      const jobId = householdConfig.job ? firmsByRef[householdConfig.job].id : null;
+      const jobId = householdConfig.job ? firmsByRef[householdConfig.job].lines[0].id : null;
       return newHousehold(town, homeId, jobId, householdConfig.cash);
     });
     for (const household of startingHouseholds) {
@@ -3231,17 +3402,17 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     for (const homeConfig of townConfig.homes) {
       homesByName[homeConfig.name].landlord = ownerIdFor(homeConfig.landlord, homesByName[homeConfig.name]);
     }
-    for (const business of businesses(town)) {
-      business.wanted = staffOf(town, business).length;
+    for (const line of productionLines(town)) {
+      line.wanted = staffOf(town, line).length;
     }
     for (const service of SERVICES) {
       town.svcDemand[service] = households(town).length * 1.6;
     }
-    for (const business of businesses(town)) {
-      if (business.price == null) {
-        const price = openingPrice(town, business);
-        business.priceLogged = price;
-        business.price = price;
+    for (const line of productionLines(town)) {
+      if (line.price == null) {
+        const price = openingPrice(town, line);
+        line.priceLogged = price;
+        line.price = price;
       }
     }
     for (const home of residences(town)) {
@@ -3266,6 +3437,15 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return profile;
   }
+  var LINE_OPTIONS = ["wanted", "price", "wage", "spec"];
+  function addLine(town, business, key, fields) {
+    const line = new Line(town.index, business, key);
+    Object.assign(line, fields);
+    business.lines.push(line);
+    town.byId[line.id] = line;
+    town.index.invalidate();
+    return line;
+  }
   function newBusiness(town, sector, options) {
     const sectorConfig = SECTORS[sector];
     const spec = options.spec || null;
@@ -3285,6 +3465,15 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     const taste = options.taste ?? (town.rng() * 2 - 1) * SETTINGS.choice.placeTasteSpread;
     const { profile: givenProfile, exact, ...rest } = options;
+    const businessOptions = {};
+    const lineOptions = {};
+    for (const key in rest) {
+      if (LINE_OPTIONS.includes(key)) {
+        lineOptions[key] = rest[key];
+      } else {
+        businessOptions[key] = rest[key];
+      }
+    }
     let name = naming.label;
     if (naming.names) {
       name = naming.names[(nameCount - 1) % naming.names.length];
@@ -3293,56 +3482,54 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (naming.emojis) {
       emoji = naming.emojis[(nameCount - 1) % naming.emojis.length];
     }
-    return town.add({
+    const business = town.add({
       kind: "firm",
-      sector,
-      spec,
       name,
       emoji,
       open: true,
       owner: null,
+      profitEMA: 0,
+      age: 0,
+      lossDays: 0,
+      ...businessOptions,
+      quality,
+      taste
+    });
+    addLine(town, business, "main", {
+      sector,
+      spec,
       wanted: 0,
       price: null,
       wage: profile.baseWage,
       profitEMA: 0,
       revEMA: 0,
-      age: 0,
-      lossDays: 0,
       vacantDays: 0,
       servedEMA: 0,
       capEMA: 0,
       unmetEMA: 0,
       made: 0,
       from: [],
-      ...rest,
+      ...lineOptions,
       profile,
-      quality,
-      taste,
       speed: 1,
       eff: 1,
       qualityF: 1,
       inputScale: 1,
-      priceLogged: rest.price ?? null
+      priceLogged: lineOptions.price ?? null
     });
+    return business;
   }
-  function openingPrice(town, business) {
-    const estimate = estimateCost(
-      town,
-      business.sector,
-      business.quality,
-      business.profile,
-      Math.max(1, business.wanted),
-      business.spec
-    );
+  function openingPrice(town, line) {
+    const estimate = estimateCost(town, line.sector, line.quality, line.profile, Math.max(1, line.wanted), line.spec);
     let price = estimate.price;
-    if (isService(business)) {
-      const rivals = Math.max(1, sectorBusinesses(town, business.sector).length);
-      const units = Math.max(1, Math.min(estimate.capacity, (town.svcDemand[business.sector] || 0) / rivals));
-      const idle = Math.max(0, Math.max(1, business.wanted) * business.wage / units - estimate.labour);
-      price += idle * (1 + business.profile.markup);
+    if (isService(line)) {
+      const rivals = Math.max(1, sectorBusinesses(town, line.sector).length);
+      const units = Math.max(1, Math.min(estimate.capacity, (town.svcDemand[line.sector] || 0) / rivals));
+      const idle = Math.max(0, Math.max(1, line.wanted) * line.wage / units - estimate.labour);
+      price += idle * (1 + line.profile.markup);
     }
-    if (canExport(business.sector, business.quality)) {
-      return Math.max(price, exportPrice(town, RECIPES[business.sector].makes, business.quality));
+    if (canExport(line.sector, line.quality)) {
+      return Math.max(price, exportPrice(town, RECIPES[line.sector].makes, line.quality));
     }
     return price;
   }
@@ -3577,26 +3764,27 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     const allHouseholds = households(town);
     const openBusinesses = businesses(town).filter(isOpen);
-    resetDailyCounters([...openBusinesses, ...residences(town)]);
-    planToday(town, allHouseholds, openBusinesses);
-    for (const business of openBusinesses) {
-      for (const household of staffOf(town, business)) {
-        pay(town, business.id, household.id, business.wage, "wages");
+    const openLines = productionLines(town).filter(isOpen);
+    resetDailyCounters([...openLines, ...residences(town)]);
+    planToday(town, allHouseholds, openLines);
+    for (const line of openLines) {
+      for (const household of staffOf(town, line)) {
+        pay(town, line.id, household.id, line.wage, "wages");
       }
     }
-    const exporters = openBusinesses.filter((business) => !isService(business) && isExporter(business));
+    const exporters = openLines.filter((line) => !isService(line) && isExporter(line));
     startExports(town, exporters);
     const room = {};
-    for (const business of openBusinesses) {
-      if (FOOD_SECTORS.includes(business.sector)) room[business.id] = business.plan;
+    for (const line of openLines) {
+      if (FOOD_SECTORS.includes(line.sector)) room[line.id] = line.plan;
     }
     const shuffled = [...allHouseholds].sort(() => town.rng() - 0.5);
     for (const household of shuffled) {
       householdDay(town, household, room);
     }
-    const sellsInTown = openBusinesses.filter((business) => !isService(business) && !isExporter(business));
+    const sellsInTown = openLines.filter((line) => !isService(line) && !isExporter(line));
     finishMaking(town, sellsInTown, exporters);
-    buyRestOfRecipes(town, openBusinesses);
+    buyRestOfRecipes(town, openLines);
     for (const good of SERVICES) {
       town.svcDemand[good] += (town.svcDemandT[good] - town.svcDemand[good]) / SETTINGS.utilities.demandSmoothingDays;
     }
@@ -3608,96 +3796,96 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     slowLayer(town);
     recordHistory(town, moneyBefore);
   }
-  function resetDailyCounters(nodes) {
-    for (const node of nodes) {
-      node.servedT = 0;
-      node.exportT = 0;
-      node.unmetT = 0;
-      node.wasteT = 0;
-      node.capT = 0;
-      node.made = 0;
-      node.revT = 0;
-      node.inputs = {};
-      node.atCap = true;
-      node.secondaryY = node.secondaryT || 0;
-      node.secondaryT = 0;
+  function resetDailyCounters(sellers2) {
+    for (const seller of sellers2) {
+      seller.servedT = 0;
+      seller.exportT = 0;
+      seller.unmetT = 0;
+      seller.wasteT = 0;
+      seller.capT = 0;
+      seller.made = 0;
+      seller.revT = 0;
+      seller.inputs = {};
+      seller.atCap = true;
+      seller.secondaryY = seller.secondaryT || 0;
+      seller.secondaryT = 0;
     }
   }
-  function planToday(town, allHouseholds, openBusinesses) {
+  function planToday(town, allHouseholds, openLines) {
     for (const household of allHouseholds) {
       if (household.job && isOpen(town.byId[household.job])) {
         ship(town, household.id, household.job, "labour", 1, null);
       }
     }
     settleUtilities(town);
-    for (const business of openBusinesses) {
-      if (!isService(business)) planCapacity(town, business);
+    for (const line of openLines) {
+      if (!isService(line)) planCapacity(town, line);
     }
     for (const good in LOCAL_MATERIALS) {
       reserveMaterial(town, good);
     }
-    for (const business of openBusinesses) {
-      if (FOOD_SECTORS.includes(business.sector)) planProduction(town, business);
+    for (const line of openLines) {
+      if (FOOD_SECTORS.includes(line.sector)) planProduction(town, line);
     }
   }
   function startExports(town, exporters) {
-    for (const business of exporters) {
-      noteExportPays(town, business);
+    for (const line of exporters) {
+      noteExportPays(town, line);
     }
-    for (const business of exporters) {
-      if (materialOf(recipeOf(business))) {
-        if (business.exportPays) {
-          business.made = business.capT;
+    for (const line of exporters) {
+      if (materialOf(recipeOf(line))) {
+        if (line.exportPays) {
+          line.made = line.capT;
         } else {
-          business.made = 0;
+          line.made = 0;
         }
-        deliverMaterial(town, business, business.made);
+        deliverMaterial(town, line, line.made);
       }
     }
   }
   function finishMaking(town, sellsInTown, exporters) {
-    for (const business of sellsInTown) {
-      if (materialOf(recipeOf(business))) {
-        if (FOOD_SECTORS.includes(business.sector)) {
-          business.made = business.plan;
+    for (const line of sellsInTown) {
+      if (materialOf(recipeOf(line))) {
+        if (FOOD_SECTORS.includes(line.sector)) {
+          line.made = line.plan;
         } else {
-          business.made = business.servedT;
+          line.made = line.servedT;
         }
-        business.wasteT = Math.max(0, business.made - business.servedT);
-        deliverMaterial(town, business, business.made);
+        line.wasteT = Math.max(0, line.made - line.servedT);
+        deliverMaterial(town, line, line.made);
       }
     }
-    for (const business of sellsInTown) {
-      if (!materialOf(recipeOf(business))) business.made = business.servedT;
+    for (const line of sellsInTown) {
+      if (!materialOf(recipeOf(line))) line.made = line.servedT;
     }
-    for (const business of exporters) {
+    for (const line of exporters) {
       let made;
-      if (business.exportPays) {
-        made = business.capT;
+      if (line.exportPays) {
+        made = line.capT;
       } else {
-        made = Math.min(business.capT, business.servedT || 0);
+        made = Math.min(line.capT, line.servedT || 0);
       }
-      exportOutput(town, business, made);
+      exportOutput(town, line, made);
     }
   }
-  function buyRestOfRecipes(town, openBusinesses) {
-    for (const business of openBusinesses) {
-      if (!isService(business)) buyRecipe(town, business, business.made || 0);
+  function buyRestOfRecipes(town, openLines) {
+    for (const line of openLines) {
+      if (!isService(line)) buyRecipe(town, line, line.made || 0);
     }
-    for (const business of openBusinesses) {
-      if (isService(business)) {
-        business.made = business.servedT;
-        buyRecipe(town, business, business.made);
+    for (const line of openLines) {
+      if (isService(line)) {
+        line.made = line.servedT;
+        buyRecipe(town, line, line.made);
       }
     }
-    for (const business of openBusinesses) {
-      if (isService(business) && isExporter(business)) {
-        noteExportPays(town, business);
-        if (business.exportPays && business.left > 1e-6) {
-          const spare = business.left;
-          business.left = 0;
-          exportOutput(town, business, business.servedT + spare);
-          buyRecipe(town, business, spare);
+    for (const line of openLines) {
+      if (isService(line) && isExporter(line)) {
+        noteExportPays(town, line);
+        if (line.exportPays && line.left > 1e-6) {
+          const spare = line.left;
+          line.left = 0;
+          exportOutput(town, line, line.servedT + spare);
+          buyRecipe(town, line, spare);
         }
       }
     }
@@ -3916,8 +4104,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
     },
     /**
-     * Debug: brings in a new worker from outside to work at a business. They move into the free home with the best
-     * satisfaction for its rent (or the first rented home if none is free) and arrive with some cash.
+     * Debug: brings in a new worker from outside to work at a business (on its first production line). They move into
+     * the free home with the best satisfaction for its rent (or the first rented home if none is free) and arrive with
+     * some cash.
      *
      * @param {Town} town - the simulation state
      * @param {string} id - the business's id
@@ -3928,6 +4117,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (!isOpen(business)) {
         return;
       }
+      const line = business.lines[0];
       const bestValueFirst = freeHomes(town).sort(function(a, b) {
         return satisfaction(b.quality) / b.price - satisfaction(a.quality) / a.price;
       });
@@ -3936,10 +4126,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         log(town, "There’s nowhere for a new worker to live.", "warn");
         return;
       }
-      const household = newHousehold(town, home.id, business.id, 0);
+      const household = newHousehold(town, home.id, line.id, 0);
       pay(town, "world", household.id, SETTINGS.migration.arriveCash, "arrives");
       household.jobSince = town.day;
-      business.wanted = Math.max(business.wanted, staffOf(town, business).length);
+      line.wanted = Math.max(line.wanted, staffOf(town, line).length);
       decide(town, household, `Moved to ${home.name} to work at ${business.name} (added by the player)`);
       decide(town, business, `${household.name} joined (added by the player)`);
       log(town, `${household.name} moves into ${home.name} to work at ${business.name}.`, "good");
@@ -4014,13 +4204,21 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       return 21;
     }
     const visible = (n) => !n.gone;
+    function mapNode(id) {
+      const n = S.byId[id];
+      return n && n.business ? n.business : n;
+    }
+    function isAt(id, n) {
+      const named = S.byId[id];
+      return id === n.id || Boolean(named && named.business === n);
+    }
     function edges() {
       const E = [];
       for (const h of households(S)) {
         E.push({ a: h, b: S.byId[h.home], t: "home" });
-        if (h.job) E.push({ a: h, b: S.byId[h.job], t: "work" });
-        if (h.eat) E.push({ a: h, b: S.byId[h.eat], t: "eat" });
-        if (h.shop) E.push({ a: h, b: S.byId[h.shop], t: "eat" });
+        if (h.job) E.push({ a: h, b: mapNode(h.job), t: "work" });
+        if (h.eat) E.push({ a: h, b: mapNode(h.eat), t: "eat" });
+        if (h.shop) E.push({ a: h, b: mapNode(h.shop), t: "eat" });
       }
       for (const n of S.nodes) {
         if (!visible(n)) continue;
@@ -4031,7 +4229,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         if (n.kind !== "firm" || !isOpen(n)) continue;
         for (const k in n.outE) {
           const [cat, id] = k.split("|");
-          if (GOODS[cat] && !SERVICES.includes(cat) && n.outE[k] > 2 && S.byId[id]) E.push({ a: n, b: S.byId[id], t: "supply" });
+          if (GOODS[cat] && !SERVICES.includes(cat) && n.outE[k] > 2 && S.byId[id]) E.push({ a: n, b: mapNode(id), t: "supply" });
         }
         for (const k in n.inE) {
           const [cat, id] = k.split("|");
@@ -4052,7 +4250,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const GOOD_RATE = { shelter: 0.03, power: 0.05, water: 0.05, transport: 0.05, labour: 0.06 };
     function spawnGood(g) {
       if (reduceMotion) return;
-      const a = S.byId[g.from], b = S.byId[g.to];
+      const a = mapNode(g.from), b = mapNode(g.to);
       if (!a || !b || a.gone || b.gone) return;
       const p = (GOOD_RATE[g.good] ?? Math.min(1, 0.2 + g.units / 4)) * Math.min(1, 4 / speed) * 1.2;
       if (Math.random() > p) return;
@@ -4273,7 +4471,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       canvas.style.cursor = nodeAt(ev.clientX - r.left, ev.clientY - r.top) ? "pointer" : "default";
     });
     function select(n) {
-      selected = n;
+      selected = n && n.business ? n.business : n;
       renderInspector();
       syncPicker();
     }
@@ -4380,7 +4578,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       else if (st < maxWorkersOf(n) && isFinite(n.capT) && (n.made || 0) < 0.97 * n.capT && !isExporter(n)) a = `Not hiring: customers buy ${n1(n.made || 0)} of the ${n1(n.capT)} it can make.`;
       else if (st < maxWorkersOf(n) && n.limitBy === "labour" && !isSoldOut(n) && n.profitEMA < SETTINGS.hiring.profitShareOfWage * n.wage) a = "Not hiring yet: it would need to sell out or earn more.";
       else if (!isExporter(n)) {
-        const rivals = sectorBusinesses(S, n.sector).filter((f) => f !== n && f.quality === n.quality).length;
+        const rivals = sectorBusinesses(S, n.sector).filter((f) => f.business !== n && f.quality === n.quality).length;
         if (isSoldOut(n)) a = `Sold out by about ${n1(n.unmetEMA)} a day, so raising its price.`;
         else if (n.util != null && n.util < SETTINGS.pricing.underUsedBelow && rivals) a = `Only ${pc(n.util)} busy, so cutting its price.`;
         else if (n.target && Math.abs(n.price / n.target - 1) > 0.01) a = "Moving its price towards cost + markup.";
@@ -4542,11 +4740,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       const g = productOf(n), yi = n.yIn || {}, yo = n.yOut || {}, inU = {}, outU = {};
       for (const x of S.goods) {
         if (x.good === "labour") continue;
-        if (x.to === n.id) {
+        if (isAt(x.to, n)) {
           const side = x.from === "world" ? "world" : "town";
           (inU[x.good] || (inU[x.good] = { town: 0, world: 0 }))[side] += x.units;
         }
-        if (x.from === n.id && x.good === g) {
+        if (isAt(x.from, n) && x.good === g) {
           const side = x.to === "world" ? "world" : "town";
           outU[side] = (outU[side] || 0) + x.units;
         }

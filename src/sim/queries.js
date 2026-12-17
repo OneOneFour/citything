@@ -1,4 +1,5 @@
-// queries.js: Queries over the town (households, firms, staff, vacancies, free homes), the event log, and input prices.
+// queries.js: Queries over the town (households, businesses and their production lines, staff, vacancies, free homes),
+// the event log, and input prices.
 //
 // Every query is cached in the town's index until a node is added or a tracked field changes (entities.js), so asking
 // again is free. Results that callers may sort or edit (staff, vacancies, free homes) are handed out as copies. The
@@ -68,6 +69,23 @@ export function businesses(town) {
 }
 
 /**
+ * The production lines of businesses that haven't gone for good (open or closed), in business order and then each
+ * business's line order.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {Array<Line>} lines of businesses not gone (shared; don't edit)
+ */
+export function productionLines(town) {
+  return cachedQuery(town, 'productionLines', function () {
+    const lines = [];
+    for (const business of businesses(town)) {
+      for (const line of business.lines) lines.push(line);
+    }
+    return lines;
+  });
+}
+
+/**
  * Every home in town.
  *
  * @param {Town} town - the simulation state
@@ -92,35 +110,39 @@ export function rentals(town) {
 }
 
 /**
- * Everyone who sells something: open businesses and rented homes.
+ * Everyone who sells something: the lines of open businesses, and rented homes, in the order of the town's nodes (a
+ * business's lines in its line order, where the business is).
  *
  * @param {Town} town - the simulation state
- * @returns {Array<Entity>} open businesses and rented homes (shared; don't edit)
+ * @returns {Array<Line|Home>} open businesses' lines and rented homes (shared; don't edit)
  */
 export function sellers(town) {
   return cachedQuery(town, 'sellers', function () {
-    return town.nodes.filter(function (node) {
-      const isOpenBusiness = node.kind === 'firm' && isOpen(node);
-      const rentedHome = node.kind === 'residence' && node.tenure === 'rent';
-      return isOpenBusiness || rentedHome;
-    });
+    const all = [];
+    for (const node of town.nodes) {
+      if (node.kind === 'firm' && isOpen(node)) {
+        for (const line of node.lines) all.push(line);
+      }
+      if (node.kind === 'residence' && node.tenure === 'rent') all.push(node);
+    }
+    return all;
   });
 }
 
 /**
- * Whether a node is a business that is currently open.
+ * Whether a node is a business that is currently open, or a line of one.
  *
- * @param {Business} business - a business
- * @returns {boolean} true if it's a business that is open
+ * @param {Business|Line} business - a business or a production line
+ * @returns {boolean} true if it's a business (or a business's line) that is open
  */
 export function isOpen(business) {
   return Boolean(business && business.kind === 'firm' && business.open && !business.gone);
 }
 
 /**
- * Whether a business is a utility (its sector is marked as a service in economy.jsonc).
+ * Whether a production line is a utility's (its sector is marked as a service in economy.jsonc).
  *
- * @param {Business} business - a business
+ * @param {Line} business - a production line (or, through the inspector's compatibility layer, a business)
  * @returns {boolean} true if it's a utility (power, water, transport)
  */
 export function isService(business) {
@@ -128,16 +150,16 @@ export function isService(business) {
 }
 
 /**
- * The open businesses of one sector.
+ * The open production lines of one sector, in business order (then line order).
  *
  * @param {Town} town - the simulation state
  * @param {string} sector - a sector's key, e.g. 'grocery'
- * @returns {Array<Business>} the open businesses of that sector (shared; don't edit)
+ * @returns {Array<Line>} the open lines of that sector (shared; don't edit)
  */
 export function sectorBusinesses(town, sector) {
   const bySector = cachedQuery(town, 'bySector', function () {
-    const openFirms = businesses(town).filter(business => business.open);
-    return groupBy(openFirms, business => business.sector);
+    const openLines = productionLines(town).filter(line => line.open);
+    return groupBy(openLines, line => line.sector);
   });
   return bySector.get(sector) || NO_NODES;
 }
@@ -145,12 +167,12 @@ export function sectorBusinesses(town, sector) {
 // --- jobs and homes
 
 /**
- * Households grouped by the business they work at, in household order.
+ * Households grouped by the production line they work at, in household order.
  *
  * @param {Town} town - the simulation state
- * @returns {Map<string, Array<Household>>} staff by business id
+ * @returns {Map<string, Array<Household>>} staff by line id
  */
-export function staffByFirm(town) {
+export function staffByLine(town) {
   return cachedQuery(town, 'staff', function () {
     const employed = households(town).filter(household => household.job);
     return groupBy(employed, household => household.job);
@@ -158,26 +180,34 @@ export function staffByFirm(town) {
 }
 
 /**
- * How many staff a business has.
+ * How many staff a production line has.
  *
  * @param {Town} town - the simulation state
- * @param {Business} business - a business
+ * @param {Line} line - a production line
  * @returns {number} how many staff it has
  */
-export function staffCount(town, business) {
-  const staff = staffByFirm(town).get(business.id);
+export function staffCount(town, line) {
+  const staff = staffByLine(town).get(line.id);
   return staff ? staff.length : 0;
 }
 
 /**
- * A business's staff, in household order. A copy, so callers may edit the list.
+ * A production line's staff, in household order; or, given a business, the staff of all its lines (line by line). A
+ * copy, so callers may edit the list.
  *
  * @param {Town} town - the simulation state
- * @param {Business} business - a business
+ * @param {Line|Business} lineOrBusiness - a production line, or a business
  * @returns {Array<Household>} its staff, as a copy
  */
-export function staffOf(town, business) {
-  const staff = staffByFirm(town).get(business.id);
+export function staffOf(town, lineOrBusiness) {
+  if (lineOrBusiness.lines) {
+    const everyone = [];
+    for (const line of lineOrBusiness.lines) {
+      for (const household of staffOf(town, line)) everyone.push(household);
+    }
+    return everyone;
+  }
+  const staff = staffByLine(town).get(lineOrBusiness.id);
   return staff ? staff.slice() : [];
 }
 
@@ -197,14 +227,15 @@ export function occupants(town, home) {
 }
 
 /**
- * Open businesses that want more staff than they have. A copy, since callers sort it.
+ * Production lines of open businesses that want more staff than they have, in business order. A copy, since callers
+ * sort it.
  *
  * @param {Town} town - the simulation state
- * @returns {Array<Business>} businesses wanting more staff than they have, as a copy
+ * @returns {Array<Line>} lines wanting more staff than they have, as a copy
  */
 export function vacancies(town) {
   const hiring = cachedQuery(town, 'vacancies', function () {
-    return businesses(town).filter(business => isOpen(business) && business.wanted > staffCount(town, business));
+    return productionLines(town).filter(line => isOpen(line) && line.wanted > staffCount(town, line));
   });
   return hiring.slice();
 }
@@ -309,10 +340,11 @@ export function log(town, message, tone) {
 }
 
 /**
- * Add a decision, with its reason, to a node's own log (newest first; the last 20 are kept).
+ * Add a decision, with its reason, to a node's own log (newest first; the last 20 are kept). A production line's
+ * decisions go in its business's log.
  *
  * @param {Town} town - the simulation state
- * @param {Entity} node - any node
+ * @param {Entity|Line} node - any node, or a production line
  * @param {string} text - the decision and its reason
  */
 export function decide(town, node, text) {
@@ -348,8 +380,8 @@ export function inputPrice(town, good) {
 }
 
 /**
- * Every price list for a good, quality by quality: who sells it in town (cheapest first), and what the outside world
- * charges and pays. Qualities that nobody trades are left out.
+ * Every price list for a good, quality by quality: who sells it in town (cheapest first; a business by its line), and
+ * what the outside world charges and pays. Qualities that nobody trades are left out.
  *
  * @param {Town} town - the simulation state
  * @param {string} good - a good's key, e.g. 'groceries'

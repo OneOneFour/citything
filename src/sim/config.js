@@ -249,12 +249,12 @@ export function specialityRecipe(sector, quality, spec) {
 /**
  * The cuisine a place serves: its speciality's, or plain home-style cooking.
  *
- * @param {Business|null} business - the place, if any
+ * @param {Line|object|null} place - the place's production line (or a would-be one, with a spec), if any
  * @returns {string} e.g. 'homestyle'
  */
-export function cuisineOf(business) {
-  if (business && business.spec) {
-    return SPECS[business.spec].cuisine;
+export function cuisineOf(place) {
+  if (place && place.spec) {
+    return SPECS[place.spec].cuisine;
   }
   return 'homestyle';
 }
@@ -264,20 +264,21 @@ export function cuisineOf(business) {
  * unit's kitchen time and inputs and is priced at share of the main price, so one capacity and one pricing rule cover
  * both.
  *
- * @param {Business|null} business - the place, if any
+ * @param {Line|object|null} place - the place's production line (or a would-be one, with a spec), if any
  * @returns {{good: string, share: number}|null} its second product, or null if it has none
  */
-export function secondaryOf(business) {
-  if (business && business.spec && SPECS[business.spec].secondary) {
-    return SPECS[business.spec].secondary;
+export function secondaryOf(place) {
+  if (place && place.spec && SPECS[place.spec].secondary) {
+    return SPECS[place.spec].secondary;
   }
   return null;
 }
 
 /**
- * The per-unit recipe a node works to: a home's by how it was built, a business's by sector, quality and speciality.
+ * The per-unit recipe a node works to: a home's by how it was built, a production line's by sector, quality and
+ * speciality.
  *
- * @param {Business|Home} node - a business or a home
+ * @param {Line|Home} node - a production line or a home
  * @returns {object} the recipe
  */
 export function recipeOf(node) {
@@ -288,9 +289,9 @@ export function recipeOf(node) {
 }
 
 /**
- * The good a node produces: shelter for a home, its sector's product for a business.
+ * The good a node produces: shelter for a home, its sector's product for a production line.
  *
- * @param {Business|Home} node - a business or a home
+ * @param {Line|Home} node - a production line or a home
  * @returns {string} the good, e.g. 'produce'
  */
 export function productOf(node) {
@@ -387,10 +388,10 @@ export function canExport(sector, quality) {
 }
 
 /**
- * Whether a node is a business that can sell its product to the outside world.
+ * Whether a node is a production line that can sell its product to the outside world.
  *
- * @param {Entity} node - any node
- * @returns {boolean} true for an exporting business
+ * @param {Entity|Line} node - any node or production line
+ * @returns {boolean} true for an exporting line
  */
 export function isExporter(node) {
   return node.kind === 'firm' && canExport(node.sector, node.quality);
@@ -411,21 +412,22 @@ export function staffSpeed(wellbeing) {
 
 // --- EFFICIENCY = staff wellbeing (their speed) × the input quality factor (inputYield). Every line of the recipe,
 // labour included, is divided by it. There are no economies of scale for now.
-// --- SIZE caps output: the most units a day; with the recipe's labour line it sets how many workers a business can use
+// --- SIZE caps output: the most units a day; with the recipe's labour line it sets how many workers a production line
+// can use
 
 /**
- * The most workers a business can use: enough to make its size's worth of units a day by its recipe, or its set
- * maxWorkers if it has no size (or its recipe needs no labour).
+ * The most workers a production line can use: enough to make its size's worth of units a day by its recipe, or its
+ * set maxWorkers if it has no size (or its recipe needs no labour).
  *
- * @param {Business} business - the business
+ * @param {Line} line - the production line
  * @returns {number} the most staff it can use, at least 1
  */
-export function maxWorkersOf(business) {
-  const recipe = recipeOf(business);
-  if (business.profile.size && recipe.labour > 0) {
-    return Math.max(1, Math.ceil(business.profile.size * recipe.labour - 1e-9));
+export function maxWorkersOf(line) {
+  const recipe = recipeOf(line);
+  if (line.profile.size && recipe.labour > 0) {
+    return Math.max(1, Math.ceil(line.profile.size * recipe.labour - 1e-9));
   }
-  return business.profile.maxWorkers || 1;
+  return line.profile.maxWorkers || 1;
 }
 
 /**

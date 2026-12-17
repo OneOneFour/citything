@@ -200,8 +200,9 @@ export const actions = {
   },
 
   /**
-   * Debug: brings in a new worker from outside to work at a business. They move into the free home with the best
-   * satisfaction for its rent (or the first rented home if none is free) and arrive with some cash.
+   * Debug: brings in a new worker from outside to work at a business (on its first production line). They move into
+   * the free home with the best satisfaction for its rent (or the first rented home if none is free) and arrive with
+   * some cash.
    *
    * @param {Town} town - the simulation state
    * @param {string} id - the business's id
@@ -212,6 +213,7 @@ export const actions = {
     if (!isOpen(business)) {
       return;
     }
+    const line = business.lines[0];
     const bestValueFirst = freeHomes(town).sort(function (a, b) {
       return satisfaction(b.quality) / b.price - satisfaction(a.quality) / a.price;
     });
@@ -220,10 +222,10 @@ export const actions = {
       log(town, 'There’s nowhere for a new worker to live.', 'warn');
       return;
     }
-    const household = newHousehold(town, home.id, business.id, 0);
+    const household = newHousehold(town, home.id, line.id, 0);
     pay(town, 'world', household.id, SETTINGS.migration.arriveCash, 'arrives');
     household.jobSince = town.day;
-    business.wanted = Math.max(business.wanted, staffOf(town, business).length);
+    line.wanted = Math.max(line.wanted, staffOf(town, line).length);
     decide(town, household, `Moved to ${home.name} to work at ${business.name} (added by the player)`);
     decide(town, business, `${household.name} joined (added by the player)`);
     log(town, `${household.name} moves into ${home.name} to work at ${business.name}.`, 'good');

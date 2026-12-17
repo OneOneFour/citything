@@ -1,4 +1,6 @@
-// business.js: Businesses' slow decisions: wages, hiring, layoffs, closing, and new businesses opening.
+// business.js: Businesses' slow decisions: each production line's wage, hiring, pay cuts and layoffs; the business's
+// closing (and reopening); and new businesses opening. A business's lines decide separately, but share one till: a line
+// that loses money cuts pay and lays off, while only the business as a whole goes bankrupt.
 
 import { formatPrice, percent } from './util.js';
 import {
@@ -8,8 +10,8 @@ import {
 import { exportPrice } from './world.js';
 import { draftProfile, newBusiness, openingPrice } from './town.js';
 import {
-  cachedQuery, decide, businesses, freeHomes, households, isOpen, isService, localInvestor, log, occupants, sectorBusinesses,
-  staffCount, staffOf, unemployedCount, vacancies, wealth,
+  cachedQuery, decide, businesses, freeHomes, households, isOpen, isService, localInvestor, log, occupants,
+  productionLines, sectorBusinesses, staffCount, staffOf, unemployedCount, vacancies, wealth,
 } from './queries.js';
 import { pay, spend } from './ledger.js';
 import { sameKind } from './choice.js';
@@ -20,7 +22,7 @@ import { bestQuality, expectedProfit } from './pricing.js';
 // --- wages
 
 /**
- * The lowest wage any business in town pays (counting only businesses with staff), or null if nobody works here.
+ * The lowest wage any production line in town pays (counting only lines with staff), or null if nobody works here.
  *
  * @param {Town} town - the simulation state
  * @returns {number|null} the lowest daily wage, in $, or null if nobody works here
@@ -28,8 +30,8 @@ import { bestQuality, expectedProfit } from './pricing.js';
 export function lowestWage(town) {
   return cachedQuery(town, 'lowestWage', function () {
     let lowest = Infinity;
-    for (const business of businesses(town)) {
-      if (isOpen(business) && staffCount(town, business) > 0) lowest = Math.min(lowest, business.wage);
+    for (const line of productionLines(town)) {
+      if (isOpen(line) && staffCount(town, line) > 0) lowest = Math.min(lowest, line.wage);
     }
     return isFinite(lowest) ? lowest : null;
   });
@@ -91,35 +93,36 @@ export function roundForText(x) {
 }
 
 /**
- * The most a business will pay each worker: (1 − keepShare) of what each brings in, so it keeps a margin for bad days.
- * What they bring in = what it expects to sell a day × its margin before wages, shared over the staff it wants.
- * An exporter can sell everything they make (at the export price). A business selling in town sells only what its
+ * The most a production line will pay each worker: (1 − keepShare) of what each brings in, so it keeps a margin for bad
+ * days. What they bring in = what it expects to sell a day × its margin before wages, shared over the staff it wants.
+ * An exporter can sell everything they make (at the export price). A line selling in town sells only what its
  * customers want (served + sold out); a new one goes by the demand it expected when it opened until it has a month of
  * its own figures.
  *
  * @param {Town} town - the simulation state
- * @param {Business} business - the employer
+ * @param {Line} line - the production line employing them (the inspector passes a business, read through its
+ *   compatibility layer)
  * @param {number} [workerCount] - how many staff to share it over (default: the staff it has or wants, at least 1)
  * @returns {number} the highest daily wage it can afford, in $ (Infinity if it has no costs yet or needs no labour)
  */
-export function affordableWage(town, business, workerCount) {
-  const recipe = recipeOf(business);
-  const cost = business.cost;
+export function affordableWage(town, line, workerCount) {
+  const recipe = recipeOf(line);
+  const cost = line.cost;
   if (!cost || !(recipe.labour > 0)) return Infinity;
   const nonLabourCost = cost.total - (cost.parts.labour || 0);
-  const perWorker = (business.eff || business.speed || 1) / recipe.labour;
-  const workers = workerCount || Math.max(1, business.wanted, staffOf(town, business).length);
-  const canMake = Math.min(business.profile.size || Infinity, workers * perWorker);
+  const perWorker = (line.eff || line.speed || 1) / recipe.labour;
+  const workers = workerCount || Math.max(1, line.wanted, staffOf(town, line).length);
+  const canMake = Math.min(line.profile.size || Infinity, workers * perWorker);
   let sells;
-  let price = business.price;
-  if (isExporter(business)) {
+  let price = line.price;
+  if (isExporter(line)) {
     sells = canMake;
-    price = Math.min(business.price, exportPrice(town, productOf(business), business.quality) ?? business.price);
+    price = Math.min(line.price, exportPrice(town, productOf(line), line.quality) ?? line.price);
   } else {
-    const customersWant = (business.servedEMA || 0) + (business.unmetEMA || 0);
-    const isNew = (business.days || 0) < SETTINGS.pricing.averagingDays;
+    const customersWant = (line.servedEMA || 0) + (line.unmetEMA || 0);
+    const isNew = (line.days || 0) < SETTINGS.pricing.averagingDays;
     if (isNew) {
-      sells = Math.min(canMake, Math.max(customersWant, business.expectUnits || 0));
+      sells = Math.min(canMake, Math.max(customersWant, line.expectUnits || 0));
     } else {
       sells = Math.min(canMake, customersWant);
     }
@@ -130,16 +133,15 @@ export function affordableWage(town, business, workerCount) {
 // --- a business's daily decisions
 
 /**
- * A business's decisions for the day, in order: a closed one may reopen or disappear; an open one sets its wage
- * while hiring (or cuts pay), hires, makes less, lays off, may close, and records its status.
+ * A business's decisions for the day, in order: a closed one may reopen or disappear; an open one ages, counts its days
+ * of losses, lets each production line make its own decisions (lineDecisions), may go bankrupt, and records each
+ * line's status.
  *
  * @param {Town} town - the simulation state
  * @param {Business} business - the business deciding
  * @returns {void}
  */
 export function businessDecisions(town, business) {
-  // the staff it has today; the steps below edit this list in place as people leave
-  const staff = staffOf(town, business);
   if (!business.open) {
     decideWhileClosed(town, business);
     return;
@@ -147,21 +149,44 @@ export function businessDecisions(town, business) {
   business.age++;
   business.lossDays = business.profitEMA < 0 ? business.lossDays + 1 : 0;
 
-  if (business.wanted > staff.length) {
-    const closed = setWageWhileHiring(town, business, staff);
+  // each line's staff today; lineDecisions edits these lists in place as people leave
+  const staffByLine = new Map();
+  for (const line of business.lines) {
+    const staff = staffOf(town, line);
+    staffByLine.set(line, staff);
+    const closed = lineDecisions(town, line, staff);
     if (closed) return;
+  }
+  considerBankruptcy(town, business);
+  for (const line of business.lines) {
+    line.status = statusOf(town, line, staffByLine.get(line));
+  }
+}
+
+/**
+ * A production line's decisions for the day, in order: it sets its wage while hiring (or cuts pay), hires, makes less
+ * and lays off.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Line} line - the production line deciding
+ * @param {Array<Household>} staff - its staff today; edited in place as people leave
+ * @returns {boolean} true if the business closed (and so makes no more decisions today)
+ */
+export function lineDecisions(town, line, staff) {
+  if (line.wanted > staff.length) {
+    const closed = setWageWhileHiring(town, line, staff);
+    if (closed) return true;
   } else {
-    business.vacantDays = 0;
-    cutPayIfNeeded(town, business, staff);
+    line.vacantDays = 0;
+    cutPayIfNeeded(town, line, staff);
   }
 
-  const short = townIsShortOf(town, business);
-  considerHiring(town, business, staff, short);
-  if (staff.length === 0) business.wanted = 1;      // with no staff at all, it starts again from one worker
-  considerMakingLess(town, business, staff);
-  considerLayoff(town, business, staff, short);
-  considerBankruptcy(town, business);
-  business.status = statusOf(town, business, staff);
+  const short = townIsShortOf(town, line);
+  considerHiring(town, line, staff, short);
+  if (staff.length === 0) line.wanted = 1;      // with no staff at all, it starts again from one worker
+  considerMakingLess(town, line, staff);
+  considerLayoff(town, line, staff, short);
+  return false;
 }
 
 /**
@@ -175,8 +200,9 @@ export function businessDecisions(town, business) {
 function decideWhileClosed(town, business) {
   business.closedDays = (business.closedDays || 0) + 1;
   const reopen = SETTINGS.world.loggingReopen;
+  const logging = business.lines.some(line => line.sector === 'logging');
   if (
-    business.sector === 'logging' &&
+    logging &&
     business.closedDays > reopen.afterClosedDays &&
     town.world.idx.timber > reopen.timberIndexAbove &&
     town.rng() < reopen.dailyChance
@@ -186,256 +212,263 @@ function decideWhileClosed(town, business) {
     business.age = 0;
     business.lossDays = 0;
     business.profitEMA = 0;
-    business.wanted = reopen.workers;
+    // its lines start afresh too
+    for (const line of business.lines) {
+      line.profitEMA = 0;
+      line.wanted = reopen.workers;
+    }
     business.owner = 'world';
     pay(town, 'world', business.id, reopen.investment, 'investment');
     decide(town, business, 'Reopened by an outside company: timber prices have recovered');
     log(town, 'Timber prices have recovered, and an outside company reopens the logging operation.', 'good');
   }
-  if (business.sector !== 'logging' && business.closedDays > SETTINGS.closing.goneAfterDays) business.gone = true;
+  if (!logging && business.closedDays > SETTINGS.closing.goneAfterDays) business.gone = true;
 }
 
 /**
  * Wages while hiring: the pricing rule from the buyer's side. A job left unfilled means labour is scarce, so the
- * wage rises. A job nobody takes for long enough is withdrawn; a business nobody will work at at all closes.
+ * line's wage rises. A job nobody takes for long enough is withdrawn; a business nobody will work at at all closes.
  *
  * @param {Town} town - the simulation state
- * @param {Business} business - a business that wants more staff than it has
+ * @param {Line} line - a production line that wants more staff than it has
  * @param {Array<Household>} staff - its staff today
- * @returns {boolean} true if it closed (and so makes no more decisions today)
+ * @returns {boolean} true if the business closed (and so makes no more decisions today)
  */
-function setWageWhileHiring(town, business, staff) {
+function setWageWhileHiring(town, line, staff) {
   const wages = SETTINGS.wages;
-  business.vacantDays++;
+  line.vacantDays++;
 
   // nobody has taken the job for raiseAfterVacantDays: raise the offer by raiseStep, but never above what it can afford
-  if (business.vacantDays % wages.raiseAfterVacantDays === 0) {
-    const nextWage = business.wage * (1 + wages.raiseStep);
-    const maxWage = affordableWage(town, business);
+  if (line.vacantDays % wages.raiseAfterVacantDays === 0) {
+    const nextWage = line.wage * (1 + wages.raiseStep);
+    const maxWage = affordableWage(town, line);
     if (nextWage <= maxWage) {
-      business.wage = nextWage;
-      const offerText = `$${business.wage.toFixed(0)} a day`;
+      line.wage = nextWage;
+      const offerText = `$${line.wage.toFixed(0)} a day`;
       const days = wages.raiseAfterVacantDays;
-      decide(town, business, `Raised its offer to ${offerText}: nobody took the job in ${days} days`);
+      decide(town, line, `Raised its offer to ${offerText}: nobody took the job in ${days} days`);
     }
   }
 
-  // a business with no staff at all, when the only way to find someone is to tempt them from another job (nobody is
-  // out of work and there's no free home for a newcomer), offers a premium over the town's median wage, if it can
-  // afford it
+  // a line with no staff at all, when the only way to find someone is to tempt them from another job (nobody is out of
+  // work and there's no free home for a newcomer), offers a premium over the town's median wage, if it can afford it
   if (staff.length === 0 && unemployedCount(town) === 0 && !freeHomes(town).length) {
-    const medianWage = typicalWage(town) ?? business.wage;
-    const offer = Math.min(affordableWage(town, business), medianWage * (1 + wages.poachPremium));
-    if (offer > business.wage * 1.001) {
-      business.wage = offer;
-      decide(town, business, `Offering $${business.wage.toFixed(0)} a worker-day to tempt someone from another job`);
+    const medianWage = typicalWage(town) ?? line.wage;
+    const offer = Math.min(affordableWage(town, line), medianWage * (1 + wages.poachPremium));
+    if (offer > line.wage * 1.001) {
+      line.wage = offer;
+      decide(town, line, `Offering $${line.wage.toFixed(0)} a worker-day to tempt someone from another job`);
     }
   }
 
-  if (staff.length > 0 && business.vacantDays > wages.giveUpAfterDays) {
-    business.wanted = staff.length;
-    business.vacantDays = 0;
-    decide(town, business, `Stopped trying to hire: the job went unfilled for ${wages.giveUpAfterDays} days`);
+  if (staff.length > 0 && line.vacantDays > wages.giveUpAfterDays) {
+    line.wanted = staff.length;
+    line.vacantDays = 0;
+    decide(town, line, `Stopped trying to hire: the job went unfilled for ${wages.giveUpAfterDays} days`);
   }
-  if (staff.length === 0 && business.vacantDays > wages.giveUpAfterDays && business.open) {
-    closeBusiness(town, business, `no one would work there for ${wages.giveUpAfterDays} days`);
+  // the business closes only when no one works on any of its lines
+  const nobodyAtTheBusiness = staffOf(town, line.business).length === 0;
+  if (staff.length === 0 && nobodyAtTheBusiness && line.vacantDays > wages.giveUpAfterDays && line.open) {
+    closeBusiness(town, line.business, `no one would work there for ${wages.giveUpAfterDays} days`);
     return true;
   }
   return false;
 }
 
 /**
- * Pay cuts, in one step: a business that's losing money, or pays more than each worker brings in, cuts its wage by
+ * Pay cuts, in one step: a line that's losing money, or pays more than each worker brings in, cuts its wage by
  * cutShare (at most once every cutEveryDays, never below the starting offer). Every worker then checks the open jobs
  * at once, and anyone who can get betterJobPremium more leaves; it hires again at the lower wage. With one wage for
- * everyone, that's what "letting people go and re-advertising cheaper" amounts to.
+ * the whole line, that's what "letting people go and re-advertising cheaper" amounts to.
  *
  * @param {Town} town - the simulation state
- * @param {Business} business - a business with all the staff it wants
+ * @param {Line} line - a production line with all the staff it wants
  * @param {Array<Household>} staff - its staff today; refilled in place with whoever stays after a cut
  * @returns {void}
  */
-function cutPayIfNeeded(town, business, staff) {
+function cutPayIfNeeded(town, line, staff) {
   const wages = SETTINGS.wages;
-  const breakEven = affordableWage(town, business) / (1 - wages.keepShare);
+  const breakEven = affordableWage(town, line) / (1 - wages.keepShare);
   const floor = startingOffer(town) ?? 0;
-  const losingOrOverpaying = business.profitEMA < 0 || business.wage > breakEven;
+  const losingOrOverpaying = line.profitEMA < 0 || line.wage > breakEven;
   if (
     staff.length &&
-    business.age > SETTINGS.pricing.averagingDays &&
+    line.age > SETTINGS.pricing.averagingDays &&
     losingOrOverpaying &&
-    town.day - (business.lastCut ?? -1e9) >= wages.cutEveryDays &&
-    business.wage * (1 - wages.cutShare) >= floor
+    town.day - (line.lastCut ?? -1e9) >= wages.cutEveryDays &&
+    line.wage * (1 - wages.cutShare) >= floor
   ) {
-    const oldWage = business.wage;
-    business.wage *= 1 - wages.cutShare;
-    business.lastCut = town.day;
+    const oldWage = line.wage;
+    line.wage *= 1 - wages.cutShare;
+    line.lastCut = town.day;
     let reason;
-    if (business.profitEMA < 0) {
-      reason = `losing $${Math.round(-business.profitEMA)} a day`;
+    if (line.profitEMA < 0) {
+      reason = `losing $${Math.round(-line.profitEMA)} a day`;
     } else {
       reason = `each worker brings in only about $${Math.round(breakEven)} a day`;
     }
-    const change = `$${oldWage.toFixed(0)} → $${business.wage.toFixed(0)} a day`;
-    decide(town, business, `Cut the wage ${percent(wages.cutShare)}, ${change}: ${reason}`);
+    const change = `$${oldWage.toFixed(0)} → $${line.wage.toFixed(0)} a day`;
+    decide(town, line, `Cut the wage ${percent(wages.cutShare)}, ${change}: ${reason}`);
     for (const household of staff) {
-      decide(town, household, `Pay cut at ${business.name}: ${change}`);
+      decide(town, household, `Pay cut at ${line.name}: ${change}`);
       reconsiderJob(town, household, true);
     }
-    staff.splice(0, staff.length, ...staffOf(town, business));
+    staff.splice(0, staff.length, ...staffOf(town, line));
   }
 }
 
 /**
- * Is the town short of what this utility makes? A shortage of power, water or transport holds back every business in
- * town, so a utility then hires quickly and doesn't lay anyone off.
+ * Is the town short of what this utility line makes? A shortage of power, water or transport holds back every business
+ * in town, so a utility then hires quickly and doesn't lay anyone off.
  *
  * @param {Town} town - the simulation state
- * @param {Business} business - the business to ask about
- * @returns {boolean} true for a utility whose good the town can't fully get today
+ * @param {Line} line - the production line to ask about
+ * @returns {boolean} true for a utility's line whose good the town can't fully get today
  */
-function townIsShortOf(town, business) {
-  return isService(business) && (town.avail[business.sector] ?? 1) < 0.999;
+function townIsShortOf(town, line) {
+  return isService(line) && (town.avail[line.sector] ?? 1) < 0.999;
 }
 
 /**
- * Hiring: when labour is what limits it, it isn't losing money, and the extra output would sell: a business selling in
- * town hires only while it keeps selling out; one that can export (the outside world takes any amount) while it makes
- * good money. A utility hires ahead of demand when nearly full, and quickly while the town is short of what it makes.
- * And only if it could pay one more worker today's wage (so a business that pays over the odds doesn't grow on it).
+ * Hiring: when labour is what limits it, it isn't losing money, and the extra output would sell: a line selling in town
+ * hires only while it keeps selling out; one that can export (the outside world takes any amount) while it makes good
+ * money. A utility hires ahead of demand when nearly full, and quickly while the town is short of what it makes. And
+ * only if it could pay one more worker today's wage (so a line that pays over the odds doesn't grow on it), and the
+ * business has the cash.
  *
  * @param {Town} town - the simulation state
- * @param {Business} business - the business deciding
+ * @param {Line} line - the production line deciding
  * @param {Array<Household>} staff - its staff today
  * @param {boolean} short - whether the town is short of what it makes (townIsShortOf)
  * @returns {void}
  */
-function considerHiring(town, business, staff, short) {
+function considerHiring(town, line, staff, short) {
   const hiring = SETTINGS.hiring;
-  const labourBound = business.limitBy === 'labour';
-  const busy = business.unmetEMA > SETTINGS.pricing.soldOutAbove * (business.capEMA || 1);
-  const earning = business.profitEMA > hiring.profitShareOfWage * business.wage && (business.util ?? 1) > hiring.minUse;
-  const nearFull = isService(business) && business.servedEMA > hiring.utilityFullAbove * (business.capEMA || Infinity);
-  const wouldSellMore = busy || nearFull || (isExporter(business) && earning);
-  const notLosingMoney = business.profitEMA >= 0 || (busy && business.cost && business.price > business.cost.total);
+  const labourBound = line.limitBy === 'labour';
+  const busy = line.unmetEMA > SETTINGS.pricing.soldOutAbove * (line.capEMA || 1);
+  const earning = line.profitEMA > hiring.profitShareOfWage * line.wage && (line.util ?? 1) > hiring.minUse;
+  const nearFull = isService(line) && line.servedEMA > hiring.utilityFullAbove * (line.capEMA || Infinity);
+  const wouldSellMore = busy || nearFull || (isExporter(line) && earning);
+  const notLosingMoney = line.profitEMA >= 0 || (busy && line.cost && line.price > line.cost.total);
   const chance = short ? hiring.shortageDailyChance : hiring.dailyChance;
   if (
     labourBound &&
     wouldSellMore &&
     notLosingMoney &&
-    business.wage <= affordableWage(town, business, business.wanted + 1) &&
-    business.cash > hiring.minCash &&
-    business.wanted < maxWorkersOf(business) &&
-    staff.length >= business.wanted &&
+    line.wage <= affordableWage(town, line, line.wanted + 1) &&
+    line.cash > hiring.minCash &&
+    line.wanted < maxWorkersOf(line) &&
+    staff.length >= line.wanted &&
     town.rng() < chance
   ) {
-    business.wanted++;
+    line.wanted++;
     let reason;
     if (busy) {
       reason = 'it keeps selling out';
     } else if (nearFull) {
-      reason = `it sells ${percent(business.servedEMA / business.capEMA)} of what it can make`;
+      reason = `it sells ${percent(line.servedEMA / line.capEMA)} of what it can make`;
     } else {
-      reason = `making $${Math.round(business.profitEMA)} a day with its staff fully used`;
+      reason = `making $${Math.round(line.profitEMA)} a day with its staff fully used`;
     }
-    decide(town, business, `Decided to hire: ${reason}`);
+    decide(town, line, `Decided to hire: ${reason}`);
   }
 }
 
 /**
- * Why a business would let its last worker go to make less, if it would. For a business that sells only in town: one
- * fewer worker could still make everything its customers buy (with spareShare to spare). For one that also exports
+ * Why a production line would let its last worker go to make less, if it would. For a line that sells only in town:
+ * one fewer worker could still make everything its customers buy (with spareShare to spare). For one that also exports
  * (utilities included): one fewer could still cover the town, so the last worker's output would only be exported, and
  * at the outside price less a unit's inputs it's worth less than the wage.
  *
  * @param {Town} town - the simulation state
- * @param {Business} business - the business deciding
+ * @param {Line} line - the production line deciding
  * @param {Array<Household>} staff - its staff today
  * @returns {string|null} the reason, for its decision log, or null if it should keep everyone
  */
-function reasonToMakeLess(town, business, staff) {
-  const recipe = recipeOf(business);
-  const perWorker = recipe.labour > 0 ? (business.eff || business.speed || 1) / recipe.labour : 0;
-  const townBuys = Math.max(0, (business.servedEMA || 0) - (business.exportEMA || 0)) + (business.unmetEMA || 0);
+function reasonToMakeLess(town, line, staff) {
+  const recipe = recipeOf(line);
+  const perWorker = recipe.labour > 0 ? (line.eff || line.speed || 1) / recipe.labour : 0;
+  const townBuys = Math.max(0, (line.servedEMA || 0) - (line.exportEMA || 0)) + (line.unmetEMA || 0);
   const fewerCanCover = (staff.length - 1) * perWorker >= townBuys * (1 + SETTINGS.layoffs.spareShare);
-  if (!(perWorker && staff.length > 1 && business.wanted <= staff.length && fewerCanCover)) return null;
-  if (!isExporter(business)) {
+  if (!(perWorker && staff.length > 1 && line.wanted <= staff.length && fewerCanCover)) return null;
+  if (!isExporter(line)) {
     return `${staff.length - 1} staff can make the ${Math.round(townBuys)} a day customers buy`;
   }
-  const outsidePays = exportPrice(town, productOf(business), business.quality) ?? 0;
-  const inputs = business.exportInputs ?? 0;
+  const outsidePays = exportPrice(town, productOf(line), line.quality) ?? 0;
+  const inputs = line.exportInputs ?? 0;
   const worth = Math.max(0, outsidePays - inputs) * perWorker;
-  if (worth < business.wage) {
+  if (worth < line.wage) {
     return `the last worker's ${roundForText(perWorker)} a day would only be exported, worth $${Math.round(worth)} ` +
-      `after inputs, less than the $${Math.round(business.wage)} wage`;
+      `after inputs, less than the $${Math.round(line.wage)} wage`;
   }
   return null;
 }
 
 /**
- * Let the most recently listed worker go: they lose the job, the business wants one fewer, and they leave today's staff
+ * Let the most recently listed worker go: they lose the job, the line wants one fewer, and they leave today's staff
  * list, so the rest of today's decisions (and the status line) count only the staff who are left.
  *
  * @param {Town} town - the simulation state
- * @param {Business} business - the employer
- * @param {Array<Household>} staff - today's staff list for this business; edited in place
+ * @param {Line} line - the production line employing them
+ * @param {Array<Household>} staff - today's staff list for this line; edited in place
  * @returns {Household} the worker who was let go
  */
-function letLastWorkerGo(town, business, staff) {
+function letLastWorkerGo(town, line, staff) {
   const worker = staff[staff.length - 1];
   worker.job = null;
   worker.unempDays = 0;
-  business.wanted = staff.length - 1;
+  line.wanted = staff.length - 1;
   staff.pop();
   return worker;
 }
 
 /**
- * Making less: a business lets its last worker go when that worker's output isn't worth their wage (reasonToMakeLess).
+ * Making less: a line lets its last worker go when that worker's output isn't worth their wage (reasonToMakeLess).
  * One at a time, gently: only on a dailyChance.
  *
  * @param {Town} town - the simulation state
- * @param {Business} business - the business deciding
+ * @param {Line} line - the production line deciding
  * @param {Array<Household>} staff - its staff today; the worker let go is removed from the end
  * @returns {void}
  */
-function considerMakingLess(town, business, staff) {
-  const why = reasonToMakeLess(town, business, staff);
+function considerMakingLess(town, line, staff) {
+  const why = reasonToMakeLess(town, line, staff);
   if (why && town.rng() < SETTINGS.layoffs.dailyChance) {
-    const worker = letLastWorkerGo(town, business, staff);
-    decide(town, business, `Let ${worker.name} go: ${why}`);
-    decide(town, worker, `Let go by ${business.name}: it is making less`);
-    log(town, `${business.name} lets ${worker.name} go to make less.`, 'warn');
+    const worker = letLastWorkerGo(town, line, staff);
+    decide(town, line, `Let ${worker.name} go: ${why}`);
+    decide(town, worker, `Let go by ${line.name}: it is making less`);
+    log(town, `${line.name} lets ${worker.name} go to make less.`, 'warn');
   }
 }
 
 /**
- * Layoffs: when losing money; but not a utility while the town is short of what it makes (that would only deepen the
- * shortage, which holds back every business; its price is rising instead).
+ * Layoffs: when the line is losing money; but not a utility while the town is short of what it makes (that would only
+ * deepen the shortage, which holds back every business; its price is rising instead).
  *
  * @param {Town} town - the simulation state
- * @param {Business} business - the business deciding
- * @param {Array<Household>} staff - its staff today (the last one is laid off; the list itself is left as it is)
+ * @param {Line} line - the production line deciding
+ * @param {Array<Household>} staff - its staff today; the worker laid off is removed from the end
  * @param {boolean} short - whether the town is short of what it makes (townIsShortOf)
  * @returns {void}
  */
-function considerLayoff(town, business, staff, short) {
+function considerLayoff(town, line, staff, short) {
   const layoffs = SETTINGS.layoffs;
   if (
-    business.profitEMA < -layoffs.lossShareOfWage * business.wage &&
+    line.profitEMA < -layoffs.lossShareOfWage * line.wage &&
     !short &&
     staff.length > 1 &&
     town.rng() < layoffs.dailyChance
   ) {
-    const worker = letLastWorkerGo(town, business, staff);
-    decide(town, business, `Laid off ${worker.name}: losing $${Math.round(-business.profitEMA)} a day`);
-    decide(town, worker, `Laid off by ${business.name}, which was losing money`);
-    log(town, `${business.name} lays off ${worker.name}.`, 'warn');
+    const worker = letLastWorkerGo(town, line, staff);
+    decide(town, line, `Laid off ${worker.name}: losing $${Math.round(-line.profitEMA)} a day`);
+    decide(town, worker, `Laid off by ${line.name}, which was losing money`);
+    log(town, `${line.name} lays off ${worker.name}.`, 'warn');
   }
 }
 
 /**
- * Bankruptcy: a month of losses and deep in debt. A closed utility's customers buy from outside instead.
+ * Bankruptcy: a month of losses and deep in debt (the business as a whole, with all its lines). A closed utility's
+ * customers buy from outside instead.
  *
  * @param {Town} town - the simulation state
  * @param {Business} business - the business deciding
@@ -449,21 +482,21 @@ function considerBankruptcy(town, business) {
 }
 
 /**
- * The one-line status the inspector shows for a business.
+ * The one-line status the inspector shows for a production line.
  *
  * @param {Town} town - the simulation state
- * @param {Business} business - the business
+ * @param {Line} line - the production line
  * @param {Array<Household>} staff - its staff
  * @returns {string} the status text
  */
-function statusOf(town, business, staff) {
-  if (!business.open) return 'Closed';
+function statusOf(town, line, staff) {
+  if (!line.open) return 'Closed';
   if (staff.length === 0) return 'No staff, so it can’t make anything';
-  if (business.wanted > staff.length) {
+  if (line.wanted > staff.length) {
     if (unemployedCount(town) > 0 || freeHomes(town).length) return 'Hiring';
     return 'Wants to hire, but no one is free and there are no empty homes';
   }
-  if (business.profitEMA < 0) return 'Losing money';
+  if (line.profitEMA < 0) return 'Losing money';
   return 'Making money';
 }
 
@@ -498,11 +531,11 @@ export function openNewBusinesses(town) {
   const roomForNewcomers = freeHomes(town).reduce((total, home) => total + home.cap - occupants(town, home), 0);
   const free = outOfWork + roomForNewcomers;
   const openJobs = vacancies(town)
-    .reduce((total, business) => total + business.wanted - staffOf(town, business).length, 0);
+    .reduce((total, line) => total + line.wanted - staffOf(town, line).length, 0);
   if (free <= openJobs) return;
 
   for (const sector of SELF_OPENING_SECTORS) {
-    // the businesses already in this sector (as they were before any opened in this pass)
+    // the open lines already in this sector (as they were before any opened in this pass)
     const existing = sectorBusinesses(town, sector);
     // a local-only good (meals) nobody in town makes can't be bought anywhere, so someone soon steps in; anything else
     // can be imported, so a business opens only when it looks profitable (the missing-quality check below)
@@ -519,26 +552,26 @@ export function openNewBusinesses(town) {
 }
 
 /**
- * Businesses that sell only in town: when every one of a quality (and speciality) keeps selling out at full staff,
- * another opens.
+ * Businesses that sell only in town: when every line of a quality (and speciality) keeps selling out at full staff,
+ * another business opens.
  *
  * @param {Town} town - the simulation state
  * @param {string} sector - the sector to look at
- * @param {Array<Business>} existing - its open businesses
+ * @param {Array<Line>} existing - its open production lines
  * @returns {void}
  */
 function openWhereSoldOut(town, sector, existing) {
   const entry = SETTINGS.entry;
-  const kindKeys = new Set(existing.filter(business => !isExporter(business))
-    .map(business => business.quality + '|' + (business.spec || '')));
+  const kindKeys = new Set(existing.filter(line => !isExporter(line))
+    .map(line => line.quality + '|' + (line.spec || '')));
   for (const kindKey of kindKeys) {
     const [quality, specKey] = kindKey.split('|');
-    const sameKindBusinesses = existing.filter(business => sameKind(business, quality, specKey || null));
-    const turnedAway = sameKindBusinesses.reduce((total, business) => total + business.unmetEMA, 0);
-    const capacity = sameKindBusinesses.reduce((total, business) => total + business.capEMA, 0);
+    const sameKindLines = existing.filter(line => sameKind(line, quality, specKey || null));
+    const turnedAway = sameKindLines.reduce((total, line) => total + line.unmetEMA, 0);
+    const capacity = sameKindLines.reduce((total, line) => total + line.capEMA, 0);
     if (
       turnedAway > entry.soldOutShare * Math.max(capacity, 1) &&
-      sameKindBusinesses.every(business => business.wanted >= maxWorkersOf(business)) &&
+      sameKindLines.every(line => line.wanted >= maxWorkersOf(line)) &&
       town.rng() < entry.dailyChance
     ) {
       openBusiness(town, sector, 'because the existing ones keep selling out', quality, undefined, specKey || null);
@@ -552,7 +585,7 @@ function openWhereSoldOut(town, sector, existing) {
  *
  * @param {Town} town - the simulation state
  * @param {string} sector - the sector to look at
- * @param {Array<Business>} existing - its open businesses
+ * @param {Array<Line>} existing - its open production lines
  * @returns {void}
  */
 function openMissingKind(town, sector, existing) {
@@ -563,7 +596,7 @@ function openMissingKind(town, sector, existing) {
   for (const [spec, qualities] of Object.entries(setup.specs || {})) {
     for (const quality of qualities) kinds.push({ quality, spec });
   }
-  const missing = kinds.filter(kind => !existing.some(business => sameKind(business, kind.quality, kind.spec)));
+  const missing = kinds.filter(kind => !existing.some(line => sameKind(line, kind.quality, kind.spec)));
   if (missing.length && town.rng() < entry.newQualityDailyChance) {
     const profile = draftProfile(town, sector, false);
     const estimates = missing.map(kind => expectedProfit(town, sector, kind.quality, profile, kind.spec));
@@ -599,8 +632,8 @@ export function wantReason(town, spec) {
 // --- opening and closing
 
 /**
- * Closing: staff lose their jobs, debts are written off (by the outside world), and the business's remaining cash goes
- * to its owner.
+ * Closing: the staff of every line lose their jobs, debts are written off (by the outside world), and the business's
+ * remaining cash goes to its owner.
  *
  * @param {Town} town - the simulation state
  * @param {Business} business - the business that closes
@@ -611,7 +644,9 @@ export function closeBusiness(town, business, why) {
   const staff = staffOf(town, business);
   business.open = false;
   business.closedDays = 0;
-  business.wanted = 0;
+  for (const line of business.lines) {
+    line.wanted = 0;
+  }
   for (const household of staff) {
     household.job = null;
     household.unempDays = 0;
@@ -641,9 +676,9 @@ export function closeBusiness(town, business, why) {
 }
 
 /**
- * Opens a new business on the first free business spot. A local household invests if one is rich enough; otherwise
- * an outside company does, and the profits leave town. Unless told, a new business picks the quality with the best
- * expected profit.
+ * Opens a new business (with its one production line) on the first free business spot. A local household invests if
+ * one is rich enough; otherwise an outside company does, and the profits leave town. Unless told, a new business picks
+ * the quality with the best expected profit.
  *
  * @param {Town} town - the simulation state
  * @param {string} sector - the sector to open in
@@ -670,14 +705,15 @@ export function openBusiness(town, sector, why, quality, profile, spec) {
   const business = newBusiness(town, sector, {
     x: spot[0], y: spot[1], cash: 0, wanted: 1, quality: estimate.quality, profile, spec: estimate.spec || null,
   });
-  business.price = openingPrice(town, business);
-  business.priceLogged = business.price;
-  business.expectUnits = estimate.units;
+  const line = business.lines[0];
+  line.price = openingPrice(town, line);
+  line.priceLogged = line.price;
+  line.expectUnits = estimate.units;
   const offer = startingOffer(town);
-  if (offer != null) business.wage = offer;   // it starts low: below the lowest wage in town
+  if (offer != null) line.wage = offer;   // it starts low: below the lowest wage in town
 
   const capital = profile.openingCost || 0;
-  const what = `making ${kindLabel(business.quality, RECIPES[sector].makes, business.spec)}`;
+  const what = `making ${kindLabel(business.quality, RECIPES[sector].makes, line.spec)}`;
   const plan = `Expected about ${estimate.units.toFixed(1)} a day at ${formatPrice(estimate.price)}, ` +
     `$${Math.round(estimate.profit)} a day after costs`;
   const investor = localInvestor(town, capital * SETTINGS.entry.localInvestorWealthMultiple);
