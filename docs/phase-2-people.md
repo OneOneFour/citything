@@ -87,6 +87,25 @@ The day's ledger feeds yesterday's totals into the slow layer at 03:00: served a
   - the scenarios run for two years with towns staying alive;
   - the page smoke test also checks that people move.
 
+## 10b. Four clocks and scale (user, 2026-12-17)
+
+The user's model, which replaces "one batch at 03:00" for everything but the slow decisions:
+
+| Clock | Runs | Does |
+|---|---|---|
+| **Graphics** | every frame (~60 FPS, wall time) | draws; never changes state |
+| **Traffic** | every game minute (`trafficStepMinutes` 1) | holds everything moving; takes "move person P to B" / "send this van" requests, spawns agents, reports **arrivals**. With `maxTrafficAgents` set and full, new trips **wait to set off** (user: the cap may affect the economy). |
+| **Fast economy** | every 30 game minutes (`fastEconomyStepMinutes` 30), plus instantly on arrivals | **every person decides at every fast step** from their own needs (go eat, go shopping, go home); lines make things through their hours; buying on arrival; orders for vans; policy (taxes, Phase 3); the day's totals |
+| **Slow economy** | once a day per household / business, each at **its own time of day** (from its id), not all at 03:00 | prices, wages, hiring and layoffs, openings and closings; jobs, homes, leaving (so at most one job or home change a day) |
+| **Tendencies** | about weekly, staggered (`tendenciesEveryDays` 7) | attitudes and culture drift |
+
+Scale target: well over 1,000 people soon, up to ~100,000 later (maybe beyond JS). So the cost of a step follows **what happens**, not population × steps:
+- each person keeps a **next time to think** (end of shift, getting hungry, groceries running out) and sleeps until then, rounded to the next fast step; an arrival wakes them at once;
+- production is worked out lazily (output is a function of time, settled when someone buys);
+- slow work is spread over the day, so nothing stops to wait for "all the economy";
+- everything runs on game time, so the result is the same at any speed or frame rate;
+- path: plain JS + a Web Worker for 1–5k; typed arrays, a spatial grid and coarser routing for 10k–100k; the worker interface (events in, snapshots out) is where the core could later move to another language. Synthetic 1k / 5k / 10k towns get measured in 2c.
+
 ## 11. Defaults (approved; tune later in config)
 
 | Line | Opening hours | Storage cap |
@@ -128,4 +147,11 @@ The day's ledger feeds yesterday's totals into the slow layer at 03:00: served a
   - **Bedrooms per home.** Each home has 1–3 bedrooms set by its building type in config; households look for enough bedrooms (a couple can share one for now; families later need more). Power and water a day = bedrooms × a per-quality amount (e.g. Poor 0.7, Standard 1, Good 1.3, Enhanced 1.6), billed in whole units; rent scales with bedrooms.
   - **Rounding shows as waste.** When a whole-unit bill rounds up (1.8 power billed 2), the input chip's bar fills to the share used (90%) and the efficiency breakdown gets a rounding-loss row.
   - **Parts go.** The good is removed: the water works makes water from power and labour, and home upkeep becomes a plain cash cost by quality.
+  - **2c-1 decisions (user, 2026-12-17):**
+    - Short money: **round-robin** (everyone's 1st portion, then everyone's 2nd); the card says who missed what.
+    - **Finer power and water units: 1 old unit = 5 new.** Homes use, per bedroom a day, **Poor 3, Standard 5, Good 7, Enhanced 10** (by current quality), **rounded up every day** (whole numbers already). Bedrooms: **house 3, small flats 2, block 1**, at these full amounts (big homes cost more to run). The scale and amounts are meant to be retuned later: noted in config.
+    - Businesses: **one meter per building**; the lines' use is added up, rounded up once a day, and split between lines by use.
+    - **Attitudes and unlocks are fully personal** (each person draws their own).
+    - **Rent is whole nights.** No part nights. A household that can't pay may go into debt for it (debt is always an option, up to a limit), but **households in debt have a strong chance of leaving**; past the limit, no night (sleep rough).
+    - Claude's defaults (not asked): storable leftovers carry over already in 2c-1 with §11's caps; upkeep and build costs = a base + per bedroom; rounding waste is a visible row in unit cost; wellbeing and work speed per person (the household's = the mean); groceries planned per person now, a shared pantry with 2c's groceries at home; a person's living share = their own cheapest diet + an equal share of home costs; the water works just drops parts; a weekly want missed today doesn't carry over; cash upkeep = today's parts cost in fixed dollars.
 - **2d.** Cards for people and households, the night tint, polish and docs.
