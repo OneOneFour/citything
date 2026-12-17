@@ -5,9 +5,9 @@
 // The floating card (card.js) shows them.
 
 import {
-  BUSINESS_TYPES, GOODS, HOMES, LOCAL_MATERIALS, NEED_BY_KEY, QUALITY_KEYS, ROLES, SETTINGS, SHOP_GOODS, UTILITIES,
+  BUSINESS_TYPES, GOODS, HOMES, LOCAL_MATERIALS, buildingUpkeep, upkeepPerHome, NEED_BY_KEY, QUALITY_KEYS, ROLES, SETTINGS, SHOP_GOODS, UTILITIES,
   WORLD, actions, affordableWage, amountInWords, basicLevel, closingChance, countsInWords, educationLabel,
-  exportPrice, freeHomes, hasWork, householdOf, householdWages, households, importPrice, isExporter, isLocalOnly,
+  exportPrice, freeHomes, hasWork, householdOf, householdWages, households, isExporter, isLocalOnly,
   isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, materialOf, maxWorkersOf, membersOf,
   openingMinutes, people, peopleOutOfWork, personPosition, productOf, propertiesLabel, qualityIndex, recipeOf, staffInNow,
   staffOf, staffSpeed, sum, timeOfDayText, vacancies, wealth,
@@ -1297,7 +1297,7 @@ const SPEND_KINDS = [
   { key: 'rent', icon: '🏠', color: 'var(--c-rent)', test: category => category === 'shelter' },
   { key: 'shopping', icon: '🍲', color: 'var(--c-spend)', test: category => SHOP_GOODS.includes(category) },
   { key: 'bills', icon: '⚡', color: 'var(--c-fees)', test: category => isUtilityGood(category) },
-  { key: 'upkeep', icon: '🔧', color: 'var(--c-supplies)', test: category => category === 'parts' || category === 'repairs' || category === 'construction' },
+  { key: 'upkeep', icon: '🔧', color: 'var(--c-supplies)', test: category => category === 'upkeep' || category === 'repairs' || category === 'construction' },
   { key: 'invested', icon: '🏗️', color: 'var(--c-dividends)', test: category => category === 'investment' || category === 'debts paid' },
 ];
 
@@ -1436,7 +1436,7 @@ function householdLedger(household) {
   for (const utility of UTILITIES) {
     addSpending('bills', utility, goodIcon(utility));
   }
-  addSpending('upkeep', 'parts', goodIcon('parts'));
+  addSpending('upkeep', 'upkeep', '🔧');
   addSpending('repairs', 'repairs', '🛠️');
   addSpending('built', 'construction', '🏗️');
   addSpending('invested', 'investment', '💼');
@@ -1847,16 +1847,6 @@ function daysToDrop(home) {
 }
 
 /**
- * A home's upkeep a day, at today's price of parts.
- *
- * @param {Home} home - the home
- * @returns {number} in $
- */
-function homeUpkeep(home) {
-  return home.cap * recipeOf(home).inputs.parts * importPrice(app.town, 'parts');
-}
-
-/**
  * A home's status sentence: kept up, or falling (and when it drops a quality), and any repair it's waiting on.
  *
  * @param {Home} home - the home
@@ -1895,16 +1885,15 @@ function homeStatus(home) {
 }
 
 /**
- * A home's cost card: one night of shelter, its upkeep in parts, and its cost against its rent.
+ * A home's cost card: one night of shelter, its upkeep (a cash cost a day), and its cost against its rent.
  *
  * @param {Home} home - a rented home
  * @returns {string} the HTML
  */
 function homeCostCard(home) {
-  const recipe = recipeOf(home);
   const product = productOf(home);
   const cost = home.cost || { parts: {}, total: 0 };
-  const upkeepRow = `<tr><td>${goodIcon('parts')} ${unitsOf(recipe.inputs.parts, 'parts')}</td><td>upkeep for a ${qualityName(home.built)} home · ${priceText(importPrice(app.town, 'parts'))}</td><td class="num">${priceText(cost.parts.parts || 0)}</td></tr>`;
+  const upkeepRow = `<tr><td>🔧 upkeep</td><td>a ${qualityName(home.built)} home, a day</td><td class="num">${priceText(upkeepPerHome(home))}</td></tr>`;
   let foot = `Cost ${priceText(cost.total)} · price ${priceText(home.price)} (${percentText(home.price / cost.total - 1)} over cost)`;
   if (home.target && Math.abs(home.price / home.target - 1) > 0.01) {
     foot += ` · target ${priceText(home.target)}`;
@@ -1938,7 +1927,7 @@ function renderHome(home) {
       who = `${link(resident.id)} lives here and owns it`;
     }
     const [tone, text] = homeStatus(home);
-    return header + `<p class="sub">${who}</p>` + tiles([conditionTile, [priceText(homeUpkeep(home)), 'upkeep a day']])
+    return header + `<p class="sub">${who}</p>` + tiles([conditionTile, [priceText(buildingUpkeep(home)), 'upkeep a day']])
       + statusLine(tone, text) + decisionList(home);
   }
   let landlord = 'nobody';

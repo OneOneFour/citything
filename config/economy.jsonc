@@ -35,8 +35,7 @@
     "produce":   {"icon": "🥕", "label": "Produce",   "unit": "basket",     "hasQuality": true},
     "timber":    {"icon": "🪵", "label": "Timber",    "unit": "log",        "hasQuality": true},
     "furniture": {"icon": "🪑", "label": "Furniture", "unit": "piece",      "hasQuality": true},
-    "oil":       {"icon": "🛢️", "label": "Oil",       "unit": "barrel",     "hasQuality": false},
-    "parts":     {"icon": "🔧", "label": "Parts",     "unit": "box",        "hasQuality": false}
+    "oil":       {"icon": "🛢️", "label": "Oil",       "unit": "barrel",     "hasQuality": false}
   },
 
   // How a property a production line adds (see 'adds' in the business catalogue) is written after its good's name, e.g.
@@ -45,7 +44,7 @@
 
   // Recipes are named by what they make, and written as batches: 'labour' worker-days plus 'inputs' make 'output' units (output defaults to 1).
   // Most are one worker's day: "1 worker packs 30 bags from 30 baskets, 1 power and ½ water".
-  // labour 0 = needs no worker (homes). An input with a quality lists how much of each quality it takes, e.g.
+  // An input with a quality lists how much of each quality it takes, e.g.
   // "produce": {"standard": 6, "good": 4}; a plain number means the recipe's own quality. Each quality is an ingredient
   // (e.g. "6 Standard baskets"), bought on its own; an ingredient filled with better quality gets +10% a level, worse −50% a
   // level (inputQualityYield), and the WORST ingredient sets the business's input quality factor. Efficiency = staff
@@ -95,14 +94,7 @@
       "enhanced": {"labour": 1, "output": 20, "inputs": {"produce": {"standard": 1, "good": 1, "enhanced": 1}, "power": 0.5, "water": 2}}
     }},
     "power":     {"makes": "power",     "labour": 1, "output": 40, "inputs": {"oil": 4,    "water": 0.5}},
-    "water":     {"makes": "water",     "labour": 1, "output": 30, "inputs": {"parts": 10, "power": 3}},
-    // Upkeep per home per day, by the quality the home was BUILT to, paid by the owner whether or not it's occupied.
-    "residence": {"makes": "shelter", "qualities": {
-      "poor":     {"labour": 0, "inputs": {"parts": 0.5}},
-      "standard": {"labour": 0, "inputs": {"parts": 1}},
-      "good":     {"labour": 0, "inputs": {"parts": 1.5}},
-      "enhanced": {"labour": 0, "inputs": {"parts": 2}}
-    }}
+    "water":     {"makes": "water",     "labour": 1, "output": 30, "inputs": {"power": 3}}
   },
 
   // ROLES: the jobs a production line hires for. type = the field of work; education = the education level the job needs
@@ -174,6 +166,9 @@
   // it drops one level below each threshold in qualityDrops. A repair brings condition back to 100%, never above the built quality.
   // Rent = upkeep × (1 + markup).
   "homes": {
+    // upkeep: dollars a day for each home, by the quality it was BUILT to, paid by its owner (to the outside world) whether
+    // or not it's occupied. Step 2c-1 made upkeep a plain cash cost; these keep what it cost before, in dollars.
+    "upkeepPerHome": {"poor": 1.375, "standard": 2.75, "good": 4.125, "enhanced": 5.5},
     "qualityDrops": [0.7, 0.4],
     "buildCostPerHome": {"poor": 400, "standard": 700, "good": 1100, "enhanced": 1600},
     "markupFlat": 1.0,
@@ -203,19 +198,19 @@
       "groceries": {"poor": 6,   "standard": 9},
       "timber":    {"poor": 10,  "standard": 13,  "good": 18, "enhanced": 24},
       "furniture": {"poor": 160, "standard": 230, "good": 320, "enhanced": 440},
-      "oil": 30, "parts": 2.5, "power": 11, "water": 8
+      "oil": 30, "power": 11, "water": 8
     },
     // How deep the outside market is for each good: the town's net imports (units a day, 30-day average, all qualities together)
     // multiply its price by e^(net imports ÷ depth), so exporting a lot pushes the price down and importing a lot pushes it
     // up: a town that keeps buying 20 barrels of oil a day at depth 200 pays about 10% more. Each run draws a depth between
     // the two numbers.
     "depth": {
-      "produce": [400, 1100], "groceries": [300, 900], "timber": [600, 1800], "furniture": [20, 60], "parts": [700, 2200],
+      "produce": [400, 1100], "groceries": [300, 900], "timber": [600, 1800], "furniture": [20, 60],
       "oil": [100, 300], "power": [200, 500], "water": [150, 400]
     },
     // which drifting price index each good follows. [index, share] follows it only for that share of its price, the rest
     // staying put: power's outside price is about half oil, so an oil spike of +50% lifts it by +25%, not +50%.
-    "index": {"produce": "food", "groceries": "food", "timber": "timber", "furniture": "furniture", "oil": "energy", "parts": "parts",
+    "index": {"produce": "food", "groceries": "food", "timber": "timber", "furniture": "furniture", "oil": "energy",
               "power": ["energy", 0.5], "water": ["energy", 0.1]}
   }
 }

@@ -5,7 +5,7 @@ import { formatPrice, percent, sum } from '../core/util.js';
 import {
   BUSINESS_TYPES, GOODS, lineAdds, LOCAL_MATERIALS, RECIPES, SETTINGS, canExport, inputYield, isExporter,
   isMaterial, isUtilityGood, ingredientsOf, productOf, materialOf, propertiesKey, qualityIndex, qualityRecipe, recipeOf,
-  satisfaction, selfOpeningQualities,
+  satisfaction, selfOpeningQualities, upkeepPerHome,
 } from '../core/config.js';
 import { SHOP_GOODS, STAPLE_GOODS, todaysWants } from './needs.js';
 import { exportPrice, importPrice } from './market.js';
@@ -27,13 +27,13 @@ import { expectedWage } from './business.js';
  *   (labour, then each input), and the good it is a unit of
  */
 export function unitCost(town, seller) {
-  const recipe = recipeOf(seller);
   const good = productOf(seller);
   const parts = {};
   if (seller.kind === 'residence') {
     // a home's daily upkeep, by the quality it was built to
-    parts.parts = recipe.inputs.parts * importPrice(town, 'parts');
+    parts.upkeep = upkeepPerHome(seller);
   } else {
+    const recipe = recipeOf(seller);
     const perYield = seller.inputScale ?? 1 / (seller.eff || 1);
     // labour: the recipe's worker-days at its wage; like every other input, divided by efficiency. A utility also
     // counts idle staff time: it can't hire part of a worker, so one worker covering a small town's demand must be

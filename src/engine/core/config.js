@@ -156,6 +156,14 @@ for (const homeType in HOME_TYPES) {
   }
 }
 
+// every quality has an upkeep, in dollars a day for each home
+for (const quality of QUALITY_KEYS0) {
+  const upkeep = HOMES.upkeepPerHome && HOMES.upkeepPerHome[quality];
+  if (typeof upkeep !== 'number' || upkeep < 0) {
+    throw new Error(`economy.jsonc homes.upkeepPerHome: "${quality}" needs an upkeep, in $ a day (0 or more)`);
+  }
+}
+
 /**
  * The properties a line of the business catalogue adds to what it makes (its 'adds'), e.g. a kitchen's cuisine.
  *
@@ -335,17 +343,25 @@ export function qualityRecipe(recipeKey, quality) {
 }
 
 /**
- * The per-unit recipe a node works to: a home's by how it was built, a production line's by its recipe and its
- * business's quality.
+ * The per-unit recipe a production line works to: its recipe at its business's quality. (Homes have no recipe: their
+ * cost is their upkeep, see upkeepPerHome.)
  *
- * @param {ProductionLine|Home} node - a production line or a home
+ * @param {ProductionLine} line - a production line
  * @returns {object} the recipe
  */
-export function recipeOf(node) {
-  if (node.kind === 'residence') {
-    return qualityRecipe('residence', node.built);
-  }
-  return qualityRecipe(node.recipeKey, node.quality);
+export function recipeOf(line) {
+  return qualityRecipe(line.recipeKey, line.quality);
+}
+
+/**
+ * What one home in a home building costs its owner a day to keep up: economy.jsonc homes.upkeepPerHome, by the quality
+ * it was built to. A plain cash cost, paid to the outside world.
+ *
+ * @param {Home} home - a home building (a house, small flats or a block)
+ * @returns {number} the upkeep of one of its homes, in $ a day
+ */
+export function upkeepPerHome(home) {
+  return HOMES.upkeepPerHome[home.built];
 }
 
 /**
