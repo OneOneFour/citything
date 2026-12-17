@@ -747,7 +747,7 @@ export function scoreWants(household, wants, had, counted, options, turnedAway) 
 }
 
 /**
- * One line for the household panel, e.g. "Portions 3 ✓ · Meals out 1 ✓ · Asian food 2.0/wk ✗ (nobody in town sells
+ * One line for the household panel, e.g. "Hunger 3 ✓ · Meals out 1 ✓ · Asian food 2.0/wk ✗ (nobody in town sells
  * it)": the needs it shops for.
  *
  * @param {object} household - the household

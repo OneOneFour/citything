@@ -38,7 +38,7 @@
 
   // How a property a production line adds (see 'adds' in the business catalogue) is written after its good's name, e.g.
   // "Good meals (French)". "" = not written. A value not listed here is written as it is, with a capital letter.
-  "propertyLabels": {"cuisine": {"homestyle": "", "french": "French", "asian": "Asian"}},
+  "propertyLabels": {"cuisine": {"french": "French", "asian": "Asian"}},
 
   // Recipes are named by what they make, and written as batches: 'labour' worker-days plus 'inputs' make 'output' units (output defaults to 1).
   // Most are one worker's day: "1 worker packs 30 bags from 30 baskets, 1 power, ½ water and 1 transport".
@@ -132,12 +132,12 @@
     "cafe": {"label": "Café", "names": ["Café", "Bean There", "The Daily Grind"], "icons": ["☕", "🥐", "🍰"],
              "openingCost": 900, "opensBySelf": true, "qualities": ["standard", "good"], "fills": "coffee",
              "lines": [
-               {"key": "kitchen", "label": "Kitchen",    "role": "chef",    "recipe": "meal",   "adds": {"cuisine": "homestyle"}, "maxCrew": 2, "maxOutput": 20, "baseWage": 70, "markup": 0.4},
+               {"key": "kitchen", "label": "Kitchen",    "role": "chef",    "recipe": "meal",                                   "maxCrew": 2, "maxOutput": 20, "baseWage": 70, "markup": 0.4},
                {"key": "coffee",  "label": "Coffee bar", "role": "barista", "recipe": "coffee",                                   "maxCrew": 4, "maxOutput": 40, "baseWage": 70, "markup": 0.4}
              ]},
     "diner": {"label": "Diner", "names": ["Diner", "Grill", "Canteen", "Taco stand", "Pizzeria"], "icons": ["🍔", "🥩", "🥘", "🌮", "🍕"],
               "openingCost": 900, "opensBySelf": true, "qualities": ["good", "enhanced"],
-              "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "adds": {"cuisine": "homestyle"}, "maxCrew": 6, "maxOutput": 36, "baseWage": 70, "markup": 0.4}]},
+              "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "maxCrew": 6, "maxOutput": 36, "baseWage": 70, "markup": 0.4}]},
     "bistro": {"label": "Bistro", "names": ["Bistro", "Le Petit Coin", "Chez Marie"], "icons": ["🥖", "🍷", "🧀"],
                "openingCost": 900, "opensBySelf": true, "qualities": ["good"], "fills": "french",
                "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "adds": {"cuisine": "french"}, "maxCrew": 5, "maxOutput": 36, "baseWage": 70, "markup": 0.4}]},

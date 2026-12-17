@@ -42,7 +42,7 @@
     "shelter":     {"label": "Shelter",      "icon": "🏠", "counts": {"good": "shelter"}, "amount": 1, "per": "day",
                     "level": 0, "feeds": "basic", "metBy": "home"},
     // hunger: its portions a day, eaten at home or out
-    "hunger":      {"label": "Portions",     "icon": "🍲", "counts": {"tag": "food"}, "amount": {"trait": "portions"}, "per": "day",
+    "hunger":      {"label": "Hunger",       "icon": "🍲", "counts": {"tag": "food"}, "amount": {"trait": "portions"}, "per": "day",
                     "level": 1, "feeds": "basic", "mustMeet": true, "weight": 1.0, "curve": 0.3, "budgetFloor": {"tag": "homeCooked"}},
     "power":       {"label": "Power",        "icon": "⚡", "counts": {"tag": "power"},     "amount": 1, "per": "day", "level": 0, "feeds": "basic", "mustMeet": true},
     "water":       {"label": "Water",        "icon": "💧", "counts": {"tag": "water"},     "amount": 1, "per": "day", "level": 0, "feeds": "basic", "mustMeet": true},
