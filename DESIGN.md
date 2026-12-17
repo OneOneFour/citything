@@ -1,0 +1,266 @@
+# A city sim for learning urbanism: design notes
+
+This document collects the design discussion behind the tiny-town prototype, then describes the prototype's model as it stands. Part 1 covers ideas for a full game, many of which the prototype doesn't implement. Part 2 is the prototype's actual specification. Part 3 lists known limitations and open questions.
+
+---
+
+## Part 1: The full-game design
+
+### Why
+
+Modern city builders, Cities: Skylines especially, lean towards being model villages: they're satisfying to build, but it's hard for a city to fail, and when one does, it fails for the wrong reasons. The aim here is closer to the original SimCity's ambition, a tool for learning how cities work, drawing on *The Death and Life of Great American Cities* and *The Color of Law*.
+
+The depth in those books comes from four things most games leave out:
+
+- **Other actors with power.** Owners, renters, lenders and developers each have interests, and each can act: move, vote, refuse a loan, block a rezoning. In most sims the player is the only actor.
+- **Slow stocks that carry history.** Building stock, ownership, infrastructure debt and who got credit are decided decades in advance and are expensive to change.
+- **Long lags between cause and effect.** Real decline takes decades.
+- **Any simulation is an argument.** Forrester's *Urban Dynamics* (1969), which inspired SimCity, concluded that low-income housing harms cities, and that conclusion came from its assumptions. A learning tool teaches whatever its designer assumed, so its assumptions must be visible.
+
+### The single principle
+
+> The city's real state is a set of slow, persistent quantities. The player changes them through decisions, the fast simulation measures the flows between them and makes them visible, and every consequence can be traced back through them to a decision.
+
+Path-dependence, deferred costs, inspection, shocks and buying information are all applications of this one principle.
+
+### Why failure can be fun
+
+Factorio and Dwarf Fortress make delayed failure enjoyable because four conditions hold:
+
+1. **The cause can be traced after the fact.** The lag can be long if the causal chain is inspectable.
+2. **The failure comes from the player's own decision,** not from opaque randomness.
+3. **The fix is a redesign,** not waiting.
+4. **Pressure comes from the player's own growth.** Factorio's enemies attack harder as pollution rises.
+
+City equivalents of each:
+
+- **Path-dependence through ownership.** Once a neighbourhood is built and its owners vote, demolition costs political capital, not just money.
+- **Growth generates its own threats.** New infrastructure brings deferred liabilities, rising prices create owner blocs that resist change, and new roads induce traffic.
+- **Inspection is a core feature.** That means a ledger of liabilities, a breakdown of why a neighbourhood declined, and the history of individual households.
+- **Failure means losing control rather than game over.** A bankrupt city can be put under an outside emergency manager, as Detroit was in 2013.
+- **A roguelike frame.** A run is one city's century, and what carries over between runs is knowledge rather than unlocks. The progression is learning urbanism.
+- **Avoid tedium.** Paperwork isn't depth, failure must have a visible cause, and every slow threat needs a lever, however expensive.
+
+Scripted eras were rejected because they feel like the game stopping your fun arbitrarily, as in Civilization VII. Long-run change should come from continuous processes instead, like world demand for each industry drifting slowly.
+
+### Transparency is a first-class concern
+
+Traffic in Cities: Skylines shows the problem. A lane backs up for reasons the player can't see. Vehicles fix their route at departure, route costs mostly ignore congestion, and drivers commit to a lane far in advance. The jam is real, but it's an artifact of the driving rules, so redesigning the road doesn't help.
+
+Transparency means two different things:
+
+1. **Showing the state:** where a queue is.
+2. **Showing the rule that produced it:** why these drivers chose this lane.
+
+The player can only diagnose a problem if the rules either **match intuition** (behave like humans would) or are **simple and learnable** (like Factorio's machines). A good inspector explains choices, not just state. It should also come with real-world levers: lane assignment, turn bans, signal timing, ramp meters.
+
+### Time scales
+
+- **Fast-sim days are representative samples of the current year,** not consecutive days. Every quantity lives on exactly one clock: money and stocks on the slow clock, trips on the fast one. The fast sim reports averages upward, and those averages become rates in the slow model.
+- **Scale separation.** Traffic must settle within each slow step (τ_fast ≪ τ_queue ≲ τ_macro). This is the same assumption as convective quasi-equilibrium in climate models.
+- **The analogy to superparameterization.** The slow state evolves as `dS/dt = G(S, ⟨Φ(F)⟩_S)`, where the fast sim returns averaged rates, never stocks. The analogy breaks in one useful place: in a game the fast sim is also what the player watches. When fast-forwarding, a cheap emulator calibrated on the full agent sim could replace it.
+- **The queue is a relaxation process.** If a fraction λ of agents refresh their snapshot of the slow state each day, the average snapshot obeys `dm̄/dt = λ(M − m̄)`. Inside a feedback loop where `dx/dt = −k·y` and `dy/dt = λ(x − y)`, the system overshoots and rings whenever `λ < 4k`. So λ is a design dial, from smooth to cyclical.
+- **City size.** Large cities look more stable because independent shocks average out, with relative fluctuations scaling as 1/√N, not because individuals behave differently. Keep per-agent rates fixed, and to reduce compute, let one agent represent several households rather than lowering λ.
+- **Satisfaction as a scheduler.** Each agent keeps a running average of its experience. It reconsiders only when a better alternative beats its current one by more than the switching cost. There's a ladder of responses: re-route, then change mode, then change job, then move home. Desynchronise agents, so they don't all switch at once, and keep each satisfaction score's components so it can be inspected.
+
+### Economics
+
+- **Export base.** Tradable jobs bring money in, and local jobs recirculate it. If a fraction ℓ of each dollar received leaks out of town, one export dollar generates `1/ℓ` of local income. Jacobs's import replacement means cutting a leakage edge, which raises the multiplier.
+- **Two axes.** Every sector has a tradable share. What decides a city's fate is tradable versus local-serving, not goods versus services.
+- **Diversity as relatedness.** A new industry j is more likely where related industries exist, in proportion to `Σ_k φ_jk x_k`. A diverse city has more neighbouring industries to grow into, while a specialised one can't recover from losing its export.
+- **What comes after services?** Sectoral shifts happen when productivity grows faster than demand, as with Engel's law for food and Baumol's observation about services. Nothing past services has been observed. Some places' economic base is transfer income, like pensions or tourism.
+
+### Money and accounting
+
+- **Fund accounting** (from the city-government design, before the government was removed): a general fund, a capital fund for bond-financed construction, utility funds paid for by user fees, and restricted grants. The sprawl trap emerges from these rules on their own: grants and bonds build a road, but its maintenance falls on the general fund. A credit rating gives graded failure.
+- **The fiscal ledger.** For each district, compare lifetime tax revenue with the lifetime cost of the infrastructure serving it.
+
+### Utilities, public or private
+
+- Towns connect to a regional grid rather than building plants, because of economies of scale.
+- Pipe and wire networks are **natural monopolies**, so the question is who owns them: the city, a regulated private franchise, or a contractor.
+- Many 19th-century US water systems were taken over by cities partly because the benefits, like fire protection and fewer epidemics, spill over beyond whoever pays the bill. **Rule of thumb:** private provision underprovides when benefits spill over.
+- **Gameplay should drop pipe-laying** in favour of decisions about capacity, who pays for extensions (city, developer or special district), and the age of the network.
+- **Internet** is interesting because quality varies continuously, and it loosens the commute term in land value. **Water quality** works best as a hidden state you pay to measure, as Flint showed. **Water rights** (prior appropriation) give lasting path-dependence.
+
+### Shocks and information
+
+- **Shocks should probe fragility the player built,** not hand out arbitrary penalties. Draw them from stated probabilities, for example a 1%-a-year flood.
+- **Information can be bought.** Estimates from n years of records carry an uncertainty of roughly `√(p/n)`, so 30 years can't distinguish a 1-in-100 risk from a 1-in-30 one. Monitoring, analysis and time narrow the uncertainty. The rules of the sim should always be visible; only estimates of hidden state should cost money.
+- **Preparation should be visible:** levees, water squares, retention parks, redundancy. The levee effect, where protected land gets developed, keeps barriers a real decision.
+- **Tone.** Humour makes failure tolerable, a goofy news ticker can still carry real information, and advisors with agendas can carry the politics.
+
+### Housing and tenure
+
+- Owners benefit when supply is restricted and they vote more (Fischel's "homevoter" argument), while renters pay for it. That gives you local politics almost for free.
+- Demolition displaces people, and displacement should have a cost.
+- *The Color of Law* mechanisms (credit denied to whole districts, a self-fulfilling cycle of decay, wealth effects passed down generations) were discussed but deliberately left out of the prototype.
+
+### Transport
+
+- **Mode choice as a logit model:** `U_m = A_m − β_t·t_m − β_c·c_m`. A car owner compares transit against the marginal cost of driving, and time spent walking or waiting weighs roughly twice as much as time in a vehicle.
+- **Parking** is a land use, about 30 m² a space, and it makes driving cheaper and the town more spread out.
+- **US subway construction** often costs over $1bn per km.
+- None of this is in the prototype, which deliberately has no roads or space: transport is just a service everyone needs.
+
+---
+
+## Part 2: The prototype's model
+
+The prototype is a deliberately tiny town: around 15 households, a handful of businesses (including utilities for power, water and transport) and the outside world. It has no government, no roads and no space.
+
+Every number below is read from three files: `config/economy.jsonc` (qualities, goods, recipes, business set-ups, homes, the outside world), `config/settings.jsonc` (how people and businesses behave) and `config/town.jsonc` (the starting town). They're JSON with `//` comments and trailing commas allowed. The page's "All the numbers" panel shows them.
+
+### Starting towns
+
+`config/town.jsonc` holds several starting towns, picked from a menu on the page:
+- **Riverside** (the default): 26 households, spare homes so newcomers can arrive for new jobs, two utility workers each, a sawmill, a workshop, a Standard and a Good farm, a grocery and a diner. It usually grows to about 30 households.
+- **Tiny town:** the original 13 households and one sawmill.
+
+### Conservation
+
+Every node holds cash, and every payment goes through one function, so money is conserved by construction. The town's total changes only through flows to or from the outside world, and the "money check" confirms this every day.
+
+### Goods, units and quality levels
+
+Every good has a unit and a price per unit. Some goods come in **quality levels**, Factorio-style, and each quality is sold at its own price:
+
+| Quality | Satisfaction per unit |
+|---|---|
+| Poor | 40% |
+| Standard | 60% |
+| Good | 80% |
+| Enhanced | 100% |
+
+- **Quality goods:** shelter (night), groceries (bag), meals (meal), produce (basket, about a portion's worth), timber (log), furniture (piece).
+- **Goods without a quality:** power, water (unit), transport (trip), oil (barrel), parts (box), seed (sack) and labour (worker-day). One unit meets its need fully, whoever made it. Labour quality (education) is left for later.
+
+Goods move along edges on the map as icons, ringed by their quality.
+
+### Producers: quality, size and efficiency
+
+Each business is set up to make **one quality** and follows that quality's **recipe**. Recipes are written as batches in whole numbers or simple fractions, usually one worker's day: one worker packs 30 Standard bags from 30 baskets, 1 power, ½ water and 1 trip; a Standard chair takes 1 worker-day and 3 logs. The simulation divides each batch through to work per unit. Better qualities compress more input into each unit (a Poor chair takes 2 logs, an Enhanced one 5) and take more labour. An input with a quality lists how much of each quality it takes, e.g. `"produce": {"standard": 6, "good": 4}`; each quality is a **line**, bought on its own. Good and Enhanced meals and furniture take a Standard base plus some of each quality up to their own (an Enhanced meal: 4 Standard + 3 Good + 3 Enhanced baskets for 6 meals); groceries take a single line at their own quality, since a bag is the produce repacked. The outside market sells every quality of produce and timber, so every line can always be filled.
+
+- **Size** caps output at the most units a day; with the labour line it sets how many workers it can use.
+- **Efficiency** = staff wellbeing × the input quality factor. Every line of the recipe, labour included, is divided by it: at 80% efficiency a unit takes 1/0.8 of each input and worker-day. Each line's factor is +10% per level above the quality it expects and −50% per level below (two levels below can't be used), blended over whatever filled it; the business's input quality factor is its **worst** line. There are no economies of scale for now.
+- **Output** is the smallest of size, staff × efficiency ÷ worker-days per unit, and what the inputs that arrived allow. A business with no workers makes nothing. Efficiency never changes the quality of what it makes.
+- **Utilities** (power, water, transport) are ordinary businesses whose goods have no quality. Several can compete, and all three can be imported or exported (spare output is exported). Utilities get first call on each other's output and on imports, so a shortage or a supply disruption can't take out water. Buyers take the cheapest local utility with room first, then imports. Because local utilities feed each other, what each can make is solved jointly each day; if a disruption cuts imports and local utilities can't cover demand, every buyer gets the same share.
+
+By themselves, new groceries open only at Standard and restaurants only at Good or Enhanced; the player can open any quality. At the same quality a meal is just groceries plus labour, so it could never compete; eating out is how households get better food. The recipes for the other qualities stay in the config, unused.
+
+### Buying
+
+There is one buying rule: everyone buys the cheapest way to get what they actually want.
+
+- **Businesses** rank every source of a material, local or imported, by its cost per unit of *their output*: (labour + other inputs + the material at its price) ÷ the efficiency it would run at with that source. A better quality is worth its premium only if the extra efficiency saves more than it costs; a worse quality only if its discount beats the penalty.
+- **Households** choose a quality mix by satisfaction per dollar within a budget (see Food), and a place within a quality by appeal: `−3·log(price) + 3·satisfaction + their own lasting taste`, with a switching cost of 0.15 for a shop and 0.6 for a home.
+
+### Planned production (shops and restaurants)
+
+Shops and restaurants decide each morning how much to make, before customers arrive. They aim for the forecast (a week's average of customers, served or turned away) plus a nudge set by the margin. A missed sale costs the margin; a wasted unit costs its inputs (wages are paid either way). So a high-margin business makes a little extra and a low-margin one a little less. Nothing carries over: leftovers are wasted, and customers beyond the plan are turned away. Being "sold out", which raises prices and triggers hiring, only counts customers turned away while the business was making all it could. Utilities, homes, farms and exporters still produce on demand. Day-to-day demand noise is left to the future spatial layer (distance, traffic).
+
+### Pricing
+
+The same rule applies to every seller: businesses, utilities and landlords.
+
+- **Unit cost** = the recipe's ideal cost (labour at its wage + every other input at today's prices) ÷ efficiency. A utility also counts idle staff time, since it can't hire part of a worker. For homes: the daily upkeep. There is no capital charge: profit comes from the markup.
+- **Target price** = unit cost × (1 + markup). The price moves towards the target by up to 0.3% a day.
+- It goes **above** the target only while **sold out**: customers want more than 5% of its capacity beyond what it can supply.
+- It goes **below** the target only while under 60% of capacity is used and a same-quality rival exists, and never below cost.
+- **Exporters** take the world price for their quality, because the outside world buys any amount.
+- **Wages** are the price of labour. A vacancy unfilled for more than 5 days raises the wage, and the wage drifts back to base otherwise.
+
+Premiums between qualities are not set anywhere: they come from the recipes (more and better inputs, more labour) and from what households will pay.
+
+### Needs and wellbeing
+
+- **Households need** a night of shelter, their portions of food, and a unit of power, a unit of water and a trip each day.
+- **Shelter and food meet their needs by quality.** A night in a Poor flat meets 40% of the need for shelter.
+- **Food and wants.** Each household draws once how many portions it eats (2–4) and its attitudes: how often it eats out, and how much it likes Asian food, French food, coffee and Good food. Goods carry tags of what they satisfy: a bag is a portion plus home cooking; a meal is a portion plus eating out plus its cuisine (homestyle, French, Asian, café); a café cup is coffee. Quality scales each tag (0.6 / 0.75 / 0.9 / 1.0), so a Poor Asian meal meets 0.6 of an Asian want.
+- **Wants** are a counted list per household, each on a Maslow-style level that sets its weight (portions 1, home cooking 0.3, meals out 0.45, coffee 0.5, Good food 0.6, Asian 0.65, French 0.7). A want's value is weight × amount × a curve that flattens as it fills; weekly wants (cuisines, Good food) count the last 7 days. Higher wants become possible after enough days in town, enough income and with the always-on wants met, then grow stronger each time they're tried (starting households begin at full strength).
+- **Shopping** is one greedy rule: fill every portion with the best value per dollar, then make the single swap (or add or drop a coffee) with the most value per extra dollar, while it beats the household's value of money (its own draw, scaled by $100 ÷ income) and fits the budget. A Poor Asian meal is bought by someone who wants Asian food when it's the only Asian food in town.
+- **Attitudes drift very slowly.** Residents keep their attitudes; newcomers draw from a blend of the residents' average and an outside culture that random-walks slowly (in log terms), so a town's tastes change only as people come and go.
+- **Wellbeing** (a worker's speed) = 85% basic needs (shelter, portions × quality, power, water, transport) + 15% contentment (how well the other wants are met), smoothed over about 10 days. Low contentment also makes an out-of-work household more likely to leave.
+
+### Homes
+
+- **Every home is built to a quality: its quality cap.** A block can be built Poor, Standard, Good or Enhanced, and better homes cost more to build.
+- **Upkeep is a fixed daily cost** in parts, by built quality, paid by the owner whether or not the home is occupied. Rent = upkeep × (1 + markup).
+- **Unpaid upkeep lets condition fall.** The home drops one level below 70% condition and another below 40%. Households pay upkeep when they can afford it. Outside owners pay only half, so their blocks slowly run down.
+- **Repairs** bring condition back to 100%, never above the built quality. Any owner repairs when the quality regained pays back the cost within 540 days. For an owner-occupier, the value is what that much extra satisfaction would cost to rent. Outside owners only patch a home up when it's nearly derelict.
+- Renters move to better value when a home is free.
+
+### The slow layer (30-day averages)
+
+- **Hiring:** a business hires when workers limit its output, it isn't losing money, one more worker would pay for themselves at its wage, and the extra output would sell. In town that means it keeps selling out; a business that can export hires while it makes good money. Utilities also hire ahead of demand when they sell over 90% of what they can make, and quickly while the town is short of what they make. It can hire up to the workers its size allows.
+- **Wages move in steps.** A new business offers 25% under the lowest wage paid in town, so when people are out of work its jobs fill cheaply and the town's wages drift down. Every 5 days nobody takes a job it raises its offer 10%, up to 85% of what each worker brings in (what it expects to sell × its margin before wages, shared over its staff; an exporter can sell everything it makes). A job unfilled for 60 days is withdrawn. A business that's losing money, or pays more than each worker brings in, cuts its wage 10% at most once a month (never below the starting offer); every worker then checks the open jobs and leaves for one paying 10% more. An employer matches a better offer only if it could pay all the staff it employs or wants that much and still make money. Each sector's base wage is now only the starting town's wage and a first guess for estimates.
+- **Layoffs:** it lays off one worker when losing money (except a utility while the town is short of what it makes), or to make less: when the last worker's output isn't worth their wage (one fewer could still make everything the town buys, and anything extra would only be exported at a price that, less inputs, doesn't cover the wage).
+- **Closure:** it closes after 30 days of losses with more than $800 of debt, or after 60 days with nobody willing to work there. A local owner pays its debts first, from cash and then bank savings; outside creditors write off the rest. A business with no staff starts again from one worker; it offers 12% over the town's median wage to tempt someone across only when it has to (nobody is out of work and no home is free for a newcomer), and only if it can afford to. When a utility closes, its customers buy from outside.
+- **Entry:** new businesses only open by themselves when someone could work there: more people out of work plus room for newcomers than jobs already open. Restaurants open when the town has none (meals can't be imported); shops and restaurants also open when every one of a quality is full. Shops, restaurants and farms also open, occasionally, when a quality nobody in town makes looks profitable. A new business picks the quality with the best expected profit, judged by asking the buyers' own rules: households' diet planners for food, and buyers' source rankings for materials.
+- **Households:** 3% a day reconsider where they shop, eat and live, and whether a better-paid job is open.
+- **Migration:** after 20 days out of work, a household has a daily chance of leaving town: 4% when broke, falling as its savings cover more days of its cost of living, to 0.4% once they cover 60 days. Owners (of an open business or homes they rent out) live off profits and rent and never leave for want of a job. When a job and a home are both free, someone moves in: each open job has an 8% chance a day of drawing a newcomer.
+- **Savings:** savings above $1,500 drift to a bank out of town; they come back when cash in hand falls below $150, and can be drawn on to invest.
+
+### The outside world
+
+- **Local-only goods** (meals and shelter) are never traded with the outside world. Groceries can be imported (Poor and Standard only, so eating out stays the way to better food) but not exported. Everything else trades both ways, with haulage (10%) on outside trade only: the town imports at the outside price + haulage and exports at the outside price − haulage. A business that can export prices locally between the two, so local trade wins first and only the surplus is exported.
+- **The town pulls on outside prices.** Its net imports of a good (a 30-day average) multiply the price by e^(net imports ÷ depth). Each run draws a depth per good. Oil, power, water and transport markets are shallow, so a town that keeps buying oil pays noticeably more, and one that floods the market with power drives its own export price down; produce, timber, furniture and parts markets are deep, so export industries aren't crushed by their own volume.
+- **Price indices.** Each good's outside price drifts with an index. Power, transport and water follow the energy (oil) index only for their oil share (50%, 35%, 10%), so an oil spike raises their outside price by less than it raises oil, and a power plant no longer profits from an oil shock.
+- A business whose good can be exported makes all it can **while the outside price covers a unit's inputs** (wages are paid anyway). It sells in town at no less than the outside price and exports the rest. When exporting stops paying, it makes only what the town buys, loses money, and in time lays people off.
+- World prices drift about 1.5% a day. A shock moves the level they drift towards, which recovers over about 300 days.
+- **Shocks are meant to hurt.** A timber crash cuts the timber price level to 35%; an oil spike multiplies the energy level by 2.5 (energy is a small share of most costs, so it mostly hits bills and the utilities).
+
+### Interface principles
+
+- **A searchable recipe book** lists every recipe as a card (inputs per unit → product), who in town uses it, its ideal cost, and each user's chain from ideal cost ÷ efficiency × markup to price.
+- **One price board** shows every good quality by quality: the cheapest price in town, the outside price, an 18-month sparkline of both, and net trade per quality (← imports, → exports).
+- **The player can open any kind of business at any quality with a recipe**, or let it pick its most profitable quality. Players can also build flats at any quality. Debug buttons force a business closed or add a worker.
+
+- **A business reads like its recipe, drawn.** Input boxes (the total used today, filled to the share of demand met, red when short) flow into an **efficiency** gauge, then into an output box (made today). Under the gauge, a visual breakdown: the staff's faces and wellbeing × the input quality chip (used → expected) = efficiency. A capacity bar shows made / can make today / max (size). Then a **Supply | Demand** panel (units made, crossed out if wasted, against customers, filled if served and hollow if turned away), worker slots (filled = staff, outline = an open job listed as "Now hiring · $X/day", red = a job it isn't hiring for) and a face per worker, with a "new" tag for 30 days. Then the price with its 30-day trend arrow, yesterday's ledger (bought, wages, sold in town or exported, net), the business (cash, owner), and the log. 
+- **Numbers first; what and why, not how.** Other views keep the shape: name, key numbers, one status sentence, details, decisions.
+- **The recipe card adds up.** Each row is quantity actually used × price = cost, so the rows sum to the unit cost, and the footer compares it with the price. Below that is today's output and its one limit: customers, size, staff, or an input.
+- **Details only when they matter.** Shortages show as red input boxes; what makes up efficiency is drawn, not written.
+- **Qualities look the same everywhere.** On the map and in the panel: − Poor (faded, red), Standard (plain), + Good (green), ++ Enhanced (purple).
+- **Model rules live in "How the model works" and "All the numbers"**, not in the inspector.
+
+### Behaviour seen in test runs
+
+These are typical outcomes across random seeds, not guarantees:
+
+- A price ladder emerges: Standard groceries about $6.50, Good meals about $20, Enhanced meals $35–50.
+- An Enhanced restaurant usually opens. Without Enhanced produce it runs at about 40% efficiency on Good produce, and its prices are high.
+- A timber crash in a one-industry town still tends to spiral, and opening workshops first usually lets the town ride it out.
+- A local Standard farm can't undercut imported Standard produce at its markup, so farms survive by supplying the qualities the world doesn't sell, or barely.
+- Outside-owned rental blocks run down to Poor, while locally owned ones get renovated.
+- Local utilities usually survive, undercutting imported power, water and transport. If wages rise far enough, imports win and the local utility closes.
+- Opening many businesses at once causes a labour shortage. Arrivals need a free home as well as a job, so wages keep rising until someone builds homes.
+
+## Part 3: Limitations and open questions
+
+- **Many numbers are judgement calls.** Examples include the quality satisfactions, the input-quality factors, the 5% and 60% pricing thresholds, 1.5 meals a day eaten out, and the 15% variation between businesses. All live in `config/` and are listed in the page's "All the numbers" panel; none are derived from data.
+- **Travel and cooking have no time cost.** A trip is a transport unit with a price, and the only reason to cook rather than eat out is the 1.5-meals cap and the qualities each kind of shop is allowed. A household time budget would be the next step, and would let groceries and restaurants overlap in quality.
+- **Labour has no quality.** Education would be its quality.
+- **Size is fixed.** Businesses can't expand, so economies of scale only come from their size at opening.
+- **No government, so no taxes, funds or politics.** The fund-accounting and political designs in Part 1 are unimplemented.
+- **No space.** There's no land value, accessibility or commuting, so the bid-rent and accessibility ideas are unimplemented.
+- **Exporters are price takers.** The world buys any amount at its price, so workshops compete for labour and timber but not for buyers.
+- **Rents.** Rents are upkeep plus a markup whose level is an assumption, so building costs are never recovered through rent. Housing scarcity enters only through the sold-out rule.
+- **Labour is lumpy.** A business pays whole workers. Shops and restaurants let a worker go when one fewer could still make everything customers buy; utilities instead price in their idle staff time (from the day they open).
+- **Exporters set wages.** The outside world buys any amount, so in a full town wages get bid up towards what an exporting worker earns, about $180 a day in logging. A farm worker earns about $90, so farms struggle unless new homes bring in more workers. That's comparative advantage, and housing is the lever.
+- **Calibration.** Prices, wages and recipe amounts were tuned so the starting town is roughly stable, not to match any real town.
+- **Averages warm up.** A business's 30-day averages are plain averages of its days so far until it's 30 days old, so a new business isn't judged on a month of zeros.
+
+### Version history
+
+1. **v1:** households, businesses, three services, a World node, money as dots.
+2. **v2:** competition between firms, prices, decision reasons.
+3. **v3:** needs with icons, world prices, outside suppliers and trip costs.
+4. **v4:** food from meals or groceries, efficiency, and service quality, plus the supply disruption.
+5. **v5:** recipes, quality-weighted needs, housing condition and renovation, goods shown as icons.
+6. **v6:** oil as an explicit input to Power and Transport.
+7. **v7:** one unit-price system, one pricing rule set, buying by value, and uncapped utilities.
+8. **v8:** per-business set-ups, a straight-line productivity curve, no quality clamp, cost-plus-markup pricing, and the "All the numbers" panel.
+9. **v9:** core restructured into named phases; food as a fixed number of portions chosen for quality within a budget; savings drawn back from the bank when cash runs low.
+10. **v10:** quality levels with quality recipes and per-quality prices; utilities as ordinary businesses that compete with imports; no capital charge; size and efficiency (staff wellbeing × input quality); new businesses choose a quality by expected profit; every recipe and setting read from `config/*.json`; a numbers-first inspector; quality marks on the map instead of money dots; homes built to a quality with fixed upkeep; any business at any quality; one price board.
+11. **v11:** recipes as whole-number batches with compressing qualities (3 logs → 1 chair; timber, parts and produce re-unitised); config as JSON with comments; each household draws its own portions and eating-out limit; leaving town as a daily chance; only meals and homes local-only; wages capped at 85% of what a worker brings in, judged on expected sales; utilities hire ahead of demand; prices under cost catch up faster; averages warm up instead of starting at zero; "quality" replaces "tier" throughout; recipes list inputs per quality as lines (better meals and furniture take Standard plus each quality up to their own), with the worst line setting efficiency; entry counts jobs already open; arrivals scale with open jobs.
+12. **v12:** a blended wants model (tagged goods, counted wants on Maslow levels, one value-per-dollar planner, unlocks by time, income and trying), specialist restaurants (bistro, noodle bar, café) with a two-product café kitchen, slowly drifting attitudes, wellbeing as 85% basics + 15% contentment, a moderately diminishing quality curve; outside prices follow oil only by their oil share, energy markets are shallow, and exporting stops when it doesn't cover inputs. Wages start 25% under the town's lowest and move in 10% steps (raises while unfilled, cuts when unaffordable, with staff free to quit); businesses lay off to make less when the last worker's output isn't worth their wage.

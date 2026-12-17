@@ -1,0 +1,167 @@
+// What the economy is made of: quality levels, goods, recipes, business set-ups, homes and the outside world.
+// This is JSON with comments (// and /* */) and trailing commas allowed.
+{
+  // mark is drawn above a good's icon on the map and next to its quality name.
+  // satisfaction is diminishing: each level up adds less (Poor food still does most of the job of feeding you).
+  "qualities": [
+    {"key": "poor",     "label": "Poor",     "satisfaction": 0.6,  "mark": "−"},
+    {"key": "standard", "label": "Standard", "satisfaction": 0.75, "mark": ""},
+    {"key": "good",     "label": "Good",     "satisfaction": 0.9,  "mark": "+"},
+    {"key": "enhanced", "label": "Enhanced", "satisfaction": 1.0,  "mark": "++"}
+  ],
+
+  // Input quality factor in efficiency, by how many quality levels an input is above (+) or below (-) the quality the recipe expects:
+  // +10% per level above, -50% per level below, so two levels below can't be used. Efficiency = staff wellbeing × this.
+  // Gaps beyond the table use its end values.
+  "inputQualityYield": {"-3": 0, "-2": 0, "-1": 0.5, "0": 1.0, "1": 1.1, "2": 1.2, "3": 1.3},
+
+  // Every good has a unit. Goods with a quality come in quality levels, each with its own price; the rest are the same whoever makes
+  // them. 'meets' names the household need a good satisfies; 'eatenOut' marks the food eaten away from home (limited per
+  // household, see food.wants in settings).
+  "goods": {
+    "shelter":   {"icon": "🏠", "label": "Shelter",   "unit": "night",      "hasQuality": true},
+    "groceries": {"icon": "🧺", "label": "Groceries", "unit": "bag",        "hasQuality": true,  "meets": "food"},
+    "meals":     {"icon": "🍲", "label": "Meals",     "unit": "meal",       "hasQuality": true,  "meets": "food", "eatenOut": true},
+    // sold only by cafés, as a second product from the kitchen (see specs.cafe.secondary), at the café's quality; local only
+    "coffee":    {"icon": "☕", "label": "Coffee",    "unit": "cup",        "hasQuality": true},
+    "power":     {"icon": "⚡", "label": "Power",     "unit": "unit",       "hasQuality": false, "meets": "power"},
+    "water":     {"icon": "💧", "label": "Water",     "unit": "unit",       "hasQuality": false, "meets": "water"},
+    "transport": {"icon": "🚌", "label": "Transport", "unit": "trip",       "hasQuality": false, "meets": "transport"},
+    "labour":    {"icon": "👷", "label": "Labour",    "unit": "worker-day", "hasQuality": false},
+    "produce":   {"icon": "🥕", "label": "Produce",   "unit": "basket",     "hasQuality": true},
+    "timber":    {"icon": "🪵", "label": "Timber",    "unit": "log",        "hasQuality": true},
+    "furniture": {"icon": "🪑", "label": "Furniture", "unit": "piece",      "hasQuality": true},
+    "oil":       {"icon": "🛢️", "label": "Oil",       "unit": "barrel",     "hasQuality": false},
+    "parts":     {"icon": "🔧", "label": "Parts",     "unit": "box",        "hasQuality": false}
+  },
+
+  // Recipes are written as batches: 'labour' worker-days plus 'inputs' make 'output' units (output defaults to 1).
+  // Most are one worker's day: "1 worker packs 30 bags from 30 baskets, 1 power, ½ water and 1 transport".
+  // labour 0 = needs no worker (homes). An input with a quality lists how much of each quality it takes, e.g.
+  // "produce": {"standard": 6, "good": 4}; a plain number means the recipe's own quality. Each quality is a line, bought on
+  // its own; a line filled with better quality gets +10% a level, worse −50% a level (inputQualityYield), and the WORST line
+  // sets the business's input quality factor. Efficiency = staff wellbeing × that factor, and divides every line, labour
+  // included: at 80% efficiency a batch needs 1/0.8 of each input and worker-day.
+  // Better meals and furniture take a Standard base plus some of each quality up to their own (Enhanced: Standard + Good +
+  // Enhanced), and compress more input into each unit: a Poor chair takes 2 logs, an Enhanced one 5.
+  "recipes": {
+    "logging": {"makes": "timber", "qualities": {
+      "poor":     {"labour": 1, "output": 20, "inputs": {"power": 1, "water": 0.5, "transport": 0.5}},
+      "standard": {"labour": 1, "output": 16, "inputs": {"power": 1, "water": 0.5, "transport": 0.5}},
+      "good":     {"labour": 1, "output": 12, "inputs": {"power": 1, "water": 0.5, "transport": 0.5}}
+    }},
+    "workshop": {"makes": "furniture", "qualities": {
+      "poor":     {"labour": 0.75, "inputs": {"timber": {"poor": 2},                                   "power": 1, "water": 0.5, "transport": 0.5}},
+      "standard": {"labour": 1,    "inputs": {"timber": {"standard": 3},                               "power": 1, "water": 0.5, "transport": 0.5}},
+      "good":     {"labour": 1.25, "inputs": {"timber": {"standard": 2, "good": 2},                    "power": 1, "water": 0.5, "transport": 0.5}},
+      "enhanced": {"labour": 1.75, "inputs": {"timber": {"standard": 2, "good": 2, "enhanced": 1},     "power": 1, "water": 0.5, "transport": 0.5}}
+    }},
+    // No seed: a worker-day of farming takes the same power, water and transport at every quality; better crops just yield less.
+    "farm": {"makes": "produce", "qualities": {
+      "poor":     {"labour": 1, "output": 80, "inputs": {"power": 1, "water": 1.5, "transport": 1}},
+      "standard": {"labour": 1, "output": 50, "inputs": {"power": 1, "water": 1.5, "transport": 1}},
+      "good":     {"labour": 1, "output": 35, "inputs": {"power": 1, "water": 1.5, "transport": 1}},
+      "enhanced": {"labour": 1, "output": 25, "inputs": {"power": 1, "water": 1.5, "transport": 1}}
+    }},
+    // A grocery bag is the produce, repacked: one line, at the bag's own quality.
+    // (Standard produce in a Poor bag runs at ×1.1; Poor produce can't go in a Good bag.)
+    "grocery": {"makes": "groceries", "qualities": {
+      "poor":     {"labour": 1, "output": 40, "inputs": {"produce": {"poor": 30},     "power": 1, "water": 0.5, "transport": 1}},
+      "standard": {"labour": 1, "output": 30, "inputs": {"produce": {"standard": 30}, "power": 1, "water": 0.5, "transport": 1}},
+      "good":     {"labour": 1, "output": 20, "inputs": {"produce": {"good": 25},     "power": 1, "water": 0.5, "transport": 1}},
+      "enhanced": {"labour": 1, "output": 16, "inputs": {"produce": {"enhanced": 24}, "power": 1, "water": 0.5, "transport": 1}}
+    }},
+    // A Poor meal is cheap bulk food (half a basket, served fast): the budget option. Better meals take a Standard base.
+    "restaurant": {"makes": "meals", "qualities": {
+      "poor":     {"labour": 1, "output": 30, "inputs": {"produce": {"poor": 15},                             "power": 1, "water": 0.5, "transport": 0.5}},
+      "standard": {"labour": 1, "output": 12, "inputs": {"produce": {"standard": 12},                         "power": 1, "water": 0.5, "transport": 0.5}},
+      "good":     {"labour": 1, "output": 8,  "inputs": {"produce": {"standard": 6, "good": 4},               "power": 1, "water": 0.5, "transport": 0.5}},
+      "enhanced": {"labour": 1, "output": 6,  "inputs": {"produce": {"standard": 4, "good": 3, "enhanced": 3}, "power": 1, "water": 0.5, "transport": 0.5}}
+    }},
+    "power":     {"makes": "power",     "labour": 1, "output": 40, "inputs": {"oil": 4,    "water": 0.5, "transport": 0.5}},
+    "water":     {"makes": "water",     "labour": 1, "output": 30, "inputs": {"parts": 10, "power": 3,   "transport": 0.5}},
+    "transport": {"makes": "transport", "labour": 1, "output": 30, "inputs": {"oil": 2,    "power": 1.5, "water": 0.5}},
+    // Upkeep per home per day, by the quality the home was BUILT to, paid by the owner whether or not it's occupied.
+    "residence": {"makes": "shelter", "qualities": {
+      "poor":     {"labour": 0, "inputs": {"parts": 0.5}},
+      "standard": {"labour": 0, "inputs": {"parts": 1}},
+      "good":     {"labour": 0, "inputs": {"parts": 1.5}},
+      "enhanced": {"labour": 0, "inputs": {"parts": 2}}
+    }}
+  },
+
+  // Restaurant specialities: the restaurant recipe of its quality (outputFactor 1 = the same batch), plus extraInputs a
+  // batch. cuisine = what kind of meal it serves (a plain restaurant serves homestyle); fills = the want it opens to serve.
+  // secondary = a second product from the same kitchen: each unit takes 'share' of a meal's kitchen time and ingredients and
+  // is priced at 'share' of the meal price. A café's cup of coffee is a quarter of a meal.
+  "specs": {
+    "bistro": {"label": "Bistro",     "cuisine": "french",    "fills": "french", "outputFactor": 1, "extraInputs": {}, "names": ["Bistro", "Le Petit Coin", "Chez Marie"], "emojis": ["🥖", "🍷", "🧀"]},
+    "noodle": {"label": "Noodle bar", "cuisine": "asian",     "fills": "asian",  "outputFactor": 1, "extraInputs": {}, "names": ["Noodle bar", "Wok & Roll", "Pho House"], "emojis": ["🍜", "🥢", "🍱"]},
+    "cafe":   {"label": "Café",       "cuisine": "homestyle", "fills": "coffee", "outputFactor": 1, "extraInputs": {}, "secondary": {"good": "coffee", "share": 0.25}, "names": ["Café", "Bean There", "The Daily Grind"], "emojis": ["☕", "🥐", "🍰"]}
+  },
+
+  // Each kind of business: the qualities new businesses consider opening at by themselves (the player can open any quality that
+  // has a recipe), and its typical set-up. size = the most units it can make a day (null = unlimited); with the recipe it
+  // sets how many workers it can use. openingCost = what an investor puts in to open one. New businesses vary around these
+  // values unless vary is false. Groceries stop at Standard and restaurants start at Good, so eating out is how households
+  // get better food: at the same quality a meal is just groceries plus labour, so it could never compete.
+  "sectors": {
+    "logging":    {"label": "Logging",    "emoji": "🌲", "qualities": ["standard"], "vary": false, "names": ["Logging Co.", "Pine Ridge Timber", "North Woods"], "emojis": ["🌲", "🪵", "🌳"],
+                   "profile": {"size": 112, "baseWage": 118, "markup": 0, "openingCost": 2500}},
+    "workshop":   {"label": "Workshop",   "emoji": "🪑", "qualities": ["standard", "good", "enhanced"], "vary": true, "names": ["Oak Workshop", "Birch Joinery", "Pine & Co.", "Cedar Works"],
+                   "profile": {"size": 4, "baseWage": 90, "markup": 0, "openingCost": 1200}},
+    // specs: the specialities a new restaurant may open as by itself, with the qualities each considers (see recipes.specs)
+    "restaurant": {"label": "Restaurant", "emoji": "🍽️", "qualities": ["good", "enhanced"], "specs": {"noodle": ["poor", "standard"], "bistro": ["good"], "cafe": ["standard", "good"]}, "vary": true, "names": ["Diner", "Grill", "Canteen", "Taco stand", "Pizzeria"], "emojis": ["🍔", "🥩", "🥘", "🌮", "🍕"],
+                   "profile": {"size": 36, "baseWage": 70, "markup": 0.4, "openingCost": 900}},
+    "grocery":    {"label": "Grocery",    "emoji": "🛒", "qualities": ["standard"], "vary": true, "names": ["Grocery", "Corner shop", "Market hall", "Food co-op"], "emojis": ["🛒", "🏪", "🧺", "🏬"],
+                   "profile": {"size": 90, "baseWage": 72, "markup": 0.25, "openingCost": 900}},
+    "farm":       {"label": "Farm",       "emoji": "🌾", "qualities": ["standard", "good", "enhanced"], "vary": true, "names": ["Hill Farm", "River Farm", "Orchard", "Market garden"], "emojis": ["🌾", "🚜", "🍎", "🥬"],
+                   "profile": {"size": 150, "baseWage": 80, "markup": 0.25, "openingCost": 1000}},
+    "power":      {"label": "Power",      "emoji": "⚡", "service": true, "vary": false, "names": ["Power Co.", "Riverside Power", "Hilltop Solar"], "emojis": ["⚡", "🔌", "☀️"],
+                   "profile": {"size": 120, "baseWage": 100, "markup": 0.25, "openingCost": 3000}},
+    "water":      {"label": "Water",      "emoji": "💧", "service": true, "vary": false, "names": ["Water Works", "Spring Water", "Lakeside Water"], "emojis": ["💧", "🚰", "🌊"],
+                   "profile": {"size": 120, "baseWage": 85, "markup": 0.25, "openingCost": 3000}},
+    "transport":  {"label": "Transport",  "emoji": "🚌", "service": true, "vary": false, "names": ["Bus Co.", "Town Taxis", "Ferry Co."], "emojis": ["🚌", "🚕", "⛴️"],
+                   "profile": {"size": 120, "baseWage": 95, "markup": 0.25, "openingCost": 3000}}
+  },
+
+  // Every home is built to a quality: its quality cap. Paid upkeep keeps it there; unpaid upkeep lets its condition fall, and
+  // it drops one level below each threshold in qualityDrops. A repair brings condition back to 100%, never above the built quality.
+  // Rent = upkeep × (1 + markup).
+  "homes": {
+    "qualityDrops": [0.7, 0.4],
+    "buildCostPerHome": {"poor": 400, "standard": 700, "good": 1100, "enhanced": 1600},
+    "markupFlat": 1.0,
+    "markupHouse": 0
+  },
+
+  // The outside market trades any amount of every good except the local-only ones (meals and homes). Its price is the base
+  // × a drifting index × the town's own pull on it (see depth). Haulage sits on outside trade only, both ways: the outside
+  // sells to the town at the price + haulage and pays the town the price − haulage. Trade inside the town has no haulage.
+  // importOnly goods are sold to the town but never bought from it (a shop doesn't export). Outside groceries come only at
+  // the qualities listed (Poor and Standard), so eating out stays the way to better food. 
+  "world": {
+    "haulage": 0.1,
+    "localOnly": ["meals", "shelter", "coffee"],
+    "importOnly": ["groceries"],
+    "prices": {
+      "produce":   {"poor": 2.5, "standard": 3.5, "good": 5, "enhanced": 7},
+      "groceries": {"poor": 6,   "standard": 9},
+      "timber":    {"poor": 10,  "standard": 13,  "good": 18, "enhanced": 24},
+      "furniture": {"poor": 160, "standard": 230, "good": 320, "enhanced": 440},
+      "oil": 30, "parts": 2.5, "power": 11, "water": 8, "transport": 9
+    },
+    // How deep the outside market is for each good: the town's net imports (units a day, 30-day average, all qualities together)
+    // multiply its price by e^(net imports ÷ depth), so exporting a lot pushes the price down and importing a lot pushes it
+    // up: a town that keeps buying 20 barrels of oil a day at depth 200 pays about 10% more. Each run draws a depth between
+    // the two numbers.
+    "depth": {
+      "produce": [400, 1100], "groceries": [300, 900], "timber": [600, 1800], "furniture": [20, 60], "parts": [700, 2200],
+      "oil": [100, 300], "power": [200, 500], "water": [150, 400], "transport": [150, 400]
+    },
+    // which drifting price index each good follows. [index, share] follows it only for that share of its price, the rest
+    // staying put: power's outside price is about half oil, so an oil spike of +50% lifts it by +25%, not +50%.
+    "index": {"produce": "food", "groceries": "food", "timber": "timber", "furniture": "furniture", "oil": "energy", "parts": "parts",
+              "power": ["energy", 0.5], "water": ["energy", 0.1], "transport": ["energy", 0.35]}
+  }
+}

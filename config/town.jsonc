@@ -1,0 +1,752 @@
+{
+ // Starting towns. 'default' is the one the page opens with. In each town, owners and landlords are 'world', 'occupant' (an owner-occupier) or 'household:N' (the Nth household, counting from 0); jobs name a business by its ref.
+ "default": "riverside",
+ "towns": {
+  "riverside": {
+   "label": "Riverside (26 households, a mixed economy)",
+   "welcome": "Welcome to Riverside: twenty-six households, a sawmill, a joinery, two farms and room to grow.",
+   // A bigger, richer town with spare homes (so newcomers can arrive for new jobs), two farms supplying the food businesses, a workshop, and some savings in every household.
+   "firms": [
+    {
+     "ref": "power",
+     "sector": "power",
+     "x": 0.3,
+     "y": 0.08,
+     "cash": 2500,
+     "owner": "world"
+    },
+    {
+     "ref": "water",
+     "sector": "water",
+     "x": 0.5,
+     "y": 0.08,
+     "cash": 2500,
+     "owner": "household:3"
+    },
+    {
+     "ref": "transport",
+     "sector": "transport",
+     "x": 0.7,
+     "y": 0.08,
+     "cash": 2500,
+     "owner": "household:4"
+    },
+    {
+     "ref": "logging",
+     "sector": "logging",
+     "quality": "standard",
+     "x": 0.86,
+     "y": 0.24,
+     "cash": 2500,
+     "owner": "world"
+    },
+    {
+     "ref": "workshop",
+     "sector": "workshop",
+     "quality": "standard",
+     "x": 0.7,
+     "y": 0.34,
+     "cash": 2000,
+     "exact": true,
+     "owner": "household:5"
+    },
+    {
+     "ref": "farm",
+     "sector": "farm",
+     "quality": "standard",
+     "x": 0.62,
+     "y": 0.72,
+     "cash": 2000,
+     "exact": true,
+     "owner": "world"
+    },
+    {
+     "ref": "orchard",
+     "sector": "farm",
+     "quality": "good",
+     "x": 0.8,
+     "y": 0.62,
+     "cash": 2000,
+     "exact": true,
+     "owner": "household:6"
+    },
+    {
+     "ref": "grocery",
+     "sector": "grocery",
+     "quality": "standard",
+     "x": 0.48,
+     "y": 0.88,
+     "cash": 2000,
+     "taste": 0,
+     "exact": true,
+     "owner": "household:2"
+    },
+    {
+     "ref": "diner",
+     "sector": "restaurant",
+     "quality": "good",
+     "x": 0.52,
+     "y": 0.5,
+     "cash": 2000,
+     "taste": 0.25,
+     "exact": true,
+     "owner": "household:0"
+    }
+   ],
+   "homes": [
+    {
+     "name": "Elm block",
+     "emoji": "🏢",
+     "x": 0.1,
+     "y": 0.3,
+     "cap": 6,
+     "tenure": "rent",
+     "built": "standard",
+     "condition": 0.95,
+     "landlord": "household:0"
+    },
+    {
+     "name": "Harbour flats",
+     "emoji": "🏢",
+     "x": 0.27,
+     "y": 0.44,
+     "cap": 6,
+     "tenure": "rent",
+     "built": "standard",
+     "condition": 0.6,
+     "landlord": "world"
+    },
+    {
+     "name": "Maple flats",
+     "emoji": "🏢",
+     "x": 0.1,
+     "y": 0.62,
+     "cap": 5,
+     "tenure": "rent",
+     "built": "good",
+     "condition": 0.95,
+     "landlord": "household:3"
+    },
+    {
+     "name": "Oak court",
+     "emoji": "🏢",
+     "x": 0.24,
+     "y": 0.25,
+     "cap": 6,
+     "tenure": "rent",
+     "built": "standard",
+     "condition": 0.9,
+     "landlord": "household:7"
+    },
+    {
+     "name": "Birch row",
+     "emoji": "🏢",
+     "x": 0.36,
+     "y": 0.7,
+     "cap": 4,
+     "tenure": "rent",
+     "built": "poor",
+     "condition": 0.9,
+     "landlord": "world"
+    },
+    {
+     "name": "House 1",
+     "emoji": "🏠",
+     "x": 0.07,
+     "y": 0.89,
+     "cap": 1,
+     "tenure": "own",
+     "built": "good",
+     "condition": 0.95,
+     "landlord": "occupant"
+    },
+    {
+     "name": "House 2",
+     "emoji": "🏠",
+     "x": 0.2,
+     "y": 0.9,
+     "cap": 1,
+     "tenure": "own",
+     "built": "standard",
+     "condition": 0.95,
+     "landlord": "occupant"
+    },
+    {
+     "name": "House 3",
+     "emoji": "🏠",
+     "x": 0.32,
+     "y": 0.88,
+     "cap": 1,
+     "tenure": "own",
+     "built": "enhanced",
+     "condition": 0.95,
+     "landlord": "occupant"
+    },
+    {
+     "name": "House 4",
+     "emoji": "🏠",
+     "x": 0.07,
+     "y": 0.08,
+     "cap": 1,
+     "tenure": "own",
+     "built": "good",
+     "condition": 0.95,
+     "landlord": "occupant"
+    },
+    {
+     "name": "House 5",
+     "emoji": "🏠",
+     "x": 0.18,
+     "y": 0.08,
+     "cap": 1,
+     "tenure": "own",
+     "built": "standard",
+     "condition": 0.9,
+     "landlord": "occupant"
+    }
+   ],
+   "householdNames": [
+    "Ada",
+    "Ben",
+    "Cleo",
+    "Dev",
+    "Edie",
+    "Finn",
+    "Gus",
+    "Hana",
+    "Ivo",
+    "Jun",
+    "Kit",
+    "Lola",
+    "Milo",
+    "Nia",
+    "Oren",
+    "Pia",
+    "Quin",
+    "Rosa",
+    "Sol",
+    "Tess",
+    "Uma",
+    "Vic",
+    "Wren",
+    "Xan",
+    "Yuri",
+    "Zoe"
+   ],
+   "businessSpots": [
+    [
+     0.42,
+     0.22
+    ],
+    [
+     0.6,
+     0.22
+    ],
+    [
+     0.4,
+     0.52
+    ],
+    [
+     0.64,
+     0.52
+    ],
+    [
+     0.9,
+     0.44
+    ],
+    [
+     0.78,
+     0.86
+    ],
+    [
+     0.62,
+     0.9
+    ],
+    [
+     0.44,
+     0.68
+    ],
+    [
+     0.9,
+     0.78
+    ],
+    [
+     0.56,
+     0.36
+    ]
+   ],
+   "housingSpots": [
+    [
+     0.18,
+     0.75
+    ],
+    [
+     0.4,
+     0.36
+    ],
+    [
+     0.22,
+     0.58
+    ],
+    [
+     0.4,
+     0.94
+    ]
+   ],
+   "households": [
+    {
+     "home": "House 1",
+     "job": "logging",
+     "cash": 900
+    },
+    {
+     "home": "House 2",
+     "job": "logging",
+     "cash": 900
+    },
+    {
+     "home": "House 3",
+     "job": "logging",
+     "cash": 900
+    },
+    {
+     "home": "House 4",
+     "job": "logging",
+     "cash": 900
+    },
+    {
+     "home": "House 5",
+     "job": "logging",
+     "cash": 900
+    },
+    {
+     "home": "Elm block",
+     "job": "logging",
+     "cash": 600
+    },
+    {
+     "home": "Elm block",
+     "job": "logging",
+     "cash": 600
+    },
+    {
+     "home": "Elm block",
+     "job": "workshop",
+     "cash": 600
+    },
+    {
+     "home": "Elm block",
+     "job": "workshop",
+     "cash": 600
+    },
+    {
+     "home": "Elm block",
+     "job": "workshop",
+     "cash": 600
+    },
+    {
+     "home": "Oak court",
+     "job": "farm",
+     "cash": 600
+    },
+    {
+     "home": "Oak court",
+     "job": "farm",
+     "cash": 600
+    },
+    {
+     "home": "Oak court",
+     "job": "orchard",
+     "cash": 600
+    },
+    {
+     "home": "Oak court",
+     "job": "orchard",
+     "cash": 600
+    },
+    {
+     "home": "Oak court",
+     "job": "grocery",
+     "cash": 600
+    },
+    {
+     "home": "Harbour flats",
+     "job": "grocery",
+     "cash": 600
+    },
+    {
+     "home": "Harbour flats",
+     "job": "diner",
+     "cash": 600
+    },
+    {
+     "home": "Harbour flats",
+     "job": "diner",
+     "cash": 600
+    },
+    {
+     "home": "Harbour flats",
+     "job": "diner",
+     "cash": 600
+    },
+    {
+     "home": "Harbour flats",
+     "job": "power",
+     "cash": 600
+    },
+    {
+     "home": "Maple flats",
+     "job": "water",
+     "cash": 600
+    },
+    {
+     "home": "Maple flats",
+     "job": "transport",
+     "cash": 600
+    },
+    {
+     "home": "Maple flats",
+     "job": "power",
+     "cash": 600
+    },
+    {
+     "home": "Maple flats",
+     "job": "water",
+     "cash": 600
+    },
+    {
+     "home": "Birch row",
+     "job": "transport",
+     "cash": 600
+    },
+    {
+     "home": "Birch row",
+     "job": null,
+     "cash": 600
+    }
+   ]
+  },
+  "tiny": {
+   "firms": [
+    {
+     "ref": "power",
+     "sector": "power",
+     "x": 0.3,
+     "y": 0.08,
+     "cash": 1600,
+     "owner": "world"
+    },
+    {
+     "ref": "water",
+     "sector": "water",
+     "x": 0.5,
+     "y": 0.08,
+     "cash": 1600,
+     "owner": "household:3"
+    },
+    {
+     "ref": "transport",
+     "sector": "transport",
+     "x": 0.7,
+     "y": 0.08,
+     "cash": 1600,
+     "owner": "household:4"
+    },
+    {
+     "ref": "logging",
+     "sector": "logging",
+     "quality": "standard",
+     "x": 0.78,
+     "y": 0.28,
+     "cash": 1000,
+     "owner": "world"
+    },
+    {
+     "ref": "diner",
+     "sector": "restaurant",
+     "quality": "good",
+     "x": 0.5,
+     "y": 0.5,
+     "cash": 1000,
+     "taste": 0.25,
+     "exact": true,
+     "owner": "household:0"
+    },
+    {
+     "ref": "grocery",
+     "sector": "grocery",
+     "quality": "standard",
+     "x": 0.5,
+     "y": 0.87,
+     "cash": 1000,
+     "taste": 0,
+     "exact": true,
+     "owner": "household:2"
+    }
+   ],
+   "homes": [
+    {
+     "name": "Elm block",
+     "emoji": "🏢",
+     "x": 0.1,
+     "y": 0.28,
+     "cap": 5,
+     "tenure": "rent",
+     "built": "standard",
+     "condition": 0.9,
+     "landlord": "household:0"
+    },
+    {
+     "name": "Harbour flats",
+     "emoji": "🏢",
+     "x": 0.28,
+     "y": 0.42,
+     "cap": 5,
+     "tenure": "rent",
+     "built": "standard",
+     "condition": 0.6,
+     "landlord": "world"
+    },
+    {
+     "name": "Maple flats",
+     "emoji": "🏢",
+     "x": 0.1,
+     "y": 0.63,
+     "cap": 4,
+     "tenure": "rent",
+     "built": "good",
+     "condition": 0.9,
+     "landlord": "household:3"
+    },
+    {
+     "name": "House 1",
+     "emoji": "🏠",
+     "x": 0.07,
+     "y": 0.89,
+     "cap": 1,
+     "tenure": "own",
+     "built": "good",
+     "condition": 0.9,
+     "landlord": "occupant"
+    },
+    {
+     "name": "House 2",
+     "emoji": "🏠",
+     "x": 0.21,
+     "y": 0.9,
+     "cap": 1,
+     "tenure": "own",
+     "built": "standard",
+     "condition": 0.9,
+     "landlord": "occupant"
+    },
+    {
+     "name": "House 3",
+     "emoji": "🏠",
+     "x": 0.33,
+     "y": 0.8,
+     "cap": 1,
+     "tenure": "own",
+     "built": "enhanced",
+     "condition": 0.95,
+     "landlord": "occupant"
+    },
+    {
+     "name": "House 4",
+     "emoji": "🏠",
+     "x": 0.3,
+     "y": 0.63,
+     "cap": 1,
+     "tenure": "own",
+     "built": "standard",
+     "condition": 0.65,
+     "landlord": "occupant"
+    },
+    {
+     "name": "House 5",
+     "emoji": "🏠",
+     "x": 0.07,
+     "y": 0.08,
+     "cap": 1,
+     "tenure": "own",
+     "built": "good",
+     "condition": 0.95,
+     "landlord": "occupant"
+    }
+   ],
+   "households": [
+    {
+     "home": "House 1",
+     "job": "logging",
+     "cash": 400
+    },
+    {
+     "home": "House 2",
+     "job": "logging",
+     "cash": 400
+    },
+    {
+     "home": "House 3",
+     "job": "logging",
+     "cash": 400
+    },
+    {
+     "home": "House 4",
+     "job": "logging",
+     "cash": 400
+    },
+    {
+     "home": "House 5",
+     "job": "logging",
+     "cash": 400
+    },
+    {
+     "home": "Elm block",
+     "job": "logging",
+     "cash": 400
+    },
+    {
+     "home": "Elm block",
+     "job": "logging",
+     "cash": 400
+    },
+    {
+     "home": "Elm block",
+     "job": "diner",
+     "cash": 400
+    },
+    {
+     "home": "Elm block",
+     "job": "grocery",
+     "cash": 400
+    },
+    {
+     "home": "Elm block",
+     "job": "grocery",
+     "cash": 400
+    },
+    {
+     "home": "Harbour flats",
+     "job": "power",
+     "cash": 400
+    },
+    {
+     "home": "Harbour flats",
+     "job": "water",
+     "cash": 400
+    },
+    {
+     "home": "Harbour flats",
+     "job": "transport",
+     "cash": 400
+    }
+   ],
+   "householdNames": [
+    "Ada",
+    "Ben",
+    "Cleo",
+    "Dev",
+    "Edie",
+    "Finn",
+    "Gus",
+    "Hana",
+    "Ivo",
+    "Jun",
+    "Kit",
+    "Lola",
+    "Milo",
+    "Nia",
+    "Oren",
+    "Pia",
+    "Quin",
+    "Rosa",
+    "Sol",
+    "Tess",
+    "Uma",
+    "Vic",
+    "Wren",
+    "Xan",
+    "Yuri",
+    "Zoe"
+   ],
+   "businessSpots": [
+    [
+     0.4,
+     0.2
+    ],
+    [
+     0.6,
+     0.2
+    ],
+    [
+     0.5,
+     0.5
+    ],
+    [
+     0.63,
+     0.68
+    ],
+    [
+     0.5,
+     0.87
+    ],
+    [
+     0.8,
+     0.55
+    ],
+    [
+     0.78,
+     0.85
+    ],
+    [
+     0.62,
+     0.34
+    ],
+    [
+     0.42,
+     0.68
+    ],
+    [
+     0.66,
+     0.88
+    ],
+    [
+     0.88,
+     0.72
+    ],
+    [
+     0.58,
+     0.52
+    ],
+    [
+     0.71,
+     0.44
+    ],
+    [
+     0.4,
+     0.53
+    ]
+   ],
+   "housingSpots": [
+    [
+     0.2,
+     0.17
+    ],
+    [
+     0.42,
+     0.3
+    ],
+    [
+     0.38,
+     0.93
+    ],
+    [
+     0.2,
+     0.5
+    ]
+   ],
+   "label": "Tiny town (13 households, one sawmill)",
+   "welcome": "Welcome to town: thirteen households, one sawmill-scented economy."
+  }
+ }
+}

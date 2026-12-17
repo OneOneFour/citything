@@ -1,0 +1,943 @@
+
+(function(){
+const $ = s => document.querySelector(s);
+const canvas = $('#graph'), ctx = canvas.getContext('2d');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let S, selected = null, playing = true, speed = 1, acc = 0, last = performance.now();
+let particles = [], W = 0, H = 0, dpr = 1, colors = {}, K = 1;
+
+function readColors(){
+  const cs = getComputedStyle(document.documentElement);
+  for (const k of ['paper','grid','ink','text','muted','panel','line','bad','good','warn','best',
+                   'c-wages','c-spend','c-rent','c-fees','c-exports','c-leak','c-dividends','c-supplies','c-move'])
+    colors[k] = cs.getPropertyValue('--'+k).trim();
+}
+
+function resize(){
+  const r = canvas.parentElement.getBoundingClientRect();
+  dpr = window.devicePixelRatio || 1; W = r.width; H = r.height;
+  canvas.width = W*dpr; canvas.height = H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
+  K = Math.max(0.6, Math.min(1, W/820));
+}
+const pad = () => ({ x: Math.max(34, W*0.05), y: 36 });
+function px(n){ const p = pad(); return { x: p.x + n.x*(W-2*p.x), y: p.y + n.y*(H-2*p.y) }; }
+
+// household positions orbit their home
+function householdPos(h){
+  const home = S.byId[h.home], c = px(home);
+  const mates = households(S).filter(o=>o.home===h.home);
+  const i = mates.indexOf(h), n = Math.max(home.cap, mates.length);
+  const rr = (home.cap>1 ? 30 : 24)*K, a = -Math.PI/2 + (i+0.5)*(2*Math.PI/n);
+  return { x: c.x + rr*Math.cos(a), y: c.y + rr*Math.sin(a) };
+}
+function pos(n){ return n.kind==='household' ? householdPos(n) : px(n); }
+function radius(n){ return K*baseRadius(n); }
+function baseRadius(n){
+  if(n.kind==='world') return 30; if(n.kind==='household') return 5 + Math.min(3, Math.max(0,n.cash)/900);
+  if(n.kind==='residence') return 14; return 21;
+}
+const visible = n => !n.gone;
+
+function edges(){
+  const E = [];
+  for(const h of households(S)){
+    E.push({a:h, b:S.byId[h.home], t:'home'});
+    if(h.job) E.push({a:h, b:S.byId[h.job], t:'work'});
+    if(h.eat) E.push({a:h, b:S.byId[h.eat], t:'eat'});
+    if(h.shop) E.push({a:h, b:S.byId[h.shop], t:'eat'});
+  }
+  for(const n of S.nodes){
+    if(!visible(n)) continue;
+    if(n.kind==='firm' && n.owner && isOpen(n)) E.push({a:n, b:S.byId[n.owner], t:'own'});
+    if(n.kind==='residence' && n.landlord) E.push({a:n, b:S.byId[n.landlord], t:'own'});
+  }
+  // supply edges: whoever actually paid whom for supplies or exports in the last 30 days
+  for(const n of S.nodes){
+    if(n.kind!=='firm' || !isOpen(n)) continue;
+    for(const k in n.outE){ const [cat,id]=k.split('|'); if(GOODS[cat] && !SERVICES.includes(cat) && n.outE[k]>2 && S.byId[id]) E.push({a:n, b:S.byId[id], t:'supply'}); }
+    for(const k in n.inE){ const [cat,id]=k.split('|'); if(id==='world' && GOODS[cat] && n.inE[k]>2) E.push({a:n, b:S.byId.world, t:'supply'}); }
+  }
+  return E.filter(e=>e.a && e.b && visible(e.a) && visible(e.b));
+}
+
+function related(n){
+  if(!n) return null;
+  const set = new Set([n.id]);
+  for(const e of edges()) if(e.a===n || e.b===n){ set.add(e.a.id); set.add(e.b.id); }
+  return set;
+}
+
+// goods: each shipment may send an icon along the edge, marked with its quality (goods without a quality have no mark)
+const GOOD_RATE = { shelter:0.03, power:0.05, water:0.05, transport:0.05, labour:0.06 };
+function spawnGood(g){
+  if(reduceMotion) return;
+  const a = S.byId[g.from], b = S.byId[g.to]; if(!a || !b || a.gone || b.gone) return;
+  const p = (GOOD_RATE[g.good] ?? Math.min(1, 0.2+g.units/4)) * Math.min(1, 4/speed) * 1.2;
+  if(Math.random() > p) return;
+  particles.push({ a, b, t:0, life: 1.4 + Math.random()*0.4, good:g.good, quality:g.quality, bend:(Math.random()*0.4+0.1)*(Math.random()<0.5?-1:1) });
+}
+const priceStr = p => p>=100 ? '$'+Math.round(p) : '$'+(p||0).toFixed(2);
+const qColor = q => q>=0.8 ? colors.good : q>=0.5 ? colors.warn : colors.bad;
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  const rel = related(selected);
+  const dim = n => rel && !rel.has(n.id);
+  // edges
+  for(const e of edges()){
+    const A = pos(e.a), B = pos(e.b);
+    const focus = rel && rel.has(e.a.id) && rel.has(e.b.id) && (e.a===selected || e.b===selected);
+    let alpha = {home:0.5, work:0.32, eat:0.16, own:0.3, supply:0.5}[e.t];
+    if(rel) alpha = focus ? Math.min(1, alpha*2.4) : alpha*0.25;
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = e.t==='work'?colors['c-wages']: e.t==='eat'?colors['c-spend']: e.t==='own'?colors['c-dividends']: e.t==='supply'?colors['c-supplies']: colors.ink;
+    ctx.lineWidth = e.t==='supply'?2: e.t==='home'?1.2:1;
+    ctx.setLineDash(e.t==='own'?[5,4]: e.t==='eat'?[2,4]:[]);
+    ctx.beginPath(); ctx.moveTo(A.x,A.y); ctx.lineTo(B.x,B.y); ctx.stroke();
+  }
+  ctx.setLineDash([]); ctx.globalAlpha = 1;
+  // particles
+  for(const p of particles){
+    const A = pos(p.a), B = pos(p.b);
+    const mx = (A.x+B.x)/2 - (B.y-A.y)*p.bend*0.25, my = (A.y+B.y)/2 + (B.x-A.x)*p.bend*0.25;
+    const u = p.t/p.life, x = (1-u)*(1-u)*A.x + 2*(1-u)*u*mx + u*u*B.x, y = (1-u)*(1-u)*A.y + 2*(1-u)*u*my + u*u*B.y;
+    ctx.globalAlpha = dim(p.a)&&dim(p.b) ? 0.12 : Math.min(1, 4*u*(1-u)+0.25);
+    goodBadge(x, y, 8*K, GOODS[p.good].icon, p.quality, 10*K);
+  }
+  ctx.globalAlpha = 1;
+  // nodes
+  const small = W < 600;
+  for(const n of S.nodes){
+    if(!visible(n) || n.kind==='household') continue;
+    drawNode(n, dim(n), small);
+  }
+  for(const h of households(S)) drawHousehold(h, dim(h));
+}
+
+function label(text, x, y, size, col, weight){
+  ctx.font = `${weight||400} ${size}px "Patrick Hand", "Comic Sans MS", cursive`;
+  ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(text, x, y);
+}
+// A good's icon in a round badge, drawn by quality: Poor is faded with a dashed red rim and a "−"; Standard is plain;
+// Good has a green rim and a "+"; Enhanced a double purple rim and "++". Goods without a quality are drawn plain.
+const QUALITY_STYLE = { poor:{c:'bad', w:1.8, dash:[2.5,2], fade:0.55}, standard:{c:'line', w:1.8}, good:{c:'good', w:2.4}, enhanced:{c:'best', w:2.4, double:true} };
+const qualityMark = t => (t && QUALITIES.find(x=>x.key===t)?.mark) || '';
+function goodBadge(x, y, r, icon, quality, size){
+  const st = QUALITY_STYLE[quality] || QUALITY_STYLE.standard, a = ctx.globalAlpha;
+  ctx.fillStyle = colors.panel; ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fill();
+  ctx.strokeStyle = colors[st.c]; ctx.lineWidth = st.w; ctx.setLineDash(st.dash||[]);
+  ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.stroke(); ctx.setLineDash([]);
+  if(st.double){ ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(x,y,r+3,0,7); ctx.stroke(); }
+  ctx.globalAlpha = a*(st.fade||1); emoji(icon, x, y, size); ctx.globalAlpha = a;
+  const m = qualityMark(quality);
+  if(m){
+    const fs = Math.round(size*0.95), my = y - r - (st.double?3:0) - fs*0.15;
+    ctx.font = `700 ${fs}px "Atkinson Hyperlegible", system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    const w = ctx.measureText(m).width + 4;
+    ctx.fillStyle = colors.panel; ctx.beginPath(); ctx.roundRect(x-w/2, my-fs*0.78, w, fs*0.9, 3); ctx.fill();
+    ctx.fillStyle = colors[st.c]; ctx.fillText(m, x, my);
+  }
+}
+function emoji(e, x, y, size){ ctx.font = `${size}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(e, x, y+1); }
+
+function drawNode(n, dimmed, small){
+  const {x,y} = pos(n), r = radius(n);
+  ctx.globalAlpha = dimmed ? 0.3 : 1;
+  const closed = n.kind==='firm' && !n.open;
+  ctx.fillStyle = colors.panel; ctx.strokeStyle = closed ? colors.muted : colors.ink; ctx.lineWidth = n===selected ? 3 : 1.6;
+  ctx.setLineDash(closed?[4,3]:[]);
+  ctx.beginPath();
+  if(n.kind==='residence'){ ctx.roundRect(x-r, y-r, 2*r, 2*r, 5); }
+  else ctx.arc(x,y,r,0,7);
+  ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+  if(n.kind==='residence'){ ctx.strokeStyle = qColor(n.condition); ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x-r, y+r+3); ctx.lineTo(x-r+2*r*n.condition, y+r+3); ctx.stroke(); }
+  // health ring for businesses: green earning, red losing
+  if(n.kind==='firm' && n.open){
+    ctx.strokeStyle = n.profitEMA>=0 ? colors.good : colors.bad; ctx.lineWidth = 2.5;
+    const frac = Math.min(1, Math.abs(n.profitEMA)/150);
+    ctx.beginPath(); ctx.arc(x,y,r+4,-Math.PI/2,-Math.PI/2+frac*2*Math.PI); ctx.stroke();
+  }
+  ctx.globalAlpha = (dimmed?0.3:1) * (closed?0.45:1);
+  if(n.kind==='residence' && n.quality==='poor') ctx.globalAlpha *= 0.6;
+  emoji(n.emoji, x, y, K*(n.kind==='world'?30: n.kind==='residence'?15:19));
+  ctx.globalAlpha = (dimmed?0.3:1) * (closed?0.45:1);
+  if(n.kind==='residence' && qualityMark(n.quality)){
+    const st=QUALITY_STYLE[n.quality], fs=12*K; ctx.font=`700 ${fs}px "Atkinson Hyperlegible", system-ui, sans-serif`; ctx.textAlign='center'; ctx.textBaseline='middle';
+    const m=qualityMark(n.quality), w=ctx.measureText(m).width+4, mx=x+r, my=y-r;
+    ctx.fillStyle=colors.panel; ctx.beginPath(); ctx.roundRect(mx-w/2, my-fs*0.5, w, fs, 3); ctx.fill();
+    ctx.fillStyle=colors[st.c]; ctx.fillText(m, mx, my+1);
+  }
+  if(n.kind==='firm'){
+    const need = GOODS[RECIPES[n.sector].makes];
+    if(need && need.icon!==n.emoji){
+      const bx = x + r*0.78, by = y - r*0.78, br = 9*K;
+      goodBadge(bx, by, br, need.icon, n.quality, 11*K);
+    }
+  }
+  ctx.globalAlpha = dimmed ? 0.3 : 1;
+  const fs = small ? 11 : 14;
+  let sub = '', warn = '';
+  if(n.kind==='firm'){
+    const st = staffOf(S,n).length, T = SECTORS[n.sector];
+    if(closed) sub='closed';
+    else { const G=GOODS[RECIPES[n.sector].makes];
+      sub = `${st} staff, ${n.quality?qualityLabel(n.quality)+' ':''}${priceStr(n.price)} a ${G.unit}`;
+      if(st===0) warn='no staff: can’t make anything';
+      else if(n.limitBy && !['labour','size'].includes(n.limitBy)) warn = `short of ${n.limitBy}`; }
+  }
+  if(n.kind==='residence'){ sub = `${qualityLabel(n.quality)}, ${Math.round(n.condition*100)}%` + (n.tenure==='own'?'':`, ${priceStr(n.price)} a night`); if(n.quality==='poor') warn='run down'; }
+  const ly = y + (n.kind==='residence' && n.cap>1 ? 30*K + 7 : r + (n.kind==='firm' ? 7 : 4));
+  if(!(n.kind==='residence' && n.tenure==='own')) label(n.name, x, ly, fs, colors.text); else { label(sub, x, ly, fs-2, n.quality==='poor'?colors.bad:colors.muted); sub=''; warn=''; }
+  let l2 = ly + fs;
+  if(sub){ label(sub, x, l2, fs-2, closed?colors.bad:colors.muted); l2 += fs-2; }
+  if(warn) label(warn, x, l2, fs-2, colors.bad);
+  ctx.globalAlpha = 1;
+}
+function drawHousehold(h, dimmed){
+  const {x,y} = pos(h), r = radius(h);
+  ctx.globalAlpha = dimmed ? 0.3 : 1;
+  const t = h.wb ?? 1, ring = t>=0.8 ? colors.good : t>=0.6 ? colors.warn : colors.bad;
+  ctx.strokeStyle = ring; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(x,y,r+2.6,0,7); ctx.stroke();
+  ctx.fillStyle = h.job ? colors.ink : colors.panel;
+  ctx.strokeStyle = h.job ? colors.ink : colors.bad; ctx.lineWidth = h===selected ? 3 : 1.6;
+  ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fill(); ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+// ---------- interaction ----------
+function nodeAt(mx,my){
+  let best=null, bd=1e9;
+  for(const n of S.nodes){ if(!visible(n)) continue; const p=pos(n), r=radius(n)+(n.kind==='household'?6:8), d=Math.hypot(p.x-mx,p.y-my); if(d<r && d<bd){ bd=d; best=n; } }
+  return best;
+}
+canvas.addEventListener('click', ev=>{ const r=canvas.getBoundingClientRect(); select(nodeAt(ev.clientX-r.left, ev.clientY-r.top)); });
+canvas.addEventListener('mousemove', ev=>{ const r=canvas.getBoundingClientRect(); canvas.style.cursor = nodeAt(ev.clientX-r.left, ev.clientY-r.top)?'pointer':'default'; });
+function select(n){ selected = n; renderInspector(); syncPicker(); }
+
+// ---------- inspector ----------
+// Every view has the same shape: name → one subtitle line → 3–4 key numbers → one status sentence → (for producers) the recipe
+// for one unit, with today's output and what limits it → one line of daily money → a few facts → recent decisions.
+const money = v => (v<0?'−$':'$') + Math.abs(v).toLocaleString('en-US',{maximumFractionDigits:0});
+const smoney = v => `<span style="color:var(--${v<0?'bad':'good'})">${v<0?'−':'+'}$${Math.abs(v).toLocaleString('en-US',{maximumFractionDigits:0})}</span>`;
+const nameOf = id => { const n=S.byId[id]; return n ? n.name : id; };
+const link = id => id==='world' ? '🌍 outside' : `<button class="lnk" data-id="${id}">${nameOf(id)}</button>`;
+const pc = x => Math.round(x*100)+'%';
+const n1 = x => x>=10 ? Math.round(x).toString() : x>=1 ? (Math.round(x*10)/10).toString() : x>=0.1 ? (Math.round(x*100)/100).toString() : (+x.toPrecision(2)).toString();
+// a recipe quantity, with the fractions recipes use written as fractions: 1½, ¾
+const FRAC={0.25:'¼',0.5:'½',0.75:'¾'};
+const qty = x => { const w=Math.floor(x+1e-9), f=Math.round((x-w)*100)/100; return FRAC[f] ? (w?w:'')+FRAC[f] : n1(x); };
+const plural = w => /(x|s|ch|sh)$/.test(w) ? w+'es' : w+'s';
+const unitsOf = (x,g) => `${n1(x)} ${n1(x)==='1' ? GOODS[g].unit : plural(GOODS[g].unit)}`;
+const per = g => `a ${GOODS[g].unit}`;
+const gi = k => GOODS[k].icon;
+const off100 = x => Math.round((x??1)*100)!==100;
+// qualities: a chip with the quality's mark (Good+), and an icon with the mark as a superscript, matching the map
+const qualityMarkOf = t => (t && QUALITIES.find(x=>x.key===t)?.mark) || '';
+const qualityName = t => t ? qualityLabel(t)+qualityMarkOf(t) : '';
+const QUALITY_TOKEN = { poor:'bad', standard:'line', good:'good', enhanced:'best' };
+const tchip = t => t ? `<span class="q" style="--qc:var(--${QUALITY_TOKEN[t]||'line'})">${qualityName(t)}</span>` : '';
+const gicon = (g,t) => `<span class="gi">${gi(g)}${qualityMarkOf(t)?`<sup>${qualityMarkOf(t)}</sup>`:''}</span>`;
+const goodName = (g,t) => (t?qualityName(t)+' ':'')+GOODS[g].label.toLowerCase();
+// one unit, said naturally: "1 Good+ meal", "1 crate of Standard produce", "1 unit of power"
+const oneUnit = (g,t) => ['unit','piece','crate','box','sack','barrel'].includes(GOODS[g].unit) ? `1 ${GOODS[g].unit} of ${goodName(g,t)}` : `1 ${t?qualityName(t)+' ':''}${GOODS[g].unit}`;
+
+const flowSum = (E, test) => { let t=0; for(const k in E){ const [c,id]=k.split('|'); if(test(c,id)) t+=E[k]; } return t; };
+const payees = (E, cat) => Object.entries(E).filter(([k,v])=>k.startsWith(cat+'|') && v>0.02).sort((a,b)=>b[1]-a[1]).map(([k])=>k.split('|')[1]);
+
+function tiles(list){ return `<div class="tiles">${list.filter(Boolean).map(([big,small,tone])=>`<div class="tile${tone?' '+tone:''}"><b>${big}</b><span>${small}</span></div>`).join('')}</div>`; }
+const statusLine = (tone, text) => text ? `<p class="status" style="--tone:var(--${tone||'line'})">${text}</p>` : '';
+const facts = lines => lines.filter(Boolean).map(l=>`<p class="facts">${l}</p>`).join('');
+function bar(icon, label, v, note){
+  if(v==null) return '';
+  const c = v>=0.8?'var(--good)':v>=0.5?'var(--warn)':'var(--bad)';
+  return `<div class="need"><span class="ni" aria-hidden="true">${icon}</span><span>${label}</span><span class="track"><span style="width:${Math.max(3,Math.min(1,v)*100)}%;background:${c}"></span></span><span class="v">${pc(v)}</span>${note?`<small>${note}</small>`:''}</div>`;
+}
+
+// recent decisions; runs of price changes fold into one line; older ones sit behind "Earlier" (kept open across redraws)
+let openDec = false;
+function decisionList(n,show=3){
+  const D=n.decisions||[]; if(!D.length) return '';
+  const rows=[];
+  for(const d of D){
+    const m=d.text.match(/price to \$([\d.]+)/), prev=rows[rows.length-1];
+    if(m && prev && prev.price){ prev.from=m[1]; prev.first=d.day; prev.count++; continue; }
+    rows.push(m ? {day:d.day, first:d.day, price:m[1], from:null, count:1, text:d.text} : {day:d.day, first:d.day, text:d.text});
+  }
+  const li=r=>`<li><span class="d">Day ${r.first===r.day?r.day:`${r.first}–${r.day}`}</span> ${r.price&&r.count>1?`Price $${r.from} → $${r.price} (${r.count} changes)`:r.text.replace(/: (charging|raising|lowering)[^:]*cost plus (its )?markup$/i,'')}</li>`;
+  const top=rows.slice(0,show), rest=rows.slice(show);
+  return `<ul class="dec">${top.map(li).join('')}</ul>`+(rest.length?`<details class="earlier"${openDec?' open':''}><summary>Earlier</summary><ul class="dec">${rest.map(li).join('')}</ul></details>`:'');
+}
+
+// ---- businesses ----
+const isSoldOut = n => n.unmetEMA > P.pricing.soldOutAbove*Math.max(1,n.capEMA||0);
+function limitPhrase(n){
+  const st=staffOf(S,n).length;
+  if(n.kind==='firm' && !st) return 'limit: no staff';
+  if(n.kind==='firm' && !isExporter(n) && isFinite(n.capT) && (n.made||0)<0.97*n.capT) return 'limit: customers';
+  const lb=n.limitBy;
+  if(lb==='size') return `limit: size (${n1(n.profile.size)} a day)`;
+  if(lb==='labour') return `limit: staff (${st})`;
+  if(lb && LOCAL_MATERIALS[lb]) return `limit: ${GOODS[lb].label.toLowerCase()} supply`;
+  if(lb && GOODS[lb]) return `limit: ${GOODS[lb].label.toLowerCase()} (${pc(SERVICES.includes(lb)?S.avail[lb]:1)} arrives)`;
+  return '';
+}
+function firmStatus(n){
+  const st=staffOf(S,n).length, Cl=P.closing;
+  if(!n.open){ const d=(n.decisions.find(x=>/^Closed/.test(x.text))||{}).day; return ['bad', `Closed${d?` on day ${d}`:''}: a month of losses and debt.`]; }
+  let tone, s;
+  if(!st){ tone='bad'; const mw=maxWageOf(S,n); s=`Idle: no staff. Offers $${Math.round(n.wage)} a day${isFinite(mw)?`, can afford up to $${Math.round(mw)}`:''}.`; }
+  else if(n.profitEMA<0){ tone='bad'; s=`Losing $${Math.round(-n.profitEMA)} a day`+(n.lossDays>5?` for ${n.lossDays} days; closes at ${Cl.lossDays} if debt passes $${-Cl.cashBelow}.`:'.'); }
+  else { tone='good'; s=`Making $${Math.round(n.profitEMA)} a day.`; }
+  let a='';
+  const free = households(S).some(h=>!h.job) || freeHomes(S).length;
+  if(n.wanted>st){ const k=n.wanted-st;
+    a = free ? `Hiring ${k} at $${Math.round(n.wage)} a day${n.vacantDays>=P.wages.raiseAfterVacantDays?` (unfilled ${n.vacantDays} days; the offer rises ${pcs(P.wages.raiseStep)} every ${P.wages.raiseAfterVacantDays} days nobody takes it)`:''}.` : `Wants ${k} more worker${k>1?'s':''}, but no one is free.`; }
+  else if(isExporter(n) && n.exportPays===false) a=`Not exporting: the outside pays ${priceStr(worldBuyPrice(S,makesOf(n),n.quality))}, less than a unit's inputs (${priceStr(n.exportInputs||0)}), so it makes only what the town buys.`;
+  else if(st<maxWorkersOf(n) && isFinite(n.capT) && (n.made||0)<0.97*n.capT && !isExporter(n)) a=`Not hiring: customers buy ${n1(n.made||0)} of the ${n1(n.capT)} it can make.`;
+  else if(st<maxWorkersOf(n) && n.limitBy==='labour' && !isSoldOut(n) && n.profitEMA<P.hiring.profitShareOfWage*n.wage) a='Not hiring yet: it would need to sell out or earn more.';
+  else if(!isExporter(n)){
+    const rivals=sectorFirms(S,n.sector).filter(f=>f!==n && f.quality===n.quality).length;
+    if(isSoldOut(n)) a=`Sold out by about ${n1(n.unmetEMA)} a day, so raising its price.`;
+    else if(n.util!=null && n.util<P.pricing.underUsedBelow && rivals) a=`Only ${pc(n.util)} busy, so cutting its price.`;
+    else if(n.target && Math.abs(n.price/n.target-1)>0.01) a='Moving its price towards cost + markup.';
+  }
+  return [tone, `${s} ${a}`.trim()];
+}
+// the recipe for one batch (as written in the config: usually a worker's day), as actually made: quantity × price = cost on
+// every row, so the card adds up; the footer gives the cost of one unit
+function recipeCard(n){
+  const R=recipeOf(n), out=makesOf(n), c=n.cost||{parts:{},total:0}, rows=[], home=n.kind==='residence', exporter=n.kind==='firm'&&isExporter(n);
+  const k=home?1:(R.batch?R.batch.output:1);
+  const row=(icon,q,src,cost)=>rows.push(`<tr><td>${icon} ${q}</td><td>${src}</td><td class="num">${priceStr((cost||0)*k)}</td></tr>`);
+  if(home){
+    row(gi('parts'), unitsOf(R.inputs.parts,'parts'), `upkeep for a ${qualityName(n.built)} home · ${priceStr(worldSellPrice(S,'parts'))}`, c.parts.parts);
+  } else {
+    const st=staffOf(S,n).length;
+    row(gi('labour'), unitsOf((n.wdpu??R.labour/(n.eff||1))*k,'labour'), `staff · ${priceStr(n.wage)}${(n.wdpu??0)>R.labour/(n.eff||1)*1.02?' · part idle':''}`, c.parts.labour);
+    for(const g in R.inputs){
+      const q=R.inputs[g]*(n.inputScale??1), cost=c.parts[g]||0;
+      let src;
+      if(LOCAL_MATERIALS[g]){ const fr=n.from||[]; src = fr.length ? fr.map(s=>`${s.id==='world'?'🌍 outside':link(s.id)}`).join(' + ')+` · ${priceStr(q>0?cost/q:0)}` : `<span style="color:var(--bad)">none today</span>`; }
+      else { const ids=payees(n.outE,g); src=(ids.length?ids.slice(0,2).map(link).join(' + '):(SERVICES.includes(g)?'town':'🌍 outside'))+` · ${priceStr(q>0?cost/q:inputPriceUI(g))}`; }
+      const quality = LOCAL_MATERIALS[g] && (n.from||[])[0] ? n.from[0].quality : null;
+      row(gicon(g,quality), unitsOf(q*k,g), src, cost);
+    }
+  }
+  let foot;
+  if(exporter){ const wp=worldBuyPrice(S,out,n.quality); foot=`Cost ${priceStr(c.total)} · price in town ${priceStr(n.price)} · exports the rest at ${priceStr(wp)} (${wp>=c.total?'':'−'}${priceStr(Math.abs(wp-c.total))} ${per(out)} ${wp>=c.total?'margin':'loss'})`; }
+  else foot=`Cost ${priceStr(c.total)} · price ${priceStr(n.price)} (${pc(n.price/c.total-1)} over cost)`+(n.target&&Math.abs(n.price/n.target-1)>0.01?` · target ${priceStr(n.target)}`:'');
+  const notes=[];
+  if(!home && off100(n.eff)) notes.push(`Efficiency ${pc(n.eff)}: every input and worker-day ÷ ${pc(n.eff)}.`);
+  const today = home ? `Today: ${n1(n.servedT||0)} of ${n.cap} nights sold`
+    : `Today: made ${n1(n.made||0)}${isFinite(n.capT)?` of ${n1(n.capT||0)}`:''}${limitPhrase(n)?` · ${limitPhrase(n)}`:''}`;
+  const head = k===1 ? oneUnit(out,n.quality) : `${unitsOf(k,out)} of ${goodName(out,n.quality)}`;
+  if(k>1) foot=`${priceStr(c.total*k)} for ${k} · `+foot.replace(/^Cost /,'cost ').replace(/^cost (\S+)/,`cost $1 ${per(out)}`);
+  return `<table class="card"><tr><td colspan="3" class="ct">${head} ${gicon(out,n.quality)}</td></tr>${rows.join('')}
+    <tr class="ft"><td colspan="3">${foot}</td></tr>${notes.map(t=>`<tr class="ft note"><td colspan="3">${t}</td></tr>`).join('')}<tr class="ft"><td colspan="3">${today}</td></tr></table>`;
+}
+const inputPriceUI = g => SERVICES.includes(g) ? S.svcPrice[g] : worldSellPrice(S,g);
+function firmMoney(n){
+  const g=makesOf(n), sales=flowSum(n.inE,c=>c===g), wages=flowSum(n.outE,c=>c==='wages'), inputs=flowSum(n.outE,c=>GOODS[c]&&c!=='labour'), div=flowSum(n.outE,c=>c==='dividends');
+  return {sales, wages, inputs, div, profit:sales-wages-inputs};
+}
+// ---- businesses: a visual recipe (inputs → yield → output), staff, price, yesterday's ledger, the business, the log ----
+const face = wb => wb>=0.85?'😀':wb>=0.75?'🙂':wb>=0.6?'😐':'🙁';
+const NEW_DAYS = 30;
+// arrows from each input box to the yield gauge
+function flowArrows(n){
+  const H=n*34, W=30, cy=H/2;
+  const lines=[...Array(n)].map((_,i)=>{ const y=17+i*34; return `<path d="M2 ${y} C ${W*0.6} ${y}, ${W*0.4} ${cy}, ${W-4} ${cy}" />`; }).join('');
+  return `<svg class="fa" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4">${lines}</g><path d="M${W-7} ${cy-4} L${W-1} ${cy} L${W-7} ${cy+4}" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`;
+}
+// a ring gauge: full ring = 100%; red below 95%, green above 100%
+function ringGauge(v,label,title,cls='',toneOf){
+  const r=22, c=2*Math.PI*r, f=Math.max(0,Math.min(1,v));
+  const tone = toneOf ? toneOf(v) : v<0.95?'var(--bad)':v>1.005?'var(--good)':'var(--ink)';
+  return `<div class="gauge ${cls}" title="${title}"><svg viewBox="0 0 54 54" aria-hidden="true"><circle cx="27" cy="27" r="${r}" fill="none" stroke="var(--line)" stroke-width="5"/><circle cx="27" cy="27" r="${r}" fill="none" stroke="${tone}" stroke-width="5" stroke-dasharray="${f*c} ${c}" transform="rotate(-90 27 27)" stroke-linecap="round"/></svg><b>${pc(v)}</b><small>${label}</small></div>`;
+}
+const effGauge = e => ringGauge(e,'efficiency','Efficiency: every input and worker-day a unit takes is divided by this. It is staff wellbeing × the input quality factor.','',v=>v>=0.8?'var(--good)':v>=0.6?'var(--warn)':'var(--bad)');
+// what makes up efficiency, drawn: the staff's wellbeing (their faces) × the quality of the material it uses against the quality it expects
+function effBreakdown(n,R){
+  const st=staffOf(S,n), sp=n.speed??1, g=materialOf(R), parts=[];
+  parts.push(`<span class="ef" title="Staff wellbeing: each worker gets that share of a worker-day done">${st.length?st.map(w=>face(w.wb)).join(''):'👷'} <b>${pc(sp)}</b></span>`);
+  if(g){
+    // each line: the quality it mostly got → the quality it expects, and its factor; with several lines, the worst one counts
+    const L=R.lines.filter(l=>l.good===g), lf=n.lineFactors||[];
+    const items=L.map(l=>{ const got=(n.from||[]).filter(e=>e.line===l.quality).sort((a,b)=>b.amount-a.amount)[0], y=(lf.find(x=>x.quality===l.quality)||{}).y;
+      return {l, q:got?got.quality:null, y}; }).filter(x=>x.q);
+    const worst=items.length>1 ? items.reduce((a,b)=>b.y<a.y?b:a) : null;
+    const chip=x=>`<span class="ef${worst===x?' worst':''}" title="${qualityName(x.l.quality)} ${GOODS[g].label.toLowerCase()} line: uses ${qualityName(x.q)}${x.q!==x.l.quality?`, the recipe expects ${qualityName(x.l.quality)}`:''}${worst===x?' · the worst line, so it sets the factor':''}">${gi(g)} ${tchip(x.q)}${x.q!==x.l.quality?`<span class="muted">→</span>${tchip(x.l.quality)}`:''} <b>${pc(x.y)}</b></span>`;
+    if(items.length===1) parts.push(chip(items[0]));
+    else if(items.length>1) parts.push(`<span class="efl">worst of ${items.map(chip).join(' ')}</span>`);
+  }
+  return `<div class="effk">${parts.join('<span class="x">×</span>')}<span class="x">=</span><b class="eftot">${pc(n.eff??sp)}</b></div>`;
+}
+function recipeFlow(n){
+  const R=recipeOf(n), out=makesOf(n);
+  // each box: the total of that input used for today's output (units made × recipe ÷ efficiency), filled to the share of what
+  // it needed that it could get; a material has one box per quality line. The per-unit recipe and any shortage are in the
+  // tooltip, and shortages are explained below.
+  const madeToday=n.made||0, shorts=[];
+  const ins=Object.keys(R.inputs).flatMap(g=>LOCAL_MATERIALS[g] ? R.lines.filter(l=>l.good===g).map(l=>({g, line:l})) : [{g}]);
+  const boxes=ins.map(({g,line})=>{ const per=(line?line.amount:R.inputs[g])*(n.inputScale??1);
+    const {share}=inputSupply(n,R,g,line), short=share<0.995, label=line?`${qualityName(line.quality)} ${GOODS[g].label.toLowerCase()}`:GOODS[g].label.toLowerCase();
+    if(short) shorts.push(`${gicon(g,line&&line.quality)} ${pc(share)}`);
+    return `<div class="ib${short?' short':''}" title="${unitsOf(per,g)} of ${label} per ${GOODS[out].unit} × ${n1(madeToday)} made · ${pc(share)} of what it needs arrives"><span class="ibf" style="width:${share*100}%"></span>${gicon(g,line&&line.quality)}<b>${n1(per*madeToday)}</b><small>${GOODS[g].unit==='unit'?'':plural(GOODS[g].unit)}</small></div>`; }).join('');
+  const size=n.profile.size, made=n.made||0, now=isFinite(n.capT)?n.capT||0:made, cap=size||Math.max(1,now);
+  const clamp=x=>Math.max(0,Math.min(1,x)), share=clamp(made/cap), nowShare=clamp(now/cap);
+  return `<div class="flow"><div class="ins">${boxes}</div>${flowArrows(ins.length)}${effGauge(n.eff??1)}<span class="fa1">→</span>
+    <div class="ob" title="Made today"><span class="ot">×${n1(made)} ${gi(out)}</span>${n.quality?`<span class="otc">${tchip(n.quality)}</span>`:''}<small>made today</small></div></div>
+    ${effBreakdown(n,R)}
+    ${shorts.length?`<p class="shortwhy">⚠️ Not enough supply: ${shorts.join(' · ')} of what it needs arrived</p>`:''}
+    ${capacityBar(n,made,now,cap)}`;
+}
+// how much of an input's demand is met today (for a material, one quality line of it), and why not
+function inputSupply(n,R,g,line){
+  if(LOCAL_MATERIALS[g]){
+    const rec=(n.inputs||{})[g], lr=rec&&rec.lines&&line ? rec.lines.find(x=>x.quality===line.quality) : null;
+    const wanted=lr ? lr.wanted : (n.capPlan||0)*R.inputs[g]/(n.eff||1), got=lr ? lr.got : (rec?rec.got:0);
+    const share = wanted>1e-9 && rec ? Math.min(1,got/wanted) : 1;
+    const local=sectorFirms(S,LOCAL_MATERIALS[g].madeBy);
+    const why = local.length ? `Its local suppliers are sold out.` : `No one in town makes it.`;
+    return {share, why};
+  }
+  if(SERVICES.includes(g)){
+    const share=isService(n)?(S.availU[g]??1):S.avail[g], U=sectorFirms(S,g), make=U.reduce((a,f)=>a+(isFinite(f.capT)?f.capT:0),0);
+    const lim=U.map(f=>f.limitBy).filter(Boolean)[0];
+    const why = !U.length ? `No one in town supplies ${GOODS[g].label.toLowerCase()}${isLocalOnly(g)?', and it can’t be imported':''}.`
+      : `The town wants ${n1(S.svcDemand[g]||0)} a day; ${U.map(f=>link(f.id)).join(' and ')} can make ${n1(make)}${lim?` (limit: ${lim==='labour'?'staff':lim==='size'?'size':GOODS[lim]?GOODS[lim].label.toLowerCase():lim})`:''}${isLocalOnly(g)?'' :', and imports fill the rest'}.`;
+    return {share, why};
+  }
+  return {share:1, why:''};
+}
+// capacity: what it made today, what it could make today (staff, or an input running short), and its size: the most it can ever make
+// capacity: what it made today; its current capacity (its staff at 100% efficiency with every input arriving, up to its size);
+// and its size, the most it can ever make. Whatever keeps "made" below capacity is named underneath.
+function capacityBar(n,made,now,cap){
+  const R=recipeOf(n), st=staffOf(S,n).length, full=R.labour>0 ? Math.min(cap, st/R.labour) : cap;
+  const pct=x=>Math.max(0,Math.min(100,x/cap*100));
+  // the chain that gets from capacity to what it made: capacity × efficiency × supply (the scarcest input) → could make; customers may take less
+  const eff=n.eff??1, sup=Object.keys(R.inputs).map(g=>({g,...inputSupply(n,R,g)})).sort((a,b)=>a.share-b.share)[0];
+  const supShare=sup?Math.min(1,sup.share):1, could=Math.min(cap, full*eff*supShare), chips=[`<span class="ef" title="Current capacity: its staff at 100% efficiency">👷 <b>${n1(full)}</b></span>`];
+  if(off100(eff)) chips.push(`<span class="ef" title="Efficiency: each unit takes 1/${pc(eff)} of its inputs and staff time">⚙️ <b>${pc(eff)}</b></span>`);
+  if(supShare<0.995) chips.push(`<span class="ef short" title="Only ${pc(supShare)} of the ${GOODS[sup.g].label.toLowerCase()} it needs arrives">${gi(sup.g)} <b>${pc(supShare)}</b></span>`);
+  const demandCut = made < could-0.05;
+  const chain = `<div class="effk chain">${chips.join('<span class="x">×</span>')}<span class="x">=</span>${demandCut?`<span class="ef" title="What it could make today">${n1(could)}</span><span class="x">→</span><span class="ef" title="Customers took only this much">🧍 <b>${n1(made)}</b></span>`:`<b class="eftot">${n1(made)}</b>`}<span class="muted">made</span></div>`;
+  return `<div class="cap"><div class="capbar" aria-hidden="true"><span class="now" style="width:${pct(full)}%"></span><span class="made" style="width:${pct(made)}%"></span></div>
+    <div class="capkey"><span><i class="sw made"></i><b>${n1(made)}</b> made</span><span><i class="sw now"></i><b>${n1(full)}</b> current capacity <small>(${st} staff)</small></span><span><i class="sw max"></i><b>${n1(cap)}</b> max ever <small>(size)</small></span></div>
+    ${st?chain:''}</div>`;
+}
+// supply and demand today, drawn: units made (crossed out if wasted) against customers (filled if served, hollow if turned away)
+const PERSON = on => `<svg class="pp${on?'':' away'}" viewBox="0 0 12 18" aria-hidden="true"><circle cx="6" cy="4" r="3"/><path d="M6 7 L6 12 M2 9.5 L10 9.5 M6 12 L2.5 17 M6 12 L9.5 17"/></svg>`;
+function supplyDemand(n){
+  const g=makesOf(n), made=n.made||0, sold=n.servedT||0, away=n.unmetT||0, waste=n.wasteT||0;
+  const big=Math.max(made, sold+away), k=[1,2,5,10,20,50,100].find(k=>big/k<=12)||200, r=x=>Math.round(x/k);
+  const unitIcons=[...Array(r(made))].map((_,i)=>`<span class="ui${i>=r(made)-r(waste)?' waste':''}">${gi(g)}</span>`).join('')||'<span class="muted">—</span>';
+  const people=[...Array(r(sold))].map(()=>PERSON(true)).join('')+[...Array(r(away))].map(()=>PERSON(false)).join('')||'<span class="muted">—</span>';
+  const plan = n.plan!=null && FOOD_SECTORS.includes(n.sector) ? `<p class="facts">Planned ${n1(n.plan)} this morning from a forecast of ${n1(n.demEMA)} customers · aims to cover demand on ${pc(n.cr)} of days (its margin)</p>` : '';
+  return `<h3>Supply and demand <small class="muted">today${k>1?` · each icon = ${k}`:''}</small></h3>
+    <div class="sd"><div><div class="sdh">Supply</div><div class="icons">${unitIcons}</div><div class="sdb"><b>${n1(made)}</b> made${waste>0.05?` · <span class="bad">${n1(waste)} wasted</span>`:''}</div></div>
+    <div><div class="sdh">Demand</div><div class="icons">${people}</div><div class="sdb"><b>${n1(sold)}</b> served${away>0.05?` · <span class="bad">${n1(away)} turned away</span>`:''}</div></div></div>${plan}`;
+}
+function staffBlock(n){
+  const st=staffOf(S,n), maxW=maxWorkersOf(n), want=Math.max(n.wanted,st.length);
+  const slots=[...Array(maxW)].map((_,i)=>`<span class="slot ${i<st.length?'on':i<want?'open':'closed'}" title="${i<st.length?'filled':i<want?'open: hiring':'not hiring for this job'}"></span>`).join('');
+  const rows=st.map(w=>{ const sp=staffSpeed(w.wb), isNew=w.jobSince!=null && S.day-w.jobSince<=NEW_DAYS;
+    return `<li><span class="face" title="wellbeing ${pc(w.wb)}">${face(w.wb)}</span><span class="nm">${link(w.id)}${isNew?' <span class="new">new</span>':''}</span><span class="muted">${money(n.wage)}/day · ${pc(w.wb)} wellbeing</span></li>`; }).join('');
+  const sp=st.length?st.reduce((a,w)=>a+staffSpeed(w.wb),0)/st.length:1;
+  const R=recipeOf(n), e=n.eff??sp, perW=R.labour>0?e/R.labour:0, out=makesOf(n);
+  const perLine = st.length&&perW ? `<p class="facts">Each worker makes <b>${n1(perW)}</b> ${plural(GOODS[out].unit)} a day at ${pc(e)} efficiency (${n1(1/R.labour)} at 100%) · ${st.length} × ${n1(perW)} = <b>${n1(Math.min(st.length*perW,n.profile.size||Infinity))}</b> a day</p>` : '';
+  return `<div class="staff"><span class="lab">👷 Workers</span><span class="slots" title="${st.length} of ${maxW} possible${want>st.length?`; hiring ${want-st.length}`:''}">${slots}</span><b>${st.length}/${maxW}</b></div>`+((rows||want>st.length)?`<ul class="wk">${rows}${[...Array(Math.max(0,want-st.length))].map(()=>`<li class="hiring"><span class="face">🪧</span><span class="nm">Now hiring</span><span class="muted">${money(n.wage)}/day</span></li>`).join('')}</ul>`:'')+perLine;
+}
+function priceLine(n){
+  const g=makesOf(n), ph=n.ph||[], old=ph.length>1?ph[0]:n.price, d=n.price/old-1;
+  const arrow = Math.abs(d)<0.01 ? '<span class="muted" title="steady over 30 days">→</span>' : d>0 ? `<span class="up" title="+${pc(d)} over 30 days">⇧</span>` : `<span class="dn" title="−${pc(-d)} over 30 days">⇩</span>`;
+  const ex=isExporter(n)?` <span class="muted">· exports at ${priceStr(worldBuyPrice(S,g,n.quality))}</span>`:'';
+  return `<div class="pline"><span class="lab">Price</span><b>${priceStr(n.price)}</b><span>/ ${gicon(g,n.quality)}</span>${arrow}${ex}</div>`;
+}
+// yesterday: what it bought (units and $), wages, what it sold (in town / exported), net
+// today's ledger; "split" shows each line as in-town and outside trade, with units @ the average price paid or got
+let splitLedger=false;
+function ledger(n){
+  const g=makesOf(n), yi=n.yIn||{}, yo=n.yOut||{}, inU={}, outU={};
+  for(const x of S.goods){ if(x.good==='labour') continue;
+    if(x.to===n.id){ const side=x.from==='world'?'world':'town'; (inU[x.good]||(inU[x.good]={town:0,world:0}))[side]+=x.units; }
+    if(x.from===n.id && x.good===g){ const side=x.to==='world'?'world':'town'; outU[side]=(outU[side]||0)+x.units; } }
+  const money$=(E,cat,side)=>flowSum(E,(c,id)=>c===cat && (side==null || (side==='world')===(id==='world')));
+  const sub=(units,$,label)=>units>0.005||$>0.005 ? `<tr class="sub"><td></td><td>${n1(units)} @ ${priceStr(units>0?$/units:0)} <span class="muted">${label}</span></td><td class="num">${money($)}</td></tr>` : '';
+  const rows=[];
+  for(const k of Object.keys(recipeOf(n).inputs)){ const u=inU[k]||{town:0,world:0}, $=money$(yo,k); if($<0.005&&!(u.town+u.world>0)) continue;
+    rows.push(`<tr><td>${rows.length?'':'bought'}</td><td>${gicon(k,null)} ${unitsOf(u.town+u.world,k)}</td><td class="num">−${money($)}</td></tr>`);
+    if(splitLedger){ rows.push(sub(u.town,money$(yo,k,'town'),'in town')); rows.push(sub(u.world,money$(yo,k,'world'),'from outside')); } }
+  const wages=flowSum(yo,c=>c==='wages'); if(wages>0) rows.push(`<tr><td>wages</td><td>👷 ${staffOf(S,n).length}</td><td class="num">−${money(wages)}</td></tr>`);
+  const sales=money$(yi,g), town=outU.town||0, world=outU.world||0;
+  rows.push(`<tr><td>sold</td><td>${gicon(g,n.quality)} ${unitsOf(town+world,g)}${(n.wasteT||0)>0.05?` <span class="bad">· ${n1(n.wasteT)} wasted</span>`:''}</td><td class="num">+${money(sales)}</td></tr>`);
+  { const sd=secondaryOf(n); if(sd){ const v=money$(yi,sd.good); if(v>0.005) rows.push(`<tr><td></td><td>${gicon(sd.good,n.quality)} ${unitsOf(n.secondaryY||0,sd.good)}</td><td class="num">+${money(v)}</td></tr>`); } }
+  if(splitLedger){ rows.push(sub(town,money$(yi,g,'town'),'in town')); rows.push(sub(world,money$(yi,g,'world'),'exported')); }
+  else if(world>0.05) rows[rows.length-1]=rows[rows.length-1].replace('</td><td class="num">+',` <span class="muted">(${n1(town)} in town, ${n1(world)} exported)</span></td><td class="num">+`);
+  const sd2=secondaryOf(n), net=sales+(sd2?money$(yi,sd2.good):0)-wages-Object.keys(recipeOf(n).inputs).reduce((a,k)=>a+money$(yo,k),0);
+  rows.push(`<tr class="net"><td>net</td><td></td><td class="num">${smoney(net)}</td></tr>`);
+  return `<h3>Today <button class="tgl" data-split aria-pressed="${splitLedger}">${splitLedger?'▾':'▸'} in town / outside</button></h3><table class="ledger">${rows.filter(Boolean).join('')}</table>`;
+}
+function renderFirm(n){
+  const T=SECTORS[n.sector];
+  const sp=n.spec&&SPECS[n.spec], sd=secondaryOf(n);
+  let h=`<h2><span class="em">${n.emoji}</span>${n.name} ${tchip(n.quality)}</h2>`;
+  if(sp) h+=`<p class="sub">${sp.label}: ${sp.cuisine==='homestyle'?'homestyle meals':sp.cuisine+' food'}${sd?` and ${GOODS[sd.good].label.toLowerCase()}`:''}</p>`;
+  const [tone,text]=firmStatus(n);
+  if(!n.open) return h+statusLine(tone,text)+decisionList(n);
+  h+=statusLine(tone,text);
+  h+=recipeFlow(n);
+  if(sd) h+=`<p class="facts">${gi(sd.good)} <b>${n1(n.secondaryY||0)}</b> ${plural(GOODS[sd.good].unit)} of ${GOODS[sd.good].label.toLowerCase()} sold yesterday at ${priceStr(n.price*sd.share)} each: a ${GOODS[sd.good].unit} takes ${pc(sd.share)} of a meal's kitchen time and ingredients, so it's priced at ${pc(sd.share)} of a meal. Its capacity and sales above count cups as that share of a meal.</p>`;
+  h+=supplyDemand(n)+staffBlock(n)+priceLine(n)+ledger(n);
+  const owner = n.owner==='world' ? '🌍 an outside company' : n.owner ? link(n.owner) : 'nobody';
+  h+=`<h3>Business</h3><table class="ledger"><tr><td>cash on hand</td><td class="num"${n.cash<0?' style="color:var(--bad)"':''}>${money(n.cash)}</td></tr><tr><td>owned by</td><td class="num">${owner}</td></tr><tr><td>profit (30 days)</td><td class="num">${smoney(n.profitEMA)} a day</td></tr>${n.profile.openingCost?`<tr><td>opened for</td><td class="num">${money(n.profile.openingCost)}</td></tr>`:''}</table>`;
+  h+=`<h3>Log</h3>`+decisionList(n);
+  return h+`<p class="debug"><button data-dbg="addWorker" data-id="${n.id}">Debug: spawn a worker</button><button data-dbg="close" data-id="${n.id}">Debug: force close</button></p>`;
+}
+
+// ---- households ----
+// where a household's money goes, over 30 days: one bar, a segment per kind of spending (and what's left over, saved)
+const SPEND_KINDS=[['rent','🏠','var(--c-rent)',c=>c==='shelter'],['food','🍲','var(--c-spend)',c=>c==='meals'||c==='groceries'],['bills','⚡','var(--c-fees)',c=>SERVICES.includes(c)],
+  ['upkeep','🔧','var(--c-supplies)',c=>c==='parts'||c==='repairs'||c==='construction'],['invested','🏗️','var(--c-dividends)',c=>c==='investment'||c==='debts paid']];
+function moneyBar(n){
+  const earn=flowSum(n.inE,c=>['wages','dividends','shelter'].includes(c)), parts=SPEND_KINDS.map(([k,ic,col,t])=>({k,ic,col,v:flowSum(n.outE,t)})), spent=parts.reduce((a,p)=>a+p.v,0);
+  const saved=Math.max(0,earn-spent), total=Math.max(earn,spent,1e-9), segs=[...parts.filter(p=>p.v>0.05),...(saved>0.05?[{k:'saved',ic:'🏦',col:'var(--good)',v:saved}]:[])];
+  return `<h3>Where the money goes <small class="muted">30-day average, a day</small></h3>
+    <div class="mbar">${segs.map(p=>`<span style="width:${p.v/total*100}%;background:${p.col}" title="${p.k}: ${money(p.v)} a day"></span>`).join('')}</div>
+    <div class="capkey">${segs.map(p=>`<span>${p.ic} <b>${money(p.v)}</b> ${p.k}</span>`).join('')}</div>
+    <p class="facts">Earns ${money(earn)} a day${flowSum(n.inE,c=>c==='dividends'||c==='shelter')>=0.5?` (wage ${money(flowSum(n.inE,c=>c==='wages'))}, profits and rent ${money(flowSum(n.inE,c=>c==='dividends'||c==='shelter'))})`:''}${spent>earn+0.5?` · spending ${money(spent-earn)} a day more than it earns`:''}</p>`;
+}
+// today, line by line: money in and out with who and how many units
+function householdLedger(n){
+  const yi=n.yIn||{}, yo=n.yOut||{}, units={}, src={};
+  for(const x of S.goods){ if(x.to===n.id && x.good!=='labour'){ const k=x.good+'|'+x.from; units[k]=(units[k]||0)+x.units; } }
+  const by=(E,cat)=>Object.entries(E).filter(([k,v])=>k.startsWith(cat+'|')&&v>0.005).map(([k,v])=>[k.split('|')[1],v]);
+  const who=id=>id==='world'?'🌍 outside':link(id), rows=[];
+  const inRow=(label,cat,icon)=>{ for(const [id,v] of by(yi,cat)) rows.push(`<tr><td>${label}</td><td>${icon} ${who(id)}</td><td class="num" style="color:var(--good)">+${money(v)}</td></tr>`); };
+  inRow('wage','wages','👷'); inRow('profits','dividends','💼');
+  { const t=by(yi,'shelter'); if(t.length) rows.push(`<tr><td>rent in</td><td>🏠 ${t.length} tenant${t.length>1?'s':''}</td><td class="num" style="color:var(--good)">+${money(t.reduce((a,[,v])=>a+v,0))}</td></tr>`); }
+  const outRow=(label,cat,icon)=>{ for(const [id,v] of by(yo,cat)){ const u=units[cat+'|'+id]??(cat==='shelter'?units[cat+'|'+S.byId[n.home]?.id]:null); rows.push(`<tr><td>${label}</td><td>${icon}${u!=null&&GOODS[cat]?` ${unitsOf(u,cat)}`:''} ${who(id)}</td><td class="num">−${money(v)}</td></tr>`); } };
+  outRow('rent','shelter',gi('shelter')); outRow('food','meals',gi('meals')); outRow('food','groceries',gi('groceries'));
+  for(const s of SERVICES) outRow('bills',s,gi(s));
+  outRow('upkeep','parts',gi('parts')); outRow('repairs','repairs','🛠️'); outRow('built','construction','🏗️'); outRow('invested','investment','💼'); outRow('debts','debts paid','🧾');
+  const toBank=flowSum(yo,c=>c==='savings'), fromBank=flowSum(yi,c=>c==='savings withdrawn');
+  if(toBank>0.005) rows.push(`<tr><td>saved</td><td>🏦 to the bank</td><td class="num">−${money(toBank)}</td></tr>`);
+  if(fromBank>0.005) rows.push(`<tr><td>savings</td><td>🏦 from the bank</td><td class="num" style="color:var(--good)">+${money(fromBank)}</td></tr>`);
+  const net=sum(yi)-sum(yo);
+  // collapse repeated labels
+  let last=''; const out=rows.map(r=>{ const m=r.match(/^<tr><td>([^<]*)<\/td>/); const l=m?m[1]:''; const rr=l===last?r.replace(`<td>${l}</td>`,'<td></td>'):r; last=l; return rr; });
+  return `<h3>Today</h3><table class="ledger">${out.join('')}<tr class="net"><td>net</td><td></td><td class="num">${smoney(net)}</td></tr></table>`;
+}
+// what the household wants, want by want: amount, ✓/✗ and why not; then the wants not yet possible, and what they wait for
+function wantsBlock(n){
+  const fd=(n.needs||{}).food; if(!fd||!fd.wants) return '';
+  const fmt=(w,v)=>w.per==='week'||v<1?`${n1(w.per==='week'?v:v*7)} a week`:`${n1(v)} a day`;   // under one a day reads better per week
+  const icon={portions:gi('meals'),home:gi('groceries'),out:'🍽️',coffee:gi('coffee'),asian:'🍜',french:'🥖',quality:'⭐'};
+  const rows=fd.wants.filter(w=>w.on&&w.amount>1e-6).map(w=>{
+    const ok=w.n>=w.amount*0.95, part=!ok&&w.n>1e-3, W=WANTS[w.key];
+    const qual = w.n>1e-3 && w.quality<0.995 ? ` · ${pc(w.quality)} quality` : '';
+    const since = W.unlock && w.unlocked!=null && w.unlocked>0 ? ` · since day ${w.unlocked}` : '';
+    const grow = W.unlock && w.strength<0.999 ? ` · ${pc(w.strength)} strength (grows as they try it)` : '';
+    return `<tr><td>${icon[w.key]||'🍜'} ${w.label}</td><td>${fmt(w,w.amount)}</td><td class="${ok?'ok':part?'':'no'}">${ok?'✓':part?`½ ${fmt(w,w.n)}`:'✗'}</td><td class="muted">${w.why||''}${qual}${since}${grow}</td></tr>`; }).join('');
+  const later=fd.wants.filter(w=>!w.on && WANTS[w.key].unlock).map(w=>{ const u=WANTS[w.key].unlock, days=u.afterDays-(S.day-n.since);
+    return `${w.label} (${[days>0?`after ${days} more days here`:'',(n.incomeEMA||0)<u.minIncome?`once earning ${money(u.minIncome)} a day`:''].filter(Boolean).join(', ')||'once they reliably eat and eat out as they like'})`; });
+  return `<h3>Wants <small class="muted">contentment ${pc(fd.contentment)}</small></h3><table class="ledger wants">${rows}</table>${later.length?`<p class="facts">Not yet: ${later.join(' · ')}</p>`:''}`;
+}
+function renderHousehold(n){
+  const home=S.byId[n.home], nd=n.needs||{}, fd=nd.food||{}, job=n.job&&S.byId[n.job], sp=staffSpeed(n.wb);
+  const owns=S.nodes.filter(m=>visible(m) && m!==home && (m.owner===n.id||m.landlord===n.id));
+  const where = home.tenure==='own' ? `owns ${link(home.id)}` : `rents in ${link(home.id)}`;
+  let h=`<h2>${n.name}</h2><p class="sub">${job?`Works at ${link(job.id)}`:`Out of work for ${n.unempDays} days`} · ${home.tenure==='own'?`owns ${[home,...owns].map(m=>link(m.id)).join(', ')}`:`${where}${owns.length?` · owns ${owns.map(m=>link(m.id)).join(', ')}`:''}`}</p>`;
+  const earn=flowSum(n.inE,c=>['wages','dividends','shelter'].includes(c)), wage=flowSum(n.inE,c=>c==='wages'), prof=flowSum(n.inE,c=>c==='dividends'||c==='shelter');
+  const rent=flowSum(n.outE,c=>c==='shelter'), food=flowSum(n.outE,c=>c==='meals'||c==='groceries'), bills=flowSum(n.outE,c=>SERVICES.includes(c)), upkeep=flowSum(n.outE,c=>c==='parts'||c==='repairs');
+  const spend=rent+food+bills+upkeep, net=earn-spend;
+  const wbTone=n.wb>=0.8?'good':n.wb>=0.6?'':'bad';
+  const cs=P.wellbeing.contentmentShare;
+  h+=tiles([[pc(n.wb),`wellbeing <small title="${pc(1-cs)} basic needs + ${pc(cs)} contentment">(${pc(1-cs)} basics + ${pc(cs)} contentment)</small>`,wbTone], [pc(n.contentment??1),'contentment',(n.contentment??1)>=0.7?'good':(n.contentment??1)>=0.4?'':'bad'],
+            [job?money(job.wage):'—', job?'wage a day':'out of work'], [money(n.cash+(n.bank||0)), n.bank>1?`${money(n.bank)} in bank`:'savings']]);
+  // status
+  const M=P.migration; let tone='good', s='';
+  const ownsBiz=S.nodes.some(m=>!m.gone&&((m.kind==='firm'&&m.open&&m.owner===n.id)||(m.kind==='residence'&&m.tenure==='rent'&&m.landlord===n.id)));
+  if(!job && ownsBiz){ tone='good'; s='An owner: lives off profits and rent, and won’t leave town for want of a job.'; }
+  else if(!job){ tone='bad'; const v=vacancies(S); const look = v.length ? `Looking for work: ${link(v[0].id)} is hiring at ${priceStr(v[0].wage)}.` : 'Looking for work: no open jobs.';
+    const grace=M.leaving.graceDays-n.unempDays, days=Math.round(wealth(n)/livingCost(n));
+    s = `${look} ${grace>0 ? `Starts thinking of leaving town in ${grace} days` : `A ${pcs(leaveChance(n))} chance a day of leaving town`} (savings cover ${days} days).`; }
+  else if(n.wb>=0.8) s='Doing well.';
+  else {
+    tone=n.wb>=0.6?'warn':'bad';
+    const L=[['shelter',nd.shelter&&nd.shelter.level],['food',fd.level],...SERVICES.map(x=>[x,nd[x]&&nd[x].level])].filter(x=>x[1]!=null).sort((a,b)=>a[1]-b[1])[0];
+    const why = L[0]==='shelter' ? `a ${qualityName(home.quality)} home` : L[0]==='food' ? ((fd.eaten||0)<n.portions-0.05 ? `can only afford ${n1(fd.eaten||0)} of ${n.portions} portions` : `mostly ${qualityName((fd.bought||[]).sort((a,b)=>b.units-a.units)[0]?.quality)||'cheap'} food`) : S.avail[L[0]]<0.999 ? `only ${pc(S.avail[L[0]])} supplied today` : `can't afford it`;
+    s=`Short on ${GOODS[L[0]]?GOODS[L[0]].label.toLowerCase():L[0]}: ${why}.`;
+  }
+  h+=statusLine(tone,s);
+  if(nd.shelter) h+=bar(gicon('shelter',home.quality),'Shelter',nd.shelter.level, home.tenure==='own'?`own house, ${qualityName(home.quality)}`:`${link(home.id)}, ${qualityName(home.quality)}, ${priceStr(home.price)}`);
+  if(fd.level!=null){
+    const merged={}; for(const b of fd.bought||[]){ const k=b.id+'|'+b.good+'|'+b.quality; merged[k]=merged[k]?{...merged[k],units:merged[k].units+b.units}:{...b}; }
+    const parts=Object.values(merged).filter(b=>b.units>0.05).map(b=>`${n1(b.units)} ${gicon(b.good,b.quality)} ${b.id==='world'?'🌍 outside':link(b.id)}`);
+    h+=bar(gi('meals'),'Food',fd.level, `${parts.join(' + ')||'nothing'} · ${priceStr((fd.budget||{}).total||0)} budget · ${(fd.eaten||0)<n.portions-0.05?`ate ${n1(fd.eaten||0)} of ${n.portions} portions`:`${n.portions} portions`}`);
+  }
+  const svc=SERVICES.filter(x=>nd[x]);
+  if(svc.every(x=>nd[x].level>0.999)) h+=bar(`<span style="font-size:.62em;letter-spacing:-1px">${svc.map(gi).join('')}</span>`,'Bills',1, `${priceStr(svc.reduce((a,x)=>a+nd[x].units*nd[x].price,0))} a day`);
+  else for(const x of svc) h+=bar(gi(x),GOODS[x].label,nd[x].level, nd[x].level>0.999?`${priceStr(nd[x].price)}`:S.avail[x]<0.999?`only ${pc(S.avail[x])} supplied today`:`can't afford it`);
+  h+=wantsBlock(n);
+  h+=moneyBar(n)+householdLedger(n);
+  h+=`<h3>Recent decisions</h3>`;
+  return h+(decisionList(n,6)||'<p class="facts">None yet.</p>');
+}
+
+// ---- homes ----
+// a home is built to a quality (its cap); paid upkeep keeps it there, unpaid upkeep lets it slip below
+const nextDropAt = r => HOMES.qualityDrops.filter(c=>r.condition>=c-1e-12).sort((a,b)=>b-a)[0];
+function daysToDrop(r){
+  const c=nextDropAt(r), rate=P.homes.decayPerDay*(1-(r.upkeepShare??1));
+  return c==null||rate<=0 || r.quality==='poor' ? null : Math.max(0,Math.round((r.condition-c)/rate));
+}
+const homeUpkeep = r => r.cap*recipeOf(r).inputs.parts*worldSellPrice(S,'parts');
+function homeStatus(r){
+  const share=r.upkeepShare??1, d=daysToDrop(r), below=r.quality!==r.built;
+  let t = share>=0.999 ? (below?`Kept up, but still ${qualityName(r.quality)} until it’s repaired.`:`Kept up: stays ${qualityName(r.quality)}.`)
+        : `${share>0?`Only ${pc(share)} of upkeep paid`:'Upkeep not paid'}: condition falling${d!=null?`, drops to ${qualityName(QUALITY_KEYS[qualityIndex(r.quality)-1])} in ~${d} days`:''}.`;
+  if(below && r.renoWhy) t+=` ${r.renoWhy}.`;
+  return [share>=0.999?(below?'warn':'good'):'bad', t];
+}
+function renderHome(n){
+  const occ=households(S).filter(x=>x.home===n.id), up=homeUpkeep(n);
+  let h=`<h2><span class="em">${n.emoji}</span>${n.name} ${tchip(n.quality)}</h2>`;
+  const condTile=[pc(n.condition), `condition · built ${qualityName(n.built)}`, n.quality!==n.built?'bad':''];
+  if(n.tenure==='own'){
+    const lives=occ[0];
+    h+=`<p class="sub">${lives?`${link(lives.id)} lives here and owns it`:'Empty'}</p>`;
+    h+=tiles([condTile, [priceStr(up),'upkeep a day']]);
+    const [tone,text]=homeStatus(n);
+    return h+statusLine(tone,text)+decisionList(n);
+  }
+  const ll = n.landlord==='world' ? '🌍 an outside investor' : n.landlord ? link(n.landlord) : 'nobody';
+  h+=`<p class="sub">${n.cap} flats · landlord ${ll}</p>`;
+  h+=tiles([[priceStr(n.price),'rent a night'], [`${occ.length}/${n.cap}`,'occupied'], condTile, [smoney(n.profitEMA||0),'a day to landlord']]);
+  const full=occ.length>=n.cap;
+  const occTxt = full ? (isSoldOut(n)?'Full, with people wanting in, so raising rent.':'Full.') : occ.length ? `${n.cap-occ.length} flat${n.cap-occ.length>1?'s':''} empty.` : 'Empty.';
+  const [tone,text]=homeStatus(n);
+  h+=statusLine(tone, `${occTxt} ${text}`);
+  h+=recipeCard(n);
+  h+=`<p class="money">Per day: rent ${money(n.revEMA||0)} − upkeep ${money(n.upkeepT||0)} = ${smoney(n.profitEMA||0)} to ${n.landlord==='world'?'🌍 outside':nameOf(n.landlord)}</p>`;
+  h+=facts([occ.length?`Tenants: ${occ.map(x=>link(x.id)).join(', ')}`:'']);
+  return h+decisionList(n);
+}
+
+// ---- the outside world ----
+function renderWorldNode(n){
+  const sells=flowSum(n.outE,c=>!!WORLD.buys[c]), buys=flowSum(n.inE,c=>GOODS[c]&&c!=='shelter'&&c!=='labour');
+  const leaks=flowSum(n.inE,c=>['dividends','shelter','savings'].includes(c)), net=sum(n.outE)-sum(n.inE);
+  let h=`<h2><span class="em">🌍</span>Outside world</h2><p class="sub">Sells and buys any amount at world prices</p>`;
+  h+=tiles([[money(sells),'town sells a day'], [money(buys),'town buys a day'], [money(leaks),'profits, rent & savings out'], [smoney(net),'net into town']]);
+  const table=(side,E)=>`<table class="card">${Object.keys(WORLD[side]).map(g=>{ const v=flowSum(E,c=>c===g);
+    return `<tr><td>${gi(g)} ${GOODS[g].label.toLowerCase()}</td><td>${worldQualities(side,g).map(t=>`${t?tchip(t)+' ':''}${priceStr(side==='sells'?worldSellPrice(S,g,t):worldBuyPrice(S,g,t))}`).join(' · ')} ${per(g)}</td><td class="num">${v>=0.5?money(v):'—'}</td></tr>`; }).join('')}</table>`;
+  h+=facts(['Prices and net trade for every good are on the price board below the map.']);
+  const out=k=>flowSum(n.inE,c=>c===k), inn=k=>flowSum(n.outE,c=>c===k);
+  h+=facts([`Out of town: profits ${money(out('dividends'))} · rent ${money(out('shelter'))} · savings ${money(out('savings'))} a day`, `Into town: savings withdrawn ${money(inn('savings withdrawn'))} · investment ${money(inn('investment'))} a day`]);
+  return h;
+}
+
+// ---- nothing selected: what the qualities mean
+function renderOverview(){
+  return `<p>Tap a business, home or household to see its numbers.</p>
+    <h3>Qualities</h3><p>${QUALITIES.map(t=>`${tchip(t.key)} ${pc(t.satisfaction)}`).join(' &nbsp;')}</p><p class="facts">of a need met per unit; the marks match the map’s icons</p>
+    <p class="facts">Prices and net trade for every good are on the price board below the map.</p>`;
+}
+
+function renderInspector(){
+  const n=selected;
+  const h = !n ? renderOverview() : n.kind==='household' ? renderHousehold(n) : n.kind==='firm' ? renderFirm(n) : n.kind==='residence' ? renderHome(n) : renderWorldNode(n);
+  setInspector(h);
+}
+function setInspector(h){ const el=$('#inspector-body'); if(el._last===h) return; el._last=h; el.innerHTML=h; bindLinks(); }
+function bindLinks(){
+  for(const b of document.querySelectorAll('#inspector-body .lnk')) b.onclick = ()=>select(S.byId[b.dataset.id]);
+  const d=document.querySelector('#inspector-body details.earlier'); if(d) d.addEventListener('toggle', ()=>{ openDec=d.open; });
+  { const t=document.querySelector('#inspector-body [data-split]'); if(t) t.onclick=()=>{ splitLedger=!splitLedger; renderInspector(); }; }
+  for(const b of document.querySelectorAll('#inspector-body [data-dbg]')) b.onclick = ()=>{ actions[b.dataset.dbg](S,b.dataset.id); syncPicker(); renderLog(); renderInspector(); };
+}
+
+// ---------- the recipe book: a searchable directory of every recipe ----------
+// One card per (business kind, quality): inputs per unit at 100% efficiency → the product; who uses it now; today's cost per unit.
+const RB = { q:'', kind:'', quality:'', inUse:false };
+function recipeList(){
+  const out=[];
+  for(const sec of Object.keys(RECIPES)){
+    const home=sec==='residence', T=home?null:SECTORS[sec];
+    for(const t of recipeQualities(sec)) out.push({sec, quality:t, R:qualityRecipe(sec,t), makes:RECIPES[sec].makes, label:home?'Home':T.label, emoji:home?'🏠':T.emoji,
+      autoOpens: home ? false : T.service ? true : (T.qualities||[]).includes(t), kind: home?'homes':T.service?'utilities':FOOD_SECTORS.includes(sec)?'food':'production'});
+    // specialities: the same recipe, with a cuisine (and maybe a second product); one card each at the qualities it opens at
+    if(!home && T.specs) for(const [sp,qs] of Object.entries(T.specs)) for(const t of qs)
+      out.push({sec, spec:sp, quality:t, R:specRecipe(sec,t,sp), makes:RECIPES[sec].makes, label:SPECS[sp].label, emoji:SPECS[sp].emojis[0], autoOpens:true, kind:'food'});
+  }
+  return out;
+}
+const RLIST = recipeList();
+// what a unit of an input costs today: the cheapest seller in town at the expected quality, else the outside price
+function inputPriceToday(g,quality){
+  if(SERVICES.includes(g)) return S.svcPrice[g];
+  const loc=sectorFirms(S, LOCAL_MATERIALS[g]?LOCAL_MATERIALS[g].madeBy:'').filter(f=>f.quality===quality).map(f=>f.price);
+  const w=worldSellPrice(S,g,quality);
+  return loc.length ? Math.min(...loc, w??Infinity) : (w ?? null);
+}
+function bookCard(r){
+  const users = r.sec==='residence' ? residences(S).filter(h=>h.built===r.quality) : sectorFirms(S,r.sec).filter(f=>(f.quality||null)===(r.quality||null) && (f.spec||null)===(r.spec||null));
+  const wage = r.sec==='residence' ? 0 : (typicalWage(S) ?? SECTORS[r.sec].profile.baseWage);
+  // shown as the batch written in the config (e.g. one worker's day → 30 bags); the cost is per unit
+  const B=r.R.batch||{output:1, labour:r.R.labour, inputs:r.R.inputs}, k=B.output;
+  let cost = r.R.labour*wage, missing=false;
+  const entries = Object.entries(B.inputs).flatMap(([g,x])=> typeof x==='object' ? Object.entries(x).map(([q,a])=>[g,a,q]) : [[g,x,GOODS[g].hasQuality?r.quality:null]]);
+  const boxes = entries.map(([g,q,quality])=>{ const pr=inputPriceToday(g,quality);
+    if(pr==null) missing=true; else cost+=q/k*pr;
+    return `<span class="rbox" data-q="${GOODS[g].label}" title="${unitsOf(q,g)} of ${quality?qualityName(quality)+' ':''}${GOODS[g].label.toLowerCase()}${pr!=null?` · ${priceStr(pr)} each today`:' · nobody sells it at this quality today'}">${gicon(g,quality)}<b>${qty(q)}</b></span>`; }).join('');
+  const lab = B.labour>0 ? `<span class="rbox lab" title="${unitsOf(B.labour,'labour')} at 100% efficiency">👷<b>${qty(B.labour)}</b></span>` : '';
+  const g=r.makes, outside = isLocalOnly(g) ? 'local only' : worldSellPrice(S,g,r.quality)!=null ? `imports at ${priceStr(worldSellPrice(S,g,r.quality))} · exports at ${priceStr(worldBuyPrice(S,g,r.quality))}` : 'no outside market at this quality';
+  const unit = r.sec==='residence' ? 'home, per day' : GOODS[g].unit;
+  return `<div class="rc${users.length?'':' unused'}"><h5>${r.emoji} ${r.label} ${tchip(r.quality)}<span class="k">${r.sec==='residence'?'you build these':r.autoOpens?'opens by itself':'only if you open it'}</span></h5>
+    <div class="rflow"><div class="rin">${lab}${boxes}</div><span class="rarr">→</span><span class="rout" data-q="${GOODS[g].label}" title="${k} ${k===1?unit:plural(GOODS[g].unit)}">${gicon(g,r.quality)}<b>${qty(k)}</b></span></div>
+    ${r.sec==='restaurant'?(()=>{ const sp=r.spec&&SPECS[r.spec], sd=sp&&sp.secondary, c=sp?sp.cuisine:'homestyle';
+      return `<div class="rmeta"><span>${c==='homestyle'?'homestyle meals':c+' food'}${sd?` · also sells ${gi(sd.good)} ${GOODS[sd.good].label.toLowerCase()}: a ${GOODS[sd.good].unit} takes ${pc(sd.share)} of a meal's kitchen, at ${pc(sd.share)} of the meal price`:''}</span></div>`; })():''}
+    <div class="rmeta"><span title="What a unit would cost at 100% efficiency, paying the base wage, at today's input prices">${missing?'ideal cost: <b>an input isn’t on sale at this quality</b>':`ideal cost <b>${priceStr(cost)}</b> a ${unit}`}</span><span>${outside}</span></div>
+    ${users.length?`<div class="rmeta">${users.slice(0,3).map(u=> r.sec==='residence' ? `<span>${link(u.id)}: rent ${priceStr(u.price||0)}</span>`
+      : (()=>{ const e=u.eff??1, c=u.cost?u.cost.total:0, idle=isService(u)?Math.max(0,(u.cost?u.cost.parts.labour||0:0)-u.wage*r.R.labour/e):0, ideal=(c-idle)*e, tgt=u.target??c*(1+u.profile.markup);
+          return `<span title="Ideal cost at its own wage and today's prices ÷ its efficiency = its cost${idle>0.005?' (plus idle staff time: a utility pays a whole worker however little it sells)':''}; × (1 + markup) = its target price. The price moves towards the target a little each day.">${link(u.id)}: ${priceStr(ideal)} ÷ ${pc(e)}${idle>0.005?` + ${priceStr(idle)} idle`:''} = <b>${priceStr(c)}</b> × ${(1+u.profile.markup).toFixed(2)} = ${priceStr(tgt)} · price <b>${priceStr(u.price)}</b></span>`; })()).join('')}${users.length>3?'<span>…</span>':''}</div>`:'<div class="rmeta"><span>none in town</span></div>'}</div>`;
+}
+function renderRecipes(force){
+  const el=$('#recipes'); if(!el) return;
+  const q=RB.q.trim().toLowerCase();
+  const match=r=>{ if(RB.kind && r.kind!==RB.kind) return false; if(RB.quality && r.quality!==RB.quality) return false;
+    if(RB.inUse && !(r.sec==='residence'?residences(S).some(h=>h.built===r.quality):sectorFirms(S,r.sec).some(f=>(f.quality||null)===(r.quality||null)))) return false;
+    if(!q) return true;
+    const words=[r.label, r.sec, r.makes, GOODS[r.makes].label, r.quality?qualityLabel(r.quality):'', r.kind, ...Object.keys(r.R.inputs).map(g=>GOODS[g].label)].join(' ').toLowerCase();
+    return q.split(/\s+/).every(w=>words.includes(w)); };
+  const list=RLIST.filter(match);
+  const html=list.length?list.map(bookCard).join(''):'<p class="rempty">No recipe matches.</p>';
+  if(el._last!==html){ el._last=html; el.innerHTML=html;
+    for(const b of el.querySelectorAll('[data-q]')) b.onclick=()=>{ RB.q=b.dataset.q; $('#rsearch').value=RB.q; renderRecipes(); };
+    for(const b of el.querySelectorAll('.lnk')) b.onclick=()=>select(S.byId[b.dataset.id]); }
+}
+(function initRecipeBook(){
+  const chips=[['','All'],['food','Food'],['production','Production'],['utilities','Utilities'],['homes','Homes']];
+  const qualities=[['','Any quality'],...QUALITY_KEYS.map(t=>[t,qualityName(t)])];
+  $('#rchips').innerHTML = chips.map(([k,l])=>`<button data-kind="${k}" aria-pressed="${k===''}">${l}</button>`).join('')+
+    qualities.map(([k,l])=>`<button data-quality="${k}" aria-pressed="${k===''}">${l}</button>`).join('')+`<button data-use aria-pressed="false">In use now</button>`;
+  for(const b of document.querySelectorAll('#rchips [data-kind]')) b.onclick=()=>{ RB.kind=b.dataset.kind; for(const o of document.querySelectorAll('#rchips [data-kind]')) o.setAttribute('aria-pressed',String(o===b)); renderRecipes(); };
+  for(const b of document.querySelectorAll('#rchips [data-quality]')) b.onclick=()=>{ RB.quality=b.dataset.quality; for(const o of document.querySelectorAll('#rchips [data-quality]')) o.setAttribute('aria-pressed',String(o===b)); renderRecipes(); };
+  const u=document.querySelector('#rchips [data-use]'); u.onclick=()=>{ RB.inUse=!RB.inUse; u.setAttribute('aria-pressed',String(RB.inUse)); renderRecipes(); };
+  $('#rsearch').addEventListener('input', e=>{ RB.q=e.target.value; renderRecipes(); });
+})();
+
+// ---------- debug: the outside market's inertia and the town's pull on it ----------
+function renderDebug(){
+  const el=$('#debug-body'); if(!el || !el.closest('details').open) return;
+  const rows=Object.keys(S.world.depth).map(g=>{ const d=S.world.depth[g], ni=S.world.netImports[g]||0, pull=Math.exp(ni/d)-1;
+    return `<tr><td>${gi(g)} ${GOODS[g].label}</td><td class="num">${n1(d)}</td><td class="num">${ni>=0?'← ':''}${n1(Math.abs(ni))}${ni<0?' →':''}</td><td class="num">${pc(Math.abs(ni)/d)}</td><td class="num">${pull>=0?'+':'−'}${pc(Math.abs(pull))}</td></tr>`; }).join('');
+  const html=`<p class="muted">Inertia is how deep each outside market is this run (drawn from a range in config): the town's net trade, as a share of it, moves the outside price by e^(net imports ÷ depth). ← imports, → exports, a 30-day average in units a day.</p>
+    <div class="wide"><table class="grid"><tr><th>Good</th><th>Inertia (depth)</th><th>Town’s net trade</th><th>Share of depth</th><th>Price moved by</th></tr>${rows}</table></div>`;
+  if(el._last!==html){ el._last=html; el.innerHTML=html; }
+}
+
+// ---------- all the numbers (read from config/*.jsonc) ----------
+const pcs = x => { const v=x*100; return (Math.abs(v)>=10||Number.isInteger(Math.round(v*10)/10)&&Math.abs(v)>=1 ? Math.round(v) : Math.abs(v)>=1 ? (Math.round(v*10)/10) : Math.round(v*100)/100)+'%'; };
+function renderSettings(){
+  const el=$('#settings-body'); if(!el || el._done) return; el._done=true;
+  const sec=(title,rows)=>`<h4>${title}</h4><table class="setup">${rows.map(([a,b,c])=>`<tr><td>${a}</td><td>${b}<small>${c}</small></td></tr>`).join('')}</table>`;
+  const wl=w=>w==null?'':w;
+  const qualitiesT=`<table class="grid"><tr><th>Quality</th><th>Satisfaction per unit</th></tr>${QUALITIES.map(t=>`<tr><td>${t.label}</td><td>${pcs(t.satisfaction)}</td></tr>`).join('')}</table>`;
+  const yieldT=`<table class="grid"><tr><th>Input quality vs. expected</th>${Object.keys(ECON.inputQualityYield).sort((a,b)=>a-b).map(k=>`<th>${+k>0?'+'+k:k}</th>`).join('')}</tr><tr><td>Quality factor</td>${Object.keys(ECON.inputQualityYield).sort((a,b)=>a-b).map(k=>`<td>${pcs(ECON.inputQualityYield[k])}</td>`).join('')}</tr></table>`;
+  const prof=Object.entries(SECTORS).map(([k,T])=>{ const p=T.profile, g=RECIPES[k].makes;
+    return `<tr><td>${T.emoji} ${T.label}</td><td>${T.qualities?T.qualities.map(qualityLabel).join(', '):'none'}</td><td>${p.size?unitsOf(p.size,g):'no limit'}</td><td>${priceStr(p.baseWage)}</td><td>${WORLD.buys[g]?'world price':pcs(p.markup)}</td><td>${p.openingCost?money(p.openingCost):'—'}</td></tr>`; }).join('');
+  const rec=Object.keys(RECIPES).flatMap(k=>{ const R0=RECIPES[k], name=k==='residence'?'🏠 A home':SECTORS[k].emoji+' '+SECTORS[k].label;
+    const allowed=k==='residence'?null:SECTORS[k].qualities;
+    return (R0.qualities?Object.keys(R0.qualities):[null]).map(t=>{ const R=R0.qualities?R0.qualities[t]:R0, unused=allowed&&t&&!allowed.includes(t);
+      const B=R.batch;
+      const ins=Object.entries(B.inputs).flatMap(([g,x])=> typeof x==='object' ? Object.entries(x).map(([q,a])=>`${gicon(g,q)} ${qty(a)}`) : [`${gi(g)} ${qty(x)}`]);
+      return `<tr${unused?' class="muted"':''}><td>${name}</td><td>${t?qualityLabel(t):'—'}${unused?' (not used)':''}</td><td>${B.labour>0?qty(B.labour):'—'}</td><td>${ins.join(' ')} → ${gi(R0.makes)} ${qty(B.output)}</td></tr>`; }); }).join('');
+  const ladder=side=>Object.keys(WORLD[side]).map(g=>`${gi(g)} ${worldQualities(side,g).map(t=>`${t?qualityLabel(t)+' ':''}${priceStr(typeof WORLD[side][g]==='number'?WORLD[side][g]:WORLD[side][g][t])}`).join(' / ')} ${per(g)}`).join(', ');
+  const F=P.food, Ch=P.choice, Pr=P.pricing, M=P.migration, Hm=P.homes, Rn=Hm.repair, E=P.entry;
+  el.innerHTML =
+    `<p class="muted">Every number here is read from <code>config/economy.jsonc</code>, <code>config/settings.jsonc</code> and <code>config/town.jsonc</code>.</p>`+
+    `<h4>Quality levels</h4><div class="wide">${qualitiesT}</div><p class="muted">Input quality factor in efficiency, by how far an input's quality is from the one the recipe expects:</p><div class="wide">${yieldT}</div>`+
+    `<h4>Typical business set-ups</h4><p class="muted">New businesses vary up to ${pcs(P.variation.share)} either way on size, wage and markup.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Opens by itself at</th><th>Size</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${prof}</table></div>`+
+    `<h4>Recipes</h4><p class="muted">Every recipe is in the <b>Recipe book</b> below the price board, searchable. Each line, labour included, is divided by efficiency.</p>`+
+    sec('Businesses: size and efficiency',[
+      ['Size', 'the most units a day', 'also sets how many workers it can use: size × worker-days per unit'],
+      ['Efficiency', 'staff wellbeing × input quality factor', 'every line of the recipe, labour included, is divided by it; no economies of scale for now']]) +
+    sec('Households',[
+      ['Food needed', `${F.portions[0]}–${F.portions[1]} portions a day`, 'each household draws its own, once; a meal or a bag of groceries is one portion; food satisfaction is their average quality'],
+      ['Meals out', `each portion is one it eats out with its own eat-out liking (town median ${pcs(P.attitudes.mean.eatOut)})`, 'each household draws its liking once; the rest it cooks at home'],
+      ['Value of money', `an upgrade must buy at least ${P.food.moneyValue[0]}–${P.food.moneyValue[1]} points per extra dollar (each household draws its own) × $100 ÷ its income`, 'richer households upgrade more readily'],
+      ['Food budget', `a basic diet + ${pcs(F.budgetShareOfSpare)} of spare income + ${pcs(F.budgetShareOfSavings)} of savings above ${money(F.savingsReserve)}`, 'basic diet = the cheapest way to cook every portion at home; spare income is what is left after rent, services and that'],
+      ['Cash in hand', `topped up to ${money(P.savings.cashInHand)} from bank savings`, ''],
+      ['Savings moved to a bank out of town', `${pcs(P.savings.bankShare)} a day of anything above ${money(P.savings.bankAbove)}`, 'can be drawn on to invest'],
+      ['Wellbeing', `average of the five needs, smoothed over about ${P.wellbeing.smoothingDays} days`, ''],
+      ['Leaves town', `after ${M.leaving.graceDays} days out of work: a ${pcs(M.leaving.dailyChance)} chance a day when broke, falling as savings cover more days of living costs, to ${pcs(M.leaving.minDailyChance)} once they cover ${M.leaving.cushionDays}`, 'owners never leave for want of a job'],
+      ['Moves in', `when a job and a home are both free (${pcs(M.arriveChance)} chance a day for each open job)`, `arrives with ${money(M.arriveCash)}`],
+      ['Reconsiders', `${pcs(Ch.reconsiderShare)} of households a day`, 'where to shop, eat and live, and whether a better-paid job is open'],
+      ['Choosing a place', `appeal = −${Ch.priceWeight}·log(price) + ${Ch.satisfactionWeight}·satisfaction + tastes − ${Ch.busyWeight}·(how often too busy)`, `switching costs: shop or restaurant ${Ch.switchCost}, home ${Ch.moveCost}`]]) +
+    sec('Wants (what households want, beyond being fed)',[
+      ...Object.entries(WANTS).map(([k,w])=>[`${w.label}`, `level ${w.level} · weight ${w.weight} a ${w.per==='week'?'meal a week':'unit'} · filled by ${w.fills==='cuisine'?w.cuisine+' meals':w.fills==='portion'?'any meal or bag':w.fills==='home'?'groceries (cooked at home)':w.fills==='out'?'any meal out':w.fills==='quality'?`any ${qualityLabel(w.minQuality)}-or-better portion`:'cups of coffee'}`,
+        (w.unlock?`unlocks after ${w.unlock.afterDays} days in town, at ${money(w.unlock.minIncome)}+ a day, with the levels below met; `:'always on; ')+`value flattens as it fills (curve ${w.curve})`]),
+      ['How much they want', `portions: their own; home cooking: the portions they don't eat out; meals out: their habit; coffee: liking × ${P.food.mostCoffee} a day; each cuisine: liking × meals out × 7 a week`, 'from each household\'s attitudes'],
+      ['Trying it', `a new want starts at ${pcs(P.food.exposure.start)} of its amount and grows ${pcs(P.food.exposure.perUnit)} per Standard unit tried, up to full`, 'starting households are settled: full strength'],
+      ['Contentment', `points from every want but portions ÷ the most they could be`, `wellbeing = ${pcs(1-P.wellbeing.contentmentShare)} basic needs + ${pcs(P.wellbeing.contentmentShare)} contentment; a discontented household is up to ${pcs(P.migration.leaving.discontentBoost)} more likely to leave when out of work`],
+      ['Attitudes', `town medians: ${Object.entries(P.attitudes.mean).map(([k,v])=>`${k} ${pcs(v)}`).join(', ')}`, `newcomers draw from ${pcs(1-P.attitudes.residentsPull)} outside culture (which drifts slowly) + ${pcs(P.attitudes.residentsPull)} the town's residents; residents never change`],
+      ['Specialities', Object.values(SPECS).map(sp=>`${sp.label}: ${sp.cuisine==='homestyle'?'homestyle':sp.cuisine}${sp.secondary?` + ${GOODS[sp.secondary.good].label.toLowerCase()} (${pcs(sp.secondary.share)} of a meal)`:''}`).join(' · '), 'a new one opens when households want what it serves and nobody sells it']]) +
+    sec('Prices and wages',[
+      ['Target price', 'unit cost × (1 + markup)', 'unit cost = (labour + inputs) ÷ efficiency (homes: daily upkeep)'],
+      ['Above target', `only while sold out: customers want more than ${pcs(Pr.soldOutAbove)} of capacity beyond what it can supply`, ''],
+      ['Below target', `when under ${pcs(Pr.underUsedBelow)} of capacity is used and there's someone to lose customers to (a same-quality rival; for food, any other food), down to cost`, ''],
+      ['Floor', 'never below unit cost', ''],
+      ['Speed of change', `${pcs(Pr.step)} a day`, 'for every price'],
+      ['Starting offer', `${pcs(P.wages.startBelowLowest)} under the lowest wage paid in town`, 'when people are out of work jobs fill at that, so wages drift down'],
+      ['Raises', `${pcs(P.wages.raiseStep)} every ${P.wages.raiseAfterVacantDays} days nobody takes a job`, 'up to what the business can afford'],
+      ['Most a business pays', `${pcs(1-P.wages.keepShare)} of what each worker brings in`, 'what it expects to sell × its margin before wages, shared over its staff; it also hires only if one more worker would pay for themselves'],
+      ['Tempting a worker over', `the median wage + ${pcs(P.wages.poachPremium)}`, 'only by a business with no staff, when nobody is out of work and no home is free for a newcomer']]) +
+    sec('Business decisions',[
+      ['Hire', `when workers are what limits output and it keeps selling out, or making over ${pcs(P.hiring.profitShareOfWage)} of a wage a day at ${pcs(P.hiring.minUse)} of capacity`, 'up to the workers its size can use'],
+      ['Lay off', `when losing more than ${pcs(P.layoffs.lossShareOfWage)} of a wage a day, or to make less: when the last worker's output isn't worth their wage`, 'one fewer could still make everything the town buys, and anything extra would only be exported at a price that, less inputs, doesn\'t cover the wage'],
+      ['Pay cuts', `${pcs(P.wages.cutShare)} at a time, at most once every ${P.wages.cutEveryDays} days, while losing money or paying more than each worker brings in`, 'never below the starting offer; every worker then checks the open jobs and leaves for one that pays more'],
+      ['Close', `after ${P.closing.lossDays} days of losses with over ${money(-P.closing.cashBelow)} of debt, once at least ${P.closing.minAgeDays} days old`, ''],
+      ['Profits paid out', `${pcs(P.dividends.share)} a day of cash above ${money(P.dividends.buffer)}`, 'to the owner, in town or outside'],
+      ['New shops and restaurants', `when a kind has none, or every one of a quality keeps selling out (${pcs(E.dailyChance)} chance a day)`, ''],
+      ['New qualities', `when a quality no one in town makes looks profitable by more than ${pcs(E.newQualityMinProfitShareOfWage)} of a wage a day (${pcs(E.newQualityDailyChance)} chance a day)`, 'shops, restaurants, farms and utilities; a new business picks the quality with the best expected profit']]) +
+    sec('Homes',[
+      ['Built quality', 'the most a home can be', `build cost a home: ${QUALITY_KEYS.map(t=>`${qualityLabel(t)} ${money(HOMES.buildCostPerHome[t])}`).join(', ')}`],
+      ['Upkeep', QUALITY_KEYS.map(t=>`${qualityLabel(t)} ${n1(qualityRecipe('residence',t).inputs.parts)}`).join(', ')+' boxes of parts a home a day', 'paid by the owner, occupied or not; rent = upkeep × (1 + markup)'],
+      ['Unpaid upkeep', `condition falls ${pcs(Hm.decayPerDay)} a day (times the unpaid share); one quality down below ${HOMES.qualityDrops.map(pcs).join(' and again below ')}`, `outside owners pay ${pcs(Hm.outsideOwner.upkeepShare)} of upkeep`],
+      ['Repair', `back to 100% for ${money(Rn.costPerHome)} a home from 0%, pro rata`, `considered below ${pcs(Rn.considerBelow)}; done when the regained quality pays it back within ${Rn.paybackDays} days; outside owners only patch up below ${pcs(Hm.outsideOwner.repairBelow)}`]]) +
+    sec('The outside world',[
+      ['Outside prices', ladder('sells'), `the town imports at these + ${pcs(WORLD.haulage)} haulage and exports at these − ${pcs(WORLD.haulage)}; trade inside town has no haulage`],
+      ['Town’s pull', 'price × e^(net imports a day ÷ depth)', `depth drawn per run: ${Object.entries(WORLD.depth).map(([g,[lo,hi]])=>`${GOODS[g].label.toLowerCase()} ${lo}–${hi}`).join(', ')}; net imports averaged over ${P.world.tradeDays} days`],
+      ['Local only', WORLD.localOnly.map(g=>GOODS[g].label.toLowerCase()).join(', '), 'never traded with the outside world'],
+      ['Imports only', (WORLD.importOnly||[]).map(g=>GOODS[g].label.toLowerCase()).join(', ')||'none', 'sold to the town, never bought from it'],
+      ['Follows oil', Object.entries(WORLD.index).filter(([g,x])=>Array.isArray(x)).map(([g,x])=>`${GOODS[g].label.toLowerCase()} ${pcs(x[1])}`).join(', ')||'—', 'that share of its outside price moves with the energy index; the rest stays put'],
+      ['Exporting', 'only while the outside price covers a unit’s inputs', 'otherwise a business makes only what the town buys (its staff are paid anyway), loses money, and in time lays people off'],
+      ['World prices', `drift about ${pcs(P.world.dailyNoise)} a day; a shock moves where they drift to, which recovers over about ${P.world.recoverDays} days`, ''],]);
+}
+
+// ---------- world prices ----------
+// ---- the price board: every good, quality by quality — cheapest in town, the outside world's price, net trade, and a sparkline
+const BOARD_GOODS=['meals','groceries','shelter','produce','timber','furniture','power','water','transport','oil','parts'];
+function renderWorld(){
+  // one outside price per good and quality, for imports and exports alike
+  // trade arrow: ← net imports, → net exports, in units a day (30-day average)
+  const H=S.priceHist, last=H[H.length-1]||{}, recent=H.slice(-30);
+  const netOf=k=>recent.reduce((a,r)=>a+((r[k]||{}).net||0),0)/Math.max(1,recent.length);
+  const dash='<span class="muted">—</span>';
+  const arrow=v=>Math.abs(v)<0.05?dash:v>0?`<span title="imports ${n1(v)} a day">← ${n1(v)}</span>`:`<span title="exports ${n1(-v)} a day">${n1(-v)} →</span>`;
+  let html='';
+  for(const g of BOARD_GOODS){ if(!GOODS[g]) continue;
+    const ts=(GOODS[g].hasQuality?QUALITY_KEYS:[null]).filter(t=>last[g+'|'+(t||'')]); if(!ts.length) continue;
+    html+=`<div class="pg"><h5><span>${gi(g)} ${GOODS[g].label} <small>${per(g)}</small></span>${isLocalOnly(g)?'<small>local only: no outside trade</small>':''}</h5><div class="pr ph"><span></span><span>in town</span><span title="What the town pays to import a unit: the outside price + haulage">outside sells</span><span title="What the town gets for exporting a unit: the outside price − haulage">outside pays</span><span>trade</span><span>18 months</span></div>`;
+    for(const t of ts){ const k=g+'|'+(t||''), r=last[k];
+      html+=`<div class="pr"><span>${t?tchip(t):''}</span><b>${r.local!=null?priceStr(r.local):dash}</b>${isLocalOnly(g)?'<span class="w lo">local only</span>':`<span class="w">${r.sell!=null?priceStr(r.sell):dash}</span><span class="w">${r.buy!=null?priceStr(r.buy):dash}</span>`}<span class="t">${isLocalOnly(g)?'':arrow(netOf(k))}</span><canvas class="spark" data-k="${k}" width="70" height="20" aria-hidden="true"></canvas></div>`;
+    }
+    html+='</div>';
+  }
+  const el=$('#world');
+  if(el._last!==html){ el._last=html; el.innerHTML=html; }
+  for(const c of el.querySelectorAll('canvas.spark')){
+    const g=c.getContext('2d'), k=c.dataset.k, Wd=70, Ht=20; g.clearRect(0,0,Wd,Ht);
+    const loc=H.map(r=>(r[k]||{}).local??null), wor=H.map(r=>{ const x=r[k]||{}; return x.sell??x.buy??null; });
+    const all=[...loc,...wor].filter(v=>v!=null); if(all.length<2) continue;
+    let lo=Math.min(...all), hi=Math.max(...all); if(hi-lo<1e-9){ hi+=1; lo-=1; } const pad=(hi-lo)*0.1; lo-=pad; hi+=pad;
+    const line=(vals,col,dash)=>{ g.strokeStyle=col; g.lineWidth=1.4; g.setLineDash(dash); g.beginPath(); let on=false;
+      vals.forEach((v,j)=>{ if(v==null){ on=false; return; } const x=j/Math.max(1,vals.length-1)*Wd, y=Ht-(v-lo)/(hi-lo)*Ht; on?g.lineTo(x,y):g.moveTo(x,y); on=true; }); g.stroke(); g.setLineDash([]); };
+    line(wor,colors.muted,[3,2]); line(loc,colors.ink,[]);
+  }
+}
+
+function syncPicker(){
+  const sel=$('#picker'); const opts=S.nodes.filter(visible);
+  sel.innerHTML = `<option value="">Inspect…</option>` + opts.map(n=>`<option value="${n.id}" ${n===selected?'selected':''}>${n.emoji?n.emoji+' ':''}${n.name}</option>`).join('');
+}
+$('#picker').addEventListener('change', e=>select(S.byId[e.target.value]||null));
+
+// ---------- stats, chart, log ----------
+function renderStats(){
+  const hh=households(S), H30=S.history.slice(-30);
+  const avg=k=>H30.reduce((a,x)=>a+x[k],0)/Math.max(1,H30.length);
+  $('#s-day').textContent = S.day;
+  $('#s-pop').textContent = hh.length;
+  $('#s-unemp').textContent = hh.filter(h=>!h.job).length;
+  $('#s-money').textContent = money(townMoney(S));
+  const net=avg('wIn')-avg('wOut'); $('#s-net').textContent = (net<0?'−':'+')+money(Math.abs(net));
+  $('#s-wb').textContent = pc(avg('wb'));
+  $('#s-check-box').hidden = Math.abs(S.conservationError||0)<1e-6;
+}
+function renderChart(){
+  const c=$('#chart'), r=c.getBoundingClientRect(), k=window.devicePixelRatio||1;
+  if(c.width!==Math.round(r.width*k)){ c.width=Math.round(r.width*k); c.height=Math.round(r.height*k); }
+  const g=c.getContext('2d'); g.setTransform(k,0,0,k,0,0); const w=r.width, h=r.height; g.clearRect(0,0,w,h);
+  const data=S.history.slice(-540); if(data.length<2) return;
+  const series=[['money',colors['c-exports'],'Money in town'],['pop',colors.ink,'Households']];
+  series.forEach(([key,col],i)=>{
+    const vals=data.map(d=>d[key]); let lo=Math.min(...vals), hi=Math.max(...vals); if(hi-lo<1){hi+=1;lo-=1;}
+    const top=8+i*(h/2), bh=h/2-22;
+    g.strokeStyle=col; g.lineWidth=1.8; g.beginPath();
+    vals.forEach((v,j)=>{ const x=j/(vals.length-1)*w, y=top+bh-(v-lo)/(hi-lo)*bh; j?g.lineTo(x,y):g.moveTo(x,y); }); g.stroke();
+    g.fillStyle=colors.muted; g.font='12px "Atkinson Hyperlegible", sans-serif'; g.textAlign='left'; g.textBaseline='top';
+    g.fillText(`${series[i][2]}: ${key==='money'?money(vals.at(-1)):vals.at(-1)}`, 4, top+bh+3);
+  });
+}
+let lastLogLen=-1, lastLogDay=-1;
+function renderLog(){
+  if(S.log.length===lastLogLen && (S.log[0]||{}).day===lastLogDay) return;
+  lastLogLen=S.log.length; lastLogDay=(S.log[0]||{}).day;
+  $('#log').innerHTML = S.log.slice(0,14).map(l=>`<li class="t-${l.tone}"><span class="d">Day ${l.day}</span> ${l.msg}</li>`).join('');
+}
+
+// ---------- controls ----------
+function reset(){ S = createSim(Math.floor(Math.random()*1e6), $('#town').value||undefined); selected=null; particles=[]; syncPicker(); renderInspector(); updateButtons(); }
+function updateButtons(){
+  const full = firms(S).length >= 3 + 12;
+  $('#a-open').disabled = full;
+}
+$('#play').addEventListener('click', ()=>{ playing=!playing; $('#play').textContent = playing?'Pause':'Play'; $('#play').setAttribute('aria-pressed', String(!playing)); });
+$('#speed').addEventListener('input', e=>{ speed=+e.target.value; $('#speed-out').textContent = `${speed} day${speed===1?'':'s'} per second`; });
+for(const [id,fn] of [['a-crash','crash'],['a-energy','energy']])
+  $('#'+id).addEventListener('click', ()=>{ actions[fn](S); renderLog(); updateButtons(); });
+// open any kind of business at any quality with a recipe; build flats at any quality
+const OPEN_KINDS=['restaurant','grocery','farm','workshop','logging','power','water','transport'];
+$('#open-kind').innerHTML=OPEN_KINDS.flatMap(k=>[`<option value="${k}">${SECTORS[k].emoji} ${SECTORS[k].label}</option>`,
+  ...(k==='restaurant'?Object.keys(SPECS).map(sp=>`<option value="${k}|${sp}">${SPECS[sp].emojis[0]} ${SPECS[sp].label}</option>`):[])]).join('');
+function fillQualities(){
+  const k=$('#open-kind').value.split('|')[0], ts=recipeQualities(k).filter(Boolean);
+  $('#open-quality').innerHTML = ts.length ? `<option value="">best quality</option>`+ts.map(t=>`<option value="${t}">${qualityName(t)}</option>`).join('') : `<option value="">no qualities</option>`;
+  $('#open-quality').disabled=!ts.length;
+}
+$('#open-kind').addEventListener('change', fillQualities); fillQualities();
+$('#a-open').addEventListener('click', ()=>{ const [k,sp]=$('#open-kind').value.split('|'), t=$('#open-quality').value||undefined; actions.open(S,k,SECTORS[k].service?null:t,sp||null); syncPicker(); renderLog(); updateButtons(); });
+$('#build-quality').innerHTML=QUALITY_KEYS.map(t=>`<option value="${t}"${t==='standard'?' selected':''}>${qualityName(t)} flats ($${HOMES.buildCostPerHome[t]*P.housingAction.homes})</option>`).join('');
+$('#a-housing').addEventListener('click', ()=>{ actions.housing(S,$('#build-quality').value); syncPicker(); renderLog(); updateButtons(); });
+$('#town').innerHTML=Object.entries(TOWNS.towns).map(([k,t])=>`<option value="${k}"${k===TOWNS.default?' selected':''}>${t.label||k}</option>`).join('');
+$('#town').addEventListener('change', reset);
+$('#a-reset').addEventListener('click', reset);
+
+// ---------- loop ----------
+let uiTimer=0, lastVisible=0;
+function frame(now){
+  const dt=Math.min(0.1,(now-last)/1000); last=now;
+  if(playing){
+    acc += dt*speed;
+    let steps=0;
+    while(acc>=1 && steps<40){ step(S); for(const g of S.goods) spawnGood(g); acc-=1; steps++; }
+  }
+  for(const p of particles) p.t+=dt; particles = particles.filter(p=>p.t<p.life);
+  if(particles.length>900) particles.splice(0, particles.length-900);
+  draw();
+  uiTimer+=dt; if(uiTimer>0.25){ uiTimer=0; const vc=S.nodes.filter(visible).length; if(vc!==lastVisible){ lastVisible=vc; syncPicker(); } if(selected && !visible(selected)) select(null); renderStats(); renderChart(); renderLog(); renderWorld(); renderRecipes(); renderSettings(); renderDebug(); if(selected) renderInspector(); updateButtons(); }
+  requestAnimationFrame(frame);
+}
+
+function init(){
+  readColors(); resize(); reset();
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', ()=>{ readColors(); });
+  new ResizeObserver(()=>{ resize(); }).observe(canvas.parentElement);
+  requestAnimationFrame(t=>{ last=t; frame(t); });
+}
+(document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(init);
+})();
+

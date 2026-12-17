@@ -1,0 +1,175 @@
+// How people and businesses behave: every number the simulation uses that isn't a recipe, a set-up or the starting town.
+// This is JSON with comments (// and /* */) and trailing commas allowed.
+{
+  // Each household draws, once, how many portions it eats a day (a whole number between the two values, all equally likely).
+  // Budget = a basic diet + a share of spare income + a share of savings above a reserve.
+  // Money left over is worth something: a household pays for better food only if each extra dollar buys at least its
+  // moneyValue of satisfaction (a portion's worth = 1), scaled by $100 ÷ its daily income (never less than incomeFloor).
+  // Each household draws its moneyValue once, between the two values (log-uniform).
+  "food": {
+    "portions": [2, 4],
+    "moneyValue": [0.006, 0.06],
+    "incomeFloor": 30,
+    "budgetShareOfSpare": 0.5,
+    "budgetShareOfSavings": 0.005,
+    "savingsReserve": 150,
+    // the most cups of coffee a day a coffee lover wants (each household wants its coffee liking × this)
+    "mostCoffee": 2,
+    // WANTS. Each is counted per 'per' (day or week), sits on a Maslow 'level' (1 = survival … 5 = variety), and is filled
+    // by goods tagged with what it takes ('fills': portion, home, out, coffee, or cuisine = meals of that cuisine).
+    // Value = weight × amount × curve(fill): fill = quality-weighted units ÷ amount (capped at 1), and
+    // curve(x) = (1 − e^(−curve·x)) ÷ (1 − e^(−curve)), which flattens as the want fills (curve 0 = a straight line).
+    // Amounts are the household's own: portions = its portions; home = portions it doesn't eat out; out = its meals out;
+    // coffee = coffee liking × mostCoffee a day; each cuisine = its liking × meals out × 7 a week (sharing the meals out).
+    // 'unlock': the want becomes possible after afterDays in town, at minIncome a day or more, with the always-on wants
+    // below met (see levelsMetAt); trying it then strengthens it (see exposure).
+    "wants": {
+      "portions": {"label": "Portions",     "level": 1, "fills": "portion", "per": "day",  "weight": 1.0,  "curve": 0.3},
+      "home":     {"label": "Home cooking", "level": 2, "fills": "home",    "per": "day",  "weight": 0.3,  "curve": 1.5},
+      "out":      {"label": "Meals out",    "level": 3, "fills": "out",     "per": "day",  "weight": 0.45, "curve": 1.5},
+      "coffee":   {"label": "Coffee",       "level": 4, "fills": "coffee",  "per": "day",  "weight": 0.5,  "curve": 1.5, "unlock": {"afterDays": 30,  "minIncome": 60}},
+      // Good food: a share of its portions (its 'quality' liking × portions × 7 a week) eaten at Good or better, anywhere
+      "quality":  {"label": "Good food",    "level": 4, "fills": "quality", "minQuality": "good", "per": "week", "weight": 0.6, "curve": 1.5, "unlock": {"afterDays": 90, "minIncome": 100}},
+      "asian":    {"label": "Asian food",   "level": 5, "fills": "cuisine", "cuisine": "asian",  "per": "week", "weight": 0.65, "curve": 1.5, "unlock": {"afterDays": 60,  "minIncome": 70}},
+      "french":   {"label": "French food",  "level": 5, "fills": "cuisine", "cuisine": "french", "per": "week", "weight": 0.7,  "curve": 1.5, "unlock": {"afterDays": 120, "minIncome": 90}}
+    },
+    // the always-on wants on the levels below an unlockable want count as met when their smoothed fill (units had ÷ wanted)
+    // is at least this
+    "levelsMetAt": 0.8,
+    // trying a want strengthens it: a newly possible want starts at 'start' of its full amount and grows by perUnit for each
+    // Standard-quality unit consumed (better quality counts for more), up to the full amount. Starting households are settled
+    // (full strength).
+    "exposure": {"start": 0.4, "perUnit": 0.1}
+  },
+  // ATTITUDES: each household draws, once, a liking between 0 and 1 for each item below: liking = logistic(m + spread × a
+  // standard normal), where m is the logit of the culture's typical (median) liking; 'mean' below is that starting median. eatOut = the chance each portion is one it would eat out
+  // (so mealsOut ~ Binomial(portions, eatOut)); asian / french = the share of its meals out it wants of that cuisine
+  // (scaled down together if they add up to more than all of them); coffee = the share of food.mostCoffee cups a day it wants.
+  // Newcomers draw from a blend of the outside culture (weight 1 − residentsPull) and the town's own residents (residentsPull),
+  // in logit terms (the residents' average logit liking). The outside culture random-walks slowly: each day its logit moves by drift × a standard normal, and is
+  // pulled back towards its starting mean by revert of the gap. So the town's attitudes shift only as people come and go.
+  "attitudes": {
+    "mean":   {"eatOut": 0.45, "asian": 0.25, "french": 0.15, "coffee": 0.35, "quality": 0.15},
+    "spread": {"eatOut": 1.0,  "asian": 1.2,  "french": 1.2,  "coffee": 1.2,  "quality": 1.2},
+    "residentsPull": 0.5,
+    "drift": 0.006,
+    "revert": 0.0005,
+    // households in the starting town count as having lived here this many days already
+    "startingDaysInTown": 365
+  },
+  "savings": {"bankAbove": 1500, "bankShare": 0.02, "cashInHand": 150},
+  // Wellbeing (a worker's speed) = (1 − contentmentShare) × the basic needs (shelter, food portions, power, water, transport)
+  // + contentmentShare × contentment (how well the household's other wants are met), smoothed over smoothingDays.
+  "wellbeing": {"smoothingDays": 10, "contentmentShare": 0.15},
+
+  // appeal = −priceWeight·log(price) + satisfactionWeight·satisfaction + tastes − busyWeight·(how often it was too busy).
+  // A place must beat the current one by the switching cost.
+  "choice": {
+    "priceWeight": 3,
+    "satisfactionWeight": 3,
+    "busyWeight": 2,
+    "personalTasteSpread": 0.5,
+    "placeTasteSpread": 0.2,
+    "switchCost": 0.15,
+    "moveCost": 0.6,
+    "reconsiderShare": 0.03
+  },
+
+  // Target = unit cost × (1 + markup). Above target only while sold out: customers want more than soldOutAbove of capacity
+  // beyond what it can supply. Below it when under underUsedBelow of capacity with someone to lose customers to (a same-quality rival; for food, any
+  // other food); never below cost.
+  // At most step a day, except belowCostStep a day while the price is under cost (so a new or newly dearer business
+  // doesn't lose money for months). Averages are over averagingDays (a plain average while a business is younger than that).
+  "pricing": {
+    "step": 0.003,
+    "belowCostStep": 0.02,
+    "soldOutAbove": 0.05,
+    "underUsedBelow": 0.6,
+    "averagingDays": 30
+  },
+
+  // Wages move in steps. A new business offers startBelowLowest under the lowest wage paid in town (when people are out of
+  // work it fills at that, so wages drift down). Every raiseAfterVacantDays nobody takes a job, it raises its offer by
+  // raiseStep, but never above (1 − keepShare) of what each worker brings in (what it expects to sell × its margin before
+  // wages, shared over its staff). A job unfilled for giveUpAfterDays is withdrawn. A business that's losing money, or pays
+  // more than each worker brings in, cuts its wage by cutShare at most once every cutEveryDays (never below the starting
+  // offer); every worker then checks the open jobs at once, and leaves for one that pays more. A business with no staff
+  // offers poachPremium over the town's median wage only when it has to poach (nobody out of work, no free home). Employers
+  // counter-offer a worker leaving for better pay when they could pay all the staff they employ or want that much and
+  // still make money. Each sector's baseWage (economy.jsonc) is only the starting town's wage and a first guess for
+  // estimates before anyone in town has a job.
+  "wages": {"startBelowLowest": 0.25, "raiseStep": 0.1, "raiseAfterVacantDays": 5, "cutShare": 0.1, "cutEveryDays": 30, "giveUpAfterDays": 60, "poachPremium": 0.12, "keepShare": 0.15},
+
+  // A business hires when its staff are the limit, it isn't losing money, it could afford one more worker at its wage (see
+  // wages), and the extra output would sell: in town, only
+  // while it keeps selling out; if it can export, while it makes more than profitShareOfWage of a wage a day at minUse of capacity.
+  // Utilities also hire ahead of demand once they sell more than utilityFullAbove of what they can make, and while the town
+  // is short of what they make (nobody else can supply it) they hire with shortageDailyChance instead of dailyChance.
+  "hiring": {"dailyChance": 0.05, "profitShareOfWage": 0.25, "minUse": 0.85, "minCash": 600, "utilityFullAbove": 0.9, "shortageDailyChance": 0.3},
+
+  // Lay off one worker when losing more than lossShareOfWage of a wage a day (but not a utility while the town is short of
+  // what it makes), or to make less: when the last worker's output isn't worth their wage (one fewer could still make
+  // everything the town buys, with spareShare to spare, and anything extra would only be exported at a price that, less
+  // inputs, doesn't cover the wage); dailyChance a day, one at a time.
+  "layoffs": {"dailyChance": 0.04, "lossShareOfWage": 0.15, "spareShare": 0.25},
+  "closing": {"cashBelow": -800, "lossDays": 30, "minAgeDays": 90, "goneAfterDays": 5},
+  "dividends": {"buffer": 1500, "share": 0.15},
+  // New businesses vary this much either way on size, wage and markup.
+  "variation": {"share": 0.15},
+
+  // Condition falls by decayPerDay times the share of the day's upkeep that wasn't paid. Owners pay upkeep when they can
+  // afford it; outside owners pay only upkeepShare of it. Any owner repairs (back to 100%) when the quality it regains pays
+  // back the cost in time.
+  "homes": {
+    "decayPerDay": 0.002,
+    "minCondition": 0.05,
+    "repair": {"costPerHome": 2500, "paybackDays": 540, "considerBelow": 0.7, "dailyChance": 0.02, "investorWealthMultiple": 1.2},
+    "outsideOwner": {"upkeepShare": 0.5, "repairBelow": 0.2, "repairGain": 0.2}
+  },
+
+  "migration": {
+    "jobFindChance": 0.25,
+    "betterJobPremium": 0.1,
+    // Leaving town is a daily chance, not a deadline. After graceDays out of work, a household (not an owner) leaves with
+    // chance dailyChance × (1 − savings ÷ (cushionDays × its daily cost of living)), but never less than minDailyChance.
+    // So a broke household usually goes within a few weeks; one with two months of savings stays much longer. A discontented
+    // household (contentment under 50%) is up to discontentBoost more likely to go.
+    "leaving": {"graceDays": 20, "dailyChance": 0.04, "minDailyChance": 0.004, "cushionDays": 60, "discontentBoost": 0.5},
+    // when a home is free, each open job has this chance a day of drawing a newcomer in (at most one a day)
+    "arriveChance": 0.08,
+    "arriveCash": 250,
+    // nights a day of unmet demand each rental sees when jobs are free but every home is full
+    "fullHomesUnmet": 0.1
+  },
+
+  // New businesses open only if someone could work there: more people out of work plus room for newcomers than jobs
+  // already open. Then: when nobody in town makes a local-only good (noneDailyChance), when every shop or restaurant of a quality
+  // is sold out and fully staffed (dailyChance), or when a missing quality looks profitable enough (newQualityDailyChance).
+  "entry": {
+    "noneDailyChance": 0.25,
+    "dailyChance": 0.01,
+    "soldOutShare": 0.15,
+    "newQualityDailyChance": 0.005,
+    "newQualityMinProfitShareOfWage": 0.25,
+    "localInvestorWealthMultiple": 1.2,
+    "minHouseholds": 3
+  },
+
+  "world": {
+    // the town's pull on outside prices (see depth in economy.jsonc) is averaged over tradeDays and kept within tradePullLimits
+    "tradeDays": 30,
+    "tradePullLimits": [0.5, 2],
+    "recoverDays": 300,
+    "revert": 0.02,
+    "dailyNoise": 0.015,
+    "loggingReopen": {"afterClosedDays": 60, "timberIndexAbove": 0.85, "dailyChance": 0.02, "investment": 2000, "workers": 2}
+  },
+
+  // Power, water and transport: local utilities sell first when they're cheaper than the outside world; the world supplies
+  // the rest. Utilities plan from demand smoothed over this many days.
+  "utilities": {"demandSmoothingDays": 3},
+  // the player's shock buttons: meant to hurt. A crash multiplies the timber price level, a spike the oil (energy) level
+  "shocks": {"timberCrash": 0.35, "oilSpike": 2.5, "oilSpikeCap": 3},
+  // Build apartments: a block of this many homes at the chosen quality, costing buildCostPerHome each (economy.jsonc).
+  "housingAction": {"homes": 4, "investorWealthMultiple": 1.2}
+}

@@ -1,0 +1,226 @@
+# From economy sim to village sim: roadmap
+
+Status: **DRAFT, updated 2026-12-17.** Decisions you've made are marked **Decided**. My proposals still waiting on you are marked *(proposed)*. Open questions are collected in §11.
+
+Target: a playable prototype of a ~100-person village on a top-down grid. People move around the map on a minutes clock, with the economy we've built running underneath on a daily clock, under a county-style town government.
+
+---
+
+## 1. Decisions so far
+
+| Topic | Decision |
+|---|---|
+| Language | **Plain JavaScript** (no TypeScript). Tidy the logic as we go: modular, reusable helpers, with common logic grouped into classes and subclasses. |
+| Time | **Consecutive days; the economy keeps its day-based tuning.** Slow dynamics taking time is fine. Standard speed ≈ **2 real minutes per game day**, with faster speeds that skip drawing frames, not people. |
+| Building | **Zones, and the sim builds.** The player paints zones; the existing entry rules decide what opens on zoned lots. |
+| Zones | **Residential, Commercial, Industrial, Agricultural.** Farms *and* woodlots (logging) go on agricultural land. |
+| Map | **128×128 tiles** (~10 m each): land, road, water, lots. Bigger businesses take more lots. |
+| Graph view | **Kept as a second tab** next to the map. |
+| Government | **Early, but no politics.** The town runs under a county-style authority that can do broadly what it likes; politics comes as the town grows. |
+| Funds | **General fund + capital fund + bonds**, with a credit rating that sets the interest rate. |
+| Taxes | **Property tax only**, on building + land value. |
+| Town services | **Roads, school, police, fire, health.** No bus in the prototype. Power and water stay private businesses. |
+| Police / fire / health | Every resident and every business has a daily need for each, "bought" from a station. **Free to the buyer, limited by capacity** (the station's staff); **town-wide**, with no distance yet. Staff wages are set by the player in the budget. A placeholder; real events come later. |
+| Utilities on the map | **Road access = connected.** No pipes or wires. |
+| People | **Fixed roles for now:** child, adult or senior for life; the mix changes only through migration. |
+| Children | **School covers the day.** No school place → one parent stays home. |
+| Seniors | **Live off savings**, and leave when the savings run out. |
+| Getting around | **Walk, or own a car.** The transport utility is retired. Cars burn gasoline bought at a gas station (which buys oil). |
+| Cars | Bought **from the outside market**. A car dealership can exist as an ordinary business, but in a small town it probably won't pay. |
+| Mom-and-pop | The owner is **employee #1, always**, paid a **wage**. Spare cash goes to the owner as **dividends**, above a **reserve + a growth fund** for a bigger building. Outside owners use the same rule, so their dividends leave town. |
+| Freight | **Business vans:** businesses own vans and make real delivery trips on the minutes clock, and deliveries can be late. |
+| Construction | **Both:** a local construction company if one exists and has room, otherwise an outside contractor at a premium. |
+| Land value | **Access rent corrected by the market** (§7). |
+| Rents | **Cost-based + land:** rent = (upkeep + property tax + a return on building and land value) × markup. **Empty homes lower the markup, and a waiting list raises it** (within limits). |
+| Unbuilt land | **Owned by the county/town**, which sells lots to builders. Proceeds go to the capital fund. |
+| Lot sales | **Try second-price auctions among developers** (each sale corrects nearby land values). Fall back to **selling at assessed value** if auctions prove complex or opaque to the player. |
+| Car purchase | **Time saved vs daily cost**, reconsidered now and then. |
+| Credit rating | **Only sets bond interest for now;** nothing happens at the bottom yet. |
+| Unmet police/fire/health | Costs residents **wellbeing** and businesses **efficiency** (in proportion to the unmet share), **and** lowers **land value**. With town-wide service, the land-value effect is the same everywhere until distance is added. |
+
+---
+
+## 2. Performance audit
+
+### What I measured (Node 26, seed 5)
+
+| Town | Households | Businesses | Cost per sim day |
+|---|---|---|---|
+| Tiny | 19 | 7 | 1.0 ms |
+| Riverside | 32 | 10 | 1.5 ms |
+| Riverside ×2 | 59 | 18 | 3.8 ms |
+| Riverside ×4 | 96 | 37 | 11.3 ms |
+| Riverside ×8 | 120 | 59 | 48 ms |
+
+From 32 to 120 households (3.75×) the cost rises 30×. That's an algorithm problem, not a language problem: CPython would be roughly 10–100× slower than V8 on this code.
+
+### Why
+At 120 households, about 65% of the time goes to lookup helpers that rescan every node on each call: `households()`, `firms()`, `staffOf()`, `vacancies()`, `occupants()`, `freeHomes()`, and `startingOffer()`/`lowestWage()` on top of them. They're called inside per-household and per-business loops, so the cost is O(N²), and O(N³) in places. At Riverside size, the next biggest is `sumCat`, which adds up flows by scanning `'cat|id'` string keys.
+
+### Fixes
+1. Indexed collections kept up to date as things change: live households, live firms, staff by firm, occupants by home, open vacancies.
+2. Flows stored in nested maps (category → counterparty) rather than string keys.
+3. Gone households moved out of the hot lists into an archive for the inspector.
+
+Target: 120 households in under 3 ms a day. That leaves plenty of room for the minutes clock: 100 people × 1,440 minutes ≈ 144k cheap updates a game day, plus a few hundred route searches on a 128×128 grid.
+
+---
+
+## 3. Code structure (plain JS refactor) *(proposed)*
+
+Keep one buildable page and Node tests. `build.py` concatenates the files in a fixed order (no bundler).
+
+```
+src/
+  util/       rng, jsonc, stats (EMA, rolling windows), small helpers
+  model/      Entity (base), Household, Person, Business (Firm), Shop/Restaurant/Utility/Exporter
+              subclasses where behaviour differs, Building, Lot, TownGovernment
+  economy/    ledger + pay() (conservation), pricing, wages & hiring, entry/closure, world market, land value
+  people/     wants & food planner, schedules, mode choice, migration
+  space/      grid, tiles, zoning, pathfinding (A* with minute costs), routes cache
+  sim/        the two clocks: minute tick, end-of-day slow tick, event queue, snapshots
+  worker.js   runs the sim in a Web Worker; talks to the UI by messages
+  ui/         map renderer (canvas), graph tab, inspector, budget, price board
+```
+
+- **Indices** live in one `World` registry (`world.staff(firm)`, `world.occupants(home)`, `world.vacancies()`) so no code re-filters `nodes`.
+- **One rule set, shared:** the pricing, hiring and buying rules become methods on a base class, overridden only where a sector really differs (utilities' idle-staff cost, exporters' price floor).
+- Every number stays in `config/*.jsonc`.
+
+---
+
+## 4. Two clocks
+
+### Fast layer: minutes
+- Each person follows a daily schedule: sleep → (school run) → commute → work → lunch → shop / eat out → home. Seniors and stay-at-home parents shop during the day.
+- Trips follow routes on the grid: walking on land and roads, driving on roads. Durations are in game minutes.
+- **Purchases happen when someone arrives.** A grocery that planned 40 bags this morning sells out at 5:40 pm, and later customers really are turned away. This is the demand noise DESIGN.md left to "the future spatial layer".
+- Vans make delivery trips: inputs arrive when the van does, so a late van can hold up production.
+- Money still moves through `pay()`, so conservation holds every minute.
+- The fast layer writes **events** ("Ada bought 1 Good meal at Le Bistro, 12:31, walked 9 min") into a day ledger.
+
+### Slow layer: end of day (about 3 am game time), plus monthly jobs
+- Reads the day's ledger: customers served and turned away, staff hours, trips and their times, deliveries.
+- Runs today's economy rules: prices, wages, hiring and layoffs, entry and closure, migration, outside prices, repairs, dividends, land value, the town budget.
+- Writes back what the fast layer reads tomorrow: prices, jobs, production plans, new buildings.
+
+### Threads
+One sim Web Worker runs both layers, so drawing stays smooth. The slow layer talks to the fast one only through the event queue (fast → slow) and the state it writes back (slow → fast), so it could move to its own worker later if it ever needs to.
+
+### Speeds
+Standard speed is ~2 min per day. Faster speeds run the same full simulation and draw fewer frames. At 100 people a game year should take a few seconds of computing.
+
+---
+
+## 5. People and households
+
+- **Person:** the agent that moves. Role (child / adult / senior, fixed), schedule, job, car use.
+- **Household:** the economic unit. Shared budget, home, wants and attitudes, and possibly a car.
+- **Children:** eat (household portions), need a school place; without one, a parent stays home.
+- **Seniors:** no job; spend their savings; shop by day; leave town when broke.
+- **Age mix at ~100 people (decided): working-age heavy**, ~65 adults, ~20 children, ~15 seniors.
+
+---
+
+## 6. Government
+
+### Structure
+- **General fund:** property tax in; running costs out (staff wages for school, police, fire, health; road upkeep; bond interest).
+- **Capital fund:** builds roads and civic buildings, financed by **bonds**. Upkeep falls on the general fund, so the "build now, maintain forever" sprawl trap appears on its own.
+- **Credit rating:** set from debt service ÷ revenue and reserves; it sets the bond interest rate. Graded failure is a falling rating. What happens at the bottom (an outside emergency manager?) is open.
+
+### Property tax
+- On **building value + land value** (§7). The player sets the rate.
+- Owners pay it. Landlords pass it into rent; businesses count it as a cost.
+
+### Services
+- **Roads:** built from the capital fund, maintained from the general fund.
+- **School:** a building the player places (as are all civic buildings); teachers are town staff at a wage the player sets; capacity = staff × pupils per teacher.
+- **Police, fire, health:** stations the player places; staff at player-set wages; capacity = staff × units per worker-day. Every resident and business needs one unit of each a day, free; if demand exceeds capacity, everyone gets the same share. An unmet need lowers wellbeing (residents) or efficiency (businesses)? *(how much, to agree)*
+
+---
+
+## 7. Land value *(decided; from two research passes)*
+
+Your goals: every cell has a price, it's an asset on the owner's books, it's **emergent**, it's set by **what people pay**, cells **connected to many needs** are worth more, and **commuting** counts. Our standing rule adds that every number has one cause you can inspect.
+
+### What the research found
+- **Games** mostly use fixed formulas: SimCity's distance-to-centre and pollution, Cities: Skylines' service coverage. Those are easy to read but not emergent. The one big attempt at market-based land value, *Cities: Skylines 2* at launch, **spiralled**: land value followed what renters could pay, so richer renters raised rents with no brake. It was fixed by going back to a capped formula. The lessons: price land from **the marginal bidder** (the best alternative location), not the richest tenant; cap bonuses; move values slowly; show the cause per cell; and make sure **more supply lowers prices**.
+- **Urban economics** offers a clean answer to "connected to many needs + commuting": **logsum accessibility**, the expected best utility from choosing among destinations and modes, converted into dollars. It folds in travel time, walking vs driving, gas costs and the number of choices (with diminishing returns, like our wants). It needs **no sales**, which matters because a 100-person town has very few.
+- For thin markets, real assessors and research models use a **structural estimate corrected gently by whatever deals do happen**, weighted by how many there are.
+
+### Proposed mechanism: access rent, corrected by the market
+1. **Access rent for each cell** (yearly $, for each use its zone allows):
+   - *Residential:* what living here saves a typical household versus the edge of town, need by need: commute (work), groceries, eating out, café, gas, school, as trips/year × (minutes × value of time + gas). Uses **real measured trip times** from the minutes clock, so slow walks and longer drives show up. Each need shows as "best option" + "choice bonus" (more alternatives nearby).
+   - *Commercial:* expected footfall (from shoppers' own choice rules) × margin, minus a normal return.
+   - *Industrial / agricultural:* profit here minus normal profit (smoothed). The farm rent is the floor at the edge of town.
+   - A cell's rent is its **best legal use**, so zoning changes land value.
+2. **Market correction:** since rents are cost-based (they already contain land value, so they can't be evidence), the evidence comes from **town lot sales**. Each lot goes by a **second-price auction among developers**, who bid what it's worth for the building they'd put up. Each sale nudges a per-zone **market multiplier**, weighted by how much evidence there is (n/(n+k)). *Fallback if this proves opaque:* lots sell at assessed value and the multiplier stays at 1. Empty homes act on **landlords' markup**, not on land value, so building more lowers rents.
+3. **Capitalise:** land value = land rent ÷ (interest rate + tax rate). Building value = replacement cost − wear.
+4. **Stability:** computed from yesterday's state, 30-day smoothing, a cap on daily change and on any one bonus.
+
+**Inspector for a cell** (numbers first):
+```
+Land $4,180  (best use: housing)
+  Farm baseline                                $600/yr
+  + Commute     avg 6 min · 70% walk · $0.40 gas/day   +$700
+  + Groceries   Corner Shop 3 min walk (+2 others)    +$1,400
+  + Eating out / café / fuel                          +$900
+  × Market 0.93  (5 rents nearby, 38% weight)
+  ÷ (5% interest + 1% tax)
+Building $9,000 = $11,250 to build − 20% wear
+```
+
+### What it changes
+- **Rents** become cost-based + land: (upkeep + tax + a return on building and land) × a markup that responds to empty homes.
+- The town owns and sells unbuilt land, so lot sales are a capital-fund income.
+- Police/fire/health coverage adds a land-value term.
+
+---
+
+## 8. Space and zoning
+
+- **Tiles:** land, road, water, lot. Buildings must touch a road. Footprint grows with business size.
+- **The player** lays roads (capital fund), paints R / C / I / A zones, and places civic buildings (school, stations).
+- **Demand meters come from the existing entry rules**, not a new formula:
+  - **Residential:** open jobs with no home for a newcomer + homes that sell out (today's migration rule).
+  - **Commercial:** shoppers turned away, wants nobody in town meets ("no Asian food"), long trips for basics.
+  - **Industrial:** export margins and spare labour.
+  - **Agricultural:** farm and woodlot margins.
+- A developer builds when a zoned lot exists and its entry condition holds. Building takes time and materials: a local builder if one has room, otherwise an outside contractor at a premium.
+- Shoppers' appeal gains a travel-time term, so the nearer shop wins unless the further one is clearly better. That supplies the **time budget** DESIGN.md asked for: cooking costs time, eating out saves it.
+
+---
+
+## 9. Vehicles
+
+- **Cars:** a household durable bought from outside (or a local dealership if one survives), with running costs in gasoline, upkeep and wear. Bought when the value of time saved on usual trips beats the daily cost (price over its life + gas + upkeep), reconsidered now and then.
+- **Gas station:** an ordinary business that buys oil and sells fuel. An oil shock now reaches drivers directly.
+- **Vans:** owned by businesses that need deliveries, bought from outside, burning gas. They make real trips: inputs arrive when the van does.
+- **Parking (in the prototype):** homes and businesses need parking lots for their cars and vans. Parking takes land, so a car-heavy town spreads out.
+
+---
+
+## 10. Phased plan (order decided)
+
+| Phase | What | Done when |
+|---|---|---|
+| **0. Foundations** | Git. Index the lookups. Split into modules and classes (§3). Sim in a Web Worker. | 120 households < 3 ms/day; every scenario passes with money conserved. |
+| **1. The map** | Grid, tiles, roads, water; Riverside laid out on lots; canvas map with pan and zoom; graph view as a second tab; the inspector opens from a tile. The economy still runs on a day clock. | Riverside drawn and clickable. |
+| **2. People and the minutes clock** | Persons in households (fixed roles); schedules; walking; purchases on arrival; the slow tick reads the day's ledger; travel time in shop choice. | A watchable day; economic results close to today's. |
+| **3. Government** | General/capital funds, bonds, credit rating; property tax (building value first); roads cost money; school, police, fire, health as staffed civic buildings with player-set wages. | A town budget that balances or doesn't, for visible reasons. |
+| **4. Zoning and growth** | R/C/I/A zones; demand meters; developers; builders (local or outside); footprints by size. | The town grows without you placing businesses. |
+| **5. Land value** | Access rent, auctions, market multiplier, capitalisation; land on the tax roll and on businesses' books; market rents. | Every cell has a price you can explain. |
+| **6. Vehicles** | Cars, gas station, mode choice; parking lots; business vans and delivery trips. | Oil prices reach drivers; deliveries can be late. |
+| **7. Village life** | Children and school places; seniors on savings; mom-and-pop owners as employee #1; dividends. | A ~100-person village holds together for 5+ years. |
+| **= Playable prototype** | | |
+| Later | Politics as the town grows, lifecycle (ageing, births, deaths), education and job roles, real fires, crime and illness, buses. | |
+
+---
+
+## 11. Open questions
+
+- **Q25** Newcomers: do they arrive as whole households drawn from a mix (single, couple, family, senior couple) matching the 65/20/15 split?
+- **Q26** Phase 0 kick-off: may I `git init` the project and make a first commit of the current state before refactoring?
+
+Further questions will come up phase by phase. I'll ask before choosing any mechanic not settled here.
