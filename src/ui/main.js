@@ -6,7 +6,7 @@ import { createTown, step } from '../engine/index.js';
 import { app, readColors } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
-  anchorRect, cameraVersion, drawMap, frameVillage, initMap, isFramed, panToNode, resetMapView, spawnMapGood,
+  anchorRect, cameraVersion, drawMap, frameVillage, initMap, isFramed, panToNode, resetMapView,
   updateMap, zoomBy,
 } from './map.js';
 import { drawGraph, graphAnchorRect, graphVersion, initGraph, resetGraph, spawnGraphGood, updateGraph } from './graph.js';
@@ -172,12 +172,9 @@ function runClock(seconds) {
   let steps = 0;
   while (loop.owedDays >= 1 && steps < MOST_STEPS_A_FRAME) {
     step(app.town);
-    for (const shipment of app.town.goods) {
-      if (app.view === 'map') {
-        spawnMapGood(shipment);
-      } else if (app.view === 'graph') {
-        spawnGraphGood(shipment);
-      }
+    // goods move only on the graph tab; on the map they come back with traffic (Phase 2)
+    if (app.view === 'graph') {
+      for (const shipment of app.town.goods) spawnGraphGood(shipment);
     }
     loop.owedDays -= 1;
     steps++;

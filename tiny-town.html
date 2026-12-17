@@ -5427,12 +5427,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   var MAX_SCALE = 72;
   var CLICK_SLOP = 5;
   var FRAME_MAX_SCALE = 18;
-  var GOODS_FROM_SCALE = 9;
-  var GOODS_SHARE = 0.5;
   var BUSINESS_NAMES_FROM_SCALE = 14;
   var HOME_NAMES_FROM_SCALE = 24;
   var PAN_SECONDS = 0.35;
-  var MAX_PARTICLES = 400;
   var view = {
     canvas: null,
     context: null,
@@ -5448,7 +5445,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     pinch: null,
     hover: null,
     hoverPoint: null,
-    particles: [],
     pan: null,
     framed: false
   };
@@ -5550,7 +5546,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function resetMapView() {
     view.framed = false;
-    view.particles = [];
     view.pan = null;
   }
   function zoomAt(screenX2, screenY2, factor) {
@@ -5764,30 +5759,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     view.pan = { from: { x: camera.x, y: camera.y, scale: camera.scale }, to: target, time: 0 };
   }
-  function spawnMapGood(shipment) {
-    if (app.reduceMotion || Math.random() > GOODS_SHARE || !shipmentShows(shipment, app.speed)) {
-      return;
-    }
-    const from = mapNode(shipment.from);
-    const to = mapNode(shipment.to);
-    if (!from || !to || from.gone || to.gone) {
-      return;
-    }
-    const fromLot = lotOf(from);
-    const toLot = lotOf(to);
-    if (!fromLot || !toLot || fromLot === toLot) {
-      return;
-    }
-    view.particles.push({ from, to, time: 0, life: 1.4 + Math.random() * 0.4, good: shipment.good, quality: shipment.quality });
-  }
   function updateMap(seconds) {
-    for (const particle of view.particles) {
-      particle.time += seconds;
-    }
-    view.particles = view.particles.filter((particle) => particle.time < particle.life);
-    if (view.particles.length > MAX_PARTICLES) {
-      view.particles.splice(0, view.particles.length - MAX_PARTICLES);
-    }
     const pan = view.pan;
     if (pan) {
       pan.time += seconds;
@@ -5842,7 +5814,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (connections) {
       drawConnections(connections);
     }
-    drawParticles(related);
     drawOutsideMarker();
     drawHoverLabel();
   }
@@ -6092,16 +6063,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       const markSize = Math.min(12, Math.max(8, scale * 0.32));
       drawQualityMark(context, building.quality, block.left + block.width - markSize * 0.6, block.top + markSize * 0.55, markSize);
     }
-    if (building.kind === "firm" && building.open && shortest >= 22) {
-      const pipRadius = Math.min(4, Math.max(2.5, scale * 0.1));
-      context.fillStyle = colors.good;
-      if (building.profitEMA < 0) {
-        context.fillStyle = colors.bad;
-      }
-      context.beginPath();
-      context.arc(block.left + pipRadius + 3, block.top + pipRadius + 3, pipRadius, 0, Math.PI * 2);
-      context.fill();
-    }
     if (isHome) {
       drawOccupancy(building, block, occupancy.get(building.id) || 0);
     }
@@ -6286,36 +6247,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       context.beginPath();
       context.arc(endX, endY, 3, 0, Math.PI * 2);
       context.fill();
-    }
-    context.globalAlpha = 1;
-  }
-  function drawParticles(related) {
-    const scale = view.camera.scale;
-    if (scale < GOODS_FROM_SCALE || !view.particles.length) {
-      return;
-    }
-    const context = view.context;
-    const radius = Math.min(9, Math.max(5, scale * 0.3));
-    for (const particle of view.particles) {
-      const fromLot = lotOf(particle.from);
-      const toLot = lotOf(particle.to);
-      if (!fromLot || !toLot) {
-        continue;
-      }
-      const from = lotCentre(fromLot);
-      const to = lotCentre(toLot);
-      const progress = particle.time / particle.life;
-      const x = screenX(from.x + (to.x - from.x) * progress);
-      const y = screenY(from.y + (to.y - from.y) * progress);
-      if (x < -20 || y < -20 || x > view.width + 20 || y > view.height + 20) {
-        continue;
-      }
-      let alpha = Math.min(1, 4 * progress * (1 - progress) + 0.25);
-      if (related && !related.has(particle.from.id) && !related.has(particle.to.id)) {
-        alpha = 0.12;
-      }
-      context.globalAlpha = alpha;
-      drawGoodBadge(context, x, y, radius, GOODS[particle.good].icon, particle.quality, radius * 1.15);
     }
     context.globalAlpha = 1;
   }
@@ -7738,7 +7669,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
 
   // src/ui/graph.js
   var HAND_FONT = '"Patrick Hand", "Comic Sans MS", cursive';
-  var MAX_PARTICLES2 = 900;
+  var MAX_PARTICLES = 900;
   var graph = {
     canvas: null,
     context: null,
@@ -7875,8 +7806,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       particle.time += seconds;
     }
     graph.particles = graph.particles.filter((particle) => particle.time < particle.life);
-    if (graph.particles.length > MAX_PARTICLES2) {
-      graph.particles.splice(0, graph.particles.length - MAX_PARTICLES2);
+    if (graph.particles.length > MAX_PARTICLES) {
+      graph.particles.splice(0, graph.particles.length - MAX_PARTICLES);
     }
   }
   function drawGraph() {
@@ -9460,12 +9391,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     let steps = 0;
     while (loop.owedDays >= 1 && steps < MOST_STEPS_A_FRAME) {
       step(app.town);
-      for (const shipment of app.town.goods) {
-        if (app.view === "map") {
-          spawnMapGood(shipment);
-        } else if (app.view === "graph") {
-          spawnGraphGood(shipment);
-        }
+      if (app.view === "graph") {
+        for (const shipment of app.town.goods) spawnGraphGood(shipment);
       }
       loop.owedDays -= 1;
       steps++;

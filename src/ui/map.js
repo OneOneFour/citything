@@ -2,10 +2,10 @@
 // blocks filling their lots, goods moving between lots, and the selected building's connections. The camera pans by
 // dragging, zooms with the wheel, a pinch or a double-click (around the pointer), and only visible tiles are drawn.
 
-import { GOODS, buildingAt, buildings, households, tileAt } from '../engine/index.js';
+import { buildingAt, buildings, households, tileAt } from '../engine/index.js';
 import { app } from './state.js';
-import { EDGE_COLOR, edges, isVisible, mapNode, shipmentShows } from './relations.js';
-import { BODY_FONT, QUALITY_STYLE, drawEmoji, drawGoodBadge, drawQualityMark } from './canvas-kit.js';
+import { EDGE_COLOR, edges, isVisible, mapNode } from './relations.js';
+import { BODY_FONT, QUALITY_STYLE, drawEmoji, drawQualityMark } from './canvas-kit.js';
 import { qualityMarkOf } from './format.js';
 import { selectNode } from './selection.js';
 
@@ -16,16 +16,11 @@ const MAX_SCALE = 72;
 const CLICK_SLOP = 5;
 // the closest "fit village" zooms in, in pixels per tile
 const FRAME_MAX_SCALE = 18;
-// moving goods show from this zoom (pixels per tile), and only this share of the graph's
-const GOODS_FROM_SCALE = 9;
-const GOODS_SHARE = 0.5;
 // names show under businesses' lots from this zoom, and under blocks of flats from the next
 const BUSINESS_NAMES_FROM_SCALE = 14;
 const HOME_NAMES_FROM_SCALE = 24;
 // how long a pan to a building takes, in seconds
 const PAN_SECONDS = 0.35;
-// the most moving goods on the map at once
-const MAX_PARTICLES = 400;
 
 const view = {
   canvas: null,
@@ -42,7 +37,6 @@ const view = {
   pinch: null,
   hover: null,
   hoverPoint: null,
-  particles: [],
   pan: null,
   framed: false,
 };
@@ -188,7 +182,6 @@ export function isFramed() {
  */
 export function resetMapView() {
   view.framed = false;
-  view.particles = [];
   view.pan = null;
 }
 
@@ -524,42 +517,12 @@ export function panToNode(node, sheetTop) {
 }
 
 /**
- * Adds a moving icon for one of today's shipments, from the seller's lot to the buyer's (households: their home's).
- *
- * @param {{from: string, to: string, good: string, units: number, quality: string|null}} shipment - the shipment
- * @returns {void}
- */
-export function spawnMapGood(shipment) {
-  if (app.reduceMotion || Math.random() > GOODS_SHARE || !shipmentShows(shipment, app.speed)) {
-    return;
-  }
-  const from = mapNode(shipment.from);
-  const to = mapNode(shipment.to);
-  if (!from || !to || from.gone || to.gone) {
-    return;
-  }
-  const fromLot = lotOf(from);
-  const toLot = lotOf(to);
-  if (!fromLot || !toLot || fromLot === toLot) {
-    return;
-  }
-  view.particles.push({ from, to, time: 0, life: 1.4 + Math.random() * 0.4, good: shipment.good, quality: shipment.quality });
-}
-
-/**
- * Moves things on: the goods in transit and any pan in progress.
+ * Moves things on: any pan in progress. (Goods moving on the map come back with traffic in Phase 2.)
  *
  * @param {number} seconds - real time since the last frame
  * @returns {void}
  */
 export function updateMap(seconds) {
-  for (const particle of view.particles) {
-    particle.time += seconds;
-  }
-  view.particles = view.particles.filter(particle => particle.time < particle.life);
-  if (view.particles.length > MAX_PARTICLES) {
-    view.particles.splice(0, view.particles.length - MAX_PARTICLES);
-  }
   const pan = view.pan;
   if (pan) {
     pan.time += seconds;
@@ -624,7 +587,6 @@ export function drawMap() {
   if (connections) {
     drawConnections(connections);
   }
-  drawParticles(related);
   drawOutsideMarker();
   drawHoverLabel();
 }
@@ -830,7 +792,7 @@ function isRuralBusiness(building) {
 
 /**
  * Draws one building: its fields or woodland if rural, then a rounded block outlined by its quality, with its icon and,
- * zoomed in, its name, quality mark, a profit pip (businesses) or occupancy dots (homes). Closed businesses are faded;
+ * zoomed in, its name, quality mark, or occupancy dots (homes). Closed businesses are faded;
  * with something selected, unrelated buildings are dimmed.
  *
  * @param {object} building - the business or home
@@ -918,7 +880,7 @@ function drawBuilding(building, related, occupancy) {
 }
 
 /**
- * Draws what's on a building's block: its icon, and as room allows its name, quality mark, profit pip or occupancy
+ * Draws what's on a building's block: its icon, and as room allows its name, quality mark or occupancy
  * dots. Its name goes under the lot when the block is too small to hold it.
  *
  * @param {object} building - the business or home
@@ -971,16 +933,6 @@ function drawBuildingContents(building, block, occupancy, closed, alpha) {
   if (qualityMarkOf(building.quality) && shortest >= 18) {
     const markSize = Math.min(12, Math.max(8, scale * 0.32));
     drawQualityMark(context, building.quality, block.left + block.width - markSize * 0.6, block.top + markSize * 0.55, markSize);
-  }
-  if (building.kind === 'firm' && building.open && shortest >= 22) {
-    const pipRadius = Math.min(4, Math.max(2.5, scale * 0.1));
-    context.fillStyle = colors.good;
-    if (building.profitEMA < 0) {
-      context.fillStyle = colors.bad;
-    }
-    context.beginPath();
-    context.arc(block.left + pipRadius + 3, block.top + pipRadius + 3, pipRadius, 0, Math.PI * 2);
-    context.fill();
   }
   if (isHome) {
     drawOccupancy(building, block, occupancy.get(building.id) || 0);
@@ -1241,44 +1193,6 @@ function drawConnections(connections) {
     context.beginPath();
     context.arc(endX, endY, 3, 0, Math.PI * 2);
     context.fill();
-  }
-  context.globalAlpha = 1;
-}
-
-/**
- * Draws the goods in transit: a good's icon in a badge marked by quality, moving in a straight line from lot to lot.
- * Hidden when zoomed far out; faint when neither end is connected to the selection.
- *
- * @param {Set<string>|null} related - ids connected to the selection, or null
- * @returns {void}
- */
-function drawParticles(related) {
-  const scale = view.camera.scale;
-  if (scale < GOODS_FROM_SCALE || !view.particles.length) {
-    return;
-  }
-  const context = view.context;
-  const radius = Math.min(9, Math.max(5, scale * 0.3));
-  for (const particle of view.particles) {
-    const fromLot = lotOf(particle.from);
-    const toLot = lotOf(particle.to);
-    if (!fromLot || !toLot) {
-      continue;
-    }
-    const from = lotCentre(fromLot);
-    const to = lotCentre(toLot);
-    const progress = particle.time / particle.life;
-    const x = screenX(from.x + (to.x - from.x) * progress);
-    const y = screenY(from.y + (to.y - from.y) * progress);
-    if (x < -20 || y < -20 || x > view.width + 20 || y > view.height + 20) {
-      continue;
-    }
-    let alpha = Math.min(1, 4 * progress * (1 - progress) + 0.25);
-    if (related && !related.has(particle.from.id) && !related.has(particle.to.id)) {
-      alpha = 0.12;
-    }
-    context.globalAlpha = alpha;
-    drawGoodBadge(context, x, y, radius, GOODS[particle.good].icon, particle.quality, radius * 1.15);
   }
   context.globalAlpha = 1;
 }
