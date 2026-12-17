@@ -7,63 +7,149 @@ import { setHomeQuality } from './town.js';
 import { decide, log, occupants, rentals, residences, wealth } from './queries.js';
 import { pay, ship, spend } from './ledger.js';
 
-// --- owners pay each home's daily upkeep (parts, by its built quality), occupied or not. Unpaid upkeep lets condition fall,
-// and the home drops a level below each threshold. Households pay when they can afford it; outside owners pay only part.
-export function maintainHomes(S){
-  const H=SETTINGS.homes, price=worldSellPrice(S,'parts');
-  for(const r of residences(S)){
-    const ll=r.landlord&&S.byId[r.landlord], parts=r.cap*recipeOf(r).inputs.parts, cost=parts*price;
-    let share=0;
-    if(ll && !ll.gone){
-      if(ll.kind==='world') share=H.outsideOwner.upkeepShare;
-      else if(wealth(ll)>=cost) share=1;
-      if(share>0){ if(ll.kind==='world') ship(S,'world',r.id,'parts',parts*share,null); else { spend(S,ll,'world',cost,'parts'); ship(S,'world',ll.id,'parts',parts,null); } }
+/**
+ * Owners pay each home's daily upkeep (parts, by its built quality), occupied or not. Unpaid upkeep lets condition
+ * fall, and the home drops a level below each threshold. Households pay when they can afford it; outside owners pay
+ * only part. Sets each home's upkeepT, upkeepShare, condition and quality.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {void}
+ */
+export function maintainHomes(town) {
+  const homeSettings = SETTINGS.homes;
+  const partsPrice = worldSellPrice(town, 'parts');
+  for (const home of residences(town)) {
+    const landlord = home.landlord && town.byId[home.landlord];
+    const parts = home.cap * recipeOf(home).inputs.parts;
+    const cost = parts * partsPrice;
+    let share = 0;
+    if (landlord && !landlord.gone) {
+      if (landlord.kind === 'world') {
+        share = homeSettings.outsideOwner.upkeepShare;
+      } else if (wealth(landlord) >= cost) {
+        share = 1;
+      }
+      if (share > 0) {
+        if (landlord.kind === 'world') {
+          ship(town, 'world', home.id, 'parts', parts * share, null);
+        } else {
+          spend(town, landlord, 'world', cost, 'parts');
+          ship(town, 'world', landlord.id, 'parts', parts, null);
+        }
+      }
     }
-    r.upkeepT=cost*share; r.upkeepShare=share;
-    const was=r.quality;
-    r.condition=Math.max(H.minCondition, r.condition-H.decayPerDay*(1-share)); setHomeQuality(r);
-    if(r.quality!==was) decide(S,r,`Dropped from ${qualityLabel(was)} to ${qualityLabel(r.quality)}: upkeep not fully paid, condition ${percent(r.condition)}`);
+    home.upkeepT = cost * share;
+    home.upkeepShare = share;
+
+    const qualityBefore = home.quality;
+    home.condition = Math.max(homeSettings.minCondition, home.condition - homeSettings.decayPerDay * (1 - share));
+    setHomeQuality(home);
+    if (home.quality !== qualityBefore) {
+      const from = qualityLabel(qualityBefore);
+      const to = qualityLabel(home.quality);
+      decide(town, home, `Dropped from ${from} to ${to}: upkeep not fully paid, condition ${percent(home.condition)}`);
+    }
   }
 }
 
-// a night at home: renters pay what they can of the rent; owners just live there
-export function takeShelter(S,h,home){
-  const sat=satisfaction(home.quality);
-  if(home.tenure==='rent'){
-    const nights=Math.min(1,Math.max(0,h.cash)/home.price);
-    pay(S,h.id,home.landlord,nights*home.price,'shelter'); ship(S,home.id,h.id,'shelter',nights,home.quality);
-    home.servedT+=nights; home.revT+=nights*home.price;
-    return {level:nights*sat, quality:home.quality, from:home.id};
+/**
+ * A night at home: renters pay what they can of the rent (and get that share of a night); owners just live there.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - who is sleeping there
+ * @param {Home} home - the household's home
+ * @returns {{level: number, quality: string, from: string}} how much of the shelter need was met, at what quality, and
+ *   the home's id
+ */
+export function takeShelter(town, household, home) {
+  const homeSatisfaction = satisfaction(home.quality);
+  if (home.tenure === 'rent') {
+    const nights = Math.min(1, Math.max(0, household.cash) / home.price);
+    pay(town, household.id, home.landlord, nights * home.price, 'shelter');
+    ship(town, home.id, household.id, 'shelter', nights, home.quality);
+    home.servedT += nights;
+    home.revT += nights * home.price;
+    return { level: nights * homeSatisfaction, quality: home.quality, from: home.id };
   }
-  ship(S,home.id,h.id,'shelter',1,home.quality); home.servedT+=1;
-  return {level:sat, quality:home.quality, from:home.id};
+  ship(town, home.id, household.id, 'shelter', 1, home.quality);
+  home.servedT += 1;
+  return { level: homeSatisfaction, quality: home.quality, from: home.id };
 }
 
-// Any owner (landlord or owner-occupier) repairs a home back to 100% condition when the quality it regains pays back the cost in
-// time. For a landlord the value is the extra rent the better quality commands; for an owner-occupier, what that much extra
-// satisfaction would cost to rent. A repair never lifts a home above the quality it was built to. Outside owners only patch it up.
-export function renovations(S){
-  const Rn=SETTINGS.homes.repair, O=SETTINGS.homes.outsideOwner, rented=rentals(S);
-  const rentPerSat = rented.length ? rented.reduce((a,r)=>a+r.price/satisfaction(r.quality),0)/rented.length : 10;
-  for(const r of residences(S)){
-    if(S.rng()>Rn.dailyChance) continue;
-    const ll=r.landlord&&S.byId[r.landlord]; if(!ll) continue;
-    if(!(r.condition<Rn.considerBelow)) { r.renoWhy=''; continue; }
-    const cost=Math.round(Rn.costPerHome*r.cap*(1-r.condition)), newQuality=r.built;
-    const dSat=satisfaction(newQuality)-satisfaction(r.quality);
-    const nights = r.tenure==='rent' ? Math.max(occupants(S,r), r.cap*0.6) : 1;
-    const perNight = r.tenure==='rent' ? r.price*dSat/satisfaction(r.quality) : rentPerSat*dSat;
-    const payback = cost/Math.max(1e-9,perNight*nights);
-    if(ll.kind==='world'){
-      if(r.condition<O.repairBelow){ decide(S,r,`The outside owner patched it up: condition ${percent(r.condition)} → ${percent(r.condition+O.repairGain)}`); r.condition+=O.repairGain; setHomeQuality(r); }
-      else r.renoWhy=`The outside owner only patches it up below ${percent(O.repairBelow)} condition`;
-    } else if(dSat<=0) r.renoWhy='A repair wouldn’t lift it a quality';
-    else if(payback>=Rn.paybackDays) r.renoWhy=`A repair to ${qualityLabel(newQuality)} would take ${Math.round(payback)} days to pay back, more than ${Rn.paybackDays}`;
-    else if(wealth(ll)>cost*Rn.investorWealthMultiple){
-      spend(S,ll,'world',cost,'repairs');
-      decide(S,r,`${ll.name} repaired it: ${qualityLabel(r.quality)} → ${qualityLabel(newQuality)} for $${cost}, paying back in ${Math.round(payback)} days`);
-      decide(S,ll,`Repaired ${r.name}`); log(S,`${ll.name} repairs ${r.name} back to ${qualityLabel(newQuality)}.`,'good');
-      r.condition=1; setHomeQuality(r); r.renoWhy='';
-    } else r.renoWhy=`${ll.name} would repair it, but can’t afford the $${cost}`;
+/**
+ * Any owner (landlord or owner-occupier) repairs a home back to 100% condition when the quality it regains pays back
+ * the cost in time. For a landlord the value is the extra rent the better quality commands; for an owner-occupier,
+ * what that much extra satisfaction would cost to rent. A repair never lifts a home above the quality it was built to.
+ * Outside owners only patch it up. Each home is considered on a small daily chance; renoWhy says why it wasn't
+ * repaired.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {void}
+ */
+export function renovations(town) {
+  const repair = SETTINGS.homes.repair;
+  const outsideOwner = SETTINGS.homes.outsideOwner;
+  const rented = rentals(town);
+  let rentPerSatisfaction;
+  if (rented.length) {
+    const total = rented.reduce((sum, home) => sum + home.price / satisfaction(home.quality), 0);
+    rentPerSatisfaction = total / rented.length;
+  } else {
+    rentPerSatisfaction = 10;
+  }
+
+  for (const home of residences(town)) {
+    if (town.rng() > repair.dailyChance) continue;
+    const landlord = home.landlord && town.byId[home.landlord];
+    if (!landlord) continue;
+    if (!(home.condition < repair.considerBelow)) {
+      home.renoWhy = '';
+      continue;
+    }
+
+    const cost = Math.round(repair.costPerHome * home.cap * (1 - home.condition));
+    const newQuality = home.built;
+    const satisfactionGain = satisfaction(newQuality) - satisfaction(home.quality);
+    let nights;
+    let perNight;
+    if (home.tenure === 'rent') {
+      nights = Math.max(occupants(town, home), home.cap * 0.6);
+      perNight = home.price * satisfactionGain / satisfaction(home.quality);
+    } else {
+      nights = 1;
+      perNight = rentPerSatisfaction * satisfactionGain;
+    }
+    const payback = cost / Math.max(1e-9, perNight * nights);
+
+    if (landlord.kind === 'world') {
+      if (home.condition < outsideOwner.repairBelow) {
+        const before = percent(home.condition);
+        const after = percent(home.condition + outsideOwner.repairGain);
+        decide(town, home, `The outside owner patched it up: condition ${before} → ${after}`);
+        home.condition += outsideOwner.repairGain;
+        setHomeQuality(home);
+      } else {
+        home.renoWhy = `The outside owner only patches it up below ${percent(outsideOwner.repairBelow)} condition`;
+      }
+    } else if (satisfactionGain <= 0) {
+      home.renoWhy = 'A repair wouldn’t lift it a quality';
+    } else if (payback >= repair.paybackDays) {
+      const to = qualityLabel(newQuality);
+      const days = Math.round(payback);
+      home.renoWhy = `A repair to ${to} would take ${days} days to pay back, more than ${repair.paybackDays}`;
+    } else if (wealth(landlord) > cost * repair.investorWealthMultiple) {
+      spend(town, landlord, 'world', cost, 'repairs');
+      const from = qualityLabel(home.quality);
+      const to = qualityLabel(newQuality);
+      const days = Math.round(payback);
+      decide(town, home, `${landlord.name} repaired it: ${from} → ${to} for $${cost}, paying back in ${days} days`);
+      decide(town, landlord, `Repaired ${home.name}`);
+      log(town, `${landlord.name} repairs ${home.name} back to ${qualityLabel(newQuality)}.`, 'good');
+      home.condition = 1;
+      setHomeQuality(home);
+      home.renoWhy = '';
+    } else {
+      home.renoWhy = `${landlord.name} would repair it, but can’t afford the $${cost}`;
+    }
   }
 }
