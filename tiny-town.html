@@ -1914,12 +1914,18 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const isHousehold = buyer.kind === "household";
     const localSellers = town.svcSellers[good] || [];
     let want = units * town.avail[good];
+    if (isHousehold) {
+      want = Math.floor(want + 1e-6);
+    }
     let got = 0;
     let cost = 0;
     let local = 0;
     function amountToTake(offered, price) {
       let amount = Math.min(offered, want);
-      if (isHousehold) amount = Math.min(amount, Math.max(0, buyer.cash) / price);
+      if (isHousehold) {
+        amount = Math.min(amount, Math.max(0, buyer.cash) / price);
+        amount = Math.floor(amount + 1e-9);
+      }
       return Math.max(0, amount);
     }
     function buyFromLocal(seller) {

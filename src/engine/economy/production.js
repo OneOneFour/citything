@@ -640,7 +640,8 @@ export function exportOutput(town, line, made) {
 
 /**
  * Buying a utility: the town's share of whatever is asked today, from the cheapest local utility with room, then the
- * outside world, then dearer local ones. Households can only take what they can pay for.
+ * outside world, then dearer local ones. A household buys whole units (its home's amounts are whole; in a shortage
+ * its share rounds down), takes whole units from each seller and can only take what it can pay for.
  *
  * @param {Town} town - the simulation state
  * @param {string} buyerId - id of the household or production line buying
@@ -656,12 +657,16 @@ export function buyService(town, buyerId, good, units) {
   const isHousehold = buyer.kind === 'household';
   const localSellers = town.svcSellers[good] || [];
   let want = units * town.avail[good];
+  if (isHousehold) {
+    want = Math.floor(want + 1e-6);
+  }
   let got = 0;
   let cost = 0;
   let local = 0;
 
   /**
-   * How much of an offer the buyer takes: no more than it still wants and, for a household, can pay for.
+   * How much of an offer the buyer takes: no more than it still wants and, for a household, whole units it can pay
+   * for.
    *
    * @param {number} offered - units on offer
    * @param {number} price - unit price
@@ -669,7 +674,10 @@ export function buyService(town, buyerId, good, units) {
    */
   function amountToTake(offered, price) {
     let amount = Math.min(offered, want);
-    if (isHousehold) amount = Math.min(amount, Math.max(0, buyer.cash) / price);
+    if (isHousehold) {
+      amount = Math.min(amount, Math.max(0, buyer.cash) / price);
+      amount = Math.floor(amount + 1e-9);
+    }
     return Math.max(0, amount);
   }
 
