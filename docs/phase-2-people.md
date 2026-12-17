@@ -50,7 +50,7 @@ Households become 1–2 **adults** who walk the roads in game minutes: to work f
 - **Goods are bought, sold and made in whole units only.** Nobody buys 0.0043 of a meal any more.
 - **Storable goods:** whatever is left over after a purchase or a day's production is kept as stock (up to the cap) for tomorrow. Part of a unit's work on a storable good carries over too.
 - **Services** (meals, coffee, power, water) can't be kept. A buyer who needs 1.5 units buys 2. A business rounds up **per day**: a kitchen that makes one meal still buys a whole unit of power that day. A service's part-made unit is lost and shows as waste.
-- **Needs are whole numbers in their own period:** 3 meals a day, 2 French meals a week. Where an amount comes out fractional (coffee = liking × up to 2 cups = 1.3), each person's amount is **drawn once** as a whole number: 1.3 cups becomes 1 or 2 for good, with a 30% chance of 2, so the town's average is unchanged. A weekly want is a whole number per week and a daily one a whole number per day.
+- **What's wanted on a given day is a whole number.** A need's amount can be a fractional **rate**; each day the whole part is always wanted, and the fraction is a **fresh chance that day**. Coffee at 1.3 cups a day means 1 cup every day plus a 30% chance of a second. A weekly rate is spread over the days: 0.5 French meals a week is a 0.5 ÷ 7 ≈ 7% chance each day of wanting one (2 a week is 2 ÷ 7 ≈ 29% a day). So averages match the rate, units stay consistent with each need's period, and nobody buys part of a meal. (Correction 2026-12-17: this replaces "drawn once per person".)
 
 ## 6. Vans
 
