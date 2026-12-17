@@ -116,6 +116,12 @@ Scale target: well over 1,000 people soon, up to ~100,000 later (maybe beyond JS
 - **Cadence:** prices and wages stay daily on whole-day totals; people re-plan several times a day (waking, midday, after work, evening) through the "sleep until something changes" fast step.
 - **Where:** capacity, queues and travel satisfaction in **2c-3** with buying on arrival; learned timing and busy-times knowledge in a new **2c-5** after vans.
 
+## 10d. After 2c-2 (user, 2026-12-17)
+
+- **The economy settles; traffic shows.** When a person decides (at a fast step) to eat or shop, the economy settles that sale then and there, against what the business has available at that step (what it has made so far, or its day's plan for kitchens and coffee bars, which serve up to what they planned and staffed). When the person physically gets there is the traffic's business: it only affects travel satisfaction. So "cook to order vs make steadily" isn't an economic question.
+- **Staff out at lunch don't slow a line or its queue.** The service rate uses the line's staff, not who is at the counter that minute.
+- **Until 2c-3:** visits that fit no trip still buy, unseen; the 03:00 "jump" for very early shifts is accepted. 2c-3 removes both, since people decide their own trips at fast steps.
+
 ## 11. Defaults (approved; tune later in config)
 
 | Line | Opening hours | Storage cap |
