@@ -2,8 +2,9 @@
 // Person, Household, Business, Home and Outside add their own defaults. `kind` stays a plain field ('person',
 // 'household', 'firm', 'residence', 'world') because the page and the config files use it.
 //
-// A household is one or two PEOPLE (Person) sharing one budget, one home and one set of attitudes. Money is the
-// household's: a person holds no cash, and their wage is paid to their household. A job belongs to a person.
+// A household is one or two PEOPLE (Person) sharing one budget and one home. Money is the household's: a person holds
+// no cash, and their wage is paid to their household. A job belongs to a person, and so do needs, attitudes and
+// wellbeing.
 //
 // A business runs one or more PRODUCTION LINES (ProductionLine): each makes one product by one recipe, with its own staff, wage,
 // price, capacity and daily tallies. The business holds what the lines share: one till (cash), one owner, one quality,
@@ -103,18 +104,23 @@ export class Entity extends Tracked {}
 defineTrackedFields(Entity.prototype, TRACKED_FIELDS);
 
 /**
- * A household: one or two adults (members: their ids, in order) sharing a budget, a home and their attitudes; meets
- * its needs (needs.jsonc) each day. Its income is the sum of its members' wages. Its att (attitudes) are drawn once,
- * and its traits are its members' combined (combinedTraits in needs.js); needs (what its home and utilities gave it
- * today), shopping (today's shopping) and needsToday (every need, scored) are filled in each day. unempDays counts
- * the days nobody in it has had a job. kind 'household'.
+ * A household: one or two adults (members: their ids, in order) sharing a budget and a home; it pays for its home's
+ * needs and its people's needs (needs.jsonc) each day, as one purse. Its income is the sum of its members' wages. Its
+ * traits are its members' combined (combinedTraits in needs.js: only its value of money is used); needs (what its
+ * home and utilities gave it today), shopping (today's shopping, with wentWithout: who went without what) and
+ * needsToday (every need, scored, its people's rows added up) are filled in each day. wb and contentment are its
+ * people's means; levelFill (how well each level of needs is met, smoothed) gates its people's unlocks. unempDays
+ * counts the days nobody in it has had a job. kind 'household'.
  */
 export class Household extends Entity {}
 
 /**
- * A person: an adult in a household (household: its id), with their own traits (needs.jsonc, drawn once) and a job
- * (job: a production line's id, or null while looking for work; jobSince: the day they started). A person holds no
- * cash: their wage goes to their household. kind 'person'.
+ * A person: an adult in a household (household: its id), with their own traits and attitudes (att) (needs.jsonc,
+ * drawn once) and a job (job: a production line's id, or null while looking for work; jobSince: the day they
+ * started). Their needs are their own: unlocked (the day each need became possible), strength (how much of each they
+ * want, growing as they try it), recent and recentN (their last 6 days of weekly needs), needsToday (every need
+ * scored for them, the home's included), and their wellbeing (wb, also their work speed) and contentment. A person
+ * holds no cash: their wage goes to their household. kind 'person'.
  */
 export class Person extends Entity {}
 

@@ -875,7 +875,8 @@ export function expectedSalesText(estimate) {
 }
 
 /**
- * A kind of business opens to serve a need: "because 8 households want Asian food and nobody sells it".
+ * A kind of business opens to serve a need: "because 8 households want Asian food and nobody sells it" (a household
+ * counts once if any of its people wants it).
  *
  * @param {Town} town - the simulation state
  * @param {string} type - the kind of business (its catalogue entry's fills names the need)

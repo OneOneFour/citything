@@ -1,11 +1,13 @@
 // households.js: Households: a day's needs and wellbeing, and their slow decisions (jobs, shops, homes, leaving town),
 // plus newcomers. A household is one or two people; each person may work at a business's production line (person.job
 // is the line's id), and the household's income is the sum of its members' wages. Decisions about a person's job are
-// written to their household's decision log, under the person's name.
+// written to their household's decision log, under the person's name. The household is the economic unit (one purse,
+// one decision-maker), but each person has their own needs and their own wellbeing; the household's wellbeing is its
+// people's mean.
 
 import { formatPrice } from '../core/util.js';
 import { SETTINGS, qualityGoodLabel, qualityLabel, satisfaction } from '../core/config.js';
-import { NEEDS, NEED_BY_KEY, fullAmounts, hasRoomFor, scoreMetNeed, wellbeingParts } from './needs.js';
+import { NEEDS, NEED_BY_KEY, hasRoomFor, homeNeedAmounts, scoreMetNeed, wellbeingParts } from './needs.js';
 import { drawHouseholdMakeup, newHousehold } from '../town.js';
 import {
   decide, freeHomes, hasWork, householdOf, householdWages, households, isOpen, isOwner, log, membersOf, occupants, rentals, staffOf,
@@ -15,16 +17,18 @@ import { categoryTotal, pay, withdraw } from '../core/ledger.js';
 import { appeal, choose } from './choice.js';
 import { buyService } from './production.js';
 import { affordableHomes, homeCostADay, takeShelter } from './homes.js';
-import { shop } from './shopping.js';
+import { householdScore, shop } from './shopping.js';
 import { affordableWage } from './business.js';
 
 // ----- A household's day: its home, its utilities, shopping, then wellbeing ------------------------------------------
 
 /**
  * A household's day, need by need (needs.jsonc): it keeps some cash in hand, has its home (needs met by the home),
- * buys its utilities (each must-meet utility need's amount), then shops for everything else with one planner, then
- * updates its wellbeing. Each unit counts by its quality's satisfaction (utilities, which have no quality, count
- * fully). Wellbeing is a smoothed average of the basic needs, blended with a share of contentment (the other wants).
+ * buys its utilities (each must-meet utility need's amount for the home), then shops for everything else with one
+ * planner, for each of its people, then updates everyone's wellbeing. Each unit counts by its quality's satisfaction
+ * (utilities, which have no quality, count fully). A person's wellbeing is a smoothed average of their basic needs
+ * (the home's, shared, and their own food), blended with a share of their contentment (their other wants); the
+ * household's wellbeing and contentment are its people's means.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household living its day
@@ -40,7 +44,7 @@ export function householdDay(town, household, room) {
   }
 
   // first the home, then the utilities, in need order
-  const amounts = fullAmounts(household, home);
+  const amounts = homeNeedAmounts(home);
   const utilities = [];
   for (const need of NEEDS) {
     if (need.buying === 'home') {
@@ -65,47 +69,115 @@ export function householdDay(town, household, room) {
   household.needs = met;
   household.shopping = shopping;
 
-  // every need scored, in order: those met at home or by a utility, and those shopped for
-  const shopped = {};
-  for (const want of shopping.wants) {
-    shopped[want.key] = want;
-  }
-  const scored = NEEDS.map(function (need) {
-    if (need.buying === 'shop') {
-      return shopped[need.key];
+  // the home's needs, scored once: everyone living there shares them
+  const homeScores = {};
+  for (const need of NEEDS) {
+    if (need.buying !== 'shop') {
+      homeScores[need.key] = scoreMetNeed(need, amounts[need.key], met[need.key]);
     }
-    return scoreMetNeed(need, amounts[need.key], met[need.key]);
-  });
-  household.needsToday = scored;
+  }
+  // each person's rows, by person id then need key
+  const rowsByPerson = {};
+  for (const row of shopping.wants) {
+    if (!rowsByPerson[row.person]) {
+      rowsByPerson[row.person] = {};
+    }
+    rowsByPerson[row.person][row.key] = row;
+  }
 
-  // basic wellbeing: the needs that feed it (food by its portions × quality); then a share of contentment (the needs
-  // that feed it)
-  const parts = wellbeingParts(scored);
-  household.basicToday = parts.basic;
-  household.contentmentToday = parts.contentment;
+  // each person: every need scored, in order (the home's and their own), then their wellbeing: basic wellbeing (the
+  // needs that feed it: food by their portions × quality) and a share of contentment (the needs that feed it)
+  const members = membersOf(town, household);
   const contentmentShare = SETTINGS.wellbeing.contentmentShare;
-  household.today = (1 - contentmentShare) * household.basicToday + contentmentShare * parts.contentment;
-  household.wb += (household.today - household.wb) / SETTINGS.wellbeing.smoothingDays;
-  household.contentment += (parts.contentment - household.contentment) / SETTINGS.wellbeing.smoothingDays;
+  const smoothingDays = SETTINGS.wellbeing.smoothingDays;
+  for (const person of members) {
+    const scored = NEEDS.map(function (need) {
+      if (need.buying === 'shop') {
+        return rowsByPerson[person.id][need.key];
+      }
+      return homeScores[need.key];
+    });
+    person.needsToday = scored;
+    const parts = wellbeingParts(scored);
+    person.basicToday = parts.basic;
+    person.contentmentToday = parts.contentment;
+    person.today = (1 - contentmentShare) * parts.basic + contentmentShare * parts.contentment;
+    person.wb += (person.today - person.wb) / smoothingDays;
+    person.contentment += (parts.contentment - person.contentment) / smoothingDays;
+  }
 
-  // how well each level of needs is met (smoothed), which gates the unlocking of the levels above
-  // (only the always-on needs count: wanting Asian food shouldn't wait on drinking coffee)
+  // the household's figures: its people's means; and each need scored for the household as a whole (its people's
+  // rows added up), for reports and its overall bars
+  household.basicToday = meanOver(members, person => person.basicToday);
+  household.contentmentToday = meanOver(members, person => person.contentmentToday);
+  household.today = meanOver(members, person => person.today);
+  household.wb = meanOver(members, person => person.wb);
+  household.contentment = meanOver(members, person => person.contentment);
+  household.needsToday = NEEDS.map(function (need) {
+    if (need.buying === 'shop') {
+      return householdScore(need, members.map(person => rowsByPerson[person.id][need.key]));
+    }
+    return homeScores[need.key];
+  });
+
+  // how well each level of needs is met (each person's own, averaged over the household, smoothed), which gates the
+  // unlocking of the levels above (only the always-on needs count: wanting Asian food shouldn't wait on drinking
+  // coffee)
+  const fillByLevel = {};
+  for (const person of members) {
+    const personByLevel = levelFills(person);
+    for (const level in personByLevel) {
+      if (!fillByLevel[level]) fillByLevel[level] = { filled: 0, count: 0 };
+      fillByLevel[level].filled += personByLevel[level];
+      fillByLevel[level].count++;
+    }
+  }
+  for (const level in fillByLevel) {
+    const fill = fillByLevel[level].filled / fillByLevel[level].count;
+    const previous = household.levelFill[level] ?? fill;
+    household.levelFill[level] = previous + (fill - previous) / smoothingDays;
+  }
+}
+
+/**
+ * The mean of a figure over a household's people.
+ *
+ * @param {Array<Person>} members - the people
+ * @param {function(Person): number} figureOf - the figure for one person
+ * @returns {number} the mean (0 with nobody)
+ */
+function meanOver(members, figureOf) {
+  if (!members.length) {
+    return 0;
+  }
+  let total = 0;
+  for (const person of members) {
+    total += figureOf(person);
+  }
+  return total / members.length;
+}
+
+/**
+ * How well each level of a person's needs was met today: for levels 1 and up, the mean of units had ÷ wanted over
+ * their always-on needs on that level (whatever the quality, at most 1 each); level 0 is their basic wellbeing.
+ *
+ * @param {Person} person - a person, after today's needs are scored (needsToday, basicToday)
+ * @returns {Object<string, number>} each level's fill, 0 to 1, by level
+ */
+function levelFills(person) {
   const byLevel = {};
-  for (const entry of scored) {
+  for (const entry of person.needsToday) {
     if (entry.level >= 1 && entry.on && entry.amount > 1e-9 && !NEED_BY_KEY[entry.key].unlock) {
       if (!byLevel[entry.level]) byLevel[entry.level] = { filled: 0, count: 0 };
-      const levelTotals = byLevel[entry.level];
-      levelTotals.filled += Math.min(1, entry.n / entry.amount);   // units had, whatever their quality
-      levelTotals.count++;
+      byLevel[entry.level].filled += Math.min(1, entry.n / entry.amount);
+      byLevel[entry.level].count++;
     }
   }
-  // level 0: the basics as a whole (basic wellbeing)
-  byLevel[0] = { filled: household.basicToday, count: 1 };
+  const fills = { 0: person.basicToday };
   for (const level in byLevel) {
-    const fill = byLevel[level].filled / byLevel[level].count;
-    const previous = household.levelFill[level] ?? fill;
-    household.levelFill[level] = previous + (fill - previous) / SETTINGS.wellbeing.smoothingDays;
+    fills[level] = byLevel[level].filled / byLevel[level].count;
   }
+  return fills;
 }
 
 /**
@@ -168,8 +240,9 @@ export function typicalLivingPerAdult(town) {
 }
 
 /**
- * A person's share of their household's daily cost of living: the household's cost of living (rent, utilities and
- * the cheapest full diet) shared equally over its adults.
+ * A person's share of their household's daily cost of living: their own cheapest full diet (as of yesterday) plus an
+ * equal share of the home's costs (rent and utilities). Before the household has shopped once, an equal share of its
+ * stand-in cost of living.
  *
  * @param {Town} town - the simulation state
  * @param {Person} person - the person
@@ -178,7 +251,11 @@ export function typicalLivingPerAdult(town) {
 export function livingShare(town, person) {
   const household = householdOf(town, person);
   const adults = Math.max(1, membersOf(town, household).length);
-  return livingCost(household) / adults;
+  const budget = household.shopping && household.shopping.budget;
+  if (!budget || !budget.basicByPerson || budget.basicByPerson[person.id] == null) {
+    return livingCost(household) / adults;
+  }
+  return budget.basicByPerson[person.id] + budget.fixed / adults;
 }
 
 /**
