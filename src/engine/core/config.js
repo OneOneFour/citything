@@ -154,7 +154,32 @@ for (const homeType in HOME_TYPES) {
   if (!Number.isInteger(HOME_TYPES[homeType].homes) || HOME_TYPES[homeType].homes < 1) {
     throw new Error(`${where}: homes must be a whole number of at least 1`);
   }
+  const bedrooms = HOME_TYPES[homeType].bedrooms;
+  if (!Number.isInteger(bedrooms) || bedrooms < 1 || bedrooms > 3) {
+    throw new Error(`${where}: bedrooms must be a whole number from 1 to 3`);
+  }
 }
+
+/**
+ * Checks a cost that grows with a home's bedrooms, from economy.jsonc homes: {base: {...}, perBedroom: {...}}, each
+ * with an amount of 0 or more for every quality.
+ *
+ * @param {*} cost - the cost as written in the config
+ * @param {string} where - which setting, for the error message
+ * @returns {void}
+ */
+function checkBedroomCost(cost, where) {
+  for (const part of ['base', 'perBedroom']) {
+    for (const quality of QUALITY_KEYS0) {
+      const amount = cost && cost[part] && cost[part][quality];
+      if (typeof amount !== 'number' || amount < 0) {
+        throw new Error(`economy.jsonc ${where}: needs "${part}" with an amount (0 or more) for "${quality}"`);
+      }
+    }
+  }
+}
+checkBedroomCost(HOMES.upkeepPerHome, 'homes.upkeepPerHome');
+checkBedroomCost(HOMES.buildCostPerHome, 'homes.buildCostPerHome');
 
 /**
  * The properties a line of the business catalogue adds to what it makes (its 'adds'), e.g. a kitchen's cuisine.
@@ -335,17 +360,48 @@ export function qualityRecipe(recipeKey, quality) {
 }
 
 /**
- * The per-unit recipe a node works to: a home's by how it was built, a production line's by its recipe and its
- * business's quality.
+ * The per-unit recipe a production line works to: its recipe at its business's quality. (Homes have no recipe: their
+ * cost is their upkeep, see upkeepPerHome.)
  *
- * @param {ProductionLine|Home} node - a production line or a home
+ * @param {ProductionLine} line - a production line
  * @returns {object} the recipe
  */
-export function recipeOf(node) {
-  if (node.kind === 'residence') {
-    return qualityRecipe('residence', node.built);
-  }
-  return qualityRecipe(node.recipeKey, node.quality);
+export function recipeOf(line) {
+  return qualityRecipe(line.recipeKey, line.quality);
+}
+
+/**
+ * A cost that grows with a home's bedrooms (economy.jsonc homes): its base plus its amount per bedroom, at a quality.
+ *
+ * @param {{base: Object<string, number>, perBedroom: Object<string, number>}} cost - e.g. HOMES.upkeepPerHome
+ * @param {string} quality - e.g. 'good'
+ * @param {number} bedrooms - how many bedrooms the home has
+ * @returns {number} the cost, in $
+ */
+function bedroomCost(cost, quality, bedrooms) {
+  return cost.base[quality] + cost.perBedroom[quality] * bedrooms;
+}
+
+/**
+ * What one home in a home building costs its owner a day to keep up: economy.jsonc homes.upkeepPerHome, base + per
+ * bedroom, by the quality it was built to. A plain cash cost, paid to the outside world.
+ *
+ * @param {Home} home - a home building (a house, small flats or a block)
+ * @returns {number} the upkeep of one of its homes, in $ a day
+ */
+export function upkeepPerHome(home) {
+  return bedroomCost(HOMES.upkeepPerHome, home.built, home.bedrooms);
+}
+
+/**
+ * What it costs to build one home of a home type at a quality: economy.jsonc homes.buildCostPerHome, base + per bedroom.
+ *
+ * @param {string} quality - the quality it is built to, e.g. 'standard'
+ * @param {string} homeType - a key of economy.jsonc homeTypes, e.g. 'smallFlats'
+ * @returns {number} the cost of one of its homes, in $
+ */
+export function buildCostPerHome(quality, homeType) {
+  return bedroomCost(HOMES.buildCostPerHome, quality, HOME_TYPES[homeType].bedrooms);
 }
 
 /**

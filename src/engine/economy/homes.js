@@ -1,41 +1,54 @@
 // homes.js: Homes: daily upkeep and condition, a night's shelter, and repairs.
 
 import { percent } from '../core/util.js';
-import { SETTINGS, qualityLabel, recipeOf, satisfaction } from '../core/config.js';
-import { importPrice } from './market.js';
+import { SETTINGS, qualityLabel, satisfaction, upkeepPerHome } from '../core/config.js';
 import { setHomeQuality } from '../town.js';
 import { decide, log, occupants, rentals, residences, wealth } from '../core/queries.js';
 import { pay, ship, spend } from '../core/ledger.js';
 
 /**
- * Owners pay each home's daily upkeep (parts, by its built quality), occupied or not. Unpaid upkeep lets condition
- * fall, and the home drops a level below each threshold. Households pay when they can afford it; outside owners pay
- * only part. Sets each home's upkeepT, upkeepShare, condition and quality.
+ * What a home building costs its owner a day to keep up: the upkeep of each of its homes (by the quality it was
+ * built to) times how many homes it has.
+ *
+ * @param {Home} home - a home building
+ * @returns {number} its upkeep, in $ a day
+ */
+export function buildingUpkeep(home) {
+  return home.cap * upkeepPerHome(home);
+}
+
+/**
+ * What repairing one home of a building from 0% condition costs: settings homes.repair.costPerHome, base + per bedroom.
+ *
+ * @param {Home} home - a home building (each of its homes has its bedrooms)
+ * @returns {number} the cost of a full repair of one of its homes, in $
+ */
+export function repairCostPerHome(home) {
+  const cost = SETTINGS.homes.repair.costPerHome;
+  return cost.base + cost.perBedroom * home.bedrooms;
+}
+
+/**
+ * Owners pay each home's daily upkeep (a plain cash cost to the outside world, by its built quality), occupied or not.
+ * Unpaid upkeep lets condition fall, and the home drops a level below each threshold. Households pay when they can
+ * afford it; outside owners pay only part (and, being outside, no money moves in town). Sets each home's upkeepT,
+ * upkeepShare, condition and quality.
  *
  * @param {Town} town - the simulation state
  * @returns {void}
  */
 export function maintainHomes(town) {
   const homeSettings = SETTINGS.homes;
-  const partsPrice = importPrice(town, 'parts');
   for (const home of residences(town)) {
     const landlord = home.landlord && town.byId[home.landlord];
-    const parts = home.cap * recipeOf(home).inputs.parts;
-    const cost = parts * partsPrice;
+    const cost = buildingUpkeep(home);
     let share = 0;
     if (landlord && !landlord.gone) {
       if (landlord.kind === 'world') {
         share = homeSettings.outsideOwner.upkeepShare;
       } else if (wealth(landlord) >= cost) {
         share = 1;
-      }
-      if (share > 0) {
-        if (landlord.kind === 'world') {
-          ship(town, 'world', home.id, 'parts', parts * share, null);
-        } else {
-          spend(town, landlord, 'world', cost, 'parts');
-          ship(town, 'world', landlord.id, 'parts', parts, null);
-        }
+        spend(town, landlord, 'world', cost, 'upkeep');
       }
     }
     home.upkeepT = cost * share;
@@ -107,7 +120,7 @@ export function renovations(town) {
       continue;
     }
 
-    const cost = Math.round(repair.costPerHome * home.cap * (1 - home.condition));
+    const cost = Math.round(repairCostPerHome(home) * home.cap * (1 - home.condition));
     const newQuality = home.built;
     const satisfactionGain = satisfaction(newQuality) - satisfaction(home.quality);
     let nights;

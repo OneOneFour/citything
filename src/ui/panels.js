@@ -2,11 +2,11 @@
 // and every setting in plain words (Numbers), plus the outside market's inertia for the debug tool.
 
 import {
-  ATTITUDES, BUSINESS_TYPES, CULTURE, ECONOMY, EXPOSURE, GOODS, HOMES, HOUSEHOLD_KINDS, HOUSEHOLD_MIX, NEEDS,
+  ATTITUDES, BUSINESS_TYPES, CULTURE, ECONOMY, EXPOSURE, GOODS, HOMES, HOME_TYPES, HOUSEHOLD_KINDS, HOUSEHOLD_MIX, NEEDS,
   NEED_BY_KEY, QUALITIES, QUALITY_KEYS,
   RECIPES, ROLES, SETTINGS, SHOP_GOODS, TRAITS, TRAIT_KEYS, UNLOCKING, WORLD, amountInWords, countsInWords,
   exportPrice, goodsCountedBy, importPrice, isLocalOnly, isUtility, isUtilityGood, lineAdds, linesMaking, needPhrase,
-  minutesPerTile, propertiesLabel, qualityLabel, qualityRecipe, recipeQualities, residences, selfOpeningQualities,
+  minutesPerTile, propertiesLabel, qualityLabel, qualityRecipe, recipeQualities, selfOpeningQualities,
   timeOfDayText, traitInWords, typicalWage, worldQualities,
 } from '../engine/index.js';
 import { app } from './state.js';
@@ -76,13 +76,10 @@ function catalogueLinesUsing(recipeKey) {
  * Which section of the recipe book a recipe goes in.
  *
  * @param {string} recipeKey - the recipe's name
- * @returns {string} 'homes', 'utilities', 'food' (what households buy from shops) or 'production'
+ * @returns {string} 'utilities', 'food' (what households buy from shops) or 'production'
  */
 function recipeKind(recipeKey) {
   const product = RECIPES[recipeKey].makes;
-  if (recipeKey === 'residence') {
-    return 'homes';
-  }
   if (isUtilityGood(product)) {
     return 'utilities';
   }
@@ -107,12 +104,8 @@ function recipeList() {
       const autoOpens = usedBy.some(function (user) {
         return BUSINESS_TYPES[user.type].opensBySelf && selfOpeningQualities(user.type).includes(quality);
       });
-      let label = GOODS[product].label;
-      let icon = GOODS[product].icon;
-      if (recipeKey === 'residence') {
-        label = 'Home upkeep';
-        icon = '🏠';
-      }
+      const label = GOODS[product].label;
+      const icon = GOODS[product].icon;
       cards.push({
         recipeKey, quality, recipe: qualityRecipe(recipeKey, quality), makes: product, label, icon, usedBy, autoOpens,
         kind: recipeKind(recipeKey),
@@ -145,16 +138,13 @@ function inputPriceToday(good, quality) {
 }
 
 /**
- * The production lines (or homes) in town working to a card's recipe at its quality.
+ * The production lines in town working to a card's recipe at its quality.
  *
  * @param {object} card - a recipe book card
- * @returns {Array<ProductionLine|Home>} the users
+ * @returns {Array<ProductionLine>} the users
  */
 function cardUsers(card) {
   const town = app.town;
-  if (card.recipeKey === 'residence') {
-    return residences(town).filter(home => home.built === card.quality);
-  }
   return linesMaking(town, card.makes).filter(function (line) {
     return line.recipeKey === card.recipeKey && (line.quality || null) === (card.quality || null);
   });
@@ -202,16 +192,12 @@ function userCostChain(card, line) {
 function bookCard(card) {
   const town = app.town;
   const users = cardUsers(card);
-  const isHome = card.recipeKey === 'residence';
   const firstUser = card.usedBy[0];
-  let wage = 0;
-  if (!isHome) {
-    wage = typicalWage(town);
-    if (wage == null) {
-      wage = 0;
-      if (firstUser) {
-        wage = firstUser.setup.baseWage;
-      }
+  let wage = typicalWage(town);
+  if (wage == null) {
+    wage = 0;
+    if (firstUser) {
+      wage = firstUser.setup.baseWage;
     }
   }
   // shown as the batch written in the config (e.g. one worker's day → 30 bags); the cost is per unit
@@ -259,12 +245,9 @@ function bookCard(card) {
   } else if (importPrice(town, product, card.quality) != null) {
     outside = `imports at ${priceText(importPrice(town, product, card.quality))} · exports at ${priceText(exportPrice(town, product, card.quality))}`;
   }
-  let unit = GOODS[product].unit;
+  const unit = GOODS[product].unit;
   let opens = 'only if you open it';
-  if (isHome) {
-    unit = 'home, per day';
-    opens = 'you build these';
-  } else if (card.autoOpens) {
+  if (card.autoOpens) {
     opens = 'opens by itself';
   }
   let usedByText = '';
@@ -284,12 +267,7 @@ function bookCard(card) {
   }
   let usersText = '<div class="rmeta"><span>none in town</span></div>';
   if (users.length) {
-    const shown = users.slice(0, 3).map(function (user) {
-      if (isHome) {
-        return `<span>${link(user.id)}: rent ${priceText(user.price || 0)}</span>`;
-      }
-      return userCostChain(card, user);
-    });
+    const shown = users.slice(0, 3).map(user => userCostChain(card, user));
     let more = '';
     if (users.length > 3) {
       more = '<span>…</span>';
@@ -401,7 +379,7 @@ function pressChip(selector, pressed) {
  * @returns {void}
  */
 export function initRecipeBook() {
-  const kinds = [['', 'All'], ['food', 'Food'], ['production', 'Production'], ['utilities', 'Utilities'], ['homes', 'Homes']];
+  const kinds = [['', 'All'], ['food', 'Food'], ['production', 'Production'], ['utilities', 'Utilities']];
   const qualities = [['', 'Any quality']];
   for (const quality of QUALITY_KEYS) {
     qualities.push([quality, qualityName(quality)]);
@@ -444,7 +422,7 @@ export function initRecipeBook() {
 // ----- The price board: every good, quality by quality ------------------------------------------------------------------
 // Cheapest in town, the outside world's prices, net trade (← imports, → exports, a 30-day average) and a sparkline.
 
-const BOARD_GOODS = ['meals', 'groceries', 'shelter', 'produce', 'timber', 'furniture', 'power', 'water', 'oil', 'parts'];
+const BOARD_GOODS = ['meals', 'groceries', 'shelter', 'produce', 'timber', 'furniture', 'power', 'water', 'oil'];
 
 /**
  * Net trade as an arrow: "← 3" for imports, "3 →" for exports, a dash for none.
@@ -798,7 +776,7 @@ function householdRows() {
   rows.push(['Wellbeing', `${percentPrecise(1 - contentmentShare)} basic wellbeing (the average of ${basicNeeds}) + ${percentPrecise(contentmentShare)} contentment, smoothed over about ${SETTINGS.wellbeing.smoothingDays} days`, 'each basic need by units × quality ÷ amount, at most 1']);
   const leaving = migration.leaving;
   rows.push(['Leaves town', `after ${leaving.graceDays} days with nobody in it working: a ${percentPrecise(leaving.dailyChance)} chance a day when broke, falling as savings cover more days of living costs, to ${percentPrecise(leaving.minDailyChance)} once they cover ${leaving.cushionDays}`, 'owners never leave for want of a job']);
-  rows.push(['Moves in', `a household (a single or a couple) when a job and a home are both free (${percentPrecise(migration.arriveChance)} chance a day for each open job)`, `arrives with ${money(migration.arriveCash)}; one adult takes the job`]);
+  rows.push(['Moves in', `a household (a single or a couple) when a job and a home with enough bedrooms are both free (${percentPrecise(migration.arriveChance)} chance a day for each open job)`, `arrives with ${money(migration.arriveCash)}; one adult takes the job`]);
   rows.push(['Reconsiders', `${percentPrecise(choice.reconsiderShare)} of households a day`, 'where to shop, eat and live, and whether a better-paid job is open for each of its workers']);
   rows.push(['Choosing a place', `appeal = −${choice.priceWeight}·log(price) + ${choice.satisfactionWeight}·satisfaction + tastes − ${choice.busyWeight}·(how often too busy)`, `switching costs: shop or restaurant ${choice.switchCost}, home ${choice.moveCost}`]);
   return rows;
@@ -844,20 +822,36 @@ function businessDecisionRows() {
 }
 
 /**
- * The rows for homes: built quality, upkeep, unpaid upkeep and repair.
+ * A cost that grows with a home's bedrooms (economy.jsonc homes), in words: base + per bedroom at each quality.
+ *
+ * @param {{base: Object<string, number>, perBedroom: Object<string, number>}} cost - e.g. HOMES.upkeepPerHome
+ * @param {function(number): string} format - writes an amount of money, e.g. money or priceText
+ * @returns {string} e.g. 'Poor $200 + $200 a bedroom, Standard …'
+ */
+function bedroomCostText(cost, format) {
+  return QUALITY_KEYS.map(function (quality) {
+    return `${qualityLabel(quality)} ${format(cost.base[quality])} + ${format(cost.perBedroom[quality])} a bedroom`;
+  }).join(', ');
+}
+
+/**
+ * The rows for homes: bedrooms, built quality, upkeep, unpaid upkeep and repair.
  *
  * @returns {Array<Array<string>>} the rows
  */
 function homeRows() {
   const homes = SETTINGS.homes;
   const repair = homes.repair;
-  const buildCosts = QUALITY_KEYS.map(quality => `${qualityLabel(quality)} ${money(HOMES.buildCostPerHome[quality])}`).join(', ');
-  const upkeep = QUALITY_KEYS.map(quality => `${qualityLabel(quality)} ${shortNumber(qualityRecipe('residence', quality).inputs.parts)}`).join(', ');
+  const buildCosts = bedroomCostText(HOMES.buildCostPerHome, money);
+  const upkeep = bedroomCostText(HOMES.upkeepPerHome, priceText);
+  const bedrooms = Object.values(HOME_TYPES).map(homeType => `${homeType.label.toLowerCase()} ${homeType.bedrooms}`).join(', ');
+  const needs = HOUSEHOLD_KINDS.map(kind => `${HOUSEHOLD_MIX[kind].label.toLowerCase()} ${HOUSEHOLD_MIX[kind].bedroomsNeeded}`).join(', ');
   return [
+    ['Bedrooms', `${bedrooms} a home`, `households need at least: ${needs}; extra bedrooms are no draw for now. Power and water a day grow with them (see Needs and wants)`],
     ['Built quality', 'the most a home can be', `build cost a home: ${buildCosts}`],
-    ['Upkeep', upkeep + ' boxes of parts a home a day', 'paid by the owner, occupied or not; rent = upkeep × (1 + markup)'],
+    ['Upkeep', `${upkeep}, a home a day`, 'a cash cost by the quality it was built to, paid by the owner (to outside), occupied or not; rent = upkeep × (1 + markup)'],
     ['Unpaid upkeep', `condition falls ${percentPrecise(homes.decayPerDay)} a day (times the unpaid share); one quality down below ${HOMES.qualityDrops.map(percentPrecise).join(' and again below ')}`, `outside owners pay ${percentPrecise(homes.outsideOwner.upkeepShare)} of upkeep`],
-    ['Repair', `back to 100% for ${money(repair.costPerHome)} a home from 0%, pro rata`, `considered below ${percentPrecise(repair.considerBelow)}; done when the regained quality pays it back within ${repair.paybackDays} days; outside owners only patch up below ${percentPrecise(homes.outsideOwner.repairBelow)}`],
+    ['Repair', `back to 100% for ${money(repair.costPerHome.base)} + ${money(repair.costPerHome.perBedroom)} a bedroom, a home, from 0%; pro rata`, `considered below ${percentPrecise(repair.considerBelow)}; done when the regained quality pays it back within ${repair.paybackDays} days; outside owners only patch up below ${percentPrecise(homes.outsideOwner.repairBelow)}`],
   ];
 }
 

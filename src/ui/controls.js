@@ -3,11 +3,11 @@
 // tool opens a small panel (a flyout) next to the palette.
 
 import {
-  BUSINESS_TYPES, HOMES, HOME_TYPES, QUALITY_KEYS, STARTING_TOWNS, actions, businesses, households, people,
-  peopleOutOfWork, timeOfDayText, townMoney, typeQualities,
+  BUSINESS_TYPES, HOME_TYPES, NEED_BY_KEY, QUALITY_KEYS, STARTING_TOWNS, actions, buildCostPerHome, businesses,
+  homeAmounts, households, people, peopleOutOfWork, timeOfDayText, townMoney, typeQualities, upkeepPerHome,
 } from '../engine/index.js';
 import { app } from './state.js';
-import { money, percentText, qualityName } from './format.js';
+import { money, percentText, priceText, qualityName } from './format.js';
 import { isVisible } from './relations.js';
 import { outsideMarketHtml, setHtml } from './panels.js';
 import { selectNode } from './selection.js';
@@ -378,10 +378,16 @@ function initBuildTool() {
     if (homeType.homes === 1) {
       homesWord = 'home';
     }
-    options += `<option value="${key}"${selected}>${homeType.icon} ${homeType.label} (${homeType.homes} ${homesWord}, ${homeType.footprint[0]}×${homeType.footprint[1]})</option>`;
+    let bedroomsWord = 'bedrooms';
+    if (homeType.bedrooms === 1) {
+      bedroomsWord = 'bedroom';
+    }
+    const size = `${homeType.homes} ${homesWord} of ${homeType.bedrooms} ${bedroomsWord}, ${homeType.footprint[0]}×${homeType.footprint[1]}`;
+    options += `<option value="${key}"${selected}>${homeType.icon} ${homeType.label} (${size})</option>`;
   }
   typeSelect.innerHTML = options;
   typeSelect.addEventListener('change', fillBuildQualities);
+  element('#build-quality').addEventListener('change', describeBuild);
   fillBuildQualities();
   element('#a-housing').addEventListener('click', function () {
     built(actions.housing(app.town, element('#build-quality').value, typeSelect.value));
@@ -389,12 +395,14 @@ function initBuildTool() {
 }
 
 /**
- * Fills the build quality menu, each with what the chosen home type costs at that quality.
+ * Fills the build quality menu, each with what the chosen home type costs at that quality (its homes × the build cost
+ * of a home with its bedrooms).
  *
  * @returns {void}
  */
 function fillBuildQualities() {
-  const homeType = HOME_TYPES[element('#build-type').value];
+  const typeKey = element('#build-type').value;
+  const homeType = HOME_TYPES[typeKey];
   const select = element('#build-quality');
   const chosen = select.value || 'standard';
   let options = '';
@@ -403,10 +411,28 @@ function fillBuildQualities() {
     if (quality === chosen) {
       selected = ' selected';
     }
-    const cost = HOMES.buildCostPerHome[quality] * homeType.homes;
+    const cost = buildCostPerHome(quality, typeKey) * homeType.homes;
     options += `<option value="${quality}"${selected}>${qualityName(quality)} · ${money(cost)}</option>`;
   }
   select.innerHTML = options;
+  describeBuild();
+}
+
+/**
+ * Says what each home of the chosen type and quality would cost to build and to run: its build cost, its upkeep a day
+ * (paid by the landlord) and the power and water its tenants would use a day.
+ *
+ * @returns {void}
+ */
+function describeBuild() {
+  const typeKey = element('#build-type').value;
+  const quality = element('#build-quality').value;
+  const homeType = HOME_TYPES[typeKey];
+  const planned = { built: quality, quality: quality, bedrooms: homeType.bedrooms };
+  const uses = homeAmounts(planned);
+  const useText = Object.keys(uses).map(key => `${NEED_BY_KEY[key].icon || ''} ${uses[key]}`).join(' and ');
+  const note = `Each home: ${money(buildCostPerHome(quality, typeKey))} to build, ${priceText(upkeepPerHome(planned))} a day upkeep, and ${useText} units a day of bills for its tenants.`;
+  element('#build-note').textContent = note;
 }
 
 /**

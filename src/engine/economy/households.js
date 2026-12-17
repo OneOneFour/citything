@@ -5,8 +5,8 @@
 
 import { formatPrice } from '../core/util.js';
 import { SETTINGS, qualityGoodLabel, qualityLabel, satisfaction } from '../core/config.js';
-import { NEEDS, NEED_BY_KEY, fullAmounts, scoreMetNeed, wellbeingParts } from './needs.js';
-import { newHousehold } from '../town.js';
+import { NEEDS, NEED_BY_KEY, fullAmounts, hasRoomFor, scoreMetNeed, wellbeingParts } from './needs.js';
+import { drawHouseholdMakeup, newHousehold } from '../town.js';
 import {
   decide, freeHomes, hasWork, householdOf, householdWages, households, isOpen, isOwner, log, membersOf, occupants, rentals, staffOf,
   vacancies, wealth,
@@ -40,7 +40,7 @@ export function householdDay(town, household, room) {
   }
 
   // first the home, then the utilities, in need order
-  const amounts = fullAmounts(household);
+  const amounts = fullAmounts(household, home);
   const utilities = [];
   for (const need of NEEDS) {
     if (need.buying === 'home') {
@@ -425,8 +425,9 @@ export function reconsiderJob(town, person, justCut) {
 }
 
 /**
- * Renters use the same appeal rule as for shops, with a bigger cost to move. A full home they would have preferred
- * counts as unmet demand, which lets its rent rise.
+ * Renters use the same appeal rule as for shops, with a bigger cost to move, among homes with enough bedrooms for them
+ * (extra bedrooms are no draw for now). A full home they would have preferred counts as unmet demand, which lets its
+ * rent rise.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household reconsidering its home
@@ -447,9 +448,11 @@ export function reconsiderHome(town, household) {
   }
 
   const best = freeHomes(town)
-    .filter(other => other !== home)
+    .filter(other => other !== home && hasRoomFor(other, household.makeup))
     .sort((a, b) => appealOf(b) - appealOf(a))[0];
-  const fullRentals = rentals(town).filter(other => other !== home && occupants(town, other) >= other.cap);
+  const fullRentals = rentals(town).filter(function (other) {
+    return other !== home && occupants(town, other) >= other.cap && hasRoomFor(other, household.makeup);
+  });
   for (const fullHome of fullRentals) {
     if (appealOf(fullHome) > appealOf(home) + SETTINGS.choice.moveCost) {
       fullHome.unmetT = (fullHome.unmetT || 0) + 1;
@@ -466,8 +469,10 @@ export function reconsiderHome(town, household) {
 
 /**
  * Newcomers: jobs pull people in, at most one household a day (a single or a couple, drawn from the mix), into the free
- * home with the best quality for its price. One adult takes the best-paid open job (when reservation wages are on, only
- * jobs paying what a newcomer would move for count: newcomerWage); a second adult looks for work like anyone else. If every home is full while there are jobs, landlords see that as unmet demand.
+ * home with enough bedrooms for it and the best quality for its price (none with enough bedrooms: it doesn't come). One
+ * adult takes the best-paid open job (when reservation wages are on, only jobs paying what a newcomer would move for
+ * count: newcomerWage); a second adult looks for work like anyone else. If every home is full while there are jobs,
+ * landlords see that as unmet demand.
  *
  * @param {Town} town - the simulation state
  * @returns {void}
@@ -488,10 +493,15 @@ export function arrivals(town) {
   const acceptableJobs = openJobs.filter(line => line.wage >= lowestAccepted);
   const jobCount = acceptableJobs.reduce((total, line) => total + line.wanted - staffOf(town, line).length, 0);
   if (acceptableJobs.length && emptyHomes.length && town.rng() < 1 - Math.pow(1 - migration.arriveChance, jobCount)) {
-    const home = emptyHomes.sort((a, b) => satisfaction(b.quality) / b.price - satisfaction(a.quality) / a.price)[0];
+    const makeup = drawHouseholdMakeup(town);
+    const roomy = emptyHomes.filter(home => hasRoomFor(home, makeup));
+    if (!roomy.length) {
+      return;
+    }
+    const home = roomy.sort((a, b) => satisfaction(b.quality) / b.price - satisfaction(a.quality) / a.price)[0];
     // like anyone looking for work, they take the best-paid open job (ties: the first listed)
     const employer = acceptableJobs.slice().sort((a, b) => b.wage - a.wage)[0];
-    const newcomer = newHousehold(town, home.id, employer.id, 0);
+    const newcomer = newHousehold(town, home.id, employer.id, 0, makeup);
     pay(town, 'world', newcomer.id, migration.arriveCash, 'arrives');
     decide(town, newcomer, `Moved to ${home.name} from outside for a job at ${employer.name}`);
     log(town, `${newcomer.name} moves into ${home.name} for a job at ${employer.name}.`, 'good');

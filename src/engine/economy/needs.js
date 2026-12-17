@@ -267,6 +267,15 @@ function checkAmount(need) {
     if (!NEED_BY_KEY[amount.minus]) configError(`${where}: "minus" must name a need`);
     return;
   }
+  if (amount.perBedroom != null) {
+    for (const quality of QUALITY_KEYS) {
+      const perBedroom = amount.perBedroom[quality];
+      if (typeof perBedroom !== 'number' || perBedroom < 0) {
+        configError(`${where}: "perBedroom" needs an amount (0 or more) for "${quality}"`);
+      }
+    }
+    return;
+  }
   configError(`${where}: must be a number or one of the forms listed at the top of the file`);
 }
 
@@ -373,12 +382,15 @@ TRAIT_KEYS.forEach(function (key, index) {
   }
 });
 
-// the household mix: each kind has 1 or 2 adults and a share, and the shares add up to 1
+// the household mix: each kind has 1 or 2 adults, the bedrooms it needs and a share, and the shares add up to 1
 let householdShares = 0;
 for (const kind of HOUSEHOLD_KINDS) {
   const entry = HOUSEHOLD_MIX[kind];
   const where = `households.mix "${kind}"`;
   if (entry.adults !== 1 && entry.adults !== 2) configError(`${where}: adults must be 1 or 2`);
+  if (!Number.isInteger(entry.bedroomsNeeded) || entry.bedroomsNeeded < 1) {
+    configError(`${where}: bedroomsNeeded must be a whole number of at least 1`);
+  }
   if (!(entry.share >= 0)) configError(`${where}: needs a share (its chance, 0 to 1)`);
   householdShares += entry.share;
 }
@@ -407,6 +419,17 @@ for (const type in BUSINESS_TYPES) {
 }
 
 // ----- people and their households ---------------------------------------------------------------------------------
+
+/**
+ * Whether a home has enough bedrooms for a household of a makeup (a kind in households.mix).
+ *
+ * @param {Home} home - a home building (each of its homes has its bedrooms)
+ * @param {string} makeup - e.g. 'couple'
+ * @returns {boolean} true if it has at least the bedrooms that makeup needs
+ */
+export function hasRoomFor(home, makeup) {
+  return home.bedrooms >= HOUSEHOLD_MIX[makeup].bedroomsNeeded;
+}
 
 /**
  * A household's traits, from its members' (each person draws their own): each trait summed or averaged over the
@@ -463,15 +486,36 @@ export function periodDays(need) {
 }
 
 /**
+ * What a home uses of each need whose amount goes by the home (needs.jsonc "perBedroom": power and water): its
+ * bedrooms × the amount for the home's quality now.
+ *
+ * @param {Home} home - a home building (each of its homes has its bedrooms)
+ * @returns {Object<string, number>} the amount a day for one of its homes, by need key (only those needs)
+ */
+export function homeAmounts(home) {
+  const amounts = {};
+  for (const need of NEEDS) {
+    const amount = need.amount;
+    if (typeof amount === 'object' && amount !== null && amount.perBedroom != null) {
+      amounts[need.key] = home.bedrooms * amount.perBedroom[home.quality];
+    }
+  }
+  return amounts;
+}
+
+/**
  * The full amount of each need for a household (before unlocks and strength), from its amount in needs.jsonc: a
  * number, a trait, an attitude × a maximum, a share of another need (shares of one need scaled down together if they
- * add up to more than it), or one need less another. A trait is the household's (its members' combined, see
- * combinedTraits), so a need whose amount is a summed trait is the sum of its members' amounts.
+ * add up to more than it), one need less another, or its home's bedrooms × an amount by the home's quality
+ * (homeAmounts). A trait is the household's (its members' combined, see combinedTraits), so a need whose amount is a
+ * summed trait is the sum of its members' amounts.
  *
  * @param {object} household - the household (its traits and att)
+ * @param {Home} home - the home it lives in
  * @returns {Object<string, number>} each need's full amount per its period, by need key
  */
-export function fullAmounts(household) {
+export function fullAmounts(household, home) {
+  const byHome = homeAmounts(home);
   const amounts = {};
 
   /**
@@ -495,6 +539,8 @@ export function fullAmounts(household) {
       amounts[key] = household.att[amount.attitude] * amount.max;
       // "perPerson": the most anyone wants is per adult, so a couple can want twice as much
       if (amount.perPerson) amounts[key] *= household.members.length;
+    } else if (amount.perBedroom != null) {
+      amounts[key] = byHome[key];
     } else {
       amounts[key] = Math.max(0, resolve(amount.need) - resolve(amount.minus));
     }
@@ -547,7 +593,7 @@ export function fullAmounts(household) {
  *   (0 when off)
  */
 export function todaysWants(town, household) {
-  const amounts = fullAmounts(household);
+  const amounts = fullAmounts(household, town.byId[household.home]);
   const list = [];
   for (const need of SHOP_NEEDS) {
     const unlock = need.unlock;
@@ -714,6 +760,10 @@ export function amountInWords(need) {
   if (amount.attitude != null) {
     const each = amount.perPerson ? ' for each adult' : '';
     return `its liking for ${ATTITUDES[amount.attitude].label} × ${amount.max}${each} ${per}`;
+  }
+  if (amount.perBedroom != null) {
+    const byQuality = QUALITY_KEYS.map(quality => `${qualityLabel(quality)} ${amount.perBedroom[quality]}`).join(', ');
+    return `its home's bedrooms × ${byQuality} (by the home's quality now) ${per}`;
   }
   return `its ${needPhrase(NEED_BY_KEY[amount.need])} less its ${needPhrase(NEED_BY_KEY[amount.minus])} ${per}`;
 }
