@@ -127,6 +127,17 @@ export const actions = {
   },
 
   /**
+   * Opens a café (a kitchen and a coffee bar).
+   *
+   * @param {Town} town - the simulation state
+   * @param {string} [quality] - e.g. 'good'; leave out to let the business pick
+   * @returns {Business|null} the new business, or null if there's no space for it
+   */
+  cafe(town, quality) {
+    return actions.open(town, 'cafe', quality);
+  },
+
+  /**
    * Opens a restaurant (a diner).
    *
    * @param {Town} town - the simulation state

@@ -293,17 +293,46 @@ function bar(icon, label, v, note){
 
 // recent decisions; runs of price changes fold into one line; older ones sit behind "Earlier" (kept open across redraws)
 let openDec = false;
-function decisionList(n,show=3){
-  const D=n.decisions||[]; if(!D.length) return '';
-  const rows=[];
-  for(const d of D){
-    const m=d.text.match(/price to \$([\d.]+)/), prev=rows[rows.length-1];
-    if(m && prev && prev.price){ prev.from=m[1]; prev.first=d.day; prev.count++; continue; }
-    rows.push(m ? {day:d.day, first:d.day, price:m[1], from:null, count:1, text:d.text} : {day:d.day, first:d.day, text:d.text});
+/**
+ * A node's recent decisions as a list. A run of price changes for the same unit (a business with several lines logs
+ * each line's prices) folds into one line; older decisions sit behind "Earlier" (kept open across redraws).
+ *
+ * @param {object} node - any node with a decision log
+ * @param {number} [show=3] - how many rows to show before "Earlier"
+ * @returns {string} the HTML, or '' with no decisions
+ */
+function decisionList(node, show = 3){
+  const decisions = node.decisions || [];
+  if (!decisions.length) return '';
+  const rows = [];
+  for (const decision of decisions) {
+    const priceChange = decision.text.match(/price to \$([\d.]+) a (\w+)/);
+    const previous = rows[rows.length - 1];
+    if (priceChange && previous && previous.price && previous.unit === priceChange[2]) {
+      previous.from = priceChange[1];
+      previous.first = decision.day;
+      previous.count++;
+      continue;
+    }
+    if (priceChange) rows.push({ day: decision.day, first: decision.day, price: priceChange[1], unit: priceChange[2], from: null, count: 1, text: decision.text });
+    else rows.push({ day: decision.day, first: decision.day, text: decision.text });
   }
-  const li=r=>`<li><span class="d">Day ${r.first===r.day?r.day:`${r.first}–${r.day}`}</span> ${r.price&&r.count>1?`Price $${r.from} → $${r.price} (${r.count} changes)`:r.text.replace(/: (charging|raising|lowering)[^:]*cost plus (its )?markup$/i,'')}</li>`;
-  const top=rows.slice(0,show), rest=rows.slice(show);
-  return `<ul class="dec">${top.map(li).join('')}</ul>`+(rest.length?`<details class="earlier"${openDec?' open':''}><summary>Earlier</summary><ul class="dec">${rest.map(li).join('')}</ul></details>`:'');
+  /**
+   * One row of the list.
+   *
+   * @param {object} row - a decision, or a folded run of price changes
+   * @returns {string} the HTML
+   */
+  function item(row) {
+    const days = row.first === row.day ? row.day : `${row.first}–${row.day}`;
+    let text = row.text.replace(/: (charging|raising|lowering)[^:]*cost plus (its )?markup$/i, '');
+    if (row.price && row.count > 1) text = `Price $${row.from} → $${row.price} a ${row.unit} (${row.count} changes)`;
+    return `<li><span class="d">Day ${days}</span> ${text}</li>`;
+  }
+  const top = rows.slice(0, show);
+  const rest = rows.slice(show);
+  const earlier = rest.length ? `<details class="earlier"${openDec ? ' open' : ''}><summary>Earlier</summary><ul class="dec">${rest.map(item).join('')}</ul></details>` : '';
+  return `<ul class="dec">${top.map(item).join('')}</ul>` + earlier;
 }
 
 // ---- businesses ----

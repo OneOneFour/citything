@@ -13,7 +13,7 @@ Open `tiny-town.html` in a browser. It is a single self-contained file; the only
 | `tiny-town.html` | The page, ready to open (built; don't edit it by hand) |
 | `DESIGN.md` | Design notes: the ideas for a full game, the prototype's model, and its limitations |
 | `ROADMAP.md` | The plan from economy sim to village city-builder, with the decisions made so far |
-| `config/economy.jsonc` | Qualities, goods, recipes, business set-ups, homes and the outside world |
+| `config/economy.jsonc` | Qualities, goods, recipes, roles, the business catalogue (each kind of business as a list of production lines), homes and the outside world |
 | `config/settings.jsonc` | How people and businesses behave: every other number |
 | `config/town.jsonc` | The starting towns |
 | `src/sim/` | The simulation, as ES modules, one file per part (`index.js` lists them). No browser code |
@@ -34,7 +34,7 @@ Then after editing anything in `config/` or `src/`:
     npm run build          # readable page (easiest to debug)
     npm run build:min      # minified, smaller
 
-All the model's numbers are in `config/`: recipes per quality, business set-ups (qualities, size, wage, markup, opening cost), world prices, behaviour settings and the starting town. The files are JSON with comments: `//` and `/* */` comments and trailing commas are allowed. Recipes are written as batches (usually one worker's day) in whole numbers. The page's "All the numbers" panel lists the same settings in plain language. The tests read `config/` directly, so a change there takes effect in the tests without rebuilding.
+All the model's numbers are in `config/`: recipes per quality, the business catalogue (each kind of business's production lines, with their role, recipe, crew cap, output cap, base wage and markup, plus its opening cost), world prices, behaviour settings and the starting town. The files are JSON with comments: `//` and `/* */` comments and trailing commas are allowed. Recipes are written as batches (usually one worker's day) in whole numbers. The page's "All the numbers" panel lists the same settings in plain language. The tests read `config/` directly, so a change there takes effect in the tests without rebuilding.
 
 ## Test it
 
@@ -45,4 +45,4 @@ All the model's numbers are in `config/`: recipes per quality, business set-ups 
 
 **Refactoring:** `npm run fingerprint` must print exactly `tests/fingerprint-baseline.txt` when a change isn't meant to change behaviour (`npm run -s fingerprint | diff tests/fingerprint-baseline.txt -`). When a change is meant to change behaviour, regenerate the baseline and say so in the commit.
 
-Scenarios: `base`, `crash` (timber price collapse), `energy` (oil price spike), `farm`, `twogroc` (a rival grocery), `divers` (workshops and housing, then a crash) and `grow`. The runner stops with an error if money is ever created or destroyed inside the town.
+Scenarios: `base`, `crash` (timber price collapse), `energy` (oil price spike), `farm`, `twogroc` (a rival grocery), `divers` (workshops and housing, then a crash), `grow` and `cafe` (the player opens a café on day 60). The runner stops with an error if money is ever created or destroyed inside the town.
