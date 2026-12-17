@@ -215,11 +215,14 @@
   // twice as long (two meals' worth). Coffee: a worker who drinks coffee stops at their coffee bar on the way to work
   // (coffeeMinutes there), when it's open. Groceries: one adult a household walks to its grocery (shopMinutes there):
   // an adult without a job sets out between errands.from and errands.to (hours); otherwise a worker after work.
-  // Walking: on roads only, at walkKmPerHour, tileMetres a tile (5 km/h over 10 m tiles is 7.2 game seconds a tile).
+  // Walking: on roads only, at walkKmPerHour, tileMetres a tile (0.35 km/h over 10 m tiles is about 1.7 game minutes
+  // a tile).
   // Places are the ones in the household's plan for the day: each person's meal place and coffee bar, and its grocery.
   "traffic": {
-    // walking speed on the roads; slower than real life (5) on purpose, so people can be followed at 1× (user, 2026-12-17)
-    "walkKmPerHour": 1.5,
+    // walking speed on the roads; much slower than real life (5) on purpose, so people can be followed at 1× (user,
+    // 2026-12-17: 1.5 still felt 4-5× too fast). At 0.35 a 10 m tile takes about 1.7 game minutes, so a trip across
+    // the village can take an hour or more.
+    "walkKmPerHour": 0.35,
     "tileMetres": 10,
     "arriveEarlyMinutes": 5,
     "lunch": {"from": 11.5, "to": 14, "minutes": 30, "minShiftHours": 4},

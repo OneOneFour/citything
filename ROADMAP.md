@@ -2,7 +2,9 @@
 
 Status: **DRAFT, updated 2026-12-17.** Decisions you've made are marked **Decided**. My proposals still waiting on you are marked *(proposed)*. Open questions are collected in §11.
 
-Target: a playable prototype of a ~100-person village on a top-down grid. People move around the map on a minutes clock, with the economy we've built running underneath on a daily clock, under a county-style town government.
+Target: a playable prototype of a ~100-person village on a top-down grid. People move around the map on a minutes clock, with the economy we've built running underneath on fast (30-minute) and slow (daily, staggered) steps, under a county-style town government. **Scale target (user, 2026-12-17): well over 1,000 people soon, up to ~100,000 later** (maybe beyond JavaScript eventually), so costs must follow what happens, not population × steps.
+
+Where things are written down: this file holds the decisions and the phase plan; `DESIGN.md` describes how the sim works today, with a version history; `docs/phase-2-people.md` is Phase 2's approved design and build log (its §10b-§10c hold the clock and queue design). `docs/next-session-prompt.md` is the prompt to start the next conversation (Phase 3 onwards).
 
 ---
 
@@ -38,6 +40,13 @@ Target: a playable prototype of a ~100-person village on a top-down grid. People
 | Storage caps (Phase 2) | **Fixed units per building**, listed per catalogue entry and per home type (e.g. sawmill: 200 logs; a house: 20 bags of groceries). |
 | Lunch (Phase 2) | People go to their **usual place, however far** (no walking-time cost in the choice for now). |
 | Children & seniors | **Not in Phase 2:** Phase 2 has adults only; children and seniors arrive with the school in Phase 3. |
+| Clocks (user, 2026-12-17) | **Four clocks:** graphics every frame; traffic every game minute; a **fast economy step every 30 game minutes** (every person decides; making, buying, orders, policy); a **slow economy step once a day per household and business, each at its own minute** (prices, wages, hiring, openings and closings, jobs, homes, leaving), so nothing pauses for one big settle; **tendencies** (attitudes, culture) about weekly. People sleep until something changes for them (cost follows events). Details: `docs/phase-2-people.md` §10b. |
+| Economy vs traffic (user, 2026-12-17) | **The economy decides what is bought, where; traffic only decides how and when.** Everyone who is going to buy gets there eventually; a full place means waiting (check before leaving) and very low **travel satisfaction**, which makes people switch businesses. Rushes never move prices or wages; being wanted more than it can make over the day still raises a business's price. Capacity per line = **space** (seats/counter) + **service rate** (staff present × efficiency ÷ minutes per customer). Learned departure times and a slowly spreading "busy times" picture come in 2c-5 (§10c of the Phase 2 doc). |
+| Needs per person (user, 2026-12-17) | **The household is the economic unit (one purse, one decision); needs and wants belong to each person**, from their own traits and fully personal attitudes and unlocks. Home needs (shelter, power, water) belong to the home. When money is short: **round-robin** (everyone's 1st portion, then everyone's 2nd). The planner covers every must-meet portion at the cheapest first, then upgrades. Wellbeing (and so work speed) is per person. |
+| Whole units (user, 2026-12-17) | **Goods are traded, made and kept in whole units.** Wants are whole each day: a fractional rate is a fresh daily chance (0.5 a week ≈ 7% a day). **Services** (power, water, meals, coffee; `"service": true`, drawn as ◆ diamonds; goods ● circles) are never stored; a buyer rounds up per day, a business has **one meter per building**, and rounding shows as waste on the card. Storable goods keep leftovers as stock up to per-line caps. |
+| Homes and bills (user, 2026-12-17) | **Bedrooms per home** (house 3, small flats 2, block 1); power and water a day = bedrooms × Poor 3 / Standard 5 / Good 7 / Enhanced 10 (units 5× finer than before; meant to be retuned). Homes are chosen on **rent + bills** within half the income; a renter who can't afford home moves. **Rent is whole nights, no debt** (debt + leaving town would break money conservation). Spare bedrooms mean nothing until families arrive. The `parts` good is gone; home upkeep is cash. |
+| Speed and walking | **A day takes 8 real minutes at 1×** (`standardMinutesPerSecond` 3), with ⅛×, ½×, 4×, 16×, 60× and Fast; people walk **0.35 km/h on purpose** (1.5 still felt 4-5× too fast) so they can be followed; a lunch trip that doesn't fit the break is skipped and made up after work. |
+| Inspector | **Tabbed cards:** a business has Overview, Workers + Visitors, Production, Finances, Store / Stockpile; a household Overview, People, Needs & wants, Money; flats Overview, Residents, Costs. |
 | Closing | **Only through debt:** in debt, a daily chance of closing = 1% × debt ÷ opening capital (max 10%). No fixed loss or no-staff deadlines; an unstaffed line keeps trying to hire. |
 | Government | **Early, but no politics.** The town runs under a county-style authority that can do broadly what it likes; politics comes as the town grows. |
 | Funds | **General fund + capital fund + bonds**, with a credit rating that sets the interest rate. |
@@ -107,7 +116,9 @@ Keep the simulation in three engines with narrow interfaces, each in its own fol
 
 The UI (`src/ui/`) is modular in the same spirit. **Done (Phase 1):** `src/engine/core/`, `economy/` and `world/`, with `town.js` and `day.js` orchestrating; the traffic engine starts in `src/engine/traffic/` in Phase 2. (Today the economy still calls the world to place new buildings; that call belongs to construction, which moves to the world engine with zoning.)
 
-## 4. Two clocks
+## 4. Clocks
+
+**Superseded by the four-clock design** (§1 "Clocks", and `docs/phase-2-people.md` §10b-§10c). The text below is the original Phase 2 sketch, kept for its reasoning.
 
 ### Fast layer: minutes
 - Each person follows a daily schedule: sleep → (school run) → commute → work → lunch → shop / eat out → home. Seniors and stay-at-home parents shop during the day.
@@ -126,14 +137,14 @@ The UI (`src/ui/`) is modular in the same spirit. **Done (Phase 1):** `src/engin
 One sim Web Worker runs both layers, so drawing stays smooth. The slow layer talks to the fast one only through the event queue (fast → slow) and the state it writes back (slow → fast), so it could move to its own worker later if it ever needs to.
 
 ### Speeds
-Standard speed is ~2 min per day. Faster speeds run the same full simulation and draw fewer frames. At 100 people a game year should take a few seconds of computing.
+Standard speed is ~8 min per day (it was 2). Faster speeds run the same full simulation and draw fewer frames. At 100 people a game year should take a few seconds of computing.
 
 ---
 
 ## 5. People and households
 
 - **Person:** the agent that moves. Role (child / adult / senior, fixed), schedule, job, car use.
-- **Household:** the economic unit. Shared budget, home, wants and attitudes, and possibly a car.
+- **Household:** the economic unit. Shared budget, home, and possibly a car. **Needs, wants and attitudes belong to each person** (decided 2026-12-17).
 - **Children:** eat (household portions), need a school place; without one, a parent stays home.
 - **Seniors:** no job; spend their savings; shop by day; leave town when broke.
 - **Age mix at ~100 people (decided): working-age heavy**, ~65 adults, ~20 children, ~15 seniors.
@@ -212,6 +223,7 @@ Building $9,000 = $11,250 to build − 20% wear
 
 ## 9. Vehicles
 
+- **Speed (user, 2026-12-17):** cars should move at about the speed people walked at 1.5 km/h, roughly 4-5× today's walkers (0.35 km/h), in the same game-speed spirit.
 - **Cars:** a household durable bought from outside (or a local dealership if one survives), with running costs in gasoline, upkeep and wear. Bought when the value of time saved on usual trips beats the daily cost (price over its life + gas + upkeep), reconsidered now and then.
 - **Gas station:** an ordinary business that buys oil and sells fuel. An oil shock now reaches drivers directly.
 - **Vans:** owned by businesses that need deliveries, bought from outside, burning gas. They make real trips: inputs arrive when the van does.
@@ -226,7 +238,7 @@ Building $9,000 = $11,250 to build − 20% wear
 | **0. Foundations** ✓ | Git. Indexed lookups. ES modules, classes, esbuild build, readable code (§3). | Done: 120 households 48 → 8.6 ms/day; behaviour identical (fingerprint). |
 | **0.5 Economy generalisation** ✓ | (a) Production lines inside businesses. (b) Business catalogue, roles, two-line café, debt-only closing, inspector by line. (c) Generic needs and products from `config/needs.jsonc` (tags and properties; one planner). | Done: a new need, product property or business type can be added from config alone (shown with a JSON-only "dessert" want). |
 | **1. The map** ✓ | Grid, tiles, roads, water; Riverside laid out on lots; canvas map with pan and zoom; graph view as a second tab; the inspector opens from a tile. The economy still runs on a day clock. | Riverside drawn and clickable. |
-| **2. People and the minutes clock** | Sim in a Web Worker with a snapshot interface (moved from Phase 1: the minute clock is what needs it, and the snapshot's shape depends on how moving people are represented). Persons in households (fixed roles); schedules; walking; purchases on arrival; the slow tick reads the day's ledger; travel time in shop choice. | A watchable day; economic results close to today's. |
+| **2. People and the minutes clock** (in progress) | 2a ✓ people in households, transport removed. 2b ✓ minutes clock, routes on roads, walking; speeds, inside counts, lunch. 2c-1 ✓ whole units, needs per person, bedrooms, parts removed, homes on rent + bills, cheapest-first planner, tabbed cards, service diamonds. **2c-2** fast/slow/tendency clocks and production through opening hours; **2c-3** request-driven traffic, buying on arrival, capacity and queues, travel satisfaction, every person deciding each fast step, groceries at home, walks to the road out; **2c-4** orders and haulage vans, traffic cap; **2c-5** learned departure times and busy-times knowledge; **2b-ii** Web Worker when the load calls for it; **2d** person/household cards, night tint, polish. See `docs/phase-2-people.md` "Build order". | A watchable day; economic results close to today's (checked with `npm run balance`, 24 seeds for decisions). |
 | **3. Government** | General/capital funds, bonds, credit rating; property tax (building value first); roads cost money; school, police, fire, health as staffed civic buildings with player-set wages. | A town budget that balances or doesn't, for visible reasons. |
 | **4. Zoning and growth** | R/C/I/A zones; demand meters; developers; builders (local or outside); footprints by size. | The town grows without you placing businesses. |
 | **5. Land value** | Access rent, auctions, market multiplier, capitalisation; land on the tax roll and on businesses' books; market rents. | Every cell has a price you can explain. |
@@ -239,5 +251,6 @@ Building $9,000 = $11,250 to build − 20% wear
 
 ## 11. Open questions
 
+- **Housing / energy rebalance (user, 2026-12-17, after 2c):** "a home using 30 units a day when a business is only using say 10 makes no sense"; energy units feel too cheap and homes use too much. Keep whole units, but rescale: homes should use clearly less power and water than a working kitchen or grocery (today a Standard 3-bedroom house uses 15 power + 15 water a day, a café kitchen ~10 power, a grocery ~13), and a unit should cost more. To settle with the user: the per-bedroom amounts (or a base + per-bedroom form), the unit price/size, and whether businesses' power use should rise instead. Check with `npm run balance` at 24 seeds.
 
 Further questions will come up phase by phase. I'll ask before choosing any mechanic not settled here.
