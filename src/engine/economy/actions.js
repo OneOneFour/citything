@@ -3,6 +3,7 @@
 import { HOME_TYPES, SETTINGS, buildCostPerHome, qualityLabel, satisfaction, typeHasQuality } from '../core/config.js';
 import { drawHouseholdMakeup, newHome, newHousehold } from '../town.js';
 import { hasRoomFor } from './needs.js';
+import { affordableHomes, homeCostADay } from './homes.js';
 import { decide, freeHomes, isOpen, localInvestor, log, staffOf } from '../core/queries.js';
 import { pay, spend } from '../core/ledger.js';
 import { unitCost } from './pricing.js';
@@ -211,7 +212,8 @@ export const actions = {
 
   /**
    * Debug: brings in a new household from outside (a single or a couple, drawn from the mix), one of whom works on one
-   * of a business's production lines. They move into the free home with the best satisfaction for its rent and arrive
+   * of a business's production lines. They move into the free home with the best quality for its rent + bills (among
+   * those the wage can afford) and arrive
    * with some cash.
    *
    * @param {Town} town - the simulation state
@@ -230,8 +232,8 @@ export const actions = {
     const business = line.business;
     const makeup = drawHouseholdMakeup(town);
     const roomy = freeHomes(town).filter(home => hasRoomFor(home, makeup));
-    const bestValueFirst = roomy.sort(function (a, b) {
-      return satisfaction(b.quality) / b.price - satisfaction(a.quality) / a.price;
+    const bestValueFirst = affordableHomes(town, roomy, line.wage).sort(function (a, b) {
+      return satisfaction(b.quality) / homeCostADay(town, b) - satisfaction(a.quality) / homeCostADay(town, a);
     });
     const home = bestValueFirst[0];   // only a home with room: never squeeze them into a full one
     if (!home) {

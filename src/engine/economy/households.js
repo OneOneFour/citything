@@ -14,7 +14,7 @@ import {
 import { categoryTotal, pay, withdraw } from '../core/ledger.js';
 import { appeal, choose } from './choice.js';
 import { buyService } from './production.js';
-import { takeShelter } from './homes.js';
+import { affordableHomes, homeCostADay, takeShelter } from './homes.js';
 import { shop } from './shopping.js';
 import { affordableWage } from './business.js';
 
@@ -325,6 +325,8 @@ export function householdDecisions(town, household) {
       reconsiderJob(town, person);
     }
     reconsiderHome(town, household);
+  } else {
+    leaveUnaffordableHome(town, household);
   }
 
   // nobody working for a while: each day a chance to leave town (taking any cash and leaving any debt), higher the
@@ -426,8 +428,9 @@ export function reconsiderJob(town, person, justCut) {
 
 /**
  * Renters use the same appeal rule as for shops, with a bigger cost to move, among homes with enough bedrooms for them
- * (extra bedrooms are no draw for now). A full home they would have preferred counts as unmet demand, which lets its
- * rent rise.
+ * (extra bedrooms are no draw for now) that they can afford (affordableHomes). A home's cost is its rent plus its power
+ * and water (homeCostADay), so a cheap rent with big bills is no bargain. A full home they would have preferred counts
+ * as unmet demand, which lets its rent rise.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household reconsidering its home
@@ -438,17 +441,18 @@ export function reconsiderHome(town, household) {
   if (home.tenure !== 'rent') return;
 
   /**
-   * How appealing a home is to this household, by its price, quality and the household's taste for it.
+   * How appealing a home is to this household, by its cost a day (rent + bills), quality and the household's taste
+   * for it.
    *
    * @param {Home} candidate - a home
    * @returns {number} its appeal (higher is better)
    */
   function appealOf(candidate) {
-    return appeal(town, household, candidate, satisfaction(candidate.quality), 0);
+    return appeal(town, household, candidate, satisfaction(candidate.quality), 0, homeCostADay(town, candidate));
   }
 
-  const best = freeHomes(town)
-    .filter(other => other !== home && hasRoomFor(other, household.makeup))
+  const roomy = freeHomes(town).filter(other => other !== home && hasRoomFor(other, household.makeup));
+  const best = affordableHomes(town, roomy, household.incomeEMA)
     .sort((a, b) => appealOf(b) - appealOf(a))[0];
   const fullRentals = rentals(town).filter(function (other) {
     return other !== home && occupants(town, other) >= other.cap && hasRoomFor(other, household.makeup);
@@ -468,8 +472,46 @@ export function reconsiderHome(town, household) {
 }
 
 /**
+ * A renter whose home costs more than it can afford (rent + bills over choice.homeCostShareMax of its income) looks
+ * every day, not just now and then, and moves without weighing the cost of moving: to the most appealing free home
+ * it can afford, or else to the cheapest free home if that's cheaper to live in than where it is.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @returns {void}
+ */
+function leaveUnaffordableHome(town, household) {
+  const home = town.byId[household.home];
+  if (home.tenure !== 'rent') {
+    return;
+  }
+  const costHere = homeCostADay(town, home);
+  if (costHere <= SETTINGS.choice.homeCostShareMax * household.incomeEMA) {
+    return;
+  }
+  const roomy = freeHomes(town).filter(other => other !== home && hasRoomFor(other, household.makeup));
+  const candidates = affordableHomes(town, roomy, household.incomeEMA).filter(function (other) {
+    return homeCostADay(town, other) < costHere;
+  });
+  if (!candidates.length) {
+    return;
+  }
+  const best = candidates.sort(function (a, b) {
+    const appealA = appeal(town, household, a, satisfaction(a.quality), 0, homeCostADay(town, a));
+    const appealB = appeal(town, household, b, satisfaction(b.quality), 0, homeCostADay(town, b));
+    return appealB - appealA;
+  })[0];
+  const newCost = formatPrice(homeCostADay(town, best));
+  const oldCost = formatPrice(costHere);
+  decide(town, household, `Moved from ${home.name} to ${best.name}: couldn't afford it (${oldCost} a day with bills), now ${newCost}`);
+  decide(town, home, `${household.name} moved out to ${best.name}: couldn't afford it`);
+  household.home = best.id;
+}
+
+/**
  * Newcomers: jobs pull people in, at most one household a day (a single or a couple, drawn from the mix), into the free
- * home with enough bedrooms for it and the best quality for its price (none with enough bedrooms: it doesn't come). One
+ * home with enough bedrooms for it and the best quality for what it costs to live there (rent + bills), among homes
+ * its new wage can afford (none with enough bedrooms: it doesn't come). One
  * adult takes the best-paid open job (when reservation wages are on, only jobs paying what a newcomer would move for
  * count: newcomerWage); a second adult looks for work like anyone else. If every home is full while there are jobs,
  * landlords see that as unmet demand.
@@ -498,9 +540,12 @@ export function arrivals(town) {
     if (!roomy.length) {
       return;
     }
-    const home = roomy.sort((a, b) => satisfaction(b.quality) / b.price - satisfaction(a.quality) / a.price)[0];
     // like anyone looking for work, they take the best-paid open job (ties: the first listed)
     const employer = acceptableJobs.slice().sort((a, b) => b.wage - a.wage)[0];
+    // the best quality for what it costs to live there (rent + bills), among homes the new wage can afford
+    const home = affordableHomes(town, roomy, employer.wage).sort(function (a, b) {
+      return satisfaction(b.quality) / homeCostADay(town, b) - satisfaction(a.quality) / homeCostADay(town, a);
+    })[0];
     const newcomer = newHousehold(town, home.id, employer.id, 0, makeup);
     pay(town, 'world', newcomer.id, migration.arriveCash, 'arrives');
     decide(town, newcomer, `Moved to ${home.name} from outside for a job at ${employer.name}`);

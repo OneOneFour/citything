@@ -33,11 +33,16 @@ export function tasteOf(town, household, node) {
  * @param {Entity|ProductionLine} node - the place: a home, or a business's production line
  * @param {number} sat - how much of the need one unit meets there (its quality's satisfaction)
  * @param {number} [awayFrac] - the share of recent visits the place was too busy to serve the household
+ * @param {number} [cost] - what it costs, if not its price (a home: rent + bills, see homeCostADay)
  * @returns {number} the appeal; higher is better
  */
-export function appeal(town, household, node, sat, awayFrac) {
+export function appeal(town, household, node, sat, awayFrac, cost) {
   const choice = SETTINGS.choice;
-  const priceTerm = -choice.priceWeight * Math.log(node.price);
+  let price = node.price;
+  if (cost != null) {
+    price = cost;
+  }
+  const priceTerm = -choice.priceWeight * Math.log(price);
   const satisfactionTerm = choice.satisfactionWeight * sat;
   const placeTaste = node.taste || 0;
   const personalTaste = tasteOf(town, household, node);

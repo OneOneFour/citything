@@ -30,7 +30,11 @@
     "placeTasteSpread": 0.2,
     "switchCost": 0.15,
     "moveCost": 0.6,
-    "reconsiderShare": 0.03
+    "reconsiderShare": 0.03,
+    // Homes are chosen on their cost a day = rent + the power and water the home uses at today's prices (homeCostADay),
+    // not rent alone, and only among homes costing at most this share of the household's income (a newcomer: its new
+    // job's wage). If none is that cheap, the cheapest to live in.
+    "homeCostShareMax": 0.5
   },
 
   // Target = unit cost × (1 + markup). Above target only while sold out: customers want more than soldOutAbove of capacity

@@ -3,6 +3,7 @@
 import { percent } from '../core/util.js';
 import { SETTINGS, qualityLabel, satisfaction, upkeepPerHome } from '../core/config.js';
 import { setHomeQuality } from '../town.js';
+import { NEED_BY_KEY, goodsCountedBy, homeAmounts } from './needs.js';
 import { decide, log, occupants, rentals, residences, wealth } from '../core/queries.js';
 import { pay, ship, spend } from '../core/ledger.js';
 
@@ -26,6 +27,55 @@ export function buildingUpkeep(home) {
 export function repairCostPerHome(home) {
   const cost = SETTINGS.homes.repair.costPerHome;
   return cost.base + cost.perBedroom * home.bedrooms;
+}
+
+/**
+ * What living in one of a building's homes costs a day: its rent (if it's rented) plus the power and water it uses
+ * (homeAmounts) at today's price of each in town (the cheapest good that meets the need).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Home} home - a home building
+ * @returns {number} $ a day
+ */
+export function homeCostADay(town, home) {
+  let cost = 0;
+  if (home.tenure === 'rent') {
+    cost = home.price;
+  }
+  const amounts = homeAmounts(home);
+  for (const needKey in amounts) {
+    const goods = goodsCountedBy(NEED_BY_KEY[needKey].counts);
+    let cheapest = Infinity;
+    for (const good of goods) {
+      const price = town.svcPrice[good];
+      if (price != null && price < cheapest) {
+        cheapest = price;
+      }
+    }
+    if (cheapest < Infinity) {
+      cost = cost + amounts[needKey] * cheapest;
+    }
+  }
+  return cost;
+}
+
+/**
+ * The homes a household could afford to live in: those whose cost a day (homeCostADay) is at most
+ * choice.homeCostShareMax of its income. If none is, just the cheapest one to live in, so it can still find a home.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Array<Home>} homes - the homes to choose from
+ * @param {number} income - the household's income a day, in $
+ * @returns {Array<Home>} the affordable homes (empty only if homes is empty)
+ */
+export function affordableHomes(town, homes, income) {
+  const limit = SETTINGS.choice.homeCostShareMax * income;
+  const affordable = homes.filter(home => homeCostADay(town, home) <= limit);
+  if (affordable.length || !homes.length) {
+    return affordable;
+  }
+  const cheapestFirst = homes.slice().sort((a, b) => homeCostADay(town, a) - homeCostADay(town, b));
+  return [cheapestFirst[0]];
 }
 
 /**
