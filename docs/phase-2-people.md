@@ -1,0 +1,104 @@
+# Phase 2: people, the minutes clock and traffic
+
+Status: **draft for review, 2026-12-17.** Built from your Phase 2 answers (ROADMAP §1). Items marked *(proposed)* are mine; the open questions are at the end.
+
+## What changes, in one paragraph
+
+Households become 1–2 **adults** who walk the roads in game minutes: to work for their line's opening hours, to their usual café or diner, and to the shops, carrying their shopping home. Businesses make things **through their opening hours** from inputs on hand, keep **storable goods up to a cap**, and receive inputs by **haulage vans** that the seller sends along the roads (the outside world's vans come in from the road out). Purchases happen **when someone arrives**, so a shop really runs out at 5:40 pm. Every economic decision (prices, wages, hiring, entry, migration) still happens **once a day on the day's totals**, so a shut shop at night never looks like it's losing money.
+
+## 1. Time
+
+- **One tick = one game minute.** At standard speed a game day takes **2 real minutes** (12 game minutes a second). Faster speeds run the same simulation and draw fewer frames.
+- **The day:** 00:00–24:00. At **03:00** the economy's slow layer runs on yesterday's totals: averages, prices, wages, hiring and layoffs, entry and closing, migration, outside prices.
+- **The Web Worker:** the simulation runs off the page's thread. Each frame the page gets a small snapshot (the clock, and where every person and van is), plus the full detail of whatever card is open.
+
+## 2. People and households
+
+- **Person** (a new kind of node): their household, their job (a production line), where they are, what they're doing and what they're carrying. In Phase 2 everyone is an adult; children and seniors come with the school in Phase 3.
+- **Household:** 1 or 2 adults, drawn from a mix in `needs.jsonc` *(proposed: 45% single, 55% couple)*. It shares one budget, one home, one stock of groceries, and its attitudes and wants. Its income is the sum of its members' wages.
+- **Jobs belong to people.** In a couple, both adults can work. A household leaves town (under today's rules) only when nobody in it has a job.
+- **Starting towns:** each listed household becomes a single or a couple. The listed job goes to the first adult, and any second adult starts out looking for work.
+
+## 3. A day
+
+- **06:00, the household plans** with today's planner, now allowing for the groceries already at home. It decides who eats out where, and what groceries to buy to keep the home stocked.
+- **Working adults** walk to work in time for their line's opening, work until closing, take lunch at their usual place if it falls in their shift, and walk home. Coffee is bought on the way to work.
+- **Adults without a job** do the household's grocery run during the day and eat out at their usual places.
+- **After work,** one adult does any grocery run that's still needed.
+- **Shopping on arrival:** a line sells only while it's open and only what it has: meals made so far today, or storable goods in stock. Otherwise the customer is turned away, which counts as "sold out".
+  - Meals and coffee are eaten on the spot.
+  - Groceries are carried home, up to the good's **carry** amount per trip, and stored up to the home's cap. Cooking at home uses them up.
+- **Imports:** a household can walk to the road out (the map edge) to buy outside goods. It's a long walk, so it's rare.
+- **Needs are scored at the end of the day** from what was actually eaten and used, as today.
+
+## 4. Walking and routes
+
+- **People walk on roads at ~5 km/h:** a 10 m tile takes ~7 game seconds, so the village is ~5 minutes across and the road out ~10 minutes. *(proposed: roads only; off-road walking later)*
+- **Routes** run along the road grid from a building's road-side entrance to another's. They're cached, since the road network rarely changes.
+
+## 5. Production through opening hours
+
+- **Each line has opening hours** in the catalogue *(proposed defaults below)*. Its staff are present for those hours.
+- **While open and staffed, it makes things at a steady rate:** staff present × efficiency ÷ worker-days per unit, spread over its hours. It's limited by the inputs on hand and by its output cap and storage cap.
+- **Services can't be stored** (meals, coffee, power, water). Kitchens and coffee bars still plan each morning how much to make (today's newsvendor rule), make it through the day, and waste what's left at closing.
+- **Storable goods** (produce, groceries, timber, furniture, parts, oil) are kept up to the building's **storage cap** (fixed units per building, in the catalogue) and sold from stock.
+- **Ordering inputs:** each morning a line orders what its plan needs, less what it has, up to its caps, from its usual cheapest sources (today's rule). The seller sends a van when it has the goods, and payment is on delivery. A late van means a slow morning.
+- **Power and water** arrive through the network, instantly, as today.
+
+## 6. Vans
+
+- **The seller sends a van for each delivery.** Town businesses send them from their lot; the outside world sends them from the road out.
+- **They drive the roads at ~30 km/h, free and with unlimited load,** until real vehicles and fuel (Phase 6). *(proposed: a van drives there and back, so it's visible on its way home too)*
+
+## 7. Removed or changed
+
+- **The transport need and trips are gone,** and transport leaves the recipes: walking and vans replace it. **The bus company leaves the catalogue** *(proposed; buses can come back with cars)*.
+- **Stock is allowed for storable goods, up to caps.** This replaces "no stockpiles".
+- **The "trip out of town" for groceries** becomes a real walk to the road out.
+
+## 8. The economy's daily clock
+
+The day's ledger feeds yesterday's totals into the slow layer at 03:00: served and turned away, made and wasted, wages, sales, deliveries. Prices, wages, hiring, entry, closing and migration use those totals and the 30-day averages, as today.
+
+## 9. The map and the card
+
+- **On the map:**
+  - people are small figures walking the roads, coloured by what they're doing (to work, working, shopping, eating, home);
+  - vans are small vehicles;
+  - the top bar shows the clock;
+  - *(proposed: a gentle evening and night tint)*.
+- **Click a person** to open their card: household, job, where they're going and why. A household's card lists its members, and a business's card shows who's in right now.
+
+## 10. Engines and code
+
+- **The new `src/engine/traffic/`:** people's schedules, routes, movement, vans and arrivals. It reads the world (roads and lots) and reports arrivals and purchases to the economy as events.
+- **The economy** keeps planning, prices and the daily decisions, and gains production through the day, stock, and orders and deliveries.
+- **The world** gains road routing and building entrances.
+- **Checks:**
+  - money is conserved every tick;
+  - the same seed gives the same result (a new determinism hash replaces the old fingerprint, since behaviour changes a lot);
+  - the scenarios run for two years with towns staying alive;
+  - the page smoke test also checks that people move.
+
+## 11. Proposed defaults (to tune later)
+
+| Line | Opening hours | Storage cap |
+|---|---|---|
+| Café kitchen / coffee bar | 07–15 / 07–12 | services: none |
+| Diner, bistro, noodle kitchen | 11–22 | none |
+| Grocery | 08–20 | 300 bags, 300 baskets |
+| Farm fields | 06–14 | 600 baskets |
+| Logging crew | 07–15 | 300 logs |
+| Workshop bench | 08–16 | 50 logs, 20 pieces |
+| Power, water plants | 09–17 staffed (supply is continuous) | none |
+| Homes | – | house 20 bags · small flats 15 each · block 12 each |
+
+## Open questions
+
+1. Household mix: 45% single / 55% couple?
+2. The opening hours and storage caps above?
+3. Walking on roads only (no cutting across land) for now?
+4. Lunch: a fixed hour (12–13) for anyone working through midday, ~30 minutes at the table?
+5. Do vans drive back after delivering, or vanish on arrival?
+6. Bus company: leave the catalogue until cars, or stay as a business nobody uses?
+7. An evening and night tint on the map?
