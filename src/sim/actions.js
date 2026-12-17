@@ -1,6 +1,13 @@
 // actions.js: Player actions (shocks, opening businesses, building flats) and debug actions.
 
-const actions={
+import { HOMES, SECTORS, SETTINGS, qualityLabel, satisfaction } from './config.js';
+import { newHome, newHousehold } from './town.js';
+import { decide, freeHomes, isOpen, localInvestor, log, rentals, residences, staffOf } from './queries.js';
+import { pay, spend } from './ledger.js';
+import { unitCost } from './pricing.js';
+import { closeFirm, openFirm } from './business.js';
+
+export const actions={
   crash(S){ S.world.mean.timber*=SETTINGS.shocks.timberCrash; log(S,'World timber prices collapse. Logging Co.’s accountants reach for the antacids.','bad'); },
   energy(S){ S.world.mean.energy=Math.min(SETTINGS.shocks.oilSpikeCap,S.world.mean.energy*SETTINGS.shocks.oilSpike); log(S,'World oil prices spike. Power and Transport, which run on imported oil, see their costs jump.','bad'); },
   logging(S){ openFirm(S,'logging','to cut timber for the outside world'); },

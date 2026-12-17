@@ -1,7 +1,15 @@
 // history.js: The money check, history for the charts, the price board's history, and the needs report.
 
+import { sum } from './util.js';
+import { GOODS, QUALITY_KEYS, SETTINGS, WORLD, makesOf } from './config.js';
+import { worldBuyPrice, worldSellPrice } from './world.js';
+import { ATTITUDE_KEYS, logistic, residentMeans } from './town.js';
+import { households, sellers, townMoney } from './queries.js';
+import { sell } from './ledger.js';
+import { WANTS } from './food.js';
+
 // --- the money check and the history used by the charts
-function recordHistory(S,before){
+export function recordHistory(S,before){
   const after=townMoney(S);
   S.conservationError=(after-before)-(sum(S.worldToday.in)-sum(S.worldToday.out));
   const hh=households(S); let receipts=0;
@@ -16,7 +24,7 @@ function recordHistory(S,before){
 }
 // The price board's history: for every good and quality, the cheapest seller in town, the outside world's prices,
 // and net imports today in units (negative = the town exported more than it imported).
-function recordPrices(S){
+export function recordPrices(S){
   const net={};
   for(const x of S.goods){ if(x.good==='labour') continue; const k=x.good+'|'+(x.quality||'');
     if(x.from==='world' && x.to!=='world') net[k]=(net[k]||0)+x.units; else if(x.to==='world' && x.from!=='world') net[k]=(net[k]||0)-x.units; }
@@ -34,7 +42,7 @@ function recordPrices(S){
 
 // For the harness and the town panel: how well each want is met on average (points got ÷ points possible, over the households
 // that have it), and the residents' mean attitudes (plus the outside culture's mean, which newcomers half draw from).
-function needReport(S){
+export function needReport(S){
   const hh=households(S), acc={};
   const add=(k,v)=>{ (acc[k]=acc[k]||[0,0]); acc[k][0]+=v; acc[k][1]++; };
   for(const h of hh){ const f=h.needs.food; if(!f||!f.wants) continue;

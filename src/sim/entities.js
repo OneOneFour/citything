@@ -26,9 +26,9 @@
  * @property {Array<object>} history - one row a day for the charts
  */
 
-const TRACKED_FIELDS =['job', 'home', 'gone', 'open', 'wanted', 'wage', 'owner', 'landlord'];
+export const TRACKED_FIELDS =['job', 'home', 'gone', 'open', 'wanted', 'wage', 'owner', 'landlord'];
 
-class Entity {
+export class Entity {
   constructor(index) {
     Object.defineProperty(this, '_index', { value: index, writable: true, enumerable: false });
   }
@@ -47,14 +47,14 @@ for (const field of TRACKED_FIELDS) {
   });
 }
 
-class Household extends Entity {}
-class Business extends Entity {}
-class Home extends Entity {}
-class Outside extends Entity {}
-const ENTITY_CLASSES = { household: Household, firm: Business, residence: Home, world: Outside };
+export class Household extends Entity {}
+export class Business extends Entity {}
+export class Home extends Entity {}
+export class Outside extends Entity {}
+export const ENTITY_CLASSES = { household: Household, firm: Business, residence: Home, world: Outside };
 
 // Create a node of the right class from a plain description ({kind, ...}) and give it the fields every node has.
-function makeEntity(index, props) {
+export function makeEntity(index, props) {
   const Cls = ENTITY_CLASSES[props.kind];
   if (!Cls) throw new Error(`Unknown kind of node: "${props.kind}"`);
   const e = new Cls(index);
@@ -63,7 +63,7 @@ function makeEntity(index, props) {
 }
 
 // The town's index: cached results of queries over its nodes, dropped whenever a node is added or a tracked field changes.
-class TownIndex {
+export class TownIndex {
   constructor() { this.cache = new Map(); }
   invalidate() { this.cache.clear(); }
   // the cached value for key, computing it if there's none since the last change

@@ -1,8 +1,15 @@
 // homes.js: Homes: daily upkeep and condition, a night's shelter, and repairs.
 
+import { percent } from './util.js';
+import { SETTINGS, qualityLabel, recipeOf, satisfaction } from './config.js';
+import { worldSellPrice } from './world.js';
+import { setHomeQuality } from './town.js';
+import { decide, log, occupants, rentals, residences, wealth } from './queries.js';
+import { pay, ship, spend } from './ledger.js';
+
 // --- owners pay each home's daily upkeep (parts, by its built quality), occupied or not. Unpaid upkeep lets condition fall,
 // and the home drops a level below each threshold. Households pay when they can afford it; outside owners pay only part.
-function maintainHomes(S){
+export function maintainHomes(S){
   const H=SETTINGS.homes, price=worldSellPrice(S,'parts');
   for(const r of residences(S)){
     const ll=r.landlord&&S.byId[r.landlord], parts=r.cap*recipeOf(r).inputs.parts, cost=parts*price;
@@ -20,7 +27,7 @@ function maintainHomes(S){
 }
 
 // a night at home: renters pay what they can of the rent; owners just live there
-function takeShelter(S,h,home){
+export function takeShelter(S,h,home){
   const sat=satisfaction(home.quality);
   if(home.tenure==='rent'){
     const nights=Math.min(1,Math.max(0,h.cash)/home.price);
@@ -35,7 +42,7 @@ function takeShelter(S,h,home){
 // Any owner (landlord or owner-occupier) repairs a home back to 100% condition when the quality it regains pays back the cost in
 // time. For a landlord the value is the extra rent the better quality commands; for an owner-occupier, what that much extra
 // satisfaction would cost to rent. A repair never lifts a home above the quality it was built to. Outside owners only patch it up.
-function renovations(S){
+export function renovations(S){
   const Rn=SETTINGS.homes.repair, O=SETTINGS.homes.outsideOwner, rented=rentals(S);
   const rentPerSat = rented.length ? rented.reduce((a,r)=>a+r.price/satisfaction(r.quality),0)/rented.length : 10;
   for(const r of residences(S)){

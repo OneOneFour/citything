@@ -1,6 +1,18 @@
 // day.js: One day: step() runs the day's phases in order, then slowLayer() makes the decisions.
 
-function step(S){
+import { FOOD_SECTORS, LOCAL_MATERIALS, SERVICES, SETTINGS, isExporter, materialOf, recipeOf } from './config.js';
+import { updateWorld } from './world.js';
+import { updateCulture } from './town.js';
+import { firms, households, isOpen, isService, residences, sellers, staffOf, townMoney } from './queries.js';
+import { pay, ship, updateAverages } from './ledger.js';
+import { buyRecipe, deliverMaterial, exportOutput, noteExportPays, planCapacity, planProduction, reserveMaterial, settleUtilities } from './production.js';
+import { maintainHomes, renovations } from './homes.js';
+import { arrivals, householdDay, householdDecisions } from './households.js';
+import { setPrice } from './pricing.js';
+import { firmDecisions, newEntrants } from './business.js';
+import { recordHistory } from './history.js';
+
+export function step(S){
   S.day++; S.transfers=[]; S.goods=[]; S.worldToday={in:{},out:{}};
   const before=townMoney(S);
   updateWorld(S);
@@ -56,7 +68,7 @@ function step(S){
 // Every decision has the same shape: a condition on smoothed numbers, often gated by a small daily chance
 // so that agents don't all act on the same day. Each one is written to the actor's decision log with its reason.
 
-function slowLayer(S){
+export function slowLayer(S){
   for(const n of sellers(S)){ setPrice(S,n); (n.ph||(n.ph=[])).push(n.price); if(n.ph.length>31) n.ph.shift(); }   // prices: one rule for everyone who sells (and 30 days of history)
   for(const f of firms(S)) firmDecisions(S,f);    // wages, hiring, layoffs, closing
   renovations(S);                                 // owners fix up homes when it pays

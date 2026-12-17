@@ -6,15 +6,19 @@
 //   inByCategory / outByCategory category → counterparty → amount, so the total of one category is quick to find
 // At the end of the day they fold into the 30-day averages (inE / outE) and start again.
 
+import { sum } from './util.js';
+import { SETTINGS } from './config.js';
+import { isOpen } from './queries.js';
+
 // Start a node's flows for a new day.
-function resetFlows(node) {
+export function resetFlows(node) {
   node.inT = {};
   node.outT = {};
   node.inByCategory = {};
   node.outByCategory = {};
 }
 
-function addFlow(flows, byCategory, category, counterparty, amount) {
+export function addFlow(flows, byCategory, category, counterparty, amount) {
   const key = category + '|' + counterparty;
   flows[key] = (flows[key] || 0) + amount;
   if (!byCategory[category]) byCategory[category] = {};
@@ -23,7 +27,7 @@ function addFlow(flows, byCategory, category, counterparty, amount) {
 }
 
 // The total of one category of today's flows, e.g. categoryTotal(household.inByCategory, 'dividends').
-function categoryTotal(byCategory, category) {
+export function categoryTotal(byCategory, category) {
   const counterparties = byCategory[category];
   if (!counterparties) return 0;
   let total = 0;
@@ -32,7 +36,7 @@ function categoryTotal(byCategory, category) {
 }
 
 // The only place money moves. The outside world ('world') has unlimited cash, so only town nodes' cash changes.
-function pay(town, fromId, toId, amount, category) {
+export function pay(town, fromId, toId, amount, category) {
   if (!(amount > 0)) return 0;
   const payer = town.byId[fromId];
   const payee = town.byId[toId];
@@ -47,7 +51,7 @@ function pay(town, fromId, toId, amount, category) {
 }
 
 // Bring savings back from the bank out of town (that money re-enters the town).
-function withdraw(town, household, amount) {
+export function withdraw(town, household, amount) {
   const taken = Math.min(household.bank || 0, amount);
   if (taken > 0) {
     household.bank -= taken;
@@ -56,18 +60,18 @@ function withdraw(town, household, amount) {
 }
 
 // Spend from cash, drawing on bank savings if needed.
-function spend(town, household, toId, amount, category) {
+export function spend(town, household, toId, amount, category) {
   if (household.cash < amount) withdraw(town, household, amount - household.cash);
   return pay(town, household.id, toId, amount, category);
 }
 
 // Goods movements are only recorded (for drawing); they carry no money. quality is null for goods without a quality.
-function ship(town, fromId, toId, good, units, quality) {
+export function ship(town, fromId, toId, good, units, quality) {
   if (units > 0.001) town.goods.push({ from: fromId, to: toId, good: good, units: units, quality: quality });
 }
 
 // One purchase: units of a good at a unit price, money one way and goods the other.
-function trade(town, sellerId, buyerId, good, units, price, quality) {
+export function trade(town, sellerId, buyerId, good, units, price, quality) {
   if (units <= 0) return 0;
   const paid = pay(town, buyerId, sellerId, units * price, good);
   ship(town, sellerId, buyerId, good, units, quality);
@@ -75,7 +79,7 @@ function trade(town, sellerId, buyerId, good, units, price, quality) {
 }
 
 // A sale by a town seller: the trade, plus the seller's daily tallies of units served and revenue.
-function sell(town, seller, buyerId, good, units, price, quality) {
+export function sell(town, seller, buyerId, good, units, price, quality) {
   const paid = trade(town, seller.id, buyerId, good, units, price, quality);
   seller.servedT += units;
   seller.revT += units * price;
@@ -83,17 +87,17 @@ function sell(town, seller, buyerId, good, units, price, quality) {
 }
 
 // A 30-day flow average (in $ a day) below this, with no flow today, is dropped. Only the inspector reads these averages.
-const FADED_FLOW = 0.005;
+export const FADED_FLOW = 0.005;
 
 // One day's step of a moving average over `days` days.
-function movingAverage(average, today, days) {
+export function movingAverage(average, today, days) {
   return average + (today - average) / days;
 }
 
 // --- 30-day averages of every flow, and of each seller's profit, revenue, units served, capacity and the demand it
 // couldn't meet. While a node is younger than the window these are plain averages of the days so far, so nothing starts
 // out at zero.
-function updateAverages(town, node) {
+export function updateAverages(town, node) {
   node.days = (node.days || 0) + 1;
   const days = Math.min(SETTINGS.pricing.averagingDays, node.days);
 

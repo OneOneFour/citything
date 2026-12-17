@@ -4,14 +4,17 @@
 // again is free. Results that callers may sort or edit (staff, vacancies, free homes) are handed out as copies. The
 // others are shared, so callers must not change them in place.
 
-const NO_NODES = Object.freeze([]);
+import { GOODS, QUALITY_KEYS, SECTORS, SERVICES, makesOf } from './config.js';
+import { worldBuyPrice, worldSellPrice } from './world.js';
 
-function cachedQuery(town, key, compute) {
+export const NO_NODES = Object.freeze([]);
+
+export function cachedQuery(town, key, compute) {
   return town.index.get(key, compute);
 }
 
 // Items grouped by a key, keeping their order: a Map from key to a list of items.
-function groupBy(items, keyOf) {
+export function groupBy(items, keyOf) {
   const groups = new Map();
   for (const item of items) {
     const key = keyOf(item);
@@ -26,32 +29,32 @@ function groupBy(items, keyOf) {
 
 // --- the town's nodes, by kind
 
-function households(town) {
+export function households(town) {
   return cachedQuery(town, 'households', function () {
     return town.nodes.filter(node => node.kind === 'household' && !node.gone);
   });
 }
 
-function firms(town) {
+export function firms(town) {
   return cachedQuery(town, 'firms', function () {
     return town.nodes.filter(node => node.kind === 'firm' && !node.gone);
   });
 }
 
-function residences(town) {
+export function residences(town) {
   return cachedQuery(town, 'residences', function () {
     return town.nodes.filter(node => node.kind === 'residence');
   });
 }
 
-function rentals(town) {
+export function rentals(town) {
   return cachedQuery(town, 'rentals', function () {
     return residences(town).filter(home => home.tenure === 'rent');
   });
 }
 
 // everyone who sells something: open businesses and rented homes
-function sellers(town) {
+export function sellers(town) {
   return cachedQuery(town, 'sellers', function () {
     return town.nodes.filter(function (node) {
       const openBusiness = node.kind === 'firm' && isOpen(node);
@@ -61,16 +64,16 @@ function sellers(town) {
   });
 }
 
-function isOpen(business) {
+export function isOpen(business) {
   return Boolean(business && business.kind === 'firm' && business.open && !business.gone);
 }
 
-function isService(business) {
+export function isService(business) {
   return business.kind === 'firm' && Boolean(SECTORS[business.sector].service);
 }
 
 // the open businesses of one sector
-function sectorFirms(town, sector) {
+export function sectorFirms(town, sector) {
   const bySector = cachedQuery(town, 'bySector', function () {
     const openFirms = firms(town).filter(business => business.open);
     return groupBy(openFirms, business => business.sector);
@@ -81,25 +84,25 @@ function sectorFirms(town, sector) {
 // --- jobs and homes
 
 // households grouped by the business they work at, in household order
-function staffByFirm(town) {
+export function staffByFirm(town) {
   return cachedQuery(town, 'staff', function () {
     const employed = households(town).filter(household => household.job);
     return groupBy(employed, household => household.job);
   });
 }
 
-function staffCount(town, business) {
+export function staffCount(town, business) {
   const staff = staffByFirm(town).get(business.id);
   return staff ? staff.length : 0;
 }
 
 // a copy: callers may edit the list
-function staffOf(town, business) {
+export function staffOf(town, business) {
   const staff = staffByFirm(town).get(business.id);
   return staff ? staff.slice() : [];
 }
 
-function occupants(town, home) {
+export function occupants(town, home) {
   const byHome = cachedQuery(town, 'occupants', function () {
     return groupBy(households(town), household => household.home);
   });
@@ -108,7 +111,7 @@ function occupants(town, home) {
 }
 
 // open businesses that want more staff than they have (a copy: callers sort it)
-function vacancies(town) {
+export function vacancies(town) {
   const hiring = cachedQuery(town, 'vacancies', function () {
     return firms(town).filter(business => isOpen(business) && business.wanted > staffCount(town, business));
   });
@@ -116,14 +119,14 @@ function vacancies(town) {
 }
 
 // rented homes with room for another household (a copy: callers sort it)
-function freeHomes(town) {
+export function freeHomes(town) {
   const free = cachedQuery(town, 'freeHomes', function () {
     return rentals(town).filter(home => occupants(town, home) < home.cap);
   });
   return free.slice();
 }
 
-function unemployedCount(town) {
+export function unemployedCount(town) {
   return cachedQuery(town, 'unemployed', function () {
     return households(town).filter(household => !household.job).length;
   });
@@ -131,7 +134,7 @@ function unemployedCount(town) {
 
 // Does this household own an open business, or homes it rents out? Owners live off that, so they never leave town for
 // want of a job.
-function isOwner(town, household) {
+export function isOwner(town, household) {
   const owners = cachedQuery(town, 'owners', function () {
     const ids = new Set();
     for (const node of town.nodes) {
@@ -146,19 +149,19 @@ function isOwner(town, household) {
 
 // --- money
 
-function wealth(household) {
+export function wealth(household) {
   return household.cash + (household.bank || 0);
 }
 
 // the richest household with at least this much money, if any
-function localInvestor(town, amount) {
+export function localInvestor(town, amount) {
   const candidates = households(town).filter(household => wealth(household) >= amount);
   candidates.sort((a, b) => wealth(b) - wealth(a));
   return candidates[0];
 }
 
 // all the money held in town (the outside world and anyone who has left don't count)
-function townMoney(town) {
+export function townMoney(town) {
   let total = 0;
   for (const node of town.nodes) {
     if (node.kind !== 'world' && !node.gone) total += node.cash;
@@ -168,12 +171,12 @@ function townMoney(town) {
 
 // --- the town's event log, and each node's own decision log
 
-function log(town, message, tone) {
+export function log(town, message, tone) {
   town.log.unshift({ day: town.day, msg: message, tone: tone || 'note' });
   if (town.log.length > 80) town.log.pop();
 }
 
-function decide(town, node, text) {
+export function decide(town, node, text) {
   node.decisions.unshift({ day: town.day, text: text });
   if (node.decisions.length > 20) node.decisions.pop();
 }
@@ -181,21 +184,21 @@ function decide(town, node, text) {
 // --- inputs without a quality
 
 // how much of an ordered input without a quality actually arrives today (utilities can fall short)
-function availabilityOf(town, good) {
+export function availabilityOf(town, good) {
   if (SERVICES.includes(good)) return town.avail[good];
   return 1;
 }
 
 // what a unit of an input without a quality costs today: for utilities, the blend of local and imported supply;
 // otherwise the outside price
-function inputPrice(town, good) {
+export function inputPrice(town, good) {
   if (SERVICES.includes(good)) return town.svcPrice[good];
   return worldSellPrice(town, good);
 }
 
 // Every price list for a good, quality by quality: who sells it in town (cheapest first), and what the outside world
 // charges and pays. Qualities that nobody trades are left out.
-function priceLadder(town, good) {
+export function priceLadder(town, good) {
   const qualities = GOODS[good].hasQuality ? QUALITY_KEYS : [null];
   const ladder = [];
   for (const quality of qualities) {

@@ -1,6 +1,15 @@
 // town.js: Building a town: createSim from config/town.jsonc, and constructors for businesses, homes and households (with their attitudes).
 
-function createSim(seed,townKey){
+import { makeRng } from './util.js';
+import { HOMES, QUALITY_KEYS, RECIPES, SECTORS, SERVICES, SETTINGS, SPECS, STARTING_TOWNS, STARTING_WELLBEING, WORLD, canExport, qualityIndex } from './config.js';
+import { TownIndex, makeEntity } from './entities.js';
+import { INDEX_KEYS, worldBuyPrice, worldSellPrice } from './world.js';
+import { firms, households, isService, log, residences, sectorFirms, staffOf } from './queries.js';
+import { resetFlows } from './ledger.js';
+import { WANT_KEYS } from './food.js';
+import { estimateCost, unitCost } from './pricing.js';
+
+export function createSim(seed,townKey){
   const TOWN=STARTING_TOWNS.towns[townKey||STARTING_TOWNS.default];
   const rng=makeRng(seed||7);
   const W={idx:{}, mean:{}, depth:{}, netImports:{}}; for(const k of INDEX_KEYS){ W.idx[k]=1; W.mean[k]=1; }
@@ -36,7 +45,7 @@ function createSim(seed,townKey){
 }
 
 // A business's set-up: its sector's typical profile, varied for new businesses unless created 'exact'
-function makeProfile(S,sector,exact){
+export function makeProfile(S,sector,exact){
   const T=SECTORS[sector], pf={...T.profile};
   if(T.vary && !exact){
     const v=(x,share)=>x*(1-share+2*share*S.rng());
@@ -47,19 +56,19 @@ function makeProfile(S,sector,exact){
   return pf;
 }
 
-function newFirm(S,sector,o){
+export function newFirm(S,sector,o){
   const T=SECTORS[sector], spec=o.spec||null, N=spec?SPECS[spec]:T, nk=spec?sector+'|'+spec:sector, k=S.nameUse[nk]=(S.nameUse[nk]||0)+1;
   const pf=o.profile ? {...o.profile} : makeProfile(S,sector,o.exact);
   const quality=T.service ? null : (o.quality || T.qualities[0]);
   const taste=o.taste ?? (S.rng()*2-1)*SETTINGS.choice.placeTasteSpread;
   const {profile, exact, ...rest}=o;
   return S.add({kind:'firm', sector, spec, name:N.names?N.names[(k-1)%N.names.length]:N.label, emoji:(N.emojis?N.emojis[(k-1)%N.emojis.length]:(N.emoji||T.emoji)),
-    open:true, owner:null, wanted:0, price:null, priceLogged:null, wage:pf.baseWage,
+    open:true, owner:null, wanted:0, price:null, wage:pf.baseWage,
     profitEMA:0, revEMA:0, age:0, lossDays:0, vacantDays:0, servedEMA:0, capEMA:0, unmetEMA:0, made:0, from:[],
     ...rest, profile:pf, quality, taste, speed:1, eff:1, qualityF:1, inputScale:1,
     priceLogged:rest.price??null});
 }
-function openingPrice(S,f){
+export function openingPrice(S,f){
   const E=estimateCost(S,f.sector,f.quality,f.profile,Math.max(1,f.wanted),f.spec);
   let est=E.price;
   // a utility pays whole workers however little it sells, so it opens priced for its share of the town's demand
@@ -72,9 +81,9 @@ function openingPrice(S,f){
 }
 
 // A home is built to a quality (its quality cap). Its condition can drop it below that: one level below each threshold in qualityDrops.
-const homeQuality=(built,cond)=>QUALITY_KEYS[Math.max(0, qualityIndex(built)-HOMES.qualityDrops.filter(c=>cond<c-1e-12).length)];
-function setHomeQuality(r){ r.quality=homeQuality(r.built,r.condition); }
-function newHome(S,r){
+export const homeQuality=(built,cond)=>QUALITY_KEYS[Math.max(0, qualityIndex(built)-HOMES.qualityDrops.filter(c=>cond<c-1e-12).length)];
+export function setHomeQuality(r){ r.quality=homeQuality(r.built,r.condition); }
+export function newHome(S,r){
   const flat=r.tenure==='rent';
   const home=S.add({kind:'residence', built:'standard', condition:1, ...r, landlord:null, price:null, priceLogged:null,
     profile:{homes:r.cap, markup:flat?HOMES.markupFlat:HOMES.markupHouse},
@@ -85,18 +94,18 @@ function newHome(S,r){
 
 // --- attitudes (settings.attitudes): each household draws a liking in [0,1] per item, logistic(m + spread·normal), where m
 // blends the outside culture with the town's residents. The outside culture random-walks slowly (updateCulture).
-const ATTITUDES=SETTINGS.attitudes, ATTITUDE_KEYS=Object.keys(ATTITUDES.mean);
-const logit=p=>Math.log(Math.max(1e-6,p)/Math.max(1e-6,1-p)), logistic=x=>1/(1+Math.exp(-x));
-const gauss=S=>Math.sqrt(-2*Math.log(S.rng()+1e-12))*Math.cos(2*Math.PI*S.rng());
-function newCulture(){ const c={}; for(const k of ATTITUDE_KEYS) c[k]=logit(ATTITUDES.mean[k]); return {outside:c, base:{...c}}; }
-function updateCulture(S){
+export const ATTITUDES=SETTINGS.attitudes, ATTITUDE_KEYS=Object.keys(ATTITUDES.mean);
+export const logit=p=>Math.log(Math.max(1e-6,p)/Math.max(1e-6,1-p)), logistic=x=>1/(1+Math.exp(-x));
+export const gauss=S=>Math.sqrt(-2*Math.log(S.rng()+1e-12))*Math.cos(2*Math.PI*S.rng());
+export function newCulture(){ const c={}; for(const k of ATTITUDE_KEYS) c[k]=logit(ATTITUDES.mean[k]); return {outside:c, base:{...c}}; }
+export function updateCulture(S){
   const C=S.culture; for(const k of ATTITUDE_KEYS) C.outside[k]+=ATTITUDES.drift*gauss(S)+ATTITUDES.revert*(C.base[k]-C.outside[k]);
 }
 // the town's residents' mean liking for each item, and the mean of its logit (the residents' typical liking, which newcomers
 // blend in; blending the logit of the plain mean would ratchet medians towards ½ generation after generation)
-function residentMeans(S,inLogits){ const hh=households(S); if(!hh.length || S.day===0) return null;   // the starting town draws from the outside culture
+export function residentMeans(S,inLogits){ const hh=households(S); if(!hh.length || S.day===0) return null;   // the starting town draws from the outside culture
   const m={}; for(const k of ATTITUDE_KEYS) m[k]=hh.reduce((a,h)=>a+(inLogits?logit(h.att[k]):h.att[k]),0)/hh.length; return m; }
-function drawAttitudes(S){
+export function drawAttitudes(S){
   const res=residentMeans(S,true), a={};
   for(const k of ATTITUDE_KEYS){
     const m=res ? (1-ATTITUDES.residentsPull)*S.culture.outside[k]+ATTITUDES.residentsPull*res[k] : S.culture.outside[k];
@@ -105,8 +114,8 @@ function drawAttitudes(S){
   return a;
 }
 // each household draws how many portions it eats a day; each portion is one it would eat out with chance att.eatOut
-const drawInt=(S,[lo,hi])=>lo+Math.floor(S.rng()*(hi-lo+1));
-function newHousehold(S,home,job,cash){
+export const drawInt=(S,[lo,hi])=>lo+Math.floor(S.rng()*(hi-lo+1));
+export function newHousehold(S,home,job,cash){
   const portions=drawInt(S,SETTINGS.food.portions), att=drawAttitudes(S);
   let mealsOut=0; for(let i=0;i<portions;i++) if(S.rng()<att.eatOut) mealsOut++;
   const [mlo,mhi]=SETTINGS.food.moneyValue, moneyValue=mlo*Math.pow(mhi/mlo,S.rng());   // log-uniform: as many thrifty as lavish

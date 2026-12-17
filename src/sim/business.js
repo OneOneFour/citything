@@ -1,7 +1,18 @@
 // business.js: Businesses' slow decisions: wages, hiring, layoffs, closing, and new businesses opening.
 
+import { formatPrice, percent } from './util.js';
+import { FOOD_SECTORS, LOCAL_MATERIALS, RECIPES, SECTORS, SERVICES, SETTINGS, SPECS, isExporter, isLocalOnly, kindLabel, makesOf, maxWorkersOf, recipeOf } from './config.js';
+import { worldBuyPrice } from './world.js';
+import { makeProfile, newFirm, openingPrice } from './town.js';
+import { cachedQuery, decide, firms, freeHomes, households, isOpen, isService, localInvestor, log, occupants, sectorFirms, staffCount, staffOf, unemployedCount, vacancies, wealth } from './queries.js';
+import { pay, spend } from './ledger.js';
+import { sameKind } from './choice.js';
+import { reconsiderJob } from './households.js';
+import { WANTS } from './food.js';
+import { bestQuality, expectedProfit } from './pricing.js';
+
 // The lowest wage any business in town pays (counting only businesses with staff), or null if nobody works here.
-function lowestWage(town) {
+export function lowestWage(town) {
   return cachedQuery(town, 'lowestWage', function () {
     let lowest = Infinity;
     for (const business of firms(town)) {
@@ -12,7 +23,7 @@ function lowestWage(town) {
 }
 
 // The typical (median) wage a worker in town earns, or null if nobody works here.
-function typicalWage(town) {
+export function typicalWage(town) {
   return cachedQuery(town, 'typicalWage', function () {
     const wages = [];
     for (const household of households(town)) {
@@ -27,19 +38,19 @@ function typicalWage(town) {
 
 // What a new business offers at first: startBelowLowest under the lowest wage in town. When people are out of work
 // those jobs fill at that offer, so wages drift down; when nobody takes them, the offer rises in steps.
-function startingOffer(town) {
+export function startingOffer(town) {
   const lowest = lowestWage(town);
   if (lowest == null) return null;
   return lowest * (1 - SETTINGS.wages.startBelowLowest);
 }
 
 // What a new business expects to end up paying: the town's typical wage (its sector's base wage until anyone works here).
-function expectedWage(town, profile) {
+export function expectedWage(town, profile) {
   return typicalWage(town) ?? profile.baseWage;
 }
 
 // A number for a sentence: whole above 10, otherwise to one decimal place ("12", "2.5").
-function roundForText(x) {
+export function roundForText(x) {
   if (x >= 10) return Math.round(x).toString();
   return (Math.round(x * 10) / 10).toString();
 }
@@ -49,7 +60,7 @@ function roundForText(x) {
 // An exporter can sell everything they make (at the export price). A business selling in town sells only what its
 // customers want (served + sold out); a new one goes by the demand it expected when it opened until it has a month of
 // its own figures.
-function maxWageOf(S,f,staffCount){
+export function maxWageOf(S,f,staffCount){
   const R=recipeOf(f), c=f.cost; if(!c || !(R.labour>0)) return Infinity;
   const nonLabour=c.total-(c.parts.labour||0), perWorker=(f.eff||f.speed||1)/R.labour, n=staffCount||Math.max(1,f.wanted,staffOf(S,f).length);
   const canMake=Math.min(f.profile.size||Infinity, n*perWorker);
@@ -58,7 +69,7 @@ function maxWageOf(S,f,staffCount){
   else { const wanted=(f.servedEMA||0)+(f.unmetEMA||0); sells=Math.min(canMake, (f.days||0)<SETTINGS.pricing.averagingDays ? Math.max(wanted, f.expectUnits||0) : wanted); }
   return Math.max(0,(price-nonLabour)*sells/n*(1-SETTINGS.wages.keepShare));
 }
-function firmDecisions(S,f){
+export function firmDecisions(S,f){
   const T=SECTORS[f.sector], staff=staffOf(S,f), rng=S.rng, W=S.world;
   if(!f.open){
     f.closedDays=(f.closedDays||0)+1;
@@ -164,8 +175,8 @@ function firmDecisions(S,f){
 // still turning people away. Shops, restaurants and local material makers (farms) also open, occasionally, when a quality
 // nobody in town makes looks profitable: judged by expectedProfit, i.e. by asking the buyers' own rules what they'd buy.
 // sectors that open by themselves: food, utilities, and makers of a material that in-town sellers buy (farms)
-const ENTRY_SECTORS=[...FOOD_SECTORS, ...Object.values(LOCAL_MATERIALS).filter(m=>m.boughtBy.some(b=>isLocalOnly(RECIPES[b].makes))).map(m=>m.madeBy), ...SERVICES];
-function newEntrants(S){
+export const ENTRY_SECTORS=[...FOOD_SECTORS, ...Object.values(LOCAL_MATERIALS).filter(m=>m.boughtBy.some(b=>isLocalOnly(RECIPES[b].makes))).map(m=>m.madeBy), ...SERVICES];
+export function newEntrants(S){
   const E=SETTINGS.entry;
   // only if someone could work there: people out of work plus room for newcomers, beyond the jobs already open
   const free=households(S).filter(h=>!h.job).length + freeHomes(S).reduce((a,r)=>a+r.cap-occupants(S,r),0);
@@ -197,13 +208,13 @@ function newEntrants(S){
 }
 
 // a speciality opens to serve a want: "because 8 households want Asian food and nobody sells it"
-function wantReason(S,spec){
+export function wantReason(S,spec){
   const k=spec&&SPECS[spec].fills; if(!k) return null;
   const n=households(S).filter(h=>(h.wantsToday||[]).some(x=>x.key===k&&x.amount>1e-6)).length;
   return n ? `because ${n} households want ${WANTS[k].fills==='cuisine'?WANTS[k].label:WANTS[k].label.toLowerCase()} and nobody sells it` : null;
 }
 // closing: staff lose their jobs, debts are written off (by the outside world), and the firm's remaining cash goes to its owner
-function closeFirm(S,f,why){
+export function closeFirm(S,f,why){
   const staff=staffOf(S,f);
   f.open=false; f.closedDays=0; f.wanted=0;
   for(const h of staff){ h.job=null; h.unempDays=0; decide(S,h,`Lost job: ${f.name} closed`); }
@@ -220,7 +231,7 @@ function closeFirm(S,f,why){
 
 // a local household invests if one is rich enough; otherwise an outside company does, and the profits leave town.
 // Unless told, a new business picks the quality with the best expected profit.
-function openFirm(S,sector,why,quality,profile,spec){
+export function openFirm(S,sector,why,quality,profile,spec){
   const taken=firms(S).map(f=>f.x+','+f.y), sp=S.town.businessSpots.find(p=>!taken.includes(p[0]+','+p[1]));
   if(!sp){ log(S,'There’s no space left for another business.','warn'); return null; }
   const pf=profile||makeProfile(S,sector,false), est=quality!==undefined&&(quality||SECTORS[sector].service)?expectedProfit(S,sector,quality,pf,spec):bestQuality(S,sector,pf);

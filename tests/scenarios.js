@@ -1,6 +1,6 @@
 // Headless scenario runner: runs the simulation for two years under each scenario and checks that money is conserved every day.
 //   node tests/scenarios.js [seed] [scenario]
-const C=require('../src/core.js');
+import * as C from '../src/sim-node.js';
 function sm(S,d){const hh=C.households(S);
  const b=C.firms(S).map(e=>`${e.name.slice(0,8)}${e.quality?'['+e.quality[0].toUpperCase()+']':''}:${C.staffOf(S,e).length}${C.isOpen(e)?'':'X'}/$${e.cash.toFixed(0)}/p${e.price.toFixed(2)}/e${(e.eff||0).toFixed(2)}`).join(' ');
  const r=S.nodes.filter(n=>n.kind==='residence'&&n.tenure==='rent').map(r=>`${r.name.slice(0,6)}:${C.occupants(S,r)}/${r.cap} $${r.price.toFixed(1)} c${r.condition.toFixed(2)}${r.quality[0].toUpperCase()}`).join(' ');

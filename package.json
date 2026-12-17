@@ -1,0 +1,16 @@
+{
+  "name": "tiny-town",
+  "private": true,
+  "type": "module",
+  "description": "A small town's economy, simulated household by household, on its way to a village city-builder.",
+  "scripts": {
+    "build": "node build.js",
+    "build:min": "node build.js --minify",
+    "test": "node tests/scenarios.js",
+    "fingerprint": "node tests/fingerprint.js",
+    "smoke": "node build.js && node tests/page-smoke.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

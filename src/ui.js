@@ -1,3 +1,12 @@
+import {
+  ECONOMY, FOOD_SECTORS, GOODS, HOMES, LOCAL_MATERIALS, QUALITIES, QUALITY_KEYS, RECIPES, SECTORS, SERVICES,
+  SETTINGS, SPECS, STARTING_TOWNS, WANTS, WORLD, actions, createSim, firms, freeHomes, households, isExporter,
+  isLocalOnly, isOpen, isService, leaveChance, livingCost, makesOf, materialOf, maxWageOf, maxWorkersOf, percent,
+  qualityIndex, qualityLabel, qualityRecipe, recipeOf, recipeQualities, residences, secondaryOf, sectorFirms,
+  specRecipe, spend, staffOf, staffSpeed, step, sum, townMoney, typicalWage, vacancies, wealth, worldBuyPrice,
+  worldQualities, worldSellPrice
+} from './sim/index.js';
+
 
 (function(){
 const $ = s => document.querySelector(s);

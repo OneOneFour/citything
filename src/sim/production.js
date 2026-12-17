@@ -1,12 +1,17 @@
 // production.js: Making things: utilities settled jointly, capacity, local materials (sourcing by cost per unit of output), shops' morning plans, deliveries, exports and buying the rest of a recipe.
 
-const speedOf=(S,f)=>{ const st=staffOf(S,f); return st.length ? st.reduce((a,h)=>a+staffSpeed(h.wb),0)/st.length : 1; };
+import { LOCAL_MATERIALS, SERVICES, WORLD, inputYield, isMaterial, linesOf, makesOf, materialOf, qualityIndex, recipeOf, staffSpeed } from './config.js';
+import { worldBuyPrice, worldQualities, worldSellPrice } from './world.js';
+import { availabilityOf, decide, firms, inputPrice, isOpen, isService, sectorFirms, sellers, staffOf } from './queries.js';
+import { sell, trade } from './ledger.js';
+
+export const speedOf=(S,f)=>{ const st=staffOf(S,f); return st.length ? st.reduce((a,h)=>a+staffSpeed(h.wb),0)/st.length : 1; };
 
 // --- Utilities (power, water, transport) are ordinary businesses whose goods have no quality. Local utilities feed each other
 // (water needs power, power needs water...), so what each can make today is solved together: plan each one's capacity
 // (size, staff × speed, inputs), then work out what share of the demand the town can get, local first and imports for the rest.
 // If that share is short (local utilities can't cover demand and the good can't be imported), every buyer gets that share.
-function settleUtilities(S){
+export function settleUtilities(S){
   // Utilities get first call on each other's output (it's a small amount), so a shortage can't spiral them all down.
   const U=firms(S).filter(f=>isOpen(f)&&isService(f));
   S.availU={}; for(const g of SERVICES){ S.avail[g]=1; S.availU[g]=1; }
@@ -39,7 +44,7 @@ function settleUtilities(S){
 // --- what a business can make today before materials: the smaller of its size and what its staff can make.
 //   staff output = worker-days (cut by any input without a quality that didn't fully arrive) × efficiency ÷ worker-days per unit
 // A business that uses no local material finishes its plan here: its efficiency is just its staff's speed.
-function planCapacity(S,f){
+export function planCapacity(S,f){
   const R=recipeOf(f), staff=staffOf(S,f);
   let share=1, by='labour';
   // utilities get first call on each other's output (essential supply)
@@ -53,9 +58,9 @@ function planCapacity(S,f){
 }
 
 // per unit of output at 100% efficiency: labour (worker-days at the wage) and qualityless inputs
-const labourAt100=(n,R)=>R.labour>0 ? n.wage*R.labour : 0;
-const labourCostPerUnit=(n,R)=>labourAt100(n,R)/(n.eff||n.speed||1);
-function otherInputsPerUnit(S,R){ let c=0; for(const g in R.inputs) if(!isMaterial(g)) c+=R.inputs[g]*inputPrice(S,g); return c; }
+export const labourAt100=(n,R)=>R.labour>0 ? n.wage*R.labour : 0;
+export const labourCostPerUnit=(n,R)=>labourAt100(n,R)/(n.eff||n.speed||1);
+export function otherInputsPerUnit(S,R){ let c=0; for(const g in R.inputs) if(!isMaterial(g)) c+=R.inputs[g]*inputPrice(S,g); return c; }
 
 // Every source for one line of a material, ranked by what it would cost the buyer per unit of OUTPUT:
 //   (labour + other inputs + this line's material at this price) ÷ the efficiency it would run at (staff speed × the factor).
@@ -63,7 +68,7 @@ function otherInputsPerUnit(S,R){ let c=0; for(const g in R.inputs) if(!isMateri
 // line sets the business's factor, so a better source can't lift it above 100% on its own (it's counted as at most 1).
 // So a better quality is worth its premium only if the extra efficiency saves more than it costs, and a worse quality
 // only if its discount beats the penalty. Local producers and the outside world compete on the same terms.
-function materialSources(S,g,expect,speed,labour,other,need,capAt1){
+export function materialSources(S,g,expect,speed,labour,other,need,capAt1){
   const local=sectorFirms(S,LOCAL_MATERIALS[g].madeBy).filter(f=>f.price>0).map(f=>({id:f.id, quality:f.quality, price:f.price, f}));
   const world=worldQualities('sells',g).map(t=>({id:'world', quality:t, price:worldSellPrice(S,g,t)}));
   return [...local,...world].map(s=>{
@@ -73,14 +78,14 @@ function materialSources(S,g,expect,speed,labour,other,need,capAt1){
   }).filter(s=>s.yield>0).sort((a,b)=>a.unitCost-b.unitCost);
 }
 // each line's sources, ranked, for a buyer (or a would-be buyer) of material g
-function lineSources(S,R,g,speed,labour,other){
+export function lineSources(S,R,g,speed,labour,other){
   const L=linesOf(R,g);
   return L.map(l=>({line:l, sources:materialSources(S,g,l.quality,speed,labour,other,l.amount,L.length>1)}));
 }
 // the input quality factor from each line's factor: the worst line
-const worstLine=ys=>ys.length?Math.min(...ys):1;
+export const worstLine=ys=>ys.length?Math.min(...ys):1;
 // the cheapest way to fill every line (for estimates): its factor and the material cost per unit of output
-function bestMaterial(S,R,g,speed,labour,other){
+export function bestMaterial(S,R,g,speed,labour,other){
   const ls=lineSources(S,R,g,speed,labour,other), best=ls.map(x=>x.sources[0]);
   if(best.some(b=>!b)) return null;
   const F=worstLine(best.map(b=>b.qualityYield)), eff=(speed||1)*F;
@@ -91,7 +96,7 @@ function bestMaterial(S,R,g,speed,labour,other){
 // from its own ranked sources (cheapest first); a line's factor is the blend of what filled it, and the business's input
 // quality factor is its worst line. Efficiency (staff speed × that factor) divides every line, so a worse factor means more
 // material and more staff time per unit. A shortfall on any line lowers what it can make.
-function reserveMaterial(S,g){
+export function reserveMaterial(S,g){
   const M=LOCAL_MATERIALS[g];
   for(const f of sectorFirms(S,M.madeBy)) f.left=f.capT||0;
   for(const b of M.boughtBy.flatMap(sec=>sectorFirms(S,sec))){
@@ -145,7 +150,7 @@ function reserveMaterial(S,g){
 // Make the forecast (a week's average of customers, served or turned away) plus a nudge set by the margin: a missed
 // sale costs the margin (price − input cost), a wasted unit costs its inputs (wages are paid either way). So a high-margin
 // business makes a little extra and a low-margin one a little less. Nothing carries over: leftovers are wasted.
-function planProduction(S,f){
+export function planProduction(S,f){
   const c=f.cost, price=f.price||1, inputs=c?Math.max(0,c.total-(c.parts.labour||0)):price*0.5;
   const cr=Math.min(0.95,Math.max(0.05,(price-inputs)/price));          // the share of days it should cover demand
   if(f.demEMA==null){ f.demEMA=f.capT*0.6; f.demVar=Math.pow(f.capT*0.15,2); }
@@ -154,7 +159,7 @@ function planProduction(S,f){
   f.atCap = f.plan>=f.capT-1e-6;
 }
 // --- take delivery of the reserved material for the units actually made: each reservation scaled to what was made
-function deliverMaterial(S,b,made){
+export function deliverMaterial(S,b,made){
   const R=recipeOf(b), g=materialOf(R), share=b.capT>1e-9?Math.min(1,made/b.capT):0;
   for(const e of b.from){
     const mat=e.amount*share; if(mat<=1e-12) continue;
@@ -166,14 +171,14 @@ function deliverMaterial(S,b,made){
 // --- does exporting pay? Only if the outside price (less haulage) covers what a unit's inputs cost; wages are paid anyway,
 // so they don't count today. When it doesn't pay, the business makes only what the town buys: idle staff, losses, and in
 // time layoffs. So flooding the outside market (which pushes its price down) stops paying.
-function noteExportPays(S,f){
+export function noteExportPays(S,f){
   const c=f.cost, inputs=c?c.total-(c.parts.labour||0):0, wp=worldBuyPrice(S,makesOf(f),f.quality)??0, pays=wp>=inputs;
   if(f.exportPays!==undefined && pays!==f.exportPays) decide(S,f, pays ? `Exporting again: the outside price ($${wp.toFixed(2)}) covers a unit's inputs ($${inputs.toFixed(2)})`
                                                                      : `Stopped exporting: the outside price ($${wp.toFixed(2)}) is below a unit's inputs ($${inputs.toFixed(2)})`);
   f.exportPays=pays; f.exportInputs=inputs;
 }
 // --- a business that can export makes all it can; the outside world buys whatever the town didn't, at the world price less haulage
-function exportOutput(S,f,made){
+export function exportOutput(S,f,made){
   const g=makesOf(f), toWorld=Math.max(0,made-(f.servedT||0));
   f.made=made;
   if(toWorld>0){ sell(S,f,'world',g,toWorld,worldBuyPrice(S,g,f.quality),f.quality); f.exportT=(f.exportT||0)+toWorld; }
@@ -181,7 +186,7 @@ function exportOutput(S,f,made){
 
 // --- buying a utility: the town's share of whatever is asked today, from the cheapest local utility with room, then the
 // outside world, then dearer local ones. Households can only take what they can pay for.
-function buyService(S,buyer,g,units){
+export function buyService(S,buyer,g,units){
   S.svcDemandT[g]+=units;
   const node=S.byId[buyer], wp=worldSellPrice(S,g)??Infinity, hh=node.kind==='household', sellers=S.svcSellers[g]||[];
   let want=units*S.avail[g], got=0, cost=0, local=0;
@@ -194,7 +199,7 @@ function buyService(S,buyer,g,units){
 }
 
 // --- every producer buys the rest of its recipe for what it made, divided by its yield: service units and qualityless imports
-function buyRecipe(S,f,made){
+export function buyRecipe(S,f,made){
   const R=recipeOf(f);
   for(const g in R.inputs){
     if(isMaterial(g)) continue;

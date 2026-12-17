@@ -1,8 +1,16 @@
 // pricing.js: Pricing: unit cost, the one pricing rule for every seller, and estimates for businesses that do not exist yet.
 
+import { formatPrice, percent, sum } from './util.js';
+import { EATEN_OUT, FOOD_SECTORS, GOODS, LOCAL_MATERIALS, RECIPES, SECTORS, SERVICES, SETTINGS, canExport, cuisineOf, inputYield, isExporter, isMaterial, linesOf, makesOf, materialOf, qualityIndex, recipeOf, satisfaction, secondaryOf, specRecipe } from './config.js';
+import { worldBuyPrice, worldSellPrice } from './world.js';
+import { decide, households, inputPrice, isService, rentals, sectorFirms, staffOf } from './queries.js';
+import { bestMaterial, labourAt100, materialSources, otherInputsPerUnit } from './production.js';
+import { foodBar, foodOptions, hadBefore, planFood, wantsOf } from './food.js';
+import { expectedWage } from './business.js';
+
 // Unit cost, worked out the same way for every seller: labour per unit (worker-days ÷ speed, at the wage), every other input
 // per unit at today's prices ÷ its yield; for a home, its daily upkeep.
-function unitCost(S,n,unitsOverride){
+export function unitCost(S,n,unitsOverride){
   const R=recipeOf(n), good=makesOf(n), units=Math.max(1, unitsOverride ?? n.servedEMA ?? 0), parts={};
   if(n.kind==='residence'){
     parts.parts=R.inputs.parts*worldSellPrice(S,'parts');      // a home's daily upkeep, by the quality it was built to
@@ -18,7 +26,7 @@ function unitCost(S,n,unitsOverride){
   return {total:sum(parts), parts, good};
 }
 // the material in one unit of output: what today's reservations cost per unit it could make; or the best sources if none
-function materialCostPerUnit(S,n,R,g){
+export function materialCostPerUnit(S,n,R,g){
   if((n.from||[]).length && n.capT>1e-9) return n.from.reduce((a,e)=>a+e.amount*e.price,0)/n.capT;
   const b=bestMaterial(S,R,g,n.speed||1,labourAt100(n,R),otherInputsPerUnit(S,R));
   return b ? b.perUnit : 0;
@@ -27,7 +35,7 @@ function materialCostPerUnit(S,n,R,g){
 // The same for every seller (firms, services and landlords):
 //   aim for cost × (1 + markup); go above it only when sold out; cut towards cost when under-used with a same-quality rival;
 //   never go below cost; move at most a small step a day. Sellers to the outside world take the world price for their quality.
-function setPrice(S,n){
+export function setPrice(S,n){
   const C=SETTINGS.pricing;
   const c=unitCost(S,n), target=c.total*(1+n.profile.markup); n.cost=c; n.target=target;
   // a business that can export never sells in town for less than exporting would bring it, nor for more than importing
@@ -61,7 +69,7 @@ function setPrice(S,n){
 }
 
 // --- estimates for a business that doesn't exist yet: its cost and price at a quality, with a given number of staff at 100% speed
-function estimateCost(S,sector,quality,profile,workers,spec){
+export function estimateCost(S,sector,quality,profile,workers,spec){
   const R=specRecipe(sector,quality,spec), probe={wage:expectedWage(S,profile), quality, speed:1}, g=materialOf(R);
   const labour100=labourAt100(probe,R), other=otherInputsPerUnit(S,R);
   let eff=1, material=0;
@@ -76,7 +84,7 @@ function estimateCost(S,sector,quality,profile,workers,spec){
 // What each quality would earn a day. Demand comes from the buyers' own rules:
 //   exporters sell all one worker makes; food firms ask each household's diet planner what it would buy at that price;
 //   material makers check which local buyers would find them the cheapest source. Never more than its size.
-function expectedProfit(S,sector,quality,profile,spec){
+export function expectedProfit(S,sector,quality,profile,spec){
   const est=estimateCost(S,sector,quality,profile,1,spec), makes=RECIPES[sector].makes, maxUnits=profile.size||Infinity;
   const nonLabour=est.variable-est.labour;
   let units;
@@ -88,7 +96,7 @@ function expectedProfit(S,sector,quality,profile,spec){
   const profit=units*(est.price-nonLabour)-workers*expectedWage(S,profile);
   return {quality, spec:spec||null, units, price:est.price, workers, profit};
 }
-function foodDemandAt(S,sec,quality,price,spec){
+export function foodDemandAt(S,sec,quality,price,spec){
   const good=RECIPES[sec].makes, meal=good===EATEN_OUT, probe={spec}, sd=secondaryOf(probe), q=satisfaction(quality);
   const cand=[{key:'candidate', sec, quality, spec:spec||null, good, firm:{}, price, q, trip:0, portion:1, home:!meal, out:meal, cuisine:meal?cuisineOf(probe):null, coffee:false, share:1}];
   if(sd) cand.push({key:'candidate2', sec, quality, spec:spec||null, good:sd.good, firm:{}, price:price*sd.share, q, trip:0, portion:0, home:false, out:false, cuisine:null, coffee:sd.good==='coffee', share:sd.share, secondary:true});
@@ -102,12 +110,12 @@ function foodDemandAt(S,sec,quality,price,spec){
   return d;
 }
 // a utility at this price sells what the town asks for, less what cheaper local utilities supply; nothing if the world is cheaper
-function utilityDemandAt(S,g,price){
+export function utilityDemandAt(S,g,price){
   if(price>(worldSellPrice(S,g)??Infinity)) return 0;
   const cheaper=sectorFirms(S,g).filter(f=>f.price<price).reduce((a,f)=>a+(f.capT||0),0);
   return Math.max(0,(S.svcDemand[g]||0)-cheaper);
 }
-function materialDemandAt(S,g,quality,price){
+export function materialDemandAt(S,g,quality,price){
   let d=0;
   for(const b of LOCAL_MATERIALS[g].boughtBy.flatMap(sec=>sectorFirms(S,sec))){
     const R=recipeOf(b), labour=labourAt100(b,R), other=otherInputsPerUnit(S,R), sp=b.speed||1, L=linesOf(R,g), units=Math.max(b.servedEMA||0,b.capT||0);
@@ -120,6 +128,6 @@ function materialDemandAt(S,g,quality,price){
   }
   return d;
 }
-function bestQuality(S,sector,profile){
+export function bestQuality(S,sector,profile){
   return (SECTORS[sector].qualities||[null]).map(t=>expectedProfit(S,sector,t,profile)).sort((a,b)=>b.profit-a.profit)[0];
 }

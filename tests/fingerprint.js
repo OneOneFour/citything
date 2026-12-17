@@ -1,8 +1,8 @@
 // Regression fingerprint: runs every scenario for several seeds and hashes the full daily state
 // (each node's cash, price, wage, job, home, quality). A refactor that changes no behaviour prints identical hashes.
 //   node tests/fingerprint.js [days=360] [seeds=5,9,13]
-const crypto=require('crypto');
-const C=require('../src/core.js');
+import crypto from 'node:crypto';
+import * as C from '../src/sim-node.js';
 const days=+process.argv[2]||360, seeds=(process.argv[3]||'5,9,13').split(',').map(Number);
 const plan={base:{}, crash:{150:'crash'}, energy:{150:'energy'}, farm:{60:'farm'}, twogroc:{100:'grocery'}, divers:{80:'workshop',90:'housing',100:'workshop',110:'housing',250:'crash'}, grow:{60:'housing',70:'housing',80:'workshop',90:'restaurant'}};
 const r=x=>x==null?'-':typeof x==='number'?(Number.isFinite(x)?x.toFixed(6):String(x)):String(x);

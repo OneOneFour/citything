@@ -1,5 +1,12 @@
 // food.js: Food and wants: what a household wants, the value-per-dollar diet planner, and shopping.
 
+import { EATEN_OUT, FOOD_SECTORS, RECIPES, SERVICES, SETTINGS, cuisineOf, qualityIndex, satisfaction, secondaryOf } from './config.js';
+import { worldQualities, worldSellPrice } from './world.js';
+import { sectorFirms, sellers } from './queries.js';
+import { sell, trade } from './ledger.js';
+import { appeal, sameKind, usualFirm, usualKey } from './choice.js';
+import { buyService } from './production.js';
+
 // GOODS carry TAGS of what they satisfy, each scaled by the quality's satisfaction q (config qualities):
 //   a bag of groceries   portion + home            a meal   portion + out + its cuisine (homestyle, french, asian)
 //   a cup of coffee      coffee                    (cafés sell cups beside meals: a second product from one kitchen)
@@ -12,11 +19,11 @@
 // Basic wellbeing counts the portions want (like the old food need); CONTENTMENT = points of all the other wants ÷ the most
 // they could be. Worker speed = (1 − share) × basic wellbeing + share × contentment (settings wellbeing.contentmentShare).
 
-const WANTS=SETTINGS.food.wants, WANT_KEYS=Object.keys(WANTS), EXPOSURE=SETTINGS.food.exposure;
-const curveOf=(c,x)=>{ x=Math.max(0,Math.min(1,x)); return c>1e-6 ? (1-Math.exp(-c*x))/(1-Math.exp(-c)) : x; };
-const periodDays=w=>w.per==='week'?7:1;
+export const WANTS=SETTINGS.food.wants, WANT_KEYS=Object.keys(WANTS), EXPOSURE=SETTINGS.food.exposure;
+export const curveOf=(c,x)=>{ x=Math.max(0,Math.min(1,x)); return c>1e-6 ? (1-Math.exp(-c*x))/(1-Math.exp(-c)) : x; };
+export const periodDays=w=>w.per==='week'?7:1;
 // what an option gives towards a want, per unit (before quality)
-function tagOf(o,w){
+export function tagOf(o,w){
   if(w.fills==='portion') return o.portion?1:0;
   if(w.fills==='home') return o.home?1:0;
   if(w.fills==='out') return o.out?1:0;
@@ -32,7 +39,7 @@ function tagOf(o,w){
 //   levelsMetAt, smoothed. It then stays possible.
 //   Its STRENGTH starts at exposure.start (starting households: 1) and grows by exposure.perUnit for each unit they
 //   consume, up to 1: you come to want what you've tried. Amount = strength × the household's own amount for it.
-function wantsOf(S,h){
+export function wantsOf(S,h){
   const list=[], mo=h.mealsOut, base={portions:h.portions, home:Math.max(0,h.portions-mo), out:mo, coffee:h.att.coffee*SETTINGS.food.mostCoffee};
   const cuisine={}; let ctot=0;
   for(const k of WANT_KEYS) if(WANTS[k].fills==='cuisine'){ cuisine[k]=h.att[k]*mo*7; ctot+=cuisine[k]; }
@@ -52,7 +59,7 @@ function wantsOf(S,h){
 
 // the ways to buy food today: for each kind of food, quality and speciality on sale, the household's usual place (and a
 // cup there, if it's a café); and groceries from out of town (plus one trip)
-function foodOptions(S,h){
+export function foodOptions(S,h){
   const opts=[];
   for(const sec of FOOD_SECTORS){
     const good=RECIPES[sec].makes, meal=good===EATEN_OUT;
@@ -72,7 +79,7 @@ function foodOptions(S,h){
 
 // The budget: enough for a basic diet (every portion from the cheapest food cooked at home), plus a share of the income left
 // after rent, services and that basic diet, plus a little of savings. Never more than the cash in hand.
-function foodBudget(S,h,home,opts){
+export function foodBudget(S,h,home,opts){
   const F=SETTINGS.food, N=h.portions;
   const fixed=(home.tenure==='rent'?home.price:0)+SERVICES.reduce((a,s)=>a+S.svcPrice[s],0);
   const atHome=opts.filter(o=>o.portion&&!o.out), pool=atHome.length?atHome:opts.filter(o=>o.portion);
@@ -84,7 +91,7 @@ function foodBudget(S,h,home,opts){
 
 // what a set of units is worth: Σ over wants of weight × amount × curve(fill). 'had' = quality-weighted units already
 // counted towards each want (earlier this week for weekly wants, earlier today otherwise).
-function wantsValue(W,had,units,opts){
+export function wantsValue(W,had,units,opts){
   let v=0;
   for(const x of W){ if(x.amount<=1e-9) continue;
     let got=had[x.key]||0; for(const o of opts){ const u=units[o.key]; if(u) got+=u*o.q*tagOf(o,x.w); }
@@ -100,7 +107,7 @@ function wantsValue(W,had,units,opts){
 //      save money are made when the money saved is worth more to them than the value lost. Repeat until nothing pays.
 // A trip out of town is paid once, if anything is bought outside. Returns units per option key.
 // (Internally each option is a vector of what one unit adds to each want, so a change is costed want by want.)
-function planFood(W,had,opts,portions,budget,bar){
+export function planFood(W,had,opts,portions,budget,bar){
   const A=W.filter(x=>x.amount>1e-9), n=A.length;
   const vec=opts.map(o=>A.map(x=>o.q*tagOf(o,x.w)));
   const got=A.map(x=>had[x.key]||0);
@@ -143,13 +150,13 @@ function planFood(W,had,opts,portions,budget,bar){
 }
 // The least value an extra dollar on food must buy for this household to pay it: its own draw (food.moneyValue, at
 // $100 a day of income), scaled by 100 ÷ its income, so a richer household upgrades more readily and a poorer one less.
-const foodBar=h=>h.moneyValue*100/Math.max(SETTINGS.food.incomeFloor, h.incomeEMA||0);
+export const foodBar=h=>h.moneyValue*100/Math.max(SETTINGS.food.incomeFloor, h.incomeEMA||0);
 // what counts already towards each want before today's shopping: the last 6 days for weekly wants
-function hadBefore(h,W){ const had={}; for(const x of W) if(x.w.per==='week') had[x.key]=(h.recent[x.key]||[]).reduce((a,b)=>a+b,0); return had; }
+export function hadBefore(h,W){ const had={}; for(const x of W) if(x.w.per==='week') had[x.key]=(h.recent[x.key]||[]).reduce((a,b)=>a+b,0); return had; }
 // the same, counting units whatever their quality (for ✓/✗ and for unlocking: a want is met when enough units were had)
-function countBefore(h,W){ const c={}; for(const x of W) if(x.w.per==='week') c[x.key]=((h.recentN||{})[x.key]||[]).reduce((a,b)=>a+b,0); return c; }
+export function countBefore(h,W){ const c={}; for(const x of W) if(x.w.per==='week') c[x.key]=((h.recentN||{})[x.key]||[]).reduce((a,b)=>a+b,0); return c; }
 
-function eat(S,h,home,room){
+export function eat(S,h,home,room){
   const W=wantsOf(S,h), opts=foodOptions(S,h), budget=foodBudget(S,h,home,opts), bar=foodBar(h);
   h.wantsToday=W;
   const had=hadBefore(h,W), cnt=countBefore(h,W), bought=[], outside={units:0, level:0}, turned={}, got={};   // got: units bought per option key
@@ -196,7 +203,7 @@ function eat(S,h,home,room){
 }
 
 // Today's points, want by want, for wellbeing and the household panel: got, amount, ✓/✗ and the one-line why not.
-function scoreWants(S,h,W,had,cnt,opts,turned,extra){
+export function scoreWants(S,h,W,had,cnt,opts,turned,extra){
   const wants=[]; let pts=0, max=0, hp=0, hmax=0;
   for(const x of W){
     const d=periodDays(x.w), g=had[x.key]||0, nU=cnt[x.key]||0;
@@ -218,7 +225,7 @@ function scoreWants(S,h,W,had,cnt,opts,turned,extra){
 }
 
 // One line for the household panel, e.g. "3 portions ✓ · 1 meal out ✓ · Asian 2/wk ✗ (nobody in town sells it)"
-function wantsLine(h){
+export function wantsLine(h){
   const f=h.needs&&h.needs.food; if(!f||!f.wants) return '';
   return f.wants.filter(w=>w.on&&w.amount>1e-6).map(w=>{
     const ok=w.n>=w.amount*0.95, wk=w.per==='week';
@@ -230,7 +237,7 @@ function wantsLine(h){
 // buy from the usual place for a kind of food first, then the most appealing others of the same kind with room left.
 // A secondary product (a cup at a café) takes its share of a meal's room in the kitchen.
 // Records when the usual place had to turn them away.
-function buyFood(S,h,o,units,maxSpend,room){
+export function buyFood(S,h,o,units,maxSpend,room){
   const pref=o.firm, sat=o.q, sh=o.share||1;
   const order=sectorFirms(S,o.sec).filter(f=>sameKind(f,o.quality,o.spec)).sort((a,b)=>(b===pref)-(a===pref)||appeal(S,h,b,sat)-appeal(S,h,a,sat));
   let left=units, cash=Math.max(0,Math.min(maxSpend,h.cash)), turned=false; const from=[];

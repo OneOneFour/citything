@@ -1,8 +1,19 @@
 // households.js: Households: a day's needs and wellbeing, and their slow decisions (jobs, shops, homes, leaving town), plus newcomers.
 
+import { formatPrice } from './util.js';
+import { RECIPES, SERVICES, SETTINGS, qualityGood, qualityLabel, satisfaction } from './config.js';
+import { newHousehold } from './town.js';
+import { decide, freeHomes, isOpen, isOwner, log, occupants, rentals, staffOf, vacancies, wealth } from './queries.js';
+import { categoryTotal, pay, withdraw } from './ledger.js';
+import { appeal, choose } from './choice.js';
+import { buyService } from './production.js';
+import { takeShelter } from './homes.js';
+import { WANTS, eat } from './food.js';
+import { maxWageOf } from './business.js';
+
 // ----- A household's day: shelter, services, food, then wellbeing ----------------------------------
 // Each need is met by units × quality satisfaction (services, which have no quality, count fully). Wellbeing is a smoothed average of the five needs.
-function householdDay(S,h,room){
+export function householdDay(S,h,room){
   const home=S.byId[h.home], n={};
   if(h.cash<SETTINGS.savings.cashInHand) withdraw(S,h,SETTINGS.savings.cashInHand-h.cash);   // keep some cash in hand while there are savings in the bank
   n.shelter=takeShelter(S,h,home);
@@ -27,14 +38,14 @@ function householdDay(S,h,room){
 
 
 // a household's daily cost of living: rent, one of each service and its cheapest diet cooked at home (as of yesterday)
-const livingCost=h=>{ const b=h.needs.food&&h.needs.food.budget; return Math.max(1, b ? b.fixed+b.basic : 40); };
+export const livingCost=h=>{ const b=h.needs.food&&h.needs.food.budget; return Math.max(1, b ? b.fixed+b.basic : 40); };
 // the daily chance an unemployed household leaves town: dailyChance when broke, falling as savings cover more days of living
-function leaveChance(h){
+export function leaveChance(h){
   const L=SETTINGS.migration.leaving;
   const c=L.discontentBoost*Math.max(0,0.5-(h.contentment??1))/0.5;   // a discontented household (contentment under 50%) is up to discontentBoost more likely to go
   return Math.max(L.minDailyChance, L.dailyChance*(1-wealth(h)/(L.cushionDays*livingCost(h))))*(1+c);
 }
-function householdDecisions(S,h){
+export function householdDecisions(S,h){
   const rng=S.rng, M=SETTINGS.migration;
   // the unemployed take the best-paid open job
   if(!h.job){
@@ -60,7 +71,7 @@ function householdDecisions(S,h){
 }
 
 // switch usual place (per kind and quality of food) when another is more appealing by more than the switching cost
-function reconsiderShops(S,h){
+export function reconsiderShops(S,h){
   for(const key in h.usual){
     const [sec,quality,spec]=key.split(':'), cur=S.byId[h.usual[key]]; if(!isOpen(cur)) continue;
     const nx=choose(S,h,sec,quality,cur,spec||null); if(!nx || nx===cur) continue;
@@ -72,7 +83,7 @@ function reconsiderShops(S,h){
 }
 
 // take an open job that pays enough more
-function reconsiderJob(S,h,justCut){
+export function reconsiderJob(S,h,justCut){
   if(!h.job) return;
   const cur=S.byId[h.job].wage;
   const better=vacancies(S).filter(f=>f.wage>=(1+SETTINGS.migration.betterJobPremium)*cur).sort((a,b)=>b.wage-a.wage)[0];
@@ -87,7 +98,7 @@ function reconsiderJob(S,h,justCut){
 
 // renters use the same appeal rule as for shops, with a bigger cost to move.
 // A full home they would have preferred counts as unmet demand, which lets its rent rise.
-function reconsiderHome(S,h){
+export function reconsiderHome(S,h){
   const home=S.byId[h.home]; if(home.tenure!=='rent') return;
   const val=r=>appeal(S,h,r,satisfaction(r.quality),0);
   const best=freeHomes(S).filter(r=>r!==home).sort((a,b)=>val(b)-val(a))[0];
@@ -99,7 +110,7 @@ function reconsiderHome(S,h){
 }
 
 // jobs pull people in; if every home is full, landlords see that as unmet demand
-function arrivals(S){
+export function arrivals(S){
   const M=SETTINGS.migration, v=vacancies(S), fh=freeHomes(S);
   if(v.length && !fh.length) for(const r of rentals(S)) r.unmetT=(r.unmetT||0)+M.fullHomesUnmet;
   // each open job has its own chance a day of drawing someone in (one newcomer a day at most)
