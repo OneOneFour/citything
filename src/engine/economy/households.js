@@ -18,7 +18,7 @@ import { appeal, choose, placeTripScore } from './choice.js';
 import { buyService } from './production.js';
 import { affordableHomes, homeCostADay, takeShelter } from './homes.js';
 import { finishShoppingDay, householdScore, planShoppingDay } from './shopping.js';
-import { trimPantryToCap } from './pantry.js';
+import { raiseStockpile, trimPantryToCap } from './pantry.js';
 import { affordableWage } from './business.js';
 
 // ----- A household's day: its home and utilities and its plan at the rollover, then wellbeing at the next ----------
@@ -90,7 +90,8 @@ export function planHouseholdShopping(town, household) {
  * wellbeing updated. Each unit counts by its quality's satisfaction. A person's wellbeing is a smoothed average of
  * their basic needs (the home's, shared, and their own food), blended with a share of their contentment (their other
  * wants, and a share for how their trips have felt: travel satisfaction); the household's wellbeing and contentment
- * are its people's means.
+ * are its people's means. If anyone went without food, everyone in the household keeps more at home from then on
+ * (raiseStockpile).
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household ending its day (it planned its day at the last rollover)
@@ -101,6 +102,7 @@ export function finishHouseholdDay(town, household) {
   const amounts = household.basket.homeAmounts;
   const shopping = finishShoppingDay(town, household);
   household.shopping = shopping;
+  raiseStockpilesAfterHunger(town, household, shopping.wentWithout);
 
   // the home's needs, scored once: everyone living there shares them
   const homeScores = {};
@@ -172,6 +174,30 @@ export function finishHouseholdDay(town, household) {
     const fill = fillByLevel[level].filled / fillByLevel[level].count;
     const previous = household.levelFill[level] ?? fill;
     household.levelFill[level] = previous + (fill - previous) / smoothingDays;
+  }
+}
+
+/**
+ * When anyone in a household went without food today (short of their hunger need, for whatever reason), each of its
+ * people's stockpiling preference rises (raiseStockpile: at most once a day each).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @param {Array<{person: string, need: string}>} wentWithout - who went without what today (shopping.wentWithout)
+ * @returns {void}
+ */
+function raiseStockpilesAfterHunger(town, household, wentWithout) {
+  const hungry = (wentWithout || []).find(entry => entry.need === 'hunger');
+  if (!hungry) {
+    return;
+  }
+  const hungryPerson = town.byId[hungry.person];
+  let why = 'someone at home went without food';
+  if (hungryPerson) {
+    why = `${hungryPerson.name} went without food`;
+  }
+  for (const person of membersOf(town, household)) {
+    raiseStockpile(town, person, why);
   }
 }
 

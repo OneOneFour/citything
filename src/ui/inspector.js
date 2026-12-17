@@ -12,7 +12,7 @@ import {
   openingHours, people, peopleOutOfWork, personPosition, productOf, propertiesLabel, qualityIndex, recipeOf, staffInNow,
   staffOf, staffSpeed, storageCap, sum, timeOfDayText, upkeepPerHome, vacancies, wealth, isStorable, madeSoFarAt, stockAt,
   sellsFromStock, cooksToOrder, serviceCapacity, lineVisitors, tripOf, plansOf, pantryCap,
-  stockByQualityAt, listByQuality, goodsHeld, goodTotal, oldStockPrice, inventoryTotal,
+  stockByQualityAt, listByQuality, goodsHeld, goodTotal, oldStockPrice, inventoryTotal, daysText,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -1978,7 +1978,7 @@ function pantryTable(household) {
     }
   }
   const label = `${goodBadge('groceries', null)} Groceries at home`;
-  const title = 'The pantry: cooking uses it up each night, and the shopper fills it when it runs low';
+  const title = 'The pantry: cooking uses it up each night, and the shopper tops it up when it runs low';
   const rows = storeRows(label, title, held, pantryCap(town, household), {});
   let setAside = '';
   const basket = household.basket;
@@ -1988,7 +1988,14 @@ function pantryTable(household) {
       setAside = ` · ${shortNumber(units)} set aside for tonight’s cooking`;
     }
   }
-  const note = `<p class="facts">Cooking uses them up each night, and the shopper fills the pantry when it runs low${setAside}</p>`;
+  const preferences = membersOf(town, household).filter(person => person.stockpileDays != null).map(function (person) {
+    return `${person.name} ${daysText(person.stockpileDays)}`;
+  });
+  let keeps = '';
+  if (preferences.length) {
+    keeps = ` (they like to keep: ${preferences.join(', ')} of food; the shopper’s own choice counts)`;
+  }
+  const note = `<p class="facts">Cooking uses them up each night, and when it runs low the shopper tops it up to the days of food they like to keep${keeps}${setAside}</p>`;
   return `<table class="ledger kept">${rows}</table>${note}`;
 }
 
@@ -2209,7 +2216,8 @@ function basicNeedBars(household, basics) {
 /**
  * A household's people, one row each: their face for their wellbeing, their name, then their job and wage, or
  * "looking for work", and what they're doing right now; then, for each, their wellbeing, how their trips have felt
- * (travel satisfaction, and their last trip), what they're still to go out for today, and their own wants today.
+ * (travel satisfaction, and their last trip), how much food they like to keep at home, what they're still to go out
+ * for today, and their own wants today.
  *
  * @param {Household} household - the household
  * @returns {string} the HTML
@@ -2232,9 +2240,28 @@ function membersBlock(household) {
     if (wants) {
       wantsText = ` · wants ${wants}`;
     }
-    return `<b>${person.name}</b>: ${percentText(person.wb)} wellbeing (also how fast they work) · ${travelText(person)}${errandsText(person)}${wantsText}`;
+    return `<b>${person.name}</b>: ${percentText(person.wb)} wellbeing (also how fast they work) · ${travelText(person)} · ${stockpileText(person)}${errandsText(person)}${wantsText}`;
   });
   return `<h3>People</h3><ul class="wk">${rows}</ul>${facts(lines)}`;
+}
+
+/**
+ * How much food a person likes to keep at home (their stockpiling preference, step 2c-4a), and why it last rose: "likes
+ * to keep 2.5 days of food at home (up on day 12: Market Hall was sold out)". When they do the grocery run, it sets how
+ * far they top the pantry up.
+ *
+ * @param {Person} person - the person
+ * @returns {string} the HTML
+ */
+function stockpileText(person) {
+  if (person.stockpileDays == null) {
+    return '';
+  }
+  let why = '';
+  if (person.stockpileRaisedDay != null && person.stockpileWhy) {
+    why = ` (up on day ${person.stockpileRaisedDay}: ${person.stockpileWhy})`;
+  }
+  return `likes to keep <b>${daysText(person.stockpileDays)}</b> of food at home${why}`;
 }
 
 /**

@@ -1,8 +1,10 @@
 // People's days (step 2c-3): a full place makes someone wait where they are and try again, which spoils their travel
 // satisfaction; a sold-out place turns them away when they decide to go (before any walk), and the household plans
 // again; staff out at lunch don't slow a line's service; the pantry never holds more than its cap and cooking uses it
-// up; every purchase has a trip that gets there (nothing is bought unseen); and workers on an early shift set off when
-// they need to, even before the rollover, and are in by the opening with no jump.
+// up; every purchase has a trip that gets there (nothing is bought unseen); workers on an early shift set off when
+// they need to, even before the rollover, and are in by the opening with no jump; and each person's grocery
+// stockpiling preference (step 2c-4a) stays between 1 and 4 days, sets the run's target, rises after a sell-out and
+// drifts back down after a week without one.
 //   node tests/people.js
 import * as C from '../src/engine-node.js';
 
@@ -103,7 +105,9 @@ function checkFullPlaceWaits() {
   check(setOffInTime, `${person.name} set off at ${setOffAt === null ? 'never' : C.timeOfDayText(setOffAt)}, not soon before room came free at ${C.timeOfDayText(fullUntil)} (a ${Math.round(walk)}-minute walk)`);
   check(person.trip.arrived, `${person.name} never got to the diner`);
   check(person.lastTrip && person.lastTrip.waited >= shortestWait, `the trip's wait wasn't counted (${person.lastTrip && person.lastTrip.waited})`);
-  check(person.travel < travelBefore - 0.1, `travel satisfaction ${travelBefore.toFixed(2)} → ${person.travel.toFixed(2)} after an hour's wait`);
+  // the trip itself scores low, and moves their figure a fifth of the way down (however good it was before)
+  check(person.lastTrip && person.lastTrip.score < 0.5, `a trip with a long wait scored ${person.lastTrip && person.lastTrip.score}`);
+  check(person.travel < travelBefore - 0.05, `travel satisfaction ${travelBefore.toFixed(2)} → ${person.travel.toFixed(2)} after an hour's wait`);
   console.log(`riverside s5: ${person.name} waited ${waitedAtHome} minutes at home for a full diner, set off at ${C.timeOfDayText(setOffAt)}, travel satisfaction ${travelBefore.toFixed(2)} → ${person.travel.toFixed(2)}`);
 }
 
@@ -351,15 +355,89 @@ function checkEarlyShift() {
   }
 }
 
+// ----- 7. personal stockpiling: in range, the shopper's target, up after a sell-out, down after a quiet week ----------
+
+/**
+ * Each person's stockpiling preference: drawn between daysFrom and daysTo (and not all the same); the run's target is
+ * the shopper's preference × today's cooking, never past the cap; a rise is half a day, once a day, never past the
+ * top; a week without one lets it drift down; a grocery that sells out raises its shoppers' preferences; and through
+ * a run every preference stays in range.
+ *
+ * @returns {void}
+ */
+function checkStockpiling() {
+  const stockpile = C.SETTINGS.pantry.stockpile;
+  const town = townAfter(21, 'riverside', 3);
+  const everyone = C.people(town);
+  const drawn = new Set(everyone.map(person => person.stockpileDays.toFixed(3)));
+  check(drawn.size > everyone.length / 2, `only ${drawn.size} different preferences among ${everyone.length} people`);
+  for (const person of everyone) {
+    check(person.stockpileDays >= stockpile.daysFrom && person.stockpileDays <= stockpile.daysTo, `${person.name} likes to keep ${person.stockpileDays} days`);
+  }
+
+  // the target: the shopper's own preference × today's cooking, at most the pantry's cap
+  const household = C.households(town).find(candidate => C.pantryCap(town, candidate) >= 12);
+  const shopper = C.membersOf(town, household)[0];
+  shopper.stockpileDays = 2;
+  check(C.stockpileTarget(town, household, shopper, 3) === 6, 'a shopper keeping 2 days of 3 bags a day should want 6 free');
+  check(C.stockpileTarget(town, household, shopper, 0) === 2, 'with no cooking planned today the target still counts a bag a day');
+  shopper.stockpileDays = 4;
+  check(C.stockpileTarget(town, household, shopper, 10) === C.pantryCap(town, household), 'the target went past the pantry cap');
+
+  // a rise: half a day, once a day, never past the top; a quiet week brings it down
+  shopper.stockpileDays = 2;
+  shopper.stockpileRaisedDay = null;
+  check(C.raiseStockpile(town, shopper, 'test') && Math.abs(shopper.stockpileDays - 2.5) < 1e-9, 'a sell-out did not raise the preference by half a day');
+  check(!C.raiseStockpile(town, shopper, 'test again') && Math.abs(shopper.stockpileDays - 2.5) < 1e-9, 'the preference rose twice in a day');
+  C.driftStockpile(town, shopper);
+  check(Math.abs(shopper.stockpileDays - 2.5) < 1e-9, 'the preference drifted down in the week it rose');
+  shopper.stockpileRaisedDay = town.day - 7;
+  C.driftStockpile(town, shopper);
+  check(Math.abs(shopper.stockpileDays - 2.4) < 1e-9, `a quiet week should take it to 2.4 days, not ${shopper.stockpileDays}`);
+  shopper.stockpileDays = stockpile.daysTo;
+  shopper.stockpileRaisedDay = null;
+  C.raiseStockpile(town, shopper, 'test');
+  check(shopper.stockpileDays === stockpile.daysTo, 'the preference went past the top');
+
+  // a grocery with nothing on its shelves all day: the shoppers who find it sold out keep more at home
+  const grocery = C.productionLines(town).find(line => C.isOpen(line) && C.productOf(line) === 'groceries');
+  for (const person of C.people(town)) {
+    person.stockpileDays = 1.5;
+    person.stockpileRaisedDay = null;
+  }
+  grocery.outputStock = {};
+  grocery.capWork = 0;
+  grocery.workRate = 0;
+  grocery.workStart = 0;
+  grocery.makeTarget = 0;
+  const raisedBefore = town.day;
+  C.advanceMinutes(town, 20 * 60 - C.minuteOfDay(town.clock));
+  const raised = C.people(town).filter(person => person.stockpileRaisedDay === raisedBefore && /sold out/.test(person.stockpileWhy || ''));
+  check(raised.length > 0, 'nobody who found the grocery sold out keeps more at home now');
+  for (const person of raised) {
+    check(Math.abs(person.stockpileDays - 2) < 1e-9, `${person.name} should keep 2 days after the sell-out, keeps ${person.stockpileDays}`);
+  }
+
+  // through 120 days every preference stays in range
+  for (let day = 0; day < 120; day++) {
+    C.step(town);
+  }
+  for (const person of C.people(town)) {
+    check(person.stockpileDays >= stockpile.daysFrom - 1e-9 && person.stockpileDays <= stockpile.daysTo + 1e-9, `${person.name} likes to keep ${person.stockpileDays} days after 120 days`);
+  }
+  console.log(`riverside s21: ${raised.length} shoppers keep more at home after finding the grocery sold out; preferences stay between ${stockpile.daysFrom} and ${stockpile.daysTo} days`);
+}
+
 checkFullPlaceWaits();
 checkSoldOutTurnsAwayAtDecision();
 checkLunchDoesNotSlowService();
 checkPantry();
 checkNoUnseenVisits();
 checkEarlyShift();
+checkStockpiling();
 
 if (failures) {
   console.log(`${failures} of ${checks} people checks failed`);
   process.exit(1);
 }
-console.log(`OK: ${checks} people checks: a full place makes people wait and spoils the trip, a sold-out place turns them away when they decide, lunch doesn't slow service, pantries stay within their caps and are cooked from, nothing is bought unseen, and early shifts set off in time.`);
+console.log(`OK: ${checks} people checks: a full place makes people wait and spoils the trip, a sold-out place turns them away when they decide, lunch doesn't slow service, pantries stay within their caps and are cooked from, nothing is bought unseen, early shifts set off in time, and stockpiling preferences stay in range, set the run's target, rise after a sell-out and drift back.`);

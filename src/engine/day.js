@@ -20,7 +20,7 @@ import {
 } from './economy/production.js';
 import { settleMaking, startMaking } from './economy/making.js';
 import { morningPlanMinute, planDueHouseholds, wakeDuePeople } from './economy/people.js';
-import { cookFromPantry } from './economy/pantry.js';
+import { cookFromPantry, driftStockpile } from './economy/pantry.js';
 import { maintainHomes, renovations } from './economy/homes.js';
 import { arrivals, finishHouseholdDay, householdDecisions, startHouseholdDay } from './economy/households.js';
 import { setPrice } from './economy/pricing.js';
@@ -503,20 +503,31 @@ function slowReviewsFor(town, midnight) {
 }
 
 /**
- * The day's tendencies, in order of time: each agent whose day of the cycle it is (tendencySlotOf). For now there is
- * one, the outside culture's drift (the town's); people's own slow drifts, when there are any, join the same list.
+ * The day's tendencies, in order of time (ties: the town first, then in the order the town's nodes were made): each
+ * agent whose day of the cycle it is (tendencySlotOf): the outside culture's drift (the town's), and each person's own
+ * slow drift (step 2c-4a: their stockpiling preference, driftStockpile).
  *
  * @param {Town} town - the simulation state
  * @param {number} midnight - the clock reading of the day's midnight
- * @returns {Array<{at: number, id: string}>} the tendencies due today
+ * @returns {Array<{at: number, id: string, order: number}>} the tendencies due today
  */
 function tendenciesFor(town, midnight) {
   const every = Math.max(1, SETTINGS.clock.tendenciesEveryDays);
   const due = [];
   const slot = tendencySlotOf(TOWN_AGENT);
   if (town.day % every === slot.day) {
-    due.push({ at: clockInDay(midnight, slot.minute), id: TOWN_AGENT });
+    due.push({ at: clockInDay(midnight, slot.minute), id: TOWN_AGENT, order: -1 });
   }
+  town.nodes.forEach(function (node, order) {
+    if (node.kind !== 'person' || node.gone) {
+      return;
+    }
+    const personSlot = tendencySlotOf(node.id);
+    if (town.day % every === personSlot.day) {
+      due.push({ at: clockInDay(midnight, personSlot.minute), id: node.id, order });
+    }
+  });
+  due.sort((a, b) => a.at - b.at || a.order - b.order);
   return due;
 }
 
@@ -538,9 +549,28 @@ export function slowStep(town, clock) {
     slowReview(town, review.id);
   }
   while (today.nextTendency < today.tendencies.length && today.tendencies[today.nextTendency].at <= clock) {
+    const tendency = today.tendencies[today.nextTendency];
     today.nextTendency++;
-    // the outside culture drifts a whole cycle's worth at once
+    tendencyOf(town, tendency.id);
+  }
+}
+
+/**
+ * One agent's tendency (about weekly): the town's is the outside culture's drift, a whole cycle's worth at once; a
+ * person's is their stockpiling preference drifting back down after a week without a shortage (driftStockpile).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} id - the agent's id, or 'town'
+ * @returns {void}
+ */
+function tendencyOf(town, id) {
+  if (id === TOWN_AGENT) {
     updateCulture(town, Math.max(1, SETTINGS.clock.tendenciesEveryDays));
+    return;
+  }
+  const node = town.byId[id];
+  if (node && !node.gone && node.kind === 'person') {
+    driftStockpile(town, node);
   }
 }
 

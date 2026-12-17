@@ -695,7 +695,7 @@ function itemsOfPlan(personIds, plan) {
 /**
  * What a unit bought out of town costs a household in time: the walk to the road out and back, in hours, × its
  * hourly income (its daily income ÷ pantry.roadOut.hoursOfIncome) × timeCostShare, shared over a full pantry's worth
- * of units (a run to the road out fills the pantry). The planner adds it to out-of-town prices; nobody pays it.
+ * of units (the most one run can bring home). The planner adds it to out-of-town prices; nobody pays it.
  *
  * @param {Town} town - the simulation state
  * @param {object} household - the household
@@ -827,14 +827,16 @@ export function handOutToItems(basket, option, units, items) {
  * @param {number} [maxSpend] - the most to spend (default: all the cash)
  * @param {boolean} [countTurnedAway] - false: a usual place that can't serve them all doesn't count it as unmet
  *   (topping up the pantry, which can wait); default true
- * @returns {{units: number, from: Array<{id: string, good: string, quality: string|null, units: number}>}} the units
- *   got, and where from (id 'world' for out of town)
+ * @returns {{units: number, from: Array<{id: string, good: string, quality: string|null, units: number}>,
+ *   soldOut: boolean}} the units got, where from (id 'world' for out of town), and whether the usual place had fewer
+ *   on sale than they could afford (they found it sold out)
  */
 export function buyOption(town, household, basket, option, wanted, clock, maxSpend, countTurnedAway) {
   const cashBefore = household.cash;
   const spendable = Math.max(0, Math.min(household.cash, maxSpend ?? household.cash));
   let units = 0;
   let from = [];
+  let soldOut = false;
   if (!option.firm) {
     const price = option.tradePrice ?? option.price;
     units = Math.min(wanted, wholeUnitsFor(spendable, price));
@@ -848,6 +850,7 @@ export function buyOption(town, household, basket, option, wanted, clock, maxSpe
     const purchase = buyFromPlaces(town, household, option, wanted, spendable, clock, countTurnedAway);
     units = purchase.bought;
     from = purchase.from;
+    soldOut = purchase.soldOut;
     if (purchase.turned) {
       basket.turnedAway[option.key] = true;
     }
@@ -855,7 +858,7 @@ export function buyOption(town, household, basket, option, wanted, clock, maxSpe
   basket.bought.push(...from);
   basket.unitsBought[option.key] = (basket.unitsBought[option.key] || 0) + units;
   basket.moneyLeft -= cashBefore - household.cash;
-  return { units, from };
+  return { units, from, soldOut };
 }
 
 /**
@@ -1119,8 +1122,9 @@ export function wholeUnitsFor(money, price) {
  * @param {number} clock - the moment of the purchase, as a clock reading
  * @param {boolean} [countTurnedAway] - false: units the usual place can't sell aren't counted as unmet on it (and
  *   don't count as turned away); default true
- * @returns {{bought: number, from: Array<object>, turned: boolean}} the units bought, one {id, good, quality, units}
- *   per place bought from (id: its line's), and whether the usual place turned them away
+ * @returns {{bought: number, from: Array<object>, turned: boolean, soldOut: boolean}} the units bought, one {id, good,
+ *   quality, units} per place bought from (id: its line's), whether the usual place turned them away (counted as unmet
+ *   on it), and whether it had fewer on sale than they could afford, counted or not
  */
 export function buyFromPlaces(town, household, option, units, maxSpend, clock, countTurnedAway) {
   if (option.oldStock) {
@@ -1155,6 +1159,7 @@ export function buyFromPlaces(town, household, option, units, maxSpend, clock, c
   let unitsLeft = units;
   let cash = Math.max(0, Math.min(maxSpend, household.cash));
   let turned = false;
+  let soldOut = false;
   const from = [];
   for (const place of places) {
     if (unitsLeft <= 1e-6 || cash <= 1e-6) {
@@ -1163,9 +1168,12 @@ export function buyFromPlaces(town, household, option, units, maxSpend, clock, c
     // whole units only: as many as the money buys, and as many whole ones as the place has on sale now
     const affordable = Math.min(unitsLeft, wholeUnitsFor(cash, place.price));
     const onSale = unitsOnSale(town, place, clock);
-    if (place === usualPlace && onSale < affordable - 1e-6 && countTurnedAway !== false) {
-      turned = true;
-      place.unmetT += affordable - onSale;
+    if (place === usualPlace && onSale < affordable - 1e-6) {
+      soldOut = true;
+      if (countTurnedAway !== false) {
+        turned = true;
+        place.unmetT += affordable - onSale;
+      }
     }
     const canBuy = Math.min(affordable, onSale);
     if (canBuy > 0) {
@@ -1175,7 +1183,7 @@ export function buyFromPlaces(town, household, option, units, maxSpend, clock, c
       from.push({ id: place.id, good: option.good, quality: place.quality, units: canBuy });
     }
   }
-  return { bought: units - unitsLeft, from, turned };
+  return { bought: units - unitsLeft, from, turned, soldOut };
 }
 
 /**
