@@ -24,7 +24,7 @@ Time runs on a clock of game minutes, shown in the top bar with the day. At the 
 | `src/shell.html` | Page structure and styles, with an `/*APP*/` placeholder for the script |
 | `src/engine-node.js` | The simulation for Node: reads `config/` (via `src/node-config.js`), then loads `src/engine/` |
 | `build.js` | Bundles `src/ui/main.js` and the simulation with esbuild, with the config built in, into `tiny-town.html` |
-| `tests/` | Scenario runs, the map and traffic checks, the regression fingerprint, and a headless-Chrome smoke test of the page |
+| `tests/` | Scenario runs, the map, traffic and needs checks, the regression fingerprint, the balance report, and a headless-Chrome smoke test of the page |
 
 ## Set up and build
 
@@ -41,10 +41,11 @@ All the model's numbers are in `config/`: recipes per quality, the business cata
 
 ## Test it
 
-    npm test                              # every scenario for two years, seed 5, checking money is conserved; then the map and traffic checks
+    npm test                              # every scenario for two years, seed 5, checking money is conserved; then the map, traffic and needs checks
     node tests/space.js                   # just the map checks: starting lots, finding new lots, buildingAt
     node tests/traffic.js [days]          # just the traffic checks: routes keep to roads, workers in by opening, positions
                                           # sensible and repeatable, and the minutes clock runs the same economy as step()
+    node tests/needs.js                   # just the needs checks: per-person planning, round-robin, who went without, personal attitudes
     node tests/scenarios.js 9 crash       # one scenario, another seed
     npm run fingerprint                   # hashes of the full daily state, for refactors
     npm run smoke                         # build, open the page in headless Chrome, check it runs without errors, people walk and move

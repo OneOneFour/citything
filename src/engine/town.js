@@ -1,5 +1,5 @@
 // town.js: Building a town: createTown from config/town.jsonc, and constructors for businesses (with their production
-// lines), homes and households (singles and couples, with their attitudes, and their people with their traits).
+// lines), homes and households (singles and couples, and their people, each with their own traits and attitudes).
 
 import { makeRng } from './core/util.js';
 import {
@@ -8,11 +8,13 @@ import {
 } from './core/config.js';
 import {
   ATTITUDES, ATTITUDE_KEYS, CULTURE, HOUSEHOLD_KINDS, HOUSEHOLD_MIX, NEEDS, NEED_KEYS, TRAITS, TRAIT_KEYS, UNLOCKING,
-  combinedTraits, fullAmounts,
+  combinedTraits, homeNeedAmounts,
 } from './economy/needs.js';
 import { ProductionLine, TownIndex, makeEntity } from './core/entities.js';
 import { WORLD_INDEX_NAMES, exportPrice, importPrice } from './economy/market.js';
-import { households, isUtility, linesMaking, log, productionLines, residences, staffOf } from './core/queries.js';
+import {
+  households, isUtility, linesMaking, log, membersOf, people, productionLines, residences, staffOf,
+} from './core/queries.js';
 import { resetFlows } from './core/ledger.js';
 import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space.js';
 import { estimateCost, unitCost } from './economy/pricing.js';
@@ -127,10 +129,14 @@ export function createTown(seed, townKey) {
     const jobId = householdConfig.job ? firmsByRef[householdConfig.job].lines[0].id : null;
     return newHousehold(town, homeId, jobId, householdConfig.cash);
   });
-  // the starting town is settled: its needs are full strength
+  // the starting town is settled: everyone's needs are full strength
   for (const household of startingHouseholds) {
     household.since = -UNLOCKING.startingDaysInTown;
-    for (const key of NEED_KEYS) household.strength[key] = 1;
+    for (const person of membersOf(town, household)) {
+      for (const key of NEED_KEYS) {
+        person.strength[key] = 1;
+      }
+    }
   }
 
   /**
@@ -199,7 +205,7 @@ function guessUtilityDemand(town) {
     town.svcDemand[utility] = 0;
   }
   for (const household of households(town)) {
-    const amounts = fullAmounts(household, town.byId[household.home]);
+    const amounts = homeNeedAmounts(town.byId[household.home]);
     for (const need of NEEDS) {
       if (need.buying === 'utility') {
         town.svcDemand[need.goods[0]] += amounts[need.key] * STARTING_UTILITY_DEMAND_PER_HOUSEHOLD_USE;
@@ -385,9 +391,9 @@ export function newHome(town, details) {
   return home;
 }
 
-// --- attitudes (needs.jsonc attitudes): each household draws a liking in [0,1] per item, logistic(m + spread·normal),
-// where m blends the outside culture with the town's residents (needs.jsonc culture). The outside culture random-walks
-// slowly (updateCulture).
+// --- attitudes (needs.jsonc attitudes): each person draws their own liking in [0,1] per item,
+// logistic(m + spread·normal), where m blends the outside culture with the town's residents (needs.jsonc culture). The
+// outside culture random-walks slowly (updateCulture).
 
 /**
  * The log-odds of a probability (kept away from 0 and 1 so it stays finite).
@@ -450,26 +456,26 @@ export function updateCulture(town) {
 }
 
 /**
- * The town's residents' mean liking for each item, or the mean of its logit (the residents' typical liking, which
- * newcomers blend in; blending the logit of the plain mean would ratchet medians towards ½ generation after
- * generation). The starting town (day 0) draws from the outside culture instead.
+ * The town's residents' mean liking for each item (over everyone living in town), or the mean of its logit (the
+ * residents' typical liking, which newcomers blend in; blending the logit of the plain mean would ratchet medians
+ * towards ½ generation after generation). The starting town (day 0) draws from the outside culture instead.
  *
  * @param {Town} town - the simulation state
  * @param {boolean} [inLogits] - true for the mean of the logits, false for the plain mean
  * @returns {Object<string, number>|null} the mean per attitude, or null on day 0 or with no residents
  */
 export function residentMeans(town, inLogits) {
-  const residents = households(town);
+  const residents = people(town);
   // the starting town draws from the outside culture
   if (!residents.length || town.day === 0) return null;
   const means = {};
   for (const key of ATTITUDE_KEYS) {
     let total = 0;
-    for (const household of residents) {
+    for (const person of residents) {
       if (inLogits) {
-        total += logit(household.att[key]);
+        total += logit(person.att[key]);
       } else {
-        total += household.att[key];
+        total += person.att[key];
       }
     }
     means[key] = total / residents.length;
@@ -478,8 +484,8 @@ export function residentMeans(town, inLogits) {
 }
 
 /**
- * A newcomer's attitudes: for each item, a liking drawn around a blend of the outside culture and the residents'
- * typical liking (residentsPull), spread by the item's spread.
+ * A newcomer's attitudes (one person's): for each item, a liking drawn around a blend of the outside culture and the
+ * residents' typical liking (residentsPull), spread by the item's spread.
  *
  * @param {Town} town - the simulation state
  * @returns {Object<string, number>} the liking for each item, from 0 to 1
@@ -511,12 +517,12 @@ export function randomWholeNumber(town, range) {
 
 /**
  * Draws one of a person's traits (needs.jsonc traits): a whole number in a range, a count of another trait's units
- * that come up with a chance (their household's attitude), or a log-uniform number in a range.
+ * that come up with a chance (one of their own attitudes), or a log-uniform number in a range.
  *
  * @param {Town} town - the simulation state (for its random numbers)
  * @param {object} trait - the trait's entry in needs.jsonc
  * @param {Object<string, number>} traits - the person's traits drawn so far
- * @param {Object<string, number>} attitudes - their household's attitudes (when the trait uses one)
+ * @param {Object<string, number>} attitudes - their own attitudes (when the trait uses one)
  * @returns {number} the draw
  */
 export function drawTrait(town, trait, traits, attitudes) {
@@ -565,21 +571,27 @@ export function householdName(members) {
 }
 
 /**
- * Add a new person to the town, in a household. They draw their traits (needs.jsonc: how many portions they eat a day,
- * how many of them they eat out, how much they value money) in order; a trait drawn with a chance uses their
- * household's attitudes.
+ * Add a new person to the town, in a household, with their own attitudes (drawn beforehand: see newHousehold). They
+ * draw their traits (needs.jsonc: how many portions they eat a day, how many of them they eat out, how much they value
+ * money) in order; a trait drawn with a chance uses their own attitudes. Each person keeps their own needs' state:
+ * what they've unlocked (unlocked: the day, by need key), how strongly they want each (strength), their last 6 days of
+ * weekly needs (recent, quality-weighted, and recentN, in units), and their wellbeing and contentment.
  *
  * @param {Town} town - the simulation state
- * @param {Household} household - the household they belong to (its attitudes already drawn)
+ * @param {Household} household - the household they belong to
  * @param {string|null} job - the id of the production line they work at, or null while looking for work
+ * @param {Object<string, number>} attitudes - their liking for each item, from 0 to 1 (from drawAttitudes)
  * @returns {Person} the new person
  */
-export function newPerson(town, household, job) {
+export function newPerson(town, household, job, attitudes) {
   const traits = {};
   for (const key of TRAIT_KEYS) {
-    traits[key] = drawTrait(town, TRAITS[key], traits, household.att);
+    traits[key] = drawTrait(town, TRAITS[key], traits, attitudes);
   }
-  const person = town.add({ kind: 'person', name: town.newName(), household: household.id, job, traits });
+  const person = town.add({
+    kind: 'person', name: town.newName(), household: household.id, job, traits, att: attitudes,
+    unlocked: {}, strength: {}, recent: {}, recentN: {}, wb: STARTING_WELLBEING, contentment: 1,
+  });
   if (job) {
     person.jobSince = town.day;
   }
@@ -588,9 +600,10 @@ export function newPerson(town, household, job) {
 
 /**
  * Add a new household to the town: one or two adults, by its makeup (a kind from the household mix, drawn unless
- * given). The household draws its attitudes (shared tastes), then each adult is added with their own traits; the
- * household's traits are theirs combined. The first adult takes the job given; a second adult starts out looking for
- * work.
+ * given). Each adult draws their own attitudes (all of them before anyone is added, so a couple's second adult doesn't
+ * count the first as a resident), then each is added with their own traits; the household's traits are theirs
+ * combined (only the value of money is used, for its one budget). The first adult takes the job given; a second adult
+ * starts out looking for work.
  *
  * @param {Town} town - the simulation state
  * @param {string} home - the id of the home it lives in
@@ -602,11 +615,14 @@ export function newPerson(town, household, job) {
 export function newHousehold(town, home, job, cash, makeup) {
   const householdMakeup = makeup || drawHouseholdMakeup(town);
   const size = HOUSEHOLD_MIX[householdMakeup].adults;
-  const att = drawAttitudes(town);
+  const attitudes = [];
+  for (let i = 0; i < size; i++) {
+    attitudes.push(drawAttitudes(town));
+  }
   const household = town.add({
     kind: 'household', makeup: householdMakeup, name: '', cash, home, members: [], usual: {}, away: {}, usedMost: {}, needs: {},
-    wb: STARTING_WELLBEING, unempDays: 0, traits: {}, att, since: town.day, unlocked: {},
-    strength: {}, recent: {}, levelFill: {}, contentment: 1, incomeEMA: job ? town.byId[job].wage : 0,
+    wb: STARTING_WELLBEING, unempDays: 0, traits: {}, since: town.day, levelFill: {}, contentment: 1,
+    incomeEMA: job ? town.byId[job].wage : 0,
   });
   const members = [];
   for (let i = 0; i < size; i++) {
@@ -614,7 +630,7 @@ export function newHousehold(town, home, job, cash, makeup) {
     if (i === 0) {
       personJob = job;
     }
-    members.push(newPerson(town, household, personJob));
+    members.push(newPerson(town, household, personJob, attitudes[i]));
   }
   household.members = members.map(person => person.id);
   household.name = householdName(members);

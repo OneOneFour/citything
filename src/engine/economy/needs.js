@@ -1,6 +1,12 @@
-// needs.js: What households need and want, read from config/needs.jsonc: the mix of households (singles and couples),
-// each need (what counts towards it, how much, how it's valued, what it feeds), people's traits (combined into their
-// household's) and households' attitudes, and the rules that turn them into today's wants.
+// needs.js: What people and homes need and want, read from config/needs.jsonc: the mix of households (singles and
+// couples), each need (what counts towards it, how much, how it's valued, what it feeds, and whether it is each
+// person's or the home's), people's traits and attitudes (each person's own), and the rules that turn them into today's
+// wants.
+//
+// A household is the economic unit (one purse, one home, one decision-maker), but needs belong to people: each person
+// has their own amount of every personal need ("for": "person": food, meals out, coffee...), from their own traits and
+// attitudes, and their own unlocks and strengths. Home needs ("for": "home": shelter, power, water) are one amount for
+// the home, shared by everyone living there.
 //
 // A NEED counts units of goods: those with a tag (goods carry tags in economy.jsonc), one good, or those whose
 // production line added a property (the catalogue's 'adds', e.g. a bistro kitchen's cuisine). Each unit counts by its
@@ -11,7 +17,8 @@
 //
 // Words used below:
 //   need      one entry of NEEDS: its config entry plus key, buying ('home', 'utility' or 'shop') and goods (counted)
-//   want      one entry of todaysWants(): {key, need, on, strength, amount}, a need as it is for one household today
+//   want      one entry (row) of todaysWants(): {key, need, person, rowKey, on, strength, amount}, one personal need
+//             as it is for one person today (key: the need's key; person: the person's id; rowKey: both, unique)
 
 import {
   BUSINESS_TYPES, GOODS, NEEDS_CONFIG, QUALITY_KEYS, RECIPES, isLocalOnly, isUtilityGood, lineAdds, propertiesLabel,
@@ -26,6 +33,9 @@ export const ATTITUDES = NEEDS_CONFIG.attitudes;
 export const ATTITUDE_KEYS = Object.keys(ATTITUDES);
 export const CULTURE = NEEDS_CONFIG.culture;
 export const UNLOCKING = NEEDS_CONFIG.unlocking;
+// whose a need is: each person's own, or one amount for the home
+export const FOR_PERSON = 'person';
+export const FOR_HOME = 'home';
 export const EXPOSURE = UNLOCKING.exposure;
 
 /**
@@ -166,8 +176,11 @@ export const NEEDS = Object.keys(NEEDS_CONFIG.needs).map(function (key) {
 export const NEED_KEYS = NEEDS.map(need => need.key);
 export const NEED_BY_KEY = Object.fromEntries(NEEDS.map(need => [need.key, need]));
 
-// the needs bought day to day with the planner, in order
+// the needs bought day to day with the planner, in order (each person's own)
 export const SHOP_NEEDS = NEEDS.filter(need => need.buying === 'shop');
+// the needs each person has, and those the home has, in order
+export const PERSON_NEEDS = NEEDS.filter(need => need.for === FOR_PERSON);
+export const HOME_NEEDS = NEEDS.filter(need => need.for === FOR_HOME);
 
 /**
  * The goods counted by some of a list of needs, in economy.jsonc order.
@@ -250,16 +263,20 @@ function checkAmount(need) {
   }
   if (amount.trait != null) {
     if (!TRAITS[amount.trait]) configError(`${where}: "${amount.trait}" isn't a trait`);
+    if (need.for !== FOR_PERSON) configError(`${where}: a trait is a person's, so the need must be "for": "person"`);
     return;
   }
   if (amount.attitude != null) {
     if (!ATTITUDES[amount.attitude]) configError(`${where}: "${amount.attitude}" isn't an attitude`);
+    if (need.for !== FOR_PERSON) configError(`${where}: an attitude is a person's, so the need must be "for": "person"`);
+    if (amount.perPerson != null) {
+      configError(`${where}: "perPerson" is gone; a need "for": "person" is already each person's own amount`);
+    }
     if (amount.shareOf != null) {
       if (!NEED_BY_KEY[amount.shareOf]) configError(`${where}: "${amount.shareOf}" isn't a need`);
       return;
     }
     if (typeof amount.max !== 'number') configError(`${where}: an attitude needs a "max" or a "shareOf"`);
-    if (amount.perPerson != null && typeof amount.perPerson !== 'boolean') configError(`${where}: "perPerson" must be true or false`);
     return;
   }
   if (amount.need != null) {
@@ -268,6 +285,7 @@ function checkAmount(need) {
     return;
   }
   if (amount.perBedroom != null) {
+    if (need.for !== FOR_HOME) configError(`${where}: "perBedroom" goes by the home, so the need must be "for": "home"`);
     for (const quality of QUALITY_KEYS) {
       const perBedroom = amount.perBedroom[quality];
       if (typeof perBedroom !== 'number' || perBedroom < 0) {
@@ -304,11 +322,19 @@ function checkCounts(counts, where) {
 for (const need of NEEDS) {
   const where = `need "${need.key}"`;
   checkCounts(need.counts, where + ', counts');
+  if (need.for !== FOR_PERSON && need.for !== FOR_HOME) configError(`${where}: "for" must be "person" or "home"`);
   checkAmount(need);
   if (need.per !== 'day' && need.per !== 'week') configError(`${where}: per must be "day" or "week"`);
   if (need.feeds !== 'basic' && need.feeds !== 'contentment') configError(`${where}: feeds must be "basic" or "contentment"`);
   if (typeof need.level !== 'number') configError(`${where}: needs a level`);
   if (need.metBy != null && need.metBy !== 'home') configError(`${where}: metBy can only be "home"`);
+  if (need.unit != null && typeof need.unit !== 'string') configError(`${where}: unit must be a word, e.g. "portion"`);
+  if (need.buying !== 'shop' && need.for !== FOR_HOME) {
+    configError(`${where}: a need met by the home or by a utility is the home's: "for": "home"`);
+  }
+  if (need.buying === 'shop' && need.for !== FOR_PERSON) {
+    configError(`${where}: needs bought in the planner are each person's for now: "for": "person"`);
+  }
   const valued = need.buying === 'shop' || need.feeds === 'contentment';
   if (valued && (typeof need.weight !== 'number' || typeof need.curve !== 'number')) {
     configError(`${where}: needs a weight and a curve (it's bought in the planner or feeds contentment)`);
@@ -323,6 +349,15 @@ for (const need of NEEDS) {
   if (need.budgetFloor != null) {
     if (!need.mustMeet || need.buying !== 'shop') configError(`${where}: budgetFloor is only for must-meet needs bought in the planner`);
     checkCounts(need.budgetFloor, where + ', budgetFloor');
+  }
+}
+
+// a need's amount may only be worked out from needs for the same (a person's from a person's, the home's from the home's)
+for (const need of NEEDS) {
+  for (const other of amountDependsOn(need)) {
+    if (NEED_BY_KEY[other] && NEED_BY_KEY[other].for !== need.for) {
+      configError(`need "${need.key}": its amount comes from "${other}", which is for the ${NEED_BY_KEY[other].for}, not the ${need.for}`);
+    }
   }
 }
 
@@ -433,7 +468,8 @@ export function hasRoomFor(home, makeup) {
 
 /**
  * A household's traits, from its members' (each person draws their own): each trait summed or averaged over the
- * members, as its "combine" in needs.jsonc says.
+ * members, as its "combine" in needs.jsonc says. Needs use each person's own traits; this is only for the figures the
+ * household needs as one (its value of money, for its one budget) and for display.
  *
  * @param {Array<object>} members - the household's people (each with their traits)
  * @returns {Object<string, number>} the household's traits, by trait key
@@ -504,18 +540,18 @@ export function homeAmounts(home) {
 }
 
 /**
- * The full amount of each need for a household (before unlocks and strength), from its amount in needs.jsonc: a
- * number, a trait, an attitude × a maximum, a share of another need (shares of one need scaled down together if they
- * add up to more than it), one need less another, or its home's bedrooms × an amount by the home's quality
- * (homeAmounts). A trait is the household's (its members' combined, see combinedTraits), so a need whose amount is a
- * summed trait is the sum of its members' amounts.
+ * The full amount of each of a set of needs (before unlocks and strength), from its amount in needs.jsonc: a number, a
+ * trait or an attitude × a maximum (the person's own), a share of another need (shares of one need scaled down
+ * together if they add up to more than it), one need less another, or the home's bedrooms × an amount by its quality
+ * now. The needs are all a person's (with person given) or all the home's (with home given); an amount is only ever
+ * worked out from needs for the same (checked when needs.jsonc is read).
  *
- * @param {object} household - the household (its traits and att)
- * @param {Home} home - the home it lives in
+ * @param {Array<object>} needs - the needs to work out, all for a person or all for the home
+ * @param {Person|null} person - whose traits and attitudes count (for a person's needs)
+ * @param {Home|null} home - the home whose bedrooms and quality count (for the home's needs)
  * @returns {Object<string, number>} each need's full amount per its period, by need key
  */
-export function fullAmounts(household, home) {
-  const byHome = homeAmounts(home);
+function resolveAmounts(needs, person, home) {
   const amounts = {};
 
   /**
@@ -532,15 +568,13 @@ export function fullAmounts(household, home) {
     if (typeof amount === 'number') {
       amounts[key] = amount;
     } else if (amount.trait != null) {
-      amounts[key] = household.traits[amount.trait];
+      amounts[key] = person.traits[amount.trait];
     } else if (amount.shareOf != null) {
       resolveShares(amount.shareOf);
     } else if (amount.attitude != null) {
-      amounts[key] = household.att[amount.attitude] * amount.max;
-      // "perPerson": the most anyone wants is per adult, so a couple can want twice as much
-      if (amount.perPerson) amounts[key] *= household.members.length;
+      amounts[key] = person.att[amount.attitude] * amount.max;
     } else if (amount.perBedroom != null) {
-      amounts[key] = byHome[key];
+      amounts[key] = home.bedrooms * amount.perBedroom[home.quality];
     } else {
       amounts[key] = Math.max(0, resolve(amount.need) - resolve(amount.minus));
     }
@@ -560,7 +594,7 @@ export function fullAmounts(household, home) {
     const daysOfBase = periodDays(shares[0]) / periodDays(NEED_BY_KEY[baseKey]);
     let total = 0;
     for (const need of shares) {
-      amounts[need.key] = household.att[need.amount.attitude] * base * daysOfBase;
+      amounts[need.key] = person.att[need.amount.attitude] * base * daysOfBase;
       total += amounts[need.key];
     }
     const limit = base * daysOfBase;
@@ -571,54 +605,94 @@ export function fullAmounts(household, home) {
     }
   }
 
-  for (const need of NEEDS) {
+  for (const need of needs) {
     resolve(need.key);
   }
   return amounts;
 }
 
 /**
- * Today's wants: the needs bought in the planner, with their amounts. Needs without an unlock are always on; the rest
- * unlock and grow:
- *   a need becomes POSSIBLE once the household has lived here afterDays, earns at least minIncome a day (30-day
- *   average), and the always-on needs on the levels below are met: units had ÷ wanted ≥ levelsMetAt, smoothed (level
- *   0 by basic wellbeing). It then stays possible (this records the unlock day on the household).
- *   Its STRENGTH starts at exposure.start (starting households: 1) and grows by exposure.perUnit for each unit they
- *   consume, up to 1: you come to want what you've tried. Amount = strength × the household's full amount for it.
+ * The full amount of each of a person's needs ("for": "person"), from their own traits and attitudes.
+ *
+ * @param {Person} person - the person (their traits and att)
+ * @returns {Object<string, number>} each personal need's full amount per its period, by need key
+ */
+export function personAmounts(person) {
+  return resolveAmounts(PERSON_NEEDS, person, null);
+}
+
+/**
+ * The amount of each of a home's needs ("for": "home": shelter, power, water), shared by everyone living there.
+ *
+ * @param {Home} home - the home building (each of its homes has its bedrooms)
+ * @returns {Object<string, number>} each home need's amount per its period, for one of its homes, by need key
+ */
+export function homeNeedAmounts(home) {
+  return resolveAmounts(HOME_NEEDS, null, home);
+}
+
+/**
+ * Today's wants: for each of the household's people in turn, each need bought in the planner, with its amount for
+ * that person. Needs without an unlock are always on; the rest unlock and grow, person by person:
+ *   a need becomes POSSIBLE for a person once the household has lived here afterDays, earns at least minIncome a day
+ *   (30-day average), and the always-on needs on the levels below are met: units had ÷ wanted ≥ levelsMetAt, smoothed
+ *   and averaged over its people (level 0 by basic wellbeing). It then stays possible for that person (this records
+ *   the unlock day on the person).
+ *   Its STRENGTH starts at exposure.start (people in starting households: 1) and grows by exposure.perUnit for each
+ *   unit that person consumes, up to 1: you come to want what you've tried. Amount = strength × the person's full
+ *   amount for it.
  *
  * @param {Town} town - the simulation state
  * @param {object} household - the household
- * @returns {Array<{key: string, need: object, on: boolean, strength: number, amount: number}>} one entry per need
- *   bought in the planner, in order: its key, its definition, whether it's unlocked, its strength and today's amount
- *   (0 when off)
+ * @returns {Array<{key: string, need: object, person: string, rowKey: string, on: boolean, strength: number,
+ *   amount: number}>} one row per person and need bought in the planner, person by person and in need order: the
+ *   need's key and definition, the person's id, the row's own key (person and need), whether it's unlocked, its
+ *   strength and today's amount (0 when off)
  */
 export function todaysWants(town, household) {
-  const amounts = fullAmounts(household, town.byId[household.home]);
+  const levelFill = Object.entries(household.levelFill || {});
+  const livedHere = town.day - household.since;
+  const income = household.incomeEMA || 0;
   const list = [];
-  for (const need of SHOP_NEEDS) {
-    const unlock = need.unlock;
+  for (const personId of household.members) {
+    const person = town.byId[personId];
+    const amounts = personAmounts(person);
+    for (const need of SHOP_NEEDS) {
+      const unlock = need.unlock;
 
-    if (unlock && household.unlocked[need.key] == null) {
-      const levelFill = Object.entries(household.levelFill || {});
-      const levelsBelowMet = levelFill.every(function ([level, fill]) {
-        return +level >= need.level || fill >= UNLOCKING.levelsMetAt;
-      });
-      const livedHereLongEnough = town.day - household.since >= unlock.afterDays;
-      const earnsEnough = (household.incomeEMA || 0) >= unlock.minIncome;
-      if (livedHereLongEnough && earnsEnough && levelsBelowMet) {
-        household.unlocked[need.key] = town.day;
+      if (unlock && person.unlocked[need.key] == null) {
+        const levelsBelowMet = levelFill.every(function ([level, fill]) {
+          return +level >= need.level || fill >= UNLOCKING.levelsMetAt;
+        });
+        if (livedHere >= unlock.afterDays && income >= unlock.minIncome && levelsBelowMet) {
+          person.unlocked[need.key] = town.day;
+        }
       }
-    }
 
-    const on = !unlock || household.unlocked[need.key] != null;
-    let strength = 1;
-    if (unlock) {
-      strength = Math.min(1, household.strength[need.key] ?? EXPOSURE.start);
+      const on = !unlock || person.unlocked[need.key] != null;
+      let strength = 1;
+      if (unlock) {
+        strength = Math.min(1, person.strength[need.key] ?? EXPOSURE.start);
+      }
+      const amount = amounts[need.key] * strength;
+      list.push({
+        key: need.key, need, person: personId, rowKey: wantRowKey(personId, need.key), on, strength,
+        amount: on ? amount : 0,
+      });
     }
-    const amount = amounts[need.key] * strength;
-    list.push({ key: need.key, need, on, strength, amount: on ? amount : 0 });
   }
   return list;
+}
+
+/**
+ * The key of one person's row for one need (in todaysWants and everything keyed by row).
+ *
+ * @param {string} personId - the person's id
+ * @param {string} needKey - the need's key
+ * @returns {string} e.g. 'n14|hunger'
+ */
+export function wantRowKey(personId, needKey) {
+  return personId + '|' + needKey;
 }
 
 /**
@@ -715,6 +789,16 @@ export function needPhrase(need) {
 }
 
 /**
+ * What one unit of a need is called in a sentence: its unit in needs.jsonc, or "unit".
+ *
+ * @param {object} need - one of NEEDS
+ * @returns {string} e.g. 'portion'
+ */
+export function needUnit(need) {
+  return need.unit || 'unit';
+}
+
+/**
  * What counts towards a need, in plain words.
  *
  * @param {object} need - one of NEEDS
@@ -736,7 +820,7 @@ export function countsInWords(need) {
 }
 
 /**
- * How much of a need a household wants, in plain words, e.g. "its coffee liking × 2 a day".
+ * How much of a need a person (or a home) wants, in plain words, e.g. "their liking for coffee × 2 a day".
  *
  * @param {object} need - one of NEEDS
  * @returns {string} the amount's rule, with its period
@@ -748,24 +832,27 @@ export function amountInWords(need) {
     return `${amount} ${per}`;
   }
   if (amount.trait != null) {
-    return `its ${TRAITS[amount.trait].label.toLowerCase()} (a trait)`;
+    return `their ${TRAITS[amount.trait].label.toLowerCase()} (a trait)`;
   }
   if (amount.shareOf != null) {
     const base = NEED_BY_KEY[amount.shareOf];
     const weekly = need.per === 'week' && base.per === 'day' ? ' × 7' : '';
     const others = SHARES_OF[amount.shareOf].filter(other => other !== need).map(needPhrase);
     const shared = others.length ? ` (scaled down with ${others.join(', ')} if together they come to more)` : '';
-    return `its liking for ${ATTITUDES[amount.attitude].label} × its ${needPhrase(base)}${weekly} ${per}${shared}`;
+    return `their liking for ${ATTITUDES[amount.attitude].label} × their ${needPhrase(base)}${weekly} ${per}${shared}`;
   }
   if (amount.attitude != null) {
-    const each = amount.perPerson ? ' for each adult' : '';
-    return `its liking for ${ATTITUDES[amount.attitude].label} × ${amount.max}${each} ${per}`;
+    return `their liking for ${ATTITUDES[amount.attitude].label} × ${amount.max} ${per}`;
   }
   if (amount.perBedroom != null) {
     const byQuality = QUALITY_KEYS.map(quality => `${qualityLabel(quality)} ${amount.perBedroom[quality]}`).join(', ');
-    return `its home's bedrooms × ${byQuality} (by the home's quality now) ${per}`;
+    return `the home's bedrooms × ${byQuality} (by the home's quality now) ${per}`;
   }
-  return `its ${needPhrase(NEED_BY_KEY[amount.need])} less its ${needPhrase(NEED_BY_KEY[amount.minus])} ${per}`;
+  let whose = 'their';
+  if (need.for === FOR_HOME) {
+    whose = "the home's";
+  }
+  return `${whose} ${needPhrase(NEED_BY_KEY[amount.need])} less ${whose} ${needPhrase(NEED_BY_KEY[amount.minus])} ${per}`;
 }
 
 /**
@@ -780,7 +867,7 @@ export function traitInWords(key) {
     return `${trait.range[0]}–${trait.range[1]}, all equally likely`;
   }
   if (trait.draw === 'count') {
-    return `each of their ${TRAITS[trait.of].label.toLowerCase()} with a chance of their household's liking for ${ATTITUDES[trait.chance.attitude].label}`;
+    return `each of their ${TRAITS[trait.of].label.toLowerCase()} with a chance of their own liking for ${ATTITUDES[trait.chance.attitude].label}`;
   }
   return `${trait.range[0]}–${trait.range[1]}, log-uniform`;
 }

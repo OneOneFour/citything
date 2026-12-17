@@ -697,6 +697,11 @@ function needsRows() {
       value += ` · weight ${need.weight}, curve ${need.curve}`;
     }
     const notes = [];
+    if (need.for === 'person') {
+      notes.push('each person’s own');
+    } else {
+      notes.push('one amount for the home, shared');
+    }
     if (need.buying === 'home') {
       notes.push('met by the home they live in');
     } else if (need.buying === 'utility') {
@@ -712,14 +717,14 @@ function needsRows() {
     return [`${need.icon || ''} ${need.label}`, value, notes.join('; ')];
   });
   rows.push(['Value', 'weight × amount × curve(fill), fill = units × quality ÷ amount (at most 1)', 'the curve flattens as a need fills, so the first units count most']);
-  rows.push(['Trying it', `a new want starts at ${percentPrecise(EXPOSURE.start)} of its amount and grows ${percentPrecise(EXPOSURE.perUnit)} per Standard unit tried, up to full`, `starting households are settled: full strength, and count as ${UNLOCKING.startingDaysInTown} days in town`]);
+  rows.push(['Trying it', `a new want starts at ${percentPrecise(EXPOSURE.start)} of its amount and grows ${percentPrecise(EXPOSURE.perUnit)} per Standard unit that person tries, up to full`, `starting households are settled: full strength, and count as ${UNLOCKING.startingDaysInTown} days in town`]);
   rows.push(['Levels below met', `the always-on needs on each level below are had at least ${percentPrecise(UNLOCKING.levelsMetAt)} (smoothed)`, 'level 0 counts as met by basic wellbeing as a whole']);
   const contentmentNeeds = NEEDS.filter(need => need.feeds === 'contentment').map(needPhrase).join(', ');
   rows.push(['Contentment', `points from ${contentmentNeeds} ÷ the most they could be`, `a discontented household is up to ${percentPrecise(SETTINGS.migration.leaving.discontentBoost)} more likely to leave when out of work`]);
   for (const key of Object.keys(ATTITUDES)) {
-    rows.push([`Liking for ${ATTITUDES[key].label}`, `town median ${percentPrecise(ATTITUDES[key].mean)}, spread ${ATTITUDES[key].spread}`, 'an attitude, drawn once']);
+    rows.push([`Liking for ${ATTITUDES[key].label}`, `town median ${percentPrecise(ATTITUDES[key].mean)}, spread ${ATTITUDES[key].spread}`, 'an attitude, each person’s own, drawn once']);
   }
-  rows.push(['Attitudes drift', `newcomers draw from ${percentPrecise(1 - CULTURE.residentsPull)} outside culture + ${percentPrecise(CULTURE.residentsPull)} the town's residents`, `the outside culture drifts ${CULTURE.drift} a day (in log-odds) and is pulled back ${CULTURE.revert} of the gap; residents never change`]);
+  rows.push(['Attitudes drift', `newcomers draw from ${percentPrecise(1 - CULTURE.residentsPull)} outside culture + ${percentPrecise(CULTURE.residentsPull)} the town's people`, `the outside culture drifts ${CULTURE.drift} a day (in log-odds) and is pulled back ${CULTURE.revert} of the gap; residents never change`]);
   const eateries = Object.values(BUSINESS_TYPES).filter(entry => entry.lines.some(line => Object.keys(lineAdds(line)).length));
   const eateryText = eateries.map(function (entry) {
     const makes = entry.lines.map(function (line) {
@@ -757,8 +762,7 @@ function householdRows() {
     ['Jobs', 'each adult can work; a household’s income is its members’ wages', 'a newcomer household comes for one open job; a second adult looks for work like anyone else'],
   ];
   for (const key of TRAIT_KEYS) {
-    const combine = TRAITS[key].combine === 'average' ? 'the household takes its members’ average' : 'the household’s is its members’ added up';
-    let note = `a trait, drawn once for each person when they arrive; ${combine}`;
+    let note = 'a trait, drawn once for each person when they arrive; their needs use their own';
     if (key === 'moneyValue') {
       note = `a trait, drawn once for each person, averaged over the household; an upgrade must buy at least this many points per extra dollar × $100 ÷ its income (never under ${money(shopping.incomeFloor)}), so richer households upgrade more readily`;
     }
@@ -768,12 +772,13 @@ function householdRows() {
     const goods = goodsCountedBy(need.budgetFloor).map(good => GOODS[good].label.toLowerCase()).join(' or ');
     return `${need.label.toLowerCase()} in full from the cheapest ${goods}`;
   }).join(', ');
-  rows.push(['Shopping budget', `the must-meet needs met the cheapest way + ${percentPrecise(shopping.budgetShareOfSpare)} of spare income + ${percentPrecise(shopping.budgetShareOfSavings)} of savings above ${money(shopping.savingsReserve)}`, `${floors}; spare income is what is left after rent, utilities and that; shopping out of town costs only the outside price for now`]);
+  rows.push(['Shopping budget', `everyone's must-meet needs met the cheapest way + ${percentPrecise(shopping.budgetShareOfSpare)} of spare income + ${percentPrecise(shopping.budgetShareOfSavings)} of savings above ${money(shopping.savingsReserve)}`, `${floors}; spare income is what is left after rent, utilities and that; shopping out of town costs only the outside price for now`]);
+  rows.push(['When money is short', 'round-robin: everyone’s 1st portion, then everyone’s 2nd, and so on', 'each unit counts only for the person it was bought for; the household’s card says who went without what']);
   rows.push(['Cash in hand', `topped up to ${money(SETTINGS.savings.cashInHand)} from bank savings`, '']);
   rows.push(['Savings moved to a bank out of town', `${percentPrecise(SETTINGS.savings.bankShare)} a day of anything above ${money(SETTINGS.savings.bankAbove)}`, 'can be drawn on to invest']);
   const basicNeeds = NEEDS.filter(need => need.feeds === 'basic').map(needPhrase).join(', ');
   const contentmentShare = SETTINGS.wellbeing.contentmentShare;
-  rows.push(['Wellbeing', `${percentPrecise(1 - contentmentShare)} basic wellbeing (the average of ${basicNeeds}) + ${percentPrecise(contentmentShare)} contentment, smoothed over about ${SETTINGS.wellbeing.smoothingDays} days`, 'each basic need by units × quality ÷ amount, at most 1']);
+  rows.push(['Wellbeing', `each person’s: ${percentPrecise(1 - contentmentShare)} basic wellbeing (the average of ${basicNeeds}) + ${percentPrecise(contentmentShare)} contentment, smoothed over about ${SETTINGS.wellbeing.smoothingDays} days`, 'each basic need by units × quality ÷ amount, at most 1; a worker’s speed is their own wellbeing, a household’s is its people’s mean']);
   const leaving = migration.leaving;
   rows.push(['Leaves town', `after ${leaving.graceDays} days with nobody in it working: a ${percentPrecise(leaving.dailyChance)} chance a day when broke, falling as savings cover more days of living costs, to ${percentPrecise(leaving.minDailyChance)} once they cover ${leaving.cushionDays}`, 'owners never leave for want of a job']);
   rows.push(['Moves in', `a household (a single or a couple) when a job and a home with enough bedrooms are both free (${percentPrecise(migration.arriveChance)} chance a day for each open job)`, `arrives with ${money(migration.arriveCash)}; one adult takes the job`]);

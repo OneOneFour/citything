@@ -288,7 +288,7 @@ export function expectedProfit(town, type, quality) {
 
 /**
  * How much a new production line selling to households (food, coffee) would sell a day at this price: each household's
- * planner is offered it alongside what it can already buy.
+ * planner is offered it alongside what it can already buy, for each of its people.
  *
  * @param {Town} town - the simulation state
  * @param {object} profile - the line's set-up from the business catalogue (its recipe and what it adds)
@@ -308,7 +308,7 @@ export function shopDemandAt(town, profile, quality, price) {
     if (!budget) continue;
     const wants = household.wantsToday || todaysWants(town, household);
     const options = [...shopOptions(town, household), candidate];
-    const had = weightedUnitsBefore(household, wants);
+    const had = weightedUnitsBefore(town, wants);
     const plan = planShopping(wants, had, options, mustMeetAmounts(wants), budget.total, moneyValueToday(household));
     const units = plan.units;
     demand += units.candidate || 0;
