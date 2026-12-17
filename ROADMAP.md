@@ -201,7 +201,7 @@ Building $9,000 = $11,250 to build − 20% wear
 | Phase | What | Done when |
 |---|---|---|
 | **0. Foundations** ✓ | Git. Indexed lookups. ES modules, classes, esbuild build, readable code (§3). | Done: 120 households 48 → 8.6 ms/day; behaviour identical (fingerprint). |
-| **0.5 Economy generalisation** | (a) Production lines inside businesses ✓. (b) Business catalogue, roles, two-line café, debt-only closing, inspector by line. (c) Generic needs and products from JSON (tags and properties; one planner for every need). | A new need, product or business type can be added from config alone. |
+| **0.5 Economy generalisation** ✓ | (a) Production lines inside businesses. (b) Business catalogue, roles, two-line café, debt-only closing, inspector by line. (c) Generic needs and products from `config/needs.jsonc` (tags and properties; one planner). | Done: a new need, product property or business type can be added from config alone (shown with a JSON-only "dessert" want). |
 | **1. The map** | Sim in a Web Worker with a snapshot interface. Grid, tiles, roads, water; Riverside laid out on lots; canvas map with pan and zoom; graph view as a second tab; the inspector opens from a tile. The economy still runs on a day clock. | Riverside drawn and clickable. |
 | **2. People and the minutes clock** | Persons in households (fixed roles); schedules; walking; purchases on arrival; the slow tick reads the day's ledger; travel time in shop choice. | A watchable day; economic results close to today's. |
 | **3. Government** | General/capital funds, bonds, credit rating; property tax (building value first); roads cost money; school, police, fire, health as staffed civic buildings with player-set wages. | A town budget that balances or doesn't, for visible reasons. |
