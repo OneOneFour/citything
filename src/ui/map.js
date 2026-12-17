@@ -1,12 +1,13 @@
 // map.js: The top-down map, drawn with Canvas 2D: flat tiles (land, roads, water, woodland), buildings as rounded
-// blocks filling their lots, goods moving between lots, and the selected building's connections. The camera pans by
-// dragging, zooms with the wheel, a pinch or a double-click (around the pointer), and only visible tiles are drawn.
+// blocks filling their lots, people walking the roads (where they are at this very moment, coloured by what they're
+// doing), and the selected building's connections. The camera pans by dragging, zooms with the wheel, a pinch or a
+// double-click (around the pointer), and only visible tiles are drawn.
 
-import { buildingAt, buildings, households, tileAt } from '../engine/index.js';
+import { buildingAt, buildings, households, people, tileAt, walkersAt } from '../engine/index.js';
 import { app } from './state.js';
 import { EDGE_COLOR, edges, isVisible, mapNode } from './relations.js';
 import { BODY_FONT, QUALITY_STYLE, drawEmoji, drawQualityMark } from './canvas-kit.js';
-import { qualityMarkOf } from './format.js';
+import { activityText, qualityMarkOf } from './format.js';
 import { selectNode } from './selection.js';
 
 // pixels per tile: the camera's zoom range
@@ -21,6 +22,20 @@ const BUSINESS_NAMES_FROM_SCALE = 14;
 const HOME_NAMES_FROM_SCALE = 24;
 // how long a pan to a building takes, in seconds
 const PAN_SECONDS = 0.35;
+// people are drawn from this zoom (pixels per tile), and not at this speed or faster (nor at "fast")
+const PEOPLE_FROM_SCALE = 7;
+const PEOPLE_HIDDEN_FROM_SPEED = 60;
+// walkers keep to the right-hand side of the road, this far from its middle, in tiles
+const KEEP_RIGHT = 0.2;
+// each activity's colour token, for walkers
+const ACTIVITY_COLOR = {
+  home: 'person-home',
+  toWork: 'person-towork',
+  working: 'person-working',
+  lunch: 'person-lunch',
+  shopping: 'person-shopping',
+  walking: 'person-walking',
+};
 
 const view = {
   canvas: null,
@@ -37,6 +52,10 @@ const view = {
   pinch: null,
   hover: null,
   hoverPoint: null,
+  // the walker under the pointer, if any: {person, position}
+  hoverPerson: null,
+  // the walkers drawn in the last frame, with where on the screen: [{person, position, x, y, radius}]
+  drawnPeople: [],
   pan: null,
   framed: false,
 };
@@ -56,6 +75,8 @@ export function initMap(canvas) {
   canvas.addEventListener('pointercancel', onPointerCancel);
   canvas.addEventListener('pointerleave', function () {
     view.hover = null;
+    view.hoverPoint = null;
+    view.hoverPerson = null;
   });
   canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('dblclick', function (event) {
@@ -270,9 +291,10 @@ function onPointerMove(event) {
   const point = canvasPoint(event);
   if (!view.pointers.has(event.pointerId)) {
     view.hoverPoint = point;
+    view.hoverPerson = personAtScreen(point.x, point.y);
     view.hover = nodeAtScreen(point.x, point.y);
     let cursor = 'grab';
-    if (view.hover) {
+    if (view.hover || view.hoverPerson) {
       cursor = 'pointer';
     }
     view.canvas.style.cursor = cursor;
@@ -307,8 +329,8 @@ function onPointerMove(event) {
 }
 
 /**
- * Ends a drag or pinch; a pointer that barely moved is a click, which selects the building under it (or clears the
- * selection on empty map).
+ * Ends a drag or pinch; a pointer that barely moved is a click, which selects the walker under it (their household's
+ * card, until people have cards of their own), or else the building under it (or clears the selection on empty map).
  *
  * @param {PointerEvent} event - the event
  * @returns {void}
@@ -319,6 +341,11 @@ function onPointerUp(event) {
   const wasClick = drag && !drag.moved && view.pointers.size === 1;
   endPointer(event);
   if (wasClick) {
+    const walker = personAtScreen(point.x, point.y);
+    if (walker) {
+      selectNode(app.town.byId[walker.person.household], { from: 'map' });
+      return;
+    }
     const node = nodeAtScreen(point.x, point.y);
     selectNode(node, { from: 'map' });
   }
@@ -584,11 +611,92 @@ export function drawMap() {
   for (const building of buildings(town)) {
     drawBuilding(building, related, occupancy);
   }
+  drawPeople();
   if (connections) {
     drawConnections(connections);
   }
   drawOutsideMarker();
   drawHoverLabel();
+}
+
+/**
+ * Whether people are drawn: zoomed in enough to see them, and the clock not so fast they'd only flicker.
+ *
+ * @returns {boolean} true to draw them
+ */
+function peopleShown() {
+  if (app.speed === 'fast' || app.speed >= PEOPLE_HIDDEN_FROM_SPEED) {
+    return false;
+  }
+  return view.camera.scale >= PEOPLE_FROM_SCALE;
+}
+
+/**
+ * Draws everyone walking right now, as small round figures on the right-hand side of the road, coloured by what
+ * they're doing; remembers where they were drawn (for hovering and clicking), and who is under the pointer.
+ *
+ * @returns {void}
+ */
+function drawPeople() {
+  view.drawnPeople = [];
+  if (!peopleShown()) {
+    view.hoverPerson = null;
+    return;
+  }
+  const town = app.town;
+  const context = view.context;
+  const colors = app.colors;
+  const radius = Math.max(2.5, Math.min(7, view.camera.scale * 0.2));
+  context.lineWidth = Math.max(1, radius * 0.4);
+  context.strokeStyle = colors['person-edge'];
+  for (const walker of walkersAt(town, town.clock, people(town))) {
+    const position = walker.position;
+    const x = screenX(position.x - position.headingY * KEEP_RIGHT);
+    const y = screenY(position.y + position.headingX * KEEP_RIGHT);
+    if (x < -radius || y < -radius || x > view.width + radius || y > view.height + radius) continue;
+    context.fillStyle = colors[ACTIVITY_COLOR[position.activity]];
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+    view.drawnPeople.push({ person: walker.person, position, x, y, radius });
+  }
+  // people move under a still pointer, so what's under it is looked at again every frame
+  view.hoverPerson = null;
+  if (view.hoverPoint) {
+    view.hoverPerson = personAtScreen(view.hoverPoint.x, view.hoverPoint.y);
+  }
+}
+
+/**
+ * The walker drawn nearest a point on the screen, if one is close enough to point at.
+ *
+ * @param {number} pointX - in CSS pixels from the canvas's left
+ * @param {number} pointY - in CSS pixels from the canvas's top
+ * @returns {{person: Person, position: PersonPosition, x: number, y: number, radius: number}|null} the walker, or null
+ */
+function personAtScreen(pointX, pointY) {
+  let nearest = null;
+  let nearestDistance = Infinity;
+  for (const drawn of view.drawnPeople) {
+    const distance = Math.hypot(drawn.x - pointX, drawn.y - pointY);
+    if (distance <= drawn.radius + 4 && distance < nearestDistance) {
+      nearest = drawn;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
+/**
+ * The walkers drawn in the last frame and where on the screen (for the smoke test and the browser console).
+ *
+ * @returns {Array<{id: string, name: string, activity: string, x: number, y: number}>} one entry per walker
+ */
+export function drawnPeople() {
+  return view.drawnPeople.map(function (drawn) {
+    return { id: drawn.person.id, name: drawn.person.name, activity: drawn.position.activity, x: drawn.x, y: drawn.y };
+  });
 }
 
 /**
@@ -1265,22 +1373,32 @@ function drawOutsideMarker() {
 }
 
 /**
- * Shows the name of the building under the pointer (not the selected one: its card names it).
+ * Shows the name and doing of the walker under the pointer, or else the name of the building under it (not the
+ * selected one: its card names it).
  *
  * @returns {void}
  */
 function drawHoverLabel() {
   const hover = view.hover;
   const point = view.hoverPoint;
-  if (!hover || !point || hover.kind === 'world' || hover === app.selected || view.drag) {
+  const walker = view.hoverPerson;
+  if (!point || view.drag) {
+    return;
+  }
+  let text = '';
+  if (walker) {
+    text = `${walker.person.name} · ${activityText(app.town, walker.position)}`;
+  } else if (hover && hover.kind !== 'world' && hover !== app.selected) {
+    text = hover.name;
+    if (hover.kind === 'firm' && !hover.open) {
+      text += ' · closed';
+    }
+  }
+  if (!text) {
     return;
   }
   const context = view.context;
   const colors = app.colors;
-  let text = hover.name;
-  if (hover.kind === 'firm' && !hover.open) {
-    text += ' · closed';
-  }
   context.font = `700 12px ${BODY_FONT}`;
   const width = context.measureText(text).width + 14;
   const left = Math.min(view.width - width - 4, point.x + 14);

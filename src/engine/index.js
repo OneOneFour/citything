@@ -3,10 +3,11 @@
 // The simulation is split into engines with narrow interfaces between them:
 //   core/      foundations every engine shares: config, the node classes, town queries, money (pay) and the ledger
 //   economy/   businesses and production lines, pricing, wages, needs and shopping, homes, the outside market
-//   world/     the map: tiles, lots, buildings, finding a lot
-//   (traffic/  people moving on the map: schedules, routes, trips — from Phase 2)
-// town.js builds a town (economy and world together) and day.js runs a day; they're the only files that orchestrate
-// the engines.
+//   world/     the map: tiles, lots, buildings, finding a lot, entrances and routes along the roads
+//   traffic/   people on the map: each day's schedules (schedule.js) and where everyone is at any minute (movement.js);
+//              it reads the economy and the world but never changes them, and the economy never imports it
+// town.js builds a town (economy and world together), day.js runs the economy's day and clock.js runs the minutes
+// clock (the economy at 03:00, then the day's schedules); they're the only files that orchestrate the engines.
 
 export * from './core/util.js';
 export * from './core/config.js';
@@ -27,6 +28,11 @@ export * from './economy/history.js';
 export * from './economy/actions.js';
 
 export * from './world/space.js';
+export * from './world/routes.js';
+
+export * from './traffic/schedule.js';
+export * from './traffic/movement.js';
 
 export * from './town.js';
 export * from './day.js';
+export * from './clock.js';

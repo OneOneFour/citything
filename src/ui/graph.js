@@ -3,7 +3,7 @@
 // node to select it.
 
 import { GOODS, hasWork, households, productOf, qualityLabel, staffOf } from '../engine/index.js';
-import { app } from './state.js';
+import { app, daysPerSecond } from './state.js';
 import { EDGE_COLOR, edges, isVisible, mapNode, relatedIds, shipmentShows } from './relations.js';
 import { QUALITY_STYLE, BODY_FONT, drawEmoji, drawGoodBadge } from './canvas-kit.js';
 import { plural, priceText, qualityMarkOf } from './format.js';
@@ -212,7 +212,7 @@ export function graphAnchorRect(node) {
  * @returns {void}
  */
 export function spawnGraphGood(shipment) {
-  if (app.reduceMotion || !shipmentShows(shipment, app.speed)) {
+  if (app.reduceMotion || !shipmentShows(shipment, daysPerSecond())) {
     return;
   }
   const from = mapNode(shipment.from);

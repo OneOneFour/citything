@@ -17,6 +17,7 @@ import { businesses, cachedQuery, residences } from '../core/queries.js';
  * @property {{x: number, y: number}} centre - the town centre, which new buildings go as near to as they can
  * @property {Array<string|null>} buildingIds - the id of the building covering each tile (null for none), in the same
  *   order as tiles: the lookup grid behind buildingAt()
+ * @property {number} roadsVersion - goes up by one whenever a road is laid, so routes (routes.js) know to start afresh
  */
 
 /**
@@ -138,6 +139,18 @@ function paintRoad(map, segment, where) {
       map.tiles[y * map.width + x] = TILES.road;
     }
   }
+  roadsChanged(map);
+}
+
+/**
+ * Notes that a map's roads changed, so every cached route, distance field and entrance (routes.js) is worked out
+ * afresh. Anything that lays or removes a road calls it.
+ *
+ * @param {TownMap} map - the town's map
+ * @returns {void}
+ */
+export function roadsChanged(map) {
+  map.roadsVersion++;
 }
 
 /**
@@ -163,6 +176,7 @@ export function createMap(mapConfig, where) {
     outside: null,
     centre: { x: Math.floor(width / 2), y: Math.floor(height / 2) },
     buildingIds: new Array(width * height).fill(null),
+    roadsVersion: 0,
   };
   for (const rectangle of mapConfig.water || []) {
     paintRectangle(map, rectangle, TILES.water, `${where}, map water`);
