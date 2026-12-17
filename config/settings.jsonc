@@ -62,7 +62,7 @@
     // startAnchor: what a new line's first offer, and the floor on pay cuts, is measured from. "lowest" (as above:
     // startBelowLowest under the lowest wage in town, which can ratchet down) or "median" (startBelowMedian under the
     // median wage of workers at the same education, which moves much more slowly).
-    "startAnchor": "lowest",
+    "startAnchor": "median",
     "startBelowMedian": 0.25,
     // livingWageFloor: no first offer or pay cut goes below this share of a typical adult's cost of living (the median,
     // over households, of rent + utilities + the cheapest full diet, shared over its adults). 0 = no such floor.
@@ -71,7 +71,7 @@
     // staff would be hard to replace (nobody out of work would take the job at its wage, and no newcomer could move in
     // for it), raises its wage by step, at most once every everyDays, never above what it can afford or upToMedian ×
     // the median wage.
-    "raises": {"enabled": false, "step": 0.05, "everyDays": 30, "profitShareOfWage": 0.25, "upToMedian": 1.0}
+    "raises": {"enabled": true, "step": 0.05, "everyDays": 30, "profitShareOfWage": 0.25, "upToMedian": 1.0}
   },
 
   // A business hires when its staff are the limit, it isn't losing money, it could afford one more worker at its wage (see
@@ -113,15 +113,17 @@
     // REBALANCE PROTOTYPE: shape "linear" (as above) or "power": dailyChance × (savings shortfall)^power, where the
     // shortfall is 1 − savings ÷ (cushionDays of living), so the chance stays near minDailyChance while savings last
     // and rises quickly as they run out.
-    "leaving": {"graceDays": 20, "dailyChance": 0.04, "minDailyChance": 0.004, "cushionDays": 60, "discontentBoost": 0.5, "shape": "linear", "power": 2},
+    "leaving": {"graceDays": 20, "dailyChance": 0.04, "minDailyChance": 0.0005, "cushionDays": 60, "discontentBoost": 0.5, "shape": "power", "power": 2},
     // REBALANCE PROTOTYPE: reservation wages (off by default: anyone out of work takes the best-paid open job, however
     // little it pays). When enabled, a person takes a job only if it pays at least a share of their part of their
     // household's cost of living (rent + utilities + the cheapest full diet, shared over its adults): topShare when
     // the household's savings cover leaving.cushionDays of living and they have just started looking, falling in a
     // straight line to floorShare as savings run out or as their days out of work reach patienceDays. A worker whose
-    // wage falls below floorShare of their part quits (they'd rather leave town than work for that). A household moves
+    // wage falls below floorShare of their part quits (they'd rather leave town than work for that), unless their household
+    // has no savings left (then they keep any work). A broke person who has looked for longer than patienceDays grows
+    // desperate: their floor falls to nothing over desperateDays, so in the end they take anything. A household moves
     // in only for a job paying newcomerShare of a typical adult's cost of living.
-    "reservation": {"enabled": false, "floorShare": 0.8, "topShare": 1.5, "patienceDays": 60, "newcomerShare": 1.0},
+    "reservation": {"enabled": true, "floorShare": 0.8, "topShare": 1.5, "patienceDays": 60, "desperateDays": 60, "newcomerShare": 1.0},
     // when a home is free, each open job has this chance a day of drawing a newcomer in (at most one a day)
     "arriveChance": 0.08,
     "arriveCash": 250,

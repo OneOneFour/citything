@@ -148,7 +148,7 @@
                "openingCost": 900, "opensBySelf": true, "qualities": ["poor", "standard"], "fills": "asian",
                "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "adds": {"cuisine": "asian"}, "maxCrew": 3, "maxOutput": 36, "baseWage": 70, "markup": 0.4, "hours": [11, 22]}]},
     "grocery": {"label": "Grocery", "footprint": [3, 3], "names": ["Grocery", "Corner shop", "Market hall", "Food co-op"], "icons": ["🛒", "🏪", "🧺", "🏬"],
-                "openingCost": 900, "opensBySelf": true, "qualities": ["standard"],
+                "openingCost": 900, "opensBySelf": true, "qualities": ["poor", "standard"],
                 "lines": [{"key": "shop", "label": "Shop floor", "role": "shopAssistant", "recipe": "groceries", "maxCrew": 3, "maxOutput": 90, "baseWage": 72, "markup": 0.25, "hours": [8, 20]}]},
     "farm": {"label": "Farm", "rural": true, "footprint": [12, 12], "names": ["Hill Farm", "River Farm", "Orchard", "Market garden"], "icons": ["🌾", "🚜", "🍎", "🥬"],
              "openingCost": 1000, "opensBySelf": true, "qualities": ["standard", "good", "enhanced"],

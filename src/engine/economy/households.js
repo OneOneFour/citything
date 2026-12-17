@@ -200,8 +200,15 @@ export function reservationWage(town, person) {
   const household = householdOf(town, person);
   const cushion = SETTINGS.migration.leaving.cushionDays * livingCost(household);
   const savingsCover = Math.min(1, Math.max(0, wealth(household) / cushion));
-  const patience = Math.max(0, 1 - (person.daysLooking || 0) / reservation.patienceDays);
-  const share = reservation.floorShare + (reservation.topShare - reservation.floorShare) * savingsCover * patience;
+  const daysLooking = person.daysLooking || 0;
+  const patience = Math.max(0, 1 - daysLooking / reservation.patienceDays);
+  // a broke person who has looked past their patience grows desperate: their floor falls to nothing over desperateDays
+  let floorShare = reservation.floorShare;
+  if (savingsCover === 0 && daysLooking > reservation.patienceDays) {
+    const desperation = Math.min(1, (daysLooking - reservation.patienceDays) / reservation.desperateDays);
+    floorShare = reservation.floorShare * (1 - desperation);
+  }
+  const share = floorShare + (reservation.topShare - floorShare) * savingsCover * patience;
   return livingShare(town, person) * share;
 }
 
@@ -218,6 +225,8 @@ export function stayingWage(town, person) {
   if (!reservation || !reservation.enabled) {
     return 0;
   }
+  // a household with no savings left keeps whatever work it has: quitting would leave it with nothing
+  if (wealth(householdOf(town, person)) <= livingCost(householdOf(town, person))) return 0;
   return livingShare(town, person) * reservation.floorShare;
 }
 
