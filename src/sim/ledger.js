@@ -10,7 +10,11 @@ import { sum } from './util.js';
 import { SETTINGS } from './config.js';
 import { isOpen } from './queries.js';
 
-// Start a node's flows for a new day.
+/**
+ * Start a node's flows for a new day.
+ *
+ * @param {Entity} node - any node
+ */
 export function resetFlows(node) {
   node.inT = {};
   node.outT = {};
@@ -18,6 +22,15 @@ export function resetFlows(node) {
   node.outByCategory = {};
 }
 
+/**
+ * Record one payment in a node's flows for today, in both forms.
+ *
+ * @param {Object<string, number>} flows - today's flows keyed 'category|counterparty'
+ * @param {Object<string, Object<string, number>>} byCategory - today's flows by category, then counterparty
+ * @param {string} category - what the money is for: a good's key, or e.g. 'wages', 'dividends'
+ * @param {string} counterparty - the other side's id
+ * @param {number} amount - an amount of money, in $
+ */
 export function addFlow(flows, byCategory, category, counterparty, amount) {
   const key = category + '|' + counterparty;
   flows[key] = (flows[key] || 0) + amount;
@@ -26,7 +39,13 @@ export function addFlow(flows, byCategory, category, counterparty, amount) {
   counterparties[counterparty] = (counterparties[counterparty] || 0) + amount;
 }
 
-// The total of one category of today's flows, e.g. categoryTotal(household.inByCategory, 'dividends').
+/**
+ * The total of one category of today's flows, e.g. categoryTotal(household.inByCategory, 'dividends').
+ *
+ * @param {Object<string, Object<string, number>>} byCategory - today's flows by category, then counterparty
+ * @param {string} category - what the money is for: a good's key, or e.g. 'wages', 'dividends'
+ * @returns {number} the total, in $
+ */
 export function categoryTotal(byCategory, category) {
   const counterparties = byCategory[category];
   if (!counterparties) return 0;
@@ -35,7 +54,16 @@ export function categoryTotal(byCategory, category) {
   return total;
 }
 
-// The only place money moves. The outside world ('world') has unlimited cash, so only town nodes' cash changes.
+/**
+ * The only place money moves. The outside world ('world') has unlimited cash, so only town nodes' cash changes.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} fromId - the payer's id ('world' for the outside world)
+ * @param {string} toId - the payee's id ('world' for the outside world)
+ * @param {number} amount - an amount of money, in $
+ * @param {string} category - what the money is for: a good's key, or e.g. 'wages', 'dividends'
+ * @returns {number} the amount paid (0 if the amount wasn't positive)
+ */
 export function pay(town, fromId, toId, amount, category) {
   if (!(amount > 0)) return 0;
   const payer = town.byId[fromId];
@@ -50,7 +78,13 @@ export function pay(town, fromId, toId, amount, category) {
   return amount;
 }
 
-// Bring savings back from the bank out of town (that money re-enters the town).
+/**
+ * Bring savings back from the bank out of town (that money re-enters the town).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - a household
+ * @param {number} amount - an amount of money, in $
+ */
 export function withdraw(town, household, amount) {
   const taken = Math.min(household.bank || 0, amount);
   if (taken > 0) {
@@ -59,18 +93,47 @@ export function withdraw(town, household, amount) {
   }
 }
 
-// Spend from cash, drawing on bank savings if needed.
+/**
+ * Spend from cash, drawing on bank savings if needed.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - a household
+ * @param {string} toId - the payee's id ('world' for the outside world)
+ * @param {number} amount - an amount of money, in $
+ * @param {string} category - what the money is for: a good's key, or e.g. 'wages', 'dividends'
+ * @returns {number} the amount paid
+ */
 export function spend(town, household, toId, amount, category) {
   if (household.cash < amount) withdraw(town, household, amount - household.cash);
   return pay(town, household.id, toId, amount, category);
 }
 
-// Goods movements are only recorded (for drawing); they carry no money. quality is null for goods without a quality.
+/**
+ * Goods movements are only recorded (for drawing); they carry no money. quality is null for goods without a quality.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} fromId - the payer's id ('world' for the outside world)
+ * @param {string} toId - the payee's id ('world' for the outside world)
+ * @param {string} good - a good's key, e.g. 'groceries'
+ * @param {number} units - how many units
+ * @param {string|null} quality - the units' quality; null for goods without one
+ */
 export function ship(town, fromId, toId, good, units, quality) {
   if (units > 0.001) town.goods.push({ from: fromId, to: toId, good: good, units: units, quality: quality });
 }
 
-// One purchase: units of a good at a unit price, money one way and goods the other.
+/**
+ * One purchase: units of a good at a unit price, money one way and goods the other.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} sellerId - the seller's id
+ * @param {string} buyerId - the buyer's id
+ * @param {string} good - a good's key, e.g. 'groceries'
+ * @param {number} units - how many units
+ * @param {number} price - the price per unit, in $
+ * @param {string|null} quality - the units' quality; null for goods without one
+ * @returns {number} the amount paid
+ */
 export function trade(town, sellerId, buyerId, good, units, price, quality) {
   if (units <= 0) return 0;
   const paid = pay(town, buyerId, sellerId, units * price, good);
@@ -78,7 +141,18 @@ export function trade(town, sellerId, buyerId, good, units, price, quality) {
   return paid;
 }
 
-// A sale by a town seller: the trade, plus the seller's daily tallies of units served and revenue.
+/**
+ * A sale by a town seller: the trade, plus the seller's daily tallies of units served and revenue.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Entity} seller - the town business or landlord selling
+ * @param {string} buyerId - the buyer's id
+ * @param {string} good - a good's key, e.g. 'groceries'
+ * @param {number} units - how many units
+ * @param {number} price - the price per unit, in $
+ * @param {string|null} quality - the units' quality; null for goods without one
+ * @returns {number} the amount paid
+ */
 export function sell(town, seller, buyerId, good, units, price, quality) {
   const paid = trade(town, seller.id, buyerId, good, units, price, quality);
   seller.servedT += units;
@@ -89,14 +163,26 @@ export function sell(town, seller, buyerId, good, units, price, quality) {
 // A 30-day flow average (in $ a day) below this, with no flow today, is dropped. Only the inspector reads these averages.
 export const FADED_FLOW = 0.005;
 
-// One day's step of a moving average over `days` days.
+/**
+ * One day's step of a moving average over `days` days.
+ *
+ * @param {number} average - the average so far
+ * @param {number} today - today's value
+ * @param {number} days - how many days it averages over
+ * @returns {number} the new average
+ */
 export function movingAverage(average, today, days) {
   return average + (today - average) / days;
 }
 
-// --- 30-day averages of every flow, and of each seller's profit, revenue, units served, capacity and the demand it
-// couldn't meet. While a node is younger than the window these are plain averages of the days so far, so nothing starts
-// out at zero.
+/**
+ * Fold today into the node's 30-day averages: of every flow, and for a seller, of its profit, revenue, units served,
+ * capacity and the demand it couldn't meet. While a node is younger than the window these are plain averages of the
+ * days so far, so nothing starts out at zero.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Entity} node - any node
+ */
 export function updateAverages(town, node) {
   node.days = (node.days || 0) + 1;
   const days = Math.min(SETTINGS.pricing.averagingDays, node.days);
