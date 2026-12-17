@@ -45,6 +45,13 @@ Households become 1–2 **adults** who walk the roads in game minutes: to work f
 - **Ordering inputs:** each morning a line orders what its plan needs, less what it has, up to its caps, from its usual cheapest sources (today's rule). The seller sends a van when it has the goods, and payment is on delivery. A late van means a slow morning.
 - **Power and water** arrive through the network, instantly, as today.
 
+## 5b. Whole units (user, 2026-12-17)
+
+- **Goods are bought, sold and made in whole units only.** Nobody buys 0.0043 of a meal any more.
+- **Storable goods:** whatever is left over after a purchase or a day's production is kept as stock (up to the cap) for tomorrow. Part of a unit's work on a storable good carries over too.
+- **Services** (meals, coffee, power, water) can't be kept. A buyer who needs 1.5 units buys 2. A business rounds up **per day**: a kitchen that makes one meal still buys a whole unit of power that day. A service's part-made unit is lost and shows as waste.
+- **Needs are whole numbers in their own period:** 3 meals a day, 2 French meals a week. Where an amount comes out fractional (coffee = liking × up to 2 cups = 1.3), each person's amount is **drawn once** as a whole number: 1.3 cups becomes 1 or 2 for good, with a 30% chance of 2, so the town's average is unchanged. A weekly want is a whole number per week and a daily one a whole number per day.
+
 ## 6. Vans
 
 - **The seller sends a van for each delivery.** Town businesses send them from their lot; the outside world sends them from the road out.
@@ -110,5 +117,5 @@ The day's ledger feeds yesterday's totals into the slow layer at 03:00: served a
   - People hold no cash (wages go to the household); job decisions go in the household's log under the person's name; a person's link opens their household's card until 2d. Coffee, power and water stay one amount per household for now.
 - **2b.** The traffic engine and the clock: one-minute ticks, schedules, routes on roads, people walking (positions worked out from each trip's route and start time, so drawing is smooth and cheap). People and the clock appear on the map. Purchases still settle in the daily batch, and the economy's fingerprint stays identical (traffic has its own random numbers).
 - **2b-ii.** The sim moves into a Web Worker with snapshots, informed by 2b's frame-time measurements.
-- **2c.** The economy through the day: production through opening hours, storage caps, orders and vans, purchases on arrival, groceries at home, walks to the road out, staggered lunch.
+- **2c.** The economy through the day: production through opening hours, storage caps, orders and vans, purchases on arrival, groceries at home, walks to the road out, staggered lunch, **in whole units** (§5b).
 - **2d.** Cards for people and households, the night tint, polish and docs.
