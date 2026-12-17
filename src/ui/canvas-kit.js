@@ -1,6 +1,7 @@
-// canvas-kit.js: Drawing pieces the map and the graph share: emoji, a good's icon in a badge marked by its quality,
-// and a quality's mark in a small pill.
+// canvas-kit.js: Drawing pieces the map and the graph share: emoji, a good's icon in a badge (round for goods, a
+// diamond for services) marked by its quality, and a quality's mark in a small pill.
 
+import { GOODS, isService } from '../engine/index.js';
 import { app } from './state.js';
 import { qualityMarkOf } from './format.js';
 
@@ -66,41 +67,70 @@ export function drawQualityMark(context, quality, x, y, size) {
   context.fillText(mark, x, y + size * 0.05);
 }
 
+// a diamond reaches this much further from its centre than a circle of the same radius, so the two look the same size
+const DIAMOND_REACH = 1.22;
+
 /**
- * Draws a good's icon in a round badge, marked by quality: Poor faded with a dashed red rim and a "−"; Standard plain;
- * Good a green rim and "+"; Enhanced a double purple rim and "++". Goods without a quality are drawn plain.
+ * Adds a badge's outline to the current path: a circle for goods, a diamond (a square stood on its corner) for a
+ * service.
+ *
+ * @param {CanvasRenderingContext2D} context - where to draw
+ * @param {number} x - centre, in pixels
+ * @param {number} y - centre, in pixels
+ * @param {number} radius - the circle's radius, in pixels (a diamond reaches a little further)
+ * @param {boolean} diamond - true for a diamond
+ * @returns {void}
+ */
+function badgeOutline(context, x, y, radius, diamond) {
+  if (!diamond) {
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    return;
+  }
+  const reach = radius * DIAMOND_REACH;
+  context.moveTo(x, y - reach);
+  context.lineTo(x + reach, y);
+  context.lineTo(x, y + reach);
+  context.lineTo(x - reach, y);
+  context.closePath();
+}
+
+/**
+ * Draws a good's icon in a badge: round for goods, a diamond for a service (power, water, meals, coffee: used when
+ * bought, never stored or carried). The badge is marked by quality: Poor faded with a dashed red rim and a "−"; Standard
+ * plain; Good a green rim and "+"; Enhanced a double purple rim and "++". Goods without a quality are drawn plain.
  *
  * @param {CanvasRenderingContext2D} context - where to draw
  * @param {number} x - centre, in pixels
  * @param {number} y - centre, in pixels
  * @param {number} radius - the badge's radius, in pixels
- * @param {string} icon - the good's emoji
+ * @param {string} good - the good's key, e.g. 'meals'
  * @param {string|null} quality - its quality
  * @param {number} size - the icon's font size, in pixels
  * @returns {void}
  */
-export function drawGoodBadge(context, x, y, radius, icon, quality, size) {
+export function drawGoodBadge(context, x, y, radius, good, quality, size) {
   const style = QUALITY_STYLE[quality] || QUALITY_STYLE.standard;
+  const diamond = isService(good);
   const alpha = context.globalAlpha;
   context.fillStyle = app.colors.panel;
   context.beginPath();
-  context.arc(x, y, radius, 0, Math.PI * 2);
+  badgeOutline(context, x, y, radius, diamond);
   context.fill();
   context.strokeStyle = app.colors[style.color];
   context.lineWidth = style.width;
   context.setLineDash(style.dash);
   context.beginPath();
-  context.arc(x, y, radius, 0, Math.PI * 2);
+  badgeOutline(context, x, y, radius, diamond);
   context.stroke();
   context.setLineDash([]);
   if (style.double) {
     context.lineWidth = 1.4;
     context.beginPath();
-    context.arc(x, y, radius + 3, 0, Math.PI * 2);
+    badgeOutline(context, x, y, radius + 3, diamond);
     context.stroke();
   }
   context.globalAlpha = alpha * style.fade;
-  drawEmoji(context, icon, x, y, size);
+  drawEmoji(context, GOODS[good].icon, x, y, size);
   context.globalAlpha = alpha;
   const mark = qualityMarkOf(quality);
   if (mark) {
@@ -109,7 +139,11 @@ export function drawGoodBadge(context, x, y, radius, icon, quality, size) {
     if (style.double) {
       lift = 3;
     }
-    const markY = y - radius - lift - fontSize * 0.15;
+    let top = radius;
+    if (diamond) {
+      top = radius * DIAMOND_REACH;
+    }
+    const markY = y - top - lift - fontSize * 0.15;
     context.font = `700 ${fontSize}px ${BODY_FONT}`;
     context.textAlign = 'center';
     context.textBaseline = 'alphabetic';

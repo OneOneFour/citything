@@ -162,13 +162,16 @@ export function renderStats() {
 
 // ----- Tabs -------------------------------------------------------------------------------------------------------------
 
+// the view tabs in the bar under the top bar (not the inspector card's own section tabs)
+const VIEW_TABS = 'nav.tabs [role="tab"]';
+
 /**
  * Sets up the tabs: a click or the arrow keys choose one.
  *
  * @returns {void}
  */
 function initTabs() {
-  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  const tabs = [...document.querySelectorAll(VIEW_TABS)];
   for (const tab of tabs) {
     tab.addEventListener('click', function () {
       showView(tab.dataset.view);
@@ -199,7 +202,7 @@ function initTabs() {
  */
 export function showView(view) {
   app.view = view;
-  for (const tab of document.querySelectorAll('[role="tab"]')) {
+  for (const tab of document.querySelectorAll(VIEW_TABS)) {
     const selected = tab.dataset.view === view;
     tab.setAttribute('aria-selected', String(selected));
     tab.tabIndex = -1;

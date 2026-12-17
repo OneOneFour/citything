@@ -341,7 +341,7 @@ function drawParticle(particle, dimmed) {
   if (dimmed) {
     context.globalAlpha = 0.12;
   }
-  drawGoodBadge(context, x, y, 8 * graph.sizeFactor, GOODS[particle.good].icon, particle.quality, 10 * graph.sizeFactor);
+  drawGoodBadge(context, x, y, 8 * graph.sizeFactor, particle.good, particle.quality, 10 * graph.sizeFactor);
 }
 
 /**
@@ -505,12 +505,12 @@ function drawNode(node, dimmed, small) {
   }
   if (node.kind === 'firm') {
     // a badge for each line's product (the business's own icon aside), around the top right
-    const products = node.lines.map(line => GOODS[productOf(line)]).filter(good => good.icon !== node.emoji);
+    const products = node.lines.map(line => productOf(line)).filter(good => GOODS[good].icon !== node.emoji);
     products.forEach(function (good, index) {
       const angle = -Math.PI / 4 + index * 0.9;
       const badgeX = x + radius * 1.1 * Math.cos(angle);
       const badgeY = y + radius * 1.1 * Math.sin(angle) - radius * 0.2;
-      drawGoodBadge(context, badgeX, badgeY, 9 * factor, good.icon, node.quality, 11 * factor);
+      drawGoodBadge(context, badgeX, badgeY, 9 * factor, good, node.quality, 11 * factor);
     });
   }
   context.globalAlpha = baseAlpha;

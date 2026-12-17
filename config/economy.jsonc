@@ -20,14 +20,17 @@
   // and meals). 'utility' marks power and water: every household and business buys them each day, from local utilities
   // first (cheapest first) and then the outside world. They come through the network (a lot touching a road is
   // connected), so nobody carries them.
+  // 'service' marks power, water, meals and coffee: a service is used where and when it's bought, so it's never stored
+  // or carried (and later it will always be traded in whole units). The page draws services as diamonds and goods as
+  // circles. The engine doesn't read it yet.
   "goods": {
     "shelter":   {"icon": "🏠", "label": "Shelter",   "unit": "night",      "hasQuality": true,  "tags": ["shelter"]},
     "groceries": {"icon": "🧺", "label": "Groceries", "unit": "bag",        "hasQuality": true,  "tags": ["food", "homeCooked"]},
-    "meals":     {"icon": "🍲", "label": "Meals",     "unit": "meal",       "hasQuality": true,  "tags": ["food", "eatenOut"]},
+    "meals":     {"icon": "🍲", "label": "Meals",     "unit": "meal",       "hasQuality": true,  "tags": ["food", "eatenOut"], "service": true},
     // sold by cafés' coffee bars (see businesses.cafe), at the café's quality; local only
-    "coffee":    {"icon": "☕", "label": "Coffee",    "unit": "cup",        "hasQuality": true,  "tags": ["coffee"]},
-    "power":     {"icon": "⚡", "label": "Power",     "unit": "unit",       "hasQuality": false, "tags": ["power"],     "utility": true},
-    "water":     {"icon": "💧", "label": "Water",     "unit": "unit",       "hasQuality": false, "tags": ["water"],     "utility": true},
+    "coffee":    {"icon": "☕", "label": "Coffee",    "unit": "cup",        "hasQuality": true,  "tags": ["coffee"], "service": true},
+    "power":     {"icon": "⚡", "label": "Power",     "unit": "unit",       "hasQuality": false, "tags": ["power"],     "utility": true, "service": true},
+    "water":     {"icon": "💧", "label": "Water",     "unit": "unit",       "hasQuality": false, "tags": ["water"],     "utility": true, "service": true},
     "labour":    {"icon": "👷", "label": "Labour",    "unit": "worker-day", "hasQuality": false},
     "produce":   {"icon": "🥕", "label": "Produce",   "unit": "basket",     "hasQuality": true},
     "timber":    {"icon": "🪵", "label": "Timber",    "unit": "log",        "hasQuality": true},

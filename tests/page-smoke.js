@@ -1,7 +1,8 @@
 // Page smoke test: opens tiny-town.html in headless Chrome at 1400×900, lets it run for a few seconds, and reports any
 // JavaScript errors plus a few numbers read off the top bar (time, day, households, people). Then it checks people are
 // drawn walking on the map and move between two frames, clicks a building on the map and checks its inspector card
-// opens with content, and opens a couple's card and checks it lists both people.
+// opens with content, clicks the card's Production tab and checks it shows (and stays chosen through the card's
+// redraws and for the next business), and opens a couple's card, chooses its People tab and checks it lists both people.
 // Fails if there was an error, the day didn't advance, nobody walked or moved, or a card didn't open as it should.
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
@@ -115,7 +116,56 @@ async function watchPeopleWalk(client) {
   return JSON.parse(read.result.value);
 }
 
-// Selects a household of two people and reads its card: whether it shows the "People" list with both names.
+// With a business's card open, clicks its Production tab as a mouse would and reads the card: which panel shows,
+// whether it has the recipe drawn, whether the tab is still chosen after the card's redraws, and whether another
+// business's card then opens on the same tab. Puts the card back on Overview afterwards.
+async function clickATab(client) {
+  const where = await client.send('Runtime.evaluate', {
+    expression: `(() => {
+      const tab = document.querySelector('#card .card-tabs [data-tab="production"]');
+      if (!tab) return JSON.stringify({ found: false });
+      const box = tab.getBoundingClientRect();
+      return JSON.stringify({ found: true, x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 });
+    })()`,
+    returnByValue: true,
+  });
+  const target = JSON.parse(where.result.value);
+  if (!target.found) {
+    return { found: false };
+  }
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+    await client.send('Input.dispatchMouseEvent', { type: type, x: target.x, y: target.y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+  }
+  await sleep(200);
+  const first = await client.send('Runtime.evaluate', {
+    expression: `JSON.stringify({ panel: document.querySelector('#card .card-panel')?.dataset.panel,
+                                  selected: document.querySelector('#card [data-tab="production"]')?.getAttribute('aria-selected'),
+                                  recipe: Boolean(document.querySelector('#card .card-panel .flow')) })`,
+    returnByValue: true,
+  });
+  await sleep(1200);
+  const later = await client.send('Runtime.evaluate', {
+    expression: `(() => {
+      const page = window.tinyTown;
+      const stillOn = document.querySelector('#card .card-panel')?.dataset.panel;
+      const shown = page.app.selected;
+      const other = page.app.town.nodes.find(node => node.kind === 'firm' && node.open && !node.gone && node !== shown);
+      let otherOpensOn = null;
+      if (other) {
+        page.selectNode(other);
+        otherOpensOn = document.querySelector('#card .card-panel')?.dataset.panel;
+      }
+      page.app.inspectorTabs.business = 'overview';
+      page.selectNode(shown);
+      return JSON.stringify({ stillOn, otherOpensOn });
+    })()`,
+    returnByValue: true,
+  });
+  return Object.assign({ found: true }, JSON.parse(first.result.value), JSON.parse(later.result.value));
+}
+
+// Selects a household of two people, chooses its People tab and reads its card: whether it shows the "People" list
+// with both names.
 async function openACouple(client) {
   const read = await client.send('Runtime.evaluate', {
     expression: `(() => {
@@ -124,6 +174,7 @@ async function openACouple(client) {
       const couple = town.nodes.find(node => node.kind === 'household' && !node.gone && node.members.length === 2);
       if (!couple) return JSON.stringify({ found: false });
       page.selectNode(couple);
+      document.querySelector('#card .card-tabs [data-tab="people"]').click();
       const body = document.querySelector('#card .card-body');
       const html = body ? body.innerHTML : '';
       const names = couple.members.map(id => town.byId[id].name);
@@ -169,6 +220,8 @@ try {
   console.log('people:', walking);
   const card = await clickABuilding(client);
   console.log('card:', card);
+  const tab = await clickATab(client);
+  console.log('tab:', tab);
   await sleep(300);
   const couple = await openACouple(client);
   console.log('couple:', couple);
@@ -185,11 +238,17 @@ try {
   } else if (!card.open || !card.title || card.length < 200) {
     console.log('Clicking a building on the map did not open its card with content.');
     process.exitCode = 1;
+  } else if (!tab.found || tab.panel !== 'production' || tab.selected !== 'true' || !tab.recipe) {
+    console.log('Clicking the card’s Production tab did not show its section.');
+    process.exitCode = 1;
+  } else if (tab.stillOn !== 'production' || tab.otherOpensOn !== 'production') {
+    console.log('The chosen tab did not survive the card’s redraws, or the next business did not open on it.');
+    process.exitCode = 1;
   } else if (!couple.found || !couple.people || !couple.bothNamed) {
     console.log('A couple’s card did not list both of its people.');
     process.exitCode = 1;
   } else {
-    console.log('OK: no errors, the town is running, people walk the roads, a building’s card opens, and a couple’s card lists its people.');
+    console.log('OK: no errors, the town is running, people walk the roads, a building’s card opens, its tabs work, and a couple’s card lists its people.');
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

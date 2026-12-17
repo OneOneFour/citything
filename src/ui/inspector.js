@@ -1,23 +1,26 @@
 // inspector.js: The inspector's views, as HTML: a business (its money, then one block per production line), a
-// household (and its people), a home and the outside world. Every view has the same shape: name → one subtitle line → key numbers → one
-// status sentence → details → recent decisions. The floating card (card.js) shows them.
+// household (and its people), a home and the outside world. Every view has the same shape: name → one subtitle line →
+// tabs (tabs.js), the first an Overview of key numbers → one status sentence → recent decisions, the others the
+// details. A view with only one natural section (a closed business, an owner's house, the outside world) has no tabs.
+// The floating card (card.js) shows them.
 
 import {
   BUSINESS_TYPES, GOODS, HOMES, LOCAL_MATERIALS, NEED_BY_KEY, QUALITY_KEYS, ROLES, SETTINGS, SHOP_GOODS, UTILITIES,
   WORLD, actions, affordableWage, amountInWords, basicLevel, closingChance, countsInWords, educationLabel,
   exportPrice, freeHomes, hasWork, householdOf, householdWages, households, importPrice, isExporter, isLocalOnly,
   isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, materialOf, maxWorkersOf, membersOf,
-  openingMinutes, peopleOutOfWork, personPosition, productOf, propertiesLabel, qualityIndex, recipeOf, staffInNow,
+  openingMinutes, people, peopleOutOfWork, personPosition, productOf, propertiesLabel, qualityIndex, recipeOf, staffInNow,
   staffOf, staffSpeed, sum, timeOfDayText, vacancies, wealth,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
-  activityText, face, facts, flowSum, goodIcon, goodIconWithMark, link, money, nameOf, needBar, oneUnit, percentPrecise,
-  percentText, plural, priceText, qualityChip, qualityName, shareColor, shortNumber, signedMoney, statusLine, tiles,
-  unitsOf,
+  activityText, face, facts, flowSum, goodBadge, goodIcon, goodIconWithMark, goodName, link, money, nameOf, needBar,
+  oneUnit, percentPrecise, percentText, plural, priceText, qualityChip, qualityName, shareColor, shortNumber,
+  signedMoney, statusLine, tiles, unitsOf,
 } from './format.js';
 import { isVisible } from './relations.js';
 import { selectById } from './selection.js';
+import { bindTabs, tabbedCard } from './tabs.js';
 
 // whether the "Earlier" decisions are open, kept across redraws
 let earlierOpen = false;
@@ -86,9 +89,11 @@ function decisionList(node, show = 3) {
 }
 
 // ----- Businesses ------------------------------------------------------------------------------------------------------
-// A business view: a header (name, kind, quality, owner, age, status), its money (cash, yesterday's ledger by line for
-// the whole business, dividends), one block per production line (its recipe drawn, capacity, supply and demand,
-// workers, price and ledger), then the decision log.
+// A business view: a header (name, kind, quality, owner, age), then five tabs. Overview: its status, a row per
+// production line and each line's status, and the decision log. Workers + Visitors: who is in now, and each line's
+// staff and customers. Production: each line's recipe drawn (efficiency, capacity) and its supply and demand. Finances:
+// its money (cash, yesterday by line, dividends), and each line's price and ledger. Store / Stockpile: what each line
+// took in and made today (nothing is kept overnight yet).
 
 /**
  * Whether a seller keeps selling out: customers want more than a share of its capacity beyond what it can supply.
@@ -483,7 +488,7 @@ function recipeFlow(line) {
       shortClass = ' short';
     }
     const title = `${unitsOf(perUnitAmount, good)} of ${label} per ${GOODS[product].unit} × ${shortNumber(made)} made · ${percentText(share)} of what it needs arrives`;
-    return `<div class="ib${shortClass}" title="${title}"><span class="ibf" style="width:${share * 100}%"></span>${goodIconWithMark(good, quality)}<b>${shortNumber(perUnitAmount * made)}</b><small>${unitWord}</small></div>`;
+    return `<div class="ib${shortClass}" title="${title}"><span class="ibf" style="width:${share * 100}%"></span>${goodBadge(good, quality)}<b>${shortNumber(perUnitAmount * made)}</b><small>${unitWord}</small></div>`;
   }).join('');
   let qualityChipHtml = '';
   if (line.quality) {
@@ -494,7 +499,7 @@ function recipeFlow(line) {
     shortText = `<p class="shortwhy">⚠️ Not enough supply: ${shortages.join(' · ')} of what it needs arrived</p>`;
   }
   return `<div class="flow"><div class="ins">${boxes}</div>${flowArrows(inputs.length)}${efficiencyGauge(line.eff ?? 1)}<span class="fa1">→</span>
-    <div class="ob" title="Made today"><span class="ot">×${shortNumber(made)} ${goodIcon(product)}</span>${qualityChipHtml}<small>made today</small></div></div>
+    <div class="ob" title="Made today"><span class="ot">×${shortNumber(made)} ${goodBadge(product, null)}</span>${qualityChipHtml}<small>made today</small></div></div>
     ${efficiencyBreakdown(line, recipe)}
     ${shortText}
     ${capacityBar(line)}`;
@@ -1002,28 +1007,222 @@ function moneyBlock(business) {
 }
 
 /**
- * One production line's block: its name, role and product; its status; its recipe drawn (with capacity); supply and
- * demand; workers; price; and its ledger.
+ * A production line's heading: its product's icon, its name, what it makes, its crew cap and its output cap.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
  */
-function lineBlock(line) {
+function lineHeading(line) {
   const product = productOf(line);
   const added = propertiesLabel(line.adds);
   let makes = GOODS[product].label.toLowerCase();
   if (added) {
     makes = added + ' ' + makes;
   }
-  const [tone, text] = lineStatus(line);
-  return `<section class="lineblock"><h3>${goodIcon(product)} ${line.profile.label} <small class="muted">${makes} · crew cap ${maxWorkersOf(line)} · output cap ${shortNumber(line.profile.maxOutput)} a day</small></h3>`
-    + statusLine(tone, text) + recipeFlow(line) + supplyDemand(line) + staffBlock(line) + priceLine(line) + lineLedger(line)
-    + `<p class="debug"><button data-dbg="addWorker" data-id="${line.id}">Debug: spawn a ${roleName(line)}</button></p></section>`;
+  return `<h3>${goodIcon(product)} ${line.profile.label} <small class="muted">${makes} · crew cap ${maxWorkersOf(line)} · output cap ${shortNumber(line.profile.maxOutput)} a day</small></h3>`;
 }
 
 /**
- * A business's view: header (name, kind, quality, owner, opened or age, status), its money, one block per production
- * line, and the decision log.
+ * One section per production line, each headed by the line's name, for the tabs that show something per line.
+ *
+ * @param {Business} business - the business
+ * @param {function(ProductionLine): string} renderLine - draws one line's part of the tab
+ * @returns {string} the HTML
+ */
+function lineSections(business, renderLine) {
+  const sections = business.lines.map(function (line) {
+    return `<section class="lineblock">${lineHeading(line)}${renderLine(line)}</section>`;
+  });
+  return sections.join('');
+}
+
+/**
+ * A row per production line: what it makes, how much it made today, its price and its profit a day (30-day average).
+ *
+ * @param {Business} business - the business
+ * @returns {string} the HTML
+ */
+function lineSummary(business) {
+  const rows = business.lines.map(function (line) {
+    const product = productOf(line);
+    const profit = line.profitEMA || 0;
+    let profitClass = 'num';
+    if (profit < 0) {
+      profitClass = 'num bad';
+    }
+    return `<tr><td>${goodIcon(product)} ${line.profile.label}</td><td class="num">${shortNumber(line.made || 0)}</td><td class="num">${priceText(line.price)}</td><td class="${profitClass}">${signedMoney(profit)}</td></tr>`;
+  });
+  return `<table class="grid lines"><tr><th>Line</th><th class="num">made today</th><th class="num">price</th><th class="num" title="30-day average">profit a day</th></tr>${rows.join('')}</table>`;
+}
+
+/**
+ * Each production line's status sentence (hiring, sold out, idle and why), named by the line when there are several.
+ *
+ * @param {Business} business - the business
+ * @returns {string} the HTML
+ */
+function lineStatuses(business) {
+  let html = '';
+  for (const line of business.lines) {
+    const [tone, text] = lineStatus(line);
+    if (!text) {
+      continue;
+    }
+    let named = text;
+    if (business.lines.length > 1) {
+      named = `<b>${line.profile.label}:</b> ${text}`;
+    }
+    html += statusLine(tone, named);
+  }
+  return html;
+}
+
+/**
+ * A business's Overview tab: its status, a row per line with each line's status, and its decision log.
+ *
+ * @param {Business} business - the business
+ * @returns {string} the HTML
+ */
+function businessOverview(business) {
+  const [tone, text] = businessStatus(business);
+  return statusLine(tone, text) + lineSummary(business) + lineStatuses(business)
+    + `<h3>Log</h3>` + decisionList(business)
+    + `<p class="debug"><button data-dbg="close" data-id="${business.id}">Debug: force close</button></p>`;
+}
+
+/**
+ * Who is visiting a business right now (from where people are on the map): one row per person in having lunch or
+ * shopping, with what they're doing.
+ *
+ * @param {Business} business - the business
+ * @returns {string} the HTML
+ */
+function visitorsNow(business) {
+  const town = app.town;
+  const rows = [];
+  for (const person of people(town)) {
+    const position = personPosition(town, person, town.clock);
+    if (position.moving || position.place !== business.id || position.activity === 'working') {
+      continue;
+    }
+    rows.push(`<li><span class="face">🧑</span><span class="nm">${link(person.id)}</span><span class="muted">${activityText(town, position)}</span></li>`);
+  }
+  if (!rows.length) {
+    return `<h3>Visitors <small class="muted">in now</small></h3><p class="facts">Nobody is visiting right now.</p>`;
+  }
+  return `<h3>Visitors <small class="muted">in now: ${rows.length}</small></h3><ul class="wk">${rows.join('')}</ul>`;
+}
+
+/**
+ * A line's customers today: how much it sold, and how much customers wanted but couldn't get.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML
+ */
+function customersToday(line) {
+  const sold = line.servedT || 0;
+  const away = line.unmetT || 0;
+  let awayText = '';
+  if (away > 0.05) {
+    awayText = ` · <span class="bad">${shortNumber(away)} turned away</span>`;
+  }
+  return `<p class="facts">Customers today: <b>${shortNumber(sold)}</b> served${awayText}</p>`;
+}
+
+/**
+ * One line's part of the Workers + Visitors tab: its staff (and open jobs), its customers today, and the debug button
+ * that spawns a worker for it.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML
+ */
+function lineWorkers(line) {
+  return staffBlock(line) + customersToday(line)
+    + `<p class="debug"><button data-dbg="addWorker" data-id="${line.id}">Debug: spawn a ${roleName(line)}</button></p>`;
+}
+
+/**
+ * One line's part of the Production tab: its recipe drawn (efficiency and capacity) and its supply and demand.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML
+ */
+function lineProduction(line) {
+  return recipeFlow(line) + supplyDemand(line);
+}
+
+/**
+ * One line's part of the Finances tab: its price and yesterday's ledger.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML
+ */
+function lineFinances(line) {
+  return priceLine(line) + lineLedger(line);
+}
+
+/**
+ * One line's part of the Store / Stockpile tab: what was delivered to it today, by good and quality (a service with a
+ * diamond, goods with a circle), and what it made, sold and threw away. Nothing is kept overnight yet.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML
+ */
+function lineStock(line) {
+  const town = app.town;
+  const product = productOf(line);
+  const delivered = {};
+  const order = [];
+  for (const shipment of town.goods) {
+    if (shipment.to !== line.id || shipment.good === 'labour') {
+      continue;
+    }
+    const key = shipment.good + '|' + (shipment.quality || '');
+    if (!delivered[key]) {
+      delivered[key] = { good: shipment.good, quality: shipment.quality || null, units: 0 };
+      order.push(key);
+    }
+    delivered[key].units += shipment.units;
+  }
+  const rows = [];
+  for (const key of order) {
+    const entry = delivered[key];
+    let label = '';
+    if (!rows.length) {
+      label = 'delivered';
+    }
+    rows.push(`<tr><td>${label}</td><td>${goodBadge(entry.good, entry.quality)} ${goodName(entry.good, entry.quality)}</td><td class="num">${unitsOf(entry.units, entry.good)}</td></tr>`);
+  }
+  if (!rows.length) {
+    rows.push(`<tr><td>delivered</td><td class="muted">nothing</td><td></td></tr>`);
+  }
+  const made = line.made || 0;
+  const sold = line.servedT || 0;
+  const waste = line.wasteT || 0;
+  const productBadge = goodBadge(product, line.quality);
+  rows.push(`<tr><td>made</td><td>${productBadge} ${goodName(product, line.quality)}</td><td class="num">${unitsOf(made, product)}</td></tr>`);
+  rows.push(`<tr><td>sold</td><td></td><td class="num">${unitsOf(sold, product)}</td></tr>`);
+  if (waste > 0.05) {
+    rows.push(`<tr><td>thrown away</td><td class="bad">unsold at closing</td><td class="num bad">${unitsOf(waste, product)}</td></tr>`);
+  }
+  return `<h4 class="lh">Today</h4><table class="ledger stock">${rows.join('')}</table>`;
+}
+
+/**
+ * A business's Store / Stockpile tab: a plain note that nothing is kept overnight yet, then each line's deliveries and
+ * output today.
+ *
+ * @param {Business} business - the business
+ * @returns {string} the HTML
+ */
+function businessStock(business) {
+  const note = '<p class="facts">Nothing is kept overnight yet: inputs arrive as they’re used, and whatever isn’t sold by closing is thrown away. Stockpiles arrive with the next phase (2c). <span class="gb service"><span class="gbi">⚡</span></span> Services are used when bought, so they’re never stored.</p>';
+  return note + lineSections(business, lineStock);
+}
+
+/**
+ * A business's view: a header (name, kind, quality, owner, opened or age), then its tabs: Overview, Workers +
+ * Visitors, Production, Finances and Store / Stockpile. A closed business shows just its status and log.
  *
  * @param {Business} business - the business
  * @returns {string} the HTML
@@ -1046,19 +1245,49 @@ function renderBusiness(business) {
   if (business.open) {
     openText = opened;
   }
-  let html = `<h2><span class="em">${business.emoji}</span>${business.name} ${qualityChip(business.quality)}</h2>`;
-  html += `<p class="sub">${entry.label} · owned by ${owner} · ${openText} · opened with ${money(business.openingCost)}</p>`;
-  const [tone, text] = businessStatus(business);
-  html += statusLine(tone, text);
+  let header = `<h2><span class="em">${business.emoji}</span>${business.name} ${qualityChip(business.quality)}</h2>`;
+  header += `<p class="sub">${entry.label} · owned by ${owner} · ${openText} · opened with ${money(business.openingCost)}</p>`;
   if (!business.open) {
-    return html + `<h3>Log</h3>` + decisionList(business);
+    const [tone, text] = businessStatus(business);
+    return header + statusLine(tone, text) + `<h3>Log</h3>` + decisionList(business);
   }
-  html += moneyBlock(business);
-  for (const line of business.lines) {
-    html += lineBlock(line);
-  }
-  html += `<h3>Log</h3>` + decisionList(business);
-  return html + `<p class="debug"><button data-dbg="close" data-id="${business.id}">Debug: force close</button></p>`;
+  return tabbedCard('business', header, [
+    {
+      key: 'overview',
+      label: 'Overview',
+      render: function () {
+        return businessOverview(business);
+      },
+    },
+    {
+      key: 'people',
+      label: 'Workers + Visitors',
+      render: function () {
+        return visitorsNow(business) + lineSections(business, lineWorkers);
+      },
+    },
+    {
+      key: 'production',
+      label: 'Production',
+      render: function () {
+        return lineSections(business, lineProduction);
+      },
+    },
+    {
+      key: 'finances',
+      label: 'Finances',
+      render: function () {
+        return moneyBlock(business) + lineSections(business, lineFinances);
+      },
+    },
+    {
+      key: 'stock',
+      label: 'Store / Stockpile',
+      render: function () {
+        return businessStock(business);
+      },
+    },
+  ]);
 }
 
 // ----- Households ------------------------------------------------------------------------------------------------------
@@ -1494,9 +1723,9 @@ function membersBlock(household) {
 }
 
 /**
- * A household's view: who it is (a single or a couple) and where it lives, its wellbeing, contentment, wages and
- * savings, its status, its people (and their jobs), its basic needs, its wants, where its money goes, today's ledger
- * and its recent decisions.
+ * A household's view: who it is (a single or a couple) and where it lives, then its tabs. Overview: its wellbeing,
+ * contentment, wages and savings, its status, its basic needs and its recent decisions. People: its people and their
+ * jobs. Needs & wants: what it shops for. Money: where its money goes and today's ledger.
  *
  * @param {Household} household - the household
  * @returns {string} the HTML
@@ -1530,7 +1759,7 @@ function renderHousehold(household) {
       living += ` · owns ${owns.map(node => link(node.id)).join(', ')}`;
     }
   }
-  let html = `<h2>${household.name}</h2><p class="sub">${who}, ${work} · ${living}</p>`;
+  const header = `<h2>${household.name}</h2><p class="sub">${who}, ${work} · ${living}</p>`;
   const contentmentShare = SETTINGS.wellbeing.contentmentShare;
   let wellbeingTone = 'bad';
   if (household.wb >= 0.8) {
@@ -1557,20 +1786,44 @@ function renderHousehold(household) {
   if (household.bank > 1) {
     savingsLabel = `${money(household.bank)} in bank`;
   }
-  html += tiles([
+  const keyNumbers = tiles([
     [percentText(household.wb), `wellbeing <small title="${split}">${splitShort}</small>`, wellbeingTone],
     [percentText(contentment), 'contentment', contentmentTone],
     wageTile,
     [money(household.cash + (household.bank || 0)), savingsLabel],
   ]);
   const [tone, text] = householdStatus(household, basics);
-  html += statusLine(tone, text);
-  html += membersBlock(household);
-  html += basicNeedBars(household, basics);
-  html += wantsBlock(household);
-  html += moneyBar(household) + householdLedger(household);
-  html += `<h3>Recent decisions</h3>`;
-  return html + (decisionList(household, 6) || '<p class="facts">None yet.</p>');
+  return tabbedCard('household', header, [
+    {
+      key: 'overview',
+      label: 'Overview',
+      render: function () {
+        const decisions = decisionList(household, 6) || '<p class="facts">None yet.</p>';
+        return keyNumbers + statusLine(tone, text) + basicNeedBars(household, basics) + `<h3>Recent decisions</h3>` + decisions;
+      },
+    },
+    {
+      key: 'people',
+      label: 'People',
+      render: function () {
+        return membersBlock(household);
+      },
+    },
+    {
+      key: 'wants',
+      label: 'Needs & wants',
+      render: function () {
+        return wantsBlock(household) || '<p class="facts">Nothing yet: it hasn’t been shopping.</p>';
+      },
+    },
+    {
+      key: 'money',
+      label: 'Money',
+      render: function () {
+        return moneyBar(household) + householdLedger(household);
+      },
+    },
+  ]);
 }
 
 // ----- Homes -----------------------------------------------------------------------------------------------------------
@@ -1662,8 +1915,9 @@ function homeCostCard(home) {
 }
 
 /**
- * A home's view: an owner-occupied house (its condition and upkeep), or a rented block (rent, occupancy, condition,
- * landlord's take, its cost card and tenants).
+ * A home's view: an owner-occupied house (its condition and upkeep, with no tabs: there's little to show), or a rented
+ * block, with tabs. Overview: rent, occupancy, condition, the landlord's take, its status and decisions. Residents: its
+ * tenants. Costs: its cost card and what the landlord makes a day.
  *
  * @param {Home} home - the home
  * @returns {string} the HTML
@@ -1671,7 +1925,7 @@ function homeCostCard(home) {
 function renderHome(home) {
   const town = app.town;
   const occupants = households(town).filter(household => household.home === home.id);
-  let html = `<h2><span class="em">${home.emoji}</span>${home.name} ${qualityChip(home.quality)}</h2>`;
+  let header = `<h2><span class="em">${home.emoji}</span>${home.name} ${qualityChip(home.quality)}</h2>`;
   let conditionTone = '';
   if (home.quality !== home.built) {
     conditionTone = 'bad';
@@ -1683,10 +1937,9 @@ function renderHome(home) {
     if (resident) {
       who = `${link(resident.id)} lives here and owns it`;
     }
-    html += `<p class="sub">${who}</p>`;
-    html += tiles([conditionTile, [priceText(homeUpkeep(home)), 'upkeep a day']]);
     const [tone, text] = homeStatus(home);
-    return html + statusLine(tone, text) + decisionList(home);
+    return header + `<p class="sub">${who}</p>` + tiles([conditionTile, [priceText(homeUpkeep(home)), 'upkeep a day']])
+      + statusLine(tone, text) + decisionList(home);
   }
   let landlord = 'nobody';
   if (home.landlord === 'world') {
@@ -1694,8 +1947,8 @@ function renderHome(home) {
   } else if (home.landlord) {
     landlord = link(home.landlord);
   }
-  html += `<p class="sub">${home.cap} flats · landlord ${landlord}</p>`;
-  html += tiles([
+  header += `<p class="sub">${home.cap} flats · landlord ${landlord}</p>`;
+  const keyNumbers = tiles([
     [priceText(home.price), 'rent a night'],
     [`${occupants.length}/${home.cap}`, 'occupied'],
     conditionTile,
@@ -1716,19 +1969,66 @@ function renderHome(home) {
     occupancyText = `${empty} ${flats} empty.`;
   }
   const [tone, text] = homeStatus(home);
-  html += statusLine(tone, `${occupancyText} ${text}`);
-  html += homeCostCard(home);
   let landlordName = nameOf(home.landlord);
   if (home.landlord === 'world') {
     landlordName = '🌍 outside';
   }
-  html += `<p class="money">Per day: rent ${money(home.revEMA || 0)} − upkeep ${money(home.upkeepT || 0)} = ${signedMoney(home.profitEMA || 0)} to ${landlordName}</p>`;
-  let tenants = '';
-  if (occupants.length) {
-    tenants = `Tenants: ${occupants.map(household => link(household.id)).join(', ')}`;
+  return tabbedCard('home', header, [
+    {
+      key: 'overview',
+      label: 'Overview',
+      render: function () {
+        return keyNumbers + statusLine(tone, `${occupancyText} ${text}`) + decisionList(home);
+      },
+    },
+    {
+      key: 'residents',
+      label: 'Residents',
+      render: function () {
+        return tenantsBlock(home, occupants);
+      },
+    },
+    {
+      key: 'costs',
+      label: 'Costs',
+      render: function () {
+        const perDay = `<p class="money">Per day: rent ${money(home.revEMA || 0)} − upkeep ${money(home.upkeepT || 0)} = ${signedMoney(home.profitEMA || 0)} to ${landlordName}</p>`;
+        return homeCostCard(home) + perDay;
+      },
+    },
+  ]);
+}
+
+/**
+ * A rented block's tenants: one row per household, linked to its card, with how many people it is, its wellbeing and
+ * the rent it pays a night; then how many flats are empty.
+ *
+ * @param {Home} home - a rented home
+ * @param {Array<Household>} occupants - the households living there
+ * @returns {string} the HTML
+ */
+function tenantsBlock(home, occupants) {
+  const town = app.town;
+  const rows = occupants.map(function (household) {
+    const size = membersOf(town, household).length;
+    let peopleText = '1 person';
+    if (size !== 1) {
+      peopleText = `${size} people`;
+    }
+    return `<li><span class="face" title="wellbeing ${percentText(household.wb)}">${face(household.wb)}</span><span class="nm">${link(household.id)}</span><span class="muted">${peopleText} · ${percentText(household.wb)} wellbeing</span></li>`;
+  });
+  const empty = home.cap - occupants.length;
+  let emptyText = '';
+  if (empty === 1) {
+    emptyText = '1 flat empty.';
+  } else if (empty > 1) {
+    emptyText = `${empty} flats empty.`;
   }
-  html += facts([tenants]);
-  return html + decisionList(home);
+  let list = '<p class="facts">No tenants.</p>';
+  if (rows.length) {
+    list = `<ul class="wk">${rows.join('')}</ul>`;
+  }
+  return `<h3>Tenants <small class="muted">${occupants.length} of ${home.cap} flats · rent ${priceText(home.price)} a night</small></h3>${list}${facts([emptyText])}`;
 }
 
 // ----- The outside world -----------------------------------------------------------------------------------------------
@@ -1797,8 +2097,8 @@ export function inspectorHtml(node) {
 }
 
 /**
- * Wires up a freshly drawn view: links select their node, "Earlier" remembers whether it's open, the ledger toggle
- * splits rows, and the debug buttons run their action.
+ * Wires up a freshly drawn view: the tabs choose a section, links select their node, "Earlier" remembers whether it's
+ * open, the ledger toggle splits rows, and the debug buttons run their action.
  *
  * @param {HTMLElement} container - the element holding the view
  * @param {function(): void} redraw - draws the view again (after a toggle or a debug action)
@@ -1806,6 +2106,7 @@ export function inspectorHtml(node) {
  * @returns {void}
  */
 export function bindInspector(container, redraw, afterAction) {
+  bindTabs(container, redraw);
   for (const button of container.querySelectorAll('.lnk')) {
     button.addEventListener('click', function () {
       selectById(button.dataset.id);

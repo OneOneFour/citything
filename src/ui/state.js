@@ -15,6 +15,9 @@ export const app = {
   speed: 1,
   /** 'map', 'graph', 'prices', 'numbers' or 'how' */
   view: 'map',
+  /** the tab showing in the inspector card, by kind of card ('business', 'household', 'home'), so the next card of the
+   * same kind opens on the same tab; kept while the page is open */
+  inspectorTabs: {},
   /** colours from the CSS tokens on :root, by token name without the leading -- */
   colors: {},
   /** whether the reader asked for less motion (no moving goods then) */
