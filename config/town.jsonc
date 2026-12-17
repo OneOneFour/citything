@@ -11,28 +11,49 @@
    "welcome": "Welcome to Riverside: twenty-six households, a sawmill, a joinery, two farms and room to grow.",
    // A bigger, richer town with spare homes (so newcomers can arrive for new jobs), two farms supplying the food
    // businesses, a workshop, and some savings in every household.
+   // The map: 128×128 tiles of about 10 m. Rectangles are [x, y, w, h] (top-left tile, size); roads are straight
+   // segments [x1, y1, x2, y2], one tile wide. Water and forest are painted first, then roads (a road over water is a
+   // bridge). Every business and home has a "lot": [x, y], its top-left tile; its size is its footprint
+   // (economy.jsonc). A lot must be land, clear of other lots and touch a road. New buildings go on the free lot
+   // nearest the centre. Riverside: a village on a small street grid west of the river; the main street runs east over
+   // a bridge to the edge of the map, the road to the outside world. Farms lie down a lane to the south, the logging
+   // camp up a track in the forest across the river.
+   "map": {
+    "size": [128, 128],
+    "centre": [52, 60],
+    "water": [[84, 0, 4, 66], [80, 64, 8, 4], [80, 66, 4, 62]],
+    "forest": [[88, 8, 40, 20], [88, 28, 8, 22], [109, 28, 19, 22], [97, 42, 12, 8], [4, 20, 20, 30], [104, 70, 24, 30]],
+    "roads": [
+     [28, 60, 127, 60],                                                     // main street, out to the east edge
+     [40, 48, 40, 72], [48, 48, 48, 72], [56, 48, 56, 72], [64, 48, 64, 72], // cross streets
+     [40, 52, 64, 52], [40, 68, 64, 68],                                    // back streets
+     [48, 73, 48, 102],                                                     // farm lane
+     [96, 28, 96, 59]                                                       // forest track
+    ],
+    "outside": [127, 60]
+   },
    "firms": [
-    {"ref": "power",     "type": "power",                         "x": 0.3,  "y": 0.08, "cash": 2500, "owner": "world"},
-    {"ref": "water",     "type": "water",                         "x": 0.5,  "y": 0.08, "cash": 2500, "owner": "household:3"},
-    {"ref": "transport", "type": "transport",                     "x": 0.7,  "y": 0.08, "cash": 2500, "owner": "household:4"},
-    {"ref": "logging",   "type": "logging",  "quality": "standard", "x": 0.86, "y": 0.24, "cash": 2500, "owner": "world"},
-    {"ref": "workshop",  "type": "workshop", "quality": "standard", "x": 0.7,  "y": 0.34, "cash": 2000, "owner": "household:5"},
-    {"ref": "farm",      "type": "farm",     "quality": "standard", "x": 0.62, "y": 0.72, "cash": 2000, "owner": "world"},
-    {"ref": "orchard",   "type": "farm",     "quality": "good",     "x": 0.8,  "y": 0.62, "cash": 2000, "owner": "household:6"},
-    {"ref": "grocery",   "type": "grocery",  "quality": "standard", "x": 0.48, "y": 0.88, "cash": 2000, "taste": 0,    "owner": "household:2"},
-    {"ref": "diner",     "type": "diner",    "quality": "good",     "x": 0.52, "y": 0.5,  "cash": 2000, "taste": 0.25, "owner": "household:0"}
+    {"ref": "power",     "type": "power", "lot": [30, 61], "x": 0.3,  "y": 0.08, "cash": 2500, "owner": "world"},
+    {"ref": "water",     "type": "water", "lot": [79, 56], "x": 0.5,  "y": 0.08, "cash": 2500, "owner": "household:3"},
+    {"ref": "transport", "type": "transport", "lot": [35, 61], "x": 0.7,  "y": 0.08, "cash": 2500, "owner": "household:4"},
+    {"ref": "logging",   "type": "logging", "lot": [97, 30], "quality": "standard", "x": 0.86, "y": 0.24, "cash": 2500, "owner": "world"},
+    {"ref": "workshop",  "type": "workshop", "lot": [66, 61], "quality": "standard", "x": 0.7,  "y": 0.34, "cash": 2000, "owner": "household:5"},
+    {"ref": "farm",      "type": "farm", "lot": [36, 76], "quality": "standard", "x": 0.62, "y": 0.72, "cash": 2000, "owner": "world"},
+    {"ref": "orchard",   "type": "farm", "lot": [49, 90], "quality": "good",     "x": 0.8,  "y": 0.62, "cash": 2000, "owner": "household:6"},
+    {"ref": "grocery",   "type": "grocery", "lot": [49, 61], "quality": "standard", "x": 0.48, "y": 0.88, "cash": 2000, "taste": 0,    "owner": "household:2"},
+    {"ref": "diner",     "type": "diner", "lot": [53, 61], "quality": "good",     "x": 0.52, "y": 0.5,  "cash": 2000, "taste": 0.25, "owner": "household:0"}
    ],
    "homes": [
-    {"name": "Elm block",     "homeType": "block",      "cap": 8, "x": 0.1,  "y": 0.3,  "tenure": "rent", "built": "standard", "condition": 0.95, "landlord": "household:0"},
-    {"name": "Harbour flats", "homeType": "smallFlats", "cap": 4, "x": 0.27, "y": 0.44, "tenure": "rent", "built": "standard", "condition": 0.6,  "landlord": "world"},
-    {"name": "Maple flats",   "homeType": "smallFlats", "cap": 4, "x": 0.1,  "y": 0.62, "tenure": "rent", "built": "good",     "condition": 0.95, "landlord": "household:3"},
-    {"name": "Oak court",     "homeType": "block",      "cap": 8, "x": 0.24, "y": 0.25, "tenure": "rent", "built": "standard", "condition": 0.9,  "landlord": "household:7"},
-    {"name": "Birch row",     "homeType": "smallFlats", "cap": 4, "x": 0.36, "y": 0.7,  "tenure": "rent", "built": "poor",     "condition": 0.9,  "landlord": "world"},
-    {"name": "House 1",       "homeType": "house",      "cap": 1, "x": 0.07, "y": 0.89, "tenure": "own",  "built": "good",     "condition": 0.95, "landlord": "occupant"},
-    {"name": "House 2",       "homeType": "house",      "cap": 1, "x": 0.2,  "y": 0.9,  "tenure": "own",  "built": "standard", "condition": 0.95, "landlord": "occupant"},
-    {"name": "House 3",       "homeType": "house",      "cap": 1, "x": 0.32, "y": 0.88, "tenure": "own",  "built": "enhanced", "condition": 0.95, "landlord": "occupant"},
-    {"name": "House 4",       "homeType": "house",      "cap": 1, "x": 0.07, "y": 0.08, "tenure": "own",  "built": "good",     "condition": 0.95, "landlord": "occupant"},
-    {"name": "House 5",       "homeType": "house",      "cap": 1, "x": 0.18, "y": 0.08, "tenure": "own",  "built": "standard", "condition": 0.9,  "landlord": "occupant"}
+    {"name": "Elm block",     "homeType": "block",      "cap": 8, "lot": [41, 53], "x": 0.1,  "y": 0.3,  "tenure": "rent", "built": "standard", "condition": 0.95, "landlord": "household:0"},
+    {"name": "Harbour flats", "homeType": "smallFlats", "cap": 4, "lot": [57, 53], "x": 0.27, "y": 0.44, "tenure": "rent", "built": "standard", "condition": 0.6,  "landlord": "world"},
+    {"name": "Maple flats",   "homeType": "smallFlats", "cap": 4, "lot": [41, 61], "x": 0.1,  "y": 0.62, "tenure": "rent", "built": "good",     "condition": 0.95, "landlord": "household:3"},
+    {"name": "Oak court",     "homeType": "block",      "cap": 8, "lot": [49, 53], "x": 0.24, "y": 0.25, "tenure": "rent", "built": "standard", "condition": 0.9,  "landlord": "household:7"},
+    {"name": "Birch row",     "homeType": "smallFlats", "cap": 4, "lot": [41, 65], "x": 0.36, "y": 0.7,  "tenure": "rent", "built": "poor",     "condition": 0.9,  "landlord": "world"},
+    {"name": "House 1",       "homeType": "house",      "cap": 1, "lot": [44, 69], "x": 0.07, "y": 0.89, "tenure": "own",  "built": "good",     "condition": 0.95, "landlord": "occupant"},
+    {"name": "House 2",       "homeType": "house",      "cap": 1, "lot": [46, 69], "x": 0.2,  "y": 0.9,  "tenure": "own",  "built": "standard", "condition": 0.95, "landlord": "occupant"},
+    {"name": "House 3",       "homeType": "house",      "cap": 1, "lot": [50, 69], "x": 0.32, "y": 0.88, "tenure": "own",  "built": "enhanced", "condition": 0.95, "landlord": "occupant"},
+    {"name": "House 4",       "homeType": "house",      "cap": 1, "lot": [52, 69], "x": 0.07, "y": 0.08, "tenure": "own",  "built": "good",     "condition": 0.95, "landlord": "occupant"},
+    {"name": "House 5",       "homeType": "house",      "cap": 1, "lot": [54, 69], "x": 0.18, "y": 0.08, "tenure": "own",  "built": "standard", "condition": 0.9,  "landlord": "occupant"}
    ],
    "householdNames": ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo",
                       "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"],
@@ -71,23 +92,37 @@
   "tiny": {
    "label": "Tiny town (13 households, one sawmill)",
    "welcome": "Welcome to town: thirteen households, one sawmill-scented economy.",
+   // Tiny: a few streets round a crossroads, with the main street running south over the river to the edge of the map
+   // (the road to the outside world), and the logging camp in the woods to the west. See Riverside for the map format.
+   "map": {
+    "size": [128, 128],
+    "centre": [60, 60],
+    "water": [[0, 84, 128, 3]],
+    "forest": [[8, 32, 36, 12], [8, 44, 13, 24], [33, 44, 11, 12], [8, 57, 36, 11], [96, 20, 24, 30]],
+    "roads": [
+     [60, 44, 60, 127],                   // main street, out to the south edge
+     [20, 56, 76, 56], [48, 64, 72, 64],  // cross streets (the first runs west to the logging camp)
+     [52, 52, 52, 68], [68, 52, 68, 68]   // side streets
+    ],
+    "outside": [60, 127]
+   },
    "firms": [
-    {"ref": "power",     "type": "power",                         "x": 0.3,  "y": 0.08, "cash": 1600, "owner": "world"},
-    {"ref": "water",     "type": "water",                         "x": 0.5,  "y": 0.08, "cash": 1600, "owner": "household:3"},
-    {"ref": "transport", "type": "transport",                     "x": 0.7,  "y": 0.08, "cash": 1600, "owner": "household:4"},
-    {"ref": "logging",   "type": "logging",  "quality": "standard", "x": 0.78, "y": 0.28, "cash": 1000, "owner": "world"},
-    {"ref": "diner",     "type": "diner",    "quality": "good",     "x": 0.5,  "y": 0.5,  "cash": 1000, "taste": 0.25, "owner": "household:0"},
-    {"ref": "grocery",   "type": "grocery",  "quality": "standard", "x": 0.5,  "y": 0.87, "cash": 1000, "taste": 0,    "owner": "household:2"}
+    {"ref": "power",     "type": "power", "lot": [61, 70], "x": 0.3,  "y": 0.08, "cash": 1600, "owner": "world"},
+    {"ref": "water",     "type": "water", "lot": [56, 70], "x": 0.5,  "y": 0.08, "cash": 1600, "owner": "household:3"},
+    {"ref": "transport", "type": "transport", "lot": [61, 75], "x": 0.7,  "y": 0.08, "cash": 1600, "owner": "household:4"},
+    {"ref": "logging",   "type": "logging", "lot": [21, 44], "quality": "standard", "x": 0.78, "y": 0.28, "cash": 1000, "owner": "world"},
+    {"ref": "diner",     "type": "diner", "lot": [57, 57], "quality": "good",     "x": 0.5,  "y": 0.5,  "cash": 1000, "taste": 0.25, "owner": "household:0"},
+    {"ref": "grocery",   "type": "grocery", "lot": [61, 57], "quality": "standard", "x": 0.5,  "y": 0.87, "cash": 1000, "taste": 0,    "owner": "household:2"}
    ],
    "homes": [
-    {"name": "Elm block",     "homeType": "block",      "cap": 8, "x": 0.1,  "y": 0.28, "tenure": "rent", "built": "standard", "condition": 0.9,  "landlord": "household:0"},
-    {"name": "Harbour flats", "homeType": "smallFlats", "cap": 4, "x": 0.28, "y": 0.42, "tenure": "rent", "built": "standard", "condition": 0.6,  "landlord": "world"},
-    {"name": "Maple flats",   "homeType": "smallFlats", "cap": 4, "x": 0.1,  "y": 0.63, "tenure": "rent", "built": "good",     "condition": 0.9,  "landlord": "household:3"},
-    {"name": "House 1",       "homeType": "house",      "cap": 1, "x": 0.07, "y": 0.89, "tenure": "own",  "built": "good",     "condition": 0.9,  "landlord": "occupant"},
-    {"name": "House 2",       "homeType": "house",      "cap": 1, "x": 0.21, "y": 0.9,  "tenure": "own",  "built": "standard", "condition": 0.9,  "landlord": "occupant"},
-    {"name": "House 3",       "homeType": "house",      "cap": 1, "x": 0.33, "y": 0.8,  "tenure": "own",  "built": "enhanced", "condition": 0.95, "landlord": "occupant"},
-    {"name": "House 4",       "homeType": "house",      "cap": 1, "x": 0.3,  "y": 0.63, "tenure": "own",  "built": "standard", "condition": 0.65, "landlord": "occupant"},
-    {"name": "House 5",       "homeType": "house",      "cap": 1, "x": 0.07, "y": 0.08, "tenure": "own",  "built": "good",     "condition": 0.95, "landlord": "occupant"}
+    {"name": "Elm block",     "homeType": "block",      "cap": 8, "lot": [53, 57], "x": 0.1,  "y": 0.28, "tenure": "rent", "built": "standard", "condition": 0.9,  "landlord": "household:0"},
+    {"name": "Harbour flats", "homeType": "smallFlats", "cap": 4, "lot": [61, 65], "x": 0.28, "y": 0.42, "tenure": "rent", "built": "standard", "condition": 0.6,  "landlord": "world"},
+    {"name": "Maple flats",   "homeType": "smallFlats", "cap": 4, "lot": [57, 65], "x": 0.1,  "y": 0.63, "tenure": "rent", "built": "good",     "condition": 0.9,  "landlord": "household:3"},
+    {"name": "House 1",       "homeType": "house",      "cap": 1, "lot": [53, 65], "x": 0.07, "y": 0.89, "tenure": "own",  "built": "good",     "condition": 0.9,  "landlord": "occupant"},
+    {"name": "House 2",       "homeType": "house",      "cap": 1, "lot": [55, 65], "x": 0.21, "y": 0.9,  "tenure": "own",  "built": "standard", "condition": 0.9,  "landlord": "occupant"},
+    {"name": "House 3",       "homeType": "house",      "cap": 1, "lot": [64, 65], "x": 0.33, "y": 0.8,  "tenure": "own",  "built": "enhanced", "condition": 0.95, "landlord": "occupant"},
+    {"name": "House 4",       "homeType": "house",      "cap": 1, "lot": [66, 65], "x": 0.3,  "y": 0.63, "tenure": "own",  "built": "standard", "condition": 0.65, "landlord": "occupant"},
+    {"name": "House 5",       "homeType": "house",      "cap": 1, "lot": [65, 57], "x": 0.07, "y": 0.08, "tenure": "own",  "built": "good",     "condition": 0.95, "landlord": "occupant"}
    ],
    "householdNames": ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo",
                       "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"],

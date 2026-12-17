@@ -17,6 +17,7 @@ import { pay, spend } from './ledger.js';
 import { reconsiderJob } from './households.js';
 import { NEEDED_LOCAL_GOODS, NEED_BY_KEY, needPhrase } from './needs.js';
 import { bestQuality, expectedLineProfit, expectedProfit } from './pricing.js';
+import { clearLot } from './space.js';
 
 // --- wages
 
@@ -263,7 +264,11 @@ function decideWhileClosed(town, business) {
     decide(town, business, 'Reopened by an outside company: timber prices have recovered');
     log(town, 'Timber prices have recovered, and an outside company reopens the logging operation.', 'good');
   }
-  if (!logging && business.closedDays > SETTINGS.closing.goneAfterDays) business.gone = true;
+  // gone for good: its lot is free for a new building
+  if (!logging && business.closedDays > SETTINGS.closing.goneAfterDays) {
+    business.gone = true;
+    clearLot(town, business);
+  }
 }
 
 /**

@@ -11,11 +11,12 @@ import { ProductionLine, TownIndex, makeEntity } from './entities.js';
 import { WORLD_INDEX_NAMES, exportPrice, importPrice } from './world.js';
 import { households, isUtility, linesMaking, log, productionLines, residences, staffOf } from './queries.js';
 import { resetFlows } from './ledger.js';
+import { createMap, footprintOf, lotProblem, placeBuilding } from './space.js';
 import { estimateCost, unitCost } from './pricing.js';
 
 /**
- * Build a new town from one of the starting towns in config/town.jsonc: the outside world, the town's businesses, homes
- * and households, who owns what, and everyone's opening prices.
+ * Build a new town from one of the starting towns in config/town.jsonc: its map, the outside world, the town's
+ * businesses and homes (each on its lot), households, who owns what, and everyone's opening prices.
  *
  * @param {number} [seed] - the seed for the town's random numbers (7 if not given)
  * @param {string} [townKey] - which starting town to build (the file's default if not given)
@@ -77,17 +78,22 @@ export function createTown(seed, townKey) {
 
   const firmsByRef = {};
   const homesByName = {};
+  const where = 'town.jsonc, ' + (townKey || STARTING_TOWNS.default);
+  town.map = createMap(townConfig.map, where);
   for (const firmConfig of townConfig.firms) {
-    const { ref, type, owner, ...rest } = firmConfig;
-    firmsByRef[ref] = newBusiness(town, type, rest);
+    const { ref, type, owner, lot, ...rest } = firmConfig;
+    const business = newBusiness(town, type, rest);
+    placeStartingBuilding(town, business, lot, `${where}, business "${ref}"`);
+    firmsByRef[ref] = business;
   }
   for (const homeConfig of townConfig.homes) {
-    const { landlord, cap, ...rest } = homeConfig;
+    const { landlord, cap, lot, ...rest } = homeConfig;
     const home = newHome(town, rest);
     if (cap !== home.cap) {
-      throw new Error(`town.jsonc, ${townKey || STARTING_TOWNS.default}: "${homeConfig.name}" has cap ${cap}, but a `
-        + `${homeConfig.homeType} holds ${home.cap} homes (economy.jsonc homeTypes)`);
+      throw new Error(`${where}: "${homeConfig.name}" has cap ${cap}, but a ${homeConfig.homeType} holds ${home.cap} `
+        + 'homes (economy.jsonc homeTypes)');
     }
+    placeStartingBuilding(town, home, lot, `${where}, home "${homeConfig.name}"`);
     homesByName[homeConfig.name] = home;
   }
 
@@ -170,6 +176,28 @@ export function createTown(seed, townKey) {
   }
   log(town, townConfig.welcome || 'Welcome to town.');
   return town;
+}
+
+/**
+ * Puts one of a starting town's businesses or homes on the lot town.jsonc gives it, with a clear message if the lot is
+ * missing or can't be used.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business|Home} node - the building
+ * @param {number[]} lot - [x, y], its top-left tile, as written in town.jsonc
+ * @param {string} where - which town and building, for error messages
+ * @returns {void}
+ */
+function placeStartingBuilding(town, node, lot, where) {
+  const isPair = Array.isArray(lot) && lot.length === 2 && lot.every(Number.isInteger);
+  if (!isPair) {
+    throw new Error(`${where} needs a "lot": [x, y], the top-left tile it stands on`);
+  }
+  const problem = lotProblem(town, lot[0], lot[1], footprintOf(node));
+  if (problem) {
+    throw new Error(`${where}: ${problem}`);
+  }
+  placeBuilding(town, node, lot[0], lot[1]);
 }
 
 // options for newBusiness that set each of its production lines rather than the business itself

@@ -5,6 +5,7 @@ export * from './config.js';
 export * from './entities.js';
 export * from './world.js';
 export * from './town.js';
+export * from './space.js';
 export * from './queries.js';
 export * from './ledger.js';
 export * from './choice.js';
