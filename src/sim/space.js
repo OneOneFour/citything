@@ -374,7 +374,13 @@ export function findLot(town, footprint) {
     }
   }
   candidates.sort(function (a, b) {
-    return a.distance - b.distance || a.y - b.y || a.x - b.x;
+    if (a.distance !== b.distance) {
+      return a.distance - b.distance;
+    }
+    if (a.y !== b.y) {
+      return a.y - b.y;
+    }
+    return a.x - b.x;
   });
   for (const candidate of candidates) {
     if (lotProblem(town, candidate.x, candidate.y, footprint) === null) {
