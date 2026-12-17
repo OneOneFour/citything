@@ -584,6 +584,19 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return `$${price.toFixed(2)}`;
   }
+  function hashText(text) {
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    hash ^= hash >>> 16;
+    hash = Math.imul(hash, 2246822507);
+    hash ^= hash >>> 13;
+    hash = Math.imul(hash, 3266489909);
+    hash ^= hash >>> 16;
+    return hash >>> 0;
+  }
 
   // src/engine/core/config.js
   var CONFIG = define_globalThis_TOWN_CONFIG_default;
@@ -3727,6 +3740,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       opensAt,
       fallback,
       minute: fallback,
+      onMap: false,
       order: 0
     };
   }
@@ -5520,11 +5534,13 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return { outside: logOdds, base: { ...logOdds } };
   }
-  function updateCulture(town) {
+  function updateCulture(town, days) {
+    const stepDays = days || 1;
     const culture = town.culture;
     for (const key of ATTITUDE_KEYS) {
-      const pullBack = CULTURE.revert * (culture.base[key] - culture.outside[key]);
-      culture.outside[key] += CULTURE.drift * randomNormal(town) + pullBack;
+      const pulledBackShare = 1 - Math.pow(1 - CULTURE.revert, stepDays);
+      const pullBack = pulledBackShare * (culture.base[key] - culture.outside[key]);
+      culture.outside[key] += CULTURE.drift * Math.sqrt(stepDays) * randomNormal(town) + pullBack;
     }
   }
   function residentMeans(town, inLogits) {
@@ -6342,7 +6358,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         planDayOff(town, day, places, person === shopper, rng);
       }
       finishAtHome(day);
-      plan.plans.set(person.id, { home: home.id, legs: day.legs, notes: day.notes });
+      let job = null;
+      if (line) {
+        job = line.id;
+      }
+      plan.plans.set(person.id, { home: home.id, job, legs: day.legs, notes: day.notes });
     }
   }
   function jobToday(town, person) {
@@ -6589,6 +6609,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
 
   // src/engine/traffic/movement.js
+  function trafficStep(town, minute) {
+    town.trafficMinute = minute;
+  }
   function legAt(legs, minute) {
     for (const leg of legs) {
       if (minute < leg.end) {
@@ -6705,6 +6728,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
 
   // src/engine/day.js
+  var MINUTES_A_DAY = 1440;
   function startDay(town, midnight) {
     town.day++;
     town.transfers = [];
@@ -6712,7 +6736,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     town.worldToday = { in: {}, out: {} };
     const moneyBefore = townMoney(town);
     updateWorld(town);
-    updateCulture(town);
     for (const good of UTILITIES) {
       town.svcDemandT[good] = 0;
     }
@@ -6740,8 +6763,14 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       openAtStart: new Set(openBusinesses.map((business) => business.id)),
       households: dayHouseholds,
       visits: [],
-      nextVisit: 0
+      nextVisit: 0,
+      reviews: [],
+      nextReview: 0,
+      tendencies: [],
+      nextTendency: 0
     };
+    town.today.reviews = slowReviewsFor(town, midnight);
+    town.today.tendencies = tendenciesFor(town, midnight);
   }
   function fastStep(town, clock) {
     if (!town.today) {
@@ -6786,7 +6815,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       updateAverages(town, node);
     }
-    slowLayer(town);
     recordHistory(town, today.moneyBefore);
     town.today = null;
   }
@@ -6925,26 +6953,97 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
     }
   }
-  function slowLayer(town) {
-    for (const seller of sellers(town)) {
-      setPrice(town, seller);
-      if (!seller.ph) seller.ph = [];
-      seller.ph.push(seller.price);
-      if (seller.ph.length > 31) seller.ph.shift();
+  var TOWN_AGENT = "town";
+  function slowMinuteOf(id) {
+    return hashText(id) % MINUTES_A_DAY;
+  }
+  function tendencySlotOf(id) {
+    const every = Math.max(1, SETTINGS.clock.tendenciesEveryDays);
+    return { day: hashText("tendencies|" + id) % every, minute: hashText("tendency minute|" + id) % MINUTES_A_DAY };
+  }
+  function clockInDay(midnight, minute) {
+    const rollover2 = SETTINGS.clock.rolloverAtHour * 60;
+    if (minute >= rollover2) {
+      return midnight + minute;
     }
-    for (const business of businesses(town)) {
-      businessDecisions(town, business);
+    return midnight + MINUTES_A_DAY + minute;
+  }
+  function slowReviewsFor(town, midnight) {
+    const reviews = [];
+    if (town.day <= 1) {
+      return reviews;
     }
-    renovations(town);
-    for (const household of households(town)) {
-      householdDecisions(town, household);
+    reviews.push({ at: clockInDay(midnight, slowMinuteOf(TOWN_AGENT)), id: TOWN_AGENT, order: -1 });
+    town.nodes.forEach(function(node, order) {
+      if (node.gone) return;
+      const isBusiness = node.kind === "firm";
+      const isRental = node.kind === "residence" && node.tenure === "rent";
+      if (isBusiness || isRental || node.kind === "household") {
+        reviews.push({ at: clockInDay(midnight, slowMinuteOf(node.id)), id: node.id, order });
+      }
+    });
+    reviews.sort((a, b) => a.at - b.at || a.order - b.order);
+    return reviews;
+  }
+  function tendenciesFor(town, midnight) {
+    const every = Math.max(1, SETTINGS.clock.tendenciesEveryDays);
+    const due = [];
+    const slot = tendencySlotOf(TOWN_AGENT);
+    if (town.day % every === slot.day) {
+      due.push({ at: clockInDay(midnight, slot.minute), id: TOWN_AGENT });
     }
-    arrivals(town);
-    openNewBusinesses(town);
+    return due;
+  }
+  function slowStep(town, clock) {
+    const today = town.today;
+    if (!today) {
+      return;
+    }
+    while (today.nextReview < today.reviews.length && today.reviews[today.nextReview].at <= clock) {
+      const review = today.reviews[today.nextReview];
+      today.nextReview++;
+      slowReview(town, review.id);
+    }
+    while (today.nextTendency < today.tendencies.length && today.tendencies[today.nextTendency].at <= clock) {
+      today.nextTendency++;
+      updateCulture(town, Math.max(1, SETTINGS.clock.tendenciesEveryDays));
+    }
+  }
+  function slowReview(town, id) {
+    if (id === TOWN_AGENT) {
+      renovations(town);
+      arrivals(town);
+      openNewBusinesses(town);
+      return;
+    }
+    const node = town.byId[id];
+    if (!node || node.gone) {
+      return;
+    }
+    if (node.kind === "firm") {
+      if (isOpen(node)) {
+        for (const line of node.lines) {
+          setDailyPrice(town, line);
+        }
+      }
+      businessDecisions(town, node);
+    } else if (node.kind === "residence") {
+      if (node.tenure === "rent") {
+        setDailyPrice(town, node);
+      }
+    } else if (node.kind === "household") {
+      householdDecisions(town, node);
+    }
+  }
+  function setDailyPrice(town, seller) {
+    setPrice(town, seller);
+    if (!seller.ph) seller.ph = [];
+    seller.ph.push(seller.price);
+    if (seller.ph.length > 31) seller.ph.shift();
   }
 
   // src/engine/clock.js
-  var MINUTES_A_DAY = 1440;
+  var MINUTES_A_DAY2 = 1440;
   function rolloverMinute() {
     return SETTINGS.clock.rolloverAtHour * 60;
   }
@@ -6955,7 +7054,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const clock = SETTINGS.clock;
     let daysDone = 0;
     if (happensAt(minute, clock.trafficStepMinutes)) {
-      town.trafficMinute = minute;
+      trafficStep(town, minute);
     }
     if (happensAt(minute, clock.fastEconomyStepMinutes)) {
       fastStep(town, minute);
@@ -6963,6 +7062,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (minuteOfDay(minute) === rolloverMinute()) {
       daysDone = rollover(town, minute);
     }
+    slowStep(town, minute);
     return daysDone;
   }
   var VISIT_ACTIVITIES = {
@@ -6988,6 +7088,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       const arrival = firstStayAt(town, goers, visit.place, VISIT_ACTIVITIES[visit.good]);
       if (arrival !== null) {
         visit.minute = arrival;
+        visit.onMap = true;
       }
     }
     queueVisits(town, visits);
@@ -7006,7 +7107,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return daysDone;
   }
   function minuteOfDay(clock) {
-    return (clock % MINUTES_A_DAY + MINUTES_A_DAY) % MINUTES_A_DAY;
+    return (clock % MINUTES_A_DAY2 + MINUTES_A_DAY2) % MINUTES_A_DAY2;
   }
   function timeOfDayText(clock) {
     const minutes = Math.floor(minuteOfDay(clock));
@@ -12294,7 +12395,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (app.speed === "fast") {
       const started = performance.now();
       while (performance.now() - started < FAST_FRAME_BUDGET_MS) {
-        daysRun += advanceMinutes(app.town, MINUTES_A_DAY);
+        daysRun += advanceMinutes(app.town, MINUTES_A_DAY2);
       }
     } else {
       daysRun = advanceMinutes(app.town, seconds * STANDARD_MINUTES_A_SECOND * app.speed);

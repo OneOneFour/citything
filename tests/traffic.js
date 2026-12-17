@@ -92,8 +92,8 @@ function checkAllRoutes(town) {
 }
 
 /**
- * Checks today's plan: each working person is in at their workplace (its entrance) at their line's opening, unless
- * their plan notes why not; and at every few minutes of the day everyone's position is a number, on a road tile or in
+ * Checks today's plan: each person working today (their job when the day was planned) is in at their workplace (its
+ * entrance) at their line's opening, unless their plan notes why not (or their business has closed since); and at every few minutes of the day everyone's position is a number, on a road tile or in
  * a building, and walkers are on a road.
  *
  * @param {Town} town - the simulation state (just after the economy ran and the day was planned)
@@ -106,7 +106,9 @@ function checkToday(town, where) {
   let workers = 0;
   let late = 0;
   for (const person of everyone) {
-    const line = town.byId[person.job];
+    // their job as of the morning's plan (someone hired later in the day starts tomorrow)
+    const personPlan = traffic.plans.get(person.id);
+    const line = personPlan ? town.byId[personPlan.job] : null;
     if (!line || !C.isOpen(line) || !line.business.lot) continue;
     workers++;
     const opening = traffic.midnight + C.openingMinutes(line).open;
@@ -114,7 +116,7 @@ function checkToday(town, where) {
     const entrance = C.tilePosition(town.map, C.entranceOf(town, line.business));
     const inAtWork = position.activity === 'working' && position.line === line.id
       && position.x === entrance.x + 0.5 && position.y === entrance.y + 0.5;
-    const notes = traffic.plans.get(person.id).notes;
+    const notes = personPlan.notes;
     if (!inAtWork && notes.length) {
       late++;
       continue;

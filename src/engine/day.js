@@ -1,14 +1,16 @@
 // day.js: The economy's day, in the pieces the clock (clock.js) runs at their times: the ROLLOVER closes one day
 // (finishDay) and opens the next (startDay); the FAST STEP settles the visits that have come due and what lines have
-// made so far (fastStep); and the slow layer makes the decisions (slowLayer). Making and selling are done by
+// made so far (fastStep); and the SLOW STEP runs each agent's daily decisions at its own minute, and the tendencies
+// (slowStep). Making and selling are done by
 // production lines (each business's lines, in business order); money paid out to owners is the business's.
 
+import { hashText } from './core/util.js';
 import { LOCAL_MATERIALS, SETTINGS, UTILITIES, isExporter, isStorable, materialOf, productOf, recipeOf } from './core/config.js';
 import { SHOP_GOODS } from './economy/needs.js';
 import { updateWorld } from './economy/market.js';
 import { updateCulture } from './town.js';
 import {
-  businesses, households, isOpen, isUtility, people, productionLines, residences, sellers, staffOf, townMoney,
+  businesses, households, isOpen, isUtility, people, productionLines, residences, staffOf, townMoney,
 } from './core/queries.js';
 import { pay, ship, updateAverages } from './core/ledger.js';
 import {
@@ -22,6 +24,9 @@ import { arrivals, finishHouseholdDay, householdDecisions, startHouseholdDay } f
 import { setPrice } from './economy/pricing.js';
 import { businessDecisions, openNewBusinesses } from './economy/business.js';
 import { recordHistory } from './economy/history.js';
+
+// minutes in a game day (clock.js has the same; this file can't import the clock, which imports it)
+const MINUTES_A_DAY = 1440;
 
 /**
  * The day being lived: town.today, from one rollover to the next.
@@ -54,7 +59,6 @@ export function startDay(town, midnight) {
   town.worldToday = { in: {}, out: {} };
   const moneyBefore = townMoney(town);
   updateWorld(town);
-  updateCulture(town);
   for (const good of UTILITIES) {
     town.svcDemandT[good] = 0;
   }
@@ -94,7 +98,13 @@ export function startDay(town, midnight) {
     households: dayHouseholds,
     visits: [],
     nextVisit: 0,
+    reviews: [],
+    nextReview: 0,
+    tendencies: [],
+    nextTendency: 0,
   };
+  town.today.reviews = slowReviewsFor(town, midnight);
+  town.today.tendencies = tendenciesFor(town, midnight);
 }
 
 /**
@@ -119,8 +129,8 @@ export function fastStep(town, clock) {
  * Closes the day, the first half of the rollover: households' days are scored, lines finish what they made (stock
  * kept up to its cap, services' leftovers wasted, materials delivered, exports sent), buy the rest of their recipes
  * (power and water billed in whole units on each building's meter), part-made units carry over or are lost, homes are
- * kept up, profits go to owners and savings to banks, the day folds into the 30-day averages, the slow layer decides,
- * and a row of history is written with the day's money check.
+ * kept up, profits go to owners and savings to banks, the day folds into the 30-day averages, and a row of history is
+ * written with the day's money check.
  *
  * @param {Town} town - the simulation state
  * @returns {void}
@@ -163,15 +173,13 @@ export function finishDay(town) {
   // 7. profits to owners; big savings to banks out of town
   payDividendsAndSavings(town, openBusinesses, households(town));
 
-  // 8. fold today into the 30-day averages (a business that opened during the day starts its averages tomorrow),
-  // then the slow layer decides
+  // 8. fold today into the 30-day averages (a business that opened during the day starts its averages tomorrow)
   for (const node of town.nodes) {
     if (node.kind === 'firm' && isOpen(node) && !today.openAtStart.has(node.id)) {
       continue;
     }
     updateAverages(town, node);
   }
-  slowLayer(town);
   recordHistory(town, today.moneyBefore);
   town.today = null;
 }
@@ -374,31 +382,173 @@ function payDividendsAndSavings(town, openBusinesses, allHouseholds) {
   }
 }
 
-// Every decision has the same shape: a condition on smoothed numbers, often gated by a small daily chance
-// so that agents don't all act on the same day. Each one is written to the actor's decision log with its reason.
+// THE SLOW ECONOMY. Every decision has the same shape: a condition on smoothed numbers (the 30-day averages, and the
+// last full day's totals), often gated by a small daily chance so that agents don't all act on the same day. Each one
+// is written to the actor's decision log with its reason. Each household, business and rented home decides once a day
+// at its own minute (slowMinuteOf, from its id), spread over the day so nothing stops for one big settle, and the
+// town has a minute of its own for what belongs to nobody in particular (newcomers, new businesses, repairs). Nothing
+// is decided on a town's first day: there is no full day to read yet.
+
+// the id the town's own review and tendency are scheduled by
+const TOWN_AGENT = 'town';
 
 /**
- * The day's decisions, in order: prices, then businesses (each line's wages, hiring and layoffs; closing), home
- * repairs, households (jobs, shops, homes, leaving), newcomers, and new businesses.
+ * The minute of the day (from midnight) an agent makes its slow decisions: fixed for its id, and spread over the day.
+ *
+ * @param {string} id - the agent's id (a household's, business's or home's, or 'town')
+ * @returns {number} a whole minute, 0 to 1439
+ */
+export function slowMinuteOf(id) {
+  return hashText(id) % MINUTES_A_DAY;
+}
+
+/**
+ * An agent's slot for its tendencies (about weekly): which day of the cycle (from its id) and at what minute.
+ *
+ * @param {string} id - the agent's id
+ * @returns {{day: number, minute: number}} its day of the cycle (0 to tendenciesEveryDays − 1) and minute of that day
+ */
+export function tendencySlotOf(id) {
+  const every = Math.max(1, SETTINGS.clock.tendenciesEveryDays);
+  return { day: hashText('tendencies|' + id) % every, minute: hashText('tendency minute|' + id) % MINUTES_A_DAY };
+}
+
+/**
+ * When a minute of the day falls within the economic day that began at a midnight: the economic day runs from its
+ * rollover to the next, so a minute before the rollover hour falls on the next calendar day.
+ *
+ * @param {number} midnight - the clock reading of the day's midnight
+ * @param {number} minute - a minute of the day, 0 to 1439
+ * @returns {number} the clock reading
+ */
+function clockInDay(midnight, minute) {
+  const rollover = SETTINGS.clock.rolloverAtHour * 60;
+  if (minute >= rollover) {
+    return midnight + minute;
+  }
+  return midnight + MINUTES_A_DAY + minute;
+}
+
+/**
+ * The day's slow reviews, in order of time (ties: the town first, then in the order the town's nodes were made): the
+ * town's own, each business (open or closed but not gone), each rented home and each household. Agents who appear
+ * during the day wait for tomorrow's list. Empty on a town's first day.
  *
  * @param {Town} town - the simulation state
+ * @param {number} midnight - the clock reading of the day's midnight
+ * @returns {Array<{at: number, id: string, order: number}>} the reviews
+ */
+function slowReviewsFor(town, midnight) {
+  const reviews = [];
+  if (town.day <= 1) {
+    return reviews;
+  }
+  reviews.push({ at: clockInDay(midnight, slowMinuteOf(TOWN_AGENT)), id: TOWN_AGENT, order: -1 });
+  town.nodes.forEach(function (node, order) {
+    if (node.gone) return;
+    const isBusiness = node.kind === 'firm';
+    const isRental = node.kind === 'residence' && node.tenure === 'rent';
+    if (isBusiness || isRental || node.kind === 'household') {
+      reviews.push({ at: clockInDay(midnight, slowMinuteOf(node.id)), id: node.id, order });
+    }
+  });
+  reviews.sort((a, b) => a.at - b.at || a.order - b.order);
+  return reviews;
+}
+
+/**
+ * The day's tendencies, in order of time: each agent whose day of the cycle it is (tendencySlotOf). For now there is
+ * one, the outside culture's drift (the town's); people's own slow drifts, when there are any, join the same list.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} midnight - the clock reading of the day's midnight
+ * @returns {Array<{at: number, id: string}>} the tendencies due today
+ */
+function tendenciesFor(town, midnight) {
+  const every = Math.max(1, SETTINGS.clock.tendenciesEveryDays);
+  const due = [];
+  const slot = tendencySlotOf(TOWN_AGENT);
+  if (town.day % every === slot.day) {
+    due.push({ at: clockInDay(midnight, slot.minute), id: TOWN_AGENT });
+  }
+  return due;
+}
+
+/**
+ * Runs the slow reviews and tendencies due by a minute, in order.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} clock - the minute, as a clock reading
  * @returns {void}
  */
-export function slowLayer(town) {
-  // prices: one rule for everyone who sells, each production line and rented home (and 30 days of history)
-  for (const seller of sellers(town)) {
-    setPrice(town, seller);
-    if (!seller.ph) seller.ph = [];
-    seller.ph.push(seller.price);
-    if (seller.ph.length > 31) seller.ph.shift();
+export function slowStep(town, clock) {
+  const today = town.today;
+  if (!today) {
+    return;
   }
-  for (const business of businesses(town)) {
-    businessDecisions(town, business);    // each line's wages, hiring and layoffs; the business closing
+  while (today.nextReview < today.reviews.length && today.reviews[today.nextReview].at <= clock) {
+    const review = today.reviews[today.nextReview];
+    today.nextReview++;
+    slowReview(town, review.id);
   }
-  renovations(town);                  // owners fix up homes when it pays
-  for (const household of households(town)) {
-    householdDecisions(town, household);   // jobs, shops, homes, leaving
+  while (today.nextTendency < today.tendencies.length && today.tendencies[today.nextTendency].at <= clock) {
+    today.nextTendency++;
+    // the outside culture drifts a whole cycle's worth at once
+    updateCulture(town, Math.max(1, SETTINGS.clock.tendenciesEveryDays));
   }
-  arrivals(town);                     // jobs pull people in
-  openNewBusinesses(town);                  // full shops and missing qualities attract new businesses
+}
+
+/**
+ * One agent's slow decisions for the day:
+ *   - a business: each open line sets its price (and keeps 30 days of price history), then its wages, hiring and
+ *     layoffs, and the business closing (businessDecisions);
+ *   - a rented home: its rent (the same pricing rule);
+ *   - a household: jobs, shops, homes, leaving (householdDecisions);
+ *   - the town: owners fix up homes (renovations), jobs pull people in (arrivals), and full shops and missing
+ *     qualities attract new businesses (openNewBusinesses).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} id - the agent's id, or 'town'
+ * @returns {void}
+ */
+function slowReview(town, id) {
+  if (id === TOWN_AGENT) {
+    renovations(town);
+    arrivals(town);
+    openNewBusinesses(town);
+    return;
+  }
+  const node = town.byId[id];
+  if (!node || node.gone) {
+    return;
+  }
+  if (node.kind === 'firm') {
+    if (isOpen(node)) {
+      for (const line of node.lines) {
+        setDailyPrice(town, line);
+      }
+    }
+    businessDecisions(town, node);
+  } else if (node.kind === 'residence') {
+    if (node.tenure === 'rent') {
+      setDailyPrice(town, node);
+    }
+  } else if (node.kind === 'household') {
+    householdDecisions(town, node);
+  }
+}
+
+/**
+ * A seller's price for the day (one rule for everyone who sells: each production line and rented home), and its last
+ * 31 days of prices.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine|Home} seller - the seller
+ * @returns {void}
+ */
+function setDailyPrice(town, seller) {
+  setPrice(town, seller);
+  if (!seller.ph) seller.ph = [];
+  seller.ph.push(seller.price);
+  if (seller.ph.length > 31) seller.ph.shift();
 }

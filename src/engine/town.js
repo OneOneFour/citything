@@ -442,16 +442,22 @@ export function newCulture() {
 }
 
 /**
- * A day of the outside culture's slow random walk: each item drifts randomly and is pulled back towards its base.
+ * The outside culture's slow random walk over some days at once (it is one of the tendencies, run about weekly by
+ * the clock): each item drifts randomly and is pulled back towards its base. The drift and pull in needs.jsonc are a
+ * day's, so a step of several days drifts by √days as much (a random walk's spread) and is pulled back by what that
+ * many days' pulls add up to; one day's step is exactly a day's drift and pull.
  *
  * @param {Town} town - the simulation state
+ * @param {number} [days] - how many days the step covers (1 if not given)
  * @returns {void}
  */
-export function updateCulture(town) {
+export function updateCulture(town, days) {
+  const stepDays = days || 1;
   const culture = town.culture;
   for (const key of ATTITUDE_KEYS) {
-    const pullBack = CULTURE.revert * (culture.base[key] - culture.outside[key]);
-    culture.outside[key] += CULTURE.drift * randomNormal(town) + pullBack;
+    const pulledBackShare = 1 - Math.pow(1 - CULTURE.revert, stepDays);
+    const pullBack = pulledBackShare * (culture.base[key] - culture.outside[key]);
+    culture.outside[key] += CULTURE.drift * Math.sqrt(stepDays) * randomNormal(town) + pullBack;
   }
 }
 

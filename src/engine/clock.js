@@ -13,9 +13,10 @@
 // orchestrates engines: it asks the traffic engine when people arrive and tells the economy.
 
 import { SETTINGS } from './core/config.js';
-import { fastStep, finishDay, startDay } from './day.js';
+import { fastStep, finishDay, slowStep, startDay } from './day.js';
 import { plannedVisits, queueVisits } from './economy/visits.js';
 import { firstStayAt, planDay } from './traffic/schedule.js';
+import { trafficStep } from './traffic/movement.js';
 
 /** Minutes in a game day. */
 export const MINUTES_A_DAY = 1440;
@@ -63,7 +64,7 @@ function runMinute(town, minute) {
   const clock = SETTINGS.clock;
   let daysDone = 0;
   if (happensAt(minute, clock.trafficStepMinutes)) {
-    town.trafficMinute = minute;
+    trafficStep(town, minute);
   }
   if (happensAt(minute, clock.fastEconomyStepMinutes)) {
     fastStep(town, minute);
@@ -71,6 +72,7 @@ function runMinute(town, minute) {
   if (minuteOfDay(minute) === rolloverMinute()) {
     daysDone = rollover(town, minute);
   }
+  slowStep(town, minute);
   return daysDone;
 }
 
@@ -108,6 +110,7 @@ function rollover(town, minute) {
     const arrival = firstStayAt(town, goers, visit.place, VISIT_ACTIVITIES[visit.good]);
     if (arrival !== null) {
       visit.minute = arrival;
+      visit.onMap = true;
     }
   }
   queueVisits(town, visits);

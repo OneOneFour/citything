@@ -25,6 +25,7 @@ const NOON = 12 * 60;
  * @property {number} opensAt - when the place opens (a visit is never settled earlier), as a clock reading
  * @property {number} fallback - when it happens if no trip fits (the place's middle hour), as a clock reading
  * @property {number} minute - when it happens, as a clock reading (set by queueVisits)
+ * @property {boolean} onMap - true when it is a trip on the map; false when no trip fitted (it happens unseen)
  * @property {number} order - its place in the day's list, for visits at the same minute
  */
 
@@ -109,7 +110,8 @@ function newVisit(household, personId, line, good, midnight) {
     fallback = hours.middle;
   }
   return {
-    household: household.id, person: personId, place, good, items: [], opensAt, fallback, minute: fallback, order: 0,
+    household: household.id, person: personId, place, good, items: [], opensAt, fallback, minute: fallback, onMap: false,
+    order: 0,
   };
 }
 

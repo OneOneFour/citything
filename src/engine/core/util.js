@@ -156,3 +156,24 @@ export function formatPrice(price) {
   }
   return `$${price.toFixed(2)}`;
 }
+
+/**
+ * A stable whole number from a piece of text (an id), the same on every run and every machine: FNV-1a, then mixed so
+ * that ids differing only in their last character (n12, n13) land far apart.
+ *
+ * @param {string} text - the text, e.g. 'n12'
+ * @returns {number} a whole number from 0 to 2^32 − 1
+ */
+export function hashText(text) {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x85ebca6b);
+  hash ^= hash >>> 13;
+  hash = Math.imul(hash, 0xc2b2ae35);
+  hash ^= hash >>> 16;
+  return hash >>> 0;
+}

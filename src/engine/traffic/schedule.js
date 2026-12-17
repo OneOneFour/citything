@@ -39,6 +39,7 @@ import { openingHours } from '../economy/making.js';
  *
  * @typedef {object} PersonPlan
  * @property {string} home - their home building's id
+ * @property {string|null} job - the production line they work on today (their job when the day was planned), if any
  * @property {Array<Leg>} legs - the day, in order, with no gaps from the plan's start to its end
  * @property {Array<string>} notes - anything that didn't go as it should, in plain words (e.g. late for work and why)
  */
@@ -198,7 +199,11 @@ function planHousehold(town, plan, household, rng) {
       planDayOff(town, day, places, person === shopper, rng);
     }
     finishAtHome(day);
-    plan.plans.set(person.id, { home: home.id, legs: day.legs, notes: day.notes });
+    let job = null;
+    if (line) {
+      job = line.id;
+    }
+    plan.plans.set(person.id, { home: home.id, job, legs: day.legs, notes: day.notes });
   }
 }
 
