@@ -306,6 +306,17 @@ export function isUtilityGood(good) {
   return Boolean(GOODS[good] && GOODS[good].utility);
 }
 
+/**
+ * Whether a good is a service (power, water, meals, coffee): used where and when it's bought, so never stored or
+ * carried. Only the page uses it for now (services are drawn as diamonds, goods as circles).
+ *
+ * @param {string} good - e.g. 'meals'
+ * @returns {boolean} true for a service
+ */
+export function isService(good) {
+  return Boolean(GOODS[good] && GOODS[good].service);
+}
+
 // --- recipes and production lines
 
 /**

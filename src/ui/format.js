@@ -1,7 +1,7 @@
 // format.js: Shared formatting for the page: money, prices, percentages, quantities, goods with their quality marks,
 // links to nodes, and the small HTML pieces every view uses (number tiles, status lines, need bars).
 
-import { GOODS, QUALITIES, qualityLabel } from '../engine/index.js';
+import { GOODS, QUALITIES, isService, qualityLabel } from '../engine/index.js';
 import { app } from './state.js';
 
 /**
@@ -229,6 +229,28 @@ export function goodIconWithMark(good, quality) {
     superscript = `<sup>${mark}</sup>`;
   }
   return `<span class="gi">${goodIcon(good)}${superscript}</span>`;
+}
+
+/**
+ * A good's icon in a small outline that says what kind of thing it is, with its quality's mark as a superscript: a
+ * diamond for a service (power, water, meals, coffee: used when bought, never stored or carried), a circle for goods
+ * (which can be stored). The graph draws its moving goods the same way.
+ *
+ * @param {string} good - the good
+ * @param {string|null} quality - its quality
+ * @returns {string} the HTML
+ */
+export function goodBadge(good, quality) {
+  const mark = qualityMarkOf(quality);
+  let superscript = '';
+  if (mark) {
+    superscript = `<sup>${mark}</sup>`;
+  }
+  let shape = 'goods';
+  if (isService(good)) {
+    shape = 'service';
+  }
+  return `<span class="gb ${shape}"><span class="gbi">${goodIcon(good)}</span>${superscript}</span>`;
 }
 
 /**

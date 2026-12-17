@@ -11,7 +11,7 @@ import {
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
-  goodIcon, goodIconWithMark, link, money, percentPrecise, percentText, perUnit, plural, priceText, qualityChip,
+  goodBadge, goodIcon, link, money, percentPrecise, percentText, perUnit, plural, priceText, qualityChip,
   qualityName, quantity, shortNumber, unitsOf,
 } from './format.js';
 import { selectById } from './selection.js';
@@ -246,7 +246,7 @@ function bookCard(card) {
     if (quality) {
       qualityPrefix = qualityName(quality) + ' ';
     }
-    return `<span class="rbox" role="button" tabindex="0" data-q="${GOODS[good].label}" title="${unitsOf(amount, good)} of ${qualityPrefix}${GOODS[good].label.toLowerCase()}${priceNote}">${goodIconWithMark(good, quality)}<b>${quantity(amount)}</b></span>`;
+    return `<span class="rbox" role="button" tabindex="0" data-q="${GOODS[good].label}" title="${unitsOf(amount, good)} of ${qualityPrefix}${GOODS[good].label.toLowerCase()}${priceNote}">${goodBadge(good, quality)}<b>${quantity(amount)}</b></span>`;
   }).join('');
   let labourBox = '';
   if (batch.labour > 0) {
@@ -305,7 +305,7 @@ function bookCard(card) {
     outputTitle = `${unitsPerBatch} ${unit}`;
   }
   return `<div class="rc${unusedClass}"><h5>${card.icon} ${card.label} ${qualityChip(card.quality)}<span class="k">${opens}</span></h5>
-    <div class="rflow"><div class="rin">${labourBox}${boxes}</div><span class="rarr">→</span><span class="rout" role="button" tabindex="0" data-q="${GOODS[product].label}" title="${outputTitle}">${goodIconWithMark(product, card.quality)}<b>${quantity(unitsPerBatch)}</b></span></div>
+    <div class="rflow"><div class="rin">${labourBox}${boxes}</div><span class="rarr">→</span><span class="rout" role="button" tabindex="0" data-q="${GOODS[product].label}" title="${outputTitle}">${goodBadge(product, card.quality)}<b>${quantity(unitsPerBatch)}</b></span></div>
     ${usedByText}
     <div class="rmeta"><span title="What a unit would cost at 100% efficiency, paying the base wage, at today's input prices">${idealCost}</span><span>${outside}</span></div>
     ${usersText}</div>`;

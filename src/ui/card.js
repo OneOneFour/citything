@@ -4,6 +4,7 @@
 import { app } from './state.js';
 import { bindInspector, inspectorHtml } from './inspector.js';
 import { selectNode } from './selection.js';
+import { focusTab, focusedTabKey } from './tabs.js';
 
 // screens this narrow show the card as a bottom sheet
 const SHEET_QUERY = '(max-width: 720px)';
@@ -91,7 +92,8 @@ export function showCard(options) {
 }
 
 /**
- * Draws the selection's view again if anything in it changed (focus, scroll and open sections survive).
+ * Draws the selection's view again if anything in it changed (scroll, the chosen tab, a focused tab and open sections
+ * survive).
  *
  * @returns {boolean} true if it changed
  */
@@ -104,9 +106,14 @@ export function refreshCard() {
   if (html === card.lastHtml) {
     return false;
   }
+  // a redraw replaces the tab that had keyboard focus, so focus goes back to the new one
+  const focusedTab = focusedTabKey(card.body);
   card.lastHtml = html;
   card.body.innerHTML = html;
   bindInspector(card.body, redrawCard, card.afterAction);
+  if (focusedTab) {
+    focusTab(card.body, focusedTab);
+  }
   return true;
 }
 
