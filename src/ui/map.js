@@ -904,7 +904,7 @@ function drawBuilding(building, related, occupancy) {
     context.lineWidth = 1;
     context.stroke();
   }
-  if (app.selected === building) {
+  if (app.selected && lotOf(app.selected) === building.lot) {
     context.globalAlpha = 1;
     context.strokeStyle = colors['map-select'];
     context.lineWidth = 3;
