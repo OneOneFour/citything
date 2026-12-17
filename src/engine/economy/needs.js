@@ -328,6 +328,7 @@ for (const need of NEEDS) {
   if (need.feeds !== 'basic' && need.feeds !== 'contentment') configError(`${where}: feeds must be "basic" or "contentment"`);
   if (typeof need.level !== 'number') configError(`${where}: needs a level`);
   if (need.metBy != null && need.metBy !== 'home') configError(`${where}: metBy can only be "home"`);
+  if (need.unit != null && typeof need.unit !== 'string') configError(`${where}: unit must be a word, e.g. "portion"`);
   if (need.buying !== 'shop' && need.for !== FOR_HOME) {
     configError(`${where}: a need met by the home or by a utility is the home's: "for": "home"`);
   }
@@ -785,6 +786,16 @@ export function wellbeingParts(scored) {
  */
 export function needPhrase(need) {
   return need.phrase || need.label.toLowerCase();
+}
+
+/**
+ * What one unit of a need is called in a sentence: its unit in needs.jsonc, or "unit".
+ *
+ * @param {object} need - one of NEEDS
+ * @returns {string} e.g. 'portion'
+ */
+export function needUnit(need) {
+  return need.unit || 'unit';
 }
 
 /**

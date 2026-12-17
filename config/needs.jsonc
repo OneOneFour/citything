@@ -25,7 +25,8 @@
   //                  home, shared by everyone living there (shelter, power, water). Needs met by the home or by a
   //                  utility are "home"; needs bought in the planner are "person" for now.
   //   label, phrase  its name in the inspector, and how it reads in a sentence ("8 households want French food");
-  //                  phrase defaults to the label in lower case. icon: shown next to it.
+  //                  phrase defaults to the label in lower case. icon: shown next to it. unit: what one unit of it is
+  //                  called in a sentence ("Cleo went without a 3rd portion"); defaults to "unit".
   //   counts         what counts towards it: units of any good with a tag ({"tag": "food"}; goods carry tags in
   //                  economy.jsonc), of one good ({"good": "shelter"}), or made by a production line that adds a
   //                  property ({"property": {"cuisine": "french"}}; see 'adds' in the business catalogue). Add
@@ -65,7 +66,7 @@
     "shelter":     {"label": "Shelter",      "for": "home", "icon": "🏠", "counts": {"good": "shelter"}, "amount": 1, "per": "day",
                     "level": 0, "feeds": "basic", "metBy": "home"},
     // hunger: the person's portions a day, eaten at home or out
-    "hunger":      {"label": "Hunger",       "for": "person", "icon": "🍲", "counts": {"tag": "food"}, "amount": {"trait": "portions"}, "per": "day",
+    "hunger":      {"label": "Hunger",       "for": "person", "icon": "🍲", "unit": "portion", "counts": {"tag": "food"}, "amount": {"trait": "portions"}, "per": "day",
                     "level": 1, "feeds": "basic", "mustMeet": true, "weight": 1.0, "curve": 0.3, "budgetFloor": {"tag": "homeCooked"}},
     // power and water: per bedroom, by the home's quality now (better homes use more), in the small units of economy.jsonc.
     // A first guess (user, 2c-1: full amounts, so big and good homes cost much more to run), meant to be retuned later.

@@ -837,8 +837,8 @@ export function shop(town, household, home, room, utilities) {
 }
 
 /**
- * Who went without part of a must-meet need today, and why: one entry for each person short of one (by more than a
- * twentieth of a unit), in the order the rows come.
+ * Who went without part of a must-meet need today, and why: one entry for each person short of one (with less than
+ * 95% of it, the same line as the ✗ in the household panel), in the order the rows come.
  *
  * @param {Array<object>} wants - today's rows, from todaysWants()
  * @param {Object<string, number>} mustMeetGot - units bought towards each must-meet row, by row key
@@ -857,7 +857,7 @@ export function wentWithoutOf(wants, mustMeetGot, scored) {
       continue;
     }
     const got = mustMeetGot[want.rowKey] || 0;
-    if (got >= want.amount - 0.05) {
+    if (got >= want.amount * 0.95) {
       continue;
     }
     let why = 'money ran short';

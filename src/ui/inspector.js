@@ -7,8 +7,8 @@
 import {
   BUSINESS_TYPES, GOODS, HOMES, LOCAL_MATERIALS, NEED_BY_KEY, QUALITY_KEYS, ROLES, SETTINGS, SHOP_GOODS, UTILITIES,
   WORLD, actions, affordableWage, amountInWords, basicLevel, buildingUpkeep, closingChance, countsInWords, educationLabel,
-  exportPrice, freeHomes, hasWork, homeAmounts, householdOf, householdWages, households, isExporter, isLocalOnly,
-  isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, materialOf, maxWorkersOf, membersOf,
+  exportPrice, freeHomes, hasWork, homeAmounts, householdWages, households, isExporter, isLocalOnly,
+  isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, materialOf, maxWorkersOf, membersOf, needUnit,
   openingMinutes, people, peopleOutOfWork, personPosition, productOf, propertiesLabel, qualityIndex, recipeOf, staffInNow,
   staffOf, staffSpeed, sum, timeOfDayText, upkeepPerHome, vacancies, wealth,
 } from '../engine/index.js';
@@ -294,7 +294,7 @@ function efficiencyBreakdown(line, recipe) {
   const parts = [];
   let faces = '👷';
   if (staff.length) {
-    faces = staff.map(worker => face(householdOf(app.town, worker).wb)).join('');
+    faces = staff.map(worker => face(worker.wb)).join('');
   }
   parts.push(`<span class="ef" title="Staff wellbeing: each worker gets that share of a worker-day done">${faces} <b>${percentText(speed)}</b></span>`);
   if (material) {
@@ -679,7 +679,7 @@ function staffBlock(line) {
     if (isNew) {
       newTag = ' <span class="new">new</span>';
     }
-    const wellbeing = householdOf(town, worker).wb;
+    const wellbeing = worker.wb;
     return `<li><span class="face" title="wellbeing ${percentText(wellbeing)}">${face(wellbeing)}</span><span class="nm">${link(worker.id)}${newTag}</span><span class="muted">${money(line.wage)}/day · ${percentText(wellbeing)} wellbeing</span></li>`;
   }).join('');
   const hiringRows = [];
@@ -691,7 +691,7 @@ function staffBlock(line) {
   if (efficiency == null) {
     efficiency = 1;
     if (staff.length) {
-      efficiency = staff.reduce((total, worker) => total + staffSpeed(householdOf(town, worker).wb), 0) / staff.length;
+      efficiency = staff.reduce((total, worker) => total + staffSpeed(worker.wb), 0) / staff.length;
     }
   }
   let perWorker = 0;
@@ -1480,8 +1480,81 @@ function wantAmount(want, value) {
 }
 
 /**
- * What the household shops for, need by need (needs.jsonc): amount, ✓/✗ and why not; then the wants not yet possible,
- * and what they wait for. Hovering a need's name says how its amount is worked out.
+ * Whether a row of wants was met (✓), partly met (½ and how much) or not (✗), as a table cell's class and text.
+ *
+ * @param {object} want - a scored row (n, amount, per)
+ * @returns {Array<string>} [class, text]
+ */
+function wantMark(want) {
+  if (want.n >= want.amount * 0.95) {
+    return ['ok', '✓'];
+  }
+  if (want.n > 1e-3) {
+    return ['', `½ ${wantAmount(want, want.n)}`];
+  }
+  return ['no', '✗'];
+}
+
+/**
+ * One table row for a want of one person: its name (hover: how its amount is worked out), amount, ✓/✗ and why not,
+ * with its quality, since when and how strong it is.
+ *
+ * @param {object} want - a scored row from today's shopping
+ * @returns {string} the HTML
+ */
+function wantRow(want) {
+  const need = NEED_BY_KEY[want.key];
+  const notes = [];
+  if (want.why) {
+    notes.push(want.why);
+  }
+  if (want.n > 1e-3 && want.quality < 0.995) {
+    notes.push(`${percentText(want.quality)} quality`);
+  }
+  if (need.unlock && want.unlocked != null && want.unlocked > 0) {
+    notes.push(`since day ${want.unlocked}`);
+  }
+  if (need.unlock && want.strength < 0.999) {
+    notes.push(`${percentText(want.strength)} strength (grows as they try it)`);
+  }
+  const [markClass, mark] = wantMark(want);
+  return `<tr><td title="${countsInWords(need)} · ${amountInWords(need)}">${need.icon || ''} ${want.label}</td><td>${wantAmount(want, want.amount)}</td><td class="${markClass}">${mark}</td><td class="muted">${notes.join(' · ')}</td></tr>`;
+}
+
+/**
+ * The table rows for the home's needs (shelter, power, water: one amount for everyone living there): amount, ✓/✗ and
+ * a note (the home's quality, or the price paid).
+ *
+ * @param {Household} household - the household
+ * @returns {string} the HTML
+ */
+function homeNeedRows(household) {
+  const town = app.town;
+  const home = town.byId[household.home];
+  const needs = household.needs || {};
+  return (household.needsToday || []).filter(entry => entry.buying !== 'shop').map(function (entry) {
+    const need = NEED_BY_KEY[entry.key];
+    const met = needs[entry.key] || { units: 0, price: 0 };
+    let note = '';
+    if (need.buying === 'home') {
+      note = `a ${qualityName(home.quality)} home`;
+      if (entry.n < 0.999) {
+        note = 'no night’s shelter';
+      }
+    } else if (entry.n >= entry.amount * 0.95) {
+      note = `${priceText(met.price)} each`;
+    } else {
+      note = shortWhy(household, entry);
+    }
+    const [markClass, mark] = wantMark(entry);
+    return `<tr><td title="${amountInWords(need)}">${need.icon || ''} ${entry.label}</td><td>${wantAmount(entry, entry.amount)}</td><td class="${markClass}">${mark}</td><td class="muted">${note}</td></tr>`;
+  }).join('');
+}
+
+/**
+ * What the household's people want, person by person (needs.jsonc): for each, their own wants with amount, ✓/✗ and
+ * why not; then the home's needs, shared by everyone living there; then the wants not yet possible, and what they wait
+ * for. Hovering a need's name says how its amount is worked out.
  *
  * @param {Household} household - the household
  * @returns {string} the HTML, or '' before its first shopping
@@ -1492,35 +1565,26 @@ function wantsBlock(household) {
   if (!shopping || !shopping.wants) {
     return '';
   }
-  const rows = shopping.wants.filter(want => want.on && want.amount > 1e-6).map(function (want) {
-    const met = want.n >= want.amount * 0.95;
-    const partly = !met && want.n > 1e-3;
-    const need = NEED_BY_KEY[want.key];
-    let qualityText = '';
-    if (want.n > 1e-3 && want.quality < 0.995) {
-      qualityText = ` · ${percentText(want.quality)} quality`;
+  let rows = '';
+  for (const person of membersOf(town, household)) {
+    const own = shopping.wants.filter(want => want.person === person.id && want.on && want.amount > 1e-6);
+    const contentmentText = `contentment ${percentText(person.contentmentToday ?? 1)}`;
+    rows += `<tr><td colspan="4"><b>${person.name}</b> <small class="muted">${contentmentText}</small></td></tr>`;
+    rows += own.map(wantRow).join('');
+  }
+  rows += `<tr><td colspan="4"><b>Home</b> <small class="muted">shared by everyone living there</small></td></tr>`;
+  rows += homeNeedRows(household);
+
+  // wants not yet possible (each person's unlock waits on the same things, so each is listed once)
+  const laterKeys = [];
+  for (const want of shopping.wants) {
+    if (!want.on && NEED_BY_KEY[want.key].unlock && !laterKeys.includes(want.key)) {
+      laterKeys.push(want.key);
     }
-    let sinceText = '';
-    if (need.unlock && want.unlocked != null && want.unlocked > 0) {
-      sinceText = ` · since day ${want.unlocked}`;
-    }
-    let growText = '';
-    if (need.unlock && want.strength < 0.999) {
-      growText = ` · ${percentText(want.strength)} strength (grows as they try it)`;
-    }
-    let markClass = 'no';
-    let mark = '✗';
-    if (met) {
-      markClass = 'ok';
-      mark = '✓';
-    } else if (partly) {
-      markClass = '';
-      mark = `½ ${wantAmount(want, want.n)}`;
-    }
-    return `<tr><td title="${countsInWords(need)} · ${amountInWords(need)}">${need.icon || ''} ${want.label}</td><td>${wantAmount(want, want.amount)}</td><td class="${markClass}">${mark}</td><td class="muted">${want.why || ''}${qualityText}${sinceText}${growText}</td></tr>`;
-  }).join('');
-  const later = shopping.wants.filter(want => !want.on && NEED_BY_KEY[want.key].unlock).map(function (want) {
-    const unlock = NEED_BY_KEY[want.key].unlock;
+  }
+  const later = laterKeys.map(function (key) {
+    const need = NEED_BY_KEY[key];
+    const unlock = need.unlock;
     const days = unlock.afterDays - (town.day - household.since);
     const waits = [];
     if (days > 0) {
@@ -1530,13 +1594,107 @@ function wantsBlock(household) {
       waits.push(`once earning ${money(unlock.minIncome)} a day`);
     }
     const waitText = waits.join(', ') || 'once the needs below are reliably met';
-    return `${want.label} (${waitText})`;
+    return `${need.label} (${waitText})`;
   });
   let laterText = '';
   if (later.length) {
     laterText = `<p class="facts">Not yet: ${later.join(' · ')}</p>`;
   }
   return `<h3>Wants <small class="muted">contentment ${percentText(household.contentmentToday ?? 1)}</small></h3><table class="ledger wants">${rows}</table>${laterText}`;
+}
+
+/**
+ * The units a household bought today towards a must-meet need, all its people together.
+ *
+ * @param {object} shopping - the household's shopping today
+ * @param {string} needKey - the need
+ * @returns {number|null} the units, or null if nobody had that need today
+ */
+function mustMeetGotFor(shopping, needKey) {
+  const gotByRow = shopping.mustMeetGot || {};
+  let total = null;
+  for (const want of shopping.wants || []) {
+    if (want.key === needKey && gotByRow[want.rowKey] != null) {
+      total = (total || 0) + gotByRow[want.rowKey];
+    }
+  }
+  return total;
+}
+
+/**
+ * An ordinal number in words' style: 1st, 2nd, 3rd, 4th, 11th, 21st...
+ *
+ * @param {number} number - a whole number, 1 or more
+ * @returns {string} e.g. '3rd'
+ */
+function ordinal(number) {
+  const lastTwo = number % 100;
+  if (lastTwo >= 11 && lastTwo <= 13) {
+    return number + 'th';
+  }
+  const last = number % 10;
+  if (last === 1) {
+    return number + 'st';
+  }
+  if (last === 2) {
+    return number + 'nd';
+  }
+  if (last === 3) {
+    return number + 'rd';
+  }
+  return number + 'th';
+}
+
+/**
+ * Who went without part of a must-meet need today, one sentence each: "Cleo went without a 3rd portion: money ran
+ * short."
+ *
+ * @param {Household} household - the household
+ * @returns {string} the sentences, or '' if nobody went without
+ */
+function wentWithoutText(household) {
+  const town = app.town;
+  const shopping = household.shopping || {};
+  const sentences = (shopping.wentWithout || []).map(function (entry) {
+    const person = town.byId[entry.person];
+    const unit = needUnit(NEED_BY_KEY[entry.need]);
+    const whole = Math.floor(entry.got + 0.05);
+    const wanted = Math.ceil(entry.amount - 0.05);
+    const first = whole + 1;
+    let what;
+    if (entry.got - whole > 0.05) {
+      what = `had only ${shortNumber(entry.got)} of ${shortNumber(entry.amount)} ${plural(unit)}`;
+    } else if (whole === 0 && wanted > 1) {
+      what = `went without all ${wanted} ${plural(unit)}`;
+    } else if (first >= wanted) {
+      what = `went without a ${ordinal(first)} ${unit}`;
+    } else if (first + 1 === wanted) {
+      what = `went without a ${ordinal(first)} and ${ordinal(wanted)} ${unit}`;
+    } else {
+      what = `went without the ${ordinal(first)} to ${ordinal(wanted)} ${plural(unit)}`;
+    }
+    return `${person.name} ${what}: ${entry.why}.`;
+  });
+  return sentences.join(' ');
+}
+
+/**
+ * A short line of one person's own wants today: "Hunger 3 ✓ · Meals out 1 ✓ · Coffee 1.4 a day ½ 1 a day".
+ *
+ * @param {Household} household - the household
+ * @param {Person} person - one of its people
+ * @returns {string} the text, or '' before the household's first shopping
+ */
+function personWantsLine(household, person) {
+  const shopping = household.shopping;
+  if (!shopping || !shopping.wants) {
+    return '';
+  }
+  const own = shopping.wants.filter(want => want.person === person.id && want.on && want.amount > 1e-6);
+  return own.map(function (want) {
+    const mark = wantMark(want)[1];
+    return `${want.label} ${wantAmount(want, want.amount)} ${mark}`;
+  }).join(' · ');
 }
 
 /**
@@ -1561,7 +1719,7 @@ function shortWhy(household, entry) {
     }
     return `can't afford it`;
   }
-  const got = (shopping.mustMeetGot || {})[entry.key];
+  const got = mustMeetGotFor(shopping, entry.key);
   if (got != null && got < entry.amount - 0.05) {
     return `can only afford ${shortNumber(got)} of ${shortNumber(entry.amount)}`;
   }
@@ -1667,7 +1825,7 @@ function basicNeedBars(household, basics) {
         }
         return `${shortNumber(purchase.units)} ${goodIconWithMark(purchase.good, purchase.quality)} ${where}`;
       });
-      const got = (shopping.mustMeetGot || {})[entry.key];
+      const got = mustMeetGotFor(shopping, entry.key);
       const short = got != null && got < entry.amount - 0.05;
       let amountText = `${shortNumber(entry.amount)} a day`;
       if (short) {
@@ -1702,30 +1860,40 @@ function basicNeedBars(household, basics) {
 }
 
 /**
- * A household's people, one row each: their name, then their job and wage, or "looking for work", and what they're
- * doing right now.
+ * A household's people, one row each: their face for their wellbeing, their name, then their job and wage, or
+ * "looking for work", and what they're doing right now; then, for each, their wellbeing and their own wants today.
  *
  * @param {Household} household - the household
  * @returns {string} the HTML
  */
 function membersBlock(household) {
   const town = app.town;
-  const rows = membersOf(town, household).map(function (person) {
+  const members = membersOf(town, household);
+  const rows = members.map(function (person) {
     let work = 'looking for work';
     if (person.job) {
       const line = town.byId[person.job];
       work = `${roleName(line)} at ${link(line.business.id)} · ${money(line.wage)}/day`;
     }
     const now = activityText(town, personPosition(town, person, town.clock));
-    return `<li><span class="face">🧑</span><span class="nm">${person.name}</span><span class="muted">${work} · now ${now}</span></li>`;
+    return `<li><span class="face" title="wellbeing ${percentText(person.wb)}">${face(person.wb)}</span><span class="nm">${person.name}</span><span class="muted">${work} · now ${now}</span></li>`;
   }).join('');
-  return `<h3>People</h3><ul class="wk">${rows}</ul>`;
+  const lines = members.map(function (person) {
+    const wants = personWantsLine(household, person);
+    let wantsText = '';
+    if (wants) {
+      wantsText = ` · wants ${wants}`;
+    }
+    return `<b>${person.name}</b>: ${percentText(person.wb)} wellbeing (also how fast they work)${wantsText}`;
+  });
+  return `<h3>People</h3><ul class="wk">${rows}</ul>${facts(lines)}`;
 }
 
 /**
- * A household's view: who it is (a single or a couple) and where it lives, then its tabs. Overview: its wellbeing,
- * contentment, wages and savings, its status, its basic needs and its recent decisions. People: its people and their
- * jobs. Needs & wants: what it shops for. Money: where its money goes and today's ledger.
+ * A household's view: who it is (a single or a couple) and where it lives, then its tabs. Overview: its wellbeing and
+ * contentment (its people's means), wages and savings, its status, who went without what today, its basic needs and
+ * its recent decisions. People: its people, their jobs, wellbeing and own wants. Needs & wants: each person's wants,
+ * then the home's needs. Money: where its money goes and today's ledger.
  *
  * @param {Household} household - the household
  * @returns {string} the HTML
@@ -1774,7 +1942,7 @@ function renderHousehold(household) {
   } else if (contentment >= 0.4) {
     contentmentTone = '';
   }
-  const split = `${percentText(1 - contentmentShare)} basic needs + ${percentText(contentmentShare)} contentment`;
+  const split = `${percentText(1 - contentmentShare)} basic needs + ${percentText(contentmentShare)} contentment, the mean of its people’s`;
   const splitShort = `(${percentText(1 - contentmentShare)} basics + ${percentText(contentmentShare)} contentment)`;
   let wageTile = ['—', 'out of work'];
   if (workers.length === 1) {
@@ -1799,7 +1967,8 @@ function renderHousehold(household) {
       label: 'Overview',
       render: function () {
         const decisions = decisionList(household, 6) || '<p class="facts">None yet.</p>';
-        return keyNumbers + statusLine(tone, text) + basicNeedBars(household, basics) + `<h3>Recent decisions</h3>` + decisions;
+        const wentWithout = facts([wentWithoutText(household)]);
+        return keyNumbers + statusLine(tone, text) + wentWithout + basicNeedBars(household, basics) + `<h3>Recent decisions</h3>` + decisions;
       },
     },
     {
