@@ -87,8 +87,9 @@ export const actions = {
   },
 
   /**
-   * Debug: changes the quality a business makes. Its stock keeps the quality it was made at and is sold first, at its
-   * old price (see changeQuality).
+   * Debug: changes the quality a business makes, throwing away all its stock, output and input (see changeQuality). In
+   * the game a change of quality will be the business's own choice, its way to upgrade; for now only this debug action
+   * makes one.
    *
    * @param {Town} town - the simulation state
    * @param {string} businessId - the business's id

@@ -1,7 +1,7 @@
 // One shared inventory (step 2c-3b): checks the inventory module on its own (adding, taking with the planned quality
 // first and falling back to others, totals, trimming to a cap per good and to one total cap, the list by quality),
-// that stores stay in whole units through a run, and that a business changing quality sells its old stock first, at
-// its old quality and price, until it is gone.
+// that stores stay in whole units through a run, and that a business changing quality throws away all its stock,
+// output and input (step 2c-4a: a cost of the upgrade), with money still adding up.
 //   node tests/inventory.js
 import * as C from '../src/engine-node.js';
 
@@ -144,79 +144,66 @@ function checkWholeUnits(townKey, seed, days) {
   console.log(`${townKey} s${seed}: ${days} days, output stock and pantries in whole units and within their caps`);
 }
 
-// ----- 3. a change of quality: the old stock keeps its quality and is sold first -----------------------------------------
+// ----- 3. a change of quality throws away all the business's stock (a cost of the upgrade) ---------------------------
 
 /**
- * Gives a household some money from the outside world (a recorded payment, so money still adds up).
+ * The money held inside the town, for checking that throwing stock away moves none.
  *
  * @param {Town} town - the simulation state
- * @param {Household} household - who gets it
- * @param {number} amount - $
- * @returns {void}
+ * @returns {number} $
  */
-function giveMoney(town, household, amount) {
-  C.pay(town, 'world', household.id, amount, 'test');
+function moneyInTown(town) {
+  return C.townMoney(town);
 }
 
 /**
- * A grocery changes from Standard to Good with bags on its shelves: the bags stay Standard, are offered as an option
- * of their own at the old price and sold at it, new bags are Good, and once the old ones are gone the option goes.
- * Money still adds up on the days after.
+ * A grocery changes from Standard to Good in the middle of the day with bags on its shelves and produce in its input
+ * stock: all of it is thrown away at once (no money moves), the card's record says what went, new bags are Good, it
+ * sells only Good bags, no shop option for old stock remains, and money adds up through the next days.
  *
  * @returns {void}
  */
-function checkOldStockAfterQualityChange() {
+function checkQualityChangeThrowsStockAway() {
   const town = C.createTown(5, 'riverside');
   for (let day = 0; day < 10; day++) {
     C.step(town);
   }
   const midnight = town.today.midnight;
+  C.advanceMinutes(town, midnight + 12 * 60 - town.clock);
   const grocery = C.businesses(town).find(business => business.type === 'grocery' && business.open);
   const line = grocery.lines[0];
-  const oldQuality = line.quality;
+  C.settleMaking(town, line, town.clock);
+  C.addUnits(line.inputStock, 'produce', 'standard', 2.25);
+  const bags = C.currentStock(line);
+  const produce = C.goodTotal(line.inputStock, 'produce');
+  check(line.quality === 'standard' && bags > 5, `the test needs a Standard grocery with bags (it is ${line.quality} with ${bags})`);
   const oldPrice = line.price;
-  const held = C.currentStock(line);
-  check(oldQuality === 'standard' && held > 5, `the test needs a Standard grocery with bags (it is ${oldQuality} with ${held})`);
+  const moneyBefore = moneyInTown(town);
 
   check(C.actions.changeQuality(town, grocery.id, 'good'), 'the grocery did not change quality');
   check(line.quality === 'good', 'the line does not make Good groceries after the change');
-  check(C.unitsHeld(line.outputStock, 'groceries', 'standard') === held, 'the old bags did not keep their quality');
-  check(C.currentStock(line) === 0, 'old bags count as Good stock');
-  check(C.oldStockPrice(line, 'standard') === oldPrice, 'the old bags did not keep their price');
+  check(C.inventoryTotal(line.outputStock) === 0, `${C.inventoryTotal(line.outputStock)} bags are left on the shelf after the change`);
+  check(C.inventoryTotal(line.inputStock) === 0, `${C.inventoryTotal(line.inputStock)} units are left in its input stock after the change`);
+  check(Math.abs(moneyInTown(town) - moneyBefore) < 1e-9, 'throwing stock away moved money');
   check(line.price !== oldPrice, 'the line kept its old price for Good bags');
-
-  // the old bags are an option of their own, at the old quality and price
-  const buyer = C.households(town).find(household => household.members.length > 0);
-  giveMoney(town, buyer, 1000);
-  const oldOption = C.shopOptions(town, buyer).find(option => option.oldStock && option.firm === line);
-  check(Boolean(oldOption), 'no option for the old bags');
-  if (!oldOption) {
-    return;
+  const loss = line.qualityChangeLoss;
+  check(Boolean(loss) && loss.from === 'standard' && loss.to === 'good' && loss.day === town.day, 'the change of quality was not recorded on the line');
+  if (loss) {
+    const thrownBags = loss.parts.filter(part => part.good === 'groceries' && !part.input).reduce((total, part) => total + part.units, 0);
+    const thrownProduce = loss.parts.filter(part => part.good === 'produce' && part.input).reduce((total, part) => total + part.units, 0);
+    check(thrownBags === bags, `the record says ${thrownBags} bags were thrown away, not ${bags}`);
+    check(Math.abs(thrownProduce - produce) < 1e-9, `the record says ${thrownProduce} baskets were thrown away, not ${produce}`);
   }
-  check(oldOption.quality === 'standard' && oldOption.price === oldPrice, `the old bags' option is ${oldOption.quality} at ${oldOption.price}`);
+  check(/threw away all its stock/.test(grocery.decisions[0].text), `the business's decision doesn't say its stock was thrown away: ${grocery.decisions[0].text}`);
 
-  const morning = midnight + 10 * 60;
-  const cashBefore = buyer.cash;
-  const servedBefore = line.servedT;
-  const first = C.buyFromPlaces(town, buyer, oldOption, 3, buyer.cash, morning);
-  check(first.bought === 3 && first.from[0].quality === 'standard', 'three old bags were not sold as Standard');
-  check(Math.abs(cashBefore - buyer.cash - 3 * oldPrice) < 1e-9, `three old bags cost ${cashBefore - buyer.cash}, not ${3 * oldPrice}`);
-  check(line.servedT === servedBefore && line.oldStockSoldT === 3, 'old bags counted as served rather than as old stock sold');
-  const shipment = town.goods[town.goods.length - 1];
-  check(shipment.quality === 'standard' && shipment.units === 3, 'the old bags were not shipped as Standard');
-  check(C.unitsHeld(line.outputStock, 'groceries', 'standard') === held - 3, 'the old bags were not taken off the shelf');
-
-  // new bags are made at the new quality
-  C.settleMaking(town, line, midnight + 14 * 60);
-  check(C.unitsHeld(line.outputStock, 'groceries', 'good') === line.madeSoFar, 'bags made after the change are not Good');
-
-  // the rest of the old bags, then the option is gone
-  const rest = C.buyFromPlaces(town, buyer, oldOption, held, buyer.cash, midnight + 14 * 60);
-  check(rest.bought === held - 3 && rest.turned, `the rest of the old bags: bought ${rest.bought} of ${held - 3}, and asking for more should be turned away`);
-  check(C.unitsHeld(line.outputStock, 'groceries', 'standard') === 0, 'old bags are left after buying them all');
-  check(!(line.oldStockPrices && 'standard' in line.oldStockPrices), 'the old price is still noted once the old bags are gone');
-  const stillOffered = C.shopOptions(town, buyer).some(option => option.oldStock && option.firm === line);
-  check(!stillOffered, 'the old bags are still offered once they are gone');
+  // nothing old is offered; new bags are Good, and they are what it sells
+  const buyer = C.households(town).find(household => household.members.length > 0);
+  C.pay(town, 'world', buyer.id, 1000, 'test');
+  const options = C.shopOptions(town, buyer).filter(option => option.firm === line);
+  check(options.every(option => option.quality === 'good'), 'a shop option for the old quality is still offered');
+  C.settleMaking(town, line, midnight + 16 * 60);
+  check(C.unitsHeld(line.outputStock, 'groceries', 'good') > 0, 'no Good bags were made after the change');
+  check(C.unitsHeld(line.outputStock, 'groceries', 'standard') === 0, 'Standard bags appeared after the change');
 
   for (let day = 0; day < 5; day++) {
     C.step(town);
@@ -224,12 +211,12 @@ function checkOldStockAfterQualityChange() {
   }
   const qualities = C.listByQuality(line.outputStock, 'groceries').map(part => part.quality);
   check(qualities.every(quality => quality === 'good'), `the grocery holds ${qualities.join(', ')} a few days later`);
-  console.log(`riverside s5: a grocery going Standard → Good sold its ${held} Standard bags first at their old price ($${oldPrice.toFixed(2)}, Good now $${line.price.toFixed(2)}), then the option went`);
+  console.log(`riverside s5: a grocery going Standard → Good at noon threw away its ${bags} Standard bags and ${produce.toFixed(2)} baskets of produce, with no money moving`);
 }
 
 /**
- * A grocery changes quality in the evening with bags left: at the rollover it keeps just the bags of the new quality
- * it made since (none appear from nowhere), and the old bags are still there, still of the old quality.
+ * A grocery changes quality in the evening: at the rollover it keeps just the bags of the new quality it made since
+ * (none appear from nowhere, and none of the old ones come back).
  *
  * @returns {void}
  */
@@ -251,17 +238,18 @@ function checkEveningChangeAddsUp() {
   C.advanceMinutes(town, 1);
   check(C.unitsHeld(line.outputStock, 'groceries', 'good') === newBagsAtNight,
     `at the rollover the grocery holds ${C.unitsHeld(line.outputStock, 'groceries', 'good')} Good bags, not the ${newBagsAtNight} it made since the change`);
-  check(C.unitsHeld(line.outputStock, 'groceries', 'standard') === oldBags, 'the old bags were lost or changed at the rollover');
-  console.log(`riverside s5: a grocery changing quality at 18:00 keeps its ${oldBags} old bags and only the ${newBagsAtNight} new ones it made, through the rollover`);
+  check(C.unitsHeld(line.outputStock, 'groceries', 'standard') === 0, 'old bags came back at the rollover');
+  check(Math.abs(town.conservationError) < 1e-6, `money doesn't add up after an evening change (${town.conservationError})`);
+  console.log(`riverside s5: a grocery changing quality at 18:00 threw away its ${oldBags} bags and kept only the ${newBagsAtNight} new ones it made, through the rollover`);
 }
 
 /**
- * A farm (an exporter) changes quality with produce in stock: the old crates go abroad at the next rollover, at their
- * own quality's world price.
+ * A farm (an exporter) changes quality with produce in stock: the crates are thrown away, nothing of the old quality
+ * goes abroad at the next rollover, and money adds up.
  *
  * @returns {void}
  */
-function checkOldStockAbroad() {
+function checkExporterThrowsStockAway() {
   const town = C.createTown(5, 'riverside');
   for (let day = 0; day < 10; day++) {
     C.step(town);
@@ -270,25 +258,23 @@ function checkOldStockAbroad() {
   const line = farm.lines[0];
   C.setUnits(line.outputStock, 'produce', 'standard', 7);
   check(C.actions.changeQuality(town, farm.id, 'good'), 'the farm did not change quality');
-  check(C.oldStockUnits(line) === 7, 'the farm\'s old crates did not keep their quality');
+  check(C.inventoryTotal(line.outputStock) === 0, 'the farm kept its old crates');
   C.step(town);
-  check(C.unitsHeld(line.outputStock, 'produce', 'standard') === 0, 'the old crates were not sold');
-  check(line.lastDay.oldStockSoldT === 7, `the farm sold ${line.lastDay.oldStockSoldT} old crates, not 7`);
   const abroad = town.lastDayGoods.filter(shipment => shipment.from === line.id && shipment.to === 'world' && shipment.quality === 'standard');
-  check(abroad.length === 1 && abroad[0].units === 7, 'the old crates did not go abroad as Standard');
-  check(Math.abs(town.conservationError) < 1e-6, `money doesn't add up after selling old crates abroad (${town.conservationError})`);
-  console.log('riverside s5: a farm going Standard → Good sent its 7 old Standard crates abroad at the next rollover');
+  check(abroad.length === 0, 'old Standard crates went abroad after the change');
+  check(Math.abs(town.conservationError) < 1e-6, `money doesn't add up after the farm's change (${town.conservationError})`);
+  console.log('riverside s5: a farm going Standard → Good threw away its 7 Standard crates; none went abroad');
 }
 
 checkAddAndTake();
 checkTrimming();
 checkWholeUnits('riverside', 9, 120);
-checkOldStockAfterQualityChange();
+checkQualityChangeThrowsStockAway();
 checkEveningChangeAddsUp();
-checkOldStockAbroad();
+checkExporterThrowsStockAway();
 
 if (failures) {
   console.log(`${failures} of ${checks} inventory checks failed`);
   process.exit(1);
 }
-console.log(`OK: ${checks} inventory checks: adding, taking with fallback, totals and trimming to both kinds of cap; stores in whole units; old stock sold first at its old quality and price after a change of quality, then gone.`);
+console.log(`OK: ${checks} inventory checks: adding, taking with fallback, totals and trimming to both kinds of cap; stores in whole units; a change of quality throws away all the stock, output and input, with no money moving.`);

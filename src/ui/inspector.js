@@ -12,7 +12,7 @@ import {
   openingHours, people, peopleOutOfWork, personPosition, productOf, propertiesLabel, qualityIndex, recipeOf, staffInNow,
   staffOf, staffSpeed, storageCap, sum, timeOfDayText, upkeepPerHome, vacancies, wealth, isStorable, madeSoFarAt, stockAt,
   sellsFromStock, cooksToOrder, serviceCapacity, lineVisitors, tripOf, plansOf, pantryCap,
-  stockByQualityAt, listByQuality, goodsHeld, goodTotal, oldStockPrice, inventoryTotal, daysText,
+  stockByQualityAt, listByQuality, goodsHeld, goodTotal, inventoryTotal, daysText,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -1387,6 +1387,37 @@ function storeRows(label, title, held, cap, notes) {
   return rows.join('');
 }
 
+// how long after a change of quality its card still says what was thrown away, in days
+const QUALITY_CHANGE_NOTE_DAYS = 30;
+
+/**
+ * What a line threw away at its business's last change of quality (step 2c-4a: all its stock, output and input, a cost
+ * of the upgrade), for its card while it is recent: "Thrown away on day 42 at 14:30, when it changed to Good: 8
+ * Standard bags of groceries, 3.25 Standard baskets of produce". Empty if there was no change lately.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML
+ */
+function qualityChangeLossText(line) {
+  const loss = line.qualityChangeLoss;
+  if (!loss || app.town.day - loss.day > QUALITY_CHANGE_NOTE_DAYS) {
+    return '';
+  }
+  const when = `on day ${loss.day} at ${timeOfDayText(loss.clock)}, when it changed to ${qualityName(loss.to)}`;
+  if (!loss.parts.length) {
+    return `<p class="facts">It held no stock ${when}, so nothing was thrown away.</p>`;
+  }
+  const items = loss.parts.map(function (part) {
+    const quality = part.quality ? `${qualityName(part.quality)} ` : '';
+    let kind = '';
+    if (part.input) {
+      kind = ' (input)';
+    }
+    return `${unitsOf(part.units, part.good)} of ${quality}${GOODS[part.good].label.toLowerCase()}${kind}`;
+  });
+  return `<p class="facts bad">Thrown away ${when}: ${items.join(', ')}. A change of quality throws away all its stock, output and input: a cost of the upgrade.</p>`;
+}
+
 /**
  * One line's part of the Store / Stockpile tab: what it holds now (its output, which a grocery sells from and fills
  * through the day, and each storable input, against its storage caps: services are never kept), then its last full
@@ -1406,15 +1437,9 @@ function lineStock(liveLine) {
   const kept = [];
   if (isStorable(product)) {
     const held = stockByQualityAt(town, liveLine, town.clock);
-    const notes = {};
-    for (const part of held) {
-      if (part.quality !== liveLine.quality) {
-        notes[part.quality || ''] = `made before the change to ${qualityName(liveLine.quality)}: sold first, at its old price of ${priceText(oldStockPrice(liveLine, part.quality))}`;
-      }
-    }
     const label = `${goodBadge(product, null)} ${GOODS[product].label}`;
     const title = 'What it made and hasn’t sold yet';
-    kept.push(storeRows(label, title, held.map(part => ({ good: product, ...part })), storageCap(line.profile, product), notes));
+    kept.push(storeRows(label, title, held.map(part => ({ good: product, ...part })), storageCap(line.profile, product), {}));
   }
   for (const good of Object.keys(recipe.inputs)) {
     if (!isStorable(good)) {
@@ -1429,6 +1454,7 @@ function lineStock(liveLine) {
   if (kept.length) {
     keptHtml = `<table class="ledger kept">${kept.join('')}</table>`;
   }
+  keptHtml += qualityChangeLossText(liveLine);
 
   // the last full day: deliveries (power and water through the building's meter), made, sold, thrown away
   const delivered = {};
@@ -1474,9 +1500,6 @@ function lineStock(liveLine) {
   const madeQuality = line.madeQuality === undefined ? line.quality : line.madeQuality;
   rows.push(`<tr><td>made</td><td>${goodBadge(product, madeQuality)} ${goodName(product, madeQuality)}</td><td class="num">${unitsOf(made, product)}</td></tr>`);
   rows.push(`<tr><td>sold</td><td></td><td class="num">${unitsOf(sold, product)}</td></tr>`);
-  if ((line.oldStockSoldT || 0) > 0) {
-    rows.push(`<tr><td>sold</td><td>older stock, at its own quality and price</td><td class="num">${unitsOf(line.oldStockSoldT, product)}</td></tr>`);
-  }
   if (waste > 0.05) {
     let why = 'unsold at closing';
     if (isStorable(product)) {

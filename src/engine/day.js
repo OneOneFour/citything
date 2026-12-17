@@ -15,7 +15,7 @@ import {
 import { pay, ship, updateAverages } from './core/ledger.js';
 import {
   buyRecipe, currentStock, deliverMaterial, exportOutput, keepUnsold, noteExportPays, planCapacity, planProduction,
-  planStockedProduction, reserveMaterial, sellOldStockAbroad, settleUtilities, settleWholeUnits, billMeter,
+  planStockedProduction, reserveMaterial, settleUtilities, settleWholeUnits, billMeter,
   splitMeterBills,
 } from './economy/production.js';
 import { settleMaking, startMaking } from './economy/making.js';
@@ -203,7 +203,7 @@ export function finishDay(town) {
 const LAST_DAY_FIELDS = [
   'made', 'servedT', 'unmetT', 'wasteT', 'partLostT', 'inputWasteT', 'exportT', 'revT', 'atCap', 'capT', 'capWork',
   'capPlan', 'staffCap', 'speed', 'eff', 'qualityF', 'inputScale', 'ingredientFactors', 'limitBy', 'from', 'inputs',
-  'meterT', 'plan', 'onHand', 'cr', 'stockStart', 'targetStock', 'outputStock', 'oldStockSoldT', 'exportPays',
+  'meterT', 'plan', 'onHand', 'cr', 'stockStart', 'targetStock', 'outputStock', 'exportPays',
   'exportInputs',
 ];
 
@@ -245,7 +245,6 @@ function resetDailyCounters(sellers) {
     seller.unmetT = 0;
     seller.wasteT = 0;
     seller.inputWasteT = {};
-    seller.oldStockSoldT = 0;
     seller.capT = 0;
     seller.made = 0;
     seller.revT = 0;
@@ -337,8 +336,6 @@ function finishMaking(town, sellsInTown, exporters) {
     if (!materialOf(recipeOf(line))) line.made = line.servedT;
   }
   for (const line of exporters) {
-    // stock of an older quality (from before a change of quality) goes abroad first, at its own quality
-    sellOldStockAbroad(town, line);
     if (line.exportPays) {
       exportOutput(town, line, line.capT);
     } else {

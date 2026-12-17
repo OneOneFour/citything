@@ -19,7 +19,7 @@ import { NEEDED_LOCAL_GOODS, NEED_BY_KEY, needPhrase } from './needs.js';
 import { bestQuality, expectedLineProfit, expectedProfit } from './pricing.js';
 import { clearLot, findLot, graphPosition, placeBuilding } from '../world/space.js';
 import { settleMaking } from './making.js';
-import { currentStock } from './production.js';
+import { goodsHeld, listByQuality } from './inventory.js';
 
 // --- wages
 
@@ -1019,11 +1019,16 @@ export function openBusiness(town, type, why, quality) {
 }
 
 /**
- * Changes what quality a business makes (step 2c-3b). What it has made so far keeps the quality it was made at: each
- * line's making is settled up to now first, and any stock it holds is kept at the old quality and sold first, at the
- * price it had (line.oldStockPrices; shops offer it as an option of its own until it's gone, exporters send it abroad
- * at the rollover). From now on each line makes the new quality, at a new opening price for it. Orders other
- * businesses placed with it this morning are still delivered at the rollover as they were placed.
+ * Changes what quality a business makes (step 2c-4a: replaces 2c-3b's "old stock sold first"). Each line's making is
+ * settled up to now, and then ALL its stock, output and input, is thrown away: a cost of the upgrade. Nothing is paid
+ * for it and no money moves (the goods are just lost); what was thrown away is noted on the line
+ * (qualityChangeLoss: when, from and to which quality, and each good and quality thrown away) for its card, and in
+ * the business's decisions. From now on each line makes the new quality, at a new opening price for it. Orders
+ * other businesses placed with it this morning are still delivered at the rollover as they were placed.
+ *
+ * A change of quality is meant to be the business's own choice, its way to upgrade (as in SimCity), like people
+ * gaining needs; for now only the debug action (actions.changeQuality) makes one. Owner-driven upgrades come later,
+ * to be unified with how people upgrade.
  *
  * @param {Town} town - the simulation state
  * @param {Business} business - the business
@@ -1035,19 +1040,19 @@ export function changeQuality(town, business, quality) {
   if (quality === oldQuality || !typeQualities(business.type).includes(quality)) {
     return false;
   }
+  const thrownTexts = [];
   for (const line of business.lines) {
     settleMaking(town, line, town.clock);
-    const moved = currentStock(line);
-    if (moved > 0) {
-      if (!line.oldStockPrices) {
-        line.oldStockPrices = {};
-      }
-      line.oldStockPrices[oldQuality || ''] = line.price;
-      // what it can sell today as its own no longer includes the old stock, so tonight it keeps only what's left of
-      // the new quality
-      if (line.onHand != null) {
-        line.onHand -= moved;
-      }
+    const thrown = throwAwayAllStock(line);
+    // what it can sell today no longer includes the stock it threw away, so tonight it keeps only what it makes from
+    // now on
+    if (line.onHand != null) {
+      line.onHand -= thrown.outputUnits;
+    }
+    line.qualityChangeLoss = { day: town.day, clock: town.clock, from: oldQuality, to: quality, parts: thrown.parts };
+    for (const part of thrown.parts) {
+      const words = [roundForText(part.units), qualityLabel(part.quality), GOODS[part.good].label.toLowerCase()];
+      thrownTexts.push(words.filter(Boolean).join(' '));
     }
   }
   business.quality = quality;
@@ -1056,7 +1061,41 @@ export function changeQuality(town, business, quality) {
     line.priceLogged = line.price;
   }
   town.index.invalidate();
-  decide(town, business, `Changed from ${qualityLabel(oldQuality)} to ${qualityLabel(quality)}; ` +
-    `what it had made already keeps its quality and is sold first, at its old price`);
+  let thrownText = 'it had no stock to throw away';
+  if (thrownTexts.length) {
+    thrownText = `threw away all its stock (${thrownTexts.join(', ')}), a cost of the upgrade`;
+  }
+  decide(town, business, `Changed from ${qualityLabel(oldQuality)} to ${qualityLabel(quality)}; ${thrownText}`);
   return true;
+}
+
+/**
+ * Throws away everything a line holds, its output stock and its input stock (part units of inputs included), and
+ * says what went: each good and quality, the output first.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {{parts: Array<{good: string, quality: string|null, units: number, input: boolean}>, outputUnits: number}}
+ *   what was thrown away, and how many units of it were its own output
+ */
+function throwAwayAllStock(line) {
+  const parts = [];
+  let outputUnits = 0;
+  for (const good of goodsHeld(line.outputStock)) {
+    for (const part of listByQuality(line.outputStock, good)) {
+      parts.push({ good, quality: part.quality, units: part.units, input: false });
+      if (good === productOf(line)) {
+        outputUnits += part.units;
+      }
+    }
+  }
+  for (const good of goodsHeld(line.inputStock)) {
+    for (const part of listByQuality(line.inputStock, good)) {
+      if (part.units > 1e-9) {
+        parts.push({ good, quality: part.quality, units: part.units, input: true });
+      }
+    }
+  }
+  line.outputStock = {};
+  line.inputStock = {};
+  return { parts, outputUnits };
 }
