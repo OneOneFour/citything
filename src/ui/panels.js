@@ -655,7 +655,8 @@ function catalogueRows() {
         costCell = money(entry.openingCost);
       }
       const hours = `${timeOfDayText(line.hours[0] * 60)}–${timeOfDayText(line.hours[1] * 60)}`;
-      rows.push(`<tr><td>${kindCell}</td><td>${line.label} (${plural(ROLES[line.role].label.toLowerCase())})</td><td>${hours}</td><td>${opensCell}</td><td>${line.maxCrew}</td><td>${unitsOf(line.maxOutput, product)}</td><td>${priceText(line.baseWage)}</td><td>${markup}</td><td>${costCell}</td></tr>`);
+      const storage = Object.entries(line.storage || {}).map(([good, cap]) => `${goodIcon(good)} ${shortNumber(cap)}`).join(' ') || '—';
+      rows.push(`<tr><td>${kindCell}</td><td>${line.label} (${plural(ROLES[line.role].label.toLowerCase())})</td><td>${hours}</td><td>${opensCell}</td><td>${line.maxCrew}</td><td>${unitsOf(line.maxOutput, product)}</td><td>${storage}</td><td>${priceText(line.baseWage)}</td><td>${markup}</td><td>${costCell}</td></tr>`);
     });
   }
   return rows.join('');
@@ -923,11 +924,19 @@ export function renderSettings() {
   element.innerHTML =
     `<p class="muted">Every number here is read from <code>config/economy.jsonc</code>, <code>config/settings.jsonc</code>, <code>config/needs.jsonc</code> and <code>config/town.jsonc</code>.</p>`
     + `<h4>Quality levels</h4><div class="wide">${qualitiesTable}</div><p class="muted">Input quality factor in efficiency, by how far an input's quality is from the one the recipe expects:</p><div class="wide">${yieldTable}</div>`
-    + `<h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make. Every business of a kind is set up the same.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Hours</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${catalogueRows()}</table></div>`
+    + `<h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make. Every business of a kind is set up the same.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Hours</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Storage cap</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${catalogueRows()}</table></div>`
     + `<h4>Recipes</h4><p class="muted">Every recipe is in the <b>Recipe book</b> on the Prices tab, searchable. Each line, labour included, is divided by efficiency.</p>`
     + settingsSection('Businesses: caps and efficiency', [
       ['Caps', 'each line hires up to its crew cap and makes up to its output cap a day', 'both set in the business catalogue; a line makes the smaller of its output cap and what its staff can make'],
       ['Efficiency', 'staff wellbeing × input quality factor', 'every line of the recipe, labour included, is divided by it; no economies of scale for now'],
+    ])
+    + settingsSection('Whole units', [
+      ['Goods', 'bought, sold and made in whole units only', 'a household that can afford part of something buys the whole units its money covers; rent is a whole night or none (no debt)'],
+      ['Wants', 'a need’s amount is a rate: the whole part every day, the fraction a fresh chance each day', 'drawn once a day for each person; a weekly rate is spread over its 7 days, and a weekly want missed today doesn’t carry over'],
+      ['Services', 'power, water, meals and coffee: never kept', 'a buyer who needs part of a unit buys a whole one; a business’s power and water come through one meter for the building, rounded up once a day and split between its lines by use; a part-made meal or cup at closing is lost'],
+      ['Storable goods', 'kept up to each line’s storage cap (the catalogue above)', 'inputs are bought in whole units and what isn’t used is kept; unsold output is kept, thrown away only over the cap; part of a unit’s work carries over'],
+      ['Target stock', `a grocery tops its stock up each morning to its forecast plus a margin covering demand on ${percentPrecise(SETTINGS.stock.cover)} of days`, 'at most its storage cap; lines that export keep none, since the outside world buys what the town doesn’t'],
+      ['Rounding', 'unit cost includes the power and water paid for but not used (30-day billed ÷ used)', 'shown on each business’s Production tab'],
     ])
     + settingsSection('Households', householdRows())
     + settingsSection('Needs and wants (config/needs.jsonc), in order', needsRows())

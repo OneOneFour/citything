@@ -94,7 +94,8 @@ export function step(town) {
 }
 
 /**
- * Starts today's counters (served, exported, unmet, wasted, capacity, made, revenue, inputs...) afresh on each seller.
+ * Starts today's counters (served, exported, unmet, wasted, capacity, made, revenue, inputs...) afresh on each seller,
+ * and a production line's power and water meters (its own share and its building's).
  *
  * @param {Array<ProductionLine|Home>} sellers - open businesses' production lines, and homes
  * @returns {void}
