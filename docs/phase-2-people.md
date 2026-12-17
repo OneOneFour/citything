@@ -106,6 +106,16 @@ Scale target: well over 1,000 people soon, up to ~100,000 later (maybe beyond JS
 - everything runs on game time, so the result is the same at any speed or frame rate;
 - path: plain JS + a Web Worker for 1–5k; typed arrays, a spatial grid and coarser routing for 10k–100k; the worker interface (events in, snapshots out) is where the core could later move to another language. Synthetic 1k / 5k / 10k towns get measured in 2c.
 
+## 10c. Capacity, queues and learned timing (user, 2026-12-17)
+
+- **The economy decides what is bought; traffic only decides how and when.** At each fast step it is already settled who is going to buy what, and where (and the day's totals drive prices as now: a business wanted more than it can make still raises its price). Getting there is the traffic's job: the person keeps trying until they're served.
+- **Capacity per line:** **space** (seats or counter room, a number per line in the catalogue) and a **service rate** (staff present x efficiency / minutes per customer). Either can make a place full.
+- **Full: check before leaving.** A person asks before setting off; if the place is full they wait at home and try again a bit later. Only a real stock-out (or closing before they get in) turns them away economically.
+- **Travel satisfaction:** a long wait or a long trip makes it very low, which gives a high chance of switching to another business. Rushes never move prices or wages; they only move people.
+- **Learned timing (2c-5):** each person keeps a preferred time for each activity, nudged on their slow step by how the trip went; each place builds a "busy times" picture that spreads slowly (word of mouth), so knowledge diffuses. Small steps, few updaters a day and personal noise keep the rush from just moving back and forth (the El Farol problem).
+- **Cadence:** prices and wages stay daily on whole-day totals; people re-plan several times a day (waking, midday, after work, evening) through the "sleep until something changes" fast step.
+- **Where:** capacity, queues and travel satisfaction in **2c-3** with buying on arrival; learned timing and busy-times knowledge in a new **2c-5** after vans.
+
 ## 11. Defaults (approved; tune later in config)
 
 | Line | Opening hours | Storage cap |
@@ -154,4 +164,5 @@ Scale target: well over 1,000 people soon, up to ~100,000 later (maybe beyond JS
     - **Attitudes and unlocks are fully personal** (each person draws their own).
     - **Rent is whole nights, and no debt for it.** A household that can't pay a whole night pays nothing and gets no night (sleeps rough). Debt for rent was considered and dropped (user, 2026-12-17): households leaving town in debt would break money conservation.
     - Claude's defaults (not asked): storable leftovers carry over already in 2c-1 with §11's caps; upkeep and build costs = a base + per bedroom; rounding waste is a visible row in unit cost; wellbeing and work speed per person (the household's = the mean); groceries planned per person now, a shared pantry with 2c's groceries at home; a person's living share = their own cheapest diet + an equal share of home costs; the water works just drops parts; a weekly want missed today doesn't carry over; cash upkeep = today's parts cost in fixed dollars.
+- **2c-5.** Learned departure times, places' busy times and their slow spread (see 10c).
 - **2d.** Cards for people and households, the night tint, polish and docs.
