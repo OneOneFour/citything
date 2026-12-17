@@ -574,8 +574,9 @@ export function householdName(members) {
  * Add a new person to the town, in a household, with their own attitudes (drawn beforehand: see newHousehold). They
  * draw their traits (needs.jsonc: how many portions they eat a day, how many of them they eat out, how much they value
  * money) in order; a trait drawn with a chance uses their own attitudes. Each person keeps their own needs' state:
- * what they've unlocked (unlocked: the day, by need key), how strongly they want each (strength), their last 6 days of
- * weekly needs (recent, quality-weighted, and recentN, in units), and their wellbeing and contentment.
+ * what they've unlocked (unlocked: the day, by need key), how strongly they want each (strength), what they want
+ * today (wantsToday, drawn once a day: see drawTodaysWants in needs.js, on day wantsDay), and their wellbeing and
+ * contentment.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household they belong to
@@ -590,7 +591,7 @@ export function newPerson(town, household, job, attitudes) {
   }
   const person = town.add({
     kind: 'person', name: town.newName(), household: household.id, job, traits, att: attitudes,
-    unlocked: {}, strength: {}, recent: {}, recentN: {}, wb: STARTING_WELLBEING, contentment: 1,
+    unlocked: {}, strength: {}, wantsToday: null, wantsDay: -1, wb: STARTING_WELLBEING, contentment: 1,
   });
   if (job) {
     person.jobSince = town.day;

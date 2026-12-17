@@ -17,8 +17,10 @@
 //
 // Words used below:
 //   need      one entry of NEEDS: its config entry plus key, buying ('home', 'utility' or 'shop') and goods (counted)
-//   want      one entry (row) of todaysWants(): {key, need, person, rowKey, on, strength, amount}, one personal need
-//             as it is for one person today (key: the need's key; person: the person's id; rowKey: both, unique)
+//   want      one entry (row) of todaysWants(): {key, need, person, rowKey, on, strength, amount, rate}, one personal
+//             need as it is for one person (key: the need's key; person: the person's id; rowKey: both, unique);
+//             amount is per the need's period and rate a day. drawTodaysWants() turns the rates into today's wants in
+//             whole units (a need's amount is a rate: coffee 1.3 a day is 1 cup and a 30% chance of a 2nd).
 
 import {
   BUSINESS_TYPES, GOODS, NEEDS_CONFIG, QUALITY_KEYS, RECIPES, isLocalOnly, isUtilityGood, lineAdds, propertiesLabel,
@@ -632,8 +634,9 @@ export function homeNeedAmounts(home) {
 }
 
 /**
- * Today's wants: for each of the household's people in turn, each need bought in the planner, with its amount for
- * that person. Needs without an unlock are always on; the rest unlock and grow, person by person:
+ * The rates of a household's wants: for each of its people in turn, each need bought in the planner, with its amount for
+ * that person per its period (and as a rate a day). What they actually want today is drawn from these
+ * (drawTodaysWants). Needs without an unlock are always on; the rest unlock and grow, person by person:
  *   a need becomes POSSIBLE for a person once the household has lived here afterDays, earns at least minIncome a day
  *   (30-day average), and the always-on needs on the levels below are met: units had ÷ wanted ≥ levelsMetAt, smoothed
  *   and averaged over its people (level 0 by basic wellbeing). It then stays possible for that person (this records
@@ -645,9 +648,9 @@ export function homeNeedAmounts(home) {
  * @param {Town} town - the simulation state
  * @param {object} household - the household
  * @returns {Array<{key: string, need: object, person: string, rowKey: string, on: boolean, strength: number,
- *   amount: number}>} one row per person and need bought in the planner, person by person and in need order: the
- *   need's key and definition, the person's id, the row's own key (person and need), whether it's unlocked, its
- *   strength and today's amount (0 when off)
+ *   amount: number, rate: number}>} one row per person and need bought in the planner, person by person and in need
+ *   order: the need's key and definition, the person's id, the row's own key (person and need), whether it's
+ *   unlocked, its strength, its amount per its period (0 when off) and that as a rate a day
  */
 export function todaysWants(town, household) {
   const levelFill = Object.entries(household.levelFill || {});
@@ -674,10 +677,13 @@ export function todaysWants(town, household) {
       if (unlock) {
         strength = Math.min(1, person.strength[need.key] ?? EXPOSURE.start);
       }
-      const amount = amounts[need.key] * strength;
+      let amount = 0;
+      if (on) {
+        amount = amounts[need.key] * strength;
+      }
       list.push({
         key: need.key, need, person: personId, rowKey: wantRowKey(personId, need.key), on, strength,
-        amount: on ? amount : 0,
+        amount, rate: amount / periodDays(need),
       });
     }
   }
@@ -696,8 +702,130 @@ export function wantRowKey(personId, needKey) {
 }
 
 /**
- * A need's daily points and the most they could be: weight × amount × curve(got ÷ amount), and weight × amount, each
- * ÷ the days in its period. Needs without a weight score nothing.
+ * A whole number drawn from a rate: the whole part always, plus one more with the fraction as its chance (1.3 is 1,
+ * or 2 three times in ten). A whole rate draws nothing from the random numbers.
+ *
+ * @param {number} rate - the rate, 0 or more
+ * @param {function(): number} rng - random numbers in [0, 1)
+ * @returns {number} a whole number
+ */
+export function wholeFromRate(rate, rng) {
+  const whole = Math.floor(rate + 1e-9);
+  const fraction = rate - whole;
+  if (fraction > 1e-9 && rng() < fraction) {
+    return whole + 1;
+  }
+  return whole;
+}
+
+/**
+ * Draws one person's wants for today, in whole units, from their rates a day (needs.jsonc amounts are rates: a weekly
+ * amount is spread over its 7 days). Each need is drawn once, in need order, except that a need worked out from others
+ * waits for them: a share (each cuisine) is drawn after its base need (meals out), and if the shares drawn come to more
+ * than the base drawn, the extra is dropped at random, a unit at a time; one need less another (home cooking) is
+ * worked out from their draws.
+ *
+ * @param {Object<string, number>} rates - the person's rate a day for each need bought in the planner, by need key
+ * @param {function(): number} rng - random numbers in [0, 1)
+ * @returns {Object<string, number>} today's whole amount of each, by need key
+ */
+function drawPersonWants(rates, rng) {
+  const drawn = {};
+
+  /**
+   * Draws (or works out) one need's amount today, once, with those it depends on first.
+   *
+   * @param {string} key - the need's key
+   * @returns {number} today's whole amount
+   */
+  function draw(key) {
+    if (key in drawn) {
+      return drawn[key];
+    }
+    const amount = NEED_BY_KEY[key].amount;
+    const isObject = typeof amount === 'object' && amount !== null;
+    if (isObject && amount.shareOf != null) {
+      drawShares(amount.shareOf);
+    } else if (isObject && amount.need != null) {
+      drawn[key] = Math.max(0, draw(amount.need) - draw(amount.minus));
+    } else {
+      drawn[key] = wholeFromRate(rates[key] || 0, rng);
+    }
+    return drawn[key];
+  }
+
+  /**
+   * Draws every share of one need, after the need itself, then drops units at random while they come to more than it.
+   *
+   * @param {string} baseKey - the need they're shares of
+   * @returns {void}
+   */
+  function drawShares(baseKey) {
+    const base = draw(baseKey);
+    const shares = SHARES_OF[baseKey];
+    let total = 0;
+    for (const need of shares) {
+      drawn[need.key] = wholeFromRate(rates[need.key] || 0, rng);
+      total += drawn[need.key];
+    }
+    while (total > base) {
+      let pick = Math.floor(rng() * total);
+      for (const need of shares) {
+        if (pick < drawn[need.key]) {
+          drawn[need.key]--;
+          break;
+        }
+        pick -= drawn[need.key];
+      }
+      total--;
+    }
+  }
+
+  for (const need of SHOP_NEEDS) {
+    draw(need.key);
+  }
+  return drawn;
+}
+
+/**
+ * What a household's people want today, in whole units: each person's wants drawn from their rates (the rows of
+ * todaysWants), once a day per person, in member order, from the town's random numbers. The draw is kept on the
+ * person (wantsToday, wantsDay), so asking again the same day gives the same wants and draws nothing more. Every row
+ * is then a day's want: a weekly want missed today doesn't carry over.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} household - the household
+ * @param {Array<object>} rates - its rows from todaysWants()
+ * @returns {Array<object>} the same rows with amount = today's whole amount (rate and the rest kept)
+ */
+export function drawTodaysWants(town, household, rates) {
+  for (const personId of household.members) {
+    const person = town.byId[personId];
+    if (person.wantsDay === town.day && person.wantsToday) {
+      continue;
+    }
+    const personRates = {};
+    for (const row of rates) {
+      if (row.person === personId) {
+        personRates[row.key] = row.rate;
+      }
+    }
+    person.wantsToday = drawPersonWants(personRates, town.rng);
+    person.wantsDay = town.day;
+  }
+  return rates.map(function (row) {
+    const person = town.byId[row.person];
+    let amount = person.wantsToday[row.key] || 0;
+    if (!row.on) {
+      amount = 0;
+    }
+    return { ...row, amount };
+  });
+}
+
+/**
+ * A need's points today and the most they could be: weight × amount × curve(got ÷ amount), and weight × amount, where
+ * amount is today's (a day's draw, so a weekly need's too). Needs without a weight score nothing.
  *
  * @param {object} need - one of NEEDS
  * @param {number} amount - today's amount
@@ -708,12 +836,11 @@ export function needPoints(need, amount, got) {
   if (typeof need.weight !== 'number') {
     return { points: 0, max: 0 };
   }
-  const days = periodDays(need);
   let points = 0;
   if (amount > 1e-9) {
-    points = need.weight * amount * curveOf(need.curve, got / amount) / days;
+    points = need.weight * amount * curveOf(need.curve, got / amount);
   }
-  const max = need.weight * amount / days;
+  const max = need.weight * amount;
   return { points, max };
 }
 

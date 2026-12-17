@@ -118,7 +118,7 @@ export class Household extends Entity {}
  * A person: an adult in a household (household: its id), with their own traits and attitudes (att) (needs.jsonc,
  * drawn once) and a job (job: a production line's id, or null while looking for work; jobSince: the day they
  * started). Their needs are their own: unlocked (the day each need became possible), strength (how much of each they
- * want, growing as they try it), recent and recentN (their last 6 days of weekly needs), needsToday (every need
+ * want, growing as they try it), wantsToday (today's wants in whole units, drawn once a day), needsToday (every need
  * scored for them, the home's included), and their wellbeing (wb, also their work speed) and contentment. A person
  * holds no cash: their wage goes to their household. kind 'person'.
  */

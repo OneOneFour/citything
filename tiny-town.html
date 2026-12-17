@@ -2362,7 +2362,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         if (unlock) {
           strength = Math.min(1, person.strength[need.key] ?? EXPOSURE.start);
         }
-        const amount = amounts[need.key] * strength;
+        let amount = 0;
+        if (on) {
+          amount = amounts[need.key] * strength;
+        }
         list.push({
           key: need.key,
           need,
@@ -2370,7 +2373,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           rowKey: wantRowKey(personId, need.key),
           on,
           strength,
-          amount: on ? amount : 0
+          amount,
+          rate: amount / periodDays(need)
         });
       }
     }
@@ -2379,16 +2383,89 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function wantRowKey(personId, needKey) {
     return personId + "|" + needKey;
   }
+  function wholeFromRate(rate, rng) {
+    const whole = Math.floor(rate + 1e-9);
+    const fraction = rate - whole;
+    if (fraction > 1e-9 && rng() < fraction) {
+      return whole + 1;
+    }
+    return whole;
+  }
+  function drawPersonWants(rates, rng) {
+    const drawn = {};
+    function draw(key) {
+      if (key in drawn) {
+        return drawn[key];
+      }
+      const amount = NEED_BY_KEY[key].amount;
+      const isObject = typeof amount === "object" && amount !== null;
+      if (isObject && amount.shareOf != null) {
+        drawShares(amount.shareOf);
+      } else if (isObject && amount.need != null) {
+        drawn[key] = Math.max(0, draw(amount.need) - draw(amount.minus));
+      } else {
+        drawn[key] = wholeFromRate(rates[key] || 0, rng);
+      }
+      return drawn[key];
+    }
+    function drawShares(baseKey) {
+      const base = draw(baseKey);
+      const shares = SHARES_OF[baseKey];
+      let total = 0;
+      for (const need of shares) {
+        drawn[need.key] = wholeFromRate(rates[need.key] || 0, rng);
+        total += drawn[need.key];
+      }
+      while (total > base) {
+        let pick = Math.floor(rng() * total);
+        for (const need of shares) {
+          if (pick < drawn[need.key]) {
+            drawn[need.key]--;
+            break;
+          }
+          pick -= drawn[need.key];
+        }
+        total--;
+      }
+    }
+    for (const need of SHOP_NEEDS) {
+      draw(need.key);
+    }
+    return drawn;
+  }
+  function drawTodaysWants(town, household, rates) {
+    for (const personId of household.members) {
+      const person = town.byId[personId];
+      if (person.wantsDay === town.day && person.wantsToday) {
+        continue;
+      }
+      const personRates = {};
+      for (const row of rates) {
+        if (row.person === personId) {
+          personRates[row.key] = row.rate;
+        }
+      }
+      person.wantsToday = drawPersonWants(personRates, town.rng);
+      person.wantsDay = town.day;
+    }
+    return rates.map(function(row) {
+      const person = town.byId[row.person];
+      let amount = person.wantsToday[row.key] || 0;
+      if (!row.on) {
+        amount = 0;
+      }
+      return { ...row, amount };
+    });
+  }
   function needPoints(need, amount, got) {
     if (typeof need.weight !== "number") {
       return { points: 0, max: 0 };
     }
-    const days = periodDays(need);
     let points = 0;
     if (amount > 1e-9) {
-      points = need.weight * amount * curveOf(need.curve, got / amount) / days;
+      points = need.weight * amount * curveOf(need.curve, got / amount);
     }
-    const max = need.weight * amount / days;
+    const max = need.weight * amount;
     return { points, max };
   }
   function scoreMetNeed(need, amount, met) {
@@ -3103,49 +3180,16 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return amounts;
   }
-  function lastSixDays(record, needKey) {
-    let total = 0;
-    for (const units of (record || {})[needKey] || []) {
-      total += units;
-    }
-    return total;
-  }
-  function weightedUnitsBefore(town, wants) {
-    const had = {};
-    for (const want of wants) {
-      if (want.need.per === "week") {
-        had[want.rowKey] = lastSixDays(town.byId[want.person].recent, want.key);
-      }
-    }
-    return had;
-  }
-  function unitsBefore(town, wants) {
-    const counts = {};
-    for (const want of wants) {
-      if (want.need.per === "week") {
-        counts[want.rowKey] = lastSixDays(town.byId[want.person].recentN, want.key);
-      }
-    }
-    return counts;
-  }
-  function addToWeek(record, needKey, units) {
-    if (!record[needKey]) {
-      record[needKey] = [];
-    }
-    const days = record[needKey];
-    days.push(Math.max(0, units));
-    while (days.length > 6) {
-      days.shift();
-    }
-  }
   function shop(town, household, home, room, utilities) {
-    const wants = todaysWants(town, household);
+    const rates = todaysWants(town, household);
+    const wants = drawTodaysWants(town, household, rates);
     const options = shopOptions(town, household);
     const budget = shoppingBudget(town, household, home, wants, options, utilities);
     const moneyValue = moneyValueToday(household);
+    household.wantRates = rates;
     household.wantsToday = wants;
-    const had = weightedUnitsBefore(town, wants);
-    const counted = unitsBefore(town, wants);
+    const had = {};
+    const counted = {};
     const bought = [];
     const outside = { units: 0, level: 0 };
     const turnedAway = {};
@@ -3258,20 +3302,13 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       const mostUsed = Object.entries(unitsByLine).sort((a, b) => b[1] - a[1])[0];
       household.usedMost[good] = mostUsed ? mostUsed[0] : null;
     }
-    const hadEarlier = weightedUnitsBefore(town, wants);
-    const countedEarlier = unitsBefore(town, wants);
     for (const want of wants) {
       const person = town.byId[want.person];
-      const isWeekly = want.need.per === "week";
-      const today = (had[want.rowKey] || 0) - (hadEarlier[want.rowKey] || 0);
+      const today = had[want.rowKey] || 0;
       if (want.need.unlock && today > 1e-9) {
         const strengthBefore = person.strength[want.key] ?? EXPOSURE.start;
         const gained = EXPOSURE.perUnit * today / Math.max(1e-9, satisfaction("standard"));
         person.strength[want.key] = Math.min(1, strengthBefore + gained);
-      }
-      if (isWeekly) {
-        addToWeek(person.recent, want.key, today);
-        addToWeek(person.recentN, want.key, (counted[want.rowKey] || 0) - (countedEarlier[want.rowKey] || 0));
       }
     }
     const scored = scoreWants(town, wants, had, counted, options, turnedAway);
@@ -3342,6 +3379,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         strength: want.strength,
         unlocked: person.unlocked[want.key] ?? null,
         amount: want.amount,
+        rate: want.rate,
         got,
         n: units,
         quality: units > 1e-9 ? got / units : 0,
@@ -3366,6 +3404,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       strength: 0,
       unlocked: null,
       amount: 0,
+      rate: 0,
       got: 0,
       n: 0,
       quality: 0,
@@ -3377,6 +3416,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       merged.on = merged.on || row.on;
       merged.strength = Math.max(merged.strength, row.strength);
       merged.amount += row.amount;
+      merged.rate += row.rate || 0;
       merged.got += row.got;
       merged.n += row.n;
       merged.points += row.points;
@@ -4293,7 +4333,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function wantReason(town, type) {
     const wantKey = BUSINESS_TYPES[type].fills;
     if (!wantKey) return null;
-    const wanting = households(town).filter((household) => (household.wantsToday || []).some((want) => want.key === wantKey && want.amount > 1e-6)).length;
+    const wanting = households(town).filter((household) => (household.wantRates || []).some((want) => want.key === wantKey && want.rate > 1e-6)).length;
     if (!wanting) return null;
     return `because ${wanting} households want ${needPhrase(NEED_BY_KEY[wantKey])} and nobody sells it`;
   }
@@ -4566,10 +4606,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     for (const household of households(town)) {
       const budget = household.shopping && household.shopping.budget;
       if (!budget) continue;
-      const wants = household.wantsToday || todaysWants(town, household);
+      const wants = household.wantsToday;
+      if (!wants) continue;
       const options = [...shopOptions(town, household), candidate];
-      const had = weightedUnitsBefore(town, wants);
-      const plan = planShopping(wants, had, options, mustMeetAmounts(wants), budget.total, moneyValueToday(household));
+      const plan = planShopping(wants, {}, options, mustMeetAmounts(wants), budget.total, moneyValueToday(household));
       const units = plan.units;
       demand += units.candidate || 0;
     }
@@ -5001,8 +5041,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       att: attitudes,
       unlocked: {},
       strength: {},
-      recent: {},
-      recentN: {},
+      wantsToday: null,
+      wantsDay: -1,
       wb: STARTING_WELLBEING,
       contentment: 1
     });
@@ -8962,7 +9002,16 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     });
     return `<h3>Today</h3><table class="ledger">${html.join("")}<tr class="net"><td>net</td><td></td><td class="num">${signedMoney(net)}</td></tr></table>`;
   }
+  function rateText(perDay) {
+    if (perDay < 1 - 1e-9) {
+      return `${shortNumber(perDay * 7)} a week`;
+    }
+    return `${shortNumber(perDay)} a day`;
+  }
   function wantAmount(want, value) {
+    if (want.rate != null) {
+      return `${shortNumber(value)} today`;
+    }
     if (want.per === "week") {
       return `${shortNumber(value)} a week`;
     }
@@ -8995,8 +9044,18 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (need.unlock && want.strength < 0.999) {
       notes.push(`${percentText(want.strength)} strength (grows as they try it)`);
     }
-    const [markClass, mark] = wantMark(want);
-    return `<tr><td title="${countsInWords(need)} · ${amountInWords(need)}">${need.icon || ""} ${want.label}</td><td>${wantAmount(want, want.amount)}</td><td class="${markClass}">${mark}</td><td class="muted">${notes.join(" · ")}</td></tr>`;
+    let markClass = "muted";
+    let mark = "–";
+    if (want.amount > 1e-6) {
+      [markClass, mark] = wantMark(want);
+    } else {
+      notes.push("not today");
+    }
+    let rate = "";
+    if (want.rate != null && Math.abs(want.rate - want.amount) > 1e-6) {
+      rate = ` <small class="muted" title="Wanted on average; today's amount is drawn from it in whole units">(${rateText(want.rate)})</small>`;
+    }
+    return `<tr><td title="${countsInWords(need)} · ${amountInWords(need)}">${need.icon || ""} ${want.label}</td><td>${wantAmount(want, want.amount)}${rate}</td><td class="${markClass}">${mark}</td><td class="muted">${notes.join(" · ")}</td></tr>`;
   }
   function homeNeedRows(household) {
     const town = app.town;
@@ -9028,7 +9087,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     let rows = "";
     for (const person of membersOf(town, household)) {
-      const own = shopping.wants.filter((want) => want.person === person.id && want.on && want.amount > 1e-6);
+      const own = shopping.wants.filter((want) => want.person === person.id && want.on && (want.amount > 1e-6 || want.rate > 1e-6));
       const contentmentText = `contentment ${percentText(person.contentmentToday ?? 1)}`;
       rows += `<tr><td colspan="4"><b>${person.name}</b> <small class="muted">${contentmentText}</small></td></tr>`;
       rows += own.map(wantRow).join("");

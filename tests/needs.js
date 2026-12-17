@@ -197,6 +197,9 @@ for (const testCase of COUPLE_CASES) {
   first.traits.mealsOut = 0;
   second.traits.portions = 4;
   second.traits.mealsOut = 0;
+  // their wants for today were drawn during the day just run: draw them again from the new traits
+  first.wantsDay = -1;
+  second.wantsDay = -1;
   // every shop has plenty of room; the household has the money for the dearest portion and one of the cheapest, so
   // the first person's one portion (the first slot) is always bought and the second person's 1st after it
   const room = {};

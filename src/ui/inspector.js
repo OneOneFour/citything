@@ -1463,13 +1463,30 @@ function householdLedger(household) {
 }
 
 /**
- * An amount of a need, per day or, under one a day (or for a weekly need), per week.
+ * A rate of a need in words: per day, or per week when under one a day (or for a weekly need).
  *
- * @param {object} want - the want, with per ('day' or 'week')
- * @param {number} value - the amount, per want.per
+ * @param {number} perDay - the rate a day
+ * @returns {string} e.g. '1.3 a day', '0.5 a week'
+ */
+function rateText(perDay) {
+  if (perDay < 1 - 1e-9) {
+    return `${shortNumber(perDay * 7)} a week`;
+  }
+  return `${shortNumber(perDay)} a day`;
+}
+
+/**
+ * An amount of a need: for a want drawn for today (it has a rate), the whole units wanted today; otherwise per day or,
+ * under one a day (or for a weekly need), per week.
+ *
+ * @param {object} want - the want, with per ('day' or 'week') and, if drawn for today, its rate a day
+ * @param {number} value - the amount: today's units for a drawn want, otherwise per want.per
  * @returns {string} the text
  */
 function wantAmount(want, value) {
+  if (want.rate != null) {
+    return `${shortNumber(value)} today`;
+  }
   if (want.per === 'week') {
     return `${shortNumber(value)} a week`;
   }
@@ -1517,8 +1534,18 @@ function wantRow(want) {
   if (need.unlock && want.strength < 0.999) {
     notes.push(`${percentText(want.strength)} strength (grows as they try it)`);
   }
-  const [markClass, mark] = wantMark(want);
-  return `<tr><td title="${countsInWords(need)} · ${amountInWords(need)}">${need.icon || ''} ${want.label}</td><td>${wantAmount(want, want.amount)}</td><td class="${markClass}">${mark}</td><td class="muted">${notes.join(' · ')}</td></tr>`;
+  let markClass = 'muted';
+  let mark = '–';
+  if (want.amount > 1e-6) {
+    [markClass, mark] = wantMark(want);
+  } else {
+    notes.push('not today');
+  }
+  let rate = '';
+  if (want.rate != null && Math.abs(want.rate - want.amount) > 1e-6) {
+    rate = ` <small class="muted" title="Wanted on average; today's amount is drawn from it in whole units">(${rateText(want.rate)})</small>`;
+  }
+  return `<tr><td title="${countsInWords(need)} · ${amountInWords(need)}">${need.icon || ''} ${want.label}</td><td>${wantAmount(want, want.amount)}${rate}</td><td class="${markClass}">${mark}</td><td class="muted">${notes.join(' · ')}</td></tr>`;
 }
 
 /**
@@ -1567,7 +1594,7 @@ function wantsBlock(household) {
   }
   let rows = '';
   for (const person of membersOf(town, household)) {
-    const own = shopping.wants.filter(want => want.person === person.id && want.on && want.amount > 1e-6);
+    const own = shopping.wants.filter(want => want.person === person.id && want.on && (want.amount > 1e-6 || want.rate > 1e-6));
     const contentmentText = `contentment ${percentText(person.contentmentToday ?? 1)}`;
     rows += `<tr><td colspan="4"><b>${person.name}</b> <small class="muted">${contentmentText}</small></td></tr>`;
     rows += own.map(wantRow).join('');

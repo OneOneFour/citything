@@ -7,11 +7,11 @@ import {
   isMaterial, isUtilityGood, ingredientsOf, productOf, materialOf, propertiesKey, qualityIndex, qualityRecipe, recipeOf,
   satisfaction, selfOpeningQualities, upkeepPerHome,
 } from '../core/config.js';
-import { SHOP_GOODS, STAPLE_GOODS, todaysWants } from './needs.js';
+import { SHOP_GOODS, STAPLE_GOODS } from './needs.js';
 import { exportPrice, importPrice } from './market.js';
 import { decide, households, inputPrice, isUtility, linesMaking, rentals, staffOf } from '../core/queries.js';
 import { bestMaterial, labourCostAtFullEfficiency, materialSources, otherInputsPerUnit } from './production.js';
-import { moneyValueToday, mustMeetAmounts, planShopping, shopOptions, weightedUnitsBefore } from './shopping.js';
+import { moneyValueToday, mustMeetAmounts, planShopping, shopOptions } from './shopping.js';
 import { expectedWage } from './business.js';
 
 // --- unit cost
@@ -288,7 +288,8 @@ export function expectedProfit(town, type, quality) {
 
 /**
  * How much a new production line selling to households (food, coffee) would sell a day at this price: each household's
- * planner is offered it alongside what it can already buy, for each of its people.
+ * planner is offered it alongside what it can already buy, for each of its people's wants as drawn today (the same
+ * whole-unit wants it shopped for; nothing is drawn again).
  *
  * @param {Town} town - the simulation state
  * @param {object} profile - the line's set-up from the business catalogue (its recipe and what it adds)
@@ -306,10 +307,11 @@ export function shopDemandAt(town, profile, quality, price) {
   for (const household of households(town)) {
     const budget = household.shopping && household.shopping.budget;
     if (!budget) continue;
-    const wants = household.wantsToday || todaysWants(town, household);
+    // today's wants as drawn this morning (never drawn again): what each person actually wanted today
+    const wants = household.wantsToday;
+    if (!wants) continue;
     const options = [...shopOptions(town, household), candidate];
-    const had = weightedUnitsBefore(town, wants);
-    const plan = planShopping(wants, had, options, mustMeetAmounts(wants), budget.total, moneyValueToday(household));
+    const plan = planShopping(wants, {}, options, mustMeetAmounts(wants), budget.total, moneyValueToday(household));
     const units = plan.units;
     demand += units.candidate || 0;
   }
