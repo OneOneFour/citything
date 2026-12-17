@@ -1,6 +1,6 @@
 // actions.js: Player actions (shocks, opening businesses, building flats) and debug actions.
 
-import { HOMES, SECTORS, SETTINGS, qualityLabel, satisfaction } from './config.js';
+import { HOMES, SETTINGS, qualityLabel, satisfaction, typeHasQuality } from './config.js';
 import { newHome, newHousehold } from './town.js';
 import { decide, freeHomes, isOpen, localInvestor, log, residences, staffOf } from './queries.js';
 import { pay, spend } from './ledger.js';
@@ -72,26 +72,25 @@ export const actions = {
   },
 
   /**
-   * Opens any kind of business at any quality that has a recipe. With no quality it picks the most profitable one
-   * (services have no quality).
+   * Opens any kind of business in the catalogue, at any quality all its lines have a recipe for. With no quality it
+   * picks the most profitable of those it opens at by itself (utilities have no quality).
    *
    * @param {Town} town - the simulation state
-   * @param {string} sector - e.g. 'restaurant'
+   * @param {string} type - its entry in the business catalogue, e.g. 'cafe'
    * @param {string} [quality] - e.g. 'good'; leave out to let the business pick
-   * @param {string} [spec] - the speciality, e.g. 'bistro'; leave out for none
    * @returns {Business|null} the new business, or null if there's no space for it
    */
-  open(town, sector, quality, spec) {
+  open(town, type, quality) {
     let chosenQuality = quality;
     if (!chosenQuality) {
-      // services have no quality (null); for others, undefined asks openBusiness to pick the most profitable
-      if (SECTORS[sector].service) {
-        chosenQuality = null;
-      } else {
+      // utilities have no quality (null); for others, undefined asks openBusiness to pick the most profitable
+      if (typeHasQuality(type)) {
         chosenQuality = undefined;
+      } else {
+        chosenQuality = null;
       }
     }
-    return openBusiness(town, sector, 'opened by the player', chosenQuality, undefined, spec || null);
+    return openBusiness(town, type, 'opened by the player', chosenQuality);
   },
 
   /**
@@ -128,14 +127,25 @@ export const actions = {
   },
 
   /**
-   * Opens a restaurant.
+   * Opens a café (a kitchen and a coffee bar).
+   *
+   * @param {Town} town - the simulation state
+   * @param {string} [quality] - e.g. 'good'; leave out to let the business pick
+   * @returns {Business|null} the new business, or null if there's no space for it
+   */
+  cafe(town, quality) {
+    return actions.open(town, 'cafe', quality);
+  },
+
+  /**
+   * Opens a restaurant (a diner).
    *
    * @param {Town} town - the simulation state
    * @param {string} [quality] - e.g. 'good'; leave out to let the business pick
    * @returns {Business|null} the new business, or null if there's no space for it
    */
   restaurant(town, quality) {
-    return actions.open(town, 'restaurant', quality);
+    return actions.open(town, 'diner', quality);
   },
 
   /**
@@ -200,20 +210,23 @@ export const actions = {
   },
 
   /**
-   * Debug: brings in a new worker from outside to work at a business (on its first production line). They move into
-   * the free home with the best satisfaction for its rent (or the first rented home if none is free) and arrive with
-   * some cash.
+   * Debug: brings in a new worker from outside to work on one of a business's production lines. They move into the
+   * free home with the best satisfaction for its rent and arrive with some cash.
    *
    * @param {Town} town - the simulation state
-   * @param {string} id - the business's id
+   * @param {string} id - a production line's id, or a business's (for its first line)
    * @returns {void}
    */
   addWorker(town, id) {
-    const business = town.byId[id];
-    if (!isOpen(business)) {
+    const named = town.byId[id];
+    if (!isOpen(named)) {
       return;
     }
-    const line = business.lines[0];
+    let line = named;
+    if (named.lines) {
+      line = named.lines[0];
+    }
+    const business = line.business;
     const bestValueFirst = freeHomes(town).sort(function (a, b) {
       return satisfaction(b.quality) / b.price - satisfaction(a.quality) / a.price;
     });

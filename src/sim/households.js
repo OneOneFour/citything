@@ -2,7 +2,7 @@
 // plus newcomers. A household works at a business's production line: household.job is the line's id.
 
 import { formatPrice } from './util.js';
-import { RECIPES, SERVICES, SETTINGS, qualityGoodLabel, qualityLabel, satisfaction } from './config.js';
+import { SETTINGS, UTILITIES, qualityGoodLabel, qualityLabel, satisfaction } from './config.js';
 import { newHousehold } from './town.js';
 import { decide, freeHomes, isOpen, isOwner, log, occupants, rentals, staffOf, vacancies, wealth } from './queries.js';
 import { categoryTotal, pay, withdraw } from './ledger.js';
@@ -21,7 +21,7 @@ import { affordableWage } from './business.js';
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household living its day
- * @param {Object<string, number>} room - what each food line can still serve today, by line id (eating uses it up)
+ * @param {Object<string, number>} room - what each line selling to households can still serve today, by line id (eating uses it up)
  * @returns {void}
  */
 export function householdDay(town, household, room) {
@@ -32,9 +32,9 @@ export function householdDay(town, household, room) {
     withdraw(town, household, SETTINGS.savings.cashInHand - household.cash);
   }
   needs.shelter = takeShelter(town, household, home);
-  for (const service of SERVICES) {
-    const bought = buyService(town, household.id, service, 1);
-    needs[service] = {
+  for (const utility of UTILITIES) {
+    const bought = buyService(town, household.id, utility, 1);
+    needs[utility] = {
       units: bought.units,
       level: bought.units,
       price: bought.units > 0 ? bought.cost / bought.units : 0,
@@ -50,7 +50,7 @@ export function householdDay(town, household, room) {
 
   // basic wellbeing: the five basic needs (food = its portions, by quality); then a share of contentment (the other
   // wants)
-  const basicLevels = [needs.shelter.level, needs.food.basic, ...SERVICES.map(service => needs[service].level)];
+  const basicLevels = [needs.shelter.level, needs.food.basic, ...UTILITIES.map(utility => needs[utility].level)];
   household.basicToday = basicLevels.reduce((total, level) => total + level, 0) / basicLevels.length;
   const contentmentShare = SETTINGS.wellbeing.contentmentShare;
   household.today = (1 - contentmentShare) * household.basicToday + contentmentShare * needs.food.contentment;
@@ -165,7 +165,8 @@ export function householdDecisions(town, household) {
 }
 
 /**
- * Switch usual place (per kind and quality of food) when another is more appealing by more than the switching cost.
+ * Switch usual place (per kind, quality and cuisine of food) when another is more appealing by more than the switching
+ * cost.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household reconsidering
@@ -173,10 +174,10 @@ export function householdDecisions(town, household) {
  */
 export function reconsiderShops(town, household) {
   for (const key in household.usual) {
-    const [sector, quality, spec] = key.split(':');
+    const [good, quality, cuisine] = key.split(':');
     const current = town.byId[household.usual[key]];
     if (!isOpen(current)) continue;
-    const next = choose(town, household, sector, quality, current, spec || null);
+    const next = choose(town, household, good, quality, current, cuisine || null);
     if (!next || next === current) continue;
     let why;
     if ((household.away[key] || 0) > 0.2) {
@@ -187,7 +188,7 @@ export function reconsiderShops(town, household) {
       why = 'they like it better';
     }
     decide(town, household,
-      `Switched from ${current.name} to ${next.name} for ${qualityGoodLabel(quality, RECIPES[sector].makes)}: ${why}`);
+      `Switched from ${current.name} to ${next.name} for ${qualityGoodLabel(quality, good)}: ${why}`);
     household.usual[key] = next.id;
     household.away[key] = 0;
   }

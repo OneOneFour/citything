@@ -1,5 +1,5 @@
-// config.js: Configuration: reads TOWN_CONFIG (the three config/*.jsonc files), normalises recipes to per-unit amounts
-// and builds the derived tables (qualities, services, local materials, specialities).
+// config.js: Configuration: reads TOWN_CONFIG (the three config/*.jsonc files), normalises recipes to per-unit amounts,
+// checks the business catalogue, and builds the derived tables (qualities, utilities, local materials).
 
 // The three config files, parsed: {economy, settings, town}. In the page, build.js puts them in at build time; in Node,
 // src/sim-node.js reads config/*.jsonc and sets globalThis.TOWN_CONFIG before this module loads.
@@ -12,7 +12,8 @@ export const SETTINGS = CONFIG.settings;
 export const STARTING_TOWNS = CONFIG.town;
 export const GOODS = ECONOMY.goods;
 export const RECIPES = ECONOMY.recipes;
-export const SECTORS = ECONOMY.sectors;
+export const BUSINESS_TYPES = ECONOMY.businesses;
+export const ROLES = ECONOMY.roles;
 export const WORLD = ECONOMY.world;
 export const HOMES = ECONOMY.homes;
 export const QUALITIES = ECONOMY.qualities;
@@ -21,24 +22,24 @@ export const QUALITIES = ECONOMY.qualities;
 // A recipe in the config is a batch: 'labour' worker-days and 'inputs' make 'output' units (1 if not given), e.g. one
 // worker's day. The simulation works per unit, so each batch is divided through; the batch itself is kept
 // (recipe.batch) for display.
-// An input with a quality lists an amount per quality, e.g. "produce": {"standard": 6, "good": 4}; each is a LINE,
-// sourced on its own. A plain number means the recipe's own quality. recipe.inputs[good] holds the total; recipe.lines
-// the lines.
+// An input with a quality lists an amount per quality, e.g. "produce": {"standard": 6, "good": 4}; each is an
+// INGREDIENT (one good at one quality, e.g. "6 Standard baskets"), sourced on its own. A plain number means the recipe's
+// own quality. recipe.inputs[good] holds the total; recipe.ingredients the ingredients.
 export const QUALITY_KEYS0 = ECONOMY.qualities.map(quality => quality.key);
 
 /**
  * Turns one recipe from the config's batch form into per-unit amounts, in place, checking its inputs as it goes. It
- * keeps the original batch in recipe.batch and lists the inputs with a quality in recipe.lines.
+ * keeps the original batch in recipe.batch and lists the inputs with a quality in recipe.ingredients.
  *
- * @param {string} sector - the sector the recipe belongs to, e.g. 'restaurant' (for error messages)
- * @param {string|null} recipeQuality - the quality this recipe is for, e.g. 'good'; null if the sector has one recipe
+ * @param {string} recipeKey - the recipe's name in economy.jsonc, e.g. 'meal' (for error messages)
+ * @param {string|null} recipeQuality - the quality this recipe is for, e.g. 'good'; null if there is one recipe for all
  * @param {object} recipe - the recipe from economy.jsonc, changed in place
  * @returns {void}
  */
-function normaliseRecipe(sector, recipeQuality, recipe) {
-  let recipeName = sector;
+function normaliseRecipe(recipeKey, recipeQuality, recipe) {
+  let recipeName = recipeKey;
   if (recipeQuality) {
-    recipeName = sector + ' / ' + recipeQuality;
+    recipeName = recipeKey + ' / ' + recipeQuality;
   }
   const unitsPerBatch = recipe.output || 1;
   recipe.batch = {
@@ -46,14 +47,14 @@ function normaliseRecipe(sector, recipeQuality, recipe) {
     labour: recipe.labour,
     inputs: JSON.parse(JSON.stringify(recipe.inputs)),
   };
-  recipe.lines = [];
+  recipe.ingredients = [];
   for (const good in recipe.inputs) {
     const amount = recipe.inputs[good];
     if (!GOODS[good]) {
       throw new Error(`Recipe "${recipeName}" uses "${good}", which isn't a good in economy.jsonc`);
     }
     if (typeof amount === 'object') {
-      // an amount per quality: one line each
+      // an amount per quality: one ingredient each
       if (!GOODS[good].hasQuality) {
         throw new Error(`Recipe "${recipeName}" gives ${good} a quality, but ${good} has none`);
       }
@@ -61,13 +62,13 @@ function normaliseRecipe(sector, recipeQuality, recipe) {
         if (!QUALITY_KEYS0.includes(quality)) {
           throw new Error(`Recipe "${recipeName}": "${quality}" isn't a quality`);
         }
-        recipe.lines.push({ good: good, quality: quality, amount: amount[quality] / unitsPerBatch });
+        recipe.ingredients.push({ good: good, quality: quality, amount: amount[quality] / unitsPerBatch });
       }
-      const batchTotal = Object.values(amount).reduce((total, lineAmount) => total + lineAmount, 0);
+      const batchTotal = Object.values(amount).reduce((total, ingredientAmount) => total + ingredientAmount, 0);
       recipe.inputs[good] = batchTotal / unitsPerBatch;
     } else {
       if (GOODS[good].hasQuality) {
-        recipe.lines.push({ good: good, quality: recipeQuality, amount: amount / unitsPerBatch });
+        recipe.ingredients.push({ good: good, quality: recipeQuality, amount: amount / unitsPerBatch });
       }
       recipe.inputs[good] = amount / unitsPerBatch;
     }
@@ -76,22 +77,64 @@ function normaliseRecipe(sector, recipeQuality, recipe) {
   delete recipe.output;
 }
 
-for (const sector in RECIPES) {
-  const sectorRecipe = RECIPES[sector];
-  if (sectorRecipe.qualities) {
-    for (const [recipeQuality, recipe] of Object.entries(sectorRecipe.qualities)) {
-      normaliseRecipe(sector, recipeQuality, recipe);
+for (const recipeKey in RECIPES) {
+  const recipeEntry = RECIPES[recipeKey];
+  if (recipeEntry.qualities) {
+    for (const [recipeQuality, recipe] of Object.entries(recipeEntry.qualities)) {
+      normaliseRecipe(recipeKey, recipeQuality, recipe);
     }
   } else {
-    normaliseRecipe(sector, null, sectorRecipe);
+    normaliseRecipe(recipeKey, null, recipeEntry);
   }
 }
 
 // catch typos in the config early: every recipe must make a known product (inputs are checked as they're read, above)
-for (const sector in RECIPES) {
-  if (!GOODS[RECIPES[sector].makes]) {
-    throw new Error(`Recipe "${sector}" makes "${RECIPES[sector].makes}", which isn't a good in economy.jsonc`);
+for (const recipeKey in RECIPES) {
+  if (!GOODS[RECIPES[recipeKey].makes]) {
+    throw new Error(`Recipe "${recipeKey}" makes "${RECIPES[recipeKey].makes}", which isn't a good in economy.jsonc`);
   }
+}
+
+// and every line in the business catalogue must have its own key and name a recipe and a role
+for (const type in BUSINESS_TYPES) {
+  const keys = new Set();
+  for (const lineSetup of BUSINESS_TYPES[type].lines) {
+    const where = `Business "${type}", line "${lineSetup.key}"`;
+    if (!lineSetup.key || keys.has(lineSetup.key)) {
+      throw new Error(`${where}: every line needs a key of its own`);
+    }
+    keys.add(lineSetup.key);
+    if (!RECIPES[lineSetup.recipe]) {
+      throw new Error(`${where}: "${lineSetup.recipe}" isn't a recipe in economy.jsonc`);
+    }
+    if (!ROLES[lineSetup.role]) {
+      throw new Error(`${where}: "${lineSetup.role}" isn't a role in economy.jsonc`);
+    }
+  }
+}
+
+/**
+ * What a line of the business catalogue adds to what it makes: its kitchen's cuisine, if any.
+ *
+ * @param {object} lineSetup - a line of the business catalogue
+ * @returns {string|null} e.g. 'french', or null
+ */
+export function lineCuisine(lineSetup) {
+  if (lineSetup.adds && lineSetup.adds.cuisine) {
+    return lineSetup.adds.cuisine;
+  }
+  return null;
+}
+
+/**
+ * The education level a production line's role needs (0 = no qualifications).
+ *
+ * @param {ProductionLine|object} line - a production line, or a line of the business catalogue
+ * @returns {number} the education level
+ */
+export function educationOf(line) {
+  const lineSetup = line.profile || line;
+  return ROLES[lineSetup.role].education;
 }
 
 // the food eaten away from home (meals), which each household limits to its own mealsOut a day
@@ -172,160 +215,158 @@ export function inputYield(gap) {
   return ECONOMY.inputQualityYield[String(clampedGap)];
 }
 
-// --- derived tables
-export const SERVICES = Object.keys(SECTORS).filter(sector => SECTORS[sector].service);
-export const FOOD_SECTORS = Object.keys(SECTORS).filter(sector => GOODS[RECIPES[sector].makes].meets === 'food');
+// --- utilities and food
+
+// the utility goods (power, water, transport): every household and business buys them each day
+export const UTILITIES = Object.keys(GOODS).filter(good => GOODS[good].utility);
 
 /**
- * A sector's recipe at one quality (sectors without qualities have a single recipe).
+ * Whether a good is a utility (power, water, transport): bought by everyone each day, from local utilities first.
  *
- * @param {string} sector - e.g. 'farm'
- * @param {string|null} quality - e.g. 'good'; ignored for sectors with one recipe
- * @returns {object|undefined} the per-unit recipe, or undefined if the sector has no recipe at that quality
+ * @param {string} good - e.g. 'power'
+ * @returns {boolean} true for a utility good
  */
-export function qualityRecipe(sector, quality) {
-  const recipe = RECIPES[sector];
+export function isUtilityGood(good) {
+  return Boolean(GOODS[good] && GOODS[good].utility);
+}
+
+// the goods households eat: groceries and meals
+export const FOOD_GOODS = Object.keys(GOODS).filter(good => GOODS[good].meets === 'food');
+
+// the goods households buy from shops, restaurants and cafés with their food budget: food, and coffee (which fills the
+// coffee want but isn't a portion). Lines making these plan each morning and sell until they run out.
+export const SHOP_GOODS = [...FOOD_GOODS, 'coffee'];
+
+// --- recipes and production lines
+
+/**
+ * A recipe at one quality (recipes without qualities have a single version).
+ *
+ * @param {string} recipeKey - the recipe's name in economy.jsonc, e.g. 'produce'
+ * @param {string|null} quality - e.g. 'good'; ignored for a recipe with one version
+ * @returns {object|undefined} the per-unit recipe, or undefined if there's none at that quality
+ */
+export function qualityRecipe(recipeKey, quality) {
+  const recipe = RECIPES[recipeKey];
   if (recipe.qualities) {
     return recipe.qualities[quality];
   }
   return recipe;
 }
 
-// --- restaurant specialities (economy.jsonc specs): the quality's recipe with each batch making outputFactor as many
-// meals, plus extraInputs a batch. Built once per (sector, quality, speciality) and cached.
-export const SPECS = ECONOMY.specs || {};
-export const specialityRecipeCache = {};
-
 /**
- * The recipe of a sector at one quality, adjusted for a speciality if it has one: each batch makes outputFactor as
- * many units and takes the speciality's extraInputs on top. The result is cached.
+ * The per-unit recipe a node works to: a home's by how it was built, a production line's by its recipe and its
+ * business's quality.
  *
- * @param {string} sector - e.g. 'restaurant'
- * @param {string|null} quality - e.g. 'good'
- * @param {string|null} spec - the speciality, e.g. 'bistro', or null for none
- * @returns {object|undefined} the per-unit recipe ({labour, inputs, lines, batch}), or undefined if there's none
- */
-export function specialityRecipe(sector, quality, spec) {
-  const base = qualityRecipe(sector, quality);
-  if (!spec || !base) {
-    return base;
-  }
-  const key = sector + '|' + quality + '|' + spec;
-  if (specialityRecipeCache[key]) {
-    return specialityRecipeCache[key];
-  }
-  const speciality = SPECS[spec];
-  if (!speciality) {
-    throw new Error(`"${spec}" isn't a speciality in economy.jsonc`);
-  }
-  const extraInputs = speciality.extraInputs || {};
-  const perUnitFactor = 1 / (speciality.outputFactor || 1);
-  const perBatch = 1 / (base.batch.output * (speciality.outputFactor || 1));
-  const inputs = {};
-  for (const good in base.inputs) {
-    inputs[good] = base.inputs[good] * perUnitFactor;
-  }
-  for (const good in extraInputs) {
-    inputs[good] = (inputs[good] || 0) + speciality.extraInputs[good] * perBatch;
-  }
-  const batchInputs = { ...base.batch.inputs };
-  for (const good in extraInputs) {
-    batchInputs[good] = (batchInputs[good] || 0) + speciality.extraInputs[good];
-  }
-  const recipe = {
-    labour: base.labour * perUnitFactor,
-    inputs: inputs,
-    lines: base.lines.map(line => ({ ...line, amount: line.amount * perUnitFactor })),
-    batch: {
-      output: base.batch.output * (speciality.outputFactor || 1),
-      labour: base.batch.labour,
-      inputs: batchInputs,
-    },
-  };
-  specialityRecipeCache[key] = recipe;
-  return recipe;
-}
-
-/**
- * The cuisine a place serves: its speciality's, or plain home-style cooking.
- *
- * @param {Line|object|null} place - the place's production line (or a would-be one, with a spec), if any
- * @returns {string} e.g. 'homestyle'
- */
-export function cuisineOf(place) {
-  if (place && place.spec) {
-    return SPECS[place.spec].cuisine;
-  }
-  return 'homestyle';
-}
-
-/**
- * A second product from the same kitchen (a café's cups of coffee), as {good, share}. A unit takes share of a main
- * unit's kitchen time and inputs and is priced at share of the main price, so one capacity and one pricing rule cover
- * both.
- *
- * @param {Line|object|null} place - the place's production line (or a would-be one, with a spec), if any
- * @returns {{good: string, share: number}|null} its second product, or null if it has none
- */
-export function secondaryOf(place) {
-  if (place && place.spec && SPECS[place.spec].secondary) {
-    return SPECS[place.spec].secondary;
-  }
-  return null;
-}
-
-/**
- * The per-unit recipe a node works to: a home's by how it was built, a production line's by sector, quality and
- * speciality.
- *
- * @param {Line|Home} node - a production line or a home
+ * @param {ProductionLine|Home} node - a production line or a home
  * @returns {object} the recipe
  */
 export function recipeOf(node) {
   if (node.kind === 'residence') {
     return qualityRecipe('residence', node.built);
   }
-  return specialityRecipe(node.sector, node.quality, node.spec);
+  return qualityRecipe(node.recipeKey, node.quality);
 }
 
 /**
- * The good a node produces: shelter for a home, its sector's product for a production line.
+ * The good a node produces: shelter for a home, its recipe's product for a production line.
  *
- * @param {Line|Home} node - a production line or a home
+ * @param {ProductionLine|Home} node - a production line or a home
  * @returns {string} the good, e.g. 'produce'
  */
 export function productOf(node) {
   if (node.kind === 'residence') {
     return 'shelter';
   }
-  return RECIPES[node.sector].makes;
+  return RECIPES[node.recipeKey].makes;
 }
 
 /**
- * The qualities a sector has a recipe for.
+ * The qualities a recipe has a version for.
  *
- * @param {string} sector - e.g. 'farm'
- * @returns {Array<string|null>} the quality keys, or [null] for a sector with a single recipe
+ * @param {string} recipeKey - the recipe's name, e.g. 'produce'
+ * @returns {Array<string|null>} the quality keys, or [null] for a recipe with a single version
  */
-export function recipeQualities(sector) {
-  if (RECIPES[sector].qualities) {
-    return Object.keys(RECIPES[sector].qualities);
+export function recipeQualities(recipeKey) {
+  if (RECIPES[recipeKey].qualities) {
+    return Object.keys(RECIPES[recipeKey].qualities);
   }
   return [null];
 }
 
-// local materials: goods with a quality a town business makes that other businesses use as an input (produce, timber)
+/**
+ * The products a kind of business makes, one per production line, in line order.
+ *
+ * @param {string} type - an entry of the business catalogue, e.g. 'cafe'
+ * @returns {Array<string>} the goods, e.g. ['meals', 'coffee']
+ */
+export function typeProducts(type) {
+  return BUSINESS_TYPES[type].lines.map(lineSetup => RECIPES[lineSetup.recipe].makes);
+}
+
+/**
+ * Whether a kind of business makes goods that come in qualities (utilities don't).
+ *
+ * @param {string} type - an entry of the business catalogue
+ * @returns {boolean} true if its business has a quality
+ */
+export function typeHasQuality(type) {
+  return typeProducts(type).some(good => GOODS[good].hasQuality);
+}
+
+/**
+ * The qualities a kind of business can be opened at: those every one of its lines has a recipe for.
+ *
+ * @param {string} type - an entry of the business catalogue
+ * @returns {Array<string|null>} the quality keys, or [null] for a business without a quality
+ */
+export function typeQualities(type) {
+  if (!typeHasQuality(type)) {
+    return [null];
+  }
+  const lineSetups = BUSINESS_TYPES[type].lines;
+  return QUALITY_KEYS.filter(function (quality) {
+    return lineSetups.every(lineSetup => qualityRecipe(lineSetup.recipe, quality));
+  });
+}
+
+/**
+ * The qualities a kind of business opens at by itself: its catalogue entry's list, or none for a business without a
+ * quality.
+ *
+ * @param {string} type - an entry of the business catalogue
+ * @returns {Array<string|null>} the quality keys, or [null] for a business without a quality
+ */
+export function selfOpeningQualities(type) {
+  if (!typeHasQuality(type)) {
+    return [null];
+  }
+  return BUSINESS_TYPES[type].qualities || [];
+}
+
+// local materials: goods with a quality that a business in the catalogue makes and another business's recipe uses as an
+// input (produce, timber). usedFor lists the products whose recipes use it.
 export const LOCAL_MATERIALS = {};
-for (const sector in SECTORS) {
-  const good = RECIPES[sector].makes;
-  if (SECTORS[sector].service || !GOODS[good].hasQuality) {
+const CATALOGUE_RECIPES = new Set();
+for (const type in BUSINESS_TYPES) {
+  for (const lineSetup of BUSINESS_TYPES[type].lines) {
+    CATALOGUE_RECIPES.add(lineSetup.recipe);
+  }
+}
+for (const recipeKey of CATALOGUE_RECIPES) {
+  const good = RECIPES[recipeKey].makes;
+  if (!GOODS[good].hasQuality) {
     continue;
   }
-  const boughtBy = Object.keys(SECTORS).filter(function (buyer) {
-    return recipeQualities(buyer).some(quality => good in qualityRecipe(buyer, quality).inputs);
-  });
-  if (boughtBy.length) {
-    LOCAL_MATERIALS[good] = { madeBy: sector, boughtBy: boughtBy };
+  const usedFor = [];
+  for (const buyerKey of CATALOGUE_RECIPES) {
+    const usesIt = recipeQualities(buyerKey).some(quality => good in qualityRecipe(buyerKey, quality).inputs);
+    if (usesIt) {
+      usedFor.push(RECIPES[buyerKey].makes);
+    }
+  }
+  if (usedFor.length) {
+    LOCAL_MATERIALS[good] = { usedFor: usedFor };
   }
 }
 
@@ -349,35 +390,35 @@ export function materialOf(recipe) {
   return Object.keys(recipe.inputs).find(isMaterial);
 }
 
-for (const sector in RECIPES) {
-  for (const quality of recipeQualities(sector)) {
-    const materialCount = Object.keys(qualityRecipe(sector, quality).inputs).filter(isMaterial).length;
+for (const recipeKey in RECIPES) {
+  for (const quality of recipeQualities(recipeKey)) {
+    const materialCount = Object.keys(qualityRecipe(recipeKey, quality).inputs).filter(isMaterial).length;
     if (materialCount > 1) {
-      throw new Error(`Recipe ${sector}/${quality} uses ${materialCount} local materials; at most one is supported`);
+      throw new Error(`Recipe ${recipeKey}/${quality} uses ${materialCount} local materials; at most one is supported`);
     }
   }
 }
 
 /**
- * The lines of a recipe for one material (produce or timber): what quality each expects, and how much per unit.
+ * The ingredients of a recipe for one material (produce or timber): what quality each expects, and how much per unit.
  *
  * @param {object} recipe - a per-unit recipe
  * @param {string} good - the material, e.g. 'produce'
- * @returns {Array<{good: string, quality: string, amount: number}>} the lines for that good
+ * @returns {Array<{good: string, quality: string, amount: number}>} the ingredients of that good
  */
-export function linesOf(recipe, good) {
-  return recipe.lines.filter(line => line.good === good);
+export function ingredientsOf(recipe, good) {
+  return recipe.ingredients.filter(ingredient => ingredient.good === good);
 }
 
 /**
- * Whether a business of this sector and quality can export: the outside world buys its good at its quality.
+ * Whether a good at a quality can be exported: the outside world buys it at that quality.
  *
- * @param {string} sector - e.g. 'logging'
+ * @param {string} good - e.g. 'timber'
  * @param {string|null} quality - e.g. 'good'; null for goods without a quality
  * @returns {boolean} true if the outside world buys it
  */
-export function canExport(sector, quality) {
-  const price = WORLD.buys[RECIPES[sector].makes];
+export function canExport(good, quality) {
+  const price = WORLD.buys[good];
   if (price == null) {
     return false;
   }
@@ -390,11 +431,11 @@ export function canExport(sector, quality) {
 /**
  * Whether a node is a production line that can sell its product to the outside world.
  *
- * @param {Entity|Line} node - any node or production line
+ * @param {Entity|ProductionLine} node - any node or production line
  * @returns {boolean} true for an exporting line
  */
 export function isExporter(node) {
-  return node.kind === 'firm' && canExport(node.sector, node.quality);
+  return node.kind === 'firm' && Boolean(node.recipeKey) && canExport(productOf(node), node.quality);
 }
 
 // --- a worker's speed is simply their wellbeing: at 86% wellbeing they get 86% of a worker-day's work done
@@ -410,24 +451,19 @@ export function staffSpeed(wellbeing) {
   return wellbeing;
 }
 
-// --- EFFICIENCY = staff wellbeing (their speed) × the input quality factor (inputYield). Every line of the recipe,
+// --- EFFICIENCY = staff wellbeing (their speed) × the input quality factor (inputYield). Every input of the recipe,
 // labour included, is divided by it. There are no economies of scale for now.
-// --- SIZE caps output: the most units a day; with the recipe's labour line it sets how many workers a production line
-// can use
+// --- CAPS: each production line has a crew cap (the most staff it hires) and an output cap (the most it makes a day),
+// both set in the business catalogue.
 
 /**
- * The most workers a production line can use: enough to make its size's worth of units a day by its recipe, or its
- * set maxWorkers if it has no size (or its recipe needs no labour).
+ * The most workers a production line hires: its crew cap from the business catalogue.
  *
- * @param {Line} line - the production line
- * @returns {number} the most staff it can use, at least 1
+ * @param {ProductionLine} line - the production line
+ * @returns {number} the most staff it hires
  */
 export function maxWorkersOf(line) {
-  const recipe = recipeOf(line);
-  if (line.profile.size && recipe.labour > 0) {
-    return Math.max(1, Math.ceil(line.profile.size * recipe.labour - 1e-9));
-  }
-  return line.profile.maxWorkers || 1;
+  return line.profile.maxCrew;
 }
 
 /**
@@ -445,17 +481,31 @@ export function qualityGoodLabel(quality, good) {
 }
 
 /**
- * A good with its quality and speciality, for display.
+ * A good with its quality and, for a meal that isn't homestyle, its cuisine, for display.
  *
  * @param {string|null} quality - e.g. 'good'; null for goods without a quality
  * @param {string} good - e.g. 'meals'
- * @param {string|null} spec - the speciality, e.g. 'bistro', or null
- * @returns {string} e.g. 'Good meals (bistro)'
+ * @param {string|null} cuisine - e.g. 'french', or null
+ * @returns {string} e.g. 'Good meals (French)'
  */
-export function kindLabel(quality, good, spec) {
-  let speciality = '';
-  if (spec) {
-    speciality = ` (${SPECS[spec].label.toLowerCase()})`;
+export function kindLabel(quality, good, cuisine) {
+  let cuisineText = '';
+  if (cuisine && cuisine !== 'homestyle') {
+    cuisineText = ` (${cuisine.charAt(0).toUpperCase()}${cuisine.slice(1)})`;
   }
-  return qualityGoodLabel(quality, good) + speciality;
+  return qualityGoodLabel(quality, good) + cuisineText;
+}
+
+/**
+ * What a kind of business makes at a quality, for display: each line's product, joined with "and".
+ *
+ * @param {string} type - an entry of the business catalogue
+ * @param {string|null} quality - the business's quality
+ * @returns {string} e.g. 'Standard meals and Standard coffee'
+ */
+export function typeMakesLabel(type, quality) {
+  const labels = BUSINESS_TYPES[type].lines.map(function (lineSetup) {
+    return kindLabel(quality, RECIPES[lineSetup.recipe].makes, lineCuisine(lineSetup));
+  });
+  return labels.join(' and ');
 }

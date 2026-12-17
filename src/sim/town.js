@@ -3,12 +3,12 @@
 
 import { makeRng } from './util.js';
 import {
-  HOMES, QUALITY_KEYS, RECIPES, SECTORS, SERVICES, SETTINGS, SPECS, STARTING_TOWNS, STARTING_WELLBEING, WORLD,
-  canExport, qualityIndex,
+  BUSINESS_TYPES, HOMES, QUALITY_KEYS, SETTINGS, STARTING_TOWNS, STARTING_WELLBEING, UTILITIES, WORLD, canExport,
+  lineCuisine, productOf, qualityIndex, typeHasQuality,
 } from './config.js';
-import { Line, TownIndex, makeEntity } from './entities.js';
+import { ProductionLine, TownIndex, makeEntity } from './entities.js';
 import { WORLD_INDEX_NAMES, exportPrice, importPrice } from './world.js';
-import { households, isService, log, productionLines, residences, sectorBusinesses, staffOf } from './queries.js';
+import { households, isUtility, linesMaking, log, productionLines, residences, staffOf } from './queries.js';
 import { resetFlows } from './ledger.js';
 import { WANT_KEYS } from './food.js';
 import { estimateCost, unitCost } from './pricing.js';
@@ -42,11 +42,11 @@ export function createTown(seed, townKey) {
     history: [], nextId: 1, world, worldHist: [], worldToday: { in: {}, out: {} }, priceHist: [], nameUse: {},
     avail: {}, svcPrice: {}, svcSellers: {}, svcDemand: {}, svcDemandT: {},
   };
-  for (const service of SERVICES) {
-    town.avail[service] = 1;
-    town.svcPrice[service] = importPrice(town, service) ?? 10;
-    town.svcSellers[service] = [];
-    town.svcDemandT[service] = 0;
+  for (const utility of UTILITIES) {
+    town.avail[utility] = 1;
+    town.svcPrice[utility] = importPrice(town, utility) ?? 10;
+    town.svcSellers[utility] = [];
+    town.svcDemandT[utility] = 0;
   }
   town.index = new TownIndex();
 
@@ -78,8 +78,8 @@ export function createTown(seed, townKey) {
   const firmsByRef = {};
   const homesByName = {};
   for (const firmConfig of townConfig.firms) {
-    const { ref, sector, owner, ...rest } = firmConfig;
-    firmsByRef[ref] = newBusiness(town, sector, rest);
+    const { ref, type, owner, ...rest } = firmConfig;
+    firmsByRef[ref] = newBusiness(town, type, rest);
   }
   for (const homeConfig of townConfig.homes) {
     const { landlord, ...rest } = homeConfig;
@@ -103,7 +103,7 @@ export function createTown(seed, townKey) {
     return name;
   };
 
-  // a job in the town file names a business; the household works at its (only) production line
+  // a job in the town file names a business; the household works at its first production line
   const startingHouseholds = townConfig.households.map(function (householdConfig) {
     const homeId = homesByName[householdConfig.home].id;
     const jobId = householdConfig.job ? firmsByRef[householdConfig.job].lines[0].id : null;
@@ -147,9 +147,9 @@ export function createTown(seed, townKey) {
     line.wanted = staffOf(town, line).length;
   }
 
-  // opening prices: services' come from the town file; every other line opens at its estimated cost plus markup
-  for (const service of SERVICES) {
-    town.svcDemand[service] = households(town).length * 1.6;
+  // opening prices: every line opens at its estimated cost plus markup (a utility's for its share of the town's demand)
+  for (const utility of UTILITIES) {
+    town.svcDemand[utility] = households(town).length * 1.6;
   }
   for (const line of productionLines(town)) {
     if (line.price == null) {
@@ -167,40 +167,8 @@ export function createTown(seed, townKey) {
   return town;
 }
 
-/**
- * A business's set-up: its sector's typical profile, varied for new businesses (size, base wage and markup, each by up
- * to ± the variation share) unless created 'exact' or the sector doesn't vary.
- *
- * @param {Town} town - the simulation state (for its random numbers)
- * @param {string} sector - the business's sector
- * @param {boolean} [exact] - true to take the sector's profile as it is
- * @returns {object} the profile: size, baseWage, markup and the sector's other set-up numbers
- */
-export function draftProfile(town, sector, exact) {
-  /**
-   * A value moved by a random share of itself, up to ± share.
-   *
-   * @param {number} value - the typical value
-   * @param {number} share - the most it can move, as a share of the value
-   * @returns {number} the varied value
-   */
-  function vary(value, share) {
-    return value * (1 - share + 2 * share * town.rng());
-  }
-
-  const sectorConfig = SECTORS[sector];
-  const profile = { ...sectorConfig.profile };
-  if (sectorConfig.vary && !exact) {
-    const share = SETTINGS.variation.share;
-    if (profile.size) profile.size = Math.max(1, Math.round(vary(profile.size, share)));
-    profile.baseWage = Math.round(vary(profile.baseWage, share));
-    profile.markup = Math.round(vary(profile.markup, share) * 100) / 100;
-  }
-  return profile;
-}
-
-// options for newBusiness that belong to its production line rather than the business itself
-const LINE_OPTIONS = ['wanted', 'price', 'wage', 'spec'];
+// options for newBusiness that set each of its production lines rather than the business itself
+const LINE_OPTIONS = ['wanted', 'price', 'wage'];
 
 /**
  * Add a production line to a business, and make it known to the town (in town.byId, under its own id) so jobs,
@@ -208,12 +176,12 @@ const LINE_OPTIONS = ['wanted', 'price', 'wage', 'spec'];
  *
  * @param {Town} town - the simulation state
  * @param {Business} business - the business it belongs to
- * @param {string} key - its name within the business, e.g. 'main'
- * @param {object} fields - its own fields: sector, spec, profile, wanted, wage, price and its starting averages
- * @returns {Line} the new line
+ * @param {string} key - its name within the business, e.g. 'kitchen'
+ * @param {object} fields - its own fields: recipeKey, cuisine, profile, wanted, wage, price and its starting averages
+ * @returns {ProductionLine} the new line
  */
-export function addLine(town, business, key, fields) {
-  const line = new Line(town.index, business, key);
+export function addProductionLine(town, business, key, fields) {
+  const line = new ProductionLine(town.index, business, key);
   Object.assign(line, fields);
   business.lines.push(line);
   town.byId[line.id] = line;
@@ -222,70 +190,58 @@ export function addLine(town, business, key, fields) {
 }
 
 /**
- * Add a new business to the town, with one production line (key 'main') making its sector's product. Its name and
- * emoji come from its sector (or speciality) in turn; its profile is given or drawn (draftProfile), and it draws a
- * taste (how much households like it beyond price and quality) unless given one.
+ * Add a new business to the town, of one kind from the business catalogue (economy.jsonc businesses), with one
+ * production line for each line of its entry. Its name and icon come from its entry in turn. Every business of an
+ * entry is set up the same; each draws only a taste (how much households like it beyond price and quality), unless
+ * given one.
  *
  * @param {Town} town - the simulation state
- * @param {string} sector - the business's sector
- * @param {object} options - any of its fields to set: the business's (x, y, cash, quality, taste...) and its line's
- *   (wanted, price, wage, spec; see LINE_OPTIONS), plus profile (a set-up to use as it is) and exact (true to take the
- *   sector's profile unvaried)
+ * @param {string} type - its entry in the business catalogue, e.g. 'cafe'
+ * @param {object} options - any of its fields to set: the business's (x, y, cash, quality, taste...) and, for each of its
+ *   lines, wanted, price and wage (see LINE_OPTIONS)
  * @returns {Business} the new business
  */
-export function newBusiness(town, sector, options) {
-  const sectorConfig = SECTORS[sector];
-  const spec = options.spec || null;
-  const naming = spec ? SPECS[spec] : sectorConfig;
-  const nameKey = spec ? sector + '|' + spec : sector;
-  town.nameUse[nameKey] = (town.nameUse[nameKey] || 0) + 1;
-  const nameCount = town.nameUse[nameKey];
-
-  let profile;
-  if (options.profile) {
-    profile = { ...options.profile };
-  } else {
-    profile = draftProfile(town, sector, options.exact);
+export function newBusiness(town, type, options) {
+  const entry = BUSINESS_TYPES[type];
+  if (!entry) {
+    throw new Error(`"${type}" isn't a business in the catalogue (economy.jsonc, businesses)`);
   }
+  town.nameUse[type] = (town.nameUse[type] || 0) + 1;
+  const nameCount = town.nameUse[type];
+
   let quality = null;
-  if (!sectorConfig.service) {
-    quality = options.quality || sectorConfig.qualities[0];
+  if (typeHasQuality(type)) {
+    quality = options.quality || entry.qualities[0];
   }
   const taste = options.taste ?? (town.rng() * 2 - 1) * SETTINGS.choice.placeTasteSpread;
-  const { profile: givenProfile, exact, ...rest } = options;
   const businessOptions = {};
   const lineOptions = {};
-  for (const key in rest) {
+  for (const key in options) {
     if (LINE_OPTIONS.includes(key)) {
-      lineOptions[key] = rest[key];
+      lineOptions[key] = options[key];
     } else {
-      businessOptions[key] = rest[key];
+      businessOptions[key] = options[key];
     }
   }
 
-  let name = naming.label;
-  if (naming.names) {
-    name = naming.names[(nameCount - 1) % naming.names.length];
-  }
-  let emoji = naming.emoji || sectorConfig.emoji;
-  if (naming.emojis) {
-    emoji = naming.emojis[(nameCount - 1) % naming.emojis.length];
-  }
-
   const business = town.add({
-    kind: 'firm', name, emoji,
-    open: true, owner: null,
-    profitEMA: 0, age: 0, lossDays: 0,
+    kind: 'firm', type,
+    name: entry.names[(nameCount - 1) % entry.names.length],
+    emoji: entry.icons[(nameCount - 1) % entry.icons.length],
+    open: true, owner: null, openingCost: entry.openingCost,
+    profitEMA: 0, age: 0,
     ...businessOptions, quality, taste,
   });
-  addLine(town, business, 'main', {
-    sector, spec,
-    wanted: 0, price: null, wage: profile.baseWage,
-    profitEMA: 0, revEMA: 0, vacantDays: 0, servedEMA: 0, capEMA: 0, unmetEMA: 0, made: 0,
-    from: [],
-    ...lineOptions, profile, speed: 1, eff: 1, qualityF: 1, inputScale: 1,
-    priceLogged: lineOptions.price ?? null,
-  });
+  for (const lineSetup of entry.lines) {
+    addProductionLine(town, business, lineSetup.key, {
+      recipeKey: lineSetup.recipe, cuisine: lineCuisine(lineSetup),
+      wanted: 0, price: null, wage: lineSetup.baseWage,
+      profitEMA: 0, revEMA: 0, vacantDays: 0, servedEMA: 0, capEMA: 0, unmetEMA: 0, made: 0,
+      from: [],
+      ...lineOptions, profile: lineSetup, speed: 1, eff: 1, qualityF: 1, inputScale: 1,
+      priceLogged: lineOptions.price ?? null,
+    });
+  }
   return business;
 }
 
@@ -295,21 +251,22 @@ export function newBusiness(town, sector, options) {
  * outside world pays.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line opening
+ * @param {ProductionLine} line - the production line opening
  * @returns {number} its opening price
  */
 export function openingPrice(town, line) {
-  const estimate = estimateCost(town, line.sector, line.quality, line.profile, Math.max(1, line.wanted), line.spec);
+  const good = productOf(line);
+  const estimate = estimateCost(town, line.recipeKey, line.quality, line.profile, Math.max(1, line.wanted));
   let price = estimate.price;
   // a utility pays whole workers however little it sells, so it opens priced for its share of the town's demand
-  if (isService(line)) {
-    const rivals = Math.max(1, sectorBusinesses(town, line.sector).length);
-    const units = Math.max(1, Math.min(estimate.capacity, (town.svcDemand[line.sector] || 0) / rivals));
+  if (isUtility(line)) {
+    const rivals = Math.max(1, linesMaking(town, good).length);
+    const units = Math.max(1, Math.min(estimate.capacity, (town.svcDemand[good] || 0) / rivals));
     const idle = Math.max(0, Math.max(1, line.wanted) * line.wage / units - estimate.labour);
     price += idle * (1 + line.profile.markup);
   }
-  if (canExport(line.sector, line.quality)) {
-    return Math.max(price, exportPrice(town, RECIPES[line.sector].makes, line.quality));
+  if (canExport(good, line.quality)) {
+    return Math.max(price, exportPrice(town, good, line.quality));
   }
   return price;
 }

@@ -3,14 +3,14 @@
 
 import { formatPrice, percent, sum } from './util.js';
 import {
-  EATEN_OUT, FOOD_SECTORS, GOODS, LOCAL_MATERIALS, RECIPES, SECTORS, SERVICES, SETTINGS, canExport, cuisineOf,
-  inputYield, isExporter, isMaterial, linesOf, productOf, materialOf, qualityIndex, recipeOf, satisfaction, secondaryOf,
-  specialityRecipe,
+  BUSINESS_TYPES, FOOD_GOODS, GOODS, lineCuisine, LOCAL_MATERIALS, RECIPES, SETTINGS, canExport, inputYield, isExporter,
+  isMaterial, isUtilityGood, ingredientsOf, productOf, materialOf, qualityIndex, qualityRecipe, recipeOf, satisfaction,
+  SHOP_GOODS, selfOpeningQualities,
 } from './config.js';
 import { exportPrice, importPrice } from './world.js';
-import { decide, households, inputPrice, isService, rentals, sectorBusinesses, staffOf } from './queries.js';
+import { decide, households, inputPrice, isUtility, linesMaking, rentals, staffOf } from './queries.js';
 import { bestMaterial, labourCostAtFullEfficiency, materialSources, otherInputsPerUnit } from './production.js';
-import { foodMoneyValue, foodOptions, weightedUnitsBefore, planFood, todaysWants } from './food.js';
+import { foodMoneyValue, foodOptions, tagsOf, weightedUnitsBefore, planFood, todaysWants } from './food.js';
 import { expectedWage } from './business.js';
 
 // --- unit cost
@@ -21,7 +21,7 @@ import { expectedWage } from './business.js';
  * per unit (wdpu).
  *
  * @param {Town} town - the simulation state
- * @param {Line|Home} seller - the production line or rented home
+ * @param {ProductionLine|Home} seller - the production line or rented home
  * @returns {{total: number, parts: Object<string, number>, good: string}} the cost of one unit in $, part by part
  *   (labour, then each input), and the good it is a unit of
  */
@@ -42,7 +42,7 @@ export function unitCost(town, seller) {
     if (recipe.labour > 0) {
       const workerDaysAtSpeed = recipe.labour / (seller.eff || seller.speed || 1);
       let idleWorkerDays = 0;
-      if (isService(seller) && staffNumber > 0 && seller.servedEMA > 0) idleWorkerDays = staffNumber / sold;
+      if (isUtility(seller) && staffNumber > 0 && seller.servedEMA > 0) idleWorkerDays = staffNumber / sold;
       seller.wdpu = Math.max(workerDaysAtSpeed, idleWorkerDays);
     } else {
       seller.wdpu = 0;
@@ -64,7 +64,7 @@ export function unitCost(town, seller) {
  * none.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line buying the material
+ * @param {ProductionLine} line - the production line buying the material
  * @param {object} recipe - its recipe (recipeOf)
  * @param {string} material - the material good (e.g. 'produce', 'timber')
  * @returns {number} the material's cost per unit of output, in $
@@ -85,7 +85,7 @@ export function materialCostPerUnit(town, line, recipe, material) {
 /**
  * The share of revenue a seller keeps as profit (its 30-day averages), or 0 with no revenue.
  *
- * @param {Line|Home} seller - the seller
+ * @param {ProductionLine|Home} seller - the seller
  * @returns {number} profit ÷ revenue
  */
 function marginOf(seller) {
@@ -97,13 +97,14 @@ function marginOf(seller) {
  * food; for a rented home, any other rented home.
  *
  * @param {Town} town - the simulation state
- * @param {Line|Home} seller - the seller
+ * @param {ProductionLine|Home} seller - the seller
  * @returns {boolean} true if it has a rival
  */
 function hasRivals(town, seller) {
   if (seller.kind === 'residence') return rentals(town).some(home => home !== seller);
-  if (FOOD_SECTORS.includes(seller.sector)) return true;
-  return sectorBusinesses(town, seller.sector).filter(line => line.quality === seller.quality).length > 1;
+  const good = productOf(seller);
+  if (FOOD_GOODS.includes(good)) return true;
+  return linesMaking(town, good).filter(line => line.quality === seller.quality).length > 1;
 }
 
 /**
@@ -113,7 +114,7 @@ function hasRivals(town, seller) {
  * target, priceWhy, util and margin, and logs a decision when the price has moved more than 5% since last logged.
  *
  * @param {Town} town - the simulation state
- * @param {Line|Home} seller - the production line or rented home setting its price
+ * @param {ProductionLine|Home} seller - the production line or rented home setting its price
  * @returns {void}
  */
 export function setPrice(town, seller) {
@@ -186,25 +187,24 @@ export function setPrice(town, seller) {
   }
 }
 
-// --- estimates for a business that doesn't exist yet: its cost and price at a quality, with a given number of staff
-// at 100% speed
+// --- estimates for a business that doesn't exist yet: each of its lines' cost and price at a quality, with a given
+// number of staff at 100% speed, and what each line would sell
 
 /**
- * What a business that doesn't exist yet would pay per unit, and charge, at a quality: staff at 100% speed, the
+ * What a production line that doesn't exist yet would pay per unit, and charge, at a quality: staff at 100% speed, the
  * town's typical wage, and the best material sources it would find.
  *
  * @param {Town} town - the simulation state
- * @param {string} sector - the sector it would be in
+ * @param {string} recipeKey - the recipe it would work to, e.g. 'meal'
  * @param {string|null} quality - the quality it would make (null for utilities)
- * @param {object} profile - its set-up (size, markup, baseWage, ...; from draftProfile)
+ * @param {object} profile - its set-up from the business catalogue (maxOutput, markup, baseWage, ...)
  * @param {number} workers - how many staff it would have
- * @param {string|null} [spec] - its speciality (restaurants), if any
  * @returns {{variable: number, labour: number, unit: number, yield: number, perWorker: number, capacity: number,
  *   price: number}} per-unit costs in $ (all of them, and labour alone), its efficiency, units a worker makes a day,
  *   units it could make a day, and the price it would charge
  */
-export function estimateCost(town, sector, quality, profile, workers, spec) {
-  const recipe = specialityRecipe(sector, quality, spec);
+export function estimateCost(town, recipeKey, quality, profile, workers) {
+  const recipe = qualityRecipe(recipeKey, quality);
   const probe = { wage: expectedWage(town, profile), quality, speed: 1 };
   const material = materialOf(recipe);
   const labour100 = labourCostAtFullEfficiency(probe, recipe);
@@ -221,11 +221,11 @@ export function estimateCost(town, sector, quality, profile, workers, spec) {
   const labour = labour100 / eff;
   const variable = labour + other / eff + materialCost;
   const perWorker = eff / recipe.labour;
-  const capacity = Math.min(profile.size || Infinity, workers * perWorker);
+  const capacity = Math.min(profile.maxOutput, workers * perWorker);
   const unit = variable;
-  const makes = RECIPES[sector].makes;
+  const makes = RECIPES[recipeKey].makes;
   let price;
-  if (canExport(sector, quality)) {
+  if (canExport(makes, quality)) {
     price = Math.max(unit * (1 + profile.markup), exportPrice(town, makes, quality));
   } else {
     price = unit * (1 + profile.markup);
@@ -234,77 +234,83 @@ export function estimateCost(town, sector, quality, profile, workers, spec) {
 }
 
 /**
- * What a business at this quality would earn a day. Demand comes from the buyers' own rules: exporters sell all one
- * worker makes; food businesses ask each household's diet planner what it would buy at that price; utilities sell what
- * cheaper local ones leave; material makers check which local buyers would find them the cheapest source. Never more
- * than its size.
+ * What one production line of a would-be business would earn a day at this quality. Demand comes from the buyers' own
+ * rules: exporters sell all one worker makes; lines selling to households ask each household's diet planner what it
+ * would buy at that price; utilities sell what cheaper local ones leave; material makers check which local buyers would
+ * find them the cheapest source. Never more than its output cap, or what its crew cap of staff can make.
  *
  * @param {Town} town - the simulation state
- * @param {string} sector - the sector it would be in
+ * @param {object} profile - the line's set-up from the business catalogue
  * @param {string|null} quality - the quality it would make
- * @param {object} profile - its set-up (from draftProfile)
- * @param {string|null} [spec] - its speciality (restaurants), if any
- * @returns {{quality: (string|null), spec: (string|null), units: number, price: number, workers: number,
- *   profit: number}} units it would sell a day, at what price, with how many staff, and its daily profit in $
+ * @returns {{units: number, price: number, workers: number, profit: number}} units it would sell a day, at what price,
+ *   with how many staff, and its daily profit in $
  */
-export function expectedProfit(town, sector, quality, profile, spec) {
-  const estimate = estimateCost(town, sector, quality, profile, 1, spec);
-  const makes = RECIPES[sector].makes;
-  const maxUnits = profile.size || Infinity;
+export function expectedLineProfit(town, profile, quality) {
+  const estimate = estimateCost(town, profile.recipe, quality, profile, 1);
+  const makes = RECIPES[profile.recipe].makes;
+  const maxUnits = Math.min(profile.maxOutput, profile.maxCrew * estimate.perWorker);
   const nonLabour = estimate.variable - estimate.labour;
   let units;
-  if (canExport(sector, quality) && !SERVICES.includes(makes)) {
+  if (canExport(makes, quality) && !isUtilityGood(makes)) {
     units = Math.min(maxUnits, estimate.perWorker);
-  } else if (FOOD_SECTORS.includes(sector)) {
-    units = Math.min(maxUnits, foodDemandAt(town, sector, quality, estimate.price, spec));
-  } else if (SERVICES.includes(makes)) {
+  } else if (SHOP_GOODS.includes(makes)) {
+    units = Math.min(maxUnits, foodDemandAt(town, profile, quality, estimate.price));
+  } else if (isUtilityGood(makes)) {
     units = Math.min(maxUnits, utilityDemandAt(town, makes, estimate.price));
   } else {
     units = Math.min(maxUnits, materialDemandAt(town, makes, quality, estimate.price));
   }
   const workers = Math.max(1, Math.ceil(units / estimate.perWorker - 1e-9));
   const profit = units * (estimate.price - nonLabour) - workers * expectedWage(town, profile);
-  return { quality, spec: spec || null, units, price: estimate.price, workers, profit };
+  return { units, price: estimate.price, workers, profit };
 }
 
 /**
- * How much food a new seller would sell a day at this price: each household's diet planner is offered it alongside
- * what it can already buy (and, for a café, its second product too).
+ * What a would-be business of one kind would earn a day at this quality: each of its lines' expected profit
+ * (expectedLineProfit), and their sum.
  *
  * @param {Town} town - the simulation state
- * @param {string} sector - the food sector
+ * @param {string} type - its entry in the business catalogue, e.g. 'cafe'
+ * @param {string|null} quality - the quality it would make
+ * @returns {{type: string, quality: (string|null), profit: number, lines: Object<string, object>}} its daily profit in
+ *   $, and each line's estimate (units, price, workers, profit) by line key
+ */
+export function expectedProfit(town, type, quality) {
+  const lines = {};
+  let profit = 0;
+  for (const lineSetup of BUSINESS_TYPES[type].lines) {
+    lines[lineSetup.key] = expectedLineProfit(town, lineSetup, quality);
+    profit += lines[lineSetup.key].profit;
+  }
+  return { type, quality, profit, lines };
+}
+
+/**
+ * How much food (or coffee) a new production line would sell a day at this price: each household's diet planner is
+ * offered it alongside what it can already buy.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} profile - the line's set-up from the business catalogue (its recipe and cuisine)
  * @param {string|null} quality - the quality it would sell
  * @param {number} price - its price per unit, in $
- * @param {string|null} [spec] - its speciality (restaurants), if any
- * @returns {number} units of its main product a day (second-product units count at their share of a main unit)
+ * @returns {number} units a day
  */
-export function foodDemandAt(town, sector, quality, price, spec) {
-  const good = RECIPES[sector].makes;
-  const meal = good === EATEN_OUT;
-  const probe = { spec };
-  const secondary = secondaryOf(probe);
-  const quality01 = satisfaction(quality);
-  const candidates = [{
-    key: 'candidate', sec: sector, quality, spec: spec || null, good, firm: {}, price, q: quality01, trip: 0,
-    portion: 1, home: !meal, out: meal, cuisine: meal ? cuisineOf(probe) : null, coffee: false, share: 1,
-  }];
-  if (secondary) {
-    candidates.push({
-      key: 'candidate2', sec: sector, quality, spec: spec || null, good: secondary.good, firm: {},
-      price: price * secondary.share, q: quality01, trip: 0, portion: 0, home: false, out: false, cuisine: null,
-      coffee: secondary.good === 'coffee', share: secondary.share, secondary: true,
-    });
-  }
+export function foodDemandAt(town, profile, quality, price) {
+  const good = RECIPES[profile.recipe].makes;
+  const candidate = {
+    key: 'candidate', good, quality, cuisine: lineCuisine(profile), firm: {}, price, q: satisfaction(quality),
+    trip: 0, ...tagsOf(good),
+  };
   let demand = 0;
   for (const household of households(town)) {
     const budget = household.needs.food && household.needs.food.budget;
     if (!budget) continue;
     const wants = household.wantsToday || todaysWants(town, household);
-    const options = [...foodOptions(town, household), ...candidates];
+    const options = [...foodOptions(town, household), candidate];
     const had = weightedUnitsBefore(household, wants);
     const plan = planFood(wants, had, options, household.portions, budget.total, foodMoneyValue(household));
     const units = plan.units;
-    demand += (units.candidate || 0) + (units.candidate2 || 0) * (secondary ? secondary.share : 0);
+    demand += units.candidate || 0;
   }
   return demand;
 }
@@ -314,21 +320,21 @@ export function foodDemandAt(town, sector, quality, price, spec) {
  * world is cheaper.
  *
  * @param {Town} town - the simulation state
- * @param {string} good - the utility's good ('power', 'water', 'transport'), also its sector
+ * @param {string} good - the utility good ('power', 'water', 'transport')
  * @param {number} price - its price per unit, in $
  * @returns {number} units a day it would sell
  */
 export function utilityDemandAt(town, good, price) {
   if (price > (importPrice(town, good) ?? Infinity)) return 0;
-  const cheaperSupply = sectorBusinesses(town, good)
+  const cheaperSupply = linesMaking(town, good)
     .filter(utility => utility.price < price)
     .reduce((total, utility) => total + (utility.capT || 0), 0);
   return Math.max(0, (town.svcDemand[good] || 0) - cheaperSupply);
 }
 
 /**
- * How much of a material a new local maker would sell a day at this quality and price: for each material line of each
- * local buyer (a production line), would it be that material line's cheapest source? Then it gets that material.
+ * How much of a material a new local maker would sell a day at this quality and price: for each ingredient of each
+ * local buyer (a production line), would it be that ingredient's cheapest source? Then it gets that ingredient.
  *
  * @param {Town} town - the simulation state
  * @param {string} material - the material good (e.g. 'produce')
@@ -338,21 +344,21 @@ export function utilityDemandAt(town, good, price) {
  */
 export function materialDemandAt(town, material, quality, price) {
   let demand = 0;
-  const buyers = LOCAL_MATERIALS[material].boughtBy.flatMap(sector => sectorBusinesses(town, sector));
+  const buyers = LOCAL_MATERIALS[material].usedFor.flatMap(product => linesMaking(town, product));
   for (const buyer of buyers) {
     const recipe = recipeOf(buyer);
     const labour = labourCostAtFullEfficiency(buyer, recipe);
     const other = otherInputsPerUnit(town, recipe);
     const speed = buyer.speed || 1;
-    const materialLines = linesOf(recipe, material);
+    const ingredients = ingredientsOf(recipe, material);
     const units = Math.max(buyer.servedEMA || 0, buyer.capT || 0);
-    const severalLines = materialLines.length > 1;
-    for (const materialLine of materialLines) {
-      const expect = materialLine.quality;
-      const need = materialLine.amount;
+    const severalIngredients = ingredients.length > 1;
+    for (const ingredient of ingredients) {
+      const expect = ingredient.quality;
+      const need = ingredient.amount;
       const qualityYield = inputYield(qualityIndex(quality) - qualityIndex(expect));
-      const effectiveYield = speed * (severalLines ? Math.min(1, qualityYield) : qualityYield);
-      const best = materialSources(town, material, expect, speed, labour, other, need, severalLines)[0];
+      const effectiveYield = speed * (severalIngredients ? Math.min(1, qualityYield) : qualityYield);
+      const best = materialSources(town, material, expect, speed, labour, other, need, severalIngredients)[0];
       if (qualityYield > 0 && (!best || (labour + other + need * price) / effectiveYield < best.unitCost)) {
         demand += units * need / Math.max(1e-9, buyer.eff || speed);
       }
@@ -362,15 +368,13 @@ export function materialDemandAt(town, material, quality, price) {
 }
 
 /**
- * The most profitable quality for a new business in this sector (expectedProfit at each quality it can open at).
+ * The most profitable quality for a new business of this kind (expectedProfit at each quality it opens at by itself).
  *
  * @param {Town} town - the simulation state
- * @param {string} sector - the sector
- * @param {object} profile - the business's set-up (from draftProfile)
- * @returns {object} the best expectedProfit result ({quality, spec, units, price, workers, profit})
+ * @param {string} type - its entry in the business catalogue
+ * @returns {object} the best expectedProfit result ({type, quality, profit, lines})
  */
-export function bestQuality(town, sector, profile) {
-  const qualities = SECTORS[sector].qualities || [null];
-  const estimates = qualities.map(quality => expectedProfit(town, sector, quality, profile));
+export function bestQuality(town, type) {
+  const estimates = selfOpeningQualities(type).map(quality => expectedProfit(town, type, quality));
   return estimates.sort((a, b) => b.profit - a.profit)[0];
 }

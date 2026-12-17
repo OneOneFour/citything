@@ -1,5 +1,5 @@
 {
- // Starting towns. 'default' is the one the page opens with. In each town, owners and landlords are 'world', 'occupant' (an owner-occupier) or 'household:N' (the Nth household, counting from 0); jobs name a business by its ref.
+ // Starting towns. 'default' is the one the page opens with. In each town, owners and landlords are 'world', 'occupant' (an owner-occupier) or 'household:N' (the Nth household, counting from 0); businesses name an entry of the business catalogue (type, in economy.jsonc); jobs name a business by its ref (the household works on its first production line).
  "default": "riverside",
  "towns": {
   "riverside": {
@@ -9,7 +9,7 @@
    "firms": [
     {
      "ref": "power",
-     "sector": "power",
+     "type": "power",
      "x": 0.3,
      "y": 0.08,
      "cash": 2500,
@@ -17,7 +17,7 @@
     },
     {
      "ref": "water",
-     "sector": "water",
+     "type": "water",
      "x": 0.5,
      "y": 0.08,
      "cash": 2500,
@@ -25,7 +25,7 @@
     },
     {
      "ref": "transport",
-     "sector": "transport",
+     "type": "transport",
      "x": 0.7,
      "y": 0.08,
      "cash": 2500,
@@ -33,7 +33,7 @@
     },
     {
      "ref": "logging",
-     "sector": "logging",
+     "type": "logging",
      "quality": "standard",
      "x": 0.86,
      "y": 0.24,
@@ -42,54 +42,49 @@
     },
     {
      "ref": "workshop",
-     "sector": "workshop",
+     "type": "workshop",
      "quality": "standard",
      "x": 0.7,
      "y": 0.34,
      "cash": 2000,
-     "exact": true,
      "owner": "household:5"
     },
     {
      "ref": "farm",
-     "sector": "farm",
+     "type": "farm",
      "quality": "standard",
      "x": 0.62,
      "y": 0.72,
      "cash": 2000,
-     "exact": true,
      "owner": "world"
     },
     {
      "ref": "orchard",
-     "sector": "farm",
+     "type": "farm",
      "quality": "good",
      "x": 0.8,
      "y": 0.62,
      "cash": 2000,
-     "exact": true,
      "owner": "household:6"
     },
     {
      "ref": "grocery",
-     "sector": "grocery",
+     "type": "grocery",
      "quality": "standard",
      "x": 0.48,
      "y": 0.88,
      "cash": 2000,
      "taste": 0,
-     "exact": true,
      "owner": "household:2"
     },
     {
      "ref": "diner",
-     "sector": "restaurant",
+     "type": "diner",
      "quality": "good",
      "x": 0.52,
      "y": 0.5,
      "cash": 2000,
      "taste": 0.25,
-     "exact": true,
      "owner": "household:0"
     }
    ],
@@ -430,7 +425,7 @@
    "firms": [
     {
      "ref": "power",
-     "sector": "power",
+     "type": "power",
      "x": 0.3,
      "y": 0.08,
      "cash": 1600,
@@ -438,7 +433,7 @@
     },
     {
      "ref": "water",
-     "sector": "water",
+     "type": "water",
      "x": 0.5,
      "y": 0.08,
      "cash": 1600,
@@ -446,7 +441,7 @@
     },
     {
      "ref": "transport",
-     "sector": "transport",
+     "type": "transport",
      "x": 0.7,
      "y": 0.08,
      "cash": 1600,
@@ -454,7 +449,7 @@
     },
     {
      "ref": "logging",
-     "sector": "logging",
+     "type": "logging",
      "quality": "standard",
      "x": 0.78,
      "y": 0.28,
@@ -463,24 +458,22 @@
     },
     {
      "ref": "diner",
-     "sector": "restaurant",
+     "type": "diner",
      "quality": "good",
      "x": 0.5,
      "y": 0.5,
      "cash": 1000,
      "taste": 0.25,
-     "exact": true,
      "owner": "household:0"
     },
     {
      "ref": "grocery",
-     "sector": "grocery",
+     "type": "grocery",
      "quality": "standard",
      "x": 0.5,
      "y": 0.87,
      "cash": 1000,
      "taste": 0,
-     "exact": true,
      "owner": "household:2"
     }
    ],

@@ -1,20 +1,19 @@
 // business.js: Businesses' slow decisions: each production line's wage, hiring, pay cuts and layoffs; the business's
 // closing (and reopening); and new businesses opening. A business's lines decide separately, but share one till: a line
-// that loses money cuts pay and lays off, while only the business as a whole goes bankrupt.
+// that loses money cuts pay and lays off, while only the business as a whole closes, by a daily chance once in debt.
 
 import { formatPrice, percent } from './util.js';
 import {
-  FOOD_SECTORS, LOCAL_MATERIALS, RECIPES, SECTORS, SERVICES, SETTINGS, SPECS, isExporter, isLocalOnly, kindLabel,
-  productOf, maxWorkersOf, recipeOf,
+  BUSINESS_TYPES, GOODS, RECIPES, ROLES, SETTINGS, educationOf, isExporter, isLocalOnly, maxWorkersOf, productOf, recipeOf,
+  selfOpeningQualities, typeMakesLabel, typeProducts,
 } from './config.js';
 import { exportPrice } from './world.js';
-import { draftProfile, newBusiness, openingPrice } from './town.js';
+import { newBusiness, openingPrice } from './town.js';
 import {
-  cachedQuery, decide, businesses, freeHomes, households, isOpen, isService, localInvestor, log, occupants,
-  productionLines, sectorBusinesses, staffCount, staffOf, unemployedCount, vacancies, wealth,
+  cachedQuery, decide, businesses, freeHomes, households, isOpen, isUtility, linesMaking, localInvestor, log,
+  occupants, productionLines, staffCount, staffOf, unemployedCount, vacancies, wealth,
 } from './queries.js';
 import { pay, spend } from './ledger.js';
-import { sameKind } from './choice.js';
 import { reconsiderJob } from './households.js';
 import { WANTS } from './food.js';
 import { bestQuality, expectedProfit } from './pricing.js';
@@ -22,16 +21,20 @@ import { bestQuality, expectedProfit } from './pricing.js';
 // --- wages
 
 /**
- * The lowest wage any production line in town pays (counting only lines with staff), or null if nobody works here.
+ * The lowest wage paid in town to workers whose role needs a given education level (counting only open lines with
+ * staff), or null if nobody at that level works here.
  *
  * @param {Town} town - the simulation state
- * @returns {number|null} the lowest daily wage, in $, or null if nobody works here
+ * @param {number} education - the education level (0 = no qualifications)
+ * @returns {number|null} the lowest daily wage, in $, or null if nobody at that level works here
  */
-export function lowestWage(town) {
-  return cachedQuery(town, 'lowestWage', function () {
+export function lowestWage(town, education) {
+  return cachedQuery(town, 'lowestWage|' + education, function () {
     let lowest = Infinity;
     for (const line of productionLines(town)) {
-      if (isOpen(line) && staffCount(town, line) > 0) lowest = Math.min(lowest, line.wage);
+      if (isOpen(line) && staffCount(town, line) > 0 && educationOf(line) === education) {
+        lowest = Math.min(lowest, line.wage);
+      }
     }
     return isFinite(lowest) ? lowest : null;
   });
@@ -57,24 +60,63 @@ export function typicalWage(town) {
 }
 
 /**
- * What a new business offers at first: startBelowLowest under the lowest wage in town. When people are out of work
- * those jobs fill at that offer, so wages drift down; when nobody takes them, the offer rises in steps.
+ * What a new production line offers at first: startBelowLowest under the lowest wage paid in town to workers whose
+ * role needs the same education. When people are out of work those jobs fill at that offer, so wages drift down; when
+ * nobody takes them, the offer rises in steps.
  *
  * @param {Town} town - the simulation state
- * @returns {number|null} the starting daily wage, in $, or null if nobody works here yet
+ * @param {number} education - the education level its role needs (0 = no qualifications)
+ * @returns {number|null} the starting daily wage, in $, or null if nobody at that level works here yet
  */
-export function startingOffer(town) {
-  const lowest = lowestWage(town);
+export function startingOffer(town, education) {
+  const lowest = lowestWage(town, education);
   if (lowest == null) return null;
   return lowest * (1 - SETTINGS.wages.startBelowLowest);
 }
 
 /**
- * What a new business expects to end up paying: the town's typical wage (its sector's base wage until anyone works
+ * An education level in plain words: 0 is "no qualifications".
+ *
+ * @param {number} education - the education level
+ * @returns {string} e.g. 'no qualifications'
+ */
+export function educationLabel(education) {
+  if (education === 0) return 'no qualifications';
+  return `education level ${education}`;
+}
+
+/**
+ * Sets a new production line's first wage offer and records why: startBelowLowest under the lowest wage paid in town
+ * to workers with its role's education, or, if nobody at that level works here, its base wage from the catalogue.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the new line
+ * @returns {void}
+ */
+function setFirstOffer(town, line) {
+  const education = educationOf(line);
+  const offer = startingOffer(town, education);
+  const workers = `workers with ${educationLabel(education)}`;
+  const role = ROLES[line.profile.role].label.toLowerCase();
+  if (offer == null) {
+    line.wage = line.profile.baseWage;
+    decide(town, line, `${line.profile.label}: offers a ${role} its base wage of $${Math.round(line.wage)} a day, ` +
+      `since no ${workers} work in town yet`);
+    return;
+  }
+  line.wage = offer;
+  const below = percent(SETTINGS.wages.startBelowLowest);
+  const lowest = Math.round(lowestWage(town, education));
+  decide(town, line, `${line.profile.label}: offers a ${role} $${Math.round(offer)} a day, ${below} under the lowest ` +
+    `wage paid in town to ${workers} ($${lowest})`);
+}
+
+/**
+ * What a new production line expects to end up paying: the town's typical wage (its own base wage until anyone works
  * here).
  *
  * @param {Town} town - the simulation state
- * @param {object} profile - the business's set-up (from draftProfile); its baseWage is the fallback
+ * @param {object} profile - the line's set-up from the business catalogue; its baseWage is the fallback
  * @returns {number} the expected daily wage, in $
  */
 export function expectedWage(town, profile) {
@@ -100,8 +142,7 @@ export function roundForText(x) {
  * its own figures.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line employing them (the inspector passes a business, read through its
- *   compatibility layer)
+ * @param {ProductionLine} line - the production line employing them
  * @param {number} [workerCount] - how many staff to share it over (default: the staff it has or wants, at least 1)
  * @returns {number} the highest daily wage it can afford, in $ (Infinity if it has no costs yet or needs no labour)
  */
@@ -112,7 +153,7 @@ export function affordableWage(town, line, workerCount) {
   const nonLabourCost = cost.total - (cost.parts.labour || 0);
   const perWorker = (line.eff || line.speed || 1) / recipe.labour;
   const workers = workerCount || Math.max(1, line.wanted, staffOf(town, line).length);
-  const canMake = Math.min(line.profile.size || Infinity, workers * perWorker);
+  const canMake = Math.min(line.profile.maxOutput, workers * perWorker);
   let sells;
   let price = line.price;
   if (isExporter(line)) {
@@ -133,8 +174,8 @@ export function affordableWage(town, line, workerCount) {
 // --- a business's daily decisions
 
 /**
- * A business's decisions for the day, in order: a closed one may reopen or disappear; an open one ages, counts its days
- * of losses, lets each production line make its own decisions (lineDecisions), may go bankrupt, and records each
+ * A business's decisions for the day, in order: a closed one may reopen or disappear; an open one ages, lets each
+ * production line make its own decisions (lineDecisions), may close if it is in debt (considerClosing), and records each
  * line's status.
  *
  * @param {Town} town - the simulation state
@@ -147,17 +188,15 @@ export function businessDecisions(town, business) {
     return;
   }
   business.age++;
-  business.lossDays = business.profitEMA < 0 ? business.lossDays + 1 : 0;
 
   // each line's staff today; lineDecisions edits these lists in place as people leave
   const staffByLine = new Map();
   for (const line of business.lines) {
     const staff = staffOf(town, line);
     staffByLine.set(line, staff);
-    const closed = lineDecisions(town, line, staff);
-    if (closed) return;
+    lineDecisions(town, line, staff);
   }
-  considerBankruptcy(town, business);
+  considerClosing(town, business);
   for (const line of business.lines) {
     line.status = statusOf(town, line, staffByLine.get(line));
   }
@@ -168,14 +207,13 @@ export function businessDecisions(town, business) {
  * and lays off.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line deciding
+ * @param {ProductionLine} line - the production line deciding
  * @param {Array<Household>} staff - its staff today; edited in place as people leave
- * @returns {boolean} true if the business closed (and so makes no more decisions today)
+ * @returns {void}
  */
 export function lineDecisions(town, line, staff) {
   if (line.wanted > staff.length) {
-    const closed = setWageWhileHiring(town, line, staff);
-    if (closed) return true;
+    setWageWhileHiring(town, line, staff);
   } else {
     line.vacantDays = 0;
     cutPayIfNeeded(town, line, staff);
@@ -186,7 +224,6 @@ export function lineDecisions(town, line, staff) {
   if (staff.length === 0) line.wanted = 1;      // with no staff at all, it starts again from one worker
   considerMakingLess(town, line, staff);
   considerLayoff(town, line, staff, short);
-  return false;
 }
 
 /**
@@ -200,7 +237,7 @@ export function lineDecisions(town, line, staff) {
 function decideWhileClosed(town, business) {
   business.closedDays = (business.closedDays || 0) + 1;
   const reopen = SETTINGS.world.loggingReopen;
-  const logging = business.lines.some(line => line.sector === 'logging');
+  const logging = business.type === 'logging';
   if (
     logging &&
     business.closedDays > reopen.afterClosedDays &&
@@ -210,7 +247,6 @@ function decideWhileClosed(town, business) {
     business.open = true;
     business.closedDays = 0;
     business.age = 0;
-    business.lossDays = 0;
     business.profitEMA = 0;
     // its lines start afresh too
     for (const line of business.lines) {
@@ -227,12 +263,13 @@ function decideWhileClosed(town, business) {
 
 /**
  * Wages while hiring: the pricing rule from the buyer's side. A job left unfilled means labour is scarce, so the
- * line's wage rises. A job nobody takes for long enough is withdrawn; a business nobody will work at at all closes.
+ * line's wage rises, up to what it can afford. A line with some staff withdraws a job nobody takes for long enough; a
+ * line with none never gives up (and never closes its business): it keeps the job open.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - a production line that wants more staff than it has
+ * @param {ProductionLine} line - a production line that wants more staff than it has
  * @param {Array<Household>} staff - its staff today
- * @returns {boolean} true if the business closed (and so makes no more decisions today)
+ * @returns {void}
  */
 function setWageWhileHiring(town, line, staff) {
   const wages = SETTINGS.wages;
@@ -266,13 +303,6 @@ function setWageWhileHiring(town, line, staff) {
     line.vacantDays = 0;
     decide(town, line, `Stopped trying to hire: the job went unfilled for ${wages.giveUpAfterDays} days`);
   }
-  // the business closes only when no one works on any of its lines
-  const nobodyAtTheBusiness = staffOf(town, line.business).length === 0;
-  if (staff.length === 0 && nobodyAtTheBusiness && line.vacantDays > wages.giveUpAfterDays && line.open) {
-    closeBusiness(town, line.business, `no one would work there for ${wages.giveUpAfterDays} days`);
-    return true;
-  }
-  return false;
 }
 
 /**
@@ -282,14 +312,14 @@ function setWageWhileHiring(town, line, staff) {
  * the whole line, that's what "letting people go and re-advertising cheaper" amounts to.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - a production line with all the staff it wants
+ * @param {ProductionLine} line - a production line with all the staff it wants
  * @param {Array<Household>} staff - its staff today; refilled in place with whoever stays after a cut
  * @returns {void}
  */
 function cutPayIfNeeded(town, line, staff) {
   const wages = SETTINGS.wages;
   const breakEven = affordableWage(town, line) / (1 - wages.keepShare);
-  const floor = startingOffer(town) ?? 0;
+  const floor = startingOffer(town, educationOf(line)) ?? 0;
   const losingOrOverpaying = line.profitEMA < 0 || line.wage > breakEven;
   if (
     staff.length &&
@@ -322,11 +352,11 @@ function cutPayIfNeeded(town, line, staff) {
  * in town, so a utility then hires quickly and doesn't lay anyone off.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line to ask about
+ * @param {ProductionLine} line - the production line to ask about
  * @returns {boolean} true for a utility's line whose good the town can't fully get today
  */
 function townIsShortOf(town, line) {
-  return isService(line) && (town.avail[line.sector] ?? 1) < 0.999;
+  return isUtility(line) && (town.avail[productOf(line)] ?? 1) < 0.999;
 }
 
 /**
@@ -337,7 +367,7 @@ function townIsShortOf(town, line) {
  * business has the cash.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line deciding
+ * @param {ProductionLine} line - the production line deciding
  * @param {Array<Household>} staff - its staff today
  * @param {boolean} short - whether the town is short of what it makes (townIsShortOf)
  * @returns {void}
@@ -347,7 +377,7 @@ function considerHiring(town, line, staff, short) {
   const labourBound = line.limitBy === 'labour';
   const busy = line.unmetEMA > SETTINGS.pricing.soldOutAbove * (line.capEMA || 1);
   const earning = line.profitEMA > hiring.profitShareOfWage * line.wage && (line.util ?? 1) > hiring.minUse;
-  const nearFull = isService(line) && line.servedEMA > hiring.utilityFullAbove * (line.capEMA || Infinity);
+  const nearFull = isUtility(line) && line.servedEMA > hiring.utilityFullAbove * (line.capEMA || Infinity);
   const wouldSellMore = busy || nearFull || (isExporter(line) && earning);
   const notLosingMoney = line.profitEMA >= 0 || (busy && line.cost && line.price > line.cost.total);
   const chance = short ? hiring.shortageDailyChance : hiring.dailyChance;
@@ -381,7 +411,7 @@ function considerHiring(town, line, staff, short) {
  * at the outside price less a unit's inputs it's worth less than the wage.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line deciding
+ * @param {ProductionLine} line - the production line deciding
  * @param {Array<Household>} staff - its staff today
  * @returns {string|null} the reason, for its decision log, or null if it should keep everyone
  */
@@ -409,7 +439,7 @@ function reasonToMakeLess(town, line, staff) {
  * list, so the rest of today's decisions (and the status line) count only the staff who are left.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line employing them
+ * @param {ProductionLine} line - the production line employing them
  * @param {Array<Household>} staff - today's staff list for this line; edited in place
  * @returns {Household} the worker who was let go
  */
@@ -427,7 +457,7 @@ function letLastWorkerGo(town, line, staff) {
  * One at a time, gently: only on a dailyChance.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line deciding
+ * @param {ProductionLine} line - the production line deciding
  * @param {Array<Household>} staff - its staff today; the worker let go is removed from the end
  * @returns {void}
  */
@@ -446,7 +476,7 @@ function considerMakingLess(town, line, staff) {
  * deepen the shortage, which holds back every business; its price is rising instead).
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line deciding
+ * @param {ProductionLine} line - the production line deciding
  * @param {Array<Household>} staff - its staff today; the worker laid off is removed from the end
  * @param {boolean} short - whether the town is short of what it makes (townIsShortOf)
  * @returns {void}
@@ -467,17 +497,34 @@ function considerLayoff(town, line, staff, short) {
 }
 
 /**
- * Bankruptcy: a month of losses and deep in debt (the business as a whole, with all its lines). A closed utility's
- * customers buy from outside instead.
+ * The daily chance a business closes: none while its cash is above zero; once in debt, perCapital × (debt ÷ the
+ * capital it opened with), at most maxDaily. More capital at opening gives a longer cushion before it gets into debt,
+ * and makes the same debt less of a risk.
+ *
+ * @param {Business} business - the business
+ * @returns {number} the chance of closing today, from 0 to maxDaily
+ */
+export function closingChance(business) {
+  const closing = SETTINGS.closing;
+  if (!(business.cash < 0)) return 0;
+  const debtShare = -business.cash / Math.max(1, business.openingCost);
+  return Math.min(closing.maxDaily, closing.perCapital * debtShare);
+}
+
+/**
+ * Closing (the business as a whole, with all its lines): once in debt, a daily chance that grows with the debt
+ * (closingChance). A closed utility's customers buy from outside instead.
  *
  * @param {Town} town - the simulation state
  * @param {Business} business - the business deciding
  * @returns {void}
  */
-function considerBankruptcy(town, business) {
-  const closing = SETTINGS.closing;
-  if (business.cash < closing.cashBelow && business.lossDays > closing.lossDays && business.age > closing.minAgeDays) {
-    closeBusiness(town, business, `a month of losses and over $${Math.round(-closing.cashBelow)} in debt`);
+function considerClosing(town, business) {
+  const chance = closingChance(business);
+  if (chance > 0 && town.rng() < chance) {
+    const debt = -business.cash;
+    const capital = business.openingCost;
+    closeBusiness(town, business, `$${Math.round(debt)} in debt, ${percent(debt / capital)} of the $${capital} it opened with`);
   }
 }
 
@@ -485,7 +532,7 @@ function considerBankruptcy(town, business) {
  * The one-line status the inspector shows for a production line.
  *
  * @param {Town} town - the simulation state
- * @param {Line} line - the production line
+ * @param {ProductionLine} line - the production line
  * @param {Array<Household>} staff - its staff
  * @returns {string} the status text
  */
@@ -502,30 +549,25 @@ function statusOf(town, line, staff) {
 
 // --- new businesses
 //
-// Shops and restaurants open when a kind has none, or when every one of a quality is full, fully staffed and still
-// turning people away. Shops, restaurants and local material makers (farms) also open, occasionally, when a quality
-// nobody in town makes looks profitable: judged by expectedProfit, i.e. by asking the buyers' own rules what they'd
-// buy.
+// Kinds of business marked opensBySelf in the catalogue open by themselves: when nobody in town sells meals (which
+// can't be imported), when every business of a kind and quality keeps selling out at full crew, and, occasionally,
+// when a quality of a kind nobody in town runs looks profitable: judged by expectedProfit (summed over the kind's
+// lines), i.e. by asking the buyers' own rules what they'd buy.
 
-// sectors that open by themselves: food, utilities, and makers of a material that in-town sellers buy (farms)
-export const SELF_OPENING_SECTORS = [
-  ...FOOD_SECTORS,
-  ...Object.values(LOCAL_MATERIALS)
-    .filter(material => material.boughtBy.some(buyer => isLocalOnly(RECIPES[buyer].makes)))
-    .map(material => material.madeBy),
-  ...SERVICES,
-];
+// the kinds of business that open by themselves
+export const SELF_OPENING_TYPES = Object.keys(BUSINESS_TYPES).filter(type => BUSINESS_TYPES[type].opensBySelf);
+
+// goods households need that can't be imported (meals): when nobody in town sells one, someone soon steps in
+export const NEEDED_LOCAL_GOODS = Object.keys(GOODS).filter(good => GOODS[good].meets && isLocalOnly(good));
 
 /**
- * Opens new businesses where the town needs them, sector by sector (SELF_OPENING_SECTORS): a local-only good nobody makes,
- * a kind whose businesses all keep selling out, or a kind nobody makes that looks profitable. Only if someone could
- * work there.
+ * Opens new businesses where the town needs them: a needed local-only good nobody sells, a kind whose businesses all
+ * keep selling out, or a kind nobody runs that looks profitable. Only if someone could work there.
  *
  * @param {Town} town - the simulation state
  * @returns {void}
  */
 export function openNewBusinesses(town) {
-  const entry = SETTINGS.entry;
   // only if someone could work there: people out of work plus room for newcomers, beyond the jobs already open
   const outOfWork = households(town).filter(household => !household.job).length;
   const roomForNewcomers = freeHomes(town).reduce((total, home) => total + home.cap - occupants(town, home), 0);
@@ -534,92 +576,123 @@ export function openNewBusinesses(town) {
     .reduce((total, line) => total + line.wanted - staffOf(town, line).length, 0);
   if (free <= openJobs) return;
 
-  for (const sector of SELF_OPENING_SECTORS) {
-    // the open lines already in this sector (as they were before any opened in this pass)
-    const existing = sectorBusinesses(town, sector);
-    // a local-only good (meals) nobody in town makes can't be bought anywhere, so someone soon steps in; anything else
-    // can be imported, so a business opens only when it looks profitable (the missing-quality check below)
-    const localOnly = isLocalOnly(RECIPES[sector].makes);
-    if (localOnly && !existing.length) {
-      if (households(town).length > entry.minHouseholds && town.rng() < entry.noneDailyChance) {
-        openBusiness(town, sector, 'because the town has none');
-      }
-      continue;
-    }
-    openWhereSoldOut(town, sector, existing);
-    openMissingKind(town, sector, existing);
+  // the goods nobody sells yet (as it was before any opened in this pass)
+  const unsold = NEEDED_LOCAL_GOODS.filter(good => !linesMaking(town, good).length);
+  for (const good of unsold) {
+    openWhereNoneSold(town, good);
+  }
+  for (const type of SELF_OPENING_TYPES) {
+    // a kind that would sell a needed good nobody sells is left to openWhereNoneSold today
+    if (typeProducts(type).some(good => unsold.includes(good))) continue;
+    const existing = businesses(town).filter(business => business.open && business.type === type);
+    openWhereSoldOut(town, type, existing);
+    openMissingKind(town, type, existing);
   }
 }
 
 /**
- * Businesses that sell only in town: when every line of a quality (and speciality) keeps selling out at full staff,
- * another business opens.
+ * A good households need that can't be imported (meals), and nobody in town sells: soon (noneDailyChance a day), the
+ * most profitable kind and quality of business that sells it opens.
  *
  * @param {Town} town - the simulation state
- * @param {string} sector - the sector to look at
- * @param {Array<Line>} existing - its open production lines
+ * @param {string} good - the good nobody sells, e.g. 'meals'
  * @returns {void}
  */
-function openWhereSoldOut(town, sector, existing) {
+function openWhereNoneSold(town, good) {
   const entry = SETTINGS.entry;
-  const kindKeys = new Set(existing.filter(line => !isExporter(line))
-    .map(line => line.quality + '|' + (line.spec || '')));
-  for (const kindKey of kindKeys) {
-    const [quality, specKey] = kindKey.split('|');
-    const sameKindLines = existing.filter(line => sameKind(line, quality, specKey || null));
-    const turnedAway = sameKindLines.reduce((total, line) => total + line.unmetEMA, 0);
-    const capacity = sameKindLines.reduce((total, line) => total + line.capEMA, 0);
-    if (
-      turnedAway > entry.soldOutShare * Math.max(capacity, 1) &&
-      sameKindLines.every(line => line.wanted >= maxWorkersOf(line)) &&
-      town.rng() < entry.dailyChance
-    ) {
-      openBusiness(town, sector, 'because the existing ones keep selling out', quality, undefined, specKey || null);
+  if (households(town).length <= entry.minHouseholds || town.rng() >= entry.noneDailyChance) return;
+  const estimates = [];
+  for (const type of SELF_OPENING_TYPES) {
+    if (!typeProducts(type).includes(good)) continue;
+    for (const quality of selfOpeningQualities(type)) {
+      estimates.push(expectedProfit(town, type, quality));
+    }
+  }
+  if (!estimates.length) return;
+  const best = estimates.sort((a, b) => b.profit - a.profit)[0];
+  openBusiness(town, best.type, `because no one in town sells ${GOODS[good].label.toLowerCase()}`, best.quality);
+}
+
+/**
+ * Businesses that sell only in town: when, for one of its lines, every business of a kind and quality keeps selling
+ * out on that line with a full crew, another business of that kind opens.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} type - the kind of business, e.g. 'cafe'
+ * @param {Array<Business>} existing - the open businesses of that kind
+ * @returns {void}
+ */
+function openWhereSoldOut(town, type, existing) {
+  const entry = SETTINGS.entry;
+  const qualities = new Set(existing.filter(business => !business.lines.some(isExporter))
+    .map(business => business.quality));
+  for (const quality of qualities) {
+    const sameKind = existing.filter(business => business.quality === quality);
+    const soldOut = BUSINESS_TYPES[type].lines.some(function (lineSetup) {
+      const lines = sameKind.map(business => business.lines.find(line => line.key === lineSetup.key));
+      const turnedAway = lines.reduce((total, line) => total + line.unmetEMA, 0);
+      const capacity = lines.reduce((total, line) => total + line.capEMA, 0);
+      const fullCrews = lines.every(line => line.wanted >= maxWorkersOf(line));
+      return turnedAway > entry.soldOutShare * Math.max(capacity, 1) && fullCrews;
+    });
+    if (soldOut && town.rng() < entry.dailyChance) {
+      openBusiness(town, type, 'because the existing ones keep selling out', quality);
     }
   }
 }
 
 /**
- * Kinds nobody makes: each quality the sector opens at, plus each speciality at its qualities (restaurants). Now and
- * then, the most profitable missing kind opens, if it would earn enough compared with the wage.
+ * Qualities of a kind nobody in town runs (of those it opens at by itself). Now and then, the most profitable missing
+ * quality opens, if it would earn enough compared with the wage.
  *
  * @param {Town} town - the simulation state
- * @param {string} sector - the sector to look at
- * @param {Array<Line>} existing - its open production lines
+ * @param {string} type - the kind of business, e.g. 'noodle'
+ * @param {Array<Business>} existing - the open businesses of that kind
  * @returns {void}
  */
-function openMissingKind(town, sector, existing) {
+function openMissingKind(town, type, existing) {
   const entry = SETTINGS.entry;
-  const setup = SECTORS[sector];
-  const kinds = [];
-  for (const quality of setup.qualities || [null]) kinds.push({ quality, spec: null });
-  for (const [spec, qualities] of Object.entries(setup.specs || {})) {
-    for (const quality of qualities) kinds.push({ quality, spec });
-  }
-  const missing = kinds.filter(kind => !existing.some(line => sameKind(line, kind.quality, kind.spec)));
+  const missing = selfOpeningQualities(type)
+    .filter(quality => !existing.some(business => business.quality === quality));
   if (missing.length && town.rng() < entry.newQualityDailyChance) {
-    const profile = draftProfile(town, sector, false);
-    const estimates = missing.map(kind => expectedProfit(town, sector, kind.quality, profile, kind.spec));
+    const estimates = missing.map(quality => expectedProfit(town, type, quality));
     const best = estimates.sort((a, b) => b.profit - a.profit)[0];
-    if (best.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, profile)) {
-      const kindText = kindLabel(best.quality, RECIPES[sector].makes, best.spec);
-      const why = wantReason(town, best.spec) ||
-        `because no one in town makes ${kindText}: about ${best.units.toFixed(1)} a day would sell at ` +
-        `${formatPrice(best.price)}`;
-      openBusiness(town, sector, why, best.quality, profile, best.spec);
+    const firstLine = BUSINESS_TYPES[type].lines[0];
+    if (best.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, firstLine)) {
+      const why = wantReason(town, type) ||
+        `because no one in town makes ${typeMakesLabel(type, best.quality)}: ${expectedSalesText(best)} would sell`;
+      openBusiness(town, type, why, best.quality);
     }
   }
 }
 
 /**
- * A speciality opens to serve a want: "because 8 households want Asian food and nobody sells it".
+ * What a would-be business expects to sell, line by line: "about 12.5 meals a day at $20.10 and 30.0 cups a day at
+ * $3.20".
+ *
+ * @param {object} estimate - an expectedProfit result
+ * @returns {string} the text
+ */
+export function expectedSalesText(estimate) {
+  const parts = [];
+  for (const lineKey in estimate.lines) {
+    const lineEstimate = estimate.lines[lineKey];
+    const lineSetup = BUSINESS_TYPES[estimate.type].lines.find(setup => setup.key === lineKey);
+    const good = RECIPES[lineSetup.recipe].makes;
+    parts.push(`${lineEstimate.units.toFixed(1)} ${GOODS[good].unit}s a day at ${formatPrice(lineEstimate.price)}`);
+  }
+  return 'about ' + parts.join(' and ');
+}
+
+/**
+ * A kind of business opens to serve a want: "because 8 households want Asian food and nobody sells it".
  *
  * @param {Town} town - the simulation state
- * @param {string|null} spec - the speciality's key (in SPECS), or null for none
- * @returns {string|null} the reason, or null if the speciality fills no want or nobody wants it today
+ * @param {string} type - the kind of business (its catalogue entry's fills names the want)
+ * @returns {string|null} the reason, or null if it fills no want or nobody wants it today
  */
-export function wantReason(town, spec) {
-  const wantKey = spec && SPECS[spec].fills;
+export function wantReason(town, type) {
+  const wantKey = BUSINESS_TYPES[type].fills;
   if (!wantKey) return null;
   const wanting = households(town).filter(household => (household.wantsToday || [])
     .some(want => want.key === wantKey && want.amount > 1e-6)).length;
@@ -676,46 +749,43 @@ export function closeBusiness(town, business, why) {
 }
 
 /**
- * Opens a new business (with its one production line) on the first free business spot. A local household invests if
- * one is rich enough; otherwise an outside company does, and the profits leave town. Unless told, a new business picks
- * the quality with the best expected profit.
+ * Opens a new business of one kind (with a production line for each line of its catalogue entry) on the first free
+ * business spot. A local household invests the entry's opening cost if one is rich enough; otherwise an outside company
+ * does, and the profits leave town. Unless told, a new business picks the quality with the best expected profit.
  *
  * @param {Town} town - the simulation state
- * @param {string} sector - the sector to open in
- * @param {string} why - the reason, for the logs ("because the town has none")
- * @param {string|null} [quality] - the quality to make (undefined: pick the most profitable)
- * @param {object} [profile] - the business's set-up (default: a new one from draftProfile)
- * @param {string|null} [spec] - the speciality (restaurants), if any
+ * @param {string} type - its entry in the business catalogue, e.g. 'cafe'
+ * @param {string} why - the reason, for the logs ("because no one in town sells meals")
+ * @param {string|null} [quality] - the quality to make (undefined: pick the most profitable; null for a business
+ *   without a quality)
  * @returns {Business|null} the new business, or null if there's no space for one
  */
-export function openBusiness(town, sector, why, quality, profile, spec) {
+export function openBusiness(town, type, why, quality) {
   const taken = businesses(town).map(business => business.x + ',' + business.y);
   const spot = town.town.businessSpots.find(point => !taken.includes(point[0] + ',' + point[1]));
   if (!spot) {
     log(town, 'There’s no space left for another business.', 'warn');
     return null;
   }
-  if (!profile) profile = draftProfile(town, sector, false);
   let estimate;
-  if (quality !== undefined && (quality || SECTORS[sector].service)) {
-    estimate = expectedProfit(town, sector, quality, profile, spec);
+  if (quality !== undefined) {
+    estimate = expectedProfit(town, type, quality);
   } else {
-    estimate = bestQuality(town, sector, profile);
+    estimate = bestQuality(town, type);
   }
-  const business = newBusiness(town, sector, {
-    x: spot[0], y: spot[1], cash: 0, wanted: 1, quality: estimate.quality, profile, spec: estimate.spec || null,
+  const business = newBusiness(town, type, {
+    x: spot[0], y: spot[1], cash: 0, wanted: 1, quality: estimate.quality,
   });
-  const line = business.lines[0];
-  line.price = openingPrice(town, line);
-  line.priceLogged = line.price;
-  line.expectUnits = estimate.units;
-  const offer = startingOffer(town);
-  if (offer != null) line.wage = offer;   // it starts low: below the lowest wage in town
+  for (const line of business.lines) {
+    setFirstOffer(town, line);   // it starts low: below the lowest wage paid in town at its education level
+    line.price = openingPrice(town, line);
+    line.priceLogged = line.price;
+    line.expectUnits = estimate.lines[line.key].units;
+  }
 
-  const capital = profile.openingCost || 0;
-  const what = `making ${kindLabel(business.quality, RECIPES[sector].makes, line.spec)}`;
-  const plan = `Expected about ${estimate.units.toFixed(1)} a day at ${formatPrice(estimate.price)}, ` +
-    `$${Math.round(estimate.profit)} a day after costs`;
+  const capital = business.openingCost;
+  const what = `making ${typeMakesLabel(type, business.quality)}`;
+  const plan = `Expected ${expectedSalesText(estimate)}, $${Math.round(estimate.profit)} a day after costs`;
   const investor = localInvestor(town, capital * SETTINGS.entry.localInvestorWealthMultiple);
   if (investor) {
     spend(town, investor, business.id, capital, 'investment');
