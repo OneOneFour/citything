@@ -1,23 +1,158 @@
 // util.js: Small generic helpers: the random number generator, the JSONC parser, sums and number formatting.
 
-export function makeRng(seed){let s=seed>>>0||1;return()=>{s^=s<<13;s>>>=0;s^=s>>17;s^=s<<5;s>>>=0;return s/4294967296;};}
+/**
+ * A seeded random number generator (xorshift32), so a run with the same seed plays out the same way every time.
+ * The bit operations here are the algorithm itself, working on a 32-bit unsigned state.
+ *
+ * @param {number} seed - any number; it is turned into a 32-bit unsigned integer (0 becomes 1)
+ * @returns {function(): number} a function returning the next random number in [0, 1) each time it is called
+ */
+export function makeRng(seed) {
+  let state = (seed >>> 0) || 1;
 
-// The config files are JSON with comments (// and /* */) and trailing commas. In the page, build.py has already parsed them.
-export function parseJsonc(text){
-  let out='', i=0;
-  const skipGap=j=>{ for(;;){ while(j<text.length && /\s/.test(text[j])) j++;
-    if(text.startsWith('//',j)){ while(j<text.length && text[j]!=='\n') j++; } else if(text.startsWith('/*',j)){ const e=text.indexOf('*/',j+2); j=e<0?text.length:e+2; } else return j; } };
-  while(i<text.length){
-    const c=text[i];
-    if(c==='"'){ let j=i+1; while(j<text.length && text[j]!=='"') j+= text[j]==='\\' ? 2 : 1; out+=text.slice(i,j+1); i=j+1; continue; }
-    if(text.startsWith('//',i) || text.startsWith('/*',i)){ i=skipGap(i); out+=' '; continue; }
-    if(c===','){ const j=skipGap(i+1); if(text[j]==='}'||text[j]===']'){ i=j; continue; } }   // a trailing comma
-    out+=c; i++;
+  /**
+   * Advances the generator one step.
+   *
+   * @returns {number} the next random number in [0, 1)
+   */
+  function nextRandom() {
+    state ^= state << 13;
+    state >>>= 0;
+    state ^= state >> 17;
+    state ^= state << 5;
+    state >>>= 0;
+    return state / 4294967296;
+  }
+
+  return nextRandom;
+}
+
+/**
+ * Parses the config files, which are JSON with comments (// and /* *\/) and trailing commas. The comments and trailing
+ * commas are stripped (strings are copied untouched) and the rest goes to JSON.parse. In the page, build.js has already
+ * parsed them.
+ *
+ * @param {string} text - the file's contents
+ * @returns {*} the parsed value
+ */
+export function parseJsonc(text) {
+  let out = '';
+  let i = 0;
+
+  /**
+   * Skips whitespace and comments.
+   *
+   * @param {number} position - where to start skipping
+   * @returns {number} the position of the next character that is neither whitespace nor part of a comment
+   */
+  function skipGap(position) {
+    let j = position;
+    while (true) {
+      while (j < text.length && /\s/.test(text[j])) {
+        j++;
+      }
+      if (text.startsWith('//', j)) {
+        while (j < text.length && text[j] !== '\n') {
+          j++;
+        }
+      } else if (text.startsWith('/*', j)) {
+        const commentEnd = text.indexOf('*/', j + 2);
+        if (commentEnd < 0) {
+          j = text.length;
+        } else {
+          j = commentEnd + 2;
+        }
+      } else {
+        return j;
+      }
+    }
+  }
+
+  while (i < text.length) {
+    const character = text[i];
+    if (character === '"') {
+      // a string: copy it as it is, stepping over escaped characters
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') {
+        if (text[j] === '\\') {
+          j += 2;
+        } else {
+          j += 1;
+        }
+      }
+      out += text.slice(i, j + 1);
+      i = j + 1;
+      continue;
+    }
+    if (text.startsWith('//', i) || text.startsWith('/*', i)) {
+      i = skipGap(i);
+      out += ' ';
+      continue;
+    }
+    if (character === ',') {
+      const next = skipGap(i + 1);
+      if (text[next] === '}' || text[next] === ']') {
+        // a trailing comma: drop it
+        i = next;
+        continue;
+      }
+    }
+    out += character;
+    i++;
   }
   return JSON.parse(out);
 }
 
-export const sum=o=>{let t=0;for(const k in o)t+=o[k];return t;};
-export const sumCategory=(o,c)=>{let t=0;for(const k in o)if(k.startsWith(c+'|'))t+=o[k];return t;};   // flows are keyed 'category|counterparty'
-export const percent=x=>Math.round(x*100)+'%';
-export const formatPrice=(x)=> x>=100?`$${Math.round(x)}`:`$${x.toFixed(2)}`;
+/**
+ * The sum of an object's values.
+ *
+ * @param {Object<string, number>} values - e.g. a node's flows
+ * @returns {number} the total
+ */
+export function sum(values) {
+  let total = 0;
+  for (const key in values) {
+    total += values[key];
+  }
+  return total;
+}
+
+/**
+ * The sum of the flows in one category. Flows are keyed 'category|counterparty', e.g. 'wages|<business id>'.
+ *
+ * @param {Object<string, number>} flows - amounts keyed 'category|counterparty'
+ * @param {string} category - e.g. 'wages'
+ * @returns {number} the total of that category's flows
+ */
+export function sumCategory(flows, category) {
+  let total = 0;
+  for (const key in flows) {
+    if (key.startsWith(category + '|')) {
+      total += flows[key];
+    }
+  }
+  return total;
+}
+
+/**
+ * A share written as a whole percentage, e.g. 0.856 → '86%'.
+ *
+ * @param {number} share - a fraction, 1 = 100%
+ * @returns {string} the percentage
+ */
+export function percent(share) {
+  return Math.round(share * 100) + '%';
+}
+
+/**
+ * A price for display: whole dollars from $100 up, otherwise dollars and cents.
+ *
+ * @param {number} price - in dollars
+ * @returns {string} e.g. '$120' or '$4.50'
+ */
+export function formatPrice(price) {
+  if (price >= 100) {
+    return `$${Math.round(price)}`;
+  }
+  return `$${price.toFixed(2)}`;
+}

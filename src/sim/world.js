@@ -1,29 +1,144 @@
-// world.js: The outside world: outside prices (drifting indices, haulage, the town's own pull on them) and their daily drift.
+// world.js: The outside world: outside prices (drifting indices, haulage, the town's own pull on them) and their daily
+// drift.
 
 import { SETTINGS, WORLD } from './config.js';
 
 // --- the outside world
-// the drifting index a good's outside price follows; [index, share] follows it for only that share of the price
-export const worldIdx=(S,g)=>{ const x=WORLD.index[g]; if(Array.isArray(x)) return 1-x[1]+x[1]*(S.world.idx[x[0]]??1); return S.world.idx[x] ?? 1; };
-export const INDEX_KEYS=[...new Set(Object.values(WORLD.index).map(x=>Array.isArray(x)?x[0]:x))];
-export const worldQualities=(side,g)=>{ const p=WORLD[side][g]; return p==null ? [] : typeof p==='number' ? [null] : Object.keys(p); };
-export function worldPrice(S,side,g,quality){
-  const p=WORLD[side][g]; if(p==null) return null;
-  const base=typeof p==='number' ? p : p[quality];
-  return base==null ? null : base*worldIdx(S,g)*tradePull(S,g);
-}
-// the town's own pull on the outside price: net imports push it up, net exports push it down, by how deep that market is
-export function tradePull(S,g){
-  const d=S.world.depth&&S.world.depth[g]; if(!d) return 1;
-  const [lo,hi]=SETTINGS.world.tradePullLimits;
-  return Math.min(hi,Math.max(lo,Math.exp((S.world.netImports[g]||0)/d)));
-}
-// haulage on outside trade only, both ways: the town imports at the price + haulage and exports at the price − haulage
-export const worldSellPrice=(S,g,quality=null)=>{ const p=worldPrice(S,'sells',g,quality); return p==null?null:p*(1+WORLD.haulage); };
-export const worldBuyPrice=(S,g,quality=null)=>{ const p=worldPrice(S,'buys',g,quality); return p==null?null:p*(1-WORLD.haulage); };
 
-// --- world prices drift around a level; shocks move the level, which recovers slowly.
-export function updateWorld(S){
-  const W=S.world, C=SETTINGS.world;
-  for(const k in W.idx){ W.mean[k]+=(1-W.mean[k])/C.recoverDays; W.idx[k]+=C.revert*(W.mean[k]-W.idx[k])+(S.rng()*2-1)*C.dailyNoise; }
+/**
+ * The drifting index a good's outside price follows. In economy.jsonc a good's index is either a name, followed in
+ * full, or [name, share], followed for only that share of the price (the rest stays fixed).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - e.g. 'timber'
+ * @returns {number} the factor on the good's base price, 1 = the base price
+ */
+export function worldIdx(town, good) {
+  const index = WORLD.index[good];
+  if (Array.isArray(index)) {
+    const indexName = index[0];
+    const share = index[1];
+    return 1 - share + share * (town.world.idx[indexName] ?? 1);
+  }
+  return town.world.idx[index] ?? 1;
+}
+
+// the names of all the drifting indices
+export const INDEX_KEYS = [...new Set(Object.values(WORLD.index).map(function (index) {
+  if (Array.isArray(index)) {
+    return index[0];
+  }
+  return index;
+}))];
+
+/**
+ * The qualities of a good the outside world trades on one side.
+ *
+ * @param {string} side - 'sells' (what the town can import) or 'buys' (what it can export)
+ * @param {string} good - e.g. 'furniture'
+ * @returns {Array<string|null>} the qualities, [null] for a good without a quality, [] if it isn't traded that way
+ */
+export function worldQualities(side, good) {
+  const price = WORLD[side][good];
+  if (price == null) {
+    return [];
+  }
+  if (typeof price === 'number') {
+    return [null];
+  }
+  return Object.keys(price);
+}
+
+/**
+ * The outside price of a good before haulage: its base price × its drifting index × the town's own pull on it.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} side - 'sells' (what the town can import) or 'buys' (what it can export)
+ * @param {string} good - e.g. 'furniture'
+ * @param {string|null} quality - e.g. 'good'; null for goods without a quality
+ * @returns {number|null} the price, or null if the outside world doesn't trade it that way
+ */
+export function worldPrice(town, side, good, quality) {
+  const price = WORLD[side][good];
+  if (price == null) {
+    return null;
+  }
+  let base;
+  if (typeof price === 'number') {
+    base = price;
+  } else {
+    base = price[quality];
+  }
+  if (base == null) {
+    return null;
+  }
+  return base * worldIdx(town, good) * tradePull(town, good);
+}
+
+/**
+ * The town's own pull on the outside price: net imports push it up, net exports push it down, by how deep that market
+ * is, within the limits in settings.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - e.g. 'timber'
+ * @returns {number} the factor on the outside price, 1 = no pull
+ */
+export function tradePull(town, good) {
+  const depth = town.world.depth && town.world.depth[good];
+  if (!depth) {
+    return 1;
+  }
+  const [lowest, highest] = SETTINGS.world.tradePullLimits;
+  return Math.min(highest, Math.max(lowest, Math.exp((town.world.netImports[good] || 0) / depth)));
+}
+
+// haulage on outside trade only, both ways: the town imports at the price + haulage and exports at the price − haulage
+
+/**
+ * What the town pays to import a good: the outside price plus haulage.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - e.g. 'groceries'
+ * @param {string|null} [quality=null] - e.g. 'good'; null for goods without a quality
+ * @returns {number|null} the import price, or null if the outside world doesn't sell it
+ */
+export function worldSellPrice(town, good, quality = null) {
+  const price = worldPrice(town, 'sells', good, quality);
+  if (price == null) {
+    return null;
+  }
+  return price * (1 + WORLD.haulage);
+}
+
+/**
+ * What the town gets for exporting a good: the outside price less haulage.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - e.g. 'timber'
+ * @param {string|null} [quality=null] - e.g. 'good'; null for goods without a quality
+ * @returns {number|null} the export price, or null if the outside world doesn't buy it
+ */
+export function worldBuyPrice(town, good, quality = null) {
+  const price = worldPrice(town, 'buys', good, quality);
+  if (price == null) {
+    return null;
+  }
+  return price * (1 - WORLD.haulage);
+}
+
+/**
+ * Moves the outside prices on a day. Each index drifts randomly around a level and is pulled back towards it; shocks
+ * move the level, which itself recovers slowly towards 1.
+ *
+ * @param {Town} town - the simulation state (its world price indices change)
+ * @returns {void}
+ */
+export function updateWorld(town) {
+  const world = town.world;
+  const settings = SETTINGS.world;
+  for (const key in world.idx) {
+    world.mean[key] += (1 - world.mean[key]) / settings.recoverDays;
+    const noise = (town.rng() * 2 - 1) * settings.dailyNoise;
+    world.idx[key] += settings.revert * (world.mean[key] - world.idx[key]) + noise;
+  }
 }
