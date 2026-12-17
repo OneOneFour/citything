@@ -2,7 +2,7 @@
 // and every setting in plain words (Numbers), plus the outside market's inertia for the debug tool.
 
 import {
-  ATTITUDES, BUSINESS_TYPES, CULTURE, ECONOMY, EXPOSURE, GOODS, HOMES, HOUSEHOLD_KINDS, HOUSEHOLD_MIX, NEEDS,
+  ATTITUDES, BUSINESS_TYPES, CULTURE, ECONOMY, EXPOSURE, GOODS, HOMES, HOME_TYPES, HOUSEHOLD_KINDS, HOUSEHOLD_MIX, NEEDS,
   NEED_BY_KEY, QUALITIES, QUALITY_KEYS,
   RECIPES, ROLES, SETTINGS, SHOP_GOODS, TRAITS, TRAIT_KEYS, UNLOCKING, WORLD, amountInWords, countsInWords,
   exportPrice, goodsCountedBy, importPrice, isLocalOnly, isUtility, isUtilityGood, lineAdds, linesMaking, needPhrase,
@@ -776,7 +776,7 @@ function householdRows() {
   rows.push(['Wellbeing', `${percentPrecise(1 - contentmentShare)} basic wellbeing (the average of ${basicNeeds}) + ${percentPrecise(contentmentShare)} contentment, smoothed over about ${SETTINGS.wellbeing.smoothingDays} days`, 'each basic need by units × quality ÷ amount, at most 1']);
   const leaving = migration.leaving;
   rows.push(['Leaves town', `after ${leaving.graceDays} days with nobody in it working: a ${percentPrecise(leaving.dailyChance)} chance a day when broke, falling as savings cover more days of living costs, to ${percentPrecise(leaving.minDailyChance)} once they cover ${leaving.cushionDays}`, 'owners never leave for want of a job']);
-  rows.push(['Moves in', `a household (a single or a couple) when a job and a home are both free (${percentPrecise(migration.arriveChance)} chance a day for each open job)`, `arrives with ${money(migration.arriveCash)}; one adult takes the job`]);
+  rows.push(['Moves in', `a household (a single or a couple) when a job and a home with enough bedrooms are both free (${percentPrecise(migration.arriveChance)} chance a day for each open job)`, `arrives with ${money(migration.arriveCash)}; one adult takes the job`]);
   rows.push(['Reconsiders', `${percentPrecise(choice.reconsiderShare)} of households a day`, 'where to shop, eat and live, and whether a better-paid job is open for each of its workers']);
   rows.push(['Choosing a place', `appeal = −${choice.priceWeight}·log(price) + ${choice.satisfactionWeight}·satisfaction + tastes − ${choice.busyWeight}·(how often too busy)`, `switching costs: shop or restaurant ${choice.switchCost}, home ${choice.moveCost}`]);
   return rows;
@@ -822,20 +822,36 @@ function businessDecisionRows() {
 }
 
 /**
- * The rows for homes: built quality, upkeep, unpaid upkeep and repair.
+ * A cost that grows with a home's bedrooms (economy.jsonc homes), in words: base + per bedroom at each quality.
+ *
+ * @param {{base: Object<string, number>, perBedroom: Object<string, number>}} cost - e.g. HOMES.upkeepPerHome
+ * @param {function(number): string} format - writes an amount of money, e.g. money or priceText
+ * @returns {string} e.g. 'Poor $200 + $200 a bedroom, Standard …'
+ */
+function bedroomCostText(cost, format) {
+  return QUALITY_KEYS.map(function (quality) {
+    return `${qualityLabel(quality)} ${format(cost.base[quality])} + ${format(cost.perBedroom[quality])} a bedroom`;
+  }).join(', ');
+}
+
+/**
+ * The rows for homes: bedrooms, built quality, upkeep, unpaid upkeep and repair.
  *
  * @returns {Array<Array<string>>} the rows
  */
 function homeRows() {
   const homes = SETTINGS.homes;
   const repair = homes.repair;
-  const buildCosts = QUALITY_KEYS.map(quality => `${qualityLabel(quality)} ${money(HOMES.buildCostPerHome[quality])}`).join(', ');
-  const upkeep = QUALITY_KEYS.map(quality => `${qualityLabel(quality)} ${priceText(HOMES.upkeepPerHome[quality])}`).join(', ');
+  const buildCosts = bedroomCostText(HOMES.buildCostPerHome, money);
+  const upkeep = bedroomCostText(HOMES.upkeepPerHome, priceText);
+  const bedrooms = Object.values(HOME_TYPES).map(homeType => `${homeType.label.toLowerCase()} ${homeType.bedrooms}`).join(', ');
+  const needs = HOUSEHOLD_KINDS.map(kind => `${HOUSEHOLD_MIX[kind].label.toLowerCase()} ${HOUSEHOLD_MIX[kind].bedroomsNeeded}`).join(', ');
   return [
+    ['Bedrooms', `${bedrooms} a home`, `households need at least: ${needs}; extra bedrooms are no draw for now. Power and water a day grow with them (see Needs and wants)`],
     ['Built quality', 'the most a home can be', `build cost a home: ${buildCosts}`],
-    ['Upkeep', upkeep + ' a home a day', 'a cash cost by the quality it was built to, paid by the owner (to outside), occupied or not; rent = upkeep × (1 + markup)'],
+    ['Upkeep', `${upkeep}, a home a day`, 'a cash cost by the quality it was built to, paid by the owner (to outside), occupied or not; rent = upkeep × (1 + markup)'],
     ['Unpaid upkeep', `condition falls ${percentPrecise(homes.decayPerDay)} a day (times the unpaid share); one quality down below ${HOMES.qualityDrops.map(percentPrecise).join(' and again below ')}`, `outside owners pay ${percentPrecise(homes.outsideOwner.upkeepShare)} of upkeep`],
-    ['Repair', `back to 100% for ${money(repair.costPerHome)} a home from 0%, pro rata`, `considered below ${percentPrecise(repair.considerBelow)}; done when the regained quality pays it back within ${repair.paybackDays} days; outside owners only patch up below ${percentPrecise(homes.outsideOwner.repairBelow)}`],
+    ['Repair', `back to 100% for ${money(repair.costPerHome.base)} + ${money(repair.costPerHome.perBedroom)} a bedroom, a home, from 0%; pro rata`, `considered below ${percentPrecise(repair.considerBelow)}; done when the regained quality pays it back within ${repair.paybackDays} days; outside owners only patch up below ${percentPrecise(homes.outsideOwner.repairBelow)}`],
   ];
 }
 

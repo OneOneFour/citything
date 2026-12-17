@@ -95,11 +95,12 @@
 
   // Condition falls by decayPerDay times the share of the day's upkeep that wasn't paid. Owners pay upkeep when they can
   // afford it; outside owners pay only upkeepShare of it. Any owner repairs (back to 100%) when the quality it regains pays
-  // back the cost in time.
+  // back the cost in time. A repair from 0% costs costPerHome for each home, base + perBedroom × its bedrooms (a 1-bedroom
+  // home what every home cost before 2c-1, a 3-bedroom one twice that), less the condition it still has.
   "homes": {
     "decayPerDay": 0.002,
     "minCondition": 0.05,
-    "repair": {"costPerHome": 2500, "paybackDays": 540, "considerBelow": 0.7, "dailyChance": 0.02, "investorWealthMultiple": 1.2},
+    "repair": {"costPerHome": {"base": 1250, "perBedroom": 1250}, "paybackDays": 540, "considerBelow": 0.7, "dailyChance": 0.02, "investorWealthMultiple": 1.2},
     "outsideOwner": {"upkeepShare": 0.5, "repairBelow": 0.2, "repairGain": 0.2}
   },
 
@@ -165,7 +166,8 @@
   "utilities": {"demandSmoothingDays": 3},
   // the player's shock buttons: meant to hurt. A crash multiplies the timber price level, a spike the oil (energy) level
   "shocks": {"timberCrash": 0.35, "oilSpike": 2.5, "oilSpikeCap": 3},
-  // Build homes: the player picks a home type (economy.jsonc homeTypes) and a quality, costing buildCostPerHome a home. A
+  // Build homes: the player picks a home type (economy.jsonc homeTypes) and a quality, costing buildCostPerHome a home (by
+  // its bedrooms). A
   // local investor pays (and becomes the landlord) if they have this multiple of the cost.
   "housingAction": {"investorWealthMultiple": 1.2},
 

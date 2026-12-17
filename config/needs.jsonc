@@ -4,12 +4,13 @@
 {
   // HOUSEHOLDS: one or two adults sharing one budget, one home, one stock of groceries and one set of attitudes. Each
   // new household (a newcomer, or each household listed in a starting town) draws its kind from this mix: share = its
-  // chance, adults = how many adults it has. Every adult can work; a household leaves town only when nobody in it has
-  // a job. Children and seniors come with the school (Phase 3).
+  // chance, adults = how many adults it has, bedroomsNeeded = the fewest bedrooms a home must have for it to move in
+  // (a couple shares one for now; families will need more). Extra bedrooms are no draw for now. Every adult can work; a
+  // household leaves town only when nobody in it has a job. Children and seniors come with the school (Phase 3).
   "households": {
     "mix": {
-      "single": {"label": "Single", "adults": 1, "share": 0.45},
-      "couple": {"label": "Couple", "adults": 2, "share": 0.55}
+      "single": {"label": "Single", "adults": 1, "share": 0.45, "bedroomsNeeded": 1},
+      "couple": {"label": "Couple", "adults": 2, "share": 0.55, "bedroomsNeeded": 1}
     }
   },
 
@@ -34,6 +35,8 @@
   //                                                                  need are scaled down together if they add up to more
   //                                                                  than it, and must all be per day or all per week
   //                    {"need": "hunger", "minus": "eatingOut"}      one need's amount less another's (never below 0)
+  //                    {"perBedroom": {"poor": 3, "standard": 5, ...}}  its home's bedrooms × the amount for the home's
+  //                                                                  quality now (every quality listed)
   //   per            "day" or "week" (a weekly need counts the last 7 days)
   //   level          Maslow-style, 1 = survival … 5 = variety: orders the weights and the unlocks. Level 0 is the basics
   //                  a household doesn't shop for (shelter, utilities): for unlocking, level 0 counts as met by basic
@@ -57,8 +60,12 @@
     // hunger: its portions a day, eaten at home or out
     "hunger":      {"label": "Hunger",       "icon": "🍲", "counts": {"tag": "food"}, "amount": {"trait": "portions"}, "per": "day",
                     "level": 1, "feeds": "basic", "mustMeet": true, "weight": 1.0, "curve": 0.3, "budgetFloor": {"tag": "homeCooked"}},
-    "power":       {"label": "Power",        "icon": "⚡", "counts": {"tag": "power"},     "amount": 1, "per": "day", "level": 0, "feeds": "basic", "mustMeet": true},
-    "water":       {"label": "Water",        "icon": "💧", "counts": {"tag": "water"},     "amount": 1, "per": "day", "level": 0, "feeds": "basic", "mustMeet": true},
+    // power and water: per bedroom, by the home's quality now (better homes use more), in the small units of economy.jsonc.
+    // A first guess (user, 2c-1: full amounts, so big and good homes cost much more to run), meant to be retuned later.
+    "power":       {"label": "Power",        "icon": "⚡", "counts": {"tag": "power"},
+                    "amount": {"perBedroom": {"poor": 3, "standard": 5, "good": 7, "enhanced": 10}}, "per": "day", "level": 0, "feeds": "basic", "mustMeet": true},
+    "water":       {"label": "Water",        "icon": "💧", "counts": {"tag": "water"},
+                    "amount": {"perBedroom": {"poor": 3, "standard": 5, "good": 7, "enhanced": 10}}, "per": "day", "level": 0, "feeds": "basic", "mustMeet": true},
     // the portions it doesn't eat out, cooked at home
     "homeCooking": {"label": "Home cooking", "icon": "🧺", "counts": {"tag": "homeCooked"}, "amount": {"need": "hunger", "minus": "eatingOut"}, "per": "day",
                     "level": 2, "feeds": "contentment", "weight": 0.3, "curve": 1.5},

@@ -1,7 +1,8 @@
 // actions.js: Player actions (shocks, opening businesses, building flats) and debug actions.
 
-import { HOMES, HOME_TYPES, SETTINGS, qualityLabel, satisfaction, typeHasQuality } from '../core/config.js';
-import { newHome, newHousehold } from '../town.js';
+import { HOME_TYPES, SETTINGS, buildCostPerHome, qualityLabel, satisfaction, typeHasQuality } from '../core/config.js';
+import { drawHouseholdMakeup, newHome, newHousehold } from '../town.js';
+import { hasRoomFor } from './needs.js';
 import { decide, freeHomes, isOpen, localInvestor, log, staffOf } from '../core/queries.js';
 import { pay, spend } from '../core/ledger.js';
 import { unitCost } from './pricing.js';
@@ -160,7 +161,7 @@ export const actions = {
       return;
     }
     town.homeBuildings = (town.homeBuildings || 0) + 1;
-    const cost = HOMES.buildCostPerHome[quality] * typeEntry.homes;
+    const cost = buildCostPerHome(quality, homeType) * typeEntry.homes;
     const investor = localInvestor(town, cost * SETTINGS.housingAction.investorWealthMultiple);
     const place = graphPosition(town, spot.x, spot.y, typeEntry.footprint);
     const building = newHome(town, {
@@ -227,7 +228,9 @@ export const actions = {
       line = named.lines[0];
     }
     const business = line.business;
-    const bestValueFirst = freeHomes(town).sort(function (a, b) {
+    const makeup = drawHouseholdMakeup(town);
+    const roomy = freeHomes(town).filter(home => hasRoomFor(home, makeup));
+    const bestValueFirst = roomy.sort(function (a, b) {
       return satisfaction(b.quality) / b.price - satisfaction(a.quality) / a.price;
     });
     const home = bestValueFirst[0];   // only a home with room: never squeeze them into a full one
@@ -235,7 +238,7 @@ export const actions = {
       log(town, 'There’s nowhere for a new worker to live.', 'warn');
       return;
     }
-    const household = newHousehold(town, home.id, line.id, 0);
+    const household = newHousehold(town, home.id, line.id, 0, makeup);
     pay(town, 'world', household.id, SETTINGS.migration.arriveCash, 'arrives');
     line.wanted = Math.max(line.wanted, staffOf(town, line).length);
     decide(town, household, `Moved to ${home.name} to work at ${business.name} (added by the player)`);

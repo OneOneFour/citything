@@ -18,6 +18,17 @@ export function buildingUpkeep(home) {
 }
 
 /**
+ * What repairing one home of a building from 0% condition costs: settings homes.repair.costPerHome, base + per bedroom.
+ *
+ * @param {Home} home - a home building (each of its homes has its bedrooms)
+ * @returns {number} the cost of a full repair of one of its homes, in $
+ */
+export function repairCostPerHome(home) {
+  const cost = SETTINGS.homes.repair.costPerHome;
+  return cost.base + cost.perBedroom * home.bedrooms;
+}
+
+/**
  * Owners pay each home's daily upkeep (a plain cash cost to the outside world, by its built quality), occupied or not.
  * Unpaid upkeep lets condition fall, and the home drops a level below each threshold. Households pay when they can
  * afford it; outside owners pay only part (and, being outside, no money moves in town). Sets each home's upkeepT,
@@ -109,7 +120,7 @@ export function renovations(town) {
       continue;
     }
 
-    const cost = Math.round(repair.costPerHome * home.cap * (1 - home.condition));
+    const cost = Math.round(repairCostPerHome(home) * home.cap * (1 - home.condition));
     const newQuality = home.built;
     const satisfactionGain = satisfaction(newQuality) - satisfaction(home.quality);
     let nights;

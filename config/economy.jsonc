@@ -23,6 +23,9 @@
   // 'service' marks power, water, meals and coffee: a service is used where and when it's bought, so it's never stored
   // or carried (and later it will always be traded in whole units). The page draws services as diamonds and goods as
   // circles. The engine doesn't read it yet.
+  // Power and water come in small units: since step 2c-1 one unit is a fifth of what it was (every recipe's power and
+  // water, the plants' output caps, outside prices and depths were scaled to match), so homes' amounts can be whole
+  // numbers (needs.jsonc). The scale, like those amounts, is a first guess and meant to be retuned later.
   "goods": {
     "shelter":   {"icon": "🏠", "label": "Shelter",   "unit": "night",      "hasQuality": true,  "tags": ["shelter"]},
     "groceries": {"icon": "🧺", "label": "Groceries", "unit": "bag",        "hasQuality": true,  "tags": ["food", "homeCooked"]},
@@ -43,7 +46,7 @@
   "propertyLabels": {"cuisine": {"french": "French", "asian": "Asian"}},
 
   // Recipes are named by what they make, and written as batches: 'labour' worker-days plus 'inputs' make 'output' units (output defaults to 1).
-  // Most are one worker's day: "1 worker packs 30 bags from 30 baskets, 1 power and ½ water".
+  // Most are one worker's day: "1 worker packs 30 bags from 30 baskets, 5 power and 2½ water".
   // An input with a quality lists how much of each quality it takes, e.g.
   // "produce": {"standard": 6, "good": 4}; a plain number means the recipe's own quality. Each quality is an ingredient
   // (e.g. "6 Standard baskets"), bought on its own; an ingredient filled with better quality gets +10% a level, worse −50% a
@@ -53,48 +56,48 @@
   // Enhanced), and compress more input into each unit: a Poor chair takes 2 logs, an Enhanced one 5.
   "recipes": {
     "timber": {"makes": "timber", "qualities": {
-      "poor":     {"labour": 1, "output": 20, "inputs": {"power": 1, "water": 0.5}},
-      "standard": {"labour": 1, "output": 16, "inputs": {"power": 1, "water": 0.5}},
-      "good":     {"labour": 1, "output": 12, "inputs": {"power": 1, "water": 0.5}}
+      "poor":     {"labour": 1, "output": 20, "inputs": {"power": 5, "water": 2.5}},
+      "standard": {"labour": 1, "output": 16, "inputs": {"power": 5, "water": 2.5}},
+      "good":     {"labour": 1, "output": 12, "inputs": {"power": 5, "water": 2.5}}
     }},
     "furniture": {"makes": "furniture", "qualities": {
-      "poor":     {"labour": 0.75, "inputs": {"timber": {"poor": 2},                                   "power": 1, "water": 0.5}},
-      "standard": {"labour": 1,    "inputs": {"timber": {"standard": 3},                               "power": 1, "water": 0.5}},
-      "good":     {"labour": 1.25, "inputs": {"timber": {"standard": 2, "good": 2},                    "power": 1, "water": 0.5}},
-      "enhanced": {"labour": 1.75, "inputs": {"timber": {"standard": 2, "good": 2, "enhanced": 1},     "power": 1, "water": 0.5}}
+      "poor":     {"labour": 0.75, "inputs": {"timber": {"poor": 2},                                   "power": 5, "water": 2.5}},
+      "standard": {"labour": 1,    "inputs": {"timber": {"standard": 3},                               "power": 5, "water": 2.5}},
+      "good":     {"labour": 1.25, "inputs": {"timber": {"standard": 2, "good": 2},                    "power": 5, "water": 2.5}},
+      "enhanced": {"labour": 1.75, "inputs": {"timber": {"standard": 2, "good": 2, "enhanced": 1},     "power": 5, "water": 2.5}}
     }},
     // No seed: a worker-day of farming takes the same power and water at every quality; better crops just yield less.
     "produce": {"makes": "produce", "qualities": {
-      "poor":     {"labour": 1, "output": 80, "inputs": {"power": 1, "water": 1.5}},
-      "standard": {"labour": 1, "output": 50, "inputs": {"power": 1, "water": 1.5}},
-      "good":     {"labour": 1, "output": 35, "inputs": {"power": 1, "water": 1.5}},
-      "enhanced": {"labour": 1, "output": 25, "inputs": {"power": 1, "water": 1.5}}
+      "poor":     {"labour": 1, "output": 80, "inputs": {"power": 5, "water": 7.5}},
+      "standard": {"labour": 1, "output": 50, "inputs": {"power": 5, "water": 7.5}},
+      "good":     {"labour": 1, "output": 35, "inputs": {"power": 5, "water": 7.5}},
+      "enhanced": {"labour": 1, "output": 25, "inputs": {"power": 5, "water": 7.5}}
     }},
     // A grocery bag is the produce, repacked: one ingredient, at the bag's own quality.
     // (Standard produce in a Poor bag runs at ×1.1; Poor produce can't go in a Good bag.)
     "groceries": {"makes": "groceries", "qualities": {
-      "poor":     {"labour": 1, "output": 40, "inputs": {"produce": {"poor": 30},     "power": 1, "water": 0.5}},
-      "standard": {"labour": 1, "output": 30, "inputs": {"produce": {"standard": 30}, "power": 1, "water": 0.5}},
-      "good":     {"labour": 1, "output": 20, "inputs": {"produce": {"good": 25},     "power": 1, "water": 0.5}},
-      "enhanced": {"labour": 1, "output": 16, "inputs": {"produce": {"enhanced": 24}, "power": 1, "water": 0.5}}
+      "poor":     {"labour": 1, "output": 40, "inputs": {"produce": {"poor": 30},     "power": 5, "water": 2.5}},
+      "standard": {"labour": 1, "output": 30, "inputs": {"produce": {"standard": 30}, "power": 5, "water": 2.5}},
+      "good":     {"labour": 1, "output": 20, "inputs": {"produce": {"good": 25},     "power": 5, "water": 2.5}},
+      "enhanced": {"labour": 1, "output": 16, "inputs": {"produce": {"enhanced": 24}, "power": 5, "water": 2.5}}
     }},
     // A Poor meal is cheap bulk food (half a basket, served fast): the budget option. Better meals take a Standard base.
     "meal": {"makes": "meals", "qualities": {
-      "poor":     {"labour": 1, "output": 30, "inputs": {"produce": {"poor": 15},                             "power": 1, "water": 0.5}},
-      "standard": {"labour": 1, "output": 12, "inputs": {"produce": {"standard": 12},                         "power": 1, "water": 0.5}},
-      "good":     {"labour": 1, "output": 8,  "inputs": {"produce": {"standard": 6, "good": 4},               "power": 1, "water": 0.5}},
-      "enhanced": {"labour": 1, "output": 6,  "inputs": {"produce": {"standard": 4, "good": 3, "enhanced": 3}, "power": 1, "water": 0.5}}
+      "poor":     {"labour": 1, "output": 30, "inputs": {"produce": {"poor": 15},                             "power": 5, "water": 2.5}},
+      "standard": {"labour": 1, "output": 12, "inputs": {"produce": {"standard": 12},                         "power": 5, "water": 2.5}},
+      "good":     {"labour": 1, "output": 8,  "inputs": {"produce": {"standard": 6, "good": 4},               "power": 5, "water": 2.5}},
+      "enhanced": {"labour": 1, "output": 6,  "inputs": {"produce": {"standard": 4, "good": 3, "enhanced": 3}, "power": 5, "water": 2.5}}
     }},
     // A cup of coffee (cafés' coffee bar). Made from produce for now (may change later); uses more water than a meal.
     // Draft numbers, to tune while playing. Better cups take a Standard base plus each quality up to their own, like meals.
     "coffee": {"makes": "coffee", "qualities": {
-      "poor":     {"labour": 1, "output": 60, "inputs": {"produce": {"poor": 2},                             "power": 0.5, "water": 2}},
-      "standard": {"labour": 1, "output": 40, "inputs": {"produce": {"standard": 2},                         "power": 0.5, "water": 2}},
-      "good":     {"labour": 1, "output": 30, "inputs": {"produce": {"standard": 1, "good": 1},              "power": 0.5, "water": 2}},
-      "enhanced": {"labour": 1, "output": 20, "inputs": {"produce": {"standard": 1, "good": 1, "enhanced": 1}, "power": 0.5, "water": 2}}
+      "poor":     {"labour": 1, "output": 60, "inputs": {"produce": {"poor": 2},                             "power": 2.5, "water": 10}},
+      "standard": {"labour": 1, "output": 40, "inputs": {"produce": {"standard": 2},                         "power": 2.5, "water": 10}},
+      "good":     {"labour": 1, "output": 30, "inputs": {"produce": {"standard": 1, "good": 1},              "power": 2.5, "water": 10}},
+      "enhanced": {"labour": 1, "output": 20, "inputs": {"produce": {"standard": 1, "good": 1, "enhanced": 1}, "power": 2.5, "water": 10}}
     }},
-    "power":     {"makes": "power",     "labour": 1, "output": 40, "inputs": {"oil": 4,    "water": 0.5}},
-    "water":     {"makes": "water",     "labour": 1, "output": 30, "inputs": {"power": 3}}
+    "power":     {"makes": "power",     "labour": 1, "output": 200, "inputs": {"oil": 4,    "water": 2.5}},
+    "water":     {"makes": "water",     "labour": 1, "output": 150, "inputs": {"power": 15}}
   },
 
   // ROLES: the jobs a production line hires for. type = the field of work; education = the education level the job needs
@@ -156,10 +159,10 @@
                  "lines": [{"key": "bench", "label": "Bench", "role": "joiner", "recipe": "furniture", "maxCrew": 7, "maxOutput": 4, "baseWage": 90, "markup": 0, "hours": [8, 16]}]},
     "power": {"label": "Power", "footprint": [4, 4], "names": ["Power Co.", "Riverside Power", "Hilltop Solar"], "icons": ["⚡", "🔌", "☀️"],
               "openingCost": 3000, "opensBySelf": true,
-              "lines": [{"key": "plant", "label": "Plant", "role": "operator", "recipe": "power", "maxCrew": 3, "maxOutput": 120, "baseWage": 100, "markup": 0.25, "hours": [9, 17]}]},
+              "lines": [{"key": "plant", "label": "Plant", "role": "operator", "recipe": "power", "maxCrew": 3, "maxOutput": 600, "baseWage": 100, "markup": 0.25, "hours": [9, 17]}]},
     "water": {"label": "Water", "footprint": [4, 4], "names": ["Water Works", "Spring Water", "Lakeside Water"], "icons": ["💧", "🚰", "🌊"],
               "openingCost": 3000, "opensBySelf": true,
-              "lines": [{"key": "plant", "label": "Plant", "role": "operator", "recipe": "water", "maxCrew": 4, "maxOutput": 120, "baseWage": 85, "markup": 0.25, "hours": [9, 17]}]}
+              "lines": [{"key": "plant", "label": "Plant", "role": "operator", "recipe": "water", "maxCrew": 4, "maxOutput": 600, "baseWage": 85, "markup": 0.25, "hours": [9, 17]}]}
   },
 
   // Every home is built to a quality: its quality cap. Paid upkeep keeps it there; unpaid upkeep lets its condition fall, and
@@ -167,21 +170,31 @@
   // Rent = upkeep × (1 + markup).
   "homes": {
     // upkeep: dollars a day for each home, by the quality it was BUILT to, paid by its owner (to the outside world) whether
-    // or not it's occupied. Step 2c-1 made upkeep a plain cash cost; these keep what it cost before, in dollars.
-    "upkeepPerHome": {"poor": 1.375, "standard": 2.75, "good": 4.125, "enhanced": 5.5},
+    // or not it's occupied: base + perBedroom × its bedrooms (homeTypes). Step 2c-1 made upkeep a plain cash cost; a
+    // 1-bedroom home costs what every home cost before (Poor $1.375 … Enhanced $5.50), and a 3-bedroom one twice that.
+    "upkeepPerHome": {
+      "base":       {"poor": 0.6875, "standard": 1.375, "good": 2.0625, "enhanced": 2.75},
+      "perBedroom": {"poor": 0.6875, "standard": 1.375, "good": 2.0625, "enhanced": 2.75}
+    },
     "qualityDrops": [0.7, 0.4],
-    "buildCostPerHome": {"poor": 400, "standard": 700, "good": 1100, "enhanced": 1600},
+    // what building one home costs, the same way: base + perBedroom × its bedrooms. A 1-bedroom home costs what every home
+    // cost before 2c-1 (Poor $400 … Enhanced $1,600), a 3-bedroom one twice that.
+    "buildCostPerHome": {
+      "base":       {"poor": 200, "standard": 350, "good": 550, "enhanced": 800},
+      "perBedroom": {"poor": 200, "standard": 350, "good": 550, "enhanced": 800}
+    },
     "markupFlat": 1.0,
     "markupHouse": 0
   },
 
-  // HOME TYPES: the kinds of home building. homes = how many households it holds; footprint = [width, height], the lot it
-  // takes on the map in tiles; icon = how it is drawn. Every type can be built at any quality, at homes.buildCostPerHome
-  // for each of its homes.
+  // HOME TYPES: the kinds of home building. homes = how many households it holds; bedrooms = how many bedrooms each of
+  // its homes has (1 to 3: a household needs enough of them, see households.mix in needs.jsonc, and a home's upkeep,
+  // build cost, power and water grow with them); footprint = [width, height], the lot it takes on the map in tiles;
+  // icon = how it is drawn. Every type can be built at any quality, at homes.buildCostPerHome for each of its homes.
   "homeTypes": {
-    "house":      {"label": "House",          "homes": 1, "footprint": [1, 1], "icon": "🏠"},
-    "smallFlats": {"label": "Small flats",    "homes": 4, "footprint": [2, 2], "icon": "🏘️"},
-    "block":      {"label": "Block of flats", "homes": 8, "footprint": [3, 3], "icon": "🏢"}
+    "house":      {"label": "House",          "homes": 1, "bedrooms": 3, "footprint": [1, 1], "icon": "🏠"},
+    "smallFlats": {"label": "Small flats",    "homes": 4, "bedrooms": 2, "footprint": [2, 2], "icon": "🏘️"},
+    "block":      {"label": "Block of flats", "homes": 8, "bedrooms": 1, "footprint": [3, 3], "icon": "🏢"}
   },
 
   // The outside market trades any amount of every good except the local-only ones (meals and homes). Its price is the base
@@ -198,7 +211,7 @@
       "groceries": {"poor": 6,   "standard": 9},
       "timber":    {"poor": 10,  "standard": 13,  "good": 18, "enhanced": 24},
       "furniture": {"poor": 160, "standard": 230, "good": 320, "enhanced": 440},
-      "oil": 30, "power": 11, "water": 8
+      "oil": 30, "power": 2.2, "water": 1.6
     },
     // How deep the outside market is for each good: the town's net imports (units a day, 30-day average, all qualities together)
     // multiply its price by e^(net imports ÷ depth), so exporting a lot pushes the price down and importing a lot pushes it
@@ -206,7 +219,7 @@
     // the two numbers.
     "depth": {
       "produce": [400, 1100], "groceries": [300, 900], "timber": [600, 1800], "furniture": [20, 60],
-      "oil": [100, 300], "power": [200, 500], "water": [150, 400]
+      "oil": [100, 300], "power": [1000, 2500], "water": [750, 2000]
     },
     // which drifting price index each good follows. [index, share] follows it only for that share of its price, the rest
     // staying put: power's outside price is about half oil, so an oil spike of +50% lifts it by +25%, not +50%.

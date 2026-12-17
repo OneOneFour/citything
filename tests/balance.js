@@ -1,5 +1,6 @@
 // Balance report: runs each starting town for several seeds and prints a compact table of how the economy settles, so
-// a change to the rules can be compared with the numbers before it (tests/balance-baseline.txt holds a saved run).
+// a change to the rules can be compared with the numbers before it (tests/balance-baseline.txt holds the latest saved
+// run; tests/balance-before-2c1.txt the numbers from before step 2c-1, in the old power and water units).
 //
 // Every number is the mean over the seeds. Numbers about a moment (households, people, wages, businesses open,
 // occupancy, savings) are taken on the last day; numbers about a day's flows (bills, rent, food, wellbeing, prices) are

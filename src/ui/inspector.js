@@ -5,12 +5,12 @@
 // The floating card (card.js) shows them.
 
 import {
-  BUSINESS_TYPES, GOODS, HOMES, LOCAL_MATERIALS, buildingUpkeep, upkeepPerHome, NEED_BY_KEY, QUALITY_KEYS, ROLES, SETTINGS, SHOP_GOODS, UTILITIES,
-  WORLD, actions, affordableWage, amountInWords, basicLevel, closingChance, countsInWords, educationLabel,
-  exportPrice, freeHomes, hasWork, householdOf, householdWages, households, isExporter, isLocalOnly,
+  BUSINESS_TYPES, GOODS, HOMES, LOCAL_MATERIALS, NEED_BY_KEY, QUALITY_KEYS, ROLES, SETTINGS, SHOP_GOODS, UTILITIES,
+  WORLD, actions, affordableWage, amountInWords, basicLevel, buildingUpkeep, closingChance, countsInWords, educationLabel,
+  exportPrice, freeHomes, hasWork, homeAmounts, householdOf, householdWages, households, isExporter, isLocalOnly,
   isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, materialOf, maxWorkersOf, membersOf,
   openingMinutes, people, peopleOutOfWork, personPosition, productOf, propertiesLabel, qualityIndex, recipeOf, staffInNow,
-  staffOf, staffSpeed, sum, timeOfDayText, vacancies, wealth,
+  staffOf, staffSpeed, sum, timeOfDayText, upkeepPerHome, vacancies, wealth,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -1885,6 +1885,31 @@ function homeStatus(home) {
 }
 
 /**
+ * How many bedrooms, in words.
+ *
+ * @param {number} count - how many bedrooms
+ * @returns {string} e.g. '1 bedroom', '3 bedrooms'
+ */
+function bedroomsText(count) {
+  if (count === 1) {
+    return '1 bedroom';
+  }
+  return `${count} bedrooms`;
+}
+
+/**
+ * What one of a building's homes uses a day of the needs that go by the home (power and water): bedrooms × the amount
+ * for its quality now.
+ *
+ * @param {Home} home - a home building
+ * @returns {string} e.g. '⚡ 10 · 💧 10'
+ */
+function homeUseText(home) {
+  const amounts = homeAmounts(home);
+  return Object.keys(amounts).map(key => `${NEED_BY_KEY[key].icon || ''} ${shortNumber(amounts[key])}`).join(' · ');
+}
+
+/**
  * A home's cost card: one night of shelter, its upkeep (a cash cost a day), and its cost against its rent.
  *
  * @param {Home} home - a rented home
@@ -1893,14 +1918,16 @@ function homeStatus(home) {
 function homeCostCard(home) {
   const product = productOf(home);
   const cost = home.cost || { parts: {}, total: 0 };
-  const upkeepRow = `<tr><td>🔧 upkeep</td><td>a ${qualityName(home.built)} home, a day</td><td class="num">${priceText(upkeepPerHome(home))}</td></tr>`;
+  const upkeepRow = `<tr><td>🔧 upkeep</td><td>a ${qualityName(home.built)} home of ${bedroomsText(home.bedrooms)}, a day</td><td class="num">${priceText(upkeepPerHome(home))}</td></tr>`;
   let foot = `Cost ${priceText(cost.total)} · price ${priceText(home.price)} (${percentText(home.price / cost.total - 1)} over cost)`;
   if (home.target && Math.abs(home.price / home.target - 1) > 0.01) {
     foot += ` · target ${priceText(home.target)}`;
   }
   const today = `Today: ${shortNumber(home.servedT || 0)} of ${home.cap} nights sold`;
+  const bills = `Each flat uses ${homeUseText(home)} units a day (${bedroomsText(home.bedrooms)}, at ${qualityName(home.quality)}); its tenants pay those bills`;
   return `<table class="card"><tr><td colspan="3" class="ct">${oneUnit(product, home.quality)} ${goodIconWithMark(product, home.quality)}</td></tr>${upkeepRow}
-    <tr class="ft"><td colspan="3">${foot}</td></tr><tr class="ft"><td colspan="3">${today}</td></tr></table>`;
+    <tr class="ft"><td colspan="3">${foot}</td></tr><tr class="ft"><td colspan="3">${today}</td></tr>
+    <tr class="ft"><td colspan="3">${bills}</td></tr></table>`;
 }
 
 /**
@@ -1927,8 +1954,13 @@ function renderHome(home) {
       who = `${link(resident.id)} lives here and owns it`;
     }
     const [tone, text] = homeStatus(home);
-    return header + `<p class="sub">${who}</p>` + tiles([conditionTile, [priceText(buildingUpkeep(home)), 'upkeep a day']])
-      + statusLine(tone, text) + decisionList(home);
+    const keyNumbers = tiles([
+      conditionTile,
+      [String(home.bedrooms), 'bedrooms'],
+      [priceText(buildingUpkeep(home)), 'upkeep a day'],
+      [homeUseText(home), 'units a day'],
+    ]);
+    return header + `<p class="sub">${who}</p>` + keyNumbers + statusLine(tone, text) + decisionList(home);
   }
   let landlord = 'nobody';
   if (home.landlord === 'world') {
@@ -1936,7 +1968,7 @@ function renderHome(home) {
   } else if (home.landlord) {
     landlord = link(home.landlord);
   }
-  header += `<p class="sub">${home.cap} flats · landlord ${landlord}</p>`;
+  header += `<p class="sub">${home.cap} flats of ${bedroomsText(home.bedrooms)} · landlord ${landlord}</p>`;
   const keyNumbers = tiles([
     [priceText(home.price), 'rent a night'],
     [`${occupants.length}/${home.cap}`, 'occupied'],

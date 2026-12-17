@@ -135,7 +135,7 @@ export function settleUtilities(town) {
     } else if (isFinite(worldPrice)) {
       town.svcPrice[good] = worldPrice;
     } else {
-      town.svcPrice[good] = town.svcPrice[good] || 10;
+      town.svcPrice[good] = town.svcPrice[good] || 2;
     }
   }
 }

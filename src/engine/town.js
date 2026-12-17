@@ -7,8 +7,8 @@ import {
   lineAdds, productOf, propertiesKey, qualityIndex, typeHasQuality,
 } from './core/config.js';
 import {
-  ATTITUDES, ATTITUDE_KEYS, CULTURE, HOUSEHOLD_KINDS, HOUSEHOLD_MIX, NEED_KEYS, TRAITS, TRAIT_KEYS, UNLOCKING,
-  combinedTraits,
+  ATTITUDES, ATTITUDE_KEYS, CULTURE, HOUSEHOLD_KINDS, HOUSEHOLD_MIX, NEEDS, NEED_KEYS, TRAITS, TRAIT_KEYS, UNLOCKING,
+  combinedTraits, fullAmounts,
 } from './economy/needs.js';
 import { ProductionLine, TownIndex, makeEntity } from './core/entities.js';
 import { WORLD_INDEX_NAMES, exportPrice, importPrice } from './economy/market.js';
@@ -50,7 +50,7 @@ export function createTown(seed, townKey) {
   };
   for (const utility of UTILITIES) {
     town.avail[utility] = 1;
-    town.svcPrice[utility] = importPrice(town, utility) ?? 10;
+    town.svcPrice[utility] = importPrice(town, utility) ?? 2;
     town.svcSellers[utility] = [];
     town.svcDemandT[utility] = 0;
   }
@@ -166,9 +166,7 @@ export function createTown(seed, townKey) {
   }
 
   // opening prices: every line opens at its estimated cost plus markup (a utility's for its share of the town's demand)
-  for (const utility of UTILITIES) {
-    town.svcDemand[utility] = households(town).length * 1.6;
-  }
+  guessUtilityDemand(town);
   for (const line of productionLines(town)) {
     if (line.price == null) {
       const price = openingPrice(town, line);
@@ -183,6 +181,31 @@ export function createTown(seed, townKey) {
   }
   log(town, townConfig.welcome || 'Welcome to town.');
   return town;
+}
+
+// the town's first guess at its utility demand, as a multiple of what its households use at home (the rest: businesses)
+const STARTING_UTILITY_DEMAND_PER_HOUSEHOLD_USE = 1.6;
+
+/**
+ * The starting town's first guess at how much of each utility it uses a day, before it has used any: what its
+ * households' homes use (bedrooms × the amount for each home's quality), and as much again × 0.6 for its businesses.
+ * Sets town.svcDemand; from the first day on it follows what is actually bought.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {void}
+ */
+function guessUtilityDemand(town) {
+  for (const utility of UTILITIES) {
+    town.svcDemand[utility] = 0;
+  }
+  for (const household of households(town)) {
+    const amounts = fullAmounts(household, town.byId[household.home]);
+    for (const need of NEEDS) {
+      if (need.buying === 'utility') {
+        town.svcDemand[need.goods[0]] += amounts[need.key] * STARTING_UTILITY_DEMAND_PER_HOUSEHOLD_USE;
+      }
+    }
+  }
 }
 
 /**
@@ -337,8 +360,8 @@ export function setHomeQuality(home) {
 
 /**
  * Add a new home building (a house, small flats or a block of flats: one of economy.jsonc homeTypes) to the town, with
- * no landlord or price yet. It holds as many homes as its type (its cap), and is drawn with its type's icon unless
- * given one.
+ * no landlord or price yet. It holds as many homes as its type (its cap), each with its type's bedrooms, and is drawn
+ * with its type's icon unless given one.
  *
  * @param {Town} town - the simulation state
  * @param {object} details - its fields from the town file or the builder: name, homeType, tenure ('rent' or owned),
@@ -354,7 +377,7 @@ export function newHome(town, details) {
   const cap = homeType.homes;
   const home = town.add({
     kind: 'residence', built: 'standard', condition: 1, emoji: homeType.icon,
-    ...details, cap, landlord: null, price: null, priceLogged: null,
+    ...details, cap, bedrooms: homeType.bedrooms, landlord: null, price: null, priceLogged: null,
     profile: { homes: cap, markup: flat ? HOMES.markupFlat : HOMES.markupHouse },
     profitEMA: 0, servedEMA: 0, capEMA: cap, unmetEMA: 0, revEMA: 0,
   });
@@ -514,22 +537,21 @@ export function drawTrait(town, trait, traits, attitudes) {
 }
 
 /**
- * How many adults a new household has: a kind drawn from the household mix in needs.jsonc (each kind's share is its
- * chance).
+ * A new household's makeup: a kind drawn from the household mix in needs.jsonc (each kind's share is its chance).
  *
  * @param {Town} town - the simulation state (for its random numbers)
- * @returns {number} 1 or 2
+ * @returns {string} a key of households.mix, e.g. 'couple'
  */
-export function drawHouseholdSize(town) {
+export function drawHouseholdMakeup(town) {
   const roll = town.rng();
   let shareSoFar = 0;
   for (const kind of HOUSEHOLD_KINDS) {
     shareSoFar += HOUSEHOLD_MIX[kind].share;
     if (roll < shareSoFar) {
-      return HOUSEHOLD_MIX[kind].adults;
+      return kind;
     }
   }
-  return HOUSEHOLD_MIX[HOUSEHOLD_KINDS[HOUSEHOLD_KINDS.length - 1]].adults;
+  return HOUSEHOLD_KINDS[HOUSEHOLD_KINDS.length - 1];
 }
 
 /**
@@ -565,22 +587,24 @@ export function newPerson(town, household, job) {
 }
 
 /**
- * Add a new household to the town: one or two adults (drawn from the household mix unless given). The household draws
- * its attitudes (shared tastes), then each adult is added with their own traits; the household's traits are theirs
- * combined. The first adult takes the job given; a second adult starts out looking for work.
+ * Add a new household to the town: one or two adults, by its makeup (a kind from the household mix, drawn unless
+ * given). The household draws its attitudes (shared tastes), then each adult is added with their own traits; the
+ * household's traits are theirs combined. The first adult takes the job given; a second adult starts out looking for
+ * work.
  *
  * @param {Town} town - the simulation state
  * @param {string} home - the id of the home it lives in
  * @param {string|null} job - the id of the production line its first adult works at, or null
  * @param {number} cash - the cash it starts with
- * @param {number} [adults] - how many adults (1 or 2); drawn from the mix if not given
+ * @param {string} [makeup] - its kind in households.mix, e.g. 'single'; drawn from the mix if not given
  * @returns {Household} the new household
  */
-export function newHousehold(town, home, job, cash, adults) {
-  const size = adults || drawHouseholdSize(town);
+export function newHousehold(town, home, job, cash, makeup) {
+  const householdMakeup = makeup || drawHouseholdMakeup(town);
+  const size = HOUSEHOLD_MIX[householdMakeup].adults;
   const att = drawAttitudes(town);
   const household = town.add({
-    kind: 'household', name: '', cash, home, members: [], usual: {}, away: {}, usedMost: {}, needs: {},
+    kind: 'household', makeup: householdMakeup, name: '', cash, home, members: [], usual: {}, away: {}, usedMost: {}, needs: {},
     wb: STARTING_WELLBEING, unempDays: 0, traits: {}, att, since: town.day, unlocked: {},
     strength: {}, recent: {}, levelFill: {}, contentment: 1, incomeEMA: job ? town.byId[job].wage : 0,
   });
