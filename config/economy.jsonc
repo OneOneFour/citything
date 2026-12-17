@@ -125,44 +125,45 @@
   // share one till. qualities = what it opens at by itself (the player can open any quality with a recipe); opensBySelf =
   // whether the town's entry rules open it without the player; fills = the need (needs.jsonc) it opens to serve.
   // openingCost = what an investor puts in to open one: the capital it runs on. Nothing varies between businesses of the
-  // same entry; a variant (say, a different café) is an entry of its own.
+  // same entry; a variant (say, a different café) is an entry of its own. footprint = [width, height]: the lot it takes on
+  // the map, in tiles (a tile is about 10 m); it has nothing to do with how much it makes.
   // Groceries stop at Standard and diners start at Good, so eating out is how households get better food: at the same
   // quality a meal is just groceries plus labour, so it could never compete.
   "businesses": {
-    "cafe": {"label": "Café", "names": ["Café", "Bean There", "The Daily Grind"], "icons": ["☕", "🥐", "🍰"],
+    "cafe": {"label": "Café", "footprint": [2, 2], "names": ["Café", "Bean There", "The Daily Grind"], "icons": ["☕", "🥐", "🍰"],
              "openingCost": 900, "opensBySelf": true, "qualities": ["standard", "good"], "fills": "coffee",
              "lines": [
                {"key": "kitchen", "label": "Kitchen",    "role": "chef",    "recipe": "meal",                                   "maxCrew": 2, "maxOutput": 20, "baseWage": 70, "markup": 0.4},
                {"key": "coffee",  "label": "Coffee bar", "role": "barista", "recipe": "coffee",                                   "maxCrew": 4, "maxOutput": 40, "baseWage": 70, "markup": 0.4}
              ]},
-    "diner": {"label": "Diner", "names": ["Diner", "Grill", "Canteen", "Taco stand", "Pizzeria"], "icons": ["🍔", "🥩", "🥘", "🌮", "🍕"],
+    "diner": {"label": "Diner", "footprint": [2, 3], "names": ["Diner", "Grill", "Canteen", "Taco stand", "Pizzeria"], "icons": ["🍔", "🥩", "🥘", "🌮", "🍕"],
               "openingCost": 900, "opensBySelf": true, "qualities": ["good", "enhanced"],
               "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "maxCrew": 6, "maxOutput": 36, "baseWage": 70, "markup": 0.4}]},
-    "bistro": {"label": "Bistro", "names": ["Bistro", "Le Petit Coin", "Chez Marie"], "icons": ["🥖", "🍷", "🧀"],
+    "bistro": {"label": "Bistro", "footprint": [2, 2], "names": ["Bistro", "Le Petit Coin", "Chez Marie"], "icons": ["🥖", "🍷", "🧀"],
                "openingCost": 900, "opensBySelf": true, "qualities": ["good"], "fills": "french",
                "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "adds": {"cuisine": "french"}, "maxCrew": 5, "maxOutput": 36, "baseWage": 70, "markup": 0.4}]},
-    "noodle": {"label": "Noodle bar", "names": ["Noodle bar", "Wok & Roll", "Pho House"], "icons": ["🍜", "🥢", "🍱"],
+    "noodle": {"label": "Noodle bar", "footprint": [2, 2], "names": ["Noodle bar", "Wok & Roll", "Pho House"], "icons": ["🍜", "🥢", "🍱"],
                "openingCost": 900, "opensBySelf": true, "qualities": ["poor", "standard"], "fills": "asian",
                "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "adds": {"cuisine": "asian"}, "maxCrew": 3, "maxOutput": 36, "baseWage": 70, "markup": 0.4}]},
-    "grocery": {"label": "Grocery", "names": ["Grocery", "Corner shop", "Market hall", "Food co-op"], "icons": ["🛒", "🏪", "🧺", "🏬"],
+    "grocery": {"label": "Grocery", "footprint": [3, 3], "names": ["Grocery", "Corner shop", "Market hall", "Food co-op"], "icons": ["🛒", "🏪", "🧺", "🏬"],
                 "openingCost": 900, "opensBySelf": true, "qualities": ["standard"],
                 "lines": [{"key": "shop", "label": "Shop floor", "role": "shopAssistant", "recipe": "groceries", "maxCrew": 3, "maxOutput": 90, "baseWage": 72, "markup": 0.25}]},
-    "farm": {"label": "Farm", "names": ["Hill Farm", "River Farm", "Orchard", "Market garden"], "icons": ["🌾", "🚜", "🍎", "🥬"],
+    "farm": {"label": "Farm", "footprint": [12, 12], "names": ["Hill Farm", "River Farm", "Orchard", "Market garden"], "icons": ["🌾", "🚜", "🍎", "🥬"],
              "openingCost": 1000, "opensBySelf": true, "qualities": ["standard", "good", "enhanced"],
              "lines": [{"key": "fields", "label": "Fields", "role": "farmHand", "recipe": "produce", "maxCrew": 6, "maxOutput": 150, "baseWage": 80, "markup": 0.25}]},
-    "logging": {"label": "Logging camp", "names": ["Logging Co.", "Pine Ridge Timber", "North Woods"], "icons": ["🌲", "🪵", "🌳"],
+    "logging": {"label": "Logging camp", "footprint": [12, 12], "names": ["Logging Co.", "Pine Ridge Timber", "North Woods"], "icons": ["🌲", "🪵", "🌳"],
                 "openingCost": 2500, "opensBySelf": false, "qualities": ["standard"],
                 "lines": [{"key": "crew", "label": "Felling", "role": "logger", "recipe": "timber", "maxCrew": 7, "maxOutput": 112, "baseWage": 118, "markup": 0}]},
-    "workshop": {"label": "Workshop", "names": ["Oak Workshop", "Birch Joinery", "Pine & Co.", "Cedar Works"], "icons": ["🪑"],
+    "workshop": {"label": "Workshop", "footprint": [3, 3], "names": ["Oak Workshop", "Birch Joinery", "Pine & Co.", "Cedar Works"], "icons": ["🪑"],
                  "openingCost": 1200, "opensBySelf": false, "qualities": ["standard", "good", "enhanced"],
                  "lines": [{"key": "bench", "label": "Bench", "role": "joiner", "recipe": "furniture", "maxCrew": 7, "maxOutput": 4, "baseWage": 90, "markup": 0}]},
-    "power": {"label": "Power", "names": ["Power Co.", "Riverside Power", "Hilltop Solar"], "icons": ["⚡", "🔌", "☀️"],
+    "power": {"label": "Power", "footprint": [4, 4], "names": ["Power Co.", "Riverside Power", "Hilltop Solar"], "icons": ["⚡", "🔌", "☀️"],
               "openingCost": 3000, "opensBySelf": true,
               "lines": [{"key": "plant", "label": "Plant", "role": "operator", "recipe": "power", "maxCrew": 3, "maxOutput": 120, "baseWage": 100, "markup": 0.25}]},
-    "water": {"label": "Water", "names": ["Water Works", "Spring Water", "Lakeside Water"], "icons": ["💧", "🚰", "🌊"],
+    "water": {"label": "Water", "footprint": [4, 4], "names": ["Water Works", "Spring Water", "Lakeside Water"], "icons": ["💧", "🚰", "🌊"],
               "openingCost": 3000, "opensBySelf": true,
               "lines": [{"key": "plant", "label": "Plant", "role": "operator", "recipe": "water", "maxCrew": 4, "maxOutput": 120, "baseWage": 85, "markup": 0.25}]},
-    "transport": {"label": "Transport", "names": ["Bus Co.", "Town Taxis", "Ferry Co."], "icons": ["🚌", "🚕", "⛴️"],
+    "transport": {"label": "Transport", "footprint": [3, 4], "names": ["Bus Co.", "Town Taxis", "Ferry Co."], "icons": ["🚌", "🚕", "⛴️"],
                   "openingCost": 3000, "opensBySelf": true,
                   "lines": [{"key": "fleet", "label": "Fleet", "role": "driver", "recipe": "transport", "maxCrew": 4, "maxOutput": 120, "baseWage": 95, "markup": 0.25}]}
   },
@@ -175,6 +176,15 @@
     "buildCostPerHome": {"poor": 400, "standard": 700, "good": 1100, "enhanced": 1600},
     "markupFlat": 1.0,
     "markupHouse": 0
+  },
+
+  // HOME TYPES: the kinds of home building. homes = how many households it holds; footprint = [width, height], the lot it
+  // takes on the map in tiles; icon = how it is drawn. Every type can be built at any quality, at homes.buildCostPerHome
+  // for each of its homes.
+  "homeTypes": {
+    "house":      {"label": "House",          "homes": 1, "footprint": [1, 1], "icon": "🏠"},
+    "smallFlats": {"label": "Small flats",    "homes": 4, "footprint": [2, 2], "icon": "🏘️"},
+    "block":      {"label": "Block of flats", "homes": 8, "footprint": [3, 3], "icon": "🏢"}
   },
 
   // The outside market trades any amount of every good except the local-only ones (meals and homes). Its price is the base

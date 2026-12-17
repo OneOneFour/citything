@@ -133,6 +133,7 @@
   "utilities": {"demandSmoothingDays": 3},
   // the player's shock buttons: meant to hurt. A crash multiplies the timber price level, a spike the oil (energy) level
   "shocks": {"timberCrash": 0.35, "oilSpike": 2.5, "oilSpikeCap": 3},
-  // Build apartments: a block of this many homes at the chosen quality, costing buildCostPerHome each (economy.jsonc).
-  "housingAction": {"homes": 4, "investorWealthMultiple": 1.2}
+  // Build homes: the player picks a home type (economy.jsonc homeTypes) and a quality, costing buildCostPerHome a home. A
+  // local investor pays (and becomes the landlord) if they have this multiple of the cost.
+  "housingAction": {"investorWealthMultiple": 1.2}
 }

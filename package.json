@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node build.js",
     "build:min": "node build.js --minify",
-    "test": "node tests/scenarios.js",
+    "test": "node tests/scenarios.js && node tests/space.js",
     "fingerprint": "node tests/fingerprint.js",
     "smoke": "node build.js && node tests/page-smoke.js"
   },

@@ -30,6 +30,7 @@
  * @property {Array<object>} log - the town's event log, newest first
  * @property {Array<object>} transfers - today's payments; goods - today's shipments (for drawing)
  * @property {Array<object>} history - one row a day for the charts
+ * @property {TownMap} map - the map: its tiles, the road to the outside, and which building stands where (space.js)
  */
 
 /** Fields of a node the town's cached queries depend on; setting one to a new value drops the cache. */
@@ -144,9 +145,9 @@ defineTrackedFields(ProductionLine.prototype, LINE_TRACKED_FIELDS);
 
 // What a line shares with its business: reading or setting one of these on a line reads or sets the business's. So
 // kind checks and isOpen() work on a line, pay() moves money in and out of the one till and records the flows on the
-// business, and decide() writes to the business's decision log.
+// business, and decide() writes to the business's decision log. A line stands on its business's lot.
 export const FORWARDED_TO_BUSINESS = [
-  'kind', 'open', 'gone', 'quality', 'owner', 'name', 'emoji', 'x', 'y', 'taste', 'age', 'days', 'cash',
+  'kind', 'open', 'gone', 'quality', 'owner', 'name', 'emoji', 'x', 'y', 'lot', 'taste', 'age', 'days', 'cash',
   'inT', 'outT', 'inByCategory', 'outByCategory', 'inE', 'outE', 'yIn', 'yOut', 'decisions',
 ];
 

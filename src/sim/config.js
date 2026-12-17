@@ -17,6 +17,7 @@ export const BUSINESS_TYPES = ECONOMY.businesses;
 export const ROLES = ECONOMY.roles;
 export const WORLD = ECONOMY.world;
 export const HOMES = ECONOMY.homes;
+export const HOME_TYPES = ECONOMY.homeTypes;
 export const QUALITIES = ECONOMY.qualities;
 
 // --- recipes
@@ -111,6 +112,32 @@ for (const type in BUSINESS_TYPES) {
     if (!ROLES[lineSetup.role]) {
       throw new Error(`${where}: "${lineSetup.role}" isn't a role in economy.jsonc`);
     }
+  }
+}
+
+/**
+ * Checks a footprint from the config: [width, height] in map tiles, both whole numbers of at least 1.
+ *
+ * @param {*} footprint - the footprint as written in the config
+ * @param {string} where - what it belongs to, for the error message
+ * @returns {void}
+ */
+function checkFootprint(footprint, where) {
+  const isPair = Array.isArray(footprint) && footprint.length === 2;
+  if (!isPair || !footprint.every(size => Number.isInteger(size) && size >= 1)) {
+    throw new Error(`${where}: footprint must be [width, height] in tiles, two whole numbers of at least 1`);
+  }
+}
+
+// every business and home type takes a lot of the map: its footprint
+for (const type in BUSINESS_TYPES) {
+  checkFootprint(BUSINESS_TYPES[type].footprint, `Business "${type}" (economy.jsonc businesses)`);
+}
+for (const homeType in HOME_TYPES) {
+  const where = `Home type "${homeType}" (economy.jsonc homeTypes)`;
+  checkFootprint(HOME_TYPES[homeType].footprint, where);
+  if (!Number.isInteger(HOME_TYPES[homeType].homes) || HOME_TYPES[homeType].homes < 1) {
+    throw new Error(`${where}: homes must be a whole number of at least 1`);
   }
 }
 
