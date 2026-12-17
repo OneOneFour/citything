@@ -254,7 +254,7 @@ function select(n){ selected = n && n.business ? n.business : n; renderInspector
 
 // ---------- inspector ----------
 // Every view has the same shape: name → one subtitle line → key numbers → one status sentence → details → recent decisions.
-// A business adds its till, then a block per production line: the recipe drawn, with today's output and what limits it.
+// A business adds its money, then a block per production line: the recipe drawn, with today's output and what limits it.
 const money = v => (v<0?'−$':'$') + Math.abs(v).toLocaleString('en-US',{maximumFractionDigits:0});
 const smoney = v => `<span style="color:var(--${v<0?'bad':'good'})">${v<0?'−':'+'}$${Math.abs(v).toLocaleString('en-US',{maximumFractionDigits:0})}</span>`;
 const nameOf = id => { const n=S.byId[id]; return n ? n.name : id; };
@@ -336,7 +336,7 @@ function decisionList(node, show = 3){
 }
 
 // ---- businesses ----
-// A business view: a header (name, kind, quality, owner, age, status), the till (cash, yesterday's ledger for the whole
+// A business view: a header (name, kind, quality, owner, age, status), its money (cash, yesterday's ledger by line for the whole
 // business, dividends), one block per production line (its recipe drawn, capacity, supply and demand, workers, price and
 // ledger), then the decision log.
 const isSoldOut = n => n.unmetEMA > SETTINGS.pricing.soldOutAbove*Math.max(1,n.capEMA||0);
@@ -421,6 +421,9 @@ function businessStatus(business) {
 function lineStatus(line) {
   const staffCount = staffOf(S, line).length;
   const roles = plural(roleName(line));
+  if (line.paused) {
+    return ['bad', `Paused: it let its last ${roleName(line)} go while losing money. It reopens when one would pay for themselves.`];
+  }
   if (!staffCount) {
     const most = affordableWage(S, line);
     const affordText = isFinite(most) ? `, and can afford up to ${money(most)}` : '';
@@ -824,41 +827,86 @@ function lineLedger(line){
   }
   const net = total(sales) - wages - spent;
   rows.push(`<tr class="net"><td>net</td><td></td><td class="num">${smoney(net)}</td></tr>`);
+  // a one-line business has no separate business ledger: its owner's side goes here
+  if (line.business.lines.length === 1) rows.push(...ownerRows(line.business, net));
   return `<h4 class="lh">Yesterday <button class="tgl" data-split aria-pressed="${splitLedger}">${splitLedger ? '▾' : '▸'} in town / outside</button></h4><table class="ledger">${rows.filter(Boolean).join('')}</table>`;
 }
 
 /**
- * The till: the business's cash, its profit and dividends (30-day averages), and yesterday's ledger for the whole
- * business: sales of each product, wages, inputs, dividends and net.
+ * What a business's owner took out and anyone paid in yesterday (dividends; investment or debts paid), from the
+ * business's own flows. Production lines never pay or receive these, so they're not in any line's ledger.
+ *
+ * @param {Business} business - the business
+ * @returns {{dividends: number, paidIn: number}} yesterday's amounts, in $
+ */
+function ownerMoneyYesterday(business) {
+  const moneyIn = business.yIn || {};
+  const moneyOut = business.yOut || {};
+  return {
+    dividends: flowSum(moneyOut, category => category === 'dividends'),
+    paidIn: flowSum(moneyIn, category => !GOODS[category]),
+  };
+}
+
+/**
+ * Ledger rows for the owner's side of yesterday: dividends out, investment or debts paid in, and what was kept.
+ *
+ * @param {Business} business - the business
+ * @param {number} beforeOwner - the business's net from its lines yesterday, in $
+ * @returns {Array<string>} table rows
+ */
+function ownerRows(business, beforeOwner) {
+  const { dividends, paidIn } = ownerMoneyYesterday(business);
+  const rows = [];
+  if (dividends < 0.005 && paidIn < 0.005) return rows;
+  const owner = business.owner === 'world' ? '🌍 outside' : link(business.owner);
+  if (dividends > 0.005) rows.push(`<tr><td>to the owner</td><td>${owner}</td><td class="num">−${money(dividends)}</td></tr>`);
+  if (paidIn > 0.005) rows.push(`<tr><td>paid in</td><td class="muted">investment, debts</td><td class="num">+${money(paidIn)}</td></tr>`);
+  rows.push(`<tr class="net"><td>kept</td><td></td><td class="num">${smoney(beforeOwner - dividends + paidIn)}</td></tr>`);
+  return rows;
+}
+
+/**
+ * A production line's net for yesterday: everything paid to it minus everything it paid.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {number} in $
+ */
+function lineNetYesterday(line) {
+  let net = 0;
+  for (const transfer of S.transfers) {
+    if (transfer.to === line.id) net += transfer.amt;
+    if (transfer.from === line.id) net -= transfer.amt;
+  }
+  return net;
+}
+
+/**
+ * The business's money: cash, profit and what goes to the owner (30-day averages). A business with several lines
+ * also gets yesterday in one row per line plus the owner's side; the goods, wages and inputs are in each line's own
+ * ledger. A one-line business shows just that line's ledger (with the owner's side added), so nothing is shown twice.
  *
  * @param {Business} business - the business
  * @returns {string} the HTML
  */
-function tillBlock(business) {
-  const moneyIn = business.yIn || {};
-  const moneyOut = business.yOut || {};
+function moneyBlock(business) {
   const dividendsAverage = flowSum(business.outE, category => category === 'dividends');
   const cashTone = business.cash < 0 ? 'bad' : '';
-  let html = `<h3>Till</h3>` + tiles([
+  let html = `<h3>Money</h3>` + tiles([
     [money(business.cash), 'cash on hand', cashTone],
     [smoney(business.profitEMA), 'profit a day (30 days)'],
     [money(dividendsAverage), 'a day to the owner'],
   ]);
+  if (business.lines.length === 1) return html;
   const rows = [];
+  let fromLines = 0;
   for (const line of business.lines) {
-    const product = productOf(line);
-    const sales = flowSum(moneyIn, category => category === product);
-    rows.push(`<tr><td>${rows.length ? '' : 'sold'}</td><td>${gicon(product, line.quality)} ${GOODS[product].label.toLowerCase()}</td><td class="num">+${money(sales)}</td></tr>`);
+    const net = lineNetYesterday(line);
+    fromLines += net;
+    rows.push(`<tr><td>${rows.length ? '' : 'lines'}</td><td>${gi(productOf(line))} ${line.profile.label}</td><td class="num">${smoney(net)}</td></tr>`);
   }
-  const wages = flowSum(moneyOut, category => category === 'wages');
-  const inputs = flowSum(moneyOut, category => Boolean(GOODS[category]) && category !== 'labour');
-  const dividends = flowSum(moneyOut, category => category === 'dividends');
-  const otherIn = flowSum(moneyIn, category => !GOODS[category]);
-  rows.push(`<tr><td>wages</td><td>👷 ${staffOf(S, business).length}</td><td class="num">−${money(wages)}</td></tr>`);
-  rows.push(`<tr><td>inputs</td><td></td><td class="num">−${money(inputs)}</td></tr>`);
-  if (dividends > 0.005) rows.push(`<tr><td>dividends</td><td>${business.owner === 'world' ? '🌍 outside' : link(business.owner)}</td><td class="num">−${money(dividends)}</td></tr>`);
-  if (otherIn > 0.005) rows.push(`<tr><td>paid in</td><td class="muted">investment, debts</td><td class="num">+${money(otherIn)}</td></tr>`);
-  rows.push(`<tr class="net"><td>net</td><td></td><td class="num">${smoney(sum(moneyIn) - sum(moneyOut))}</td></tr>`);
+  rows.push(`<tr class="net"><td>net</td><td></td><td class="num">${smoney(fromLines)}</td></tr>`);
+  rows.push(...ownerRows(business, fromLines));
   html += `<h4 class="lh">Yesterday</h4><table class="ledger">${rows.join('')}</table>`;
   return html;
 }
@@ -881,7 +929,7 @@ function lineBlock(line) {
 }
 
 /**
- * A business's view: header (name, kind, quality, owner, opened or age, status), the till, one block per production
+ * A business's view: header (name, kind, quality, owner, opened or age, status), its money, one block per production
  * line, and the decision log.
  *
  * @param {Business} business - the business
@@ -897,7 +945,7 @@ function renderBusiness(business){
   const [tone, text] = businessStatus(business);
   html += statusLine(tone, text);
   if (!business.open) return html + `<h3>Log</h3>` + decisionList(business);
-  html += tillBlock(business);
+  html += moneyBlock(business);
   for (const line of business.lines) html += lineBlock(line);
   html += `<h3>Log</h3>` + decisionList(business);
   return html + `<p class="debug"><button data-dbg="close" data-id="${business.id}">Debug: force close</button></p>`;

@@ -110,8 +110,10 @@ export class Business extends Entity {
 
 /**
  * A production line inside a business: one recipe (its recipeKey, cuisine and profile: its set-up from the business
- * catalogue), its own staff (households whose job is its id), wage, price, capacity and today's tallies. Lines of one business hire, set wages and set prices
- * separately, but share the business's till, owner, quality and open/closed state (FORWARDED_TO_BUSINESS).
+ * catalogue), its own staff (households whose job is its id), wage, price, capacity and today's tallies. Lines of one
+ * business hire, set wages and set prices separately, but share the business's till, owner, quality and open/closed
+ * state (FORWARDED_TO_BUSINESS). A line that let its last worker go while losing money is paused: it doesn't hire
+ * until one worker would pay for themselves again.
  *
  * Its own money tallies (paidInT and paidOutT: what it was paid and what it paid today) give its profit. Dividends,
  * investment and debts go to and from the business, never a line, so they never touch a line's tallies.
@@ -129,6 +131,7 @@ export class ProductionLine extends Tracked {
     this.key = key;
     this.paidInT = 0;
     this.paidOutT = 0;
+    this.paused = false;
   }
 }
 

@@ -697,6 +697,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       this.key = key;
       this.paidInT = 0;
       this.paidOutT = 0;
+      this.paused = false;
     }
   };
   defineTrackedFields(ProductionLine.prototype, LINE_TRACKED_FIELDS);
@@ -2652,6 +2653,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
   }
   function lineDecisions(town, line, staff) {
+    if (line.paused) {
+      considerResuming(town, line);
+      return;
+    }
     if (line.wanted > staff.length) {
       setWageWhileHiring(town, line, staff);
     } else {
@@ -2676,6 +2681,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       for (const line of business.lines) {
         line.profitEMA = 0;
         line.wanted = reopen.workers;
+        line.paused = false;
       }
       business.owner = "world";
       pay(town, "world", business.id, reopen.investment, "investment");
@@ -2796,11 +2802,32 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function considerLayoff(town, line, staff, short) {
     const layoffs = SETTINGS.layoffs;
-    if (line.profitEMA < -layoffs.lossShareOfWage * line.wage && !short && staff.length > 1 && town.rng() < layoffs.dailyChance) {
+    const canLoseOne = staff.length > 1 || staff.length === 1 && otherLinesStaffed(town, line);
+    if (line.profitEMA < -layoffs.lossShareOfWage * line.wage && !short && canLoseOne && town.rng() < layoffs.dailyChance) {
       const worker = letLastWorkerGo(town, line, staff);
       decide(town, line, `Laid off ${worker.name}: losing $${Math.round(-line.profitEMA)} a day`);
       decide(town, worker, `Laid off by ${line.name}, which was losing money`);
       log(town, `${line.name} lays off ${worker.name}.`, "warn");
+      if (staff.length === 0) pauseLine(town, line);
+    }
+  }
+  function otherLinesStaffed(town, line) {
+    return line.business.lines.some((other) => other !== line && staffCount(town, other) > 0);
+  }
+  function pauseLine(town, line) {
+    line.paused = true;
+    line.wanted = 0;
+    decide(town, line, `Paused the ${line.profile.label.toLowerCase()}: it was losing money; it reopens when one ${ROLES[line.profile.role].label.toLowerCase()} would pay for themselves`);
+  }
+  function considerResuming(town, line) {
+    const entry = SETTINGS.entry;
+    if (town.rng() >= entry.newQualityDailyChance) return;
+    const estimate = expectedLineProfit(town, line.profile, line.quality);
+    if (estimate.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, line.profile)) {
+      line.paused = false;
+      line.wanted = 1;
+      const sales = `about ${roundForText(estimate.units)} a day would sell at ${formatPrice(estimate.price)}`;
+      decide(town, line, `Reopened the ${line.profile.label.toLowerCase()}: ${sales}`);
     }
   }
   function closingChance(business) {
@@ -2828,6 +2855,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return "Making money";
   }
   var SELF_OPENING_TYPES = Object.keys(BUSINESS_TYPES).filter((type) => BUSINESS_TYPES[type].opensBySelf);
+  var SELF_OPENED_GOODS = [...new Set(SELF_OPENING_TYPES.flatMap((type) => typeProducts(type)))];
   var NEEDED_LOCAL_GOODS = Object.keys(GOODS).filter((good) => GOODS[good].meets && isLocalOnly(good));
   function openNewBusinesses(town) {
     const outOfWork = households(town).filter((household) => !household.job).length;
@@ -2843,7 +2871,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (typeProducts(type).some((good) => unsold.includes(good))) continue;
       const existing = businesses(town).filter((business) => business.open && business.type === type);
       openWhereSoldOut(town, type, existing);
-      openMissingKind(town, type, existing);
+    }
+    for (const good of SELF_OPENED_GOODS) {
+      if (unsold.includes(good)) continue;
+      openMissingKind(town, good);
     }
   }
   function openWhereNoneSold(town, good) {
@@ -2877,17 +2908,23 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
     }
   }
-  function openMissingKind(town, type, existing) {
+  function openMissingKind(town, good) {
     const entry = SETTINGS.entry;
-    const missing = selfOpeningQualities(type).filter((quality) => !existing.some((business) => business.quality === quality));
-    if (missing.length && town.rng() < entry.newQualityDailyChance) {
-      const estimates = missing.map((quality) => expectedProfit(town, type, quality));
-      const best = estimates.sort((a, b) => b.profit - a.profit)[0];
-      const firstLine = BUSINESS_TYPES[type].lines[0];
-      if (best.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, firstLine)) {
-        const why = wantReason(town, type) || `because no one in town makes ${typeMakesLabel(type, best.quality)}: ${expectedSalesText(best)} would sell`;
-        openBusiness(town, type, why, best.quality);
+    const missing = [];
+    for (const type of SELF_OPENING_TYPES) {
+      if (!typeProducts(type).includes(good)) continue;
+      for (const quality of selfOpeningQualities(type)) {
+        const running = businesses(town).some((business) => business.open && business.type === type && business.quality === quality);
+        if (!running) missing.push({ type, quality });
       }
+    }
+    if (!missing.length || town.rng() >= entry.newQualityDailyChance) return;
+    const estimates = missing.map((kind) => expectedProfit(town, kind.type, kind.quality));
+    const best = estimates.sort((a, b) => b.profit - a.profit)[0];
+    const firstLine = BUSINESS_TYPES[best.type].lines[0];
+    if (best.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, firstLine)) {
+      const why = wantReason(town, best.type) || `because no one in town makes ${typeMakesLabel(best.type, best.quality)}: ${expectedSalesText(best)} would sell`;
+      openBusiness(town, best.type, why, best.quality);
     }
   }
   function expectedSalesText(estimate) {
@@ -4515,6 +4552,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     function lineStatus(line) {
       const staffCount2 = staffOf(S, line).length;
       const roles = plural(roleName(line));
+      if (line.paused) {
+        return ["bad", `Paused: it let its last ${roleName(line)} go while losing money. It reopens when one would pay for themselves.`];
+      }
       if (!staffCount2) {
         const most = affordableWage(S, line);
         const affordText = isFinite(most) ? `, and can afford up to ${money(most)}` : "";
@@ -4798,33 +4838,53 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       const net = total(sales) - wages - spent;
       rows.push(`<tr class="net"><td>net</td><td></td><td class="num">${smoney(net)}</td></tr>`);
+      if (line.business.lines.length === 1) rows.push(...ownerRows(line.business, net));
       return `<h4 class="lh">Yesterday <button class="tgl" data-split aria-pressed="${splitLedger}">${splitLedger ? "▾" : "▸"} in town / outside</button></h4><table class="ledger">${rows.filter(Boolean).join("")}</table>`;
     }
-    function tillBlock(business) {
+    function ownerMoneyYesterday(business) {
       const moneyIn = business.yIn || {};
       const moneyOut = business.yOut || {};
+      return {
+        dividends: flowSum(moneyOut, (category) => category === "dividends"),
+        paidIn: flowSum(moneyIn, (category) => !GOODS[category])
+      };
+    }
+    function ownerRows(business, beforeOwner) {
+      const { dividends, paidIn } = ownerMoneyYesterday(business);
+      const rows = [];
+      if (dividends < 5e-3 && paidIn < 5e-3) return rows;
+      const owner = business.owner === "world" ? "🌍 outside" : link(business.owner);
+      if (dividends > 5e-3) rows.push(`<tr><td>to the owner</td><td>${owner}</td><td class="num">−${money(dividends)}</td></tr>`);
+      if (paidIn > 5e-3) rows.push(`<tr><td>paid in</td><td class="muted">investment, debts</td><td class="num">+${money(paidIn)}</td></tr>`);
+      rows.push(`<tr class="net"><td>kept</td><td></td><td class="num">${smoney(beforeOwner - dividends + paidIn)}</td></tr>`);
+      return rows;
+    }
+    function lineNetYesterday(line) {
+      let net = 0;
+      for (const transfer of S.transfers) {
+        if (transfer.to === line.id) net += transfer.amt;
+        if (transfer.from === line.id) net -= transfer.amt;
+      }
+      return net;
+    }
+    function moneyBlock(business) {
       const dividendsAverage = flowSum(business.outE, (category) => category === "dividends");
       const cashTone = business.cash < 0 ? "bad" : "";
-      let html = `<h3>Till</h3>` + tiles([
+      let html = `<h3>Money</h3>` + tiles([
         [money(business.cash), "cash on hand", cashTone],
         [smoney(business.profitEMA), "profit a day (30 days)"],
         [money(dividendsAverage), "a day to the owner"]
       ]);
+      if (business.lines.length === 1) return html;
       const rows = [];
+      let fromLines = 0;
       for (const line of business.lines) {
-        const product = productOf(line);
-        const sales = flowSum(moneyIn, (category) => category === product);
-        rows.push(`<tr><td>${rows.length ? "" : "sold"}</td><td>${gicon(product, line.quality)} ${GOODS[product].label.toLowerCase()}</td><td class="num">+${money(sales)}</td></tr>`);
+        const net = lineNetYesterday(line);
+        fromLines += net;
+        rows.push(`<tr><td>${rows.length ? "" : "lines"}</td><td>${gi(productOf(line))} ${line.profile.label}</td><td class="num">${smoney(net)}</td></tr>`);
       }
-      const wages = flowSum(moneyOut, (category) => category === "wages");
-      const inputs = flowSum(moneyOut, (category) => Boolean(GOODS[category]) && category !== "labour");
-      const dividends = flowSum(moneyOut, (category) => category === "dividends");
-      const otherIn = flowSum(moneyIn, (category) => !GOODS[category]);
-      rows.push(`<tr><td>wages</td><td>👷 ${staffOf(S, business).length}</td><td class="num">−${money(wages)}</td></tr>`);
-      rows.push(`<tr><td>inputs</td><td></td><td class="num">−${money(inputs)}</td></tr>`);
-      if (dividends > 5e-3) rows.push(`<tr><td>dividends</td><td>${business.owner === "world" ? "🌍 outside" : link(business.owner)}</td><td class="num">−${money(dividends)}</td></tr>`);
-      if (otherIn > 5e-3) rows.push(`<tr><td>paid in</td><td class="muted">investment, debts</td><td class="num">+${money(otherIn)}</td></tr>`);
-      rows.push(`<tr class="net"><td>net</td><td></td><td class="num">${smoney(sum(moneyIn) - sum(moneyOut))}</td></tr>`);
+      rows.push(`<tr class="net"><td>net</td><td></td><td class="num">${smoney(fromLines)}</td></tr>`);
+      rows.push(...ownerRows(business, fromLines));
       html += `<h4 class="lh">Yesterday</h4><table class="ledger">${rows.join("")}</table>`;
       return html;
     }
@@ -4845,7 +4905,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       const [tone, text] = businessStatus(business);
       html += statusLine(tone, text);
       if (!business.open) return html + `<h3>Log</h3>` + decisionList(business);
-      html += tillBlock(business);
+      html += moneyBlock(business);
       for (const line of business.lines) html += lineBlock(line);
       html += `<h3>Log</h3>` + decisionList(business);
       return html + `<p class="debug"><button data-dbg="close" data-id="${business.id}">Debug: force close</button></p>`;
