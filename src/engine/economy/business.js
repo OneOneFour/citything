@@ -14,7 +14,7 @@ import {
   occupants, people, peopleOutOfWork, productionLines, staffCount, staffOf, vacancies, wealth,
 } from '../core/queries.js';
 import { pay, spend } from '../core/ledger.js';
-import { reconsiderJob } from './households.js';
+import { newcomerWage, reconsiderJob, reservationWage, typicalLivingPerAdult } from './households.js';
 import { NEEDED_LOCAL_GOODS, NEED_BY_KEY, needPhrase } from './needs.js';
 import { bestQuality, expectedLineProfit, expectedProfit } from './pricing.js';
 import { clearLot, findLot, graphPosition, placeBuilding } from '../world/space.js';
@@ -62,18 +62,61 @@ export function typicalWage(town) {
 }
 
 /**
- * What a new production line offers at first: startBelowLowest under the lowest wage paid in town to workers whose
- * role needs the same education. When people are out of work those jobs fill at that offer, so wages drift down; when
- * nobody takes them, the offer rises in steps.
+ * The typical (median) wage paid to workers whose role needs a given education level, or null if nobody at that level
+ * works here.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} education - the education level (0 = no qualifications)
+ * @returns {number|null} the median daily wage over those workers, in $, or null if there are none
+ */
+export function medianWage(town, education) {
+  const wages = [];
+  for (const person of people(town)) {
+    const employer = person.job && town.byId[person.job];
+    if (employer && educationOf(employer) === education) wages.push(employer.wage);
+  }
+  if (!wages.length) return null;
+  wages.sort((a, b) => a - b);
+  return wages[Math.floor(wages.length / 2)];
+}
+
+/**
+ * The lowest wage a line offers or cuts to, whatever the going rate: livingWageFloor (a share) of the town's typical
+ * cost of living per adult. 0 when livingWageFloor is 0 (no such floor).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {number} the floor, in $ a day
+ */
+export function livingWageFloor(town) {
+  const share = SETTINGS.wages.livingWageFloor || 0;
+  if (share <= 0) return 0;
+  return share * typicalLivingPerAdult(town);
+}
+
+/**
+ * What a new production line offers at first, by the wages' startAnchor: "lowest" (the default) offers
+ * startBelowLowest under the lowest wage paid in town to workers whose role needs the same education; "median" offers
+ * startBelowMedian under their median wage. Never below the living-wage floor (livingWageFloor). When people are out
+ * of work those jobs fill at that offer, so wages drift down; when nobody takes them, the offer rises in steps.
+ * Pay cuts stop at the same offer.
  *
  * @param {Town} town - the simulation state
  * @param {number} education - the education level its role needs (0 = no qualifications)
  * @returns {number|null} the starting daily wage, in $, or null if nobody at that level works here yet
  */
 export function startingOffer(town, education) {
-  const lowest = lowestWage(town, education);
-  if (lowest == null) return null;
-  return lowest * (1 - SETTINGS.wages.startBelowLowest);
+  const wages = SETTINGS.wages;
+  let offer;
+  if (wages.startAnchor === 'median') {
+    const median = medianWage(town, education);
+    if (median == null) return null;
+    offer = median * (1 - wages.startBelowMedian);
+  } else {
+    const lowest = lowestWage(town, education);
+    if (lowest == null) return null;
+    offer = lowest * (1 - wages.startBelowLowest);
+  }
+  return Math.max(offer, livingWageFloor(town));
 }
 
 /**
@@ -88,8 +131,9 @@ export function educationLabel(education) {
 }
 
 /**
- * Sets a new production line's first wage offer and records why: startBelowLowest under the lowest wage paid in town
- * to workers with its role's education, or, if nobody at that level works here, its base wage from the catalogue.
+ * Sets a new production line's first wage offer and records why: the starting offer (startingOffer: below the lowest
+ * or the median wage paid in town to workers with its role's education, never below the living-wage floor), or, if
+ * nobody at that level works here, its base wage from the catalogue.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the new line
@@ -107,10 +151,21 @@ function setFirstOffer(town, line) {
     return;
   }
   line.wage = offer;
-  const below = percent(SETTINGS.wages.startBelowLowest);
-  const lowest = Math.round(lowestWage(town, education));
-  decide(town, line, `${line.profile.label}: offers a ${role} $${Math.round(offer)} a day, ${below} under the lowest ` +
-    `wage paid in town to ${workers} ($${lowest})`);
+  const wages = SETTINGS.wages;
+  let anchorText;
+  if (wages.startAnchor === 'median') {
+    const median = Math.round(medianWage(town, education));
+    anchorText = `${percent(wages.startBelowMedian)} under the median wage paid in town to ${workers} ($${median})`;
+  } else {
+    const lowest = Math.round(lowestWage(town, education));
+    anchorText = `${percent(wages.startBelowLowest)} under the lowest wage paid in town to ${workers} ($${lowest})`;
+  }
+  const floor = livingWageFloor(town);
+  if (floor > 0 && offer <= floor + 1e-9) {
+    anchorText = `the least any line pays: ${percent(wages.livingWageFloor)} of a typical adult's cost of living ` +
+      `($${Math.round(floor)})`;
+  }
+  decide(town, line, `${line.profile.label}: offers a ${role} $${Math.round(offer)} a day, ${anchorText}`);
 }
 
 /**
@@ -205,8 +260,8 @@ export function businessDecisions(town, business) {
 }
 
 /**
- * A production line's decisions for the day, in order: it sets its wage while hiring (or cuts pay), hires, makes less
- * and lays off.
+ * A production line's decisions for the day, in order: it sets its wage while hiring (or, with all the staff it wants,
+ * cuts pay or gives a raise), hires, makes less and lays off.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line deciding
@@ -223,6 +278,7 @@ export function lineDecisions(town, line, staff) {
   } else {
     line.vacantDays = 0;
     cutPayIfNeeded(town, line, staff);
+    considerRaise(town, line, staff);
   }
 
   const short = townIsShortOf(town, line);
@@ -355,6 +411,60 @@ function cutPayIfNeeded(town, line, staff) {
       reconsiderJob(town, person, true);
     }
     staff.splice(0, staff.length, ...staffOf(town, line));
+  }
+}
+
+/**
+ * Whether a line's staff would be hard to replace at its wage: the people out of work who would take the job at that
+ * wage (with reservation wages off, everyone out of work) are no more than the jobs already open in town, so they'll
+ * all be taken up anyway; and no newcomer could move in for it (no free home, or the wage is below what a newcomer
+ * would move for).
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the production line
+ * @returns {boolean} true if a worker who left couldn't easily be replaced at today's wage
+ */
+function staffHardToReplace(town, line) {
+  let wouldTakeIt = 0;
+  for (const person of peopleOutOfWork(town)) {
+    if (line.wage >= reservationWage(town, person)) wouldTakeIt++;
+  }
+  const openJobs = vacancies(town).reduce((total, other) => total + other.wanted - staffOf(town, other).length, 0);
+  if (wouldTakeIt > openJobs) return false;
+  if (freeHomes(town).length && line.wage >= newcomerWage(town)) return false;
+  return true;
+}
+
+/**
+ * Raises (when wages.raises.enabled): a line with all the staff it wants, making money (more than profitShareOfWage
+ * of a wage a day for each worker), whose staff would be hard to replace (staffHardToReplace) and who are paid less
+ * than upToMedian × the town's median wage for their education, raises their wage by step, at most once every
+ * everyDays (and not within everyDays of a cut), never above what it can afford or that ceiling.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - a production line with all the staff it wants
+ * @param {Array<Person>} staff - its staff today
+ * @returns {void}
+ */
+function considerRaise(town, line, staff) {
+  const raises = SETTINGS.wages.raises;
+  if (!raises || !raises.enabled || !staff.length) return;
+  if (line.age <= SETTINGS.pricing.averagingDays) return;
+  if (town.day - (line.lastRaise ?? -1e9) < raises.everyDays) return;
+  if (town.day - (line.lastCut ?? -1e9) < raises.everyDays) return;
+  if (line.profitEMA / staff.length <= raises.profitShareOfWage * line.wage) return;
+  const median = medianWage(town, educationOf(line));
+  if (median == null) return;
+  const ceiling = Math.min(median * raises.upToMedian, affordableWage(town, line));
+  if (line.wage >= ceiling) return;
+  if (!staffHardToReplace(town, line)) return;
+  const oldWage = line.wage;
+  line.wage = Math.min(ceiling, line.wage * (1 + raises.step));
+  line.lastRaise = town.day;
+  const change = `$${oldWage.toFixed(0)} → $${line.wage.toFixed(0)} a day`;
+  decide(town, line, `Gave a raise, ${change}: making money, and its staff would be hard to replace`);
+  for (const person of staff) {
+    decide(town, householdOf(town, person), `${person.name} got a raise at ${line.name}: ${change}`);
   }
 }
 
@@ -706,8 +816,9 @@ function openWhereSoldOut(town, type, existing) {
 
 /**
  * Kinds of business nobody in town runs, at the qualities they open at by themselves, among those that make one product.
- * Now and then (newQualityDailyChance a day, once per product, so a bigger catalogue doesn't mean more tries), the most
- * profitable of them opens, if it would earn enough compared with the wage.
+ * Now and then (newQualityDailyChance a day, once per product, so a bigger catalogue doesn't mean more tries), one of
+ * them opens, if it would earn enough compared with the wage: the most profitable (entry.newQualityPick "best", the
+ * default), or any that earns enough, each as likely ("any"), so a modest one such as a Poor noodle bar gets a turn.
  *
  * @param {Town} town - the simulation state
  * @param {string} good - the product, e.g. 'meals' (a café counts for both meals and coffee)
@@ -725,7 +836,18 @@ function openMissingKind(town, good) {
   }
   if (!missing.length || town.rng() >= entry.newQualityDailyChance) return;
   const estimates = missing.map(kind => expectedProfit(town, kind.type, kind.quality));
-  const best = estimates.sort((a, b) => b.profit - a.profit)[0];
+  let best;
+  if (entry.newQualityPick === 'any') {
+    // any kind that clears the bar, each as likely as the next
+    const clearing = estimates.filter(function (estimate) {
+      const firstLineSetup = BUSINESS_TYPES[estimate.type].lines[0];
+      return estimate.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, firstLineSetup);
+    });
+    if (!clearing.length) return;
+    best = clearing[Math.floor(town.rng() * clearing.length)];
+  } else {
+    best = estimates.sort((a, b) => b.profit - a.profit)[0];
+  }
   const firstLine = BUSINESS_TYPES[best.type].lines[0];
   if (best.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, firstLine)) {
     const why = wantReason(town, best.type) ||
