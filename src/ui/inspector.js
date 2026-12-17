@@ -1220,8 +1220,9 @@ function visitorsNow(business) {
 }
 
 /**
- * A line's room for customers (step 2c-3): its space and its service rate, and how many are in, queueing and waiting
- * for room right now. Fullness only changes when people come, never what they buy.
+ * A line's room for customers (step 2c-3): its space and its service rate, and how many are in, queueing, on their way
+ * (they count against the room) and waiting for room right now. Fullness only changes when people come, never what
+ * they buy.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML ('' for a line customers don't come to)
@@ -1240,7 +1241,7 @@ function lineCapacity(line) {
   if (inside >= capacity.space || visitors.waiting.length) {
     tone = ' class="bad"';
   }
-  return `<p class="facts">Room: <b${tone}>${inside}</b> of ${capacity.space} in · ${visitors.queueing.length} queueing · ${visitors.waiting.length} waiting for room · serves ${rateText}</p>`;
+  return `<p class="facts">Room: <b${tone}>${inside}</b> of ${capacity.space} in · ${visitors.queueing.length} queueing · ${visitors.coming.length} on their way · ${visitors.waiting.length} waiting for room · serves ${rateText}</p>`;
 }
 
 /**

@@ -286,11 +286,13 @@
   // pantry up to its cap, as far as the cash left after today's other shopping allows. Groceries from out of town are
   // a walk to the road out (the map's edge): the planner counts that walk's time as a cost on each bag, the walk
   // there and back in hours × the household's hourly income (its daily income ÷ hoursOfIncome) × timeCostShare, shared
-  // over a full pantry's worth of bags. A new household starts with its pantry part full: between startShare.from and
-  // startShare.to of its cap (by the household, so they don't all shop on the same day), and at least a day's portions.
+  // over a full pantry's worth of bags (timeCostShare 0.5: half; at 1 the poorest lose their cheap Poor bags from out
+  // of town and eat less, at 0 one grocery run in seven was a walk to the road out). A new household starts with its
+  // pantry part full: between startShare.from and startShare.to of its cap (by the household, so they don't all shop on
+  // the same day), and at least a day's portions.
   "pantry": {
     "restockBelowDays": 1,
     "startShare": {"from": 0.4, "to": 1},
-    "roadOut": {"hoursOfIncome": 8, "timeCostShare": 1}
+    "roadOut": {"hoursOfIncome": 8, "timeCostShare": 0.5}
   }
 }

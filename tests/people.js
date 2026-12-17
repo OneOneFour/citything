@@ -177,14 +177,16 @@ function checkLunchDoesNotSlowService() {
         const staff = C.staffOf(town, line);
         const inNow = C.staffInNow(town, line, staff, town.clock);
         const capacity = C.serviceCapacity(town, line);
-        if (inNow === staff.length && !atOpening.has(line.id)) {
-          atOpening.set(line.id, capacity.serviceMinutes);
+        // compared with the same staff (someone hired or leaving during the day changes the rate, rightly)
+        const key = line.id + '|' + staff.map(person => person.id).join(',');
+        if (inNow === staff.length && !atOpening.has(key)) {
+          atOpening.set(key, capacity.serviceMinutes);
         }
         const openNow = town.clock > line.openAt && town.clock < line.closeAt;
-        if (openNow && inNow < staff.length && atOpening.has(line.id)) {
+        if (openNow && inNow < staff.length && atOpening.has(key)) {
           compared++;
-          check(Math.abs(capacity.serviceMinutes - atOpening.get(line.id)) < 1e-9,
-            `${line.id}: serving takes ${capacity.serviceMinutes} minutes with ${inNow} of ${staff.length} in, ${atOpening.get(line.id)} with all in`);
+          check(Math.abs(capacity.serviceMinutes - atOpening.get(key)) < 1e-9,
+            `${line.id}: serving takes ${capacity.serviceMinutes} minutes with ${inNow} of ${staff.length} in, ${atOpening.get(key)} with all in`);
         }
       }
     }

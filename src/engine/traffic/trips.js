@@ -530,28 +530,32 @@ export function forgetTrips(town, personIds) {
 }
 
 /**
- * Who is at a place customers come to at a moment: inside being served or staying, inside queueing to be served, and
- * waiting elsewhere for room (for the card).
+ * Who is at a place customers come to at a moment: inside being served or staying, inside queueing to be served, on
+ * their way (booked in, not there yet), and waiting elsewhere for room (for the card).
  *
  * @param {Town} town - the simulation state
  * @param {string} lineId - the production line's id
  * @param {number} clock - the moment
- * @returns {{inside: Array<string>, queueing: Array<string>, waiting: Array<string>}} person ids
+ * @returns {{inside: Array<string>, queueing: Array<string>, coming: Array<string>, waiting: Array<string>}} person
+ *   ids
  */
 export function lineVisitors(town, lineId, clock) {
   const state = trafficStateOf(town);
   const inside = [];
   const queueing = [];
+  const coming = [];
   for (const booking of state.queues.get(lineId) || []) {
-    if (booking.arriveAt > clock || booking.leaveAt <= clock) continue;
-    if (clock < booking.serveAt) {
+    if (booking.leaveAt <= clock) continue;
+    if (booking.arriveAt > clock) {
+      coming.push(booking.person);
+    } else if (clock < booking.serveAt) {
       queueing.push(booking.person);
     } else {
       inside.push(booking.person);
     }
   }
   const waiting = Array.from(state.waiting.get(lineId) || []);
-  return { inside, queueing, waiting };
+  return { inside, queueing, coming, waiting };
 }
 
 /**
