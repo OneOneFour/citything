@@ -158,7 +158,7 @@ export function shoppingBudget(town, household, home, wants, options, utilities)
 //      the household's value of money (moneyValueToday) and the budget allows; changes that save money are made when
 //      the money saved is worth more to them than the value lost. Repeat until nothing pays.
 // (Internally each choice, an option bought for one person, is a short list of what one unit adds to that person's
-// rows, so a change is costed row by row.)
+// rows, so a change is costed row by row, by working out only the rows it touches, without making it.)
 
 /**
  * Plans what a household buys today, for each of its people, by the greedy rule above.
@@ -177,7 +177,6 @@ export function shoppingBudget(town, household, home, wants, options, utilities)
  */
 export function planShopping(wants, had, options, mustMeetLeft, budget, moneyValue) {
   const activeRows = wants.filter(want => want.amount > 1e-9);
-  const rowCount = activeRows.length;
 
   // the people planned for, in order (each person's rows come together in wants)
   const people = [];
@@ -206,13 +205,12 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
     });
   }
 
-  // the plan so far: quality-weighted units got towards each row, each row's value, units of each choice, the money
-  // spent and the plan's value
+  // the plan so far: quality-weighted units got towards each row, each row's value, units of each choice and the
+  // money spent
   const gotPerRow = activeRows.map(row => had[row.rowKey] || 0);
   const valuePerRow = activeRows.map((row, rowIndex) => rowValue(rowIndex, gotPerRow[rowIndex]));
   const unitsPerChoice = choices.map(() => 0);
   let moneySpent = 0;
-  let planValue = sumOf(valuePerRow);
 
   /**
    * The value of one row at a fill: weight × amount × curve(fill).
@@ -260,15 +258,6 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
   });
 
   /**
-   * The value of the plan so far, in want points.
-   *
-   * @returns {number} the value
-   */
-  function totalValue() {
-    return planValue;
-  }
-
-  /**
    * What the plan costs so far.
    *
    * @returns {number} the cost
@@ -279,7 +268,7 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
 
   /**
    * Adds units of a choice to the plan (or takes them away, with negative units), with their cost and what they give
-   * that person's rows. Trials undo themselves by adding the same units back negated, in reverse order.
+   * that person's rows.
    *
    * @param {number} choiceIndex - which choice, by index in choices
    * @param {number} units - how many units to add (negative to remove)
@@ -292,10 +281,36 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
     for (const add of choice.adds) {
       const rowIndex = add.rowIndex;
       gotPerRow[rowIndex] += units * add.perUnit;
-      const newValue = rowValue(rowIndex, gotPerRow[rowIndex]);
-      planValue += newValue - valuePerRow[rowIndex];
-      valuePerRow[rowIndex] = newValue;
+      valuePerRow[rowIndex] = rowValue(rowIndex, gotPerRow[rowIndex]);
     }
+  }
+
+  /**
+   * What a change would add to the plan's value and cost, worked out from the rows it touches, without making it.
+   *
+   * @param {Array<{choiceIndex: number, units: number}>} steps - the change: units of each choice to add (negative to
+   *   remove), in order
+   * @returns {{valueGained: number, extraCost: number}} the value it would add (in want points) and what it would cost
+   */
+  function tryChange(steps) {
+    const newGot = new Map();
+    let extraCost = 0;
+    for (const step of steps) {
+      const choice = choices[step.choiceIndex];
+      extraCost += step.units * options[choice.optionIndex].price;
+      for (const add of choice.adds) {
+        let got = gotPerRow[add.rowIndex];
+        if (newGot.has(add.rowIndex)) {
+          got = newGot.get(add.rowIndex);
+        }
+        newGot.set(add.rowIndex, got + step.units * add.perUnit);
+      }
+    }
+    let valueGained = 0;
+    for (const [rowIndex, got] of newGot) {
+      valueGained += rowValue(rowIndex, got) - valuePerRow[rowIndex];
+    }
+    return { valueGained, extraCost };
   }
 
   /**
@@ -303,18 +318,16 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
    *
    * @param {Array<number>} candidates - the choices that can fill the slot, by index
    * @param {number} units - the size of the slot (1, or what's left of the last one)
-   * @param {number} valueBefore - the plan's value before it
-   * @param {number} costBefore - the plan's cost before it
    * @returns {number} the choice's index, or -1 if none is affordable
    */
-  function bestToAdd(candidates, units, valueBefore, costBefore) {
+  function bestToAdd(candidates, units) {
+    const costBefore = totalCost();
     let best = -1;
     let bestValuePerDollar = -Infinity;
     for (const choiceIndex of candidates) {
-      addUnits(choiceIndex, units);
-      const valueGained = totalValue() - valueBefore;
-      const extraCost = totalCost() - costBefore;
-      addUnits(choiceIndex, -units);
+      const trial = tryChange([{ choiceIndex, units }]);
+      const valueGained = trial.valueGained;
+      const extraCost = trial.extraCost;
       if (costBefore + extraCost > budget + 1e-9) {
         continue;
       }
@@ -374,7 +387,7 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
           continue;
         }
         const units = Math.min(1, unitsLeft[rowKey]);
-        const best = bestToAdd(candidates, units, totalValue(), totalCost());
+        const best = bestToAdd(candidates, units);
         if (best < 0) {
           // can't afford a whole one: as much of the cheapest as the money left buys, and no more of this need
           const part = cheapestAffordablePart(candidates, units, totalCost());
@@ -408,33 +421,18 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
   }
 
   /**
-   * Undoes a change's steps: each one negated, last first.
+   * How good a change would be (tryChange). Free or money-saving changes rank first (by their net gain), then the
+   * rest by value per extra dollar.
    *
    * @param {Array<{choiceIndex: number, units: number}>} steps - the change
-   * @returns {void}
-   */
-  function undoSteps(steps) {
-    for (let i = steps.length - 1; i >= 0; i--) {
-      addUnits(steps[i].choiceIndex, -steps[i].units);
-    }
-  }
-
-  /**
-   * How good a change would be, trying it and undoing it. Free or money-saving changes rank first (by their net
-   * gain), then the rest by value per extra dollar.
-   *
-   * @param {Array<{choiceIndex: number, units: number}>} steps - the change
-   * @param {number} valueBefore - the plan's value before it
-   * @param {number} costBefore - the plan's cost before it
    * @returns {number|null} its score, or null if it's over budget or not worth the money
    */
-  function scoreChange(steps, valueBefore, costBefore) {
-    makeSteps(steps);
-    const valueGained = totalValue() - valueBefore;
-    const extraCost = totalCost() - costBefore;
-    undoSteps(steps);
+  function scoreChange(steps) {
+    const trial = tryChange(steps);
+    const valueGained = trial.valueGained;
+    const extraCost = trial.extraCost;
     const netGain = valueGained - moneyValue * extraCost;
-    if (costBefore + extraCost > budget + 1e-9 || netGain <= 1e-9) {
+    if (totalCost() + extraCost > budget + 1e-9 || netGain <= 1e-9) {
       return null;
     }
     if (extraCost <= 1e-9) {
@@ -444,10 +442,6 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
   }
 
   for (let round = 0; round < 4 * slots.length + 8; round++) {
-    // add the rows' values up afresh each round, so tiny rounding from trials never builds up
-    planValue = sumOf(valuePerRow);
-    const valueBefore = totalValue();
-    const costBefore = totalCost();
     let bestChange = null;
     let bestScore = -Infinity;
 
@@ -459,15 +453,22 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
      * @returns {void}
      */
     function consider(change) {
-      const score = scoreChange(change.steps, valueBefore, costBefore);
+      const score = scoreChange(change.steps);
       if (score !== null && score > bestScore) {
         bestScore = score;
         bestChange = change;
       }
     }
 
-    // swap a slot's choice for another that fills the same need for the same person
+    // swap a slot's choice for another that fills the same need for the same person (slots alike, the same choice
+    // and size, score exactly the same, so only the first of them is tried)
+    const triedSlots = new Set();
     for (const slot of slots) {
+      const slotKind = slot.choiceIndex + '|' + slot.units;
+      if (triedSlots.has(slotKind)) {
+        continue;
+      }
+      triedSlots.add(slotKind);
       for (const other of slot.candidates) {
         if (other === slot.choiceIndex) {
           continue;

@@ -2841,7 +2841,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function planShopping(wants, had, options, mustMeetLeft, budget, moneyValue) {
     const activeRows = wants.filter((want) => want.amount > 1e-9);
-    const rowCount = activeRows.length;
     const people2 = [];
     for (const want of wants) {
       if (!people2.includes(want.person)) {
@@ -2868,7 +2867,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const valuePerRow = activeRows.map((row, rowIndex) => rowValue(rowIndex, gotPerRow[rowIndex]));
     const unitsPerChoice = choices.map(() => 0);
     let moneySpent = 0;
-    let planValue = sumOf(valuePerRow);
     function rowValue(rowIndex, got) {
       const row = activeRows[rowIndex];
       return row.need.weight * row.amount * curveOf(row.need.curve, got / row.amount);
@@ -2897,9 +2895,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       slotChoices[choice.person][slotNeed].push(choiceIndex);
     });
-    function totalValue() {
-      return planValue;
-    }
     function totalCost() {
       return moneySpent;
     }
@@ -2910,19 +2905,37 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       for (const add of choice.adds) {
         const rowIndex = add.rowIndex;
         gotPerRow[rowIndex] += units2 * add.perUnit;
-        const newValue = rowValue(rowIndex, gotPerRow[rowIndex]);
-        planValue += newValue - valuePerRow[rowIndex];
-        valuePerRow[rowIndex] = newValue;
+        valuePerRow[rowIndex] = rowValue(rowIndex, gotPerRow[rowIndex]);
       }
     }
-    function bestToAdd(candidates, units2, valueBefore, costBefore) {
+    function tryChange(steps) {
+      const newGot = /* @__PURE__ */ new Map();
+      let extraCost = 0;
+      for (const step2 of steps) {
+        const choice = choices[step2.choiceIndex];
+        extraCost += step2.units * options[choice.optionIndex].price;
+        for (const add of choice.adds) {
+          let got = gotPerRow[add.rowIndex];
+          if (newGot.has(add.rowIndex)) {
+            got = newGot.get(add.rowIndex);
+          }
+          newGot.set(add.rowIndex, got + step2.units * add.perUnit);
+        }
+      }
+      let valueGained = 0;
+      for (const [rowIndex, got] of newGot) {
+        valueGained += rowValue(rowIndex, got) - valuePerRow[rowIndex];
+      }
+      return { valueGained, extraCost };
+    }
+    function bestToAdd(candidates, units2) {
+      const costBefore = totalCost();
       let best = -1;
       let bestValuePerDollar = -Infinity;
       for (const choiceIndex of candidates) {
-        addUnits(choiceIndex, units2);
-        const valueGained = totalValue() - valueBefore;
-        const extraCost = totalCost() - costBefore;
-        addUnits(choiceIndex, -units2);
+        const trial = tryChange([{ choiceIndex, units: units2 }]);
+        const valueGained = trial.valueGained;
+        const extraCost = trial.extraCost;
         if (costBefore + extraCost > budget + 1e-9) {
           continue;
         }
@@ -2968,7 +2981,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
             continue;
           }
           const units2 = Math.min(1, unitsLeft[rowKey]);
-          const best = bestToAdd(candidates, units2, totalValue(), totalCost());
+          const best = bestToAdd(candidates, units2);
           if (best < 0) {
             const part = cheapestAffordablePart(candidates, units2, totalCost());
             if (part.units > 1e-6) {
@@ -2990,18 +3003,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         addUnits(step2.choiceIndex, step2.units);
       }
     }
-    function undoSteps(steps) {
-      for (let i = steps.length - 1; i >= 0; i--) {
-        addUnits(steps[i].choiceIndex, -steps[i].units);
-      }
-    }
-    function scoreChange(steps, valueBefore, costBefore) {
-      makeSteps(steps);
-      const valueGained = totalValue() - valueBefore;
-      const extraCost = totalCost() - costBefore;
-      undoSteps(steps);
+    function scoreChange(steps) {
+      const trial = tryChange(steps);
+      const valueGained = trial.valueGained;
+      const extraCost = trial.extraCost;
       const netGain = valueGained - moneyValue * extraCost;
-      if (costBefore + extraCost > budget + 1e-9 || netGain <= 1e-9) {
+      if (totalCost() + extraCost > budget + 1e-9 || netGain <= 1e-9) {
         return null;
       }
       if (extraCost <= 1e-9) {
@@ -3011,18 +3018,21 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     for (let round = 0; round < 4 * slots.length + 8; round++) {
       let consider = function(change) {
-        const score = scoreChange(change.steps, valueBefore, costBefore);
+        const score = scoreChange(change.steps);
         if (score !== null && score > bestScore) {
           bestScore = score;
           bestChange = change;
         }
       };
-      planValue = sumOf(valuePerRow);
-      const valueBefore = totalValue();
-      const costBefore = totalCost();
       let bestChange = null;
       let bestScore = -Infinity;
+      const triedSlots = /* @__PURE__ */ new Set();
       for (const slot of slots) {
+        const slotKind = slot.choiceIndex + "|" + slot.units;
+        if (triedSlots.has(slotKind)) {
+          continue;
+        }
+        triedSlots.add(slotKind);
         for (const other of slot.candidates) {
           if (other === slot.choiceIndex) {
             continue;
