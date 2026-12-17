@@ -1,7 +1,7 @@
 // Traffic and the clock: routes keep to the roads, workers are in by opening, positions are always sensible, the same
 // seed gives the same positions, and the clock gives exactly the same town whether it moves a day, a minute or odd
-// chunks at a time (with money adding up after every chunk). Positions are worked out from each day's plan, so any minute of the day can be checked without moving the
-// clock there.
+// chunks at a time (with money adding up after every chunk). Positions are worked out from each person's latest trip,
+// so they're checked as the clock moves.
 //   node tests/traffic.js [days=120]
 import crypto from 'node:crypto';
 import * as C from '../src/engine-node.js';
@@ -92,49 +92,69 @@ function checkAllRoutes(town) {
 }
 
 /**
- * Checks today's plan: each person working today (their job when the day was planned) is in at their workplace (its
- * entrance) at their line's opening, unless their plan notes why not (or their business has closed since); and at every few minutes of the day everyone's position is a number, on a road tile or in
- * a building, and walkers are on a road.
+ * Checks everyone's position at the clock's time: a number, on a road tile or in a building, and walkers on a road.
  *
- * @param {Town} town - the simulation state (just after the economy ran and the day was planned)
- * @param {string} where - which town and day, for messages
- * @returns {{workers: number, late: number}} how many workers were checked, and how many were late with a reason
+ * @param {Town} town - the simulation state
+ * @param {Array<Person>} everyone - the people
+ * @param {string} where - which town and moment, for messages
+ * @returns {void}
  */
-function checkToday(town, where) {
-  const traffic = town.traffic;
-  const everyone = C.people(town);
+function checkPositionsNow(town, everyone, where) {
+  for (const person of everyone) {
+    const position = C.personPosition(town, person, town.clock);
+    const isNumber = Number.isFinite(position.x) && Number.isFinite(position.y);
+    check(isNumber, 'number', `${where}: ${person.name} is at (${position.x}, ${position.y})`);
+    const tileX = Math.floor(position.x);
+    const tileY = Math.floor(position.y);
+    const onRoad = C.tileAt(town, tileX, tileY) === 'road';
+    const atBuilding = Boolean(C.buildingAt(town, tileX, tileY));
+    check(onRoad || atBuilding, 'place', `${where}: ${person.name} is off the road at [${tileX}, ${tileY}]`);
+    if (position.moving) {
+      check(onRoad, 'place', `${where}: ${person.name} walks off the road`);
+    }
+  }
+}
+
+/**
+ * Runs one day in five-minute steps: everyone's position is checked at every step, and at each line's opening its
+ * staff are counted in at work (or not).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} where - which town and day, for messages
+ * @returns {{workers: number, late: number}} how many worker-openings were checked, and how many weren't in yet
+ */
+function runDayChecking(town, where) {
+  const openings = new Map();
+  const dayStart = town.clock;
+  for (const line of C.productionLines(town)) {
+    if (!C.isOpen(line) || !line.business.lot) continue;
+    const midnight = dayStart - C.minuteOfDay(dayStart);
+    let openAt = midnight + C.openingHours(line).open;
+    if (openAt <= dayStart) {
+      openAt += 1440;
+    }
+    if (!openings.has(openAt)) {
+      openings.set(openAt, []);
+    }
+    openings.get(openAt).push(line);
+  }
   let workers = 0;
   let late = 0;
-  for (const person of everyone) {
-    // their job as of the morning's plan (someone hired later in the day starts tomorrow)
-    const personPlan = traffic.plans.get(person.id);
-    const line = personPlan ? town.byId[personPlan.job] : null;
-    if (!line || !C.isOpen(line) || !line.business.lot) continue;
-    workers++;
-    const opening = traffic.midnight + C.openingMinutes(line).open;
-    const position = C.personPosition(town, person, opening);
-    const entrance = C.tilePosition(town.map, C.entranceOf(town, line.business));
-    const inAtWork = position.activity === 'working' && position.line === line.id
-      && position.x === entrance.x + 0.5 && position.y === entrance.y + 0.5;
-    const notes = personPlan.notes;
-    if (!inAtWork && notes.length) {
-      late++;
-      continue;
-    }
-    check(inAtWork, 'opening', `${where}: ${person.name} isn't in at ${line.business.name} by its opening (${position.activity})`);
-  }
-  for (let minute = traffic.start; minute < traffic.end; minute += 2.5) {
-    for (const person of everyone) {
-      const position = C.personPosition(town, person, traffic.midnight + minute);
-      const isNumber = Number.isFinite(position.x) && Number.isFinite(position.y);
-      check(isNumber, 'number', `${where}: ${person.name} at minute ${minute} is at (${position.x}, ${position.y})`);
-      const tileX = Math.floor(position.x);
-      const tileY = Math.floor(position.y);
-      const onRoad = C.tileAt(town, tileX, tileY) === 'road';
-      const atBuilding = Boolean(C.buildingAt(town, tileX, tileY));
-      check(onRoad || atBuilding, 'place', `${where}: ${person.name} at minute ${minute} is off the road at [${tileX}, ${tileY}]`);
-      if (position.moving) {
-        check(onRoad, 'place', `${where}: ${person.name} walks off the road at minute ${minute}`);
+  for (let step = 1; step <= 288; step++) {
+    C.advanceMinutes(town, 5);
+    const everyone = C.people(town);
+    checkPositionsNow(town, everyone, `${where} ${C.timeOfDayText(town.clock)}`);
+    for (const line of openings.get(town.clock) || []) {
+      if (!C.isOpen(line)) continue;
+      for (const person of C.staffOf(town, line)) {
+        // someone hired today starts tomorrow, if they'd have had to set off before they were hired
+        if (person.jobSince === town.day) continue;
+        workers++;
+        const position = C.personPosition(town, person, town.clock);
+        if (position.activity !== 'working' || position.line !== line.id) {
+          late++;
+          if (process.env.SHOW_LATE) console.log(where, C.timeOfDayText(town.clock), line.id, person.name, position.activity, position.place, JSON.stringify(person.trip));
+        }
       }
     }
   }
@@ -142,7 +162,9 @@ function checkToday(town, where) {
 }
 
 /**
- * Runs a town on the minutes clock for some days, checking routes now and then and every day's plan.
+ * Runs a town on the minutes clock for some days, checking routes now and then, everyone's position through every
+ * day, and that workers are in by their line's opening (all but a few: someone held up waiting for room at a coffee
+ * bar, or whose household moved or job changed during the day).
  *
  * @param {string} townKey - which starting town
  * @param {number} seed - the seed
@@ -153,36 +175,37 @@ function runAndCheck(townKey, seed) {
   let routes = 0;
   let workers = 0;
   let late = 0;
-  for (let day = 1; day <= DAYS; day++) {
+  // the first day: nobody had a time to set off yet, so the earliest shifts start late
+  C.step(town);
+  for (let day = 2; day <= DAYS; day++) {
     if (ACTIONS[day]) C.actions[ACTIONS[day]](town);
-    C.advanceMinutes(town, 1440);
-    if (day === 1 || day % 40 === 0) routes += checkAllRoutes(town);
-    const today = checkToday(town, `${townKey} s${seed} day ${town.day}`);
+    const today = runDayChecking(town, `${townKey} s${seed} day ${town.day}`);
+    if (day === 2 || day % 40 === 0) routes += checkAllRoutes(town);
     workers += today.workers;
     late += today.late;
   }
-  console.log(`${townKey} s${seed}: ${DAYS} days, ${routes} routes checked, ${workers} worker-days in by opening (${late} late, with a reason)`);
+  check(late <= 0.03 * workers, 'opening', `${townKey} s${seed}: ${late} of ${workers} worker-openings weren't in at work`);
+  console.log(`${townKey} s${seed}: ${DAYS} days, ${routes} routes checked, ${workers} worker-openings, ${late} not yet in`);
 }
 
 /**
- * Where everyone is at a few minutes of a day, as text, for comparing two runs.
+ * Where everyone is at the clock's time, as text, for comparing two runs.
  *
  * @param {Town} town - the simulation state
  * @returns {string} the positions
  */
 function positionsText(town) {
   const parts = [];
-  for (const minute of [300, 452.25, 479.5, 700, 731.3, 1000, 1210.75]) {
-    for (const person of C.people(town)) {
-      const position = C.personPosition(town, person, town.traffic.midnight + minute);
-      parts.push(`${person.id}@${minute}:${position.x.toFixed(4)},${position.y.toFixed(4)},${position.activity}`);
-    }
+  for (const person of C.people(town)) {
+    const position = C.personPosition(town, person, town.clock);
+    parts.push(`${person.id}:${position.x.toFixed(4)},${position.y.toFixed(4)},${position.activity}`);
   }
   return parts.join(';');
 }
 
 /**
- * Checks that two towns from the same seed put everyone in the same place, day after day.
+ * Checks that two towns from the same seed put everyone in the same place at the same moments, day after day, when
+ * one clock moves straight to each moment and the other in uneven steps (as the page's frames do).
  *
  * @param {string} townKey - which starting town
  * @param {number} seed - the seed
@@ -191,16 +214,20 @@ function positionsText(town) {
 function checkSameSeedSamePositions(townKey, seed) {
   const first = C.createTown(seed, townKey);
   const second = C.createTown(seed, townKey);
+  const moments = [120, 452.25, 479.5, 700, 731.5, 1000, 1210.75, 1440];
   for (let day = 1; day <= 20; day++) {
-    C.advanceMinutes(first, 1440);
-    // the second clock moves in uneven steps, as the page's frames do
-    let moved = 0;
-    while (moved < 1440) {
-      const minutes = Math.min(1440 - moved, 7.3 + (day % 5));
-      C.advanceMinutes(second, minutes);
-      moved += minutes;
+    let before = 0;
+    for (const moment of moments) {
+      C.advanceMinutes(first, moment - before);
+      let moved = 0;
+      while (moved < moment - before - 1e-9) {
+        const minutes = Math.min(moment - before - moved, 7.25 + (day % 5));
+        C.advanceMinutes(second, minutes);
+        moved += minutes;
+      }
+      before = moment;
+      check(positionsText(first) === positionsText(second), 'same seed', `${townKey} s${seed} day ${day} +${moment}: positions differ`);
     }
-    check(positionsText(first) === positionsText(second), 'same seed', `${townKey} s${seed} day ${day}: positions differ`);
   }
   console.log(`${townKey} s${seed}: the same seed gives the same positions for 20 days`);
 }

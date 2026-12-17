@@ -14,19 +14,19 @@ import {
   vacancies, wealth,
 } from '../core/queries.js';
 import { categoryTotal, pay, withdraw } from '../core/ledger.js';
-import { appeal, choose } from './choice.js';
+import { appeal, choose, placeTripScore } from './choice.js';
 import { buyService } from './production.js';
 import { affordableHomes, homeCostADay, takeShelter } from './homes.js';
 import { finishShoppingDay, householdScore, planShoppingDay } from './shopping.js';
+import { trimPantryToCap } from './pantry.js';
 import { affordableWage } from './business.js';
 
 // ----- A household's day: its home and utilities and its plan at the rollover, then wellbeing at the next ----------
 
 /**
  * The start of a household's day, at the rollover (needs.jsonc): it keeps some cash in hand, has its home (needs met
- * by the home: a night's rent), buys its utilities (each must-meet utility need's amount for the home), and plans its
- * shopping for everyone (planShoppingDay), which is bought on its people's visits through the day. Utilities have no
- * quality, so they count fully.
+ * by the home: a night's rent) and buys its utilities (each must-meet utility need's amount for the home). Utilities
+ * have no quality, so they count fully. Its shopping is planned later, in the morning (planHouseholdShopping).
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household starting its day
@@ -63,15 +63,34 @@ export function startHouseholdDay(town, household) {
   const rentIncome = categoryTotal(household.inByCategory, 'shelter');
   household.incomeEMA += (wage + dividends + rentIncome - household.incomeEMA) / SETTINGS.pricing.averagingDays;
   household.needs = met;
-  household.basket = planShoppingDay(town, household, home, utilities);
-  household.basket.homeAmounts = amounts;
+  household.dayStart = { day: town.day, utilities, homeAmounts: amounts };
+}
+
+/**
+ * A household's morning plan (step 2c-3: at the fast step before its first member has to set off): its shopping for
+ * everyone (planShoppingDay), counting what's in the pantry; its people then go out for it on errands.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household (its day started at the rollover)
+ * @returns {object|null} the day's basket, or null if its day didn't start today (it arrived since the rollover)
+ */
+export function planHouseholdShopping(town, household) {
+  const started = household.dayStart;
+  const home = town.byId[household.home];
+  if (!started || started.day !== town.day || !home) {
+    return null;
+  }
+  household.basket = planShoppingDay(town, household, home, started.utilities);
+  household.basket.homeAmounts = started.homeAmounts;
+  return household.basket;
 }
 
 /**
  * The end of a household's day, at the next rollover: its shopping is scored (finishShoppingDay) and everyone's
  * wellbeing updated. Each unit counts by its quality's satisfaction. A person's wellbeing is a smoothed average of
  * their basic needs (the home's, shared, and their own food), blended with a share of their contentment (their other
- * wants); the household's wellbeing and contentment are its people's means.
+ * wants, and a share for how their trips have felt: travel satisfaction); the household's wellbeing and contentment
+ * are its people's means.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household ending its day (it planned its day at the last rollover)
@@ -113,6 +132,9 @@ export function finishHouseholdDay(town, household) {
     });
     person.needsToday = scored;
     const parts = wellbeingParts(scored);
+    // travel satisfaction (step 2c-3) makes up a share of contentment
+    const travelShare = SETTINGS.travel.contentmentShare;
+    parts.contentment = (1 - travelShare) * parts.contentment + travelShare * (person.travel ?? 1);
     person.basicToday = parts.basic;
     person.contentmentToday = parts.contentment;
     person.today = (1 - contentmentShare) * parts.basic + contentmentShare * parts.contentment;
@@ -409,7 +431,8 @@ export function householdDecisions(town, household) {
     household.unempDays++;
   }
 
-  // a few households a day reconsider where they shop, eat, work and live
+  // a few households a day reconsider where they shop, eat, work and live; and a household whose trips to one of its
+  // usual places have been bad (long waits, long walks) is much more likely to reconsider where it shops and eats
   if (rng() < SETTINGS.choice.reconsiderShare) {
     reconsiderShops(town, household);
     for (const person of members) {
@@ -417,6 +440,9 @@ export function householdDecisions(town, household) {
     }
     reconsiderHome(town, household);
   } else {
+    if (hasBadTrips(town, household) && rng() < SETTINGS.travel.switchChance) {
+      reconsiderShops(town, household);
+    }
     leaveUnaffordableHome(town, household);
   }
 
@@ -447,6 +473,24 @@ export function householdDecisions(town, household) {
 }
 
 /**
+ * Whether trips to any of a household's usual places have been bad lately: its travel satisfaction for the place
+ * (placeTripScore) under travel.switchBelow.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @returns {boolean} true if one has
+ */
+function hasBadTrips(town, household) {
+  for (const key in household.usual) {
+    const place = town.byId[household.usual[key]];
+    if (isOpen(place) && placeTripScore(town, household, place) < SETTINGS.travel.switchBelow) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Switch usual place (per kind of good: its quality and the properties its maker added) when another is more appealing by more than the switching
  * cost.
  *
@@ -463,7 +507,9 @@ export function reconsiderShops(town, household) {
     if (!next || next === current) continue;
     let why;
     if ((household.away[key] || 0) > 0.2) {
-      why = `${current.name} was often too busy`;
+      why = `${current.name} was often sold out`;
+    } else if (placeTripScore(town, household, current) < SETTINGS.travel.switchBelow) {
+      why = `trips to ${current.name} were slow (long waits or a long walk)`;
     } else if (next.price < current.price * 0.97) {
       why = `cheaper (${formatPrice(next.price)} against ${formatPrice(current.price)})`;
     } else {
@@ -559,6 +605,7 @@ export function reconsiderHome(town, household) {
     decide(town, household, `Moved from ${home.name} to ${best.name}: ${newPlace}, against ${oldPlace}`);
     decide(town, home, `${household.name} moved out to ${best.name}`);
     household.home = best.id;
+    trimPantryToCap(town, household);
   }
 }
 
@@ -597,6 +644,7 @@ function leaveUnaffordableHome(town, household) {
   decide(town, household, `Moved from ${home.name} to ${best.name}: couldn't afford it (${oldCost} a day with bills), now ${newCost}`);
   decide(town, home, `${household.name} moved out to ${best.name}: couldn't afford it`);
   household.home = best.id;
+  trimPantryToCap(town, household);
 }
 
 /**

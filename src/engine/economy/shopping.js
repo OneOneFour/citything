@@ -11,6 +11,8 @@ import { linesMaking } from '../core/queries.js';
 import { sell, trade } from '../core/ledger.js';
 import { appeal, sameKind, usualFirm, usualKey } from './choice.js';
 import { takeSold, unitsOnSale } from './making.js';
+import { pantryCap } from './pantry.js';
+import { OUTSIDE_PLACE, walkMinutes } from '../world/routes.js';
 
 // GOODS carry TAGS (economy.jsonc), and production lines add PROPERTIES to what they make (the catalogue's 'adds'):
 //   a bag of groceries   food + homeCooked             a meal   food + eatenOut, plus its kitchen's cuisine
@@ -53,14 +55,15 @@ export function slotNeedOf(option, wants) {
 /**
  * The ways to buy things today: for each good households shop for, each quality and set of properties on sale, the
  * household's usual place (a production line: a café's kitchen for its meals, its coffee bar for its cups); and goods
- * the outside world sells (groceries), bought out of town (free to get to for now; Phase 2's walking makes it a walk
- * to the road out). May pick a new usual place.
+ * the outside world sells (groceries), bought out of town: a walk to the road out, so their price for choosing is the
+ * outside price plus the walk's time cost on each unit (outsideTimeCost), and tradePrice is what is paid. May pick a
+ * new usual place.
  *
  * @param {Town} town - the simulation state
  * @param {object} household - the household
  * @returns {Array<object>} the options with a price above 0. Each has key (also its usual place's key), good, quality,
  *   adds and addsKey (the properties its maker added), firm (the usual place's production line; null for out of
- *   town), price and q (satisfaction)
+ *   town), price (for choosing), tradePrice (out of town: what is paid) and q (satisfaction)
  */
 export function shopOptions(town, household) {
   const options = [];
@@ -85,21 +88,23 @@ export function shopOptions(town, household) {
     }
   }
 
+  const timeCost = outsideTimeCost(town, household);
   for (const good of SHOP_GOODS) {
     for (const quality of worldQualities('sells', good)) {
+      const tradePrice = importPrice(town, good, quality);
       options.push({
         key: 'outside:' + good + ':' + quality, good, quality, adds: {}, addsKey: '', firm: null,
-        price: importPrice(town, good, quality), q: satisfaction(quality),
+        price: tradePrice + timeCost, tradePrice, q: satisfaction(quality),
       });
     }
   }
-  return options.filter(option => option.price > 0);
+  return options.filter(option => option.tradePrice === undefined ? option.price > 0 : option.tradePrice > 0);
 }
 
 /**
  * The day's budget: enough to meet every person's must-meet wants in full the cheapest way (from options that count
  * its budgetFloor, if any is on sale: food cooked at home), plus a share of the income left after rent, utilities and
- * that, plus a little of savings. Never more than the cash in hand.
+ * that, plus a little of savings. Never more than the cash in hand (plus what's in the pantry).
  *
  * @param {Town} town - the simulation state
  * @param {object} household - the household
@@ -107,11 +112,13 @@ export function shopOptions(town, household) {
  * @param {Array<object>} wants - today's wants, from todaysWants()
  * @param {Array<object>} options - today's options, from shopOptions()
  * @param {Array<{good: string, amount: number}>} utilities - the utilities it buys each day, and how much of each
+ * @param {number} [pantryValue] - what the groceries at home are worth at today's prices (they can be used up today
+ *   without paying again, so the budget may come to the cash in hand plus them)
  * @returns {{total: number, basic: number, basicByPerson: Object<string, number>, fromIncome: number,
  *   fromSavings: number, fixed: number}} the budget and its parts; basic = the must-meet wants met the cheapest way
  *   (basicByPerson: each person's part of it, by person id); fixed = rent and utilities a day
  */
-export function shoppingBudget(town, household, home, wants, options, utilities) {
+export function shoppingBudget(town, household, home, wants, options, utilities, pantryValue) {
   const shopping = SETTINGS.shopping;
 
   let utilitiesCost = 0;
@@ -148,7 +155,7 @@ export function shoppingBudget(town, household, home, wants, options, utilities)
 
   const fromIncome = shopping.budgetShareOfSpare * Math.max(0, household.incomeEMA - fixed - basic);
   const fromSavings = shopping.budgetShareOfSavings * Math.max(0, household.cash - shopping.savingsReserve);
-  const total = Math.min(Math.max(0, household.cash), basic + fromIncome + fromSavings);
+  const total = Math.min(Math.max(0, household.cash) + (pantryValue || 0), basic + fromIncome + fromSavings);
   return { total, basic, basicByPerson, fromIncome, fromSavings, fixed };
 }
 
@@ -574,34 +581,36 @@ export function mustMeetAmounts(wants) {
   return amounts;
 }
 
-// A HOUSEHOLD'S SHOPPING THROUGH THE DAY. At the rollover the household plans its day as one (planShoppingDay: today's
-// wants, options, budget and the plan), which gives each of its people the units planned for them, grouped into
-// VISITS: each person's meals and cups at their place, and the household's groceries on one grocery run
-// (plannedVisits). The traffic engine says when each visit happens (or, if no trip fits, the place's middle hour), and
-// each visit is settled at the fast step it falls in (buyOnVisit), against what the place has made or holds at that
-// minute. A place that can't serve them all turns them away ("sold out") and the household plans again, without that
-// place, for what is still missing (counting the visits still to come as bought), and buys the new plan there and then,
-// up to 3 plans a day as before. At the next rollover the day is scored (finishShoppingDay).
+// A HOUSEHOLD'S SHOPPING THROUGH THE DAY (step 2c-3). Each morning the household plans its day as one
+// (planShoppingDay: today's wants, options, budget and the plan), which gives each of its people the units planned for
+// them (the basket's ITEMS). Groceries for home cooking come out of the pantry first (pantry.js); the rest become each
+// person's ERRANDS (errands.js): their meals at their meal place, their cups at their coffee bar, and one grocery run
+// for the household. Each errand is bought when its person decides to go (buyItems, at that moment, against what the
+// place has then), and only then do they walk there. A place that can't serve everything turns the rest away ("sold
+// out") and the household plans again, without that place, for what is still missing (counting the units still to
+// come as bought): planAgain returns the new items, which become new errands, up to 3 plans a day as before. At the
+// next rollover the day is scored (finishShoppingDay).
 
 /**
  * Plans a household's shopping for the day: works out its people's wants, its options and budget, and plans with
- * planShopping(). Nothing is bought yet. Returns the day's BASKET: the plan, the units planned for each person (items,
- * each bought on a visit later in the day) and the tallies the day's purchases fill in.
+ * planShopping(). Nothing is bought yet (out-of-town options carry the walk to the road out as a time cost on each
+ * unit, for choosing only: see shopOptions). Returns the day's BASKET: the plan, the units planned for each
+ * person (items, bought on errands later in the day) and the tallies the day's purchases fill in.
  *
  * @param {Town} town - the simulation state
  * @param {object} household - the household
  * @param {object} home - the household's home
  * @param {Array<{good: string, amount: number}>} utilities - the utilities it buys each day, and how much (for the budget)
  * @returns {object} the basket: day, wants, options (and optionsByKey), budget, moneyValue, plan (the first one),
- *   items ({person, key, units, done} for each person and option planned), places (where each person goes: grocery,
- *   meal and coffee lines by person id), and the day's tallies (had, counted, bought, outside, turnedAway,
- *   unitsBought, unavailable, mustMeetLeft, mustMeetGot, moneyLeft, plans)
+ *   items ({person, key, units, done} for each person and option planned), errands (filled in by errands.js), and
+ *   the day's tallies (had, counted, bought, outside, turnedAway, noTime, unitsBought, unavailable, mustMeetLeft,
+ *   mustMeetGot, moneyLeft, plans, setAside)
  */
 export function planShoppingDay(town, household, home, utilities) {
   const rates = todaysWants(town, household);
   const wants = drawTodaysWants(town, household, rates);
   const options = shopOptions(town, household);
-  const budget = shoppingBudget(town, household, home, wants, options, utilities);
+  const budget = shoppingBudget(town, household, home, wants, options, utilities, pantryValue(household, options));
   const moneyValue = moneyValueToday(household);
   household.wantRates = rates;
   household.wantsToday = wants;
@@ -624,8 +633,25 @@ export function planShoppingDay(town, household, home, utilities) {
   }
 
   const plan = planShopping(wants, {}, options, mustMeetLeft, budget.total, moneyValue);
+  const items = itemsOfPlan(household.members, plan);
+
+  return {
+    day: town.day, wants, options, optionsByKey, budget, moneyValue, plan, items, rowsByPerson, errands: [],
+    had: {}, counted: {}, bought: [], outside: { units: 0, level: 0 }, turnedAway: {}, noTime: {}, unitsBought: {},
+    unavailable: {}, mustMeetLeft, mustMeetGot, moneyLeft: budget.total, plans: 1, setAside: {},
+  };
+}
+
+/**
+ * The items of a plan: for each person (in order) and option planned for them, the units to buy.
+ *
+ * @param {Array<string>} personIds - the household's people, in order
+ * @param {object} plan - a plan from planShopping()
+ * @returns {Array<{person: string, key: string, units: number, done: boolean}>} the items
+ */
+function itemsOfPlan(personIds, plan) {
   const items = [];
-  for (const personId of household.members) {
+  for (const personId of personIds) {
     const planned = plan.byPerson[personId] || {};
     for (const key in planned) {
       if (planned[key] > 1e-9) {
@@ -633,80 +659,61 @@ export function planShoppingDay(town, household, home, utilities) {
       }
     }
   }
-
-  return {
-    day: town.day, wants, options, optionsByKey, budget, moneyValue, plan, items, rowsByPerson,
-    places: placesOf(household, items, optionsByKey),
-    had: {}, counted: {}, bought: [], outside: { units: 0, level: 0 }, turnedAway: {}, unitsBought: {},
-    unavailable: {}, mustMeetLeft, mustMeetGot, moneyLeft: budget.total, plans: 1,
-  };
+  return items;
 }
 
 /**
- * Where a household's people go today, from the units planned for them: the household's grocery (the grocery line it
- * plans to buy most from; one adult does the run) and each person's meal place and coffee bar (the line they plan to
- * buy most of each from).
+ * What a unit bought out of town costs a household in time: the walk to the road out and back, in hours, × its
+ * hourly income (its daily income ÷ pantry.roadOut.hoursOfIncome) × timeCostShare, shared over a full pantry's worth
+ * of units (a run to the road out fills the pantry). The planner adds it to out-of-town prices; nobody pays it.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} household - the household
+ * @returns {number} $ a unit
+ */
+export function outsideTimeCost(town, household) {
+  const roadOut = SETTINGS.pantry.roadOut;
+  const walk = walkMinutes(town, household.home, OUTSIDE_PLACE);
+  if (!Number.isFinite(walk)) {
+    return 0;
+  }
+  const hourlyIncome = Math.max(SETTINGS.shopping.incomeFloor, household.incomeEMA || 0) / roadOut.hoursOfIncome;
+  const units = Math.max(1, pantryCap(town, household));
+  return (2 * walk / 60) * hourlyIncome * roadOut.timeCostShare / units;
+}
+
+/**
+ * What the groceries at home are worth at today's prices: each unit at the price of an option of its good and quality
+ * (in town first, else out of town).
  *
  * @param {object} household - the household
- * @param {Array<object>} items - the basket's items
- * @param {Object<string, object>} optionsByKey - today's options, by key
- * @returns {{grocery: string|null, meal: Object<string, string>, coffee: Object<string, string>}} line ids (meal and
- *   coffee by person id)
+ * @param {Array<object>} options - today's options, from shopOptions()
+ * @returns {number} $
  */
-function placesOf(household, items, optionsByKey) {
-  const places = { grocery: mostUnitsAt(items, optionsByKey, 'groceries', null), meal: {}, coffee: {} };
-  for (const personId of household.members) {
-    const meal = mostUnitsAt(items, optionsByKey, 'meals', personId);
-    if (meal) {
-      places.meal[personId] = meal;
-    }
-    const coffee = mostUnitsAt(items, optionsByKey, 'coffee', personId);
-    if (coffee) {
-      places.coffee[personId] = coffee;
+function pantryValue(household, options) {
+  let value = 0;
+  for (const key in household.pantry || {}) {
+    const [good, quality] = key.split(':');
+    const sameKind = options.filter(option => option.good === good && (option.quality || '') === quality);
+    sameKind.sort((a, b) => Number(Boolean(b.firm)) - Number(Boolean(a.firm)));
+    if (sameKind.length) {
+      value += household.pantry[key] * (sameKind[0].tradePrice ?? sameKind[0].price);
     }
   }
-  return places;
+  return value;
 }
 
 /**
- * The line most units of a good are planned from (in town, not out of town), for one person or the whole household.
- *
- * @param {Array<object>} items - the basket's items
- * @param {Object<string, object>} optionsByKey - today's options, by key
- * @param {string} good - e.g. 'meals'
- * @param {string|null} personId - whose items to count, or null for everyone's
- * @returns {string|null} the line's id, or null if none is planned in town (ties: the first planned)
- */
-function mostUnitsAt(items, optionsByKey, good, personId) {
-  const unitsByLine = new Map();
-  for (const item of items) {
-    const option = optionsByKey[item.key];
-    if (option.good !== good || !option.firm) continue;
-    if (personId && item.person !== personId) continue;
-    unitsByLine.set(option.firm.id, (unitsByLine.get(option.firm.id) || 0) + item.units);
-  }
-  let best = null;
-  let bestUnits = 0;
-  for (const [lineId, units] of unitsByLine) {
-    if (units > bestUnits) {
-      best = lineId;
-      bestUnits = units;
-    }
-  }
-  return best;
-}
-
-/**
- * Counts units bought for one person towards each of their rows they fill, quality-weighted in the basket's 'had'
- * and plain in 'counted', and towards their must-meet need if the option fills one.
+ * Counts units got for one person towards each of their rows they fill, quality-weighted in the basket's 'had' and
+ * plain in 'counted', and towards their must-meet need if the option fills one.
  *
  * @param {object} basket - the household's basket
- * @param {object} option - what was bought
- * @param {string} person - the id of the person it was bought for
+ * @param {object} option - what was got (its good, quality and properties; q, its quality's satisfaction)
+ * @param {string} person - the id of the person it was got for
  * @param {number} units - how many units
  * @returns {void}
  */
-function countPurchase(basket, option, person, units) {
+export function countPurchase(basket, option, person, units) {
   for (const want of basket.rowsByPerson[person] || []) {
     const tag = countsTowards(option, want.need);
     if (tag) {
@@ -725,29 +732,55 @@ function countPurchase(basket, option, person, units) {
 }
 
 /**
- * Hands out the units got of an option to the people they were planned for, in the plan's order (round-robin), until
- * they run out; only to the people given, if any.
+ * An option as if it were of another quality (a unit from the pantry may be of a different quality from the one
+ * planned), for counting what it gives.
+ *
+ * @param {object} option - an option
+ * @param {string|null} quality - the unit's quality
+ * @returns {object} the option, at that quality
+ */
+export function optionAtQuality(option, quality) {
+  if (option.quality === quality) {
+    return option;
+  }
+  return { ...option, quality, q: satisfaction(quality) };
+}
+
+/**
+ * Hands out units got of one option to the items they were bought for, round-robin (everyone's 1st, then everyone's
+ * 2nd), until they run out or every item has its units; each person's units count for that person only. Items that
+ * get all their units are done.
  *
  * @param {object} basket - the household's basket
- * @param {object} plan - the plan they were bought for, from planShopping()
- * @param {object} option - what was bought
+ * @param {object} option - what was got (at the quality got)
  * @param {number} units - how many units were got
- * @param {Set<string>|null} forPeople - the ids of the people they were bought for, or null for anyone in the plan
+ * @param {Array<object>} items - the items of that option they were for, in order
  * @returns {void}
  */
-function handOut(basket, plan, option, units, forPeople) {
-  basket.unitsBought[option.key] = (basket.unitsBought[option.key] || 0) + units;
+export function handOutToItems(basket, option, units, items) {
   let unitsLeft = units;
-  for (const entry of plan.handOut) {
-    if (unitsLeft <= 1e-9) {
-      break;
+  let gaveOne = true;
+  while (unitsLeft > 1e-9 && gaveOne) {
+    gaveOne = false;
+    for (const item of items) {
+      if (unitsLeft <= 1e-9) {
+        break;
+      }
+      const stillWanted = item.units - (item.got || 0);
+      if (stillWanted <= 1e-9) {
+        continue;
+      }
+      const given = Math.min(1, stillWanted, unitsLeft);
+      item.got = (item.got || 0) + given;
+      countPurchase(basket, option, item.person, given);
+      unitsLeft -= given;
+      gaveOne = true;
     }
-    if (entry.optionKey !== option.key || (forPeople && !forPeople.has(entry.person))) {
-      continue;
+  }
+  for (const item of items) {
+    if (item.units - (item.got || 0) <= 1e-9) {
+      item.done = true;
     }
-    const given = Math.min(entry.units, unitsLeft);
-    countPurchase(basket, option, entry.person, given);
-    unitsLeft -= given;
   }
 }
 
@@ -761,143 +794,95 @@ function handOut(basket, plan, option, units, forPeople) {
  * @param {object} option - what to buy
  * @param {number} wanted - how many units
  * @param {number} clock - the moment, as a clock reading
- * @returns {number} the units got
+ * @param {number} [maxSpend] - the most to spend (default: all the cash)
+ * @param {boolean} [countTurnedAway] - false: a usual place that can't serve them all doesn't count it as unmet
+ *   (topping up the pantry, which can wait); default true
+ * @returns {{units: number, from: Array<{id: string, good: string, quality: string|null, units: number}>}} the units
+ *   got, and where from (id 'world' for out of town)
  */
-function buyOption(town, household, basket, option, wanted, clock) {
+export function buyOption(town, household, basket, option, wanted, clock, maxSpend, countTurnedAway) {
   const cashBefore = household.cash;
+  const spendable = Math.max(0, Math.min(household.cash, maxSpend ?? household.cash));
   let units = 0;
+  let from = [];
   if (!option.firm) {
-    units = Math.min(wanted, wholeUnitsFor(Math.max(0, household.cash), option.price));
-    trade(town, 'world', household.id, option.good, units, option.price, option.quality);
+    const price = option.tradePrice ?? option.price;
+    units = Math.min(wanted, wholeUnitsFor(spendable, price));
+    trade(town, 'world', household.id, option.good, units, price, option.quality);
     basket.outside.units += units;
     basket.outside.level += units * option.q;
     if (units > 1e-6) {
-      basket.bought.push({ id: 'world', good: option.good, quality: option.quality, units });
+      from = [{ id: 'world', good: option.good, quality: option.quality, units }];
     }
   } else {
-    const purchase = buyFromPlaces(town, household, option, wanted, household.cash, clock);
+    const purchase = buyFromPlaces(town, household, option, wanted, spendable, clock, countTurnedAway);
     units = purchase.bought;
-    basket.bought.push(...purchase.from);
+    from = purchase.from;
     if (purchase.turned) {
       basket.turnedAway[option.key] = true;
     }
   }
+  basket.bought.push(...from);
+  basket.unitsBought[option.key] = (basket.unitsBought[option.key] || 0) + units;
   basket.moneyLeft -= cashBefore - household.cash;
-  return units;
-}
-
-/**
- * Settles one visit: buys what is planned there (each option, all its planned units, from the place at that
- * minute), hands the units out to the people they were for, and when a place couldn't serve them all, plans again
- * for what's still missing (replanAfterShortfall).
- *
- * @param {Town} town - the simulation state
- * @param {object} household - the household
- * @param {object} visit - the visit, from plannedVisits(): its items and minute
- * @returns {void}
- */
-export function buyOnVisit(town, household, visit) {
-  const basket = household.basket;
-  if (!basket || basket.day !== town.day || household.gone) {
-    return;
-  }
-  // each option planned at this visit, all its units together (a grocery run buys for everyone at once)
-  const byKey = new Map();
-  for (const item of visit.items) {
-    if (item.done) continue;
-    item.done = true;
-    if (!byKey.has(item.key)) {
-      byKey.set(item.key, { units: 0, people: new Set() });
-    }
-    const entry = byKey.get(item.key);
-    entry.units += item.units;
-    entry.people.add(item.person);
-  }
-  let missing = false;
-  for (const [key, entry] of byKey) {
-    const option = basket.optionsByKey[key];
-    const got = buyOption(town, household, basket, option, entry.units, visit.minute);
-    if (got > 1e-9) {
-      handOut(basket, basket.plan, option, got, entry.people);
-    }
-    if (got < entry.units - 1e-6) {
-      basket.unavailable[key] = true;
-      missing = true;
-    }
-  }
-  if (missing) {
-    replanAfterShortfall(town, household, basket, visit.minute);
-  }
+  return { units, from };
 }
 
 /**
  * After a place couldn't serve everything planned, the household plans again, as it always has (up to 3 plans a day):
- * without the places that fell short, with the money left, for the must-meet units still missing, counting the visits
- * still to come as bought. It buys the new plan there and then (from places open at that minute), and plans again if
- * that falls short too. Nothing is replanned once every must-meet unit is bought or on its way.
+ * without the places that fell short, with the money left, for the must-meet units still missing, counting the items
+ * still to come as bought. Nothing is bought here: the new plan's units come back as new items (added to the basket),
+ * to become errands. Nothing is planned once every must-meet unit is bought or on its way.
  *
- * @param {Town} town - the simulation state
  * @param {object} household - the household
  * @param {object} basket - its basket
- * @param {number} clock - the moment, as a clock reading
- * @returns {void}
+ * @returns {Array<object>} the new items (none if nothing more is planned)
  */
-function replanAfterShortfall(town, household, basket, clock) {
-  let missing = true;
-  while (missing && basket.plans < 3 && basket.moneyLeft > 1e-6) {
-    const coming = stillToCome(basket);
-    const covered = Object.keys(coming.mustMeetLeft).every(rowKey => coming.mustMeetLeft[rowKey] <= 1e-6);
-    if (covered) {
-      return;
-    }
-    const available = basket.options.filter(option => !basket.unavailable[option.key]);
-    const budget = basket.moneyLeft - coming.cost;
-    const plan = planShopping(basket.wants, coming.had, available, coming.mustMeetLeft, budget, basket.moneyValue);
-    basket.plans++;
-    missing = false;
-    for (const option of available) {
-      const wanted = plan.units[option.key] || 0;
-      if (wanted <= 1e-6) {
-        continue;
-      }
-      const got = buyOption(town, household, basket, option, wanted, clock);
-      if (got > 1e-9) {
-        handOut(basket, plan, option, got, null);
-      }
-      if (got < wanted - 1e-6) {
-        basket.unavailable[option.key] = true;
-        missing = true;
-      }
-    }
+export function planAgain(household, basket) {
+  if (basket.plans >= 3 || basket.moneyLeft <= 1e-6) {
+    return [];
   }
+  const coming = stillToCome(basket);
+  const covered = Object.keys(coming.mustMeetLeft).every(rowKey => coming.mustMeetLeft[rowKey] <= 1e-6);
+  if (covered) {
+    return [];
+  }
+  const available = basket.options.filter(option => !basket.unavailable[option.key]);
+  const budget = basket.moneyLeft - coming.cost;
+  const plan = planShopping(basket.wants, coming.had, available, coming.mustMeetLeft, budget, basket.moneyValue);
+  basket.plans++;
+  const items = itemsOfPlan(household.members, plan);
+  basket.items.push(...items);
+  return items;
 }
 
 /**
- * What the basket will have once the visits still to come are bought as planned: 'had' and the must-meet units
- * still to buy, counting those visits' units, and what they will cost at today's prices.
+ * What the basket will have once the items still to come are bought as planned: 'had' and the must-meet units still
+ * to buy, counting those items' units, and what they will cost at today's prices.
  *
  * @param {object} basket - the household's basket
  * @returns {{had: Object<string, number>, mustMeetLeft: Object<string, number>, cost: number}} the figures
  */
-function stillToCome(basket) {
+export function stillToCome(basket) {
   const had = { ...basket.had };
   const mustMeetLeft = { ...basket.mustMeetLeft };
   let cost = 0;
   for (const item of basket.items) {
-    if (item.done) continue;
+    if (item.done || item.dropped) continue;
     const option = basket.optionsByKey[item.key];
-    cost += item.units * option.price;
+    const units = item.units - (item.got || 0);
+    cost += units * (option.tradePrice ?? option.price);
     for (const want of basket.rowsByPerson[item.person] || []) {
       const tag = countsTowards(option, want.need);
       if (tag) {
-        had[want.rowKey] = (had[want.rowKey] || 0) + item.units * option.q * tag;
+        had[want.rowKey] = (had[want.rowKey] || 0) + units * option.q * tag;
       }
     }
     const slotNeed = slotNeedOf(option, basket.wants);
     if (slotNeed) {
       const rowKey = wantRowKey(item.person, slotNeed);
       if (rowKey in mustMeetLeft) {
-        mustMeetLeft[rowKey] -= item.units;
+        mustMeetLeft[rowKey] -= units;
       }
     }
   }
@@ -950,7 +935,7 @@ export function finishShoppingDay(town, household) {
     }
   }
 
-  const scored = scoreWants(town, wants, basket.had, basket.counted, basket.options, basket.turnedAway);
+  const scored = scoreWants(town, wants, basket.had, basket.counted, basket.options, basket.turnedAway, basket.noTime);
   return {
     wants: scored,
     mustMeetGot: basket.mustMeetGot,
@@ -967,7 +952,7 @@ export function finishShoppingDay(town, household) {
  * @param {Object<string, number>} mustMeetGot - units bought towards each must-meet row, by row key
  * @param {Array<object>} scored - today's scored rows, from scoreWants() (their why)
  * @returns {Array<{person: string, need: string, got: number, amount: number, why: string}>} the person's id, the
- *   need's key, the units they got and wanted, and why: 'money ran short', 'sold out' or 'nobody sells it'
+ *   need's key, the units they got and wanted, and why: 'money ran short', 'sold out', 'no time' or 'nobody sells it'
  */
 export function wentWithoutOf(wants, mustMeetGot, scored) {
   const whyByRow = {};
@@ -986,6 +971,8 @@ export function wentWithoutOf(wants, mustMeetGot, scored) {
     let why = 'money ran short';
     if (whyByRow[want.rowKey] === 'sold out') {
       why = 'sold out';
+    } else if (whyByRow[want.rowKey] === 'no time to get there') {
+      why = 'no time';
     } else if (whyByRow[want.rowKey] === 'nobody in town sells it') {
       why = 'nobody sells it';
     }
@@ -1004,11 +991,12 @@ export function wentWithoutOf(wants, mustMeetGot, scored) {
  * @param {Object<string, number>} counted - units counted towards each row whatever their quality, by row key
  * @param {Array<object>} options - today's options, from shopOptions()
  * @param {Object<string, boolean>} turnedAway - option keys whose usual place turned them away today
+ * @param {Object<string, boolean>} [noTime] - option keys someone had no time to go out for today
  * @returns {Array<object>} one entry per row, in order: key (the need's), person (the person's id), rowKey, label,
  *   level, per, feeds, buying, on, strength, unlocked, amount (today's draw), rate (a day), got, n, quality, points,
  *   max and why
  */
-export function scoreWants(town, wants, had, counted, options, turnedAway) {
+export function scoreWants(town, wants, had, counted, options, turnedAway, noTime) {
   const scored = [];
   for (const want of wants) {
     const got = had[want.rowKey] || 0;
@@ -1022,6 +1010,8 @@ export function scoreWants(town, wants, had, counted, options, turnedAway) {
         why = 'nobody in town sells it';
       } else if (optionsForIt.some(option => turnedAway[option.key])) {
         why = 'sold out';
+      } else if (noTime && optionsForIt.some(option => noTime[option.key])) {
+        why = 'no time to get there';
       } else {
         const cheapest = Math.min(...optionsForIt.map(option => option.price));
         why = `not worth $${cheapest.toFixed(2)} to them`;
@@ -1097,10 +1087,12 @@ export function wholeUnitsFor(money, price) {
  * @param {number} units - how many units to buy
  * @param {number} maxSpend - the most to spend (never more than the household's cash)
  * @param {number} clock - the moment of the purchase, as a clock reading
+ * @param {boolean} [countTurnedAway] - false: units the usual place can't sell aren't counted as unmet on it (and
+ *   don't count as turned away); default true
  * @returns {{bought: number, from: Array<object>, turned: boolean}} the units bought, one {id, good, quality, units}
  *   per place bought from (id: its line's), and whether the usual place turned them away
  */
-export function buyFromPlaces(town, household, option, units, maxSpend, clock) {
+export function buyFromPlaces(town, household, option, units, maxSpend, clock, countTurnedAway) {
   const usualPlace = option.firm;
   const optionSatisfaction = option.q;
 
@@ -1116,12 +1108,16 @@ export function buyFromPlaces(town, household, option, units, maxSpend, clock) {
     if (usualFirst) {
       return usualFirst;
     }
-    return appeal(town, household, b, optionSatisfaction) - appeal(town, household, a, optionSatisfaction);
+    return appealByPlace.get(b) - appealByPlace.get(a);
   }
 
-  const places = linesMaking(town, option.good)
-    .filter(place => sameKind(place, option.quality, option.addsKey))
-    .sort(usualThenMostAppealing);
+  const places = linesMaking(town, option.good).filter(place => sameKind(place, option.quality, option.addsKey));
+  // each place's appeal, worked out once (in the order the places come) for sorting
+  const appealByPlace = new Map();
+  for (const place of places) {
+    appealByPlace.set(place, appeal(town, household, place, optionSatisfaction));
+  }
+  places.sort(usualThenMostAppealing);
 
   let unitsLeft = units;
   let cash = Math.max(0, Math.min(maxSpend, household.cash));
@@ -1134,7 +1130,7 @@ export function buyFromPlaces(town, household, option, units, maxSpend, clock) {
     // whole units only: as many as the money buys, and as many whole ones as the place has on sale now
     const affordable = Math.min(unitsLeft, wholeUnitsFor(cash, place.price));
     const onSale = unitsOnSale(town, place, clock);
-    if (place === usualPlace && onSale < affordable - 1e-6) {
+    if (place === usualPlace && onSale < affordable - 1e-6 && countTurnedAway !== false) {
       turned = true;
       place.unmetT += affordable - onSale;
     }

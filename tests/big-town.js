@@ -1,7 +1,8 @@
 // A synthetic big town for measuring speed: Riverside with a grid of extra roads laid over its empty land, blocks of
 // flats for several hundred households, many more businesses (as the player's "open a business" makes them), and
 // households moved in to fill their crews (and more, looking for work, with savings to live on). Then it measures how
-// many days a second the clock runs, how long a fast step and a rollover take, and the same for Riverside and Tiny.
+// many days a second the clock runs, how long a fast step (on average, and the busiest: households plan their mornings
+// at fast steps) and a rollover take, and the same for Riverside and Tiny.
 // It is a measuring tool, not a balanced town: many people are out of work, and the economy settles as it likes.
 //   node tests/big-town.js [people=1000] [days=20]
 import * as C from '../src/engine-node.js';
@@ -125,6 +126,8 @@ function measure(label, town, days) {
   const stepMinutes = C.SETTINGS.clock.fastEconomyStepMinutes;
   let fastTime = 0;
   let fastCount = 0;
+  let slowestFast = 0;
+  let slowestFastAt = 0;
   let rolloverTime = 0;
   let otherTime = 0;
   for (let minute = 0; minute < 1440; minute++) {
@@ -137,6 +140,10 @@ function measure(label, town, days) {
     } else if (now % stepMinutes === 0) {
       fastTime += spent;
       fastCount++;
+      if (spent > slowestFast) {
+        slowestFast = spent;
+        slowestFastAt = now;
+      }
     } else {
       otherTime += spent;
     }
@@ -146,7 +153,7 @@ function measure(label, town, days) {
   const businesses = C.businesses(town).filter(C.isOpen).length;
   console.log(`${label}: ${people} people in ${households} households, ${businesses} businesses open`);
   console.log(`  ${(days / wholeDays * 1000).toFixed(1)} days a second (${(wholeDays / days).toFixed(2)} ms a day); ` +
-    `a fast step ${(fastTime / fastCount).toFixed(3)} ms, the rollover ${rolloverTime.toFixed(2)} ms, ` +
+    `a fast step ${(fastTime / fastCount).toFixed(3)} ms (the busiest ${slowestFast.toFixed(2)} ms, at ${C.timeOfDayText(slowestFastAt)}), the rollover ${rolloverTime.toFixed(2)} ms, ` +
     `the other ${1440 - fastCount - 1} minutes ${otherTime.toFixed(2)} ms in all`);
 }
 

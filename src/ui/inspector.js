@@ -9,9 +9,9 @@ import {
   WORLD, actions, affordableWage, amountInWords, basicLevel, buildingUpkeep, closingChance, countsInWords, educationLabel,
   exportPrice, freeHomes, hasWork, homeAmounts, householdWages, households, isExporter, isLocalOnly,
   isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, materialOf, maxWorkersOf, membersOf, needUnit,
-  openingMinutes, people, peopleOutOfWork, personPosition, productOf, propertiesLabel, qualityIndex, recipeOf, staffInNow,
+  openingHours, people, peopleOutOfWork, personPosition, productOf, propertiesLabel, qualityIndex, recipeOf, staffInNow,
   staffOf, staffSpeed, storageCap, sum, timeOfDayText, upkeepPerHome, vacancies, wealth, isStorable, madeSoFarAt, stockAt,
-  sellsFromStock, cooksToOrder,
+  sellsFromStock, cooksToOrder, serviceCapacity, lineVisitors, tripOf, plansOf, pantryUnits, pantryCap,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -803,7 +803,7 @@ function staffBlock(line) {
  */
 function inNow(line, staff) {
   const town = app.town;
-  const hours = openingMinutes(line);
+  const hours = openingHours(line);
   const open = `open ${timeOfDayText(hours.open)}–${timeOfDayText(hours.close)}`;
   if (!staff.length) {
     return `<p class="facts">${open}</p>`;
@@ -1178,7 +1178,7 @@ function businessOverview(business) {
 
 /**
  * Who is visiting a business right now (from where people are on the map): one row per person in having lunch or
- * shopping, with what they're doing.
+ * shopping, with what they're doing (queueing to be served, or being served); then who is waiting elsewhere for room.
  *
  * @param {Business} business - the business
  * @returns {string} the HTML
@@ -1188,15 +1188,60 @@ function visitorsNow(business) {
   const rows = [];
   for (const person of people(town)) {
     const position = personPosition(town, person, town.clock);
-    if (position.moving || position.place !== business.id || position.activity === 'working') {
+    if (position.moving || position.place !== business.id || position.activity === 'working' || position.activity === 'waiting') {
       continue;
     }
     rows.push(`<li><span class="face">🧑</span><span class="nm">${link(person.id)}</span><span class="muted">${activityText(town, position)}</span></li>`);
   }
-  if (!rows.length) {
-    return `<h3>Visitors <small class="muted">in now</small></h3><p class="facts">Nobody is visiting right now.</p>`;
+  const waitingRows = [];
+  for (const line of business.lines) {
+    for (const personId of lineVisitors(town, line.id, town.clock).waiting) {
+      const person = town.byId[personId];
+      if (!person) continue;
+      const position = personPosition(town, person, town.clock);
+      const since = tripOf(town, personId);
+      let sinceText = '';
+      if (since && since.waitingSince !== null) {
+        sinceText = ` for ${Math.round(town.clock - since.waitingSince)} minutes`;
+      }
+      waitingRows.push(`<li><span class="face">⏳</span><span class="nm">${link(personId)}</span><span class="muted">waiting at ${nameOf(position.at)}${sinceText}: full here</span></li>`);
+    }
   }
-  return `<h3>Visitors <small class="muted">in now: ${rows.length}</small></h3><ul class="wk">${rows.join('')}</ul>`;
+  let html = `<h3>Visitors <small class="muted">in now: ${rows.length}</small></h3>`;
+  if (rows.length) {
+    html += `<ul class="wk">${rows.join('')}</ul>`;
+  } else {
+    html += `<p class="facts">Nobody is visiting right now.</p>`;
+  }
+  if (waitingRows.length) {
+    html += `<h3>Waiting for room <small class="muted">${waitingRows.length}, at home or elsewhere</small></h3><ul class="wk">${waitingRows.join('')}</ul>`;
+  }
+  return html;
+}
+
+/**
+ * A line's room for customers (step 2c-3): its space and its service rate, and how many are in, queueing, on their way
+ * (they count against the room) and waiting for room right now. Fullness only changes when people come, never what
+ * they buy.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML ('' for a line customers don't come to)
+ */
+function lineCapacity(line) {
+  const town = app.town;
+  const capacity = serviceCapacity(town, line);
+  if (!capacity) {
+    return '';
+  }
+  const visitors = lineVisitors(town, line.id, town.clock);
+  const inside = visitors.inside.length + visitors.queueing.length;
+  const staff = staffOf(town, line).length;
+  const rateText = `${shortNumber(capacity.perHour)} an hour (${Math.max(1, staff)} staff × ${percentText(Math.max(0.05, line.eff || 1))} ÷ ${line.profile.minutesPerCustomer} minutes a customer)`;
+  let tone = '';
+  if (inside >= capacity.space || visitors.waiting.length) {
+    tone = ' class="bad"';
+  }
+  return `<p class="facts">Room: <b${tone}>${inside}</b> of ${capacity.space} in · ${visitors.queueing.length} queueing · ${visitors.coming.length} on their way · ${visitors.waiting.length} waiting for room · serves ${rateText}</p>`;
 }
 
 /**
@@ -1226,7 +1271,7 @@ function customersToday(line) {
 function todaySoFar(line) {
   const town = app.town;
   const product = productOf(line);
-  const hours = openingMinutes(line);
+  const hours = openingHours(line);
   const hoursText = `open ${timeOfDayText(hours.open)}–${timeOfDayText(hours.close)}`;
   const made = madeSoFarAt(town, line, town.clock);
   if (made === null) {
@@ -1260,7 +1305,7 @@ function todaySoFar(line) {
  * @returns {string} the HTML
  */
 function lineWorkers(line) {
-  return staffBlock(line) + customersToday(line)
+  return staffBlock(line) + lineCapacity(line) + customersToday(line)
     + `<p class="debug"><button data-dbg="addWorker" data-id="${line.id}">Debug: spawn a ${roleName(line)}</button></p>`;
 }
 
@@ -2095,7 +2140,8 @@ function basicNeedBars(household, basics) {
 
 /**
  * A household's people, one row each: their face for their wellbeing, their name, then their job and wage, or
- * "looking for work", and what they're doing right now; then, for each, their wellbeing and their own wants today.
+ * "looking for work", and what they're doing right now; then, for each, their wellbeing, how their trips have felt
+ * (travel satisfaction, and their last trip), what they're still to go out for today, and their own wants today.
  *
  * @param {Household} household - the household
  * @returns {string} the HTML
@@ -2118,9 +2164,59 @@ function membersBlock(household) {
     if (wants) {
       wantsText = ` · wants ${wants}`;
     }
-    return `<b>${person.name}</b>: ${percentText(person.wb)} wellbeing (also how fast they work)${wantsText}`;
+    return `<b>${person.name}</b>: ${percentText(person.wb)} wellbeing (also how fast they work) · ${travelText(person)}${errandsText(person)}${wantsText}`;
   });
   return `<h3>People</h3><ul class="wk">${rows}</ul>${facts(lines)}`;
+}
+
+/**
+ * How a person's trips have felt: their travel satisfaction (it makes up part of their contentment), and their last
+ * trip's walk and wait.
+ *
+ * @param {Person} person - the person
+ * @returns {string} the HTML
+ */
+function travelText(person) {
+  const travel = person.travel ?? 1;
+  let tone = '';
+  if (travel < SETTINGS.travel.switchBelow) {
+    tone = ' class="bad"';
+  }
+  let last = '';
+  const trip = person.lastTrip;
+  if (trip) {
+    const waited = trip.waited + trip.queued;
+    let waitText = '';
+    if (waited >= 1) {
+      waitText = `, waited ${shortNumber(waited)} min`;
+    }
+    last = ` (last trip: ${shortNumber(trip.walked)} min walk to ${nameOf(trip.place)}${waitText})`;
+  }
+  return `trips <b${tone}>${percentText(travel)}</b> satisfying${last}`;
+}
+
+/**
+ * What a person is still to go out for today, from their errands: "still to go: lunch at the Diner, groceries at the
+ * Grocery (paid)". Empty if nothing.
+ *
+ * @param {Person} person - the person
+ * @returns {string} the HTML
+ */
+function errandsText(person) {
+  const town = app.town;
+  const errands = plansOf(town, person).errands;
+  if (!errands.length) {
+    return '';
+  }
+  const words = { meals: 'a meal', coffee: 'coffee', groceries: 'groceries' };
+  const parts = errands.map(function (errand) {
+    let text = `${words[errand.good] || errand.good} at ${nameOf(errand.place)}`;
+    if (errand.status === 'bought') {
+      text += ' (paid)';
+    }
+    return text;
+  });
+  return ` · still to go out for: ${parts.join(', ')}`;
 }
 
 /**
@@ -2201,7 +2297,8 @@ function renderHousehold(household) {
       label: 'Overview',
       render: function () {
         const decisions = decisionList(household, 6) || '<p class="facts">None yet.</p>';
-        const wentWithout = facts([wentWithoutText(household)]);
+        const pantry = `Groceries at home: <b>${pantryUnits(household)}</b> of ${pantryCap(town, household)} bags (the pantry; cooking uses them up each night, and the shopper fills it when it runs low)`;
+        const wentWithout = facts([wentWithoutText(household), pantry]);
         return keyNumbers + statusLine(tone, text) + wentWithout + basicNeedBars(household, basics) + `<h3>Recent decisions</h3>` + decisions;
       },
     },

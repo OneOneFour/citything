@@ -18,6 +18,7 @@ import {
 import { resetFlows } from './core/ledger.js';
 import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space.js';
 import { estimateCost, unitCost } from './economy/pricing.js';
+import { stockNewPantry } from './economy/pantry.js';
 
 /**
  * Build a new town from one of the starting towns in config/town.jsonc: its map, the outside world, the town's
@@ -46,7 +47,7 @@ export function createTown(seed, townKey) {
   }
 
   const town = {
-    town: townConfig, day: 0, clock: 0, minuteDone: -1, trafficMinute: -1, seed: townSeed, traffic: null, nodes: [], byId: {}, rng, log: [], culture: newCulture(), transfers: [], goods: [],
+    town: townConfig, day: 0, clock: 0, minuteDone: -1, trafficMinute: -1, seed: townSeed, trafficState: null, tripRequests: [], wakes: new Map(), thinkSoon: [], nodes: [], byId: {}, rng, log: [], culture: newCulture(), transfers: [], goods: [],
     history: [], nextId: 1, world, worldHist: [], worldToday: { in: {}, out: {} }, priceHist: [], nameUse: {},
     avail: {}, svcPrice: {}, svcSellers: {}, svcDemand: {}, svcDemandT: {},
   };
@@ -598,6 +599,7 @@ export function newPerson(town, household, job, attitudes) {
   const person = town.add({
     kind: 'person', name: town.newName(), household: household.id, job, traits, att: attitudes,
     unlocked: {}, strength: {}, wantsToday: null, wantsDay: -1, wb: STARTING_WELLBEING, contentment: 1,
+    travel: 1, at: null, trip: null, tripSeq: 0, nextThink: null, agenda: null,
   });
   if (job) {
     person.jobSince = town.day;
@@ -628,6 +630,7 @@ export function newHousehold(town, home, job, cash, makeup) {
   }
   const household = town.add({
     kind: 'household', makeup: householdMakeup, name: '', cash, home, members: [], usual: {}, away: {}, usedMost: {}, needs: {},
+    pantry: {}, tripScore: {},
     wb: STARTING_WELLBEING, unempDays: 0, traits: {}, since: town.day, levelFill: {}, contentment: 1,
     incomeEMA: job ? town.byId[job].wage : 0,
   });
@@ -642,5 +645,6 @@ export function newHousehold(town, home, job, cash, makeup) {
   household.members = members.map(person => person.id);
   household.name = householdName(members);
   household.traits = combinedTraits(members);
+  stockNewPantry(town, household, 'standard');
   return household;
 }

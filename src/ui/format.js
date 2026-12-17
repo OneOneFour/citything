@@ -413,6 +413,9 @@ export function nameOf(id) {
   if (node) {
     return node.name;
   }
+  if (id === 'outside') {
+    return 'the road out';
+  }
   return id;
 }
 
@@ -448,16 +451,22 @@ export function face(wellbeing) {
   return '🙁';
 }
 
+// stands for the road out (where the road leaves the map) in placePhrase
+const OUTSIDE_PLACE_TEXT = 'the road out';
+
 /**
  * A place's name as it reads after "at" or "to": "the Grocery", "the Oak Workshop"; a name that already starts with
  * "The" is left as it is.
  *
- * @param {object|undefined} place - a building
+ * @param {object|string|undefined} place - a building (or OUTSIDE_PLACE_TEXT for the road out)
  * @returns {string} e.g. 'the Grocery'
  */
 function placePhrase(place) {
   if (!place) {
     return 'somewhere';
+  }
+  if (place === OUTSIDE_PLACE_TEXT) {
+    return 'the road out';
   }
   if (place.name.startsWith('The ')) {
     return place.name;
@@ -470,11 +479,26 @@ function placePhrase(place) {
  *
  * @param {Town} town - the simulation state
  * @param {{activity: string, moving: boolean, place: string}} position - where they are and what they're doing
- * @returns {string} e.g. 'walking to work at the Grocery', 'having lunch at the Diner', 'at home'
+ * @returns {string} e.g. 'walking to work at the Grocery', 'having lunch at the Diner', 'queueing at the Diner',
+ *   'waiting at home: the Diner is full', 'at home'
  */
 export function activityText(town, position) {
-  const place = town.byId[position.place];
+  let place = town.byId[position.place];
+  if (position.place === 'outside') {
+    place = OUTSIDE_PLACE_TEXT;
+  }
   const where = placePhrase(place);
+  if (position.activity === 'waiting') {
+    const at = town.byId[position.at];
+    let atText = placePhrase(at);
+    if (at && at.kind === 'residence') {
+      atText = 'home';
+    }
+    return `waiting at ${atText}: ${where} is full`;
+  }
+  if (position.activity === 'queueing') {
+    return `queueing at ${where}`;
+  }
   if (position.moving) {
     if (position.activity === 'toWork') {
       return `walking to work at ${where}`;

@@ -245,9 +245,13 @@ for (const testCase of COUPLE_CASES) {
   const foodPrices = options.filter(choice => C.GOODS[choice.good].tags.includes('food')).map(choice => choice.price);
   couple.bank = 0;
   couple.cash = Math.max(...foodPrices) + Math.min(...foodPrices) * 1.001;
-  // plan the day again, then buy everything planned on one visit at 11:30, when every shop is open
+  // nothing at home; plan the day again, then buy every errand at 11:30, when every shop is open
+  couple.pantry = {};
   couple.basket = C.planShoppingDay(town, couple, home, []);
-  C.buyOnVisit(town, couple, { items: couple.basket.items, minute: town.today.midnight + 11.5 * 60 });
+  C.startErrands(town, couple, couple.basket, first.id);
+  for (const errand of couple.basket.errands.slice()) {
+    C.buyErrand(town, couple, errand, town.today.midnight + 11.5 * 60);
+  }
   const shopping = C.finishShoppingDay(town, couple);
   const short = shopping.wentWithout;
   check(short.length === 1, `expected one person to go without, got ${JSON.stringify(short)}`);

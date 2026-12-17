@@ -1,7 +1,46 @@
-// choice.js: Choosing a place: appeal (price, quality, taste), and each household's usual shop or restaurant.
+// choice.js: Choosing a place: appeal (price, quality, taste, how trips there feel), and each household's usual shop
+// or restaurant.
 
 import { SETTINGS, satisfaction } from '../core/config.js';
 import { isOpen, linesMaking } from '../core/queries.js';
+import { walkMinutes } from '../world/routes.js';
+
+/**
+ * How a trip felt, from 0 to 1 (settings.jsonc travel): e^(−minutes waiting ÷ waitScaleMinutes) × e^(−minutes walking
+ * beyond walkFreeMinutes ÷ walkScaleMinutes). A long wait or a long walk makes it very low.
+ *
+ * @param {number} waited - minutes spent waiting: for room where they were, and in the queue on arrival
+ * @param {number} walked - minutes spent walking
+ * @returns {number} the trip's satisfaction, 0 to 1
+ */
+export function tripSatisfaction(waited, walked) {
+  const travel = SETTINGS.travel;
+  const waitFactor = Math.exp(-Math.max(0, waited) / travel.waitScaleMinutes);
+  const walkFactor = Math.exp(-Math.max(0, walked - travel.walkFreeMinutes) / travel.walkScaleMinutes);
+  return waitFactor * walkFactor;
+}
+
+/**
+ * How trips to a place feel to a household: its own running figure for places it has been to (household.tripScore,
+ * by business id), otherwise what the walk from home alone would give.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @param {ProductionLine} line - the place (a business's production line)
+ * @returns {number} 0 to 1
+ */
+export function placeTripScore(town, household, line) {
+  const placeId = line.business.id;
+  const known = household.tripScore ? household.tripScore[placeId] : undefined;
+  if (known !== undefined) {
+    return known;
+  }
+  const walk = walkMinutes(town, household.home, placeId);
+  if (!Number.isFinite(walk)) {
+    return 0;
+  }
+  return tripSatisfaction(0, walk);
+}
 
 /**
  * A household's lasting personal taste for a place, drawn the first time it is asked for and kept. It is a Gumbel
@@ -26,13 +65,13 @@ export function tasteOf(town, household, node) {
 
 /**
  * How appealing a place is to a household: −k·log(price) + w·satisfaction + the place's general taste + this
- * household's taste − b·(how often it was too busy).
+ * household's taste − b·(how often it was sold out) − t·(1 − how trips there feel) (for a shop or eatery).
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - who is choosing
  * @param {Entity|ProductionLine} node - the place: a home, or a business's production line
  * @param {number} sat - how much of the need one unit meets there (its quality's satisfaction)
- * @param {number} [awayFrac] - the share of recent visits the place was too busy to serve the household
+ * @param {number} [awayFrac] - the share of recent days the place was sold out when the household came to buy
  * @param {number} [cost] - what it costs, if not its price (a home: rent + bills, see homeCostADay)
  * @returns {number} the appeal; higher is better
  */
@@ -47,7 +86,11 @@ export function appeal(town, household, node, sat, awayFrac, cost) {
   const placeTaste = node.taste || 0;
   const personalTaste = tasteOf(town, household, node);
   const busyTerm = choice.busyWeight * (awayFrac || 0);
-  return priceTerm + satisfactionTerm + placeTaste + personalTaste - busyTerm;
+  let travelTerm = 0;
+  if (node.business && household.home) {
+    travelTerm = SETTINGS.travel.appealWeight * (1 - placeTripScore(town, household, node));
+  }
+  return priceTerm + satisfactionTerm + placeTaste + personalTaste - busyTerm - travelTerm;
 }
 
 // For each kind of good households shop for (a good at a quality, with the properties its maker added, such as a
@@ -56,7 +99,7 @@ export function appeal(town, household, node, sat, awayFrac, cost) {
 // (config.js), e.g. 'cuisine=french', or '' for none.
 
 /**
- * The key a household's usual place (and how often it was too busy) is stored under.
+ * The key a household's usual place (and how often it was sold out) is stored under.
  *
  * @param {string} good - e.g. 'meals'
  * @param {string|null} quality - e.g. 'good'
@@ -118,7 +161,7 @@ export function choose(town, household, good, quality, current, addsKey) {
 
 /**
  * A household's usual place for one kind of good (a quality and properties). It keeps its usual place while that is open and still
- * sells the same kind; otherwise it chooses a new one and starts afresh on how often it was too busy.
+ * sells the same kind; otherwise it chooses a new one and starts afresh on how often it was sold out.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - whose usual place
