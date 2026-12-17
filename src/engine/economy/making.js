@@ -18,7 +18,7 @@
 
 import { isStorable, productOf } from '../core/config.js';
 import { SHOP_GOODS } from './needs.js';
-import { isOpen } from '../core/queries.js';
+import { isOpen, staffCount } from '../core/queries.js';
 import { carriedProgress, wholeUnitsIn } from './production.js';
 
 /**
@@ -147,9 +147,10 @@ export function settleMaking(town, line, clock) {
 }
 
 /**
- * The whole units a shop's line can sell to someone at a moment: nothing unless it planned its day today and is open
- * then; a grocery, what it holds once its making is settled up to then; a kitchen or coffee bar, what's left of its
- * morning plan.
+ * The whole units a shop's line can sell to someone deciding to come at a moment (step 2c-3: the sale is settled when
+ * they decide, and they walk there after, timed to arrive while it's open): nothing unless it planned its day today
+ * and hasn't shut for the day yet; a grocery, what it holds once its making is settled up to then (before it opens,
+ * what it kept from yesterday); a kitchen or coffee bar, what's left of its morning plan.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - a line selling to households
@@ -157,7 +158,7 @@ export function settleMaking(town, line, clock) {
  * @returns {number} whole units on sale, 0 or more
  */
 export function unitsOnSale(town, line, clock) {
-  if (!makingToday(town, line) || clock < line.openAt || clock >= line.closeAt) {
+  if (!makingToday(town, line) || clock >= line.closeAt) {
     return 0;
   }
   if (sellsFromStock(line)) {
@@ -213,4 +214,26 @@ export function stockAt(town, line, clock) {
     return stock;
   }
   return stock + Math.max(0, unitsMadeBy(line, clock) - (line.madeSoFar || 0));
+}
+
+/**
+ * How many customers a line can take (step 2c-3): its space (how many fit in at once) and how long serving one takes
+ * with its staff: minutesPerCustomer ÷ (its staff × their efficiency). Every one of its staff counts, even while one
+ * is out at lunch. A line with no staff serves as if it had one, so what it has sold can still be collected. A line
+ * that customers don't walk to (no space in the catalogue) has no limit.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the production line
+ * @returns {{space: number, serviceMinutes: number, perHour: number}|null} the most customers inside at once, the
+ *   minutes it takes to serve one, and customers it can serve an hour; or null if it has no limit
+ */
+export function serviceCapacity(town, line) {
+  const profile = line.profile;
+  if (!profile.space || !profile.minutesPerCustomer) {
+    return null;
+  }
+  const staff = Math.max(1, staffCount(town, line));
+  const efficiency = Math.max(0.05, line.eff || 1);
+  const serviceMinutes = profile.minutesPerCustomer / (staff * efficiency);
+  return { space: profile.space, serviceMinutes, perHour: 60 / serviceMinutes };
 }

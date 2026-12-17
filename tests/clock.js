@@ -1,6 +1,6 @@
 // The clock's economy: production worked out lazily gives exactly what settling every minute gives; a shop that runs
-// out late in the day turns later customers away; a visit is settled at the fast step it falls in, not before; and
-// each agent's slow minute is fixed for its id and spread over the day.
+// out late in the day turns later customers away; and each agent's slow minute is fixed for its id and spread over
+// the day. (Buying when people decide, and their trips, are checked in tests/people.js.)
 //   node tests/clock.js [days=40]
 import * as C from '../src/engine-node.js';
 
@@ -173,34 +173,7 @@ function checkRunningOut() {
   console.log('riverside s5: a grocery that sells out by noon turns the evening shopper away (and after closing, everyone); a kitchen past its plan turns diners away');
 }
 
-// ----- 3. a visit is settled at the fast step it falls in -----------------------------------------------------------
-
-/**
- * Finds a visit in the middle of a fast step and checks that it is still waiting just before the step and settled at
- * it.
- *
- * @returns {void}
- */
-function checkVisitsSettleAtTheirStep() {
-  const town = C.createTown(9, 'riverside');
-  for (let day = 0; day < 12; day++) {
-    C.step(town);
-  }
-  const stepMinutes = C.SETTINGS.clock.fastEconomyStepMinutes;
-  const visit = town.today.visits.find(candidate => candidate.minute % stepMinutes > 2 && candidate.minute > town.clock + 60);
-  check(Boolean(visit), 'no visit found in the middle of a fast step');
-  if (!visit) {
-    return;
-  }
-  const stepAt = Math.floor(visit.minute / stepMinutes) * stepMinutes + stepMinutes;
-  C.advanceMinutes(town, stepAt - 0.5 - town.clock);
-  check(visit.items.every(item => !item.done), `a visit at ${C.timeOfDayText(visit.minute)} was settled before its fast step`);
-  C.advanceMinutes(town, 1);
-  check(visit.items.every(item => item.done), `a visit at ${C.timeOfDayText(visit.minute)} wasn't settled at the ${C.timeOfDayText(stepAt)} fast step`);
-  console.log(`riverside s9: a visit at ${C.timeOfDayText(visit.minute)} waits for the ${C.timeOfDayText(stepAt)} fast step and is settled at it`);
-}
-
-// ----- 4. staggered slow minutes are spread and stable per id ------------------------------------------------------
+// ----- 3. staggered slow minutes are spread and stable per id ------------------------------------------------------
 
 /**
  * Checks that an agent's slow minute is the same every time it's asked and every day, that minutes are spread over
@@ -259,11 +232,10 @@ checkLazyEqualsEveryMinute('tiny', 9);
 checkMakingThroughTheDay('riverside', 5);
 checkMakingThroughTheDay('tiny', 9);
 checkRunningOut();
-checkVisitsSettleAtTheirStep();
 checkSlowMinutes();
 
 if (failures) {
   console.log(`${failures} of ${checks} clock checks failed`);
   process.exit(1);
 }
-console.log(`OK: ${checks} clock checks: lazy making equals minute-by-minute making, a shop that runs out turns later customers away, visits settle at their fast step, and slow minutes are fixed per id and spread over the day.`);
+console.log(`OK: ${checks} clock checks: lazy making equals minute-by-minute making, a shop that runs out turns later customers away, and slow minutes are fixed per id and spread over the day.`);

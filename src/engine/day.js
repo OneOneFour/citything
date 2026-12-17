@@ -1,8 +1,8 @@
 // day.js: The economy's day, in the pieces the clock (clock.js) runs at their times: the ROLLOVER closes one day
-// (finishDay) and opens the next (startDay); the FAST STEP settles the visits that have come due and what lines have
-// made so far (fastStep); and the SLOW STEP runs each agent's daily decisions at its own minute, and the tendencies
-// (slowStep). Making and selling are done by
-// production lines (each business's lines, in business order); money paid out to owners is the business's.
+// (finishDay) and opens the next (startDay); the FAST STEP has the households due to plan their day plan it, wakes
+// the people whose time to think has come (people.js) and settles what lines have made so far (fastStep); and the
+// SLOW STEP runs each agent's daily decisions at its own minute, and the tendencies (slowStep). Making and selling are
+// done by production lines (each business's lines, in business order); money paid out to owners is the business's.
 
 import { hashText } from './core/util.js';
 import { LOCAL_MATERIALS, SETTINGS, UTILITIES, isExporter, isStorable, materialOf, productOf, recipeOf } from './core/config.js';
@@ -18,7 +18,8 @@ import {
   planStockedProduction, reserveMaterial, settleUtilities, settleWholeUnits, billMeter, splitMeterBills,
 } from './economy/production.js';
 import { settleMaking, startMaking } from './economy/making.js';
-import { settleVisitsBefore } from './economy/visits.js';
+import { morningPlanMinute, planDueHouseholds, wakeDuePeople } from './economy/people.js';
+import { cookFromPantry } from './economy/pantry.js';
 import { maintainHomes, renovations } from './economy/homes.js';
 import { arrivals, finishHouseholdDay, householdDecisions, startHouseholdDay } from './economy/households.js';
 import { setPrice } from './economy/pricing.js';
@@ -37,16 +38,16 @@ const MINUTES_A_DAY = 1440;
  * @property {number} moneyBefore - the money held inside the town when it began (for the money check)
  * @property {Array<ProductionLine>} lines - the lines open at its start (only they make and sell today)
  * @property {Set<string>} openAtStart - the ids of the businesses open at its start
- * @property {Array<Household>} households - the households that planned their day at its start, in the day's order
- * @property {Array<Visit>} visits - the day's visits in order of time (visits.js)
- * @property {number} nextVisit - the first visit not yet settled
+ * @property {Array<Household>} households - the households whose day started at the rollover, in the day's order
+ * @property {Array<{at: number, household: string}>} plans - when each of them plans its shopping, in order of time
+ * @property {number} nextPlan - the first of those not yet planned
  */
 
 /**
  * Opens a new day, the second half of the rollover: the day's counters start afresh, the outside world's prices move,
  * each line plans what it can make (output cap, staff × speed, inputs × yield) and shops plan how much to make, wages
  * are paid, exporters start, every line starts making through its hours, and each household (in a shuffled order)
- * pays its rent and utilities and plans its shopping, which is bought on visits through the day.
+ * pays its rent and utilities; each will plan its shopping in the morning, at its own fast step (people.js).
  *
  * @param {Town} town - the simulation state
  * @param {number} midnight - the clock reading of the midnight the day's minutes count from
@@ -83,11 +84,15 @@ export function startDay(town, midnight) {
   startExports(town, exporters);
   startMaking(town, openLines, midnight);
 
-  // 4. households pay for shelter and utilities and plan their shopping (bought on visits through the day)
+  // 4. households pay for shelter and utilities; each plans its shopping in the morning, at its own fast step
   const dayHouseholds = [...households(town)].sort(() => town.rng() - 0.5);
-  for (const household of dayHouseholds) {
+  const rolloverClock = midnight + SETTINGS.clock.rolloverAtHour * 60;
+  const plans = [];
+  dayHouseholds.forEach(function (household, order) {
     startHouseholdDay(town, household);
-  }
+    plans.push({ at: morningPlanMinute(town, household, rolloverClock), household: household.id, order });
+  });
+  plans.sort((a, b) => a.at - b.at || a.order - b.order);
 
   town.today = {
     day: town.day,
@@ -96,8 +101,8 @@ export function startDay(town, midnight) {
     lines: openLines,
     openAtStart: new Set(openBusinesses.map(business => business.id)),
     households: dayHouseholds,
-    visits: [],
-    nextVisit: 0,
+    plans,
+    nextPlan: 0,
     reviews: [],
     nextReview: 0,
     tendencies: [],
@@ -108,8 +113,9 @@ export function startDay(town, midnight) {
 }
 
 /**
- * The fast step: settles every visit that has come due (in order of time, each at its own minute), then what every
- * line has made up to now.
+ * The fast step: the households due to plan their day plan it (and their people think what to do), the people whose
+ * time to think has come think (buying what they set off for, there and then), then what every line has made up to
+ * now is settled.
  *
  * @param {Town} town - the simulation state
  * @param {number} clock - the step's moment, as a clock reading
@@ -119,14 +125,16 @@ export function fastStep(town, clock) {
   if (!town.today) {
     return;
   }
-  settleVisitsBefore(town, clock);
+  planDueHouseholds(town, clock);
+  wakeDuePeople(town, clock);
   for (const line of town.today.lines) {
     settleMaking(town, line, clock);
   }
 }
 
 /**
- * Closes the day, the first half of the rollover: households' days are scored, lines finish what they made (stock
+ * Closes the day, the first half of the rollover: households' days are scored and tonight's home cooking leaves their
+ * pantries, lines finish what they made (stock
  * kept up to its cap, services' leftovers wasted, materials delivered, exports sent), buy the rest of their recipes
  * (power and water billed in whole units on each building's meter), part-made units carry over or are lost, homes are
  * kept up, profits go to owners and savings to banks, the day folds into the 30-day averages, and a row of history is
@@ -137,12 +145,13 @@ export function fastStep(town, clock) {
  */
 export function finishDay(town) {
   const today = town.today;
-  // any visit left (none should be: every place shuts before the rollover)
-  settleVisitsBefore(town, Infinity);
   for (const household of today.households) {
     if (!household.gone && household.basket && household.basket.day === today.day) {
       finishHouseholdDay(town, household);
     }
+  }
+  for (const household of households(town)) {
+    cookFromPantry(town, household);
   }
   const openLines = today.lines.filter(isOpen);
   for (const line of openLines) {

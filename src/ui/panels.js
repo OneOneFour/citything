@@ -656,7 +656,11 @@ function catalogueRows() {
       }
       const hours = `${timeOfDayText(line.hours[0] * 60)}–${timeOfDayText(line.hours[1] * 60)}`;
       const storage = Object.entries(line.storage || {}).map(([good, cap]) => `${goodIcon(good)} ${shortNumber(cap)}`).join(' ') || '—';
-      rows.push(`<tr><td>${kindCell}</td><td>${line.label} (${plural(ROLES[line.role].label.toLowerCase())})</td><td>${hours}</td><td>${opensCell}</td><td>${line.maxCrew}</td><td>${unitsOf(line.maxOutput, product)}</td><td>${storage}</td><td>${priceText(line.baseWage)}</td><td>${markup}</td><td>${costCell}</td></tr>`);
+      let room = '—';
+      if (line.space && line.minutesPerCustomer) {
+        room = `${line.space} · ${line.minutesPerCustomer}`;
+      }
+      rows.push(`<tr><td>${kindCell}</td><td>${line.label} (${plural(ROLES[line.role].label.toLowerCase())})</td><td>${hours}</td><td>${room}</td><td>${opensCell}</td><td>${line.maxCrew}</td><td>${unitsOf(line.maxOutput, product)}</td><td>${storage}</td><td>${priceText(line.baseWage)}</td><td>${markup}</td><td>${costCell}</td></tr>`);
     });
   }
   return rows.join('');
@@ -773,7 +777,7 @@ function householdRows() {
     const goods = goodsCountedBy(need.budgetFloor).map(good => GOODS[good].label.toLowerCase()).join(' or ');
     return `${need.label.toLowerCase()} in full from the cheapest ${goods}`;
   }).join(', ');
-  rows.push(['Shopping budget', `everyone's must-meet needs met the cheapest way + ${percentPrecise(shopping.budgetShareOfSpare)} of spare income + ${percentPrecise(shopping.budgetShareOfSavings)} of savings above ${money(shopping.savingsReserve)}`, `${floors}; spare income is what is left after rent, utilities and that; shopping out of town costs only the outside price for now`]);
+  rows.push(['Shopping budget', `everyone's must-meet needs met the cheapest way + ${percentPrecise(shopping.budgetShareOfSpare)} of spare income + ${percentPrecise(shopping.budgetShareOfSavings)} of savings above ${money(shopping.savingsReserve)}`, `${floors}; spare income is what is left after rent, utilities and that; the groceries already at home count towards it`]);
   rows.push(['When money is short', 'round-robin: everyone’s 1st portion, then everyone’s 2nd, and so on', 'each unit counts only for the person it was bought for; the household’s card says who went without what']);
   rows.push(['Cash in hand', `topped up to ${money(SETTINGS.savings.cashInHand)} from bank savings`, '']);
   rows.push(['Savings moved to a bank out of town', `${percentPrecise(SETTINGS.savings.bankShare)} a day of anything above ${money(SETTINGS.savings.bankAbove)}`, 'can be drawn on to invest']);
@@ -784,7 +788,13 @@ function householdRows() {
   rows.push(['Leaves town', `after ${leaving.graceDays} days with nobody in it working: a ${percentPrecise(leaving.dailyChance)} chance a day when broke, falling as savings cover more days of living costs, to ${percentPrecise(leaving.minDailyChance)} once they cover ${leaving.cushionDays}`, 'owners never leave for want of a job']);
   rows.push(['Moves in', `a household (a single or a couple) when a job and a home with enough bedrooms are both free (${percentPrecise(migration.arriveChance)} chance a day for each open job)`, `arrives with ${money(migration.arriveCash)}; one adult takes the job`]);
   rows.push(['Reconsiders', `${percentPrecise(choice.reconsiderShare)} of households a day`, 'where to shop, eat and live, and whether a better-paid job is open for each of its workers']);
-  rows.push(['Choosing a place', `appeal = −${choice.priceWeight}·log(price) + ${choice.satisfactionWeight}·satisfaction + tastes − ${choice.busyWeight}·(how often too busy)`, `switching costs: shop or restaurant ${choice.switchCost}, home ${choice.moveCost}`]);
+  const travel = SETTINGS.travel;
+  rows.push(['Choosing a place', `appeal = −${choice.priceWeight}·log(price) + ${choice.satisfactionWeight}·satisfaction + tastes − ${choice.busyWeight}·(how often sold out) − ${travel.appealWeight}·(1 − how trips there feel)`, `switching costs: shop or restaurant ${choice.switchCost}, home ${choice.moveCost}; a place not yet visited is judged on the walk from home`]);
+  rows.push(['Travel satisfaction', `each trip: e^(−minutes waiting ÷ ${travel.waitScaleMinutes}) × e^(−minutes walking beyond ${travel.walkFreeMinutes} ÷ ${travel.walkScaleMinutes}); each person’s figure moves 1/${travel.smoothingTrips} of the way with each trip`, `${percentPrecise(travel.contentmentShare)} of their contentment; a household whose trips to a usual place fall under ${percentPrecise(travel.switchBelow)} reconsiders where it goes with a ${percentPrecise(travel.switchChance)} chance a day; rushes never change prices or wages`]);
+  const pantry = SETTINGS.pantry;
+  const pantryCaps = Object.values(HOME_TYPES).map(homeType => `${homeType.label.toLowerCase()} ${homeType.pantry}`).join(', ');
+  rows.push(['Groceries at home', `kept in the pantry up to its cap (bags a household: ${pantryCaps}); cooking uses them up each night`, `the grocery shopper goes when what’s left after today would be under ${pantry.restockBelowDays} day’s cooking, and fills it up as far as the cash allows; new households start ${percentPrecise(pantry.startShare.from)}–${percentPrecise(pantry.startShare.to)} full`]);
+  rows.push(['Shopping out of town', 'a walk to the road out at the map’s edge', `the planner counts the walk there and back × the household’s hourly income (daily income ÷ ${pantry.roadOut.hoursOfIncome}) × ${pantry.roadOut.timeCostShare}, shared over a full pantry, as a cost on each bag; nobody pays it`]);
   return rows;
 }
 
@@ -879,17 +889,19 @@ function clockRows() {
   }
   return [
     ['The clock', `at the standard speed (1×) a game minute passes every ${(1 / SETTINGS.clock.standardMinutesPerSecond).toFixed(2)} real seconds (a day in ${Math.round(1440 / SETTINGS.clock.standardMinutesPerSecond / 60)} real minutes); ⅛× and ½× slow it down to watch people walk, 4×, 16× and 60× speed it up, and Fast runs whole days`, 'people are drawn below 60× and when zoomed in; buildings show how many people are inside'],
-    ['Traffic', `moves every ${trafficStep}`, 'people’s walks are worked out from each day’s plan for now'],
-    ['Fast economy', `every ${clock.fastEconomyStepMinutes} game minutes`, 'what each business has made so far is settled, and the purchases of everyone whose visit fell in the last step are settled against what the place has then'],
+    ['Traffic', `moves every ${trafficStep}`, 'people ask for a trip when they decide to go; a place that would be full makes them wait where they are; arrivals and ends of stays are reported back'],
+    ['Fast economy', `every ${clock.fastEconomyStepMinutes} game minutes`, 'households due to plan their day plan it; everyone whose time to think has come decides what to do next, buying what they set off for there and then; what each business has made so far is settled'],
     ['Slow economy', 'once a day for each household, business and rented home, at its own minute of the day (from its id)', 'prices, wages, hiring and layoffs, closing; jobs, homes, leaving; the town has its own minute for newcomers, new businesses and repairs; nothing is decided on a town’s first day'],
     ['Tendencies', `about every ${clock.tendenciesEveryDays} days, on a day and minute of their own`, 'the outside culture’s drift (a week’s worth at once)'],
-    ['The rollover', `at ${timeOfDayText(clock.rolloverAtHour * 60)}, when every business is shut`, 'bookkeeping only: the day is added up (made, wasted, billed in whole units, averages, history, the money check, needs scored) and the next begins (wages, rent and bills, what each line can make, each household’s plan, everyone’s walk)'],
+    ['The rollover', `at ${timeOfDayText(clock.rolloverAtHour * 60)}, when every business is shut`, 'bookkeeping only: the day is added up (made, wasted, billed in whole units, averages, history, the money check, needs scored, tonight’s cooking from the pantry) and the next begins (wages, rent and bills, what each line can make); each household plans its shopping later, at the fast step before its first member sets off'],
     ['Making', 'at a steady rate through each line’s opening hours', 'a grocery sells from stock as it fills, so it can run out; a kitchen or coffee bar cooks to order up to its morning plan'],
     ['Walking', `${traffic.walkKmPerHour} km/h on roads only, ${secondsATile} game seconds a ${traffic.tileMetres} m tile`, 'from entrance to entrance, the shortest way'],
     ['Work', `in ${traffic.arriveEarlyMinutes} minutes before the line opens, leaving as early as the walk needs; home at closing`, 'each line’s hours are in the business catalogue above'],
     ['Lunch', `${lunch.minutes} minutes at their meal place, at each person’s own time between ${timeOfDayText(lunch.from * 60)} and ${timeOfDayText(lunch.to * 60)}`, `for workers whose shift runs across noon for ${lunch.minShiftHours} hours or more, and adults without work; a lunch trip that doesn’t fit the break becomes ${2 * lunch.minutes} minutes there after work`],
-    ['Coffee', `${traffic.coffeeMinutes} minutes at their coffee bar on the way to work`, 'when it’s open then'],
-    ['Groceries', `one adult a household, ${traffic.shopMinutes} minutes at its grocery`, `an adult without work goes between ${timeOfDayText(errands.from * 60)} and ${timeOfDayText(errands.to * 60)}; otherwise a worker after work`],
+    ['Coffee', `${traffic.coffeeMinutes} minutes at their coffee bar on the way to work`, 'when it’s open then (allowing for a queue); otherwise after work, or as a break'],
+    ['Groceries', `one adult a household, ${traffic.shopMinutes} minutes at its grocery, when the pantry runs low`, `an adult without work goes between ${timeOfDayText(errands.from * 60)} and ${timeOfDayText(errands.to * 60)}; otherwise a worker after work`],
+    ['Breaks and no time', `anything that fits neither before nor after work is a break from work of at most ${traffic.maxBreakMinutes} minutes`, 'not in a shift’s first half hour; anything that fits nowhere today isn’t bought (“no time”), and the household plans again without it'],
+    ['Full places', `full when there’s no room inside (space, in the catalogue) or the queue on arrival would be over ${traffic.maxQueueMinutes} minutes`, `they wait where they are and ask again every ${traffic.retryMinutes} minutes (after ${traffic.maxWaitMinutes} they go anyway); service rate = staff × efficiency ÷ minutes a customer, all staff counted, even while one is out`],
   ];
 }
 
@@ -934,7 +946,7 @@ export function renderSettings() {
   element.innerHTML =
     `<p class="muted">Every number here is read from <code>config/economy.jsonc</code>, <code>config/settings.jsonc</code>, <code>config/needs.jsonc</code> and <code>config/town.jsonc</code>.</p>`
     + `<h4>Quality levels</h4><div class="wide">${qualitiesTable}</div><p class="muted">Input quality factor in efficiency, by how far an input's quality is from the one the recipe expects:</p><div class="wide">${yieldTable}</div>`
-    + `<h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make. Every business of a kind is set up the same.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Hours</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Storage cap</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${catalogueRows()}</table></div>`
+    + `<h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make. Every business of a kind is set up the same.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Hours</th><th>Room (space · minutes a customer)</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Storage cap</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${catalogueRows()}</table></div>`
     + `<h4>Recipes</h4><p class="muted">Every recipe is in the <b>Recipe book</b> on the Prices tab, searchable. Each line, labour included, is divided by efficiency.</p>`
     + settingsSection('Businesses: caps and efficiency', [
       ['Caps', 'each line hires up to its crew cap and makes up to its output cap a day', 'both set in the business catalogue; a line makes the smaller of its output cap and what its staff can make'],

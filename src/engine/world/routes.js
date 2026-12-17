@@ -9,7 +9,11 @@
 // building's lot never moves once it is placed, so a new or closed building needs no invalidation: its entrance is
 // simply worked out the first time it's asked for.
 
+import { SETTINGS } from '../core/config.js';
 import { TILES, isOnMap, tileCodeAt } from './space.js';
+
+// the place id of the road out: where the road leaves the map for the outside world (imports are bought there)
+export const OUTSIDE_PLACE = 'outside';
 
 // the four neighbouring tiles, in the order ties are broken when stepping along a route: up, right, down, left
 const NEIGHBOURS = [
@@ -276,4 +280,49 @@ export function stepsBetween(town, from, to) {
     return Infinity;
   }
   return field[from];
+}
+
+/**
+ * How long a walker takes to cross one tile: tileMetres at walkKmPerHour (settings.jsonc traffic).
+ *
+ * @returns {number} game minutes (about 1.7 for 10 m at 0.35 km/h)
+ */
+export function minutesPerTile() {
+  const traffic = SETTINGS.traffic;
+  const metresAMinute = traffic.walkKmPerHour * 1000 / 60;
+  return traffic.tileMetres / metresAMinute;
+}
+
+/**
+ * The road tile people go in and out of a place by: a building's entrance, or the edge tile where the road leaves the
+ * map for the road out.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} placeId - a building's id, or OUTSIDE_PLACE
+ * @returns {number} the tile index, or -1 if the place has none (no lot, or no road beside it)
+ */
+export function placeTile(town, placeId) {
+  if (placeId === OUTSIDE_PLACE) {
+    return outsideTile(town);
+  }
+  const building = town.byId[placeId];
+  if (!building || !building.lot) {
+    return -1;
+  }
+  return entranceOf(town, building);
+}
+
+/**
+ * How long the walk from one place to another takes, entrance to entrance along the roads.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} fromId - where they leave from: a building's id, or OUTSIDE_PLACE
+ * @param {string} toId - where they go: a building's id, or OUTSIDE_PLACE
+ * @returns {number} game minutes (0 for the same place), or Infinity if no road connects them
+ */
+export function walkMinutes(town, fromId, toId) {
+  if (fromId === toId) {
+    return 0;
+  }
+  return stepsBetween(town, placeTile(town, fromId), placeTile(town, toId)) * minutesPerTile();
 }

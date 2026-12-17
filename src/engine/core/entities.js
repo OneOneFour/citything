@@ -24,8 +24,9 @@
  * @property {number} day - days since the start: the economy's day (step() counts it)
  * @property {number} clock - game minutes since the start (minute 0 is midnight before the first day; clock.js)
  * @property {number} seed - the seed the town was made with (traffic draws its own random numbers from it)
- * @property {TrafficPlan|null} traffic - everyone's planned day on the map (traffic/schedule.js), null until the first
- *   morning
+ * @property {object|null} trafficState - the traffic engine's trips, queues and what's due (traffic/trips.js)
+ * @property {Array<object>} tripRequests - trips people have asked for, not yet passed to the traffic (people.js)
+ * @property {Map<number, Array<string>>} wakes - who thinks at each fast step (people.js)
  * @property {function(): number} rng - the town's random numbers in [0, 1); every random draw goes through it
  * @property {Array<Entity>} nodes - every person, household, business, home and the outside world, in the order they
  *   were added

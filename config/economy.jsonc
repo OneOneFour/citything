@@ -126,8 +126,15 @@
   // same entry; a variant (say, a different café) is an entry of its own. footprint = [width, height]: the lot it takes on
   // the map, in tiles (a tile is about 10 m); it has nothing to do with how much it makes.
   // hours = [open, close]: the line's opening hours, in hours of the day (0 to 24; 11.5 is 11:30). Its staff walk in for
-  // the opening and go home at closing. For now (Phase 2b) only people's days on the map use them: the economy still
-  // makes and sells a whole day at once. Power and water supply runs all day; their hours are when the staff are in.
+  // the opening and go home at closing; it makes things through these hours and sells only while open. Power and water
+  // supply runs all day; their hours are when the staff are in.
+  // space and minutesPerCustomer (lines that customers walk to; step 2c-3): how many customers fit in at once (seats, or
+  // room at the counter or in the aisles) and how many minutes of one worker's time serving a customer takes. Its
+  // service rate = its staff × their efficiency ÷ minutesPerCustomer customers a minute (all its staff count, even while
+  // one is out at lunch). A place is full when it has no room, or when a customer arriving would wait longer than
+  // traffic.maxQueueMinutes (settings.jsonc) to be served: then people wait where they are and try again. Fullness
+  // never changes what is bought (the economy settles that when someone decides to go), only when they get there and
+  // how they feel about the trip. First guesses, to tune.
   // storage = the most of each storable good (any good that isn't a service: produce, groceries, timber, furniture,
   // oil) the line keeps overnight, in units: its own output (sold from stock) and its inputs (whole units are bought,
   // and what isn't used is kept). Anything above it is thrown away. Every storable good a line makes or uses needs an
@@ -141,21 +148,21 @@
     "cafe": {"label": "Café", "footprint": [2, 2], "names": ["Café", "Bean There", "The Daily Grind"], "icons": ["☕", "🥐", "🍰"],
              "openingCost": 900, "opensBySelf": true, "qualities": ["standard", "good"], "fills": "coffee",
              "lines": [
-               {"key": "kitchen", "label": "Kitchen",    "role": "chef",    "recipe": "meal",                                   "maxCrew": 2, "maxOutput": 20, "baseWage": 70, "markup": 0.4, "hours": [7, 15], "storage": {"produce": 10}},
-               {"key": "coffee",  "label": "Coffee bar", "role": "barista", "recipe": "coffee",                                   "maxCrew": 4, "maxOutput": 40, "baseWage": 70, "markup": 0.4, "hours": [7, 12], "storage": {"produce": 10}}
+               {"key": "kitchen", "label": "Kitchen",    "role": "chef",    "recipe": "meal",                                   "maxCrew": 2, "maxOutput": 20, "baseWage": 70, "markup": 0.4, "space": 8, "minutesPerCustomer": 4, "hours": [7, 15], "storage": {"produce": 10}},
+               {"key": "coffee",  "label": "Coffee bar", "role": "barista", "recipe": "coffee",                                   "maxCrew": 4, "maxOutput": 40, "baseWage": 70, "markup": 0.4, "space": 4, "minutesPerCustomer": 2, "hours": [7, 12], "storage": {"produce": 10}}
              ]},
     "diner": {"label": "Diner", "footprint": [2, 3], "names": ["Diner", "Grill", "Canteen", "Taco stand", "Pizzeria"], "icons": ["🍔", "🥩", "🥘", "🌮", "🍕"],
               "openingCost": 900, "opensBySelf": true, "qualities": ["good", "enhanced"],
-              "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "maxCrew": 6, "maxOutput": 36, "baseWage": 70, "markup": 0.4, "hours": [11, 22], "storage": {"produce": 10}}]},
+              "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "maxCrew": 6, "maxOutput": 36, "baseWage": 70, "markup": 0.4, "space": 12, "minutesPerCustomer": 5, "hours": [11, 22], "storage": {"produce": 10}}]},
     "bistro": {"label": "Bistro", "footprint": [2, 2], "names": ["Bistro", "Le Petit Coin", "Chez Marie"], "icons": ["🥖", "🍷", "🧀"],
                "openingCost": 900, "opensBySelf": true, "qualities": ["good"], "fills": "french",
-               "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "adds": {"cuisine": "french"}, "maxCrew": 5, "maxOutput": 36, "baseWage": 70, "markup": 0.4, "hours": [11, 22], "storage": {"produce": 10}}]},
+               "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "adds": {"cuisine": "french"}, "maxCrew": 5, "maxOutput": 36, "baseWage": 70, "markup": 0.4, "space": 10, "minutesPerCustomer": 6, "hours": [11, 22], "storage": {"produce": 10}}]},
     "noodle": {"label": "Noodle bar", "footprint": [2, 2], "names": ["Noodle bar", "Wok & Roll", "Pho House"], "icons": ["🍜", "🥢", "🍱"],
                "openingCost": 900, "opensBySelf": true, "qualities": ["poor", "standard"], "fills": "asian",
-               "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "adds": {"cuisine": "asian"}, "maxCrew": 3, "maxOutput": 36, "baseWage": 70, "markup": 0.4, "hours": [11, 22], "storage": {"produce": 10}}]},
+               "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "adds": {"cuisine": "asian"}, "maxCrew": 3, "maxOutput": 36, "baseWage": 70, "markup": 0.4, "space": 8, "minutesPerCustomer": 4, "hours": [11, 22], "storage": {"produce": 10}}]},
     "grocery": {"label": "Grocery", "footprint": [3, 3], "names": ["Grocery", "Corner shop", "Market hall", "Food co-op"], "icons": ["🛒", "🏪", "🧺", "🏬"],
                 "openingCost": 900, "opensBySelf": true, "qualities": ["poor", "standard"],
-                "lines": [{"key": "shop", "label": "Shop floor", "role": "shopAssistant", "recipe": "groceries", "maxCrew": 3, "maxOutput": 90, "baseWage": 72, "markup": 0.25, "hours": [8, 20], "storage": {"groceries": 300, "produce": 300}}]},
+                "lines": [{"key": "shop", "label": "Shop floor", "role": "shopAssistant", "recipe": "groceries", "maxCrew": 3, "maxOutput": 90, "baseWage": 72, "markup": 0.25, "space": 8, "minutesPerCustomer": 3, "hours": [8, 20], "storage": {"groceries": 300, "produce": 300}}]},
     "farm": {"label": "Farm", "rural": true, "footprint": [12, 12], "names": ["Hill Farm", "River Farm", "Orchard", "Market garden"], "icons": ["🌾", "🚜", "🍎", "🥬"],
              "openingCost": 1000, "opensBySelf": true, "qualities": ["standard", "good", "enhanced"],
              "lines": [{"key": "fields", "label": "Fields", "role": "farmHand", "recipe": "produce", "maxCrew": 6, "maxOutput": 150, "baseWage": 80, "markup": 0.25, "hours": [6, 14], "storage": {"produce": 600}}]},
@@ -198,11 +205,12 @@
   // HOME TYPES: the kinds of home building. homes = how many households it holds; bedrooms = how many bedrooms each of
   // its homes has (1 to 3: a household needs enough of them, see households.mix in needs.jsonc, and a home's upkeep,
   // build cost, power and water grow with them); footprint = [width, height], the lot it takes on the map in tiles;
-  // icon = how it is drawn. Every type can be built at any quality, at homes.buildCostPerHome for each of its homes.
+  // icon = how it is drawn; pantry = how many bags of groceries each of its households can keep at home (phase-2 plan
+  // §11). Every type can be built at any quality, at homes.buildCostPerHome for each of its homes.
   "homeTypes": {
-    "house":      {"label": "House",          "homes": 1, "bedrooms": 3, "footprint": [1, 1], "icon": "🏠"},
-    "smallFlats": {"label": "Small flats",    "homes": 4, "bedrooms": 2, "footprint": [2, 2], "icon": "🏘️"},
-    "block":      {"label": "Block of flats", "homes": 8, "bedrooms": 1, "footprint": [3, 3], "icon": "🏢"}
+    "house":      {"label": "House",          "homes": 1, "bedrooms": 3, "pantry": 20, "footprint": [1, 1], "icon": "🏠"},
+    "smallFlats": {"label": "Small flats",    "homes": 4, "bedrooms": 2, "pantry": 15, "footprint": [2, 2], "icon": "🏘️"},
+    "block":      {"label": "Block of flats", "homes": 8, "bedrooms": 1, "pantry": 12, "footprint": [3, 3], "icon": "🏢"}
   },
 
   // The outside market trades any amount of every good except the local-only ones (meals and homes). Its price is the base
