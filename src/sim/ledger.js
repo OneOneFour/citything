@@ -5,9 +5,13 @@
 //   inT / outT                   keyed 'category|counterparty' ('wages|n12'), for the inspector's ledger
 //   inByCategory / outByCategory category → counterparty → amount, so the total of one category is quick to find
 // At the end of the day they fold into the 30-day averages (inE / outE) and start again.
+//
+// A production line has no flows of its own: its flows are its business's (entities.js), with the line's id as the
+// counterparty. It keeps two daily tallies instead, paidInT and paidOutT, which give its own profit.
 
 import { sum } from './util.js';
 import { SETTINGS } from './config.js';
+import { Line } from './entities.js';
 import { isOpen } from './queries.js';
 
 /**
@@ -55,11 +59,13 @@ export function categoryTotal(byCategory, category) {
 }
 
 /**
- * The only place money moves. The outside world ('world') has unlimited cash, so only town nodes' cash changes.
+ * The only place money moves. The outside world ('world') has unlimited cash, so only town nodes' cash changes. A
+ * production line pays and is paid from its business's till (and the flows are recorded on the business); the amount
+ * also goes on the line's own tally of money in or out today.
  *
  * @param {Town} town - the simulation state
- * @param {string} fromId - the payer's id ('world' for the outside world)
- * @param {string} toId - the payee's id ('world' for the outside world)
+ * @param {string} fromId - the payer's id ('world' for the outside world); may be a production line's
+ * @param {string} toId - the payee's id ('world' for the outside world); may be a production line's
  * @param {number} amount - an amount of money, in $
  * @param {string} category - what the money is for: a good's key, or e.g. 'wages', 'dividends'
  * @returns {number} the amount paid (0 if the amount wasn't positive)
@@ -70,6 +76,8 @@ export function pay(town, fromId, toId, amount, category) {
   const payee = town.byId[toId];
   if (payer.kind !== 'world') payer.cash -= amount;
   if (payee.kind !== 'world') payee.cash += amount;
+  if (payer instanceof Line) payer.paidOutT += amount;
+  if (payee instanceof Line) payee.paidInT += amount;
   addFlow(payee.inT, payee.inByCategory, category, fromId, amount);
   addFlow(payer.outT, payer.outByCategory, category, toId, amount);
   if (fromId === 'world') town.worldToday.in[category] = (town.worldToday.in[category] || 0) + amount;
@@ -145,7 +153,7 @@ export function trade(town, sellerId, buyerId, good, units, price, quality) {
  * A sale by a town seller: the trade, plus the seller's daily tallies of units served and revenue.
  *
  * @param {Town} town - the simulation state
- * @param {Entity} seller - the town business or landlord selling
+ * @param {Line|Home} seller - the production line or rented home selling
  * @param {string} buyerId - the buyer's id
  * @param {string} good - a good's key, e.g. 'groceries'
  * @param {number} units - how many units
@@ -176,9 +184,10 @@ export function movingAverage(average, today, days) {
 }
 
 /**
- * Fold today into the node's 30-day averages: of every flow, and for a seller, of its profit, revenue, units served,
- * capacity and the demand it couldn't meet. While a node is younger than the window these are plain averages of the
- * days so far, so nothing starts out at zero.
+ * Fold today into the node's 30-day averages: of every flow; for a rented home, of its profit and sales; for an open
+ * business, of its profit, and for each of its production lines, of the line's profit and sales (averageLineProfit,
+ * averageSales). While a node is younger than the window these are plain averages of the days so far, so nothing
+ * starts out at zero. Then today's flows (and each line's money tallies) start again.
  *
  * @param {Town} town - the simulation state
  * @param {Entity} node - any node
@@ -199,39 +208,21 @@ export function updateAverages(town, node) {
     }
   }
 
-  const isSeller = isOpen(node) || (node.kind === 'residence' && node.tenure === 'rent');
-  if (isSeller) {
-    let profit;
-    if (node.kind === 'residence') {
-      profit = (node.revT || 0) - (node.upkeepT || 0);
-    } else {
-      // money in minus money out, leaving out what goes to or comes from the owner (dividends, investment, debts)
-      profit = sum(node.inT) - sum(node.outT)
-        + categoryTotal(node.outByCategory, 'dividends')
-        - categoryTotal(node.inByCategory, 'investment')
-        - categoryTotal(node.inByCategory, 'debt written off')
-        - categoryTotal(node.inByCategory, 'debts paid');
-    }
+  if (node.kind === 'residence' && node.tenure === 'rent') {
+    const profit = (node.revT || 0) - (node.upkeepT || 0);
     node.profitEMA = movingAverage(node.profitEMA, profit, days);
-    node.revEMA = movingAverage(node.revEMA, node.revT || 0, days);
-    node.servedEMA = movingAverage(node.servedEMA, node.servedT || 0, days);
-    node.exportEMA = movingAverage(node.exportEMA || 0, node.exportT || 0, days);   // the part of servedEMA that went abroad
-
-    let capacity;
-    if (node.kind === 'residence') capacity = node.cap;
-    else capacity = isFinite(node.capT) ? node.capT : Infinity;
-    node.capEMA = isFinite(capacity) ? movingAverage(node.capEMA, capacity, days) : Infinity;
-
-    // sold out = customers turned away while making all it could (a shop that planned too little isn't sold out)
-    const soldOutToday = node.atCap !== false ? (node.unmetT || 0) : 0;
-    node.unmetEMA = movingAverage(node.unmetEMA, soldOutToday, days);
-    node.wasteEMA = movingAverage(node.wasteEMA || 0, node.wasteT || 0, days);
-
-    // shops' demand forecast: a week's average of customers (served or turned away), and its spread
-    if (node.demEMA != null) {
-      const demand = (node.servedT || 0) + (node.unmetT || 0);
-      node.demEMA = movingAverage(node.demEMA, demand, 7);
-      node.demVar = movingAverage(node.demVar, (demand - node.demEMA) ** 2, 14);
+    averageSales(node, days);
+  } else if (isOpen(node)) {
+    // money in minus money out, leaving out what goes to or comes from the owner (dividends, investment, debts)
+    const profit = sum(node.inT) - sum(node.outT)
+      + categoryTotal(node.outByCategory, 'dividends')
+      - categoryTotal(node.inByCategory, 'investment')
+      - categoryTotal(node.inByCategory, 'debt written off')
+      - categoryTotal(node.inByCategory, 'debts paid');
+    node.profitEMA = movingAverage(node.profitEMA, profit, days);
+    for (const line of node.lines) {
+      averageLineProfit(line, days);
+      averageSales(line, days);
     }
   }
 
@@ -239,4 +230,61 @@ export function updateAverages(town, node) {
   node.yIn = node.inT;
   node.yOut = node.outT;
   resetFlows(node);
+  if (node.lines) {
+    for (const line of node.lines) {
+      line.paidInT = 0;
+      line.paidOutT = 0;
+    }
+  }
+}
+
+/**
+ * Fold today into a production line's average profit. A line's profit is the money it was paid less the money it paid
+ * (its paidInT and paidOutT tallies); what goes to or comes from the owner is the business's, so it never counts. With
+ * one line, the line's profit IS its business's profit, so the line takes the business's average as it is (worked out
+ * from the business's flows, it can differ from the line's own tallies in the last bit, from the order of the sums).
+ * With several lines, each line averages its own tallies.
+ *
+ * @param {Line} line - a production line of an open business (whose profitEMA is already up to date for today)
+ * @param {number} days - how many days the averages run over today
+ * @returns {void}
+ */
+function averageLineProfit(line, days) {
+  if (line.business.lines.length === 1) {
+    line.profitEMA = line.business.profitEMA;
+  } else {
+    line.profitEMA = movingAverage(line.profitEMA, line.paidInT - line.paidOutT, days);
+  }
+}
+
+/**
+ * Fold today into a seller's averages of its sales: revenue, units served (and the part exported), capacity, demand it
+ * couldn't meet while sold out, waste, and for shops the demand forecast.
+ *
+ * @param {Line|Home} seller - a production line of an open business, or a rented home
+ * @param {number} days - how many days the averages run over today
+ * @returns {void}
+ */
+function averageSales(seller, days) {
+  seller.revEMA = movingAverage(seller.revEMA, seller.revT || 0, days);
+  seller.servedEMA = movingAverage(seller.servedEMA, seller.servedT || 0, days);
+  // the part of servedEMA that went abroad
+  seller.exportEMA = movingAverage(seller.exportEMA || 0, seller.exportT || 0, days);
+
+  let capacity;
+  if (seller.kind === 'residence') capacity = seller.cap;
+  else capacity = isFinite(seller.capT) ? seller.capT : Infinity;
+  seller.capEMA = isFinite(capacity) ? movingAverage(seller.capEMA, capacity, days) : Infinity;
+
+  // sold out = customers turned away while making all it could (a shop that planned too little isn't sold out)
+  const soldOutToday = seller.atCap !== false ? (seller.unmetT || 0) : 0;
+  seller.unmetEMA = movingAverage(seller.unmetEMA, soldOutToday, days);
+  seller.wasteEMA = movingAverage(seller.wasteEMA || 0, seller.wasteT || 0, days);
+
+  // shops' demand forecast: a week's average of customers (served or turned away), and its spread
+  if (seller.demEMA != null) {
+    const demand = (seller.servedT || 0) + (seller.unmetT || 0);
+    seller.demEMA = movingAverage(seller.demEMA, demand, 7);
+    seller.demVar = movingAverage(seller.demVar, (demand - seller.demEMA) ** 2, 14);
+  }
 }

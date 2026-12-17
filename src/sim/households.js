@@ -1,5 +1,5 @@
 // households.js: Households: a day's needs and wellbeing, and their slow decisions (jobs, shops, homes, leaving town),
-// plus newcomers.
+// plus newcomers. A household works at a business's production line: household.job is the line's id.
 
 import { formatPrice } from './util.js';
 import { RECIPES, SERVICES, SETTINGS, qualityGoodLabel, qualityLabel, satisfaction } from './config.js';
@@ -21,8 +21,7 @@ import { affordableWage } from './business.js';
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household living its day
- * @param {Object<string, number>} room - what each food business can still serve today, by business id (eating uses
- *   it up)
+ * @param {Object<string, number>} room - what each food line can still serve today, by line id (eating uses it up)
  * @returns {void}
  */
 export function householdDay(town, household, room) {
@@ -120,7 +119,7 @@ export function householdDecisions(town, household) {
   const rng = town.rng;
   const migration = SETTINGS.migration;
 
-  // the unemployed take the best-paid open job
+  // the unemployed take the best-paid open job (a production line with a vacancy)
   if (!household.job) {
     household.unempDays++;
     const openJobs = vacancies(town).sort((a, b) => b.wage - a.wage);
@@ -195,8 +194,9 @@ export function reconsiderShops(town, household) {
 }
 
 /**
- * Take an open job that pays enough more (by betterJobPremium). The employer counter-offers if it can pay everyone it
- * employs or wants to the new wage and still make money, unless it has just cut wages.
+ * Take an open job (at another production line) that pays enough more (by betterJobPremium). The employer (the line
+ * they work at) counter-offers if it can pay everyone it employs or wants to the new wage and still make money, unless
+ * it has just cut wages.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household reconsidering its job
@@ -207,7 +207,7 @@ export function reconsiderJob(town, household, justCut) {
   if (!household.job) return;
   const currentWage = town.byId[household.job].wage;
   const better = vacancies(town)
-    .filter(business => business.wage >= (1 + SETTINGS.migration.betterJobPremium) * currentWage)
+    .filter(line => line.wage >= (1 + SETTINGS.migration.betterJobPremium) * currentWage)
     .sort((a, b) => b.wage - a.wage)[0];
   if (!better) return;
 
@@ -287,7 +287,7 @@ export function arrivals(town) {
   }
 
   // each open job has its own chance a day of drawing someone in (one newcomer a day at most)
-  const jobCount = openJobs.reduce((total, business) => total + business.wanted - staffOf(town, business).length, 0);
+  const jobCount = openJobs.reduce((total, line) => total + line.wanted - staffOf(town, line).length, 0);
   if (openJobs.length && emptyHomes.length && town.rng() < 1 - Math.pow(1 - migration.arriveChance, jobCount)) {
     const home = emptyHomes.sort((a, b) => satisfaction(b.quality) / b.price - satisfaction(a.quality) / a.price)[0];
     // like anyone looking for work, they take the best-paid open job (ties: the first listed)

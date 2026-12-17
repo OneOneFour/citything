@@ -1,9 +1,12 @@
-// day.js: One day: step() runs the day's phases in order, then slowLayer() makes the decisions.
+// day.js: One day: step() runs the day's phases in order, then slowLayer() makes the decisions. Making and selling are
+// done by production lines (each business's lines, in business order); money paid out to owners is the business's.
 
 import { FOOD_SECTORS, LOCAL_MATERIALS, SERVICES, SETTINGS, isExporter, materialOf, recipeOf } from './config.js';
 import { updateWorld } from './world.js';
 import { updateCulture } from './town.js';
-import { businesses, households, isOpen, isService, residences, sellers, staffOf, townMoney } from './queries.js';
+import {
+  businesses, households, isOpen, isService, productionLines, residences, sellers, staffOf, townMoney,
+} from './queries.js';
 import { pay, ship, updateAverages } from './ledger.js';
 import {
   buyRecipe, deliverMaterial, exportOutput, noteExportPays, planCapacity, planProduction, reserveMaterial,
@@ -35,40 +38,41 @@ export function step(town) {
   }
   const allHouseholds = households(town);
   const openBusinesses = businesses(town).filter(isOpen);
-  resetDailyCounters([...openBusinesses, ...residences(town)]);
+  const openLines = productionLines(town).filter(isOpen);
+  resetDailyCounters([...openLines, ...residences(town)]);
 
-  // 1. what each producer can make today (size, staff × speed, inputs × yield), and its yield
-  planToday(town, allHouseholds, openBusinesses);
+  // 1. what each line can make today (size, staff × speed, inputs × yield), and its yield
+  planToday(town, allHouseholds, openLines);
 
-  // 2. wages: the price of labour
-  for (const business of openBusinesses) {
-    for (const household of staffOf(town, business)) {
-      pay(town, business.id, household.id, business.wage, 'wages');
+  // 2. wages: the price of labour, each line paying its own staff its own wage (from the business's till)
+  for (const line of openLines) {
+    for (const household of staffOf(town, line)) {
+      pay(town, line.id, household.id, line.wage, 'wages');
     }
   }
 
-  // 3. businesses that can export make all they can, if the outside price covers what a unit's inputs cost (otherwise
-  // they make only what the town buys); those that use a local material take delivery of it first
-  const exporters = openBusinesses.filter(business => !isService(business) && isExporter(business));
+  // 3. lines that can export make all they can, if the outside price covers what a unit's inputs cost (otherwise they
+  // make only what the town buys); those that use a local material take delivery of it first
+  const exporters = openLines.filter(line => !isService(line) && isExporter(line));
   startExports(town, exporters);
 
   // 4. households buy shelter, services and food; shops sell up to their capacity
   const room = {};
-  for (const business of openBusinesses) {
-    if (FOOD_SECTORS.includes(business.sector)) room[business.id] = business.plan;
+  for (const line of openLines) {
+    if (FOOD_SECTORS.includes(line.sector)) room[line.id] = line.plan;
   }
   const shuffled = [...allHouseholds].sort(() => town.rng() - 0.5);
   for (const household of shuffled) {
     householdDay(town, household, room);
   }
 
-  // 5. businesses that sell in town take delivery of the materials they actually used; then their suppliers know what
-  // they sold. Exporters send whatever the town didn't buy to the outside world.
-  const sellsInTown = openBusinesses.filter(business => !isService(business) && !isExporter(business));
+  // 5. lines that sell in town take delivery of the materials they actually used; then their suppliers know what they
+  // sold. Exporters send whatever the town didn't buy to the outside world.
+  const sellsInTown = openLines.filter(line => !isService(line) && !isExporter(line));
   finishMaking(town, sellsInTown, exporters);
 
-  // 6. every producer buys the rest of its recipe for what it made: utility units, and qualityless imports
-  buyRestOfRecipes(town, openBusinesses);
+  // 6. every line buys the rest of its recipe for what it made: utility units, and qualityless imports
+  buyRestOfRecipes(town, openLines);
   for (const good of SERVICES) {
     town.svcDemand[good] += (town.svcDemandT[good] - town.svcDemand[good]) / SETTINGS.utilities.demandSmoothingDays;
   }
@@ -86,139 +90,139 @@ export function step(town) {
 }
 
 /**
- * Starts today's counters (served, exported, unmet, wasted, capacity, made, revenue, inputs...) afresh on each node.
+ * Starts today's counters (served, exported, unmet, wasted, capacity, made, revenue, inputs...) afresh on each seller.
  *
- * @param {Array<Business|Home>} nodes - open businesses and homes
+ * @param {Array<Line|Home>} sellers - open businesses' production lines, and homes
  * @returns {void}
  */
-function resetDailyCounters(nodes) {
-  for (const node of nodes) {
-    node.servedT = 0;
-    node.exportT = 0;
-    node.unmetT = 0;
-    node.wasteT = 0;
-    node.capT = 0;
-    node.made = 0;
-    node.revT = 0;
-    node.inputs = {};
-    node.atCap = true;
-    node.secondaryY = node.secondaryT || 0;
-    node.secondaryT = 0;
+function resetDailyCounters(sellers) {
+  for (const seller of sellers) {
+    seller.servedT = 0;
+    seller.exportT = 0;
+    seller.unmetT = 0;
+    seller.wasteT = 0;
+    seller.capT = 0;
+    seller.made = 0;
+    seller.revT = 0;
+    seller.inputs = {};
+    seller.atCap = true;
+    seller.secondaryY = seller.secondaryT || 0;
+    seller.secondaryT = 0;
   }
 }
 
 /**
- * Phase 1: workers turn up, utilities are settled together, every other producer plans its capacity, local materials
- * are reserved, and shops and restaurants plan how much to make.
+ * Phase 1: workers turn up, utilities are settled together, every other line plans its capacity, local materials are
+ * reserved, and shops' and restaurants' lines plan how much to make.
  *
  * @param {Town} town - the simulation state
  * @param {Array<Household>} allHouseholds - the town's households
- * @param {Array<Business>} openBusinesses - the open businesses
+ * @param {Array<Line>} openLines - the open businesses' production lines
  * @returns {void}
  */
-function planToday(town, allHouseholds, openBusinesses) {
+function planToday(town, allHouseholds, openLines) {
   for (const household of allHouseholds) {
     if (household.job && isOpen(town.byId[household.job])) {
       ship(town, household.id, household.job, 'labour', 1, null);
     }
   }
   settleUtilities(town);
-  for (const business of openBusinesses) {
-    if (!isService(business)) planCapacity(town, business);
+  for (const line of openLines) {
+    if (!isService(line)) planCapacity(town, line);
   }
   for (const good in LOCAL_MATERIALS) {
     reserveMaterial(town, good);
   }
-  for (const business of openBusinesses) {
-    if (FOOD_SECTORS.includes(business.sector)) planProduction(town, business);
+  for (const line of openLines) {
+    if (FOOD_SECTORS.includes(line.sector)) planProduction(town, line);
   }
 }
 
 /**
- * Phase 3: each exporter checks whether exporting pays; those that use a local material make all they can (or nothing,
- * if exporting doesn't pay) and take delivery of the material for it.
+ * Phase 3: each exporting line checks whether exporting pays; those that use a local material make all they can (or
+ * nothing, if exporting doesn't pay) and take delivery of the material for it.
  *
  * @param {Town} town - the simulation state
- * @param {Array<Business>} exporters - open businesses (not utilities) that can export
+ * @param {Array<Line>} exporters - open lines (not utilities) that can export
  * @returns {void}
  */
 function startExports(town, exporters) {
-  for (const business of exporters) {
-    noteExportPays(town, business);
+  for (const line of exporters) {
+    noteExportPays(town, line);
   }
-  for (const business of exporters) {
-    if (materialOf(recipeOf(business))) {
-      if (business.exportPays) {
-        business.made = business.capT;
+  for (const line of exporters) {
+    if (materialOf(recipeOf(line))) {
+      if (line.exportPays) {
+        line.made = line.capT;
       } else {
-        business.made = 0;
+        line.made = 0;
       }
-      deliverMaterial(town, business, business.made);
+      deliverMaterial(town, line, line.made);
     }
   }
 }
 
 /**
- * Phase 5: what each business that sells in town made (shops made their plan, and what didn't sell is wasted; others
- * made what they sold), with delivery of the material used; then exporters send what the town didn't buy abroad.
+ * Phase 5: what each line that sells in town made (shops made their plan, and what didn't sell is wasted; others made
+ * what they sold), with delivery of the material used; then exporters send what the town didn't buy abroad.
  *
  * @param {Town} town - the simulation state
- * @param {Array<Business>} sellsInTown - open businesses (not utilities) that can't export
- * @param {Array<Business>} exporters - open businesses (not utilities) that can export
+ * @param {Array<Line>} sellsInTown - open lines (not utilities) that can't export
+ * @param {Array<Line>} exporters - open lines (not utilities) that can export
  * @returns {void}
  */
 function finishMaking(town, sellsInTown, exporters) {
-  for (const business of sellsInTown) {
-    if (materialOf(recipeOf(business))) {
-      if (FOOD_SECTORS.includes(business.sector)) {
-        business.made = business.plan;
+  for (const line of sellsInTown) {
+    if (materialOf(recipeOf(line))) {
+      if (FOOD_SECTORS.includes(line.sector)) {
+        line.made = line.plan;
       } else {
-        business.made = business.servedT;
+        line.made = line.servedT;
       }
-      business.wasteT = Math.max(0, business.made - business.servedT);
-      deliverMaterial(town, business, business.made);
+      line.wasteT = Math.max(0, line.made - line.servedT);
+      deliverMaterial(town, line, line.made);
     }
   }
-  for (const business of sellsInTown) {
-    if (!materialOf(recipeOf(business))) business.made = business.servedT;
+  for (const line of sellsInTown) {
+    if (!materialOf(recipeOf(line))) line.made = line.servedT;
   }
-  for (const business of exporters) {
+  for (const line of exporters) {
     let made;
-    if (business.exportPays) {
-      made = business.capT;
+    if (line.exportPays) {
+      made = line.capT;
     } else {
-      made = Math.min(business.capT, business.servedT || 0);
+      made = Math.min(line.capT, line.servedT || 0);
     }
-    exportOutput(town, business, made);
+    exportOutput(town, line, made);
   }
 }
 
 /**
- * Phase 6: every producer buys the rest of its recipe for what it made. Utilities made what they sold; a utility that
- * can export (e.g. spare power) sells what it has left abroad when that pays, and buys the inputs for that too.
+ * Phase 6: every line buys the rest of its recipe for what it made. Utilities made what they sold; a utility that can
+ * export (e.g. spare power) sells what it has left abroad when that pays, and buys the inputs for that too.
  *
  * @param {Town} town - the simulation state
- * @param {Array<Business>} openBusinesses - the open businesses
+ * @param {Array<Line>} openLines - the open businesses' production lines
  * @returns {void}
  */
-function buyRestOfRecipes(town, openBusinesses) {
-  for (const business of openBusinesses) {
-    if (!isService(business)) buyRecipe(town, business, business.made || 0);
+function buyRestOfRecipes(town, openLines) {
+  for (const line of openLines) {
+    if (!isService(line)) buyRecipe(town, line, line.made || 0);
   }
-  for (const business of openBusinesses) {
-    if (isService(business)) {
-      business.made = business.servedT;
-      buyRecipe(town, business, business.made);
+  for (const line of openLines) {
+    if (isService(line)) {
+      line.made = line.servedT;
+      buyRecipe(town, line, line.made);
     }
   }
-  for (const business of openBusinesses) {
-    if (isService(business) && isExporter(business)) {
-      noteExportPays(town, business);
-      if (business.exportPays && business.left > 1e-6) {
-        const spare = business.left;
-        business.left = 0;
-        exportOutput(town, business, business.servedT + spare);
-        buyRecipe(town, business, spare);
+  for (const line of openLines) {
+    if (isService(line) && isExporter(line)) {
+      noteExportPays(town, line);
+      if (line.exportPays && line.left > 1e-6) {
+        const spare = line.left;
+        line.left = 0;
+        exportOutput(town, line, line.servedT + spare);
+        buyRecipe(town, line, spare);
       }
     }
   }
@@ -254,14 +258,14 @@ function payDividendsAndSavings(town, openBusinesses, allHouseholds) {
 // so that agents don't all act on the same day. Each one is written to the actor's decision log with its reason.
 
 /**
- * The day's decisions, in order: prices, then businesses (wages, hiring, layoffs, closing), home repairs, households
- * (jobs, shops, homes, leaving), newcomers, and new businesses.
+ * The day's decisions, in order: prices, then businesses (each line's wages, hiring and layoffs; closing), home
+ * repairs, households (jobs, shops, homes, leaving), newcomers, and new businesses.
  *
  * @param {Town} town - the simulation state
  * @returns {void}
  */
 export function slowLayer(town) {
-  // prices: one rule for everyone who sells (and 30 days of history)
+  // prices: one rule for everyone who sells, each production line and rented home (and 30 days of history)
   for (const seller of sellers(town)) {
     setPrice(town, seller);
     if (!seller.ph) seller.ph = [];
@@ -269,7 +273,7 @@ export function slowLayer(town) {
     if (seller.ph.length > 31) seller.ph.shift();
   }
   for (const business of businesses(town)) {
-    businessDecisions(town, business);    // wages, hiring, layoffs, closing
+    businessDecisions(town, business);    // each line's wages, hiring and layoffs; the business closing
   }
   renovations(town);                  // owners fix up homes when it pays
   for (const household of households(town)) {

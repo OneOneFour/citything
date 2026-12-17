@@ -46,14 +46,19 @@ function baseRadius(n){
   if(n.kind==='residence') return 14; return 21;
 }
 const visible = n => !n.gone;
+// Jobs, purchases, shipments and flows can name a business's production line ('n12:main'); the map and the inspector
+// show the business. mapNode gives the node to draw or inspect for an id; isAt says whether an id is a node's own or one
+// of its lines'.
+function mapNode(id){ const n = S.byId[id]; return n && n.business ? n.business : n; }
+function isAt(id, n){ const named = S.byId[id]; return id===n.id || Boolean(named && named.business===n); }
 
 function edges(){
   const E = [];
   for(const h of households(S)){
     E.push({a:h, b:S.byId[h.home], t:'home'});
-    if(h.job) E.push({a:h, b:S.byId[h.job], t:'work'});
-    if(h.eat) E.push({a:h, b:S.byId[h.eat], t:'eat'});
-    if(h.shop) E.push({a:h, b:S.byId[h.shop], t:'eat'});
+    if(h.job) E.push({a:h, b:mapNode(h.job), t:'work'});
+    if(h.eat) E.push({a:h, b:mapNode(h.eat), t:'eat'});
+    if(h.shop) E.push({a:h, b:mapNode(h.shop), t:'eat'});
   }
   for(const n of S.nodes){
     if(!visible(n)) continue;
@@ -63,7 +68,7 @@ function edges(){
   // supply edges: whoever actually paid whom for supplies or exports in the last 30 days
   for(const n of S.nodes){
     if(n.kind!=='firm' || !isOpen(n)) continue;
-    for(const k in n.outE){ const [cat,id]=k.split('|'); if(GOODS[cat] && !SERVICES.includes(cat) && n.outE[k]>2 && S.byId[id]) E.push({a:n, b:S.byId[id], t:'supply'}); }
+    for(const k in n.outE){ const [cat,id]=k.split('|'); if(GOODS[cat] && !SERVICES.includes(cat) && n.outE[k]>2 && S.byId[id]) E.push({a:n, b:mapNode(id), t:'supply'}); }
     for(const k in n.inE){ const [cat,id]=k.split('|'); if(id==='world' && GOODS[cat] && n.inE[k]>2) E.push({a:n, b:S.byId.world, t:'supply'}); }
   }
   return E.filter(e=>e.a && e.b && visible(e.a) && visible(e.b));
@@ -80,7 +85,7 @@ function related(n){
 const GOOD_RATE = { shelter:0.03, power:0.05, water:0.05, transport:0.05, labour:0.06 };
 function spawnGood(g){
   if(reduceMotion) return;
-  const a = S.byId[g.from], b = S.byId[g.to]; if(!a || !b || a.gone || b.gone) return;
+  const a = mapNode(g.from), b = mapNode(g.to); if(!a || !b || a.gone || b.gone) return;
   const p = (GOOD_RATE[g.good] ?? Math.min(1, 0.2+g.units/4)) * Math.min(1, 4/speed) * 1.2;
   if(Math.random() > p) return;
   particles.push({ a, b, t:0, life: 1.4 + Math.random()*0.4, good:g.good, quality:g.quality, bend:(Math.random()*0.4+0.1)*(Math.random()<0.5?-1:1) });
@@ -220,7 +225,7 @@ function nodeAt(mx,my){
 }
 canvas.addEventListener('click', ev=>{ const r=canvas.getBoundingClientRect(); select(nodeAt(ev.clientX-r.left, ev.clientY-r.top)); });
 canvas.addEventListener('mousemove', ev=>{ const r=canvas.getBoundingClientRect(); canvas.style.cursor = nodeAt(ev.clientX-r.left, ev.clientY-r.top)?'pointer':'default'; });
-function select(n){ selected = n; renderInspector(); syncPicker(); }
+function select(n){ selected = n && n.business ? n.business : n; renderInspector(); syncPicker(); }
 
 // ---------- inspector ----------
 // Every view has the same shape: name → one subtitle line → 3–4 key numbers → one status sentence → (for producers) the recipe
@@ -304,7 +309,7 @@ function firmStatus(n){
   else if(st<maxWorkersOf(n) && isFinite(n.capT) && (n.made||0)<0.97*n.capT && !isExporter(n)) a=`Not hiring: customers buy ${n1(n.made||0)} of the ${n1(n.capT)} it can make.`;
   else if(st<maxWorkersOf(n) && n.limitBy==='labour' && !isSoldOut(n) && n.profitEMA<SETTINGS.hiring.profitShareOfWage*n.wage) a='Not hiring yet: it would need to sell out or earn more.';
   else if(!isExporter(n)){
-    const rivals=sectorBusinesses(S,n.sector).filter(f=>f!==n && f.quality===n.quality).length;
+    const rivals=sectorBusinesses(S,n.sector).filter(f=>f.business!==n && f.quality===n.quality).length;
     if(isSoldOut(n)) a=`Sold out by about ${n1(n.unmetEMA)} a day, so raising its price.`;
     else if(n.util!=null && n.util<SETTINGS.pricing.underUsedBelow && rivals) a=`Only ${pc(n.util)} busy, so cutting its price.`;
     else if(n.target && Math.abs(n.price/n.target-1)>0.01) a='Moving its price towards cost + markup.';
@@ -469,8 +474,8 @@ let splitLedger=false;
 function ledger(n){
   const g=productOf(n), yi=n.yIn||{}, yo=n.yOut||{}, inU={}, outU={};
   for(const x of S.goods){ if(x.good==='labour') continue;
-    if(x.to===n.id){ const side=x.from==='world'?'world':'town'; (inU[x.good]||(inU[x.good]={town:0,world:0}))[side]+=x.units; }
-    if(x.from===n.id && x.good===g){ const side=x.to==='world'?'world':'town'; outU[side]=(outU[side]||0)+x.units; } }
+    if(isAt(x.to,n)){ const side=x.from==='world'?'world':'town'; (inU[x.good]||(inU[x.good]={town:0,world:0}))[side]+=x.units; }
+    if(isAt(x.from,n) && x.good===g){ const side=x.to==='world'?'world':'town'; outU[side]=(outU[side]||0)+x.units; } }
   const money$=(E,cat,side)=>flowSum(E,(c,id)=>c===cat && (side==null || (side==='world')===(id==='world')));
   const sub=(units,$,label)=>units>0.005||$>0.005 ? `<tr class="sub"><td></td><td>${n1(units)} @ ${priceStr(units>0?$/units:0)} <span class="muted">${label}</span></td><td class="num">${money($)}</td></tr>` : '';
   const rows=[];
