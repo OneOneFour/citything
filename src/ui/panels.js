@@ -873,8 +873,8 @@ function clockRows() {
   const errands = traffic.errands;
   const secondsATile = shortNumber(minutesPerTile() * 60);
   return [
-    ['The clock', `at the standard speed (1×) a game minute passes every ${(1 / SETTINGS.traffic.standardMinutesPerSecond).toFixed(2)} real seconds (a day in ${Math.round(1440 / SETTINGS.traffic.standardMinutesPerSecond / 60)} real minutes); ⅛× and ½× slow it down to watch people walk, 4×, 16× and 60× speed it up, and Fast runs whole days`, 'people are drawn below 60× and when zoomed in; buildings show how many people are inside'],
-    ['The economy’s day', `runs at ${timeOfDayText(traffic.economyAtHour * 60)} on the whole day at once`, 'buying, making, prices, wages and hiring; people’s days are planned straight after'],
+    ['The clock', `at the standard speed (1×) a game minute passes every ${(1 / SETTINGS.clock.standardMinutesPerSecond).toFixed(2)} real seconds (a day in ${Math.round(1440 / SETTINGS.clock.standardMinutesPerSecond / 60)} real minutes); ⅛× and ½× slow it down to watch people walk, 4×, 16× and 60× speed it up, and Fast runs whole days`, 'people are drawn below 60× and when zoomed in; buildings show how many people are inside'],
+    ['The economy’s day', `runs at ${timeOfDayText(SETTINGS.clock.rolloverAtHour * 60)} on the whole day at once`, 'buying, making, prices, wages and hiring; people’s days are planned straight after'],
     ['Walking', `${traffic.walkKmPerHour} km/h on roads only, ${secondsATile} game seconds a ${traffic.tileMetres} m tile`, 'from entrance to entrance, the shortest way'],
     ['Work', `in ${traffic.arriveEarlyMinutes} minutes before the line opens; home at closing`, 'each line’s hours are in the business catalogue above'],
     ['Lunch', `${lunch.minutes} minutes at the household’s meal place, at each person’s own time between ${timeOfDayText(lunch.from * 60)} and ${timeOfDayText(lunch.to * 60)}`, 'for workers whose shift covers that window, and adults without work'],

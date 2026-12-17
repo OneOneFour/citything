@@ -1,11 +1,16 @@
-// clock.js: The minutes clock. town.clock counts game minutes since the town began (minute 0 is midnight before its
-// first day); town.day stays the economy's day. Time moves on with advanceMinutes(): each game day at 03:00
-// (settings.jsonc traffic.economyAtHour) the economy runs its whole day at once (step() in day.js, unchanged), and
-// straight after it everyone's day on the map is planned (traffic/). Between those moments nothing needs updating:
-// where each person is follows from their plan and the clock (traffic/movement.js).
+// clock.js: The minutes clock and the one scheduler that runs everything, in game-time order. town.clock counts game
+// minutes since the town began (minute 0 is midnight before its first day); town.day is the economic day being lived.
 //
-// step() is called at exactly one moment a day and nowhere else here, so running the clock for N days gives the
-// same economy as calling step() N times. Like town.js and day.js, this file orchestrates engines.
+// Everything that changes the town happens at a whole game minute, and at each minute in this fixed order:
+//   1. the traffic step (every clock.trafficStepMinutes);
+//   2. the fast economy step (every clock.fastEconomyStepMinutes);
+//   3. the day's rollover (once a day at clock.rolloverAtHour: bookkeeping only);
+//   4. the slow reviews due at that minute (each household, business and rented home once a day at its own minute,
+//      and the town's own review), in the order the day's list puts them;
+//   5. the tendencies due at that minute (about weekly, each on a day and minute of its own).
+// advanceMinutes() runs every minute that comes due, in order, and nothing else, so moving the clock a whole day at
+// once, a minute at a time or in odd chunks gives exactly the same town. Like town.js and day.js, this file
+// orchestrates engines: it asks the traffic engine when people arrive and tells the economy.
 
 import { SETTINGS } from './core/config.js';
 import { step } from './day.js';
@@ -15,48 +20,78 @@ import { planDay } from './traffic/schedule.js';
 export const MINUTES_A_DAY = 1440;
 
 /**
- * The minute of the day (from midnight) the economy runs at.
+ * The minute of the day (from midnight) the day rolls over at.
  *
  * @returns {number} e.g. 180 for 03:00
  */
-export function economyMinute() {
-  return SETTINGS.traffic.economyAtHour * 60;
+export function rolloverMinute() {
+  return SETTINGS.clock.rolloverAtHour * 60;
 }
 
 /**
- * The first time after a clock reading that the economy runs: the next 03:00 strictly after it.
+ * The first rollover strictly after a clock reading.
  *
  * @param {number} clock - game minutes since the start
- * @returns {number} the clock reading of that 03:00
+ * @returns {number} the clock reading of that rollover
  */
-export function nextEconomyRun(clock) {
-  const runAt = economyMinute();
+export function nextRollover(clock) {
+  const runAt = rolloverMinute();
   const daysDone = Math.floor((clock - runAt) / MINUTES_A_DAY) + 1;
   return runAt + daysDone * MINUTES_A_DAY;
 }
 
 /**
- * Moves the clock on by some game minutes (any amount, fractions too). Each time it reaches 03:00 the economy runs
- * its day (step) and then everyone's day is planned (planDay). Returns how many economic days ran, so the page knows
- * when there is a new day's shipments and numbers.
+ * Whether something that happens every so many minutes happens at a minute.
+ *
+ * @param {number} minute - a whole clock reading
+ * @param {number} every - how many minutes apart it happens (counted from minute 0)
+ * @returns {boolean} true if it happens then
+ */
+function happensAt(minute, every) {
+  return every > 0 && minute % every === 0;
+}
+
+/**
+ * Runs everything that happens at one whole minute, in the fixed order (see the top of this file).
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} minute - the clock reading, a whole number
+ * @returns {number} how many economic days were completed at this minute (0 or 1)
+ */
+function runMinute(town, minute) {
+  const clock = SETTINGS.clock;
+  let daysDone = 0;
+  if (happensAt(minute, clock.trafficStepMinutes)) {
+    town.trafficMinute = minute;
+  }
+  if (minuteOfDay(minute) === rolloverMinute()) {
+    step(town);
+    planDay(town, minute - rolloverMinute());
+    daysDone = 1;
+  }
+  return daysDone;
+}
+
+/**
+ * Moves the clock on by some game minutes (any amount, fractions too), running everything that comes due on the way,
+ * in game-time order. Returns how many economic days were completed, so the page knows when there are a new day's
+ * numbers.
  *
  * @param {Town} town - the simulation state
  * @param {number} minutes - how far to move the clock, in game minutes (0 or more)
- * @returns {number} how many times the economy ran
+ * @returns {number} how many days were completed
  */
 export function advanceMinutes(town, minutes) {
   const target = town.clock + Math.max(0, minutes);
-  let daysRun = 0;
-  let nextRun = nextEconomyRun(town.clock);
-  while (nextRun <= target) {
-    town.clock = nextRun;
-    step(town);
-    planDay(town, nextRun - economyMinute());
-    daysRun++;
-    nextRun += MINUTES_A_DAY;
+  let daysDone = 0;
+  let minute = town.minuteDone + 1;
+  while (minute <= target) {
+    daysDone += runMinute(town, minute);
+    town.minuteDone = minute;
+    minute++;
   }
   town.clock = target;
-  return daysRun;
+  return daysDone;
 }
 
 /**

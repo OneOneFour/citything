@@ -50,7 +50,7 @@ function inWorkspace() {
 function startOver() {
   app.town = createTown(Math.floor(Math.random() * 1e6), chosenTown());
   // start early in the morning of the first day (the economy has run its first day at 03:00)
-  advanceMinutes(app.town, SETTINGS.traffic.pageStartsAtHour * 60);
+  advanceMinutes(app.town, SETTINGS.clock.pageStartsAtHour * 60);
   resetMapView();
   resetGraph();
   selectNode(null);

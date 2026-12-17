@@ -46,7 +46,7 @@ export function createTown(seed, townKey) {
   }
 
   const town = {
-    town: townConfig, day: 0, clock: 0, seed: townSeed, traffic: null, nodes: [], byId: {}, rng, log: [], culture: newCulture(), transfers: [], goods: [],
+    town: townConfig, day: 0, clock: 0, minuteDone: -1, trafficMinute: -1, seed: townSeed, traffic: null, nodes: [], byId: {}, rng, log: [], culture: newCulture(), transfers: [], goods: [],
     history: [], nextId: 1, world, worldHist: [], worldToday: { in: {}, out: {} }, priceHist: [], nameUse: {},
     avail: {}, svcPrice: {}, svcSellers: {}, svcDemand: {}, svcDemandT: {},
   };

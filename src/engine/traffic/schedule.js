@@ -113,7 +113,7 @@ function openThroughout(line, from, to) {
  */
 export function planDay(town, midnight) {
   const traffic = SETTINGS.traffic;
-  const start = traffic.economyAtHour * 60;
+  const start = SETTINGS.clock.rolloverAtHour * 60;
   const plan = {
     day: town.day,
     midnight,
