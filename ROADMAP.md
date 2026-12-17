@@ -250,5 +250,6 @@ Building $9,000 = $11,250 to build − 20% wear
 
 ## 11. Open questions
 
+- **Housing / energy rebalance (user, 2026-12-17, after 2c):** "a home using 30 units a day when a business is only using say 10 makes no sense"; energy units feel too cheap and homes use too much. Keep whole units, but rescale: homes should use clearly less power and water than a working kitchen or grocery (today a Standard 3-bedroom house uses 15 power + 15 water a day, a café kitchen ~10 power, a grocery ~13), and a unit should cost more. To settle with the user: the per-bedroom amounts (or a base + per-bedroom form), the unit price/size, and whether businesses' power use should rise instead. Check with `npm run balance` at 24 seeds.
 
 Further questions will come up phase by phase. I'll ask before choosing any mechanic not settled here.

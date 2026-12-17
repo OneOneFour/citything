@@ -46,6 +46,7 @@ You are the orchestrator for **tiny-town**, a plain-JavaScript village city-buil
 *(Fill in at the end of the Phase 2 session: what 2c-2 to 2c-5 delivered, what is deferred (2b-ii Web Worker, 2d cards and night tint?), the latest balance table, speeds including the synthetic 1,000-person town, known issues and tunables.)*
 
 Known issues and tunables to keep in mind:
+- **Do first, before Phase 3 (the user asked for it): the housing / energy rebalance** in `ROADMAP.md` §11. Homes use far more power and water than businesses (a Standard 3-bedroom house 15 + 15 units a day vs a café kitchen ~10 power) and a unit feels too cheap. Ask the user how to rescale (per-bedroom amounts, base + per-bedroom, unit size/price, businesses' use), keep whole units, then run the balance at 24 seeds.
 - Power/water per-bedroom amounts make 3-bedroom houses expensive to run ($55–66 a day); small 2-bedroom flats tend to sit partly empty; arrivals dropped when block flats fill. The user chose these amounts and said "keep, tune later".
 - The café's coffee bar often has no baristas (wages vs other jobs); watch it.
 - Six-seed balance runs swing a lot; 24 seeds are the basis for decisions.
