@@ -1,10 +1,10 @@
-// controls.js: The top bar (play and pause, speed, the day and the town's key numbers), the tabs, and the tool palette
+// controls.js: The top bar (play and pause, speed, the time and day, the town's key numbers), the tabs, and the tool palette
 // docked beside the map: open a business, build homes, shocks, find anything, the town picker and debug actions. Each
 // tool opens a small panel (a flyout) next to the palette.
 
 import {
   BUSINESS_TYPES, HOMES, HOME_TYPES, QUALITY_KEYS, STARTING_TOWNS, actions, businesses, households, people,
-  peopleOutOfWork, townMoney, typeQualities,
+  peopleOutOfWork, timeOfDayText, townMoney, typeQualities,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { money, percentText, qualityName } from './format.js';
@@ -61,7 +61,7 @@ export function initControls(options) {
 // ----- Top bar ----------------------------------------------------------------------------------------------------------
 
 /**
- * Sets up play and pause and the speed slider.
+ * Sets up play and pause and the speed buttons (1×, 4×, 16×, 60× the standard speed, and fast).
  *
  * @returns {void}
  */
@@ -79,19 +79,52 @@ function initClock() {
     play.querySelector('.pi').textContent = icon;
     play.setAttribute('aria-pressed', String(!app.playing));
   });
-  element('#speed').addEventListener('input', function (event) {
-    app.speed = Number(event.target.value);
-    let unit = 'days';
-    if (app.speed === 1) {
-      unit = 'day';
-    }
-    element('#speed-out').textContent = `${app.speed} ${unit}/s`;
-  });
+  for (const button of document.querySelectorAll('.speeds button')) {
+    button.addEventListener('click', function () {
+      setSpeed(button.dataset.speed);
+    });
+  }
 }
 
 /**
- * Shows the town's key numbers in the top bar: day, households, people, people out of work, money in town, net from
- * outside a day, average wellbeing (30-day averages), and a warning if the money check ever failed.
+ * Sets the clock's speed and shows which speed button is pressed.
+ *
+ * @param {string|number} speed - '1', '4', '16', '60' (multiples of the standard speed) or 'fast'
+ * @returns {void}
+ */
+export function setSpeed(speed) {
+  if (String(speed) === 'fast') {
+    app.speed = 'fast';
+  } else {
+    app.speed = Number(speed);
+  }
+  for (const button of document.querySelectorAll('.speeds button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.speed === String(speed)));
+  }
+}
+
+/**
+ * Shows the time of day and the day in the top bar (every frame, as the clock moves).
+ *
+ * @returns {void}
+ */
+export function renderClock() {
+  const town = app.town;
+  const time = timeOfDayText(town.clock);
+  const timeElement = element('#s-time');
+  if (timeElement.textContent !== time) {
+    timeElement.textContent = time;
+  }
+  const day = String(town.day);
+  const dayElement = element('#s-day');
+  if (dayElement.textContent !== day) {
+    dayElement.textContent = day;
+  }
+}
+
+/**
+ * Shows the town's key numbers in the top bar: the time and day, households, people, people out of work, money in
+ * town, net from outside a day, average wellbeing (30-day averages), and a warning if the money check ever failed.
  *
  * @returns {void}
  */
@@ -112,7 +145,7 @@ export function renderStats() {
     }
     return total / Math.max(1, recent.length);
   }
-  element('#s-day').textContent = town.day;
+  renderClock();
   element('#s-pop').textContent = all.length;
   element('#s-people').textContent = people(town).length;
   element('#s-unemp').textContent = peopleOutOfWork(town).length;

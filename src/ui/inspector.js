@@ -7,11 +7,12 @@ import {
   WORLD, actions, affordableWage, amountInWords, basicLevel, closingChance, countsInWords, educationLabel,
   exportPrice, freeHomes, hasWork, householdOf, householdWages, households, importPrice, isExporter, isLocalOnly,
   isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, materialOf, maxWorkersOf, membersOf,
-  peopleOutOfWork, productOf, propertiesLabel, qualityIndex, recipeOf, staffOf, staffSpeed, sum, vacancies, wealth,
+  openingMinutes, peopleOutOfWork, personPosition, productOf, propertiesLabel, qualityIndex, recipeOf, staffInNow,
+  staffOf, staffSpeed, sum, timeOfDayText, vacancies, wealth,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
-  face, facts, flowSum, goodIcon, goodIconWithMark, link, money, nameOf, needBar, oneUnit, percentPrecise,
+  activityText, face, facts, flowSum, goodIcon, goodIconWithMark, link, money, nameOf, needBar, oneUnit, percentPrecise,
   percentText, plural, priceText, qualityChip, qualityName, shareColor, shortNumber, signedMoney, statusLine, tiles,
   unitsOf,
 } from './format.js';
@@ -706,7 +707,26 @@ function staffBlock(line) {
   if (wanted > staff.length) {
     slotsTitle += `; hiring ${wanted - staff.length}`;
   }
-  return `<div class="staff"><span class="lab">👷 ${roleTitle(line)}</span><span class="slots" title="${slotsTitle}">${slots.join('')}</span><b>${staff.length}/${crewCap}</b></div>${list}${perWorkerText}`;
+  return `<div class="staff"><span class="lab">👷 ${roleTitle(line)}</span><span class="slots" title="${slotsTitle}">${slots.join('')}</span><b>${staff.length}/${crewCap}</b></div>${inNow(line, staff)}${list}${perWorkerText}`;
+}
+
+/**
+ * Who of a line's staff is in right now (from where people are on the map), and its opening hours: "In now: 2 of 3
+ * staff · open 08:00–20:00".
+ *
+ * @param {ProductionLine} line - the production line
+ * @param {Array<Person>} staff - its staff
+ * @returns {string} the HTML
+ */
+function inNow(line, staff) {
+  const town = app.town;
+  const hours = openingMinutes(line);
+  const open = `open ${timeOfDayText(hours.open)}–${timeOfDayText(hours.close)}`;
+  if (!staff.length) {
+    return `<p class="facts">${open}</p>`;
+  }
+  const present = staffInNow(town, line, staff, town.clock);
+  return `<p class="facts">In now: <b>${present}</b> of ${staff.length} staff · ${open}</p>`;
 }
 
 /**
@@ -1453,7 +1473,8 @@ function basicNeedBars(household, basics) {
 }
 
 /**
- * A household's people, one row each: their name, then their job and wage, or "looking for work".
+ * A household's people, one row each: their name, then their job and wage, or "looking for work", and what they're
+ * doing right now.
  *
  * @param {Household} household - the household
  * @returns {string} the HTML
@@ -1461,12 +1482,13 @@ function basicNeedBars(household, basics) {
 function membersBlock(household) {
   const town = app.town;
   const rows = membersOf(town, household).map(function (person) {
-    let work = '<span class="muted">looking for work</span>';
+    let work = 'looking for work';
     if (person.job) {
       const line = town.byId[person.job];
-      work = `<span class="muted">${roleName(line)} at ${link(line.business.id)} · ${money(line.wage)}/day</span>`;
+      work = `${roleName(line)} at ${link(line.business.id)} · ${money(line.wage)}/day`;
     }
-    return `<li><span class="face">🧑</span><span class="nm">${person.name}</span>${work}</li>`;
+    const now = activityText(town, personPosition(town, person, town.clock));
+    return `<li><span class="face">🧑</span><span class="nm">${person.name}</span><span class="muted">${work} · now ${now}</span></li>`;
   }).join('');
   return `<h3>People</h3><ul class="wk">${rows}</ul>`;
 }

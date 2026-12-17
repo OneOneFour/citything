@@ -18,6 +18,8 @@ import { entranceOf, tilePosition } from '../world/routes.js';
  * @property {boolean} moving - true while walking (on a trip); false inside a building
  * @property {string} place - inside: the building they're in; walking: the building they're walking to
  * @property {string|null} line - working: the production line they work on; otherwise null
+ * @property {number} headingX - walking: the direction of their step across (−1, 0 or 1); otherwise 0
+ * @property {number} headingY - walking: the direction of their step down (−1, 0 or 1); otherwise 0
  */
 
 /**
@@ -72,7 +74,9 @@ function insidePosition(town, placeId, activity, line) {
   } else if (building && building.lot) {
     centre = { x: building.lot.x + building.lot.w / 2, y: building.lot.y + building.lot.h / 2 };
   }
-  return { x: centre.x, y: centre.y, activity, moving: false, place: placeId, line: line || null };
+  return {
+    x: centre.x, y: centre.y, activity, moving: false, place: placeId, line: line || null, headingX: 0, headingY: 0,
+  };
 }
 
 /**
@@ -118,6 +122,8 @@ function walkingPosition(town, leg, minute, minutesPerTile) {
   const index = Math.min(steps - 1, Math.floor(tilesWalked));
   let x;
   let y;
+  let headingX = 0;
+  let headingY = 0;
   if (steps <= 0) {
     const only = tileCentre(town.map, route[0]);
     x = only.x;
@@ -126,10 +132,12 @@ function walkingPosition(town, leg, minute, minutesPerTile) {
     const fraction = tilesWalked - index;
     const from = tileCentre(town.map, route[index]);
     const to = tileCentre(town.map, route[index + 1]);
-    x = from.x + (to.x - from.x) * fraction;
-    y = from.y + (to.y - from.y) * fraction;
+    headingX = to.x - from.x;
+    headingY = to.y - from.y;
+    x = from.x + headingX * fraction;
+    y = from.y + headingY * fraction;
   }
-  return { x, y, activity: leg.activity, moving: true, place: leg.to, line: null };
+  return { x, y, activity: leg.activity, moving: true, place: leg.to, line: null, headingX, headingY };
 }
 
 /**

@@ -339,7 +339,9 @@ function walkTo(day, destination, leaveAt, walkingActivity, stayActivity, line) 
   }
   endStay(day, leaveAt);
   const arrival = day.time + (route.length - 1) * day.plan.minutesPerTile;
-  day.legs.push({ kind: 'trip', from: day.place.id, to: destination.id, start: day.time, end: arrival, activity: walkingActivity, route });
+  day.legs.push({
+    kind: 'trip', from: day.place.id, to: destination.id, start: day.time, end: arrival, activity: walkingActivity, route,
+  });
   day.place = destination;
   day.time = arrival;
   day.activity = stayActivity;

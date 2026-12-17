@@ -425,3 +425,57 @@ export function face(wellbeing) {
   }
   return '🙁';
 }
+
+/**
+ * A place's name as it reads after "at" or "to": "the Grocery", "the Oak Workshop"; a name that already starts with
+ * "The" is left as it is.
+ *
+ * @param {object|undefined} place - a building
+ * @returns {string} e.g. 'the Grocery'
+ */
+function placePhrase(place) {
+  if (!place) {
+    return 'somewhere';
+  }
+  if (place.name.startsWith('The ')) {
+    return place.name;
+  }
+  return 'the ' + place.name;
+}
+
+/**
+ * What someone is doing, in plain words, from their position on the map (traffic's personPosition).
+ *
+ * @param {Town} town - the simulation state
+ * @param {{activity: string, moving: boolean, place: string}} position - where they are and what they're doing
+ * @returns {string} e.g. 'walking to work at the Grocery', 'having lunch at the Diner', 'at home'
+ */
+export function activityText(town, position) {
+  const place = town.byId[position.place];
+  const where = placePhrase(place);
+  if (position.moving) {
+    if (position.activity === 'toWork') {
+      return `walking to work at ${where}`;
+    }
+    if (position.activity === 'lunch') {
+      return `walking to lunch at ${where}`;
+    }
+    if (position.activity === 'shopping') {
+      return `walking to ${where} to shop`;
+    }
+    if (place && place.kind === 'residence') {
+      return 'walking home';
+    }
+    return `walking to ${where}`;
+  }
+  if (position.activity === 'working') {
+    return `working at ${where}`;
+  }
+  if (position.activity === 'lunch') {
+    return `having lunch at ${where}`;
+  }
+  if (position.activity === 'shopping') {
+    return `shopping at ${where}`;
+  }
+  return 'at home';
+}

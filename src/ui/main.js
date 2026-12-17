@@ -1,30 +1,32 @@
 // main.js: The page's entry point (build.js bundles from here). Starts a town, wires the views to the selection, and
-// runs the loop: the simulation steps at the chosen speed, the active view draws every frame, and the numbers, card
-// and panels refresh four times a second.
+// runs the loop: the clock moves on by real time × the speed (12 game minutes a second at the standard speed, so a day
+// takes 2 minutes), the economy runs its day whenever the clock passes 03:00, the active view draws every frame (people
+// where they are at that very moment, so they move smoothly), and the numbers, card and panels refresh four times a
+// second. "Fast" runs whole days, as many as fit in each frame.
 
-import { createTown, step } from '../engine/index.js';
-import { app, readColors } from './state.js';
+import { MINUTES_A_DAY, SETTINGS, advanceMinutes, createTown } from '../engine/index.js';
+import { STANDARD_MINUTES_A_SECOND, app, readColors } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
-  anchorRect, cameraVersion, drawMap, frameVillage, initMap, isFramed, panToNode, resetMapView,
+  anchorRect, cameraVersion, drawMap, drawnPeople, frameVillage, initMap, isFramed, panToNode, resetMapView,
   updateMap, zoomBy,
 } from './map.js';
 import { drawGraph, graphAnchorRect, graphVersion, initGraph, resetGraph, spawnGraphGood, updateGraph } from './graph.js';
 import { initCard, isBottomSheet, positionCard, refreshCard, showCard } from './card.js';
 import {
-  chosenTown, closeFlyout, initControls, renderDebugTool, renderStats, showView, syncFind, updateButtons,
+  chosenTown, closeFlyout, initControls, renderClock, renderDebugTool, renderStats, setSpeed, showView, syncFind,
+  updateButtons,
 } from './controls.js';
 import { initRecipeBook, renderChart, renderLog, renderPriceBoard, renderRecipes, renderSettings } from './panels.js';
 import { isVisible } from './relations.js';
 
 // how often the numbers, the card and the panels refresh, in seconds
 const REFRESH_SECONDS = 0.25;
-// the most days run in one frame (at high speed the clock skips drawing, not days, up to this)
-const MOST_STEPS_A_FRAME = 40;
+// at "fast", how long each frame may spend running days, in milliseconds (the rest of a 60 Hz frame is for drawing)
+const FAST_FRAME_BUDGET_MS = 12;
 
 const loop = {
   last: 0,
-  owedDays: 0,
   sinceRefresh: 0,
   seenCamera: -1,
   seenGraph: -1,
@@ -47,6 +49,8 @@ function inWorkspace() {
  */
 function startOver() {
   app.town = createTown(Math.floor(Math.random() * 1e6), chosenTown());
+  // start early in the morning of the first day (the economy has run its first day at 03:00)
+  advanceMinutes(app.town, SETTINGS.traffic.pageStartsAtHour * 60);
   resetMapView();
   resetGraph();
   selectNode(null);
@@ -158,8 +162,8 @@ function refreshPanels() {
 }
 
 /**
- * Runs the simulation for the days owed at the chosen speed, sending each day's shipments to the active view as
- * moving goods.
+ * Moves the clock on for the real time since the last frame at the chosen speed (at "fast", whole days for as long as
+ * the frame allows), and sends a new day's shipments to the graph as moving goods.
  *
  * @param {number} seconds - real time since the last frame
  * @returns {void}
@@ -168,19 +172,18 @@ function runClock(seconds) {
   if (!app.playing) {
     return;
   }
-  loop.owedDays += seconds * app.speed;
-  let steps = 0;
-  while (loop.owedDays >= 1 && steps < MOST_STEPS_A_FRAME) {
-    step(app.town);
-    // goods move only on the graph tab; on the map they come back with traffic (Phase 2)
-    if (app.view === 'graph') {
-      for (const shipment of app.town.goods) spawnGraphGood(shipment);
+  let daysRun = 0;
+  if (app.speed === 'fast') {
+    const started = performance.now();
+    while (performance.now() - started < FAST_FRAME_BUDGET_MS) {
+      daysRun += advanceMinutes(app.town, MINUTES_A_DAY);
     }
-    loop.owedDays -= 1;
-    steps++;
+  } else {
+    daysRun = advanceMinutes(app.town, seconds * STANDARD_MINUTES_A_SECOND * app.speed);
   }
-  if (loop.owedDays >= 1) {
-    loop.owedDays = 0;
+  // goods move only on the graph tab; on the map, vans come with Phase 2's deliveries
+  if (daysRun > 0 && app.view === 'graph') {
+    for (const shipment of app.town.goods) spawnGraphGood(shipment);
   }
 }
 
@@ -195,6 +198,7 @@ function frame(now) {
   const seconds = Math.min(0.1, (now - loop.last) / 1000);
   loop.last = now;
   runClock(seconds);
+  renderClock();
   if (app.view === 'map') {
     if (!isFramed()) {
       frameVillage();
@@ -269,7 +273,7 @@ function start() {
   document.querySelector('#fit').addEventListener('click', frameVillage);
   window.addEventListener('resize', positionCard);
   // for the smoke test and the browser console: the page's state, and where a node is on the screen
-  window.tinyTown = { app, anchorRect, selectNode };
+  window.tinyTown = { app, anchorRect, selectNode, setSpeed, drawnPeople, advanceMinutes };
   startOver();
   requestAnimationFrame(function (time) {
     loop.last = time;

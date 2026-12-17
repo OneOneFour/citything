@@ -6,8 +6,8 @@ import {
   NEED_BY_KEY, QUALITIES, QUALITY_KEYS,
   RECIPES, ROLES, SETTINGS, SHOP_GOODS, TRAITS, TRAIT_KEYS, UNLOCKING, WORLD, amountInWords, countsInWords,
   exportPrice, goodsCountedBy, importPrice, isLocalOnly, isUtility, isUtilityGood, lineAdds, linesMaking, needPhrase,
-  propertiesLabel, qualityLabel, qualityRecipe, recipeQualities, residences, selfOpeningQualities, traitInWords,
-  typicalWage, worldQualities,
+  minutesPerTile, propertiesLabel, qualityLabel, qualityRecipe, recipeQualities, residences, selfOpeningQualities,
+  timeOfDayText, traitInWords, typicalWage, worldQualities,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -676,7 +676,8 @@ function catalogueRows() {
         opensCell = opens;
         costCell = money(entry.openingCost);
       }
-      rows.push(`<tr><td>${kindCell}</td><td>${line.label} (${plural(ROLES[line.role].label.toLowerCase())})</td><td>${opensCell}</td><td>${line.maxCrew}</td><td>${unitsOf(line.maxOutput, product)}</td><td>${priceText(line.baseWage)}</td><td>${markup}</td><td>${costCell}</td></tr>`);
+      const hours = `${timeOfDayText(line.hours[0] * 60)}–${timeOfDayText(line.hours[1] * 60)}`;
+      rows.push(`<tr><td>${kindCell}</td><td>${line.label} (${plural(ROLES[line.role].label.toLowerCase())})</td><td>${hours}</td><td>${opensCell}</td><td>${line.maxCrew}</td><td>${unitsOf(line.maxOutput, product)}</td><td>${priceText(line.baseWage)}</td><td>${markup}</td><td>${costCell}</td></tr>`);
     });
   }
   return rows.join('');
@@ -861,6 +862,28 @@ function homeRows() {
 }
 
 /**
+ * The rows for the minutes clock and people's days on the map: when the economy runs, walking, and the timings of
+ * work, lunch, coffee and shopping.
+ *
+ * @returns {Array<Array<string>>} the rows
+ */
+function clockRows() {
+  const traffic = SETTINGS.traffic;
+  const lunch = traffic.lunch;
+  const errands = traffic.errands;
+  const secondsATile = shortNumber(minutesPerTile() * 60);
+  return [
+    ['The clock', 'a game day takes 2 real minutes at the standard speed (1×); 4×, 16× and 60× run faster, and Fast runs whole days', 'people are drawn up to 16× and when zoomed in'],
+    ['The economy’s day', `runs at ${timeOfDayText(traffic.economyAtHour * 60)} on the whole day at once`, 'buying, making, prices, wages and hiring; people’s days are planned straight after'],
+    ['Walking', `${traffic.walkKmPerHour} km/h on roads only, ${secondsATile} game seconds a ${traffic.tileMetres} m tile`, 'from entrance to entrance, the shortest way'],
+    ['Work', `in ${traffic.arriveEarlyMinutes} minutes before the line opens; home at closing`, 'each line’s hours are in the business catalogue above'],
+    ['Lunch', `${lunch.minutes} minutes at the household’s meal place, at each person’s own time between ${timeOfDayText(lunch.from * 60)} and ${timeOfDayText(lunch.to * 60)}`, 'for workers whose shift covers that window, and adults without work'],
+    ['Coffee', `${traffic.coffeeMinutes} minutes at the household’s coffee bar on the way to work`, 'when it’s open then'],
+    ['Groceries', `one adult a household, ${traffic.shopMinutes} minutes at its grocery`, `an adult without work goes between ${timeOfDayText(errands.from * 60)} and ${timeOfDayText(errands.to * 60)}; otherwise a worker after work`],
+  ];
+}
+
+/**
  * The rows for the outside world: its prices, the town's pull on them, what is local or import only, oil, exporting
  * and drift.
  *
@@ -901,7 +924,7 @@ export function renderSettings() {
   element.innerHTML =
     `<p class="muted">Every number here is read from <code>config/economy.jsonc</code>, <code>config/settings.jsonc</code>, <code>config/needs.jsonc</code> and <code>config/town.jsonc</code>.</p>`
     + `<h4>Quality levels</h4><div class="wide">${qualitiesTable}</div><p class="muted">Input quality factor in efficiency, by how far an input's quality is from the one the recipe expects:</p><div class="wide">${yieldTable}</div>`
-    + `<h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make. Every business of a kind is set up the same.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${catalogueRows()}</table></div>`
+    + `<h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make. Every business of a kind is set up the same.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Hours</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${catalogueRows()}</table></div>`
     + `<h4>Recipes</h4><p class="muted">Every recipe is in the <b>Recipe book</b> on the Prices tab, searchable. Each line, labour included, is divided by efficiency.</p>`
     + settingsSection('Businesses: caps and efficiency', [
       ['Caps', 'each line hires up to its crew cap and makes up to its output cap a day', 'both set in the business catalogue; a line makes the smaller of its output cap and what its staff can make'],
@@ -911,6 +934,7 @@ export function renderSettings() {
     + settingsSection('Needs and wants (config/needs.jsonc), in order', needsRows())
     + settingsSection('Prices and wages', pricesAndWagesRows())
     + settingsSection('Business decisions', businessDecisionRows())
+    + settingsSection('The clock and people’s days', clockRows())
     + settingsSection('Homes', homeRows())
     + settingsSection('The outside world', outsideWorldRows());
 }

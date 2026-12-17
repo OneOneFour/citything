@@ -120,8 +120,8 @@ export function entranceOf(town, building) {
     const down = tile.y + 0.5 - centreY;
     const distance = across * across + down * down;
     const nearer = distance < bestDistance - 1e-9;
-    const tiedButEarlier = Math.abs(distance - bestDistance) <= 1e-9 && (tile.y < best.y || (tile.y === best.y && tile.x < best.x));
-    if (nearer || tiedButEarlier) {
+    const tied = Math.abs(distance - bestDistance) <= 1e-9;
+    if (nearer || (tied && comesFirst(tile, best))) {
       best = tile;
       bestDistance = distance;
     }
@@ -132,6 +132,20 @@ export function entranceOf(town, building) {
   }
   cache.entrances.set(building.id, entrance);
   return entrance;
+}
+
+/**
+ * Whether one tile comes before another in reading order: the higher row first, then the column further left.
+ *
+ * @param {{x: number, y: number}} tile - one tile
+ * @param {{x: number, y: number}} other - the other
+ * @returns {boolean} true if tile comes first
+ */
+function comesFirst(tile, other) {
+  if (tile.y !== other.y) {
+    return tile.y < other.y;
+  }
+  return tile.x < other.x;
 }
 
 /**

@@ -9,7 +9,8 @@ export const app = {
   selected: null,
   /** whether the clock is running */
   playing: true,
-  /** days per second */
+  /** how fast the clock runs: a multiple of the standard speed (1, 4, 16 or 60), or 'fast' (whole days, as many as
+   * each frame has time for) */
   speed: 1,
   /** 'map', 'graph', 'prices', 'numbers' or 'how' */
   view: 'map',
@@ -26,7 +27,26 @@ const COLOR_TOKENS = [
   'map-land', 'map-land-alt', 'map-road', 'map-road-edge', 'map-road-line', 'map-water', 'map-water-edge', 'map-forest',
   'map-tree', 'map-field', 'map-field-alt', 'map-building', 'map-building-edge', 'map-home', 'map-home-edge', 'map-label',
   'map-label-halo', 'map-select', 'map-rural-yard',
+  'person-towork', 'person-working', 'person-lunch', 'person-shopping', 'person-walking', 'person-home', 'person-edge',
 ];
+
+/** Game minutes a real second at the standard speed: a game day in 2 real minutes. */
+export const STANDARD_MINUTES_A_SECOND = 12;
+
+/** Roughly how many game days a real second "fast" runs, for deciding how many moving goods to show. */
+const FAST_DAYS_A_SECOND = 30;
+
+/**
+ * How many game days pass in a real second at the chosen speed.
+ *
+ * @returns {number} days a second (1/120 at the standard speed)
+ */
+export function daysPerSecond() {
+  if (app.speed === 'fast') {
+    return FAST_DAYS_A_SECOND;
+  }
+  return STANDARD_MINUTES_A_SECOND * app.speed / 1440;
+}
 
 /**
  * Reads the colours from the CSS tokens on :root into app.colors (again whenever light or dark mode changes).

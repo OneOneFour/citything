@@ -1,7 +1,8 @@
 // Page smoke test: opens tiny-town.html in headless Chrome at 1400×900, lets it run for a few seconds, and reports any
-// JavaScript errors plus a few numbers read off the top bar (day, households, people). Then it clicks a building on the
-// map and checks its inspector card opens with content, and opens a couple's card and checks it lists both people.
-// Fails if there was an error, the day didn't advance or a card didn't open as it should.
+// JavaScript errors plus a few numbers read off the top bar (time, day, households, people). Then it checks people are
+// drawn walking on the map and move between two frames, clicks a building on the map and checks its inspector card
+// opens with content, and opens a couple's card and checks it lists both people.
+// Fails if there was an error, the day didn't advance, nobody walked or moved, or a card didn't open as it should.
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
 
@@ -85,6 +86,35 @@ async function clickABuilding(client) {
   return Object.assign({ clicked: target.name }, JSON.parse(read.result.value));
 }
 
+// Pauses the clock, moves it on half a minute at a time (up to a day) until someone is drawn walking on the map, then a
+// quarter of a minute more, and checks that someone drawn in both frames moved.
+async function watchPeopleWalk(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const town = page.app.town;
+      const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      page.app.playing = false;
+      let first = [];
+      for (let tries = 0; tries < 2880 && !first.length; tries++) {
+        page.advanceMinutes(town, 0.5);
+        await nextFrame();
+        first = page.drawnPeople();
+      }
+      page.advanceMinutes(town, 0.25);
+      await nextFrame();
+      const second = page.drawnPeople();
+      const moved = first.some(before => second.some(after => after.id === before.id && (after.x !== before.x || after.y !== before.y)));
+      page.app.playing = true;
+      return JSON.stringify({ time: document.querySelector('#s-time').textContent, drawn: first.length,
+                              example: first[0] ? first[0].name + ' ' + first[0].activity : null, moved });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
 // Selects a household of two people and reads its card: whether it shows the "People" list with both names.
 async function openACouple(client) {
   const read = await client.send('Runtime.evaluate', {
@@ -126,7 +156,8 @@ try {
   await client.send('Page.navigate', { url: 'file://' + PAGE });
   await sleep(SECONDS * 1000);
   const read = await client.send('Runtime.evaluate', {
-    expression: `JSON.stringify({ day: document.querySelector('#s-day')?.textContent,
+    expression: `JSON.stringify({ time: document.querySelector('#s-time')?.textContent,
+                                  day: document.querySelector('#s-day')?.textContent,
                                   households: document.querySelector('#s-pop')?.textContent,
                                   people: document.querySelector('#s-people')?.textContent,
                                   title: document.title })`,
@@ -134,6 +165,8 @@ try {
   });
   const numbers = JSON.parse(read.result.value);
   console.log('page:', numbers);
+  const walking = await watchPeopleWalk(client);
+  console.log('people:', walking);
   const card = await clickABuilding(client);
   console.log('card:', card);
   await sleep(300);
@@ -146,6 +179,9 @@ try {
   } else if (!(Number(numbers.day) > 0)) {
     console.log('The day did not advance.');
     process.exitCode = 1;
+  } else if (!walking.drawn || !walking.moved) {
+    console.log('Nobody was drawn walking on the map, or nobody moved between two frames.');
+    process.exitCode = 1;
   } else if (!card.open || !card.title || card.length < 200) {
     console.log('Clicking a building on the map did not open its card with content.');
     process.exitCode = 1;
@@ -153,7 +189,7 @@ try {
     console.log('A couple’s card did not list both of its people.');
     process.exitCode = 1;
   } else {
-    console.log('OK: no errors, the town is running, a building’s card opens, and a couple’s card lists its people.');
+    console.log('OK: no errors, the town is running, people walk the roads, a building’s card opens, and a couple’s card lists its people.');
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end
