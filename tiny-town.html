@@ -6432,6 +6432,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       day.notes.push(`no road from ${day.place.name} to ${destination.name}`);
       return null;
     }
+    startEarlyIfNeeded(day, leaveAt);
     endStay(day, leaveAt);
     const arrival = day.time + (route.length - 1) * day.plan.minutesPerTile;
     day.legs.push({
@@ -6448,6 +6449,13 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     day.activity = stayActivity;
     day.line = line || null;
     return arrival;
+  }
+  var EARLIEST_START_BEFORE_PLAN = 12 * 60;
+  function startEarlyIfNeeded(day, leaveAt) {
+    const firstTripFromHome = day.legs.length === 0 && day.place === day.home;
+    if (firstTripFromHome && leaveAt < day.time) {
+      day.time = Math.max(leaveAt, day.plan.start - EARLIEST_START_BEFORE_PLAN);
+    }
   }
   function walkToArriveBy(day, destination, arriveBy, walkingActivity, stayActivity, line) {
     const walk = walkMinutes(day.town, day.plan, day.place, destination);

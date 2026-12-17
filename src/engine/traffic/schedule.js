@@ -359,6 +359,7 @@ function walkTo(day, destination, leaveAt, walkingActivity, stayActivity, line) 
     day.notes.push(`no road from ${day.place.name} to ${destination.name}`);
     return null;
   }
+  startEarlyIfNeeded(day, leaveAt);
   endStay(day, leaveAt);
   const arrival = day.time + (route.length - 1) * day.plan.minutesPerTile;
   day.legs.push({
@@ -369,6 +370,26 @@ function walkTo(day, destination, leaveAt, walkingActivity, stayActivity, line) 
   day.activity = stayActivity;
   day.line = line || null;
   return arrival;
+}
+
+// the earliest a day's first trip may set off, in minutes before the day's plan starts (the rollover)
+const EARLIEST_START_BEFORE_PLAN = 12 * 60;
+
+/**
+ * Lets the day's first trip from home set off before the plan starts (the rollover), when it must: a long walk to an
+ * early shift (a farm opening at 06:00 an hour and a half away). The plan is made at the rollover, so until then the
+ * person is still shown at home by yesterday's plan, and appears part-way along the road at the rollover; they still
+ * arrive on time. Later trips can't go back in time.
+ *
+ * @param {DayInProgress} day - the day so far
+ * @param {number} leaveAt - when they want to leave, in minutes from midnight
+ * @returns {void}
+ */
+function startEarlyIfNeeded(day, leaveAt) {
+  const firstTripFromHome = day.legs.length === 0 && day.place === day.home;
+  if (firstTripFromHome && leaveAt < day.time) {
+    day.time = Math.max(leaveAt, day.plan.start - EARLIEST_START_BEFORE_PLAN);
+  }
 }
 
 /**
