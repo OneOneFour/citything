@@ -6,8 +6,8 @@
 // one good at one quality, e.g. "6 Standard baskets", each sourced on its own.
 
 import {
-  LOCAL_MATERIALS, UTILITIES, WORLD, inputYield, isMaterial, isUtilityGood, ingredientsOf, productOf, materialOf,
-  qualityIndex, recipeOf, staffSpeed,
+  LOCAL_MATERIALS, UTILITIES, WORLD, inputYield, isMaterial, isStorable, isUtilityGood, ingredientsOf, productOf,
+  materialOf, qualityIndex, recipeOf, staffSpeed,
 } from '../core/config.js';
 import { exportPrice, worldQualities, importPrice } from './market.js';
 import {
@@ -140,12 +140,65 @@ export function settleUtilities(town) {
   }
 }
 
+// --- Whole units. A line makes whole units only. Its WORK today (capWork) can be fractional: staff × speed ÷
+// worker-days per unit, plus, for a storable good, the part of a unit carried over from yesterday (progress). What it
+// can make today (capT) is the whole units in that work. A storable good's unfinished part carries over to tomorrow
+// (settleWholeUnits); a service's part-made unit is lost.
+
+/**
+ * The work towards a storable good's next unit carried over from earlier days (0 for a service).
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {number} part of a unit, 0 to just under 1
+ */
+export function carriedProgress(line) {
+  if (isStorable(productOf(line))) {
+    return line.progress || 0;
+  }
+  return 0;
+}
+
+/**
+ * The whole units in some work: rounded down, so a part-made unit isn't counted.
+ *
+ * @param {number} work - units' worth of work, possibly fractional
+ * @returns {number} the whole units, 0 or more
+ */
+export function wholeUnitsIn(work) {
+  return Math.max(0, Math.floor(work + 1e-9));
+}
+
+/**
+ * At the end of the day, what's left of each line's work: a storable good that made all it could keeps the part of a
+ * unit it didn't finish (progress) for tomorrow; a service that made all it could loses its part-made unit
+ * (partLostT, shown as waste). A line that made less than it could keeps the progress it had.
+ *
+ * @param {Array<ProductionLine>} lines - the open production lines
+ * @returns {void}
+ */
+export function settleWholeUnits(lines) {
+  for (const line of lines) {
+    line.partLostT = 0;
+    const atCapacity = (line.made || 0) >= (line.capT || 0) - 1e-9 && line.capWork > 0;
+    if (!atCapacity) {
+      continue;
+    }
+    const leftOver = Math.max(0, line.capWork - line.capT);
+    if (isStorable(productOf(line))) {
+      line.progress = leftOver;
+    } else {
+      line.partLostT = leftOver;
+    }
+  }
+}
+
 /**
  * What a production line can make today before materials: the smaller of its output cap and what its staff can make.
  *   staff output = worker-days (cut by any input without a quality that didn't fully arrive) × efficiency ÷ worker-days
- *   per unit
- * A line that uses no local material finishes its plan here: its efficiency is just its staff's speed. Sets speed,
- * from, staffCap, capPlan and limitBy (and for such a line qualityF, eff, inputScale and capT).
+ *   per unit (+ for a storable good the part of a unit carried over)
+ * A line that uses no local material finishes its plan here: its efficiency is just its staff's speed, its work today
+ * (capWork) is that, and it can make the whole units in it (capT). Sets speed, from, staffCap, capPlan and limitBy
+ * (and for such a line qualityF, eff, inputScale, capWork and capT).
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line to plan
@@ -178,7 +231,11 @@ export function planCapacity(town, line) {
   line.from = [];
   line.staffCap = staff.length * share * line.speed / recipe.labour;
   const outputCap = line.profile.maxOutput;
-  line.capPlan = Math.min(outputCap, line.staffCap);
+  let progress = 0;
+  if (staff.length) {
+    progress = carriedProgress(line);
+  }
+  line.capPlan = Math.min(outputCap, line.staffCap + progress);
   if (!staff.length) {
     line.limitBy = 'labour';
   } else if (outputCap < line.staffCap) {
@@ -190,7 +247,8 @@ export function planCapacity(town, line) {
     line.qualityF = 1;
     line.eff = line.speed;
     line.inputScale = 1 / Math.max(1e-9, line.eff);
-    line.capT = line.capPlan;
+    line.capWork = line.capPlan;
+    line.capT = wholeUnitsIn(line.capWork);
   }
 }
 
@@ -428,6 +486,7 @@ function fillIngredients(entries, speed, units, factor, commit) {
  */
 export function reserveMaterial(town, good) {
   const material = LOCAL_MATERIALS[good];
+  // a supplier has the whole units it can make today
   for (const supplier of linesMaking(town, good)) {
     supplier.left = supplier.capT || 0;
   }
@@ -444,8 +503,12 @@ export function reserveMaterial(town, good) {
     let factor = worstIngredient(entries.map(firstSourceYield));
     let units = 0;
     let results = [];
+    let progress = 0;
+    if (buyer.staffCap > 0) {
+      progress = carriedProgress(buyer);
+    }
     for (let round = 0; round < 4 && factor > 0; round++) {
-      units = Math.min(outputCap, buyer.staffCap * factor);
+      units = Math.min(outputCap, buyer.staffCap * factor + progress);
       results = fillIngredients(entries, speed, units, factor, false);
       const newFactor = worstIngredient(results.map(result => result.factor));
       if (Math.abs(newFactor - factor) < 1e-6 || newFactor <= 0) break;
@@ -483,7 +546,8 @@ export function reserveMaterial(town, good) {
         });
       }
     }
-    buyer.capT = units;
+    buyer.capWork = units;
+    buyer.capT = wholeUnitsIn(units);
     if (factor > 0) {
       buyer.qualityF = factor;
     } else if (entries[0] && entries[0].sources[0]) {
@@ -526,7 +590,7 @@ export function reserveMaterial(town, good) {
  * customers arrive (the "newsvendor" choice). Make the forecast (a week's average of customers, served or turned away) plus a nudge set by the margin: a
  * missed sale costs the margin (price − input cost), a wasted unit costs its inputs (wages are paid either way). So a
  * high-margin line makes a little extra and a low-margin one a little less. Nothing carries over: leftovers are
- * wasted. Sets cr, plan and atCap.
+ * wasted. The plan is whole units. Sets cr, plan and atCap.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line (a shop's, restaurant's or coffee bar's)
@@ -550,7 +614,9 @@ export function planProduction(town, line) {
   // ≈ the normal quantile for the cover ratio
   const z = 4.91 * (Math.pow(coverRatio, 0.14) - Math.pow(1 - coverRatio, 0.14));
   line.cr = coverRatio;
-  line.plan = Math.max(0, Math.min(line.capT, line.demEMA + z * Math.sqrt(Math.max(0, line.demVar))));
+  // in whole units: the target rounded to the nearest unit, at most the whole units it can make
+  const target = line.demEMA + z * Math.sqrt(Math.max(0, line.demVar));
+  line.plan = Math.max(0, Math.min(line.capT, Math.round(target)));
   line.atCap = line.plan >= line.capT - 1e-6;
 }
 
@@ -567,8 +633,8 @@ export function deliverMaterial(town, buyer, made) {
   const recipe = recipeOf(buyer);
   const good = materialOf(recipe);
   let share;
-  if (buyer.capT > 1e-9) {
-    share = Math.min(1, made / buyer.capT);
+  if (buyer.capWork > 1e-9) {
+    share = Math.min(1, made / buyer.capWork);
   } else {
     share = 0;
   }

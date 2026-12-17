@@ -71,9 +71,9 @@ export function unitCost(town, seller) {
  * @returns {number} the material's cost per unit of output, in $
  */
 export function materialCostPerUnit(town, line, recipe, material) {
-  if ((line.from || []).length && line.capT > 1e-9) {
+  if ((line.from || []).length && line.capWork > 1e-9) {
     const reserved = line.from.reduce((total, reservation) => total + reservation.amount * reservation.price, 0);
-    return reserved / line.capT;
+    return reserved / line.capWork;
   }
   const labour = labourCostAtFullEfficiency(line, recipe);
   const other = otherInputsPerUnit(town, recipe);

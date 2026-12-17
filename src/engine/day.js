@@ -11,7 +11,7 @@ import {
 import { pay, ship, updateAverages } from './core/ledger.js';
 import {
   buyRecipe, deliverMaterial, exportOutput, noteExportPays, planCapacity, planProduction, reserveMaterial,
-  settleUtilities,
+  settleUtilities, settleWholeUnits,
 } from './economy/production.js';
 import { maintainHomes, renovations } from './economy/homes.js';
 import { arrivals, householdDay, householdDecisions } from './economy/households.js';
@@ -78,6 +78,8 @@ export function step(town) {
   for (const good of UTILITIES) {
     town.svcDemand[good] += (town.svcDemandT[good] - town.svcDemand[good]) / SETTINGS.utilities.demandSmoothingDays;
   }
+  // what's left of each line's work: a storable good's unfinished unit carries over, a service's part-made unit is lost
+  settleWholeUnits(openLines);
   maintainHomes(town);
 
   // 7. profits to owners; big savings to banks out of town
@@ -191,7 +193,7 @@ function finishMaking(town, sellsInTown, exporters) {
     if (line.exportPays) {
       made = line.capT;
     } else {
-      made = Math.min(line.capT, line.servedT || 0);
+      made = Math.min(line.capT, Math.ceil((line.servedT || 0) - 1e-9));
     }
     exportOutput(town, line, made);
   }

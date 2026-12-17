@@ -777,6 +777,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function isService(good) {
     return Boolean(GOODS[good] && GOODS[good].service);
   }
+  function isStorable(good) {
+    return Boolean(GOODS[good]) && !isService(good) && good !== "labour" && good !== "shelter";
+  }
   function qualityRecipe(recipeKey, quality) {
     const recipe = RECIPES[recipeKey];
     if (recipe.qualities) {
@@ -1598,6 +1601,30 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
     }
   }
+  function carriedProgress(line) {
+    if (isStorable(productOf(line))) {
+      return line.progress || 0;
+    }
+    return 0;
+  }
+  function wholeUnitsIn(work) {
+    return Math.max(0, Math.floor(work + 1e-9));
+  }
+  function settleWholeUnits(lines) {
+    for (const line of lines) {
+      line.partLostT = 0;
+      const atCapacity = (line.made || 0) >= (line.capT || 0) - 1e-9 && line.capWork > 0;
+      if (!atCapacity) {
+        continue;
+      }
+      const leftOver = Math.max(0, line.capWork - line.capT);
+      if (isStorable(productOf(line))) {
+        line.progress = leftOver;
+      } else {
+        line.partLostT = leftOver;
+      }
+    }
+  }
   function planCapacity(town, line) {
     const recipe = recipeOf(line);
     const staff = staffOf(town, line);
@@ -1624,7 +1651,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     line.from = [];
     line.staffCap = staff.length * share * line.speed / recipe.labour;
     const outputCap = line.profile.maxOutput;
-    line.capPlan = Math.min(outputCap, line.staffCap);
+    let progress = 0;
+    if (staff.length) {
+      progress = carriedProgress(line);
+    }
+    line.capPlan = Math.min(outputCap, line.staffCap + progress);
     if (!staff.length) {
       line.limitBy = "labour";
     } else if (outputCap < line.staffCap) {
@@ -1636,7 +1667,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       line.qualityF = 1;
       line.eff = line.speed;
       line.inputScale = 1 / Math.max(1e-9, line.eff);
-      line.capT = line.capPlan;
+      line.capWork = line.capPlan;
+      line.capT = wholeUnitsIn(line.capWork);
     }
   }
   function labourCostAtFullEfficiency(line, recipe) {
@@ -1765,8 +1797,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       let factor = worstIngredient(entries.map(firstSourceYield));
       let units = 0;
       let results = [];
+      let progress = 0;
+      if (buyer.staffCap > 0) {
+        progress = carriedProgress(buyer);
+      }
       for (let round = 0; round < 4 && factor > 0; round++) {
-        units = Math.min(outputCap, buyer.staffCap * factor);
+        units = Math.min(outputCap, buyer.staffCap * factor + progress);
         results = fillIngredients(entries, speed, units, factor, false);
         const newFactor = worstIngredient(results.map((result) => result.factor));
         if (Math.abs(newFactor - factor) < 1e-6 || newFactor <= 0) break;
@@ -1801,7 +1837,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           });
         }
       }
-      buyer.capT = units;
+      buyer.capWork = units;
+      buyer.capT = wholeUnitsIn(units);
       if (factor > 0) {
         buyer.qualityF = factor;
       } else if (entries[0] && entries[0].sources[0]) {
@@ -1851,15 +1888,16 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     const z = 4.91 * (Math.pow(coverRatio, 0.14) - Math.pow(1 - coverRatio, 0.14));
     line.cr = coverRatio;
-    line.plan = Math.max(0, Math.min(line.capT, line.demEMA + z * Math.sqrt(Math.max(0, line.demVar))));
+    const target = line.demEMA + z * Math.sqrt(Math.max(0, line.demVar));
+    line.plan = Math.max(0, Math.min(line.capT, Math.round(target)));
     line.atCap = line.plan >= line.capT - 1e-6;
   }
   function deliverMaterial(town, buyer, made) {
     const recipe = recipeOf(buyer);
     const good = materialOf(recipe);
     let share;
-    if (buyer.capT > 1e-9) {
-      share = Math.min(1, made / buyer.capT);
+    if (buyer.capWork > 1e-9) {
+      share = Math.min(1, made / buyer.capWork);
     } else {
       share = 0;
     }
@@ -4463,9 +4501,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return { total: sum(parts), parts, good };
   }
   function materialCostPerUnit(town, line, recipe, material) {
-    if ((line.from || []).length && line.capT > 1e-9) {
+    if ((line.from || []).length && line.capWork > 1e-9) {
       const reserved = line.from.reduce((total, reservation) => total + reservation.amount * reservation.price, 0);
-      return reserved / line.capT;
+      return reserved / line.capWork;
     }
     const labour = labourCostAtFullEfficiency(line, recipe);
     const other = otherInputsPerUnit(town, recipe);
@@ -6144,6 +6182,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     for (const good of UTILITIES) {
       town.svcDemand[good] += (town.svcDemandT[good] - town.svcDemand[good]) / SETTINGS.utilities.demandSmoothingDays;
     }
+    settleWholeUnits(openLines);
     maintainHomes(town);
     payDividendsAndSavings(town, openBusinesses, allHouseholds);
     for (const node of town.nodes) {
@@ -6217,7 +6256,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (line.exportPays) {
         made = line.capT;
       } else {
-        made = Math.min(line.capT, line.servedT || 0);
+        made = Math.min(line.capT, Math.ceil((line.servedT || 0) - 1e-9));
       }
       exportOutput(town, line, made);
     }

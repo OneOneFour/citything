@@ -333,13 +333,25 @@ export function isUtilityGood(good) {
 
 /**
  * Whether a good is a service (power, water, meals, coffee): used where and when it's bought, so never stored or
- * carried. Only the page uses it for now (services are drawn as diamonds, goods as circles).
+ * carried. A buyer who needs part of a unit buys a whole one, and a maker's part-made unit is lost (services are drawn
+ * as diamonds, goods as circles).
  *
  * @param {string} good - e.g. 'meals'
  * @returns {boolean} true for a service
  */
 export function isService(good) {
   return Boolean(GOODS[good] && GOODS[good].service);
+}
+
+/**
+ * Whether a good is made and kept as stock (produce, groceries, timber, furniture, oil): any good that isn't a
+ * service, labour or a night's shelter. Leftovers carry over, and so does part of a unit's work.
+ *
+ * @param {string} good - e.g. 'timber'
+ * @returns {boolean} true for a storable good
+ */
+export function isStorable(good) {
+  return Boolean(GOODS[good]) && !isService(good) && good !== 'labour' && good !== 'shelter';
 }
 
 // --- recipes and production lines
