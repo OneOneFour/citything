@@ -624,19 +624,19 @@ export function needPhrase(need) {
  * What counts towards a need, in plain words.
  *
  * @param {object} need - one of NEEDS
- * @returns {string} e.g. 'any Good-or-better groceries or meals'
+ * @returns {string} e.g. 'any Good-or-better groceries or meals', 'any meals (French)'
  */
 export function countsInWords(need) {
   const counts = need.counts;
   let text = goodsText(need);
+  if (counts.minQuality != null) {
+    text = `${qualityLabel(counts.minQuality)}-or-better ${text}`;
+  }
   if (counts.property != null) {
     const label = propertiesLabel(counts.property);
     if (label) {
-      text = `${label} ${text}`;
+      text = `${text} (${label})`;
     }
-  }
-  if (counts.minQuality != null) {
-    text = `${qualityLabel(counts.minQuality)}-or-better ${text}`;
   }
   return 'any ' + text;
 }
