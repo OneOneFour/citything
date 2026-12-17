@@ -1,6 +1,7 @@
 [
  "util.js",
  "config.js",
+ "entities.js",
  "world.js",
  "town.js",
  "queries.js",

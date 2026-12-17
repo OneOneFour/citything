@@ -1,18 +1,54 @@
 // business.js: Businesses' slow decisions: wages, hiring, layoffs, closing, and new businesses opening.
 
-// Wages in town today: the lowest any business pays (with staff), the typical (median) wage a worker earns, and the offer a
-// new business starts at: startBelowLowest under the lowest wage in town. When people are out of work those jobs fill at
-// that offer, so wages drift down; when nobody takes them, the offer rises in steps.
-function lowestWage(S){ let m=Infinity; for(const f of firms(S)) if(isOpen(f) && staffOf(S,f).length) m=Math.min(m,f.wage); return isFinite(m)?m:null; }
-function typicalWage(S){ const w=households(S).filter(h=>h.job&&S.byId[h.job]).map(h=>S.byId[h.job].wage).sort((a,b)=>a-b); return w.length?w[w.length>>1]:null; }
-const startingOffer=S=>{ const m=lowestWage(S); return m==null?null:m*(1-P.wages.startBelowLowest); };
-// what a new business expects to end up paying: the town's typical wage (its sector's base wage until anyone works here)
-const expectedWage=(S,pf)=>typicalWage(S)??pf.baseWage;
+// The lowest wage any business in town pays (counting only businesses with staff), or null if nobody works here.
+function lowestWage(town) {
+  return cachedQuery(town, 'lowestWage', function () {
+    let lowest = Infinity;
+    for (const business of firms(town)) {
+      if (isOpen(business) && staffCount(town, business) > 0) lowest = Math.min(lowest, business.wage);
+    }
+    return isFinite(lowest) ? lowest : null;
+  });
+}
+
+// The typical (median) wage a worker in town earns, or null if nobody works here.
+function typicalWage(town) {
+  return cachedQuery(town, 'typicalWage', function () {
+    const wages = [];
+    for (const household of households(town)) {
+      const employer = household.job && town.byId[household.job];
+      if (employer) wages.push(employer.wage);
+    }
+    if (!wages.length) return null;
+    wages.sort((a, b) => a - b);
+    return wages[Math.floor(wages.length / 2)];
+  });
+}
+
+// What a new business offers at first: startBelowLowest under the lowest wage in town. When people are out of work
+// those jobs fill at that offer, so wages drift down; when nobody takes them, the offer rises in steps.
+function startingOffer(town) {
+  const lowest = lowestWage(town);
+  if (lowest == null) return null;
+  return lowest * (1 - P.wages.startBelowLowest);
+}
+
+// What a new business expects to end up paying: the town's typical wage (its sector's base wage until anyone works here).
+function expectedWage(town, profile) {
+  return typicalWage(town) ?? profile.baseWage;
+}
+
+// A number for a sentence: whole above 10, otherwise to one decimal place ("12", "2.5").
+function roundForText(x) {
+  if (x >= 10) return Math.round(x).toString();
+  return (Math.round(x * 10) / 10).toString();
+}
+
 // The most a business will pay each worker: (1 − keepShare) of what each brings in, so it keeps a margin for bad days.
-// What they bring in = what it expects to sell a day × its margin before wages, shared over the staff it wants. An exporter can sell everything they make (at the export price); a business selling in
-// town only what its customers want (served + sold out), and a new one goes by the demand it expected when it opened
-// until it has a month of its own figures.
-const n1c=x=>x>=10?Math.round(x).toString():(Math.round(x*10)/10).toString();
+// What they bring in = what it expects to sell a day × its margin before wages, shared over the staff it wants.
+// An exporter can sell everything they make (at the export price). A business selling in town sells only what its
+// customers want (served + sold out); a new one goes by the demand it expected when it opened until it has a month of
+// its own figures.
 function maxWageOf(S,f,staffCount){
   const R=recipeOf(f), c=f.cost; if(!c || !(R.labour>0)) return Infinity;
   const nonLabour=c.total-(c.parts.labour||0), perWorker=(f.eff||f.speed||1)/R.labour, n=staffCount||Math.max(1,f.wanted,staffOf(S,f).length);
@@ -48,7 +84,7 @@ function firmDecisions(S,f){
     }
     // a business with no staff at all, when the only way to find someone is to tempt them from another job (nobody is out of
     // work and there's no free home for a newcomer), offers a premium over the town's median wage, if it can afford it
-    if(staff.length===0 && !households(S).some(h=>!h.job) && !freeHomes(S).length){
+    if(staff.length===0 && !unemployedCount(S)>0 && !freeHomes(S).length){
       const w=households(S).filter(h=>h.job&&S.byId[h.job]).map(h=>S.byId[h.job].wage).sort((a,b)=>a-b);
       const offer=Math.min(maxWageOf(S,f), (w.length?w[Math.floor(w.length/2)]:f.wage)*(1+Wg.poachPremium));
       if(offer>f.wage*1.001){ f.wage=offer; decide(S,f,`Offering $${f.wage.toFixed(0)} a worker-day to tempt someone from another job`); } }
@@ -97,7 +133,7 @@ function firmDecisions(S,f){
       if(!isExporter(f)) why=`${staff.length-1} staff can make the ${Math.round(town)} a day customers buy`;
       else {
         const wp=worldBuyPrice(S,makesOf(f),f.quality)??0, inputs=f.exportInputs??0, worth=Math.max(0,wp-inputs)*perW;
-        if(worth<f.wage) why=`the last worker's ${n1c(perW)} a day would only be exported, worth $${Math.round(worth)} after inputs, less than the $${Math.round(f.wage)} wage`;
+        if(worth<f.wage) why=`the last worker's ${roundForText(perW)} a day would only be exported, worth $${Math.round(worth)} after inputs, less than the $${Math.round(f.wage)} wage`;
       }
     }
     if(why && rng()<P.layoffs.dailyChance){
@@ -120,7 +156,7 @@ function firmDecisions(S,f){
   }
   f.status = !f.open ? 'Closed'
     : staff.length===0 ? 'No staff, so it can’t make anything'
-    : f.wanted>staff.length ? (households(S).some(h=>!h.job)||freeHomes(S).length ? 'Hiring' : 'Wants to hire, but no one is free and there are no empty homes')
+    : f.wanted>staff.length ? (unemployedCount(S)>0||freeHomes(S).length ? 'Hiring' : 'Wants to hire, but no one is free and there are no empty homes')
     : f.profitEMA<0 ? 'Losing money' : 'Making money';
 }
 

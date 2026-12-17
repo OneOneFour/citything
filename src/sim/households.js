@@ -8,7 +8,7 @@ function householdDay(S,h,room){
   n.shelter=takeShelter(S,h,home);
   for(const s of SERVICES){ const b=buyService(S,h.id,s,1); n[s]={units:b.units, level:b.units, price:b.units>0?b.cost/b.units:0, localShare:b.units>0?b.local/b.units:0}; }
   const wage=h.job?S.byId[h.job].wage:0;
-  h.incomeEMA+=(wage+sumCat(h.inT,'dividends')+sumCat(h.inT,'shelter')-h.incomeEMA)/P.pricing.averagingDays;
+  h.incomeEMA+=(wage+categoryTotal(h.inByCategory,'dividends')+categoryTotal(h.inByCategory,'shelter')-h.incomeEMA)/P.pricing.averagingDays;
   n.food=eat(S,h,home,room);
   h.needs=n;
   // basic wellbeing: the five basic needs (food = its portions, by quality); then a share of contentment (the other wants)
@@ -50,8 +50,7 @@ function householdDecisions(S,h){
   }
   // out of work for a while: each day a chance to leave town (taking any cash and leaving any debt), higher the less of a
   // cushion their savings give them. Owners (of an open business, or of homes they rent out) live off that and stay.
-  const isOwner=S.nodes.some(m=>!m.gone && ((m.kind==='firm'&&m.open&&m.owner===h.id) || (m.kind==='residence'&&m.tenure==='rent'&&m.landlord===h.id)));
-  if(!h.job && !isOwner && h.unempDays>M.leaving.graceDays && rng()<leaveChance(h)){
+  if(!h.job && !isOwner(S,h) && h.unempDays>M.leaving.graceDays && rng()<leaveChance(h)){
     h.gone=true;
     if(h.cash>0) pay(S,h.id,'world',h.cash,'leaves'); else pay(S,'world',h.id,-h.cash,'debt written off');
     decide(S,h,`Left town: out of work for ${h.unempDays} days, with ${Math.round(wealth(h)/livingCost(h))} days of savings`);

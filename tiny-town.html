@@ -465,6 +465,63 @@ const maxWorkersOf=f=>{ const R=recipeOf(f); return f.profile.size && R.labour>0
 const qualityGood=(quality,g)=>quality?`${qualityLabel(quality)} ${GOODS[g].label.toLowerCase()}`:GOODS[g].label.toLowerCase();
 const kindLabel=(quality,g,spec)=>qualityGood(quality,g)+(spec?` (${SPECS[spec].label.toLowerCase()})`:'');
 
+// entities.js: The things in a town, as classes. Every node shares Entity (an id, a name, cash, flows and a decision log);
+// Household, Business, Home and Outside add their own defaults. `kind` stays a plain field ('household', 'firm',
+// 'residence', 'world') because the page and the config files use it.
+//
+// TRACKED fields are the ones the town's queries depend on (who works where, who lives where, which businesses are open,
+// how many staff they want, what they pay, who owns what). Setting one to a new value tells the town's index, which drops
+// its cached query results (queries.js). So queries are computed once per change instead of once per call, and code can
+// keep assigning `h.job = f.id` as before.
+
+const TRACKED_FIELDS = ['job', 'home', 'gone', 'open', 'wanted', 'wage', 'owner', 'landlord'];
+
+class Entity {
+  constructor(index) {
+    Object.defineProperty(this, '_index', { value: index, writable: true, enumerable: false });
+  }
+  // a new value for a tracked field invalidates the cached queries
+  _set(field, value) {
+    const k = '_' + field;
+    if (this[k] === value) return;
+    this[k] = value;
+    if (this._index) this._index.invalidate();
+  }
+}
+for (const field of TRACKED_FIELDS) {
+  Object.defineProperty(Entity.prototype, field, {
+    get() { return this['_' + field]; },
+    set(v) { this._set(field, v); },
+  });
+}
+
+class Household extends Entity {}
+class Business extends Entity {}
+class Home extends Entity {}
+class Outside extends Entity {}
+const ENTITY_CLASSES = { household: Household, firm: Business, residence: Home, world: Outside };
+
+// Create a node of the right class from a plain description ({kind, ...}) and give it the fields every node has.
+function makeEntity(index, props) {
+  const Cls = ENTITY_CLASSES[props.kind];
+  if (!Cls) throw new Error(`Unknown kind of node: "${props.kind}"`);
+  const e = new Cls(index);
+  Object.assign(e, props);
+  return e;
+}
+
+// The town's index: cached results of queries over its nodes, dropped whenever a node is added or a tracked field changes.
+class TownIndex {
+  constructor() { this.cache = new Map(); }
+  invalidate() { this.cache.clear(); }
+  // the cached value for key, computing it if there's none since the last change
+  get(key, compute) {
+    let v = this.cache.get(key);
+    if (v === undefined) { v = compute(); this.cache.set(key, v); }
+    return v;
+  }
+}
+
 // world.js: The outside world: outside prices (drifting indices, haulage, the town's own pull on them) and their daily drift.
 
 // --- the outside world
@@ -503,7 +560,9 @@ function createSim(seed,townKey){
   const S={ town:TOWN, day:0, nodes:[], byId:{}, rng, log:[], culture:newCulture(), transfers:[], goods:[], history:[], nextId:1, world:W, worldHist:[], 
             worldToday:{in:{},out:{}}, priceHist:[], nameUse:{}, avail:{}, svcPrice:{}, svcSellers:{}, svcDemand:{}, svcDemandT:{} };
   for(const g of SERVICES){ S.avail[g]=1; S.svcPrice[g]=worldSellPrice(S,g)??10; S.svcSellers[g]=[]; S.svcDemandT[g]=0; }
-  S.add=o=>{ o.id=o.id||('n'+(S.nextId++)); o.cash=o.cash??0; o.inE={}; o.outE={}; o.inT={}; o.outT={}; o.decisions=[]; S.nodes.push(o); S.byId[o.id]=o; return o; };
+  S.index=new TownIndex();
+  S.add=o=>{ const n=makeEntity(S.index,o); n.id=n.id||('n'+(S.nextId++)); n.cash=n.cash??0; resetFlows(n); n.inE={}; n.outE={}; n.decisions=[];
+             S.nodes.push(n); S.byId[n.id]=n; S.index.invalidate(); return n; };
   S.add({id:'world', kind:'world', name:'Outside world', emoji:'🌍', x:0.93, y:0.5, cash:Infinity});
 
   const ref={}, homes={};
@@ -608,105 +667,372 @@ function newHousehold(S,home,job,cash){
 }
 
 // queries.js: Queries over the town (households, firms, staff, vacancies, free homes), the event log, and input prices.
+//
+// Every query is cached in the town's index until a node is added or a tracked field changes (entities.js), so asking
+// again is free. Results that callers may sort or edit (staff, vacancies, free homes) are handed out as copies. The
+// others are shared, so callers must not change them in place.
 
-const households=S=>S.nodes.filter(n=>n.kind==='household'&&!n.gone);
-const firms=S=>S.nodes.filter(n=>n.kind==='firm'&&!n.gone);
-const residences=S=>S.nodes.filter(n=>n.kind==='residence');
-const rentals=S=>S.nodes.filter(n=>n.kind==='residence'&&n.tenure==='rent');
-const sellers=S=>S.nodes.filter(n=>(n.kind==='firm'&&isOpen(n))||(n.kind==='residence'&&n.tenure==='rent'));
-const sectorFirms=(S,sec)=>firms(S).filter(f=>f.sector===sec&&f.open);
-const staffOf=(S,f)=>households(S).filter(h=>h.job===f.id);
-const isOpen=f=>f&&f.kind==='firm'&&f.open&&!f.gone;
-const isService=f=>f.kind==='firm'&&!!SECTORS[f.sector].service;
-const occupants=(S,r)=>households(S).filter(h=>h.home===r.id).length;
-const vacancies=S=>firms(S).filter(f=>isOpen(f)&&f.wanted>staffOf(S,f).length);
-const freeHomes=S=>rentals(S).filter(r=>occupants(S,r)<r.cap);
-const wealth=h=>h.cash+(h.bank||0);
-const localInvestor=(S,amt)=>households(S).filter(h=>wealth(h)>=amt).sort((a,b)=>wealth(b)-wealth(a))[0];
-function townMoney(S){ let t=0; for(const n of S.nodes) if(n.kind!=='world'&&!n.gone) t+=n.cash; return t; }
+const NO_NODES = Object.freeze([]);
 
-function log(S,msg,tone){ S.log.unshift({day:S.day,msg,tone:tone||'note'}); if(S.log.length>80) S.log.pop(); }
-function decide(S,n,text){ n.decisions.unshift({day:S.day,text}); if(n.decisions.length>20) n.decisions.pop(); }
-
-// how much of an ordered qualityless input actually arrives today
-const availabilityOf=(S,g)=> SERVICES.includes(g) ? S.avail[g] : 1;
-// what a unit of a qualityless input costs today: for utilities, the blend of local and imported supply; otherwise the world price
-const inputPrice=(S,g)=> SERVICES.includes(g) ? S.svcPrice[g] : worldSellPrice(S,g);
-
-// every price list for a good, quality by quality: who sells it in town, and what the outside world charges
-function priceLadder(S,g){
-  const qualities=GOODS[g].hasQuality ? QUALITY_KEYS : [null];
-  return qualities.map(t=>({quality:t,
-    sellers:sellers(S).filter(n=>makesOf(n)===g && n.quality===t).map(n=>({id:n.id, price:n.price})).sort((a,b)=>a.price-b.price),
-    world:worldSellPrice(S,g,t), worldBuys:worldBuyPrice(S,g,t)})).filter(r=>r.sellers.length||r.world!=null||r.worldBuys!=null);
+function cachedQuery(town, key, compute) {
+  return town.index.get(key, compute);
 }
 
-// ledger.js: Money and goods: pay() is the only place money moves, so it is conserved. Also each node's 30-day averages of its flows.
-
-// The only place money moves. Flows are recorded on both ends as 'category|counterparty' for the inspector and the 30-day averages.
-function pay(S,from,to,amt,cat){
-  if(!(amt>0)) return 0;
-  const a=S.byId[from], b=S.byId[to];
-  if(a.kind!=='world') a.cash-=amt;
-  if(b.kind!=='world') b.cash+=amt;
-  b.inT[cat+'|'+from]=(b.inT[cat+'|'+from]||0)+amt;
-  a.outT[cat+'|'+to]=(a.outT[cat+'|'+to]||0)+amt;
-  if(from==='world') S.worldToday.in[cat]=(S.worldToday.in[cat]||0)+amt;
-  if(to==='world') S.worldToday.out[cat]=(S.worldToday.out[cat]||0)+amt;
-  S.transfers.push({from,to,amt,cat});
-  return amt;
-}
-// bring savings back from the bank out of town (that money re-enters the town)
-function withdraw(S,h,amt){
-  const x=Math.min(h.bank||0, amt);
-  if(x>0){ h.bank-=x; pay(S,'world',h.id,x,'savings withdrawn'); }
-}
-// spend from cash, drawing on bank savings if needed
-function spend(S,h,to,amt,cat){
-  if(h.cash<amt) withdraw(S,h,amt-h.cash);
-  return pay(S,h.id,to,amt,cat);
-}
-// goods movements are only recorded (for drawing); they carry no money. quality is null for goods without a quality.
-function ship(S,from,to,good,units,quality){ if(units>0.001) S.goods.push({from,to,good,units,quality}); }
-// one purchase: units of a good at a unit price, money one way and goods the other
-function trade(S,seller,buyer,good,units,price,quality){
-  if(units<=0) return 0;
-  const paid=pay(S,buyer,seller,units*price,good);
-  ship(S,seller,buyer,good,units,quality);
-  return paid;
-}
-// a sale by a town seller: the trade, plus the seller's daily tallies of units served and revenue
-function sell(S,seller,buyer,good,units,price,quality){
-  const paid=trade(S,seller.id,buyer,good,units,price,quality);
-  seller.servedT+=units; seller.revT+=units*price;
-  return paid;
-}
-
-// --- 30-day averages of every flow, and of each seller's profit, revenue, units served, capacity and demand it couldn't meet
-// While a node is younger than the window these are plain averages of the days so far, so nothing starts out at zero.
-function updateAverages(S,n){
-  n.days=(n.days||0)+1;
-  const D=Math.min(P.pricing.averagingDays, n.days);
-  for(const side of ['in','out']){
-    const E=n[side+'E'], T=n[side+'T'];
-    for(const k of new Set([...Object.keys(E),...Object.keys(T)])) E[k]=(E[k]||0)+((T[k]||0)-(E[k]||0))/D;
+// Items grouped by a key, keeping their order: a Map from key to a list of items.
+function groupBy(items, keyOf) {
+  const groups = new Map();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (groups.has(key)) {
+      groups.get(key).push(item);
+    } else {
+      groups.set(key, [item]);
+    }
   }
-  if(isOpen(n) || (n.kind==='residence'&&n.tenure==='rent')){
-    const profit = n.kind==='residence' ? (n.revT||0) - (n.upkeepT||0)
-                 : sum(n.inT)-sum(n.outT)+sumCat(n.outT,'dividends')-sumCat(n.inT,'investment')-sumCat(n.inT,'debt written off')-sumCat(n.inT,'debts paid');
-    n.profitEMA+=(profit-n.profitEMA)/D;
-    n.revEMA+=((n.revT||0)-n.revEMA)/D;
-    const cap = n.kind==='residence' ? n.cap : (isFinite(n.capT)?n.capT:Infinity);
-    n.servedEMA+=((n.servedT||0)-n.servedEMA)/D;
-    n.exportEMA=(n.exportEMA||0)+((n.exportT||0)-(n.exportEMA||0))/D;      // the part of servedEMA that went abroad
-    n.capEMA = isFinite(cap) ? n.capEMA+(cap-n.capEMA)/D : Infinity;
+  return groups;
+}
+
+// --- the town's nodes, by kind
+
+function households(town) {
+  return cachedQuery(town, 'households', function () {
+    return town.nodes.filter(node => node.kind === 'household' && !node.gone);
+  });
+}
+
+function firms(town) {
+  return cachedQuery(town, 'firms', function () {
+    return town.nodes.filter(node => node.kind === 'firm' && !node.gone);
+  });
+}
+
+function residences(town) {
+  return cachedQuery(town, 'residences', function () {
+    return town.nodes.filter(node => node.kind === 'residence');
+  });
+}
+
+function rentals(town) {
+  return cachedQuery(town, 'rentals', function () {
+    return residences(town).filter(home => home.tenure === 'rent');
+  });
+}
+
+// everyone who sells something: open businesses and rented homes
+function sellers(town) {
+  return cachedQuery(town, 'sellers', function () {
+    return town.nodes.filter(function (node) {
+      const openBusiness = node.kind === 'firm' && isOpen(node);
+      const rentedHome = node.kind === 'residence' && node.tenure === 'rent';
+      return openBusiness || rentedHome;
+    });
+  });
+}
+
+function isOpen(business) {
+  return Boolean(business && business.kind === 'firm' && business.open && !business.gone);
+}
+
+function isService(business) {
+  return business.kind === 'firm' && Boolean(SECTORS[business.sector].service);
+}
+
+// the open businesses of one sector
+function sectorFirms(town, sector) {
+  const bySector = cachedQuery(town, 'bySector', function () {
+    const openFirms = firms(town).filter(business => business.open);
+    return groupBy(openFirms, business => business.sector);
+  });
+  return bySector.get(sector) || NO_NODES;
+}
+
+// --- jobs and homes
+
+// households grouped by the business they work at, in household order
+function staffByFirm(town) {
+  return cachedQuery(town, 'staff', function () {
+    const employed = households(town).filter(household => household.job);
+    return groupBy(employed, household => household.job);
+  });
+}
+
+function staffCount(town, business) {
+  const staff = staffByFirm(town).get(business.id);
+  return staff ? staff.length : 0;
+}
+
+// a copy: callers may edit the list
+function staffOf(town, business) {
+  const staff = staffByFirm(town).get(business.id);
+  return staff ? staff.slice() : [];
+}
+
+function occupants(town, home) {
+  const byHome = cachedQuery(town, 'occupants', function () {
+    return groupBy(households(town), household => household.home);
+  });
+  const living = byHome.get(home.id);
+  return living ? living.length : 0;
+}
+
+// open businesses that want more staff than they have (a copy: callers sort it)
+function vacancies(town) {
+  const hiring = cachedQuery(town, 'vacancies', function () {
+    return firms(town).filter(business => isOpen(business) && business.wanted > staffCount(town, business));
+  });
+  return hiring.slice();
+}
+
+// rented homes with room for another household (a copy: callers sort it)
+function freeHomes(town) {
+  const free = cachedQuery(town, 'freeHomes', function () {
+    return rentals(town).filter(home => occupants(town, home) < home.cap);
+  });
+  return free.slice();
+}
+
+function unemployedCount(town) {
+  return cachedQuery(town, 'unemployed', function () {
+    return households(town).filter(household => !household.job).length;
+  });
+}
+
+// Does this household own an open business, or homes it rents out? Owners live off that, so they never leave town for
+// want of a job.
+function isOwner(town, household) {
+  const owners = cachedQuery(town, 'owners', function () {
+    const ids = new Set();
+    for (const node of town.nodes) {
+      if (node.gone) continue;
+      if (node.kind === 'firm' && node.open) ids.add(node.owner);
+      if (node.kind === 'residence' && node.tenure === 'rent') ids.add(node.landlord);
+    }
+    return ids;
+  });
+  return owners.has(household.id);
+}
+
+// --- money
+
+function wealth(household) {
+  return household.cash + (household.bank || 0);
+}
+
+// the richest household with at least this much money, if any
+function localInvestor(town, amount) {
+  const candidates = households(town).filter(household => wealth(household) >= amount);
+  candidates.sort((a, b) => wealth(b) - wealth(a));
+  return candidates[0];
+}
+
+// all the money held in town (the outside world and anyone who has left don't count)
+function townMoney(town) {
+  let total = 0;
+  for (const node of town.nodes) {
+    if (node.kind !== 'world' && !node.gone) total += node.cash;
+  }
+  return total;
+}
+
+// --- the town's event log, and each node's own decision log
+
+function log(town, message, tone) {
+  town.log.unshift({ day: town.day, msg: message, tone: tone || 'note' });
+  if (town.log.length > 80) town.log.pop();
+}
+
+function decide(town, node, text) {
+  node.decisions.unshift({ day: town.day, text: text });
+  if (node.decisions.length > 20) node.decisions.pop();
+}
+
+// --- inputs without a quality
+
+// how much of an ordered input without a quality actually arrives today (utilities can fall short)
+function availabilityOf(town, good) {
+  if (SERVICES.includes(good)) return town.avail[good];
+  return 1;
+}
+
+// what a unit of an input without a quality costs today: for utilities, the blend of local and imported supply;
+// otherwise the outside price
+function inputPrice(town, good) {
+  if (SERVICES.includes(good)) return town.svcPrice[good];
+  return worldSellPrice(town, good);
+}
+
+// Every price list for a good, quality by quality: who sells it in town (cheapest first), and what the outside world
+// charges and pays. Qualities that nobody trades are left out.
+function priceLadder(town, good) {
+  const qualities = GOODS[good].hasQuality ? QUALITY_KEYS : [null];
+  const ladder = [];
+  for (const quality of qualities) {
+    const sellersOfThis = sellers(town)
+      .filter(node => makesOf(node) === good && node.quality === quality)
+      .map(node => ({ id: node.id, price: node.price }))
+      .sort((a, b) => a.price - b.price);
+    const row = {
+      quality: quality,
+      sellers: sellersOfThis,
+      world: worldSellPrice(town, good, quality),
+      worldBuys: worldBuyPrice(town, good, quality),
+    };
+    if (row.sellers.length || row.world != null || row.worldBuys != null) ladder.push(row);
+  }
+  return ladder;
+}
+
+// ledger.js: Money and goods. pay() is the only place money moves, so money is conserved. Also each node's 30-day
+// averages of its flows.
+//
+// Each node records today's flows twice:
+//   inT / outT                   keyed 'category|counterparty' ('wages|n12'), for the inspector's ledger
+//   inByCategory / outByCategory category → counterparty → amount, so the total of one category is quick to find
+// At the end of the day they fold into the 30-day averages (inE / outE) and start again.
+
+// Start a node's flows for a new day.
+function resetFlows(node) {
+  node.inT = {};
+  node.outT = {};
+  node.inByCategory = {};
+  node.outByCategory = {};
+}
+
+function addFlow(flows, byCategory, category, counterparty, amount) {
+  const key = category + '|' + counterparty;
+  flows[key] = (flows[key] || 0) + amount;
+  if (!byCategory[category]) byCategory[category] = {};
+  const counterparties = byCategory[category];
+  counterparties[counterparty] = (counterparties[counterparty] || 0) + amount;
+}
+
+// The total of one category of today's flows, e.g. categoryTotal(household.inByCategory, 'dividends').
+function categoryTotal(byCategory, category) {
+  const counterparties = byCategory[category];
+  if (!counterparties) return 0;
+  let total = 0;
+  for (const counterparty in counterparties) total += counterparties[counterparty];
+  return total;
+}
+
+// The only place money moves. The outside world ('world') has unlimited cash, so only town nodes' cash changes.
+function pay(town, fromId, toId, amount, category) {
+  if (!(amount > 0)) return 0;
+  const payer = town.byId[fromId];
+  const payee = town.byId[toId];
+  if (payer.kind !== 'world') payer.cash -= amount;
+  if (payee.kind !== 'world') payee.cash += amount;
+  addFlow(payee.inT, payee.inByCategory, category, fromId, amount);
+  addFlow(payer.outT, payer.outByCategory, category, toId, amount);
+  if (fromId === 'world') town.worldToday.in[category] = (town.worldToday.in[category] || 0) + amount;
+  if (toId === 'world') town.worldToday.out[category] = (town.worldToday.out[category] || 0) + amount;
+  town.transfers.push({ from: fromId, to: toId, amt: amount, cat: category });
+  return amount;
+}
+
+// Bring savings back from the bank out of town (that money re-enters the town).
+function withdraw(town, household, amount) {
+  const taken = Math.min(household.bank || 0, amount);
+  if (taken > 0) {
+    household.bank -= taken;
+    pay(town, 'world', household.id, taken, 'savings withdrawn');
+  }
+}
+
+// Spend from cash, drawing on bank savings if needed.
+function spend(town, household, toId, amount, category) {
+  if (household.cash < amount) withdraw(town, household, amount - household.cash);
+  return pay(town, household.id, toId, amount, category);
+}
+
+// Goods movements are only recorded (for drawing); they carry no money. quality is null for goods without a quality.
+function ship(town, fromId, toId, good, units, quality) {
+  if (units > 0.001) town.goods.push({ from: fromId, to: toId, good: good, units: units, quality: quality });
+}
+
+// One purchase: units of a good at a unit price, money one way and goods the other.
+function trade(town, sellerId, buyerId, good, units, price, quality) {
+  if (units <= 0) return 0;
+  const paid = pay(town, buyerId, sellerId, units * price, good);
+  ship(town, sellerId, buyerId, good, units, quality);
+  return paid;
+}
+
+// A sale by a town seller: the trade, plus the seller's daily tallies of units served and revenue.
+function sell(town, seller, buyerId, good, units, price, quality) {
+  const paid = trade(town, seller.id, buyerId, good, units, price, quality);
+  seller.servedT += units;
+  seller.revT += units * price;
+  return paid;
+}
+
+// A 30-day flow average (in $ a day) below this, with no flow today, is dropped. Only the inspector reads these averages.
+const FADED_FLOW = 0.005;
+
+// One day's step of a moving average over `days` days.
+function movingAverage(average, today, days) {
+  return average + (today - average) / days;
+}
+
+// --- 30-day averages of every flow, and of each seller's profit, revenue, units served, capacity and the demand it
+// couldn't meet. While a node is younger than the window these are plain averages of the days so far, so nothing starts
+// out at zero.
+function updateAverages(town, node) {
+  node.days = (node.days || 0) + 1;
+  const days = Math.min(P.pricing.averagingDays, node.days);
+
+  for (const side of ['in', 'out']) {
+    const averages = node[side + 'E'];
+    const today = node[side + 'T'];
+    const keys = new Set([...Object.keys(averages), ...Object.keys(today)]);
+    for (const key of keys) {
+      const average = movingAverage(averages[key] || 0, today[key] || 0, days);
+      // a flow that has stopped fades out; once under half a cent a day it's dropped, so the lists don't grow forever
+      if (!(key in today) && Math.abs(average) < FADED_FLOW) delete averages[key];
+      else averages[key] = average;
+    }
+  }
+
+  const isSeller = isOpen(node) || (node.kind === 'residence' && node.tenure === 'rent');
+  if (isSeller) {
+    let profit;
+    if (node.kind === 'residence') {
+      profit = (node.revT || 0) - (node.upkeepT || 0);
+    } else {
+      // money in minus money out, leaving out what goes to or comes from the owner (dividends, investment, debts)
+      profit = sum(node.inT) - sum(node.outT)
+        + categoryTotal(node.outByCategory, 'dividends')
+        - categoryTotal(node.inByCategory, 'investment')
+        - categoryTotal(node.inByCategory, 'debt written off')
+        - categoryTotal(node.inByCategory, 'debts paid');
+    }
+    node.profitEMA = movingAverage(node.profitEMA, profit, days);
+    node.revEMA = movingAverage(node.revEMA, node.revT || 0, days);
+    node.servedEMA = movingAverage(node.servedEMA, node.servedT || 0, days);
+    node.exportEMA = movingAverage(node.exportEMA || 0, node.exportT || 0, days);   // the part of servedEMA that went abroad
+
+    let capacity;
+    if (node.kind === 'residence') capacity = node.cap;
+    else capacity = isFinite(node.capT) ? node.capT : Infinity;
+    node.capEMA = isFinite(capacity) ? movingAverage(node.capEMA, capacity, days) : Infinity;
+
     // sold out = customers turned away while making all it could (a shop that planned too little isn't sold out)
-    n.unmetEMA+=((n.atCap!==false?(n.unmetT||0):0)-n.unmetEMA)/D;
-    n.wasteEMA=(n.wasteEMA||0)+((n.wasteT||0)-(n.wasteEMA||0))/D;
-    if(n.demEMA!=null){ const d=(n.servedT||0)+(n.unmetT||0); n.demEMA+=(d-n.demEMA)/7; n.demVar+=((d-n.demEMA)**2-n.demVar)/14; }
+    const soldOutToday = node.atCap !== false ? (node.unmetT || 0) : 0;
+    node.unmetEMA = movingAverage(node.unmetEMA, soldOutToday, days);
+    node.wasteEMA = movingAverage(node.wasteEMA || 0, node.wasteT || 0, days);
+
+    // shops' demand forecast: a week's average of customers (served or turned away), and its spread
+    if (node.demEMA != null) {
+      const demand = (node.servedT || 0) + (node.unmetT || 0);
+      node.demEMA = movingAverage(node.demEMA, demand, 7);
+      node.demVar = movingAverage(node.demVar, (demand - node.demEMA) ** 2, 14);
+    }
   }
-  n.yIn=n.inT; n.yOut=n.outT;                       // yesterday's flows, for the inspector's ledger
-  n.inT={}; n.outT={};
+
+  // yesterday's flows, for the inspector's ledger
+  node.yIn = node.inT;
+  node.yOut = node.outT;
+  resetFlows(node);
 }
 
 // choice.js: Choosing a place: appeal (price, quality, taste), and each household's usual shop or restaurant.
@@ -1021,7 +1347,7 @@ function householdDay(S,h,room){
   n.shelter=takeShelter(S,h,home);
   for(const s of SERVICES){ const b=buyService(S,h.id,s,1); n[s]={units:b.units, level:b.units, price:b.units>0?b.cost/b.units:0, localShare:b.units>0?b.local/b.units:0}; }
   const wage=h.job?S.byId[h.job].wage:0;
-  h.incomeEMA+=(wage+sumCat(h.inT,'dividends')+sumCat(h.inT,'shelter')-h.incomeEMA)/P.pricing.averagingDays;
+  h.incomeEMA+=(wage+categoryTotal(h.inByCategory,'dividends')+categoryTotal(h.inByCategory,'shelter')-h.incomeEMA)/P.pricing.averagingDays;
   n.food=eat(S,h,home,room);
   h.needs=n;
   // basic wellbeing: the five basic needs (food = its portions, by quality); then a share of contentment (the other wants)
@@ -1063,8 +1389,7 @@ function householdDecisions(S,h){
   }
   // out of work for a while: each day a chance to leave town (taking any cash and leaving any debt), higher the less of a
   // cushion their savings give them. Owners (of an open business, or of homes they rent out) live off that and stay.
-  const isOwner=S.nodes.some(m=>!m.gone && ((m.kind==='firm'&&m.open&&m.owner===h.id) || (m.kind==='residence'&&m.tenure==='rent'&&m.landlord===h.id)));
-  if(!h.job && !isOwner && h.unempDays>M.leaving.graceDays && rng()<leaveChance(h)){
+  if(!h.job && !isOwner(S,h) && h.unempDays>M.leaving.graceDays && rng()<leaveChance(h)){
     h.gone=true;
     if(h.cash>0) pay(S,h.id,'world',h.cash,'leaves'); else pay(S,'world',h.id,-h.cash,'debt written off');
     decide(S,h,`Left town: out of work for ${h.unempDays} days, with ${Math.round(wealth(h)/livingCost(h))} days of savings`);
@@ -1502,19 +1827,55 @@ function bestQuality(S,sector,profile){
 
 // business.js: Businesses' slow decisions: wages, hiring, layoffs, closing, and new businesses opening.
 
-// Wages in town today: the lowest any business pays (with staff), the typical (median) wage a worker earns, and the offer a
-// new business starts at: startBelowLowest under the lowest wage in town. When people are out of work those jobs fill at
-// that offer, so wages drift down; when nobody takes them, the offer rises in steps.
-function lowestWage(S){ let m=Infinity; for(const f of firms(S)) if(isOpen(f) && staffOf(S,f).length) m=Math.min(m,f.wage); return isFinite(m)?m:null; }
-function typicalWage(S){ const w=households(S).filter(h=>h.job&&S.byId[h.job]).map(h=>S.byId[h.job].wage).sort((a,b)=>a-b); return w.length?w[w.length>>1]:null; }
-const startingOffer=S=>{ const m=lowestWage(S); return m==null?null:m*(1-P.wages.startBelowLowest); };
-// what a new business expects to end up paying: the town's typical wage (its sector's base wage until anyone works here)
-const expectedWage=(S,pf)=>typicalWage(S)??pf.baseWage;
+// The lowest wage any business in town pays (counting only businesses with staff), or null if nobody works here.
+function lowestWage(town) {
+  return cachedQuery(town, 'lowestWage', function () {
+    let lowest = Infinity;
+    for (const business of firms(town)) {
+      if (isOpen(business) && staffCount(town, business) > 0) lowest = Math.min(lowest, business.wage);
+    }
+    return isFinite(lowest) ? lowest : null;
+  });
+}
+
+// The typical (median) wage a worker in town earns, or null if nobody works here.
+function typicalWage(town) {
+  return cachedQuery(town, 'typicalWage', function () {
+    const wages = [];
+    for (const household of households(town)) {
+      const employer = household.job && town.byId[household.job];
+      if (employer) wages.push(employer.wage);
+    }
+    if (!wages.length) return null;
+    wages.sort((a, b) => a - b);
+    return wages[Math.floor(wages.length / 2)];
+  });
+}
+
+// What a new business offers at first: startBelowLowest under the lowest wage in town. When people are out of work
+// those jobs fill at that offer, so wages drift down; when nobody takes them, the offer rises in steps.
+function startingOffer(town) {
+  const lowest = lowestWage(town);
+  if (lowest == null) return null;
+  return lowest * (1 - P.wages.startBelowLowest);
+}
+
+// What a new business expects to end up paying: the town's typical wage (its sector's base wage until anyone works here).
+function expectedWage(town, profile) {
+  return typicalWage(town) ?? profile.baseWage;
+}
+
+// A number for a sentence: whole above 10, otherwise to one decimal place ("12", "2.5").
+function roundForText(x) {
+  if (x >= 10) return Math.round(x).toString();
+  return (Math.round(x * 10) / 10).toString();
+}
+
 // The most a business will pay each worker: (1 − keepShare) of what each brings in, so it keeps a margin for bad days.
-// What they bring in = what it expects to sell a day × its margin before wages, shared over the staff it wants. An exporter can sell everything they make (at the export price); a business selling in
-// town only what its customers want (served + sold out), and a new one goes by the demand it expected when it opened
-// until it has a month of its own figures.
-const n1c=x=>x>=10?Math.round(x).toString():(Math.round(x*10)/10).toString();
+// What they bring in = what it expects to sell a day × its margin before wages, shared over the staff it wants.
+// An exporter can sell everything they make (at the export price). A business selling in town sells only what its
+// customers want (served + sold out); a new one goes by the demand it expected when it opened until it has a month of
+// its own figures.
 function maxWageOf(S,f,staffCount){
   const R=recipeOf(f), c=f.cost; if(!c || !(R.labour>0)) return Infinity;
   const nonLabour=c.total-(c.parts.labour||0), perWorker=(f.eff||f.speed||1)/R.labour, n=staffCount||Math.max(1,f.wanted,staffOf(S,f).length);
@@ -1550,7 +1911,7 @@ function firmDecisions(S,f){
     }
     // a business with no staff at all, when the only way to find someone is to tempt them from another job (nobody is out of
     // work and there's no free home for a newcomer), offers a premium over the town's median wage, if it can afford it
-    if(staff.length===0 && !households(S).some(h=>!h.job) && !freeHomes(S).length){
+    if(staff.length===0 && !unemployedCount(S)>0 && !freeHomes(S).length){
       const w=households(S).filter(h=>h.job&&S.byId[h.job]).map(h=>S.byId[h.job].wage).sort((a,b)=>a-b);
       const offer=Math.min(maxWageOf(S,f), (w.length?w[Math.floor(w.length/2)]:f.wage)*(1+Wg.poachPremium));
       if(offer>f.wage*1.001){ f.wage=offer; decide(S,f,`Offering $${f.wage.toFixed(0)} a worker-day to tempt someone from another job`); } }
@@ -1599,7 +1960,7 @@ function firmDecisions(S,f){
       if(!isExporter(f)) why=`${staff.length-1} staff can make the ${Math.round(town)} a day customers buy`;
       else {
         const wp=worldBuyPrice(S,makesOf(f),f.quality)??0, inputs=f.exportInputs??0, worth=Math.max(0,wp-inputs)*perW;
-        if(worth<f.wage) why=`the last worker's ${n1c(perW)} a day would only be exported, worth $${Math.round(worth)} after inputs, less than the $${Math.round(f.wage)} wage`;
+        if(worth<f.wage) why=`the last worker's ${roundForText(perW)} a day would only be exported, worth $${Math.round(worth)} after inputs, less than the $${Math.round(f.wage)} wage`;
       }
     }
     if(why && rng()<P.layoffs.dailyChance){
@@ -1622,7 +1983,7 @@ function firmDecisions(S,f){
   }
   f.status = !f.open ? 'Closed'
     : staff.length===0 ? 'No staff, so it can’t make anything'
-    : f.wanted>staff.length ? (households(S).some(h=>!h.job)||freeHomes(S).length ? 'Hiring' : 'Wants to hire, but no one is free and there are no empty homes')
+    : f.wanted>staff.length ? (unemployedCount(S)>0||freeHomes(S).length ? 'Hiring' : 'Wants to hire, but no one is free and there are no empty homes')
     : f.profitEMA<0 ? 'Losing money' : 'Making money';
 }
 

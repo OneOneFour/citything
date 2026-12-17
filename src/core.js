@@ -14,28 +14,100 @@
 //      businesses: the lowest cost per unit of output, yield included           (materialSources)
 //  • Money moves only through pay(), so it is conserved; it enters or leaves town only via the World node.
 //
-// The simulation lives in src/sim/, one file per part, listed in load order in src/sim/manifest.json. The files share one
-// scope, like classic <script>s on a page: build.py concatenates them into tiny-town.html (after the config, inlined as
-// TOWN_CONFIG), and this file loads them into a Node VM context for the tests. There's no bundler and no dependency.
+// The simulation lives in src/sim/, one file per part, listed in load order in src/sim/manifest.json. The files share
+// one scope, like classic <script>s on a page. There's no bundler and no dependency:
+//   - build.py joins them into tiny-town.html, after the config (inlined as TOWN_CONFIG).
+//   - In Node (the tests), this file joins them into one function body, (TOWN_CONFIG) => API, and loads it. The joined
+//     file is written to .cache/sim.js with a source map, so errors point at the real file and line in src/sim/.
 //
-// In Node:
-//   const C = require('./src/core.js');            // the simulation with config/*.jsonc
-//   const C2 = C.load(myConfig);                   // a separate copy with another config ({economy, settings, town})
+// Usage in Node:
+//   const C = require('./src/core.js');      // the simulation with config/*.jsonc
+//   const C2 = C.load(myConfig);             // a separate copy with another config ({economy, settings, town})
 
-const fs = require('fs'), path = require('path'), vm = require('vm');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
 const SIM_DIR = path.join(__dirname, 'sim');
-const FILES = JSON.parse(fs.readFileSync(path.join(SIM_DIR, 'manifest.json'), 'utf8'));
+const BUNDLE_PATH = path.join(ROOT, '.cache', 'sim.js');
 
+// Join the sim files into one module exporting function (TOWN_CONFIG) { ...files...; return API; }, with a source map
+// that sends every line back to its own file.
+function writeBundle() {
+  const files = JSON.parse(fs.readFileSync(path.join(SIM_DIR, 'manifest.json'), 'utf8'));
+  const lines = ['module.exports = function (TOWN_CONFIG) {'];
+  const origins = [null];            // for each line of the bundle: [file index, line in that file], or null
+  files.forEach(function (file, fileIndex) {
+    const fileLines = fs.readFileSync(path.join(SIM_DIR, file), 'utf8').split('\n');
+    fileLines.forEach(function (text, lineIndex) {
+      lines.push(text);
+      origins.push([fileIndex, lineIndex]);
+    });
+  });
+  lines.push('return API;', '};');
+  origins.push(null, null);
+
+  const sourceMap = {
+    version: 3,
+    sources: files.map(file => path.join(SIM_DIR, file)),
+    names: [],
+    mappings: sourceMapLines(origins),
+  };
+  const mapComment = '//# sourceMappingURL=data:application/json;base64,' + Buffer.from(JSON.stringify(sourceMap)).toString('base64');
+  fs.mkdirSync(path.dirname(BUNDLE_PATH), { recursive: true });
+  fs.writeFileSync(BUNDLE_PATH, lines.join('\n') + '\n' + mapComment + '\n');
+}
+
+// Source map "mappings" where each bundle line starts at column 0 of one line of one source file.
+// Each segment is four base-64 VLQ numbers: column, source index, source line, source column, each relative to the last.
+function sourceMapLines(origins) {
+  let lastFile = 0;
+  let lastLine = 0;
+  return origins.map(function (origin) {
+    if (!origin) return '';
+    const [fileIndex, lineIndex] = origin;
+    const segment = encodeVlq(0) + encodeVlq(fileIndex - lastFile) + encodeVlq(lineIndex - lastLine) + encodeVlq(0);
+    lastFile = fileIndex;
+    lastLine = lineIndex;
+    return segment;
+  }).join(';');
+}
+
+function encodeVlq(number) {
+  const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let value = number < 0 ? (-number * 2) + 1 : number * 2;   // the lowest bit carries the sign
+  let encoded = '';
+  do {
+    let digit = value % 32;
+    value = Math.floor(value / 32);
+    if (value > 0) digit += 32;                                 // more digits follow
+    encoded += DIGITS[digit];
+  } while (value > 0);
+  return encoded;
+}
+
+function readConfig(parseJsonc) {
+  function read(name) {
+    return parseJsonc(fs.readFileSync(path.join(ROOT, 'config', name + '.jsonc'), 'utf8'));
+  }
+  return { economy: read('economy'), settings: read('settings'), town: read('town') };
+}
+
+process.setSourceMapsEnabled(true);
+writeBundle();
+const simulationWith = require(BUNDLE_PATH);
+
+// A copy of the simulation with its own config. Each call has its own scope, so copies don't share any state.
 function load(config) {
-  const ctx = vm.createContext({ console });
-  const run = f => vm.runInContext(fs.readFileSync(path.join(SIM_DIR, f), 'utf8'), ctx, { filename: path.join(SIM_DIR, f) });
-  run(FILES[0]);   // util.js, for parseJsonc
-  const parse = vm.runInContext('parseJsonc', ctx);
-  const read = name => parse(fs.readFileSync(path.join(__dirname, '..', 'config', name + '.jsonc'), 'utf8'));
-  // a fresh copy each time: loading normalises the recipes in place
-  ctx.TOWN_CONFIG = config ? JSON.parse(JSON.stringify(config)) : { economy: read('economy'), settings: read('settings'), town: read('town') };
-  for (const f of FILES.slice(1)) run(f);
-  const api = vm.runInContext('API', ctx);
+  let townConfig;
+  if (config) {
+    townConfig = JSON.parse(JSON.stringify(config));   // a fresh copy: loading normalises the recipes in place
+  } else {
+    // parseJsonc lives in the sim (util.js); a throwaway copy with an empty config would fail, so read it straight from the file
+    const parseJsonc = new Function(fs.readFileSync(path.join(SIM_DIR, 'util.js'), 'utf8') + '\nreturn parseJsonc;')();
+    townConfig = readConfig(parseJsonc);
+  }
+  const api = simulationWith(townConfig);
   api.load = load;
   return api;
 }

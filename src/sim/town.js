@@ -8,7 +8,9 @@ function createSim(seed,townKey){
   const S={ town:TOWN, day:0, nodes:[], byId:{}, rng, log:[], culture:newCulture(), transfers:[], goods:[], history:[], nextId:1, world:W, worldHist:[], 
             worldToday:{in:{},out:{}}, priceHist:[], nameUse:{}, avail:{}, svcPrice:{}, svcSellers:{}, svcDemand:{}, svcDemandT:{} };
   for(const g of SERVICES){ S.avail[g]=1; S.svcPrice[g]=worldSellPrice(S,g)??10; S.svcSellers[g]=[]; S.svcDemandT[g]=0; }
-  S.add=o=>{ o.id=o.id||('n'+(S.nextId++)); o.cash=o.cash??0; o.inE={}; o.outE={}; o.inT={}; o.outT={}; o.decisions=[]; S.nodes.push(o); S.byId[o.id]=o; return o; };
+  S.index=new TownIndex();
+  S.add=o=>{ const n=makeEntity(S.index,o); n.id=n.id||('n'+(S.nextId++)); n.cash=n.cash??0; resetFlows(n); n.inE={}; n.outE={}; n.decisions=[];
+             S.nodes.push(n); S.byId[n.id]=n; S.index.invalidate(); return n; };
   S.add({id:'world', kind:'world', name:'Outside world', emoji:'🌍', x:0.93, y:0.5, cash:Infinity});
 
   const ref={}, homes={};
