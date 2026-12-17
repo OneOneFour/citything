@@ -1351,14 +1351,14 @@ function drawOutsideMarker() {
 }
 
 /**
- * Shows the name of the building under the pointer, when it isn't already labelled.
+ * Shows the name of the building under the pointer (not the selected one: its card names it).
  *
  * @returns {void}
  */
 function drawHoverLabel() {
   const hover = view.hover;
   const point = view.hoverPoint;
-  if (!hover || !point || hover.kind === 'world' || view.drag) {
+  if (!hover || !point || hover.kind === 'world' || hover === app.selected || view.drag) {
     return;
   }
   const context = view.context;

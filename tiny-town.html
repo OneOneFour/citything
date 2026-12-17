@@ -6354,7 +6354,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function drawHoverLabel() {
     const hover = view.hover;
     const point = view.hoverPoint;
-    if (!hover || !point || hover.kind === "world" || view.drag) {
+    if (!hover || !point || hover.kind === "world" || hover === app.selected || view.drag) {
       return;
     }
     const context = view.context;
