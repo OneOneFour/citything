@@ -17,7 +17,7 @@ import { pay, spend } from './ledger.js';
 import { reconsiderJob } from './households.js';
 import { NEEDED_LOCAL_GOODS, NEED_BY_KEY, needPhrase } from './needs.js';
 import { bestQuality, expectedLineProfit, expectedProfit } from './pricing.js';
-import { clearLot } from './space.js';
+import { clearLot, findLot, graphPosition, placeBuilding } from './space.js';
 
 // --- wages
 
@@ -815,8 +815,8 @@ export function closeBusiness(town, business, why) {
 }
 
 /**
- * Opens a new business of one kind (with a production line for each line of its catalogue entry) on the first free
- * business spot. A local household invests the entry's opening cost if one is rich enough; otherwise an outside company
+ * Opens a new business of one kind (with a production line for each line of its catalogue entry) on the free lot
+ * nearest the town centre that fits its footprint (findLot). A local household invests the entry's opening cost if one is rich enough; otherwise an outside company
  * does, and the profits leave town. Unless told, a new business picks the quality with the best expected profit.
  *
  * @param {Town} town - the simulation state
@@ -824,13 +824,13 @@ export function closeBusiness(town, business, why) {
  * @param {string} why - the reason, for the logs ("because no one in town sells meals")
  * @param {string|null} [quality] - the quality to make (undefined: pick the most profitable; null for a business
  *   without a quality)
- * @returns {Business|null} the new business, or null if there's no space for one
+ * @returns {Business|null} the new business, or null if there's no room for one
  */
 export function openBusiness(town, type, why, quality) {
-  const taken = businesses(town).map(business => business.x + ',' + business.y);
-  const spot = town.town.businessSpots.find(point => !taken.includes(point[0] + ',' + point[1]));
+  const footprint = BUSINESS_TYPES[type].footprint;
+  const spot = findLot(town, footprint);
   if (!spot) {
-    log(town, 'There’s no space left for another business.', 'warn');
+    log(town, `There’s no room left for another ${BUSINESS_TYPES[type].label.toLowerCase()}.`, 'warn');
     return null;
   }
   let estimate;
@@ -839,9 +839,11 @@ export function openBusiness(town, type, why, quality) {
   } else {
     estimate = bestQuality(town, type);
   }
+  const place = graphPosition(town, spot.x, spot.y, footprint);
   const business = newBusiness(town, type, {
-    x: spot[0], y: spot[1], cash: 0, wanted: 1, quality: estimate.quality,
+    x: place.x, y: place.y, cash: 0, wanted: 1, quality: estimate.quality,
   });
+  placeBuilding(town, business, spot.x, spot.y);
   for (const line of business.lines) {
     setFirstOffer(town, line);   // it starts low: below the lowest wage paid in town at its education level
     line.price = openingPrice(town, line);

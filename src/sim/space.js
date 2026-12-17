@@ -383,3 +383,36 @@ export function findLot(town, footprint) {
   }
   return null;
 }
+
+// how many tiles across the graph view stands for, when a new building is given a place in it from its lot
+const GRAPH_SPAN_TILES = 60;
+
+/**
+ * Keeps a number within a range.
+ *
+ * @param {number} value - the number
+ * @param {number} lowest - the smallest it may be
+ * @param {number} highest - the largest it may be
+ * @returns {number} the number, moved into the range if it was outside
+ */
+function within(value, lowest, highest) {
+  return Math.min(highest, Math.max(lowest, value));
+}
+
+/**
+ * A place in the graph view (x and y from 0 to 1) for a new building, from where its lot is on the map: the town
+ * centre is the middle of the graph, and the graph is GRAPH_SPAN_TILES across. The edges are kept clear, and the right
+ * edge for the outside world. (The starting buildings' places in the graph are set by hand in town.jsonc.)
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} left - the column of the lot's top-left tile
+ * @param {number} top - the row of the lot's top-left tile
+ * @param {number[]} footprint - [w, h]
+ * @returns {{x: number, y: number}} its place in the graph view
+ */
+export function graphPosition(town, left, top, footprint) {
+  const [w, h] = footprint;
+  const across = (left + w / 2 - (town.map.centre.x + 0.5)) / GRAPH_SPAN_TILES;
+  const down = (top + h / 2 - (town.map.centre.y + 0.5)) / GRAPH_SPAN_TILES;
+  return { x: within(0.45 + across, 0.04, 0.86), y: within(0.5 + down, 0.06, 0.94) };
+}

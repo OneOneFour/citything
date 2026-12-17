@@ -2,10 +2,11 @@
 
 import { HOMES, HOME_TYPES, SETTINGS, qualityLabel, satisfaction, typeHasQuality } from './config.js';
 import { newHome, newHousehold } from './town.js';
-import { decide, freeHomes, isOpen, localInvestor, log, residences, staffOf } from './queries.js';
+import { decide, freeHomes, isOpen, localInvestor, log, staffOf } from './queries.js';
 import { pay, spend } from './ledger.js';
 import { unitCost } from './pricing.js';
 import { closeBusiness, openBusiness } from './business.js';
+import { findLot, graphPosition, placeBuilding } from './space.js';
 
 export const actions = {
   /**
@@ -149,8 +150,8 @@ export const actions = {
   },
 
   /**
-   * Builds homes to rent out: one building of a home type (economy.jsonc homeTypes) at a quality, on the first free
-   * housing spot. A local investor pays for it (and becomes the landlord) if one is rich enough; otherwise an outside
+   * Builds homes to rent out: one building of a home type (economy.jsonc homeTypes) at a quality, on the free lot
+   * nearest the town centre that fits it (findLot). A local investor pays for it (and becomes the landlord) if one is rich enough; otherwise an outside
    * developer builds it and the rent goes out of town.
    *
    * @param {Town} town - the simulation state
@@ -163,24 +164,25 @@ export const actions = {
     if (!typeEntry) {
       throw new Error(`"${homeType}" isn't a home type in economy.jsonc homeTypes`);
     }
-    const takenSpots = residences(town).map(home => home.x + ',' + home.y);
-    const spot = town.town.housingSpots.find(position => !takenSpots.includes(position[0] + ',' + position[1]));
+    const spot = findLot(town, typeEntry.footprint);
     if (!spot) {
-      log(town, 'There’s no more land for apartments.', 'warn');
+      log(town, `There’s no room left for new ${typeEntry.label.toLowerCase()}.`, 'warn');
       return;
     }
     town.homeBuildings = (town.homeBuildings || 0) + 1;
     const cost = HOMES.buildCostPerHome[quality] * typeEntry.homes;
     const investor = localInvestor(town, cost * SETTINGS.housingAction.investorWealthMultiple);
+    const place = graphPosition(town, spot.x, spot.y, typeEntry.footprint);
     const building = newHome(town, {
       name: 'New ' + typeEntry.label.toLowerCase() + ' ' + town.homeBuildings,
       homeType,
-      x: spot[0],
-      y: spot[1],
+      x: place.x,
+      y: place.y,
       tenure: 'rent',
       built: quality,
       condition: 1,
     });
+    placeBuilding(town, building, spot.x, spot.y);
     if (investor) {
       building.landlord = investor.id;
     } else {

@@ -57,9 +57,6 @@
    ],
    "householdNames": ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo",
                       "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"],
-   "businessSpots": [[0.42, 0.22], [0.6, 0.22], [0.4, 0.52], [0.64, 0.52], [0.9, 0.44], [0.78, 0.86], [0.62, 0.9],
-                     [0.44, 0.68], [0.9, 0.78], [0.56, 0.36]],
-   "housingSpots": [[0.18, 0.75], [0.4, 0.36], [0.22, 0.58], [0.4, 0.94]],
    "households": [
     {"home": "House 1",       "job": "logging",   "cash": 900},
     {"home": "House 2",       "job": "logging",   "cash": 900},
@@ -126,9 +123,6 @@
    ],
    "householdNames": ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo",
                       "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"],
-   "businessSpots": [[0.4, 0.2], [0.6, 0.2], [0.5, 0.5], [0.63, 0.68], [0.5, 0.87], [0.8, 0.55], [0.78, 0.85],
-                     [0.62, 0.34], [0.42, 0.68], [0.66, 0.88], [0.88, 0.72], [0.58, 0.52], [0.71, 0.44], [0.4, 0.53]],
-   "housingSpots": [[0.2, 0.17], [0.42, 0.3], [0.38, 0.93], [0.2, 0.5]],
    "households": [
     {"home": "House 1",       "job": "logging",   "cash": 400},
     {"home": "House 2",       "job": "logging",   "cash": 400},
