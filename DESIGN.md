@@ -109,7 +109,7 @@ The player can only diagnose a problem if the rules either **match intuition** (
 
 The prototype is a deliberately tiny town: around 15 households, a handful of businesses (including utilities for power, water and transport) and the outside world. It has no government, no roads and no space.
 
-Every number below is read from three files: `config/economy.jsonc` (qualities, goods, recipes, roles, the business catalogue, homes, the outside world), `config/settings.jsonc` (how people and businesses behave) and `config/town.jsonc` (the starting town). They're JSON with `//` comments and trailing commas allowed. The page's "All the numbers" panel shows them.
+Every number below is read from four files: `config/economy.jsonc` (qualities, goods and their tags, recipes, roles, the business catalogue, homes, the outside world), `config/settings.jsonc` (how people and businesses behave), `config/needs.jsonc` (what households need and want, their traits and attitudes) and `config/town.jsonc` (the starting town). They're JSON with `//` comments and trailing commas allowed. The page's "All the numbers" panel shows them.
 
 ### Starting towns
 
@@ -127,13 +127,14 @@ Every good has a unit and a price per unit. Some goods come in **quality levels*
 
 | Quality | Satisfaction per unit |
 |---|---|
-| Poor | 40% |
-| Standard | 60% |
-| Good | 80% |
+| Poor | 60% |
+| Standard | 75% |
+| Good | 90% |
 | Enhanced | 100% |
 
 - **Quality goods:** shelter (night), groceries (bag), meals (meal), produce (basket, about a portion's worth), timber (log), furniture (piece).
 - **Goods without a quality:** power, water (unit), transport (trip), oil (barrel), parts (box), seed (sack) and labour (worker-day). One unit meets its need fully, whoever made it. Labour quality (education) is left for later.
+- **Tags and properties.** A good carries **tags** that say what it is, for needs to count: groceries are `food` and `homeCooked`, meals `food` and `eatenOut`, coffee `coffee`, power `power`. A production line can add **properties** to what it makes (its `adds` in the catalogue): a bistro kitchen's meals have `cuisine: french`, a noodle bar's `cuisine: asian`. There is still one market per good and quality (French meals are meals); a household's usual place is per good, quality and properties, so a café kitchen and a diner selling the same quality and cuisine are the same option. `propertyLabels` says how a property is written after a good's name ("Good meals (French)").
 
 Goods move along edges on the map as icons, ringed by their quality.
 
@@ -159,7 +160,7 @@ By themselves, new groceries open only at Standard and diners only at Good or En
 There is one buying rule: everyone buys the cheapest way to get what they actually want.
 
 - **Businesses** rank every source of a material, local or imported, by its cost per unit of *their output*: (labour + other inputs + the material at its price) ÷ the efficiency it would run at with that source. A better quality is worth its premium only if the extra efficiency saves more than it costs; a worse quality only if its discount beats the penalty.
-- **Households** choose a quality mix by satisfaction per dollar within a budget (see Food), and a place within a quality by appeal: `−3·log(price) + 3·satisfaction + their own lasting taste`, with a switching cost of 0.15 for a shop and 0.6 for a home.
+- **Households** choose what to buy by value per dollar within a budget (see Needs and wellbeing), and a place for each kind of good (its quality and properties) by appeal: `−3·log(price) + 3·satisfaction + their own lasting taste`, with a switching cost of 0.15 for a shop and 0.6 for a home.
 
 ### Planned production (shops, restaurants and coffee bars)
 
@@ -180,13 +181,21 @@ Premiums between qualities are not set anywhere: they come from the recipes (mor
 
 ### Needs and wellbeing
 
-- **Households need** a night of shelter, their portions of food, and a unit of power, a unit of water and a trip each day.
-- **Shelter and food meet their needs by quality.** A night in a Poor flat meets 40% of the need for shelter.
-- **Food and wants.** Each household draws once how many portions it eats (2–4) and its attitudes: how often it eats out, and how much it likes Asian food, French food, coffee and Good food. Goods carry tags of what they satisfy: a bag is a portion plus home cooking; a meal is a portion plus eating out plus its cuisine (homestyle, French, Asian); a cup from a café's coffee bar is coffee. For each kind of food (good, quality and cuisine) and for coffee, a household has a usual place: one production line. A café's kitchen and coffee bar are two usual places, chosen separately, and each counts how often it was too busy. Quality scales each tag (0.6 / 0.75 / 0.9 / 1.0), so a Poor Asian meal meets 0.6 of an Asian want.
-- **Wants** are a counted list per household, each on a Maslow-style level that sets its weight (portions 1, home cooking 0.3, meals out 0.45, coffee 0.5, Good food 0.6, Asian 0.65, French 0.7). A want's value is weight × amount × a curve that flattens as it fills; weekly wants (cuisines, Good food) count the last 7 days. Higher wants become possible after enough days in town, enough income and with the always-on wants met, then grow stronger each time they're tried (starting households begin at full strength).
-- **Shopping** is one greedy rule: fill every portion with the best value per dollar, then make the single swap (or add or drop a coffee) with the most value per extra dollar, while it beats the household's value of money (its own draw, scaled by $100 ÷ income) and fits the budget. A Poor Asian meal is bought by someone who wants Asian food when it's the only Asian food in town.
-- **Attitudes drift very slowly.** Residents keep their attitudes; newcomers draw from a blend of the residents' average and an outside culture that random-walks slowly (in log terms), so a town's tastes change only as people come and go.
-- **Wellbeing** (a worker's speed) = 85% basic needs (shelter, portions × quality, power, water, transport) + 15% contentment (how well the other wants are met), smoothed over about 10 days. Low contentment also makes an out-of-work household more likely to leave.
+Every need and want is an entry in `config/needs.jsonc`, in order; a new one needs no code. For example:
+
+```jsonc
+"french": {"label": "French food", "icon": "🥖", "counts": {"property": {"cuisine": "french"}},
+           "amount": {"attitude": "french", "shareOf": "eatingOut"}, "per": "week",
+           "level": 5, "feeds": "contentment", "weight": 0.7, "curve": 1.5, "unlock": {"afterDays": 120, "minIncome": 90}}
+```
+
+- **What counts** (`counts`): units of any good with a tag (`{"tag": "food"}`), of one good (`{"good": "shelter"}`), or made by a line that adds a property (`{"property": {"cuisine": "french"}}`), optionally only at `minQuality` or better. Each unit counts by its quality's satisfaction (0.6 / 0.75 / 0.9 / 1.0), so a Poor Asian meal meets 0.6 of a unit of the Asian want, and one unit can count towards several needs: a noodle-bar meal is a portion, a meal out and Asian food.
+- **How much** (`amount`), in a small fixed vocabulary, so the inspector can say it in words: a number (shelter, power, water, transport: 1 a day); a **trait** (portions: 2–4, drawn once); an **attitude × a maximum** (coffee: liking × 2 cups a day); a **share of another need** (each cuisine: liking × meals out × 7 a week; Good food: liking × portions × 7 a week; shares of one need are scaled down together if they add up to more than it); or **one need minus another** (home cooking: portions − meals out). Per **day** or **week** (a weekly need counts the last 7 days).
+- **Traits** (`traits`) are drawn once when a household arrives, in order: portions (2–4), meals out (each portion with a chance of its eating-out liking) and its value of money (log-uniform). **Attitudes** (`attitudes`): a liking between 0 and 1 for eating out, Asian food, French food, coffee and Good food, drawn around the culture's median. Residents keep theirs; newcomers draw from a blend of the residents' average and an outside culture that random-walks slowly (in log terms), so a town's tastes change only as people come and go.
+- **Value.** A want is worth weight × amount × a curve that flattens as it fills (weights: portions 1, home cooking 0.3, meals out 0.45, coffee 0.5, Good food 0.6, Asian 0.65, French 0.7). Each sits on a Maslow-style **level** that orders the weights and the unlocks. Higher wants (`unlock`) become possible after enough days in town, enough income and with the always-on needs on the levels below met (level 0, the basics a household doesn't shop for, counts by basic wellbeing), then grow stronger each time they're tried (starting households begin at full strength).
+- **How a need is met** follows from what it counts. **Shelter** is met by the home the household lives in (`"metBy": "home"`, by its quality: a night in a Poor flat meets 60%); choosing a home is its own decision. **Utilities** (must-meet needs for goods marked `utility`) are bought each day, one unit of each, from local utilities first and then the outside world. Everything else is **shopping**.
+- **Shopping** is one greedy rule over every shopped need: meet the **must-meet** needs in full first (every portion, with the best value per dollar; nobody skips a portion to save money), then make the single swap (or add or drop a coffee) with the most value per extra dollar, while it beats the household's value of money (its trait, scaled by $100 ÷ income) and fits the budget. The budget always covers the must-meet needs met the cheapest way (`budgetFloor`: portions from the cheapest groceries). A Poor Asian meal is bought by someone who wants Asian food when it's the only Asian food in town.
+- **Wellbeing** (a worker's speed) = 85% **basic wellbeing** (the average fill of the needs that feed `basic`: shelter, portions × quality, power, water, transport) + 15% **contentment** (the points of the needs that feed `contentment` ÷ the most they could be), smoothed over about 10 days. Low contentment also makes an out-of-work household more likely to leave.
 
 ### Homes
 
@@ -273,3 +282,4 @@ These are typical outcomes across random seeds, not guarantees:
 11. **v11:** recipes as whole-number batches with compressing qualities (3 logs → 1 chair; timber, parts and produce re-unitised); config as JSON with comments; each household draws its own portions and eating-out limit; leaving town as a daily chance; only meals and homes local-only; wages capped at 85% of what a worker brings in, judged on expected sales; utilities hire ahead of demand; prices under cost catch up faster; averages warm up instead of starting at zero; "quality" replaces "tier" throughout; recipes list inputs per quality as lines (better meals and furniture take Standard plus each quality up to their own), with the worst line setting efficiency; entry counts jobs already open; arrivals scale with open jobs.
 12. **v12:** a blended wants model (tagged goods, counted wants on Maslow levels, one value-per-dollar planner, unlocks by time, income and trying), specialist restaurants (bistro, noodle bar, café) with a two-product café kitchen, slowly drifting attitudes, wellbeing as 85% basics + 15% contentment, a moderately diminishing quality curve; outside prices follow oil only by their oil share, energy markets are shallow, and exporting stops when it doesn't cover inputs. Wages start 25% under the town's lowest and move in 10% steps (raises while unfilled, cuts when unaffordable, with staff free to quit); businesses lay off to make less when the last worker's output isn't worth their wage.
 13. **v13:** a business catalogue replaces sectors and specialities: every kind of business is a list of production lines, each with a role, a recipe, fixed crew and output caps, its own wage and markup, sharing one till and one quality; nothing varies between businesses of one kind. Recipes are named by product; "utility" is a property of the good; recipe "lines" are now ingredients. The café runs a kitchen and a coffee bar with separate staff (coffee has its own recipe, from produce); the second-product mechanism is gone. Roles (with education levels) set a new line's first offer. Closing is a daily chance once in debt, growing with the debt relative to opening capital; the bankruptcy and "nobody would work there" rules are gone, and an unstaffed line never gives up. The inspector shows the till and one block per line.
+14. **v14:** needs, wants, traits and attitudes defined in `config/needs.jsonc`: each need says what it counts (a tag on goods, a good, or a property a production line adds), how much in a small fixed vocabulary (a number, a trait, an attitude × a maximum, a share of another need, one need minus another), per day or week, its level, weight, curve, unlock, whether it must be met first, and whether it feeds basic wellbeing or contentment. Goods carry tags and lines' `adds` are properties; the planner works over the list, so a new need, want or product property needs no code. Behaviour is unchanged.
