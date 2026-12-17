@@ -1,6 +1,8 @@
 // food.js: Food and wants: what a household wants, the value-per-dollar diet planner, and shopping.
 
-import { EATEN_OUT, FOOD_SECTORS, RECIPES, SERVICES, SETTINGS, cuisineOf, qualityIndex, satisfaction, secondaryOf } from './config.js';
+import {
+  EATEN_OUT, FOOD_SECTORS, RECIPES, SERVICES, SETTINGS, cuisineOf, qualityIndex, satisfaction, secondaryOf,
+} from './config.js';
 import { worldQualities, worldSellPrice } from './world.js';
 import { sectorFirms, sellers } from './queries.js';
 import { sell, trade } from './ledger.js';
@@ -12,244 +14,975 @@ import { buyService } from './production.js';
 //   a cup of coffee      coffee                    (cafés sell cups beside meals: a second product from one kitchen)
 // A household has a short list of counted WANTS (settings food.wants), e.g. "3 portions a day", "1 meal out a day",
 // "a coffee a day", "Asian food 2 a week". Each sits on a level (Maslow): the level orders the weights and the unlocks.
-// A want's value = weight × amount × curve(fill), where fill = (quality-weighted units got) ÷ amount, capped at 1, and
-// curve(x) = (1 − e^(−c·x)) ÷ (1 − e^(−c)) flattens as the want fills (c = the want's curve; c ≈ 0 is a straight line).
-// So the first Asian meal of the week is worth more than the third, and Poor Asian (q 0.6) still beats no Asian.
+// A want's value = weight × amount × curve(fill), where fill = (quality-weighted units got) ÷ amount, capped at 1,
+// and curve(x) = (1 − e^(−c·x)) ÷ (1 − e^(−c)) flattens as the want fills (c = the want's curve; c ≈ 0 is a
+// straight line). So the first Asian meal of the week is worth more than the third, and Poor Asian (q 0.6) still
+// beats no Asian.
 // Weekly wants count the last 7 days (h.recent). Daily points = value ÷ the period's days.
-// Basic wellbeing counts the portions want (like the old food need); CONTENTMENT = points of all the other wants ÷ the most
-// they could be. Worker speed = (1 − share) × basic wellbeing + share × contentment (settings wellbeing.contentmentShare).
+// Basic wellbeing counts the portions want (like the old food need); CONTENTMENT = points of all the other wants ÷
+// the most they could be. Worker speed = (1 − share) × basic wellbeing + share × contentment
+// (settings wellbeing.contentmentShare).
+//
+// Words used below:
+//   want          one entry of wantsOf(): {key, w, on, strength, amount}; want.w is its settings (food.wants)
+//   option        one way to buy food today, from foodOptions(): a kind of food at a quality from one place
+//   had           quality-weighted units already counted towards each want, by want key
 
-export const WANTS=SETTINGS.food.wants, WANT_KEYS=Object.keys(WANTS), EXPOSURE=SETTINGS.food.exposure;
-export const curveOf=(c,x)=>{ x=Math.max(0,Math.min(1,x)); return c>1e-6 ? (1-Math.exp(-c*x))/(1-Math.exp(-c)) : x; };
-export const periodDays=w=>w.per==='week'?7:1;
-// what an option gives towards a want, per unit (before quality)
-export function tagOf(o,w){
-  if(w.fills==='portion') return o.portion?1:0;
-  if(w.fills==='home') return o.home?1:0;
-  if(w.fills==='out') return o.out?1:0;
-  if(w.fills==='coffee') return o.coffee?1:0;
-  if(w.fills==='cuisine') return o.out && o.cuisine===w.cuisine ? 1 : 0;
-  if(w.fills==='quality') return o.portion && qualityIndex(o.quality)>=qualityIndex(w.minQuality) ? 1 : 0;   // any portion this good or better
+export const WANTS = SETTINGS.food.wants;
+export const WANT_KEYS = Object.keys(WANTS);
+export const EXPOSURE = SETTINGS.food.exposure;
+
+/**
+ * The want curve: how much of a want's value a fill gives. It flattens as the want fills, so the first units are
+ * worth the most: (1 − e^(−c·fill)) ÷ (1 − e^(−c)), or a straight line when c is about 0.
+ *
+ * @param {number} curve - the want's curve, c (0 = straight line, bigger = flattens sooner)
+ * @param {number} fill - units got ÷ units wanted; clamped to 0..1
+ * @returns {number} the share of the want's full value, 0..1
+ */
+export function curveOf(curve, fill) {
+  fill = Math.max(0, Math.min(1, fill));
+  if (curve > 1e-6) {
+    return (1 - Math.exp(-curve * fill)) / (1 - Math.exp(-curve));
+  }
+  return fill;
+}
+
+/**
+ * How many days a want's amount is counted over.
+ *
+ * @param {object} wantSettings - the want's settings (food.wants entry)
+ * @returns {number} 7 for a weekly want, otherwise 1
+ */
+export function periodDays(wantSettings) {
+  if (wantSettings.per === 'week') {
+    return 7;
+  }
+  return 1;
+}
+
+/**
+ * What one unit of an option gives towards a want, before its quality is counted.
+ *
+ * @param {object} option - a food option, from foodOptions()
+ * @param {object} wantSettings - the want's settings (food.wants entry)
+ * @returns {number} 1 if the option counts towards the want, otherwise 0
+ */
+export function tagOf(option, wantSettings) {
+  if (wantSettings.fills === 'portion') {
+    return option.portion ? 1 : 0;
+  }
+  if (wantSettings.fills === 'home') {
+    return option.home ? 1 : 0;
+  }
+  if (wantSettings.fills === 'out') {
+    return option.out ? 1 : 0;
+  }
+  if (wantSettings.fills === 'coffee') {
+    return option.coffee ? 1 : 0;
+  }
+  if (wantSettings.fills === 'cuisine') {
+    return option.out && option.cuisine === wantSettings.cuisine ? 1 : 0;
+  }
+  if (wantSettings.fills === 'quality') {
+    // any portion this good or better
+    const goodEnough = qualityIndex(option.quality) >= qualityIndex(wantSettings.minQuality);
+    return option.portion && goodEnough ? 1 : 0;
+  }
   return 0;
 }
 
-// Today's wants, with their amounts. Portions are always on; the rest unlock and grow:
-//   a want becomes POSSIBLE once the household has lived here afterDays, earns at least minIncome a day (30-day average),
-//   and the always-on wants on the levels below (portions, home cooking, meals out) are met: units had ÷ wanted ≥
-//   levelsMetAt, smoothed. It then stays possible.
-//   Its STRENGTH starts at exposure.start (starting households: 1) and grows by exposure.perUnit for each unit they
-//   consume, up to 1: you come to want what you've tried. Amount = strength × the household's own amount for it.
-export function wantsOf(S,h){
-  const list=[], mo=h.mealsOut, base={portions:h.portions, home:Math.max(0,h.portions-mo), out:mo, coffee:h.att.coffee*SETTINGS.food.mostCoffee};
-  const cuisine={}; let ctot=0;
-  for(const k of WANT_KEYS) if(WANTS[k].fills==='cuisine'){ cuisine[k]=h.att[k]*mo*7; ctot+=cuisine[k]; }
-  if(ctot>mo*7) for(const k in cuisine) cuisine[k]*=mo*7/ctot;            // cuisines share the meals out
-  for(const k of WANT_KEYS){
-    const w=WANTS[k], u=w.unlock;
-    if(u && h.unlocked[k]==null){
-      const met=Object.entries(h.levelFill||{}).every(([lv,f])=>+lv>=w.level || f>=SETTINGS.food.levelsMetAt);
-      if(S.day-h.since>=u.afterDays && (h.incomeEMA||0)>=u.minIncome && met) h.unlocked[k]=S.day;
+/**
+ * Today's wants, with their amounts. Portions are always on; the rest unlock and grow:
+ *   a want becomes POSSIBLE once the household has lived here afterDays, earns at least minIncome a day (30-day
+ *   average), and the always-on wants on the levels below (portions, home cooking, meals out) are met: units had ÷
+ *   wanted ≥ levelsMetAt, smoothed. It then stays possible (this records the unlock day on the household).
+ *   Its STRENGTH starts at exposure.start (starting households: 1) and grows by exposure.perUnit for each unit they
+ *   consume, up to 1: you come to want what you've tried. Amount = strength × the household's own amount for it.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} household - the household
+ * @returns {Array<{key: string, w: object, on: boolean, strength: number, amount: number}>} one entry per want in
+ *   settings order: its key, its settings, whether it's unlocked, its strength and today's amount (0 when off)
+ */
+export function wantsOf(town, household) {
+  const list = [];
+  const mealsOut = household.mealsOut;
+  const baseAmounts = {
+    portions: household.portions,
+    home: Math.max(0, household.portions - mealsOut),
+    out: mealsOut,
+    coffee: household.att.coffee * SETTINGS.food.mostCoffee,
+  };
+
+  // cuisines a week, by want key: each by the household's taste for it, sharing out the week's meals out
+  const cuisines = {};
+  let cuisinesTotal = 0;
+  for (const key of WANT_KEYS) {
+    if (WANTS[key].fills === 'cuisine') {
+      cuisines[key] = household.att[key] * mealsOut * 7;
+      cuisinesTotal += cuisines[key];
     }
-    const on=!u || h.unlocked[k]!=null, strength=!u ? 1 : Math.min(1, h.strength[k]??EXPOSURE.start);
-    const amt=(w.fills==='cuisine' ? cuisine[k] : w.fills==='quality' ? (h.att[k]??0)*h.portions*7 : base[w.fills==='portion'?'portions':w.fills])*strength;
-    list.push({key:k, w, on, strength, amount:on?amt:0});
+  }
+  if (cuisinesTotal > mealsOut * 7) {
+    for (const key in cuisines) {
+      cuisines[key] *= mealsOut * 7 / cuisinesTotal;
+    }
+  }
+
+  for (const key of WANT_KEYS) {
+    const wantSettings = WANTS[key];
+    const unlock = wantSettings.unlock;
+
+    if (unlock && household.unlocked[key] == null) {
+      const levelFill = Object.entries(household.levelFill || {});
+      const levelsBelowMet = levelFill.every(function ([level, fill]) {
+        return +level >= wantSettings.level || fill >= SETTINGS.food.levelsMetAt;
+      });
+      const livedHereLongEnough = town.day - household.since >= unlock.afterDays;
+      const earnsEnough = (household.incomeEMA || 0) >= unlock.minIncome;
+      if (livedHereLongEnough && earnsEnough && levelsBelowMet) {
+        household.unlocked[key] = town.day;
+      }
+    }
+
+    const on = !unlock || household.unlocked[key] != null;
+    let strength = 1;
+    if (unlock) {
+      strength = Math.min(1, household.strength[key] ?? EXPOSURE.start);
+    }
+
+    let fullAmount;
+    if (wantSettings.fills === 'cuisine') {
+      fullAmount = cuisines[key];
+    } else if (wantSettings.fills === 'quality') {
+      fullAmount = (household.att[key] ?? 0) * household.portions * 7;
+    } else if (wantSettings.fills === 'portion') {
+      fullAmount = baseAmounts.portions;
+    } else {
+      fullAmount = baseAmounts[wantSettings.fills];
+    }
+    const amount = fullAmount * strength;
+
+    list.push({ key, w: wantSettings, on, strength, amount: on ? amount : 0 });
   }
   return list;
 }
 
-// the ways to buy food today: for each kind of food, quality and speciality on sale, the household's usual place (and a
-// cup there, if it's a café); and groceries from out of town (plus one trip)
-export function foodOptions(S,h){
-  const opts=[];
-  for(const sec of FOOD_SECTORS){
-    const good=RECIPES[sec].makes, meal=good===EATEN_OUT;
-    for(const kk of new Set(sectorFirms(S,sec).map(f=>f.quality+'|'+(f.spec||'')))){
-      const [t,sp0]=kk.split('|'), sp=sp0||null, f=usualFirm(S,h,sec,t,sp); if(!f) continue;
-      const key=usualKey(sec,t,sp), q=satisfaction(t);
-      opts.push({key, sec, quality:t, spec:sp, good, firm:f, price:f.price, q, trip:0, portion:1, home:!meal, out:meal, cuisine:meal?cuisineOf(f):null, coffee:false, share:1});
-      const sd=secondaryOf(f);
-      if(sd) opts.push({key:key+':'+sd.good, sec, quality:t, spec:sp, good:sd.good, firm:f, price:f.price*sd.share, q, trip:0, portion:0, home:false, out:false, cuisine:null, coffee:sd.good==='coffee', share:sd.share, secondary:true});
+/**
+ * The ways to buy food today: for each kind of food, quality and speciality on sale, the household's usual place
+ * (and a cup there, if it's a café); and groceries from out of town (plus one trip). May pick a new usual place.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} household - the household
+ * @returns {Array<object>} the options with a price above 0. Each has key, sec, quality, spec, good, firm (null for
+ *   out of town), price, q (satisfaction), trip (the fare, if it needs one), its tags (portion, home, out, cuisine,
+ *   coffee), share (of a meal's kitchen room) and, for a café's cups, secondary
+ */
+export function foodOptions(town, household) {
+  const options = [];
+  for (const sector of FOOD_SECTORS) {
+    const good = RECIPES[sector].makes;
+    const isMeal = good === EATEN_OUT;
+    const kinds = new Set(sectorFirms(town, sector).map(business => business.quality + '|' + (business.spec || '')));
+    for (const kind of kinds) {
+      const [quality, specText] = kind.split('|');
+      const spec = specText || null;
+      const business = usualFirm(town, household, sector, quality, spec);
+      if (!business) {
+        continue;
+      }
+      const key = usualKey(sector, quality, spec);
+      const satisfactionLevel = satisfaction(quality);
+      options.push({
+        key, sec: sector, quality, spec, good, firm: business, price: business.price, q: satisfactionLevel,
+        trip: 0, portion: 1, home: !isMeal, out: isMeal, cuisine: isMeal ? cuisineOf(business) : null,
+        coffee: false, share: 1,
+      });
+      const secondary = secondaryOf(business);
+      if (secondary) {
+        options.push({
+          key: key + ':' + secondary.good, sec: sector, quality, spec, good: secondary.good, firm: business,
+          price: business.price * secondary.share, q: satisfactionLevel, trip: 0,
+          portion: 0, home: false, out: false, cuisine: null, coffee: secondary.good === 'coffee',
+          share: secondary.share, secondary: true,
+        });
+      }
     }
   }
-  if(S.avail.transport>0.5) for(const t of worldQualities('sells','groceries'))
-    opts.push({key:'outside:'+t, sec:null, quality:t, spec:null, good:'groceries', firm:null, price:worldSellPrice(S,'groceries',t), q:satisfaction(t),
-               trip:S.svcPrice.transport*S.avail.transport, portion:1, home:true, out:false, cuisine:null, coffee:false, share:1});
-  return opts.filter(o=>o.price>0);
-}
 
-// The budget: enough for a basic diet (every portion from the cheapest food cooked at home), plus a share of the income left
-// after rent, services and that basic diet, plus a little of savings. Never more than the cash in hand.
-export function foodBudget(S,h,home,opts){
-  const F=SETTINGS.food, N=h.portions;
-  const fixed=(home.tenure==='rent'?home.price:0)+SERVICES.reduce((a,s)=>a+S.svcPrice[s],0);
-  const atHome=opts.filter(o=>o.portion&&!o.out), pool=atHome.length?atHome:opts.filter(o=>o.portion);
-  const basic=pool.length ? Math.min(...pool.map(o=>N*o.price+o.trip)) : 0;
-  const fromIncome=F.budgetShareOfSpare*Math.max(0,h.incomeEMA-fixed-basic);
-  const fromSavings=F.budgetShareOfSavings*Math.max(0,h.cash-F.savingsReserve);
-  return {total:Math.min(Math.max(0,h.cash), basic+fromIncome+fromSavings), basic, fromIncome, fromSavings, fixed};
-}
-
-// what a set of units is worth: Σ over wants of weight × amount × curve(fill). 'had' = quality-weighted units already
-// counted towards each want (earlier this week for weekly wants, earlier today otherwise).
-export function wantsValue(W,had,units,opts){
-  let v=0;
-  for(const x of W){ if(x.amount<=1e-9) continue;
-    let got=had[x.key]||0; for(const o of opts){ const u=units[o.key]; if(u) got+=u*o.q*tagOf(o,x.w); }
-    v+=x.w.weight*x.amount*curveOf(x.w.curve, got/x.amount);
+  if (town.avail.transport > 0.5) {
+    for (const quality of worldQualities('sells', 'groceries')) {
+      options.push({
+        key: 'outside:' + quality, sec: null, quality, spec: null, good: 'groceries', firm: null,
+        price: worldSellPrice(town, 'groceries', quality), q: satisfaction(quality),
+        trip: town.svcPrice.transport * town.avail.transport,
+        portion: 1, home: true, out: false, cuisine: null, coffee: false, share: 1,
+      });
+    }
   }
-  return v;
+  return options.filter(option => option.price > 0);
+}
+
+/**
+ * The food budget: enough for a basic diet (every portion from the cheapest food cooked at home), plus a share of
+ * the income left after rent, services and that basic diet, plus a little of savings. Never more than the cash in
+ * hand.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} household - the household
+ * @param {object} home - the household's home (rent counts if it's rented)
+ * @param {Array<object>} options - today's food options, from foodOptions()
+ * @returns {{total: number, basic: number, fromIncome: number, fromSavings: number, fixed: number}} the budget and
+ *   its parts; fixed = rent and services a day
+ */
+export function foodBudget(town, household, home, options) {
+  const foodSettings = SETTINGS.food;
+  const portions = household.portions;
+
+  let servicesCost = 0;
+  for (const service of SERVICES) {
+    servicesCost = servicesCost + town.svcPrice[service];
+  }
+  const rent = home.tenure === 'rent' ? home.price : 0;
+  const fixed = rent + servicesCost;
+
+  const cookedAtHome = options.filter(option => option.portion && !option.out);
+  let pool = cookedAtHome;
+  if (!cookedAtHome.length) {
+    pool = options.filter(option => option.portion);
+  }
+  let basic = 0;
+  if (pool.length) {
+    basic = Math.min(...pool.map(option => portions * option.price + option.trip));
+  }
+
+  const fromIncome = foodSettings.budgetShareOfSpare * Math.max(0, household.incomeEMA - fixed - basic);
+  const fromSavings = foodSettings.budgetShareOfSavings * Math.max(0, household.cash - foodSettings.savingsReserve);
+  const total = Math.min(Math.max(0, household.cash), basic + fromIncome + fromSavings);
+  return { total, basic, fromIncome, fromSavings, fixed };
+}
+
+/**
+ * What a set of units is worth to a household: over every want, weight × amount × curve(fill).
+ *
+ * @param {Array<object>} wants - today's wants, from wantsOf()
+ * @param {Object<string, number>} had - quality-weighted units already counted towards each want, by want key
+ *   (earlier this week for weekly wants, earlier today otherwise)
+ * @param {Object<string, number>} units - units of each option, by option key
+ * @param {Array<object>} options - the food options, from foodOptions()
+ * @returns {number} the value, in want points
+ */
+export function wantsValue(wants, had, units, options) {
+  let value = 0;
+  for (const want of wants) {
+    if (want.amount <= 1e-9) {
+      continue;
+    }
+    let got = had[want.key] || 0;
+    for (const option of options) {
+      const optionUnits = units[option.key];
+      if (optionUnits) {
+        got += optionUnits * option.q * tagOf(option, want.w);
+      }
+    }
+    value += want.w.weight * want.amount * curveOf(want.w.curve, got / want.amount);
+  }
+  return value;
 }
 
 // THE PLANNER. One greedy rule across every want:
-//   1. fill every empty portion, each with whatever adds the most value per dollar (nobody skips a portion to save money);
-//   2. then make the single change (swap one portion for another option, or add or drop a cup) with the most value per
-//      extra dollar, as long as that beats the household's value of money (foodBar) and the budget allows; changes that
-//      save money are made when the money saved is worth more to them than the value lost. Repeat until nothing pays.
-// A trip out of town is paid once, if anything is bought outside. Returns units per option key.
+//   1. fill every empty portion, each with whatever adds the most value per dollar (nobody skips a portion to save
+//      money);
+//   2. then make the single change (swap one portion for another option, or add or drop a cup) with the most value
+//      per extra dollar, as long as that beats the household's value of money (foodBar) and the budget allows;
+//      changes that save money are made when the money saved is worth more to them than the value lost. Repeat
+//      until nothing pays.
+// A trip out of town is paid once, if anything is bought outside.
 // (Internally each option is a vector of what one unit adds to each want, so a change is costed want by want.)
-export function planFood(W,had,opts,portions,budget,bar){
-  const A=W.filter(x=>x.amount>1e-9), n=A.length;
-  const vec=opts.map(o=>A.map(x=>o.q*tagOf(o,x.w)));
-  const got=A.map(x=>had[x.key]||0);
-  const val=g=>{ let v=0; for(let i=0;i<n;i++) v+=A[i].w.weight*A[i].amount*curveOf(A[i].w.curve,g[i]/A[i].amount); return v; };
-  const cnt=opts.map(()=>0), P1=[], X=[]; opts.forEach((o,i)=>(o.portion?P1:X).push(i));
-  let money=0; const tripOf=()=>{ let t=0; opts.forEach((o,i)=>{ if(cnt[i]>1e-9&&o.trip) t=Math.max(t,o.trip); }); return t; };
-  const cost=()=>money+tripOf();
-  const addU=(i,x)=>{ cnt[i]+=x; money+=x*opts[i].price; for(let k=0;k<n;k++) got[k]+=x*vec[i][k]; };
-  const slots=[];
-  // 1. fill the portions
-  let left=portions;
-  while(left>1e-6 && P1.length){
-    const x=Math.min(1,left), v0=val(got), c0=cost();
-    let best=-1, bestR=-Infinity;
-    for(const i of P1){ addU(i,x); const dv=val(got)-v0, dc=cost()-c0; addU(i,-x);
-      if(c0+dc>budget+1e-9) continue; const r=dv/Math.max(1e-9,dc); if(r>bestR){ bestR=r; best=i; } }
-    if(best<0){   // can't afford a whole one: as much of the cheapest as the money left buys
-      const i=[...P1].sort((a,b)=>opts[a].price+opts[a].trip-opts[b].price-opts[b].trip)[0];
-      const t0=tripOf(); cnt[i]+=1e-12; const extraTrip=tripOf()-t0; cnt[i]-=1e-12;
-      const y=Math.min(x,Math.max(0,budget-c0-extraTrip)/opts[i].price); if(y>1e-6){ addU(i,y); slots.push({i,x:y}); } break;
-    }
-    addU(best,x); slots.push({i:best,x}); left-=x;
-  }
-  // 2. improve, one change at a time
-  for(let it=0; it<4*slots.length+8; it++){
-    const v0=val(got), c0=cost();
-    let best=null, bestKey=-Infinity;
-    const consider=(doIt,undo,move)=>{ doIt(); const dv=val(got)-v0, dc=cost()-c0; undo();
-      if(c0+dc>budget+1e-9 || dv-bar*dc<=1e-9) return;                       // over budget, or not worth the money
-      const k = dc<=1e-9 ? 1e9+(dv-bar*dc) : dv/dc;                          // free or money-saving changes first, then value per dollar
-      if(k>bestKey){ bestKey=k; best=move; } };
-    for(const sl of slots) for(const j of P1) if(j!==sl.i){ const a=sl.i;
-      consider(()=>{addU(a,-sl.x); addU(j,sl.x);},()=>{addU(j,-sl.x); addU(a,sl.x);},()=>{addU(a,-sl.x); addU(j,sl.x); sl.i=j;}); }
-    for(const j of X){ consider(()=>addU(j,1),()=>addU(j,-1),()=>addU(j,1));
-      if(cnt[j]>=1-1e-9) consider(()=>addU(j,-1),()=>addU(j,1),()=>addU(j,-1)); }
-    if(!best) break; best();
-  }
-  const units={}; opts.forEach((o,i)=>{ if(cnt[i]>1e-9) units[o.key]=(units[o.key]||0)+cnt[i]; });
-  return {units, cost:cost(), value:val(got)};
-}
-// The least value an extra dollar on food must buy for this household to pay it: its own draw (food.moneyValue, at
-// $100 a day of income), scaled by 100 ÷ its income, so a richer household upgrades more readily and a poorer one less.
-export const foodBar=h=>h.moneyValue*100/Math.max(SETTINGS.food.incomeFloor, h.incomeEMA||0);
-// what counts already towards each want before today's shopping: the last 6 days for weekly wants
-export function hadBefore(h,W){ const had={}; for(const x of W) if(x.w.per==='week') had[x.key]=(h.recent[x.key]||[]).reduce((a,b)=>a+b,0); return had; }
-// the same, counting units whatever their quality (for ✓/✗ and for unlocking: a want is met when enough units were had)
-export function countBefore(h,W){ const c={}; for(const x of W) if(x.w.per==='week') c[x.key]=((h.recentN||{})[x.key]||[]).reduce((a,b)=>a+b,0); return c; }
 
-export function eat(S,h,home,room){
-  const W=wantsOf(S,h), opts=foodOptions(S,h), budget=foodBudget(S,h,home,opts), bar=foodBar(h);
-  h.wantsToday=W;
-  const had=hadBefore(h,W), cnt=countBefore(h,W), bought=[], outside={units:0, level:0}, turned={}, got={};   // got: units bought per option key
-  let portions=h.portions, money=budget.total, eaten=0, plan=null, trip=(opts.find(o=>o.trip>0)||{}).trip||0;
-  const short=new Set(), add=(o,x)=>{ got[o.key]=(got[o.key]||0)+x; for(const w of W){ const t=tagOf(o,w.w); if(t){ had[w.key]=(had[w.key]||0)+x*o.q*t; cnt[w.key]=(cnt[w.key]||0)+x*t; } } };
-  for(let round=0; round<3 && money>1e-6; round++){
-    const avail=opts.filter(o=>!short.has(o.key)).map(o=>trip>0||!o.trip?o:{...o,trip:0});
-    const p=planFood(W,had,avail,portions,money,bar); if(!plan) plan=p;
-    let missing=false;
-    for(const o of avail){
-      const want=p.units[o.key]||0; if(want<=1e-6) continue;
-      const cash0=h.cash; let x=0;
-      if(!o.firm){                                           // out of town: make the trip once, then buy bags
-        if(trip>0){
-          if(buyService(S,h.id,'transport',1).units>0.5) trip=0;
-          else { for(const y of opts) if(!y.firm) short.add(y.key); missing=true; continue; }
-        }
-        x=Math.min(want, Math.max(0,h.cash)/o.price); trade(S,'world',h.id,o.good,x,o.price,o.quality);
-        outside.units+=x; outside.level+=x*o.q;
-        if(x>1e-6) bought.push({id:'world', good:o.good, quality:o.quality, units:x});
-      } else {
-        const b=buyFood(S,h,o,want,money,room); x=b.bought; bought.push(...b.from);
-        if(b.turned) turned[o.key]=true;
+/**
+ * Plans what a household eats today, by the greedy rule above.
+ *
+ * @param {Array<object>} wants - today's wants, from wantsOf()
+ * @param {Object<string, number>} had - quality-weighted units already counted towards each want, by want key
+ * @param {Array<object>} options - the food options to choose from, from foodOptions()
+ * @param {number} portions - how many portions to fill
+ * @param {number} budget - the most it may cost, trip included
+ * @param {number} moneyValue - the least value an extra dollar must buy (from foodBar())
+ * @returns {{units: Object<string, number>, cost: number, value: number}} units of each option by option key, what
+ *   they cost (trip included), and the value of the plan in want points (counting 'had')
+ */
+export function planFood(wants, had, options, portions, budget, moneyValue) {
+  const activeWants = wants.filter(want => want.amount > 1e-9);
+  const wantCount = activeWants.length;
+
+  // what one unit of each option adds to each active want (quality-weighted), by option index then want index
+  const addsPerUnit = options.map(option => activeWants.map(want => option.q * tagOf(option, want.w)));
+
+  // the plan so far: quality-weighted units got towards each want, units of each option, and the money spent
+  const gotPerWant = activeWants.map(want => had[want.key] || 0);
+  const unitsPerOption = options.map(() => 0);
+  let moneySpent = 0;
+
+  // indices of the options that fill a portion, and of the extras (cups)
+  const portionOptions = [];
+  const extraOptions = [];
+  options.forEach(function (option, i) {
+    if (option.portion) {
+      portionOptions.push(i);
+    } else {
+      extraOptions.push(i);
+    }
+  });
+
+  /**
+   * The value of a fill of the active wants: over each, weight × amount × curve(fill).
+   *
+   * @param {Array<number>} got - quality-weighted units got towards each active want, by want index
+   * @returns {number} the value, in want points
+   */
+  function totalValue(got) {
+    let value = 0;
+    for (let i = 0; i < wantCount; i++) {
+      const want = activeWants[i];
+      value += want.w.weight * want.amount * curveOf(want.w.curve, got[i] / want.amount);
+    }
+    return value;
+  }
+
+  /**
+   * The trip out of town the plan needs: the dearest fare among the options it buys any of (0 if none).
+   *
+   * @returns {number} the fare
+   */
+  function tripCost() {
+    let fare = 0;
+    options.forEach(function (option, i) {
+      if (unitsPerOption[i] > 1e-9 && option.trip) {
+        fare = Math.max(fare, option.trip);
       }
-      if(x>1e-9) add(o,x);
-      if(o.portion){ eaten+=x; portions-=x; }
-      money-=cash0-h.cash;
-      if(x<want-1e-6){ short.add(o.key); missing=true; }
-    }
-    if(!missing || portions<=1e-6) break;
+    });
+    return fare;
   }
-  for(const k in h.usual) h.away[k]=(h.away[k]||0)+((turned[k]?1:0)-(h.away[k]||0))/10;
+
+  /**
+   * What the plan costs so far, trip included.
+   *
+   * @returns {number} the cost
+   */
+  function totalCost() {
+    return moneySpent + tripCost();
+  }
+
+  /**
+   * Adds units of an option to the plan (or takes them away, with negative units), with their cost and what they
+   * give each want. Trials undo themselves by adding the same units back negated, in reverse order.
+   *
+   * @param {number} optionIndex - which option, by index in options
+   * @param {number} units - how many units to add (negative to remove)
+   * @returns {void}
+   */
+  function addUnits(optionIndex, units) {
+    unitsPerOption[optionIndex] += units;
+    moneySpent += units * options[optionIndex].price;
+    for (let k = 0; k < wantCount; k++) {
+      gotPerWant[k] += units * addsPerUnit[optionIndex][k];
+    }
+  }
+
+  /**
+   * Step 1's choice: the portion option that adds the most value per dollar for the next portion, within budget.
+   *
+   * @param {number} units - the size of the portion (1, or what's left of the last one)
+   * @param {number} valueBefore - the plan's value before it
+   * @param {number} costBefore - the plan's cost before it
+   * @returns {number} the option's index, or -1 if none is affordable
+   */
+  function bestPortionToAdd(units, valueBefore, costBefore) {
+    let best = -1;
+    let bestValuePerDollar = -Infinity;
+    for (const i of portionOptions) {
+      addUnits(i, units);
+      const valueGained = totalValue(gotPerWant) - valueBefore;
+      const extraCost = totalCost() - costBefore;
+      addUnits(i, -units);
+      if (costBefore + extraCost > budget + 1e-9) {
+        continue;
+      }
+      const valuePerDollar = valueGained / Math.max(1e-9, extraCost);
+      if (valuePerDollar > bestValuePerDollar) {
+        bestValuePerDollar = valuePerDollar;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * When no whole portion is affordable: the cheapest portion option (price plus fare), and as much of it as the
+   * money left buys.
+   *
+   * @param {number} units - the size of the portion wanted
+   * @param {number} costBefore - the plan's cost so far
+   * @returns {{optionIndex: number, units: number}} the option and how many units of it the money buys (up to units)
+   */
+  function cheapestAffordablePart(units, costBefore) {
+    const byPrice = [...portionOptions].sort(function (a, b) {
+      return options[a].price + options[a].trip - options[b].price - options[b].trip;
+    });
+    const cheapest = byPrice[0];
+    // would buying any of it add a trip? (try a tiny amount, then take it back)
+    const tripBefore = tripCost();
+    unitsPerOption[cheapest] += 1e-12;
+    const extraTrip = tripCost() - tripBefore;
+    unitsPerOption[cheapest] -= 1e-12;
+    const affordable = Math.min(units, Math.max(0, budget - costBefore - extraTrip) / options[cheapest].price);
+    return { optionIndex: cheapest, units: affordable };
+  }
+
+  // 1. fill the portions. Each slot is one portion (or part of one) and the option filling it.
+  const slots = [];
+  let portionsLeft = portions;
+  while (portionsLeft > 1e-6 && portionOptions.length) {
+    const units = Math.min(1, portionsLeft);
+    const valueBefore = totalValue(gotPerWant);
+    const costBefore = totalCost();
+    const best = bestPortionToAdd(units, valueBefore, costBefore);
+    if (best < 0) {
+      // can't afford a whole one: as much of the cheapest as the money left buys
+      const part = cheapestAffordablePart(units, costBefore);
+      if (part.units > 1e-6) {
+        addUnits(part.optionIndex, part.units);
+        slots.push({ optionIndex: part.optionIndex, units: part.units });
+      }
+      break;
+    }
+    addUnits(best, units);
+    slots.push({ optionIndex: best, units });
+    portionsLeft -= units;
+  }
+
+  // 2. improve, one change at a time. A change is a list of steps ({optionIndex, units}) made in order.
+
+  /**
+   * Makes a change's steps, in order.
+   *
+   * @param {Array<{optionIndex: number, units: number}>} steps - the change
+   * @returns {void}
+   */
+  function makeSteps(steps) {
+    for (const step of steps) {
+      addUnits(step.optionIndex, step.units);
+    }
+  }
+
+  /**
+   * Undoes a change's steps: each one negated, last first.
+   *
+   * @param {Array<{optionIndex: number, units: number}>} steps - the change
+   * @returns {void}
+   */
+  function undoSteps(steps) {
+    for (let i = steps.length - 1; i >= 0; i--) {
+      addUnits(steps[i].optionIndex, -steps[i].units);
+    }
+  }
+
+  /**
+   * How good a change would be, trying it and undoing it. Free or money-saving changes rank first (by their net
+   * gain), then the rest by value per extra dollar.
+   *
+   * @param {Array<{optionIndex: number, units: number}>} steps - the change
+   * @param {number} valueBefore - the plan's value before it
+   * @param {number} costBefore - the plan's cost before it
+   * @returns {number|null} its score, or null if it's over budget or not worth the money
+   */
+  function scoreChange(steps, valueBefore, costBefore) {
+    makeSteps(steps);
+    const valueGained = totalValue(gotPerWant) - valueBefore;
+    const extraCost = totalCost() - costBefore;
+    undoSteps(steps);
+    const netGain = valueGained - moneyValue * extraCost;
+    if (costBefore + extraCost > budget + 1e-9 || netGain <= 1e-9) {
+      return null;
+    }
+    if (extraCost <= 1e-9) {
+      return 1e9 + netGain;
+    }
+    return valueGained / extraCost;
+  }
+
+  for (let round = 0; round < 4 * slots.length + 8; round++) {
+    const valueBefore = totalValue(gotPerWant);
+    const costBefore = totalCost();
+    let bestChange = null;
+    let bestScore = -Infinity;
+
+    /**
+     * Tries a change and keeps it as this round's best if it scores higher than any so far.
+     *
+     * @param {{steps: Array<{optionIndex: number, units: number}>, slot?: object, newOption?: number}} change - the
+     *   steps, and for a swap the slot and the option it moves to
+     * @returns {void}
+     */
+    function consider(change) {
+      const score = scoreChange(change.steps, valueBefore, costBefore);
+      if (score !== null && score > bestScore) {
+        bestScore = score;
+        bestChange = change;
+      }
+    }
+
+    // swap a portion for another portion option
+    for (const slot of slots) {
+      for (const other of portionOptions) {
+        if (other === slot.optionIndex) {
+          continue;
+        }
+        consider({
+          steps: [{ optionIndex: slot.optionIndex, units: -slot.units }, { optionIndex: other, units: slot.units }],
+          slot,
+          newOption: other,
+        });
+      }
+    }
+    // add a cup, or drop one
+    for (const extra of extraOptions) {
+      consider({ steps: [{ optionIndex: extra, units: 1 }] });
+      if (unitsPerOption[extra] >= 1 - 1e-9) {
+        consider({ steps: [{ optionIndex: extra, units: -1 }] });
+      }
+    }
+
+    if (!bestChange) {
+      break;
+    }
+    makeSteps(bestChange.steps);
+    if (bestChange.slot) {
+      bestChange.slot.optionIndex = bestChange.newOption;
+    }
+  }
+
+  const units = {};
+  options.forEach(function (option, i) {
+    if (unitsPerOption[i] > 1e-9) {
+      units[option.key] = (units[option.key] || 0) + unitsPerOption[i];
+    }
+  });
+  return { units, cost: totalCost(), value: totalValue(gotPerWant) };
+}
+
+/**
+ * The least value an extra dollar on food must buy for this household to pay it: its own draw (food.moneyValue, at
+ * $100 a day of income), scaled by 100 ÷ its income, so a richer household upgrades more readily and a poorer one
+ * less.
+ *
+ * @param {object} household - the household
+ * @returns {number} want points per dollar
+ */
+export function foodBar(household) {
+  return household.moneyValue * 100 / Math.max(SETTINGS.food.incomeFloor, household.incomeEMA || 0);
+}
+
+/**
+ * What counts already towards each want before today's shopping: the last 6 days, quality-weighted, for weekly
+ * wants (daily wants start from nothing).
+ *
+ * @param {object} household - the household
+ * @param {Array<object>} wants - the wants to count, from wantsOf()
+ * @returns {Object<string, number>} quality-weighted units, by want key (weekly wants only)
+ */
+export function hadBefore(household, wants) {
+  const had = {};
+  for (const want of wants) {
+    if (want.w.per === 'week') {
+      had[want.key] = (household.recent[want.key] || []).reduce((total, units) => total + units, 0);
+    }
+  }
+  return had;
+}
+
+/**
+ * The same as hadBefore(), counting units whatever their quality (for ✓/✗ and for unlocking: a want is met when
+ * enough units were had).
+ *
+ * @param {object} household - the household
+ * @param {Array<object>} wants - the wants to count, from wantsOf()
+ * @returns {Object<string, number>} units, by want key (weekly wants only)
+ */
+export function countBefore(household, wants) {
+  const counts = {};
+  const recentCounts = household.recentN || {};
+  for (const want of wants) {
+    if (want.w.per === 'week') {
+      counts[want.key] = (recentCounts[want.key] || []).reduce((total, units) => total + units, 0);
+    }
+  }
+  return counts;
+}
+
+/**
+ * A household's food for the day: works out its wants, options and budget, plans with planFood() and shops. If a
+ * place runs out (or the trip out of town can't be had), it plans again without it, up to 3 rounds. Then it updates
+ * how often its usual places turned it away, the shop and restaurant it used most (for the map), how strongly it
+ * wants each thing, and its weekly record.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} household - the household
+ * @param {object} home - the household's home
+ * @param {Object<string, number>} room - what each business can still serve today, by business id (used up here)
+ * @returns {object} today's scores from scoreWants(), plus eaten, budget, plan (the first one), bought, outside
+ *   (units and quality-weighted level bought out of town) and units (bought, by option key)
+ */
+export function eat(town, household, home, room) {
+  const wants = wantsOf(town, household);
+  const options = foodOptions(town, household);
+  const budget = foodBudget(town, household, home, options);
+  const moneyValue = foodBar(household);
+  household.wantsToday = wants;
+
+  const had = hadBefore(household, wants);
+  const counted = countBefore(household, wants);
+  const bought = [];                          // {id, good, quality, units} per purchase
+  const outside = { units: 0, level: 0 };
+  const turnedAway = {};                      // option keys whose usual place turned them away
+  const unitsBought = {};                     // by option key
+  const unavailable = new Set();              // option keys to leave out of the next plan
+  let portionsLeft = household.portions;
+  let moneyLeft = budget.total;
+  let eaten = 0;
+  let firstPlan = null;
+  const tripOption = options.find(option => option.trip > 0);
+  let fareToPay = tripOption ? tripOption.trip : 0;   // 0 once the trip is paid (or if there's none)
+
+  /**
+   * Counts units bought towards every want they fill, quality-weighted in 'had' and plain in 'counted'.
+   *
+   * @param {object} option - what was bought
+   * @param {number} units - how many units
+   * @returns {void}
+   */
+  function countPurchase(option, units) {
+    unitsBought[option.key] = (unitsBought[option.key] || 0) + units;
+    for (const want of wants) {
+      const tag = tagOf(option, want.w);
+      if (tag) {
+        had[want.key] = (had[want.key] || 0) + units * option.q * tag;
+        counted[want.key] = (counted[want.key] || 0) + units * tag;
+      }
+    }
+  }
+
+  for (let round = 0; round < 3 && moneyLeft > 1e-6; round++) {
+    // once the trip is paid, buying outside costs no more fare
+    const available = options.filter(option => !unavailable.has(option.key)).map(function (option) {
+      if (fareToPay > 0 || !option.trip) {
+        return option;
+      }
+      return { ...option, trip: 0 };
+    });
+    const plan = planFood(wants, had, available, portionsLeft, moneyLeft, moneyValue);
+    if (!firstPlan) {
+      firstPlan = plan;
+    }
+
+    let missing = false;
+    for (const option of available) {
+      const wanted = plan.units[option.key] || 0;
+      if (wanted <= 1e-6) {
+        continue;
+      }
+      const cashBefore = household.cash;
+      let units = 0;
+      if (!option.firm) {
+        // out of town: make the trip once, then buy bags
+        if (fareToPay > 0) {
+          if (buyService(town, household.id, 'transport', 1).units > 0.5) {
+            fareToPay = 0;
+          } else {
+            for (const other of options) {
+              if (!other.firm) {
+                unavailable.add(other.key);
+              }
+            }
+            missing = true;
+            continue;
+          }
+        }
+        units = Math.min(wanted, Math.max(0, household.cash) / option.price);
+        trade(town, 'world', household.id, option.good, units, option.price, option.quality);
+        outside.units += units;
+        outside.level += units * option.q;
+        if (units > 1e-6) {
+          bought.push({ id: 'world', good: option.good, quality: option.quality, units });
+        }
+      } else {
+        const purchase = buyFood(town, household, option, wanted, moneyLeft, room);
+        units = purchase.bought;
+        bought.push(...purchase.from);
+        if (purchase.turned) {
+          turnedAway[option.key] = true;
+        }
+      }
+
+      if (units > 1e-9) {
+        countPurchase(option, units);
+      }
+      if (option.portion) {
+        eaten += units;
+        portionsLeft -= units;
+      }
+      moneyLeft -= cashBefore - household.cash;
+      if (units < wanted - 1e-6) {
+        unavailable.add(option.key);
+        missing = true;
+      }
+    }
+    if (!missing || portionsLeft <= 1e-6) {
+      break;
+    }
+  }
+
+  // how often each usual place has turned them away lately (a running average)
+  for (const key in household.usual) {
+    const turnedAwayToday = turnedAway[key] ? 1 : 0;
+    household.away[key] = (household.away[key] || 0) + (turnedAwayToday - (household.away[key] || 0)) / 10;
+  }
+
   // the shop and restaurant used most today, for the map
-  for(const [sec,key] of [['grocery','shop'],['restaurant','eat']]){
-    const by={}; for(const b of bought) if(b.id!=='world' && S.byId[b.id].sector===sec) by[b.id]=(by[b.id]||0)+b.units;
-    const top=Object.entries(by).sort((a,b)=>b[1]-a[1])[0]; h[key]=top?top[0]:null;
-  }
-  // exposure: every unit tried strengthens that want (up to 1); and today's units join the weekly window
-  for(const x of W){ const today=(had[x.key]||0)-(x.w.per==='week'?(hadBefore(h,[x])[x.key]||0):0);
-    if(x.w.unlock && today>1e-9) h.strength[x.key]=Math.min(1,(h.strength[x.key]??EXPOSURE.start)+EXPOSURE.perUnit*today/Math.max(1e-9,satisfaction('standard')));
-    if(x.w.per==='week'){ const r=h.recent[x.key]||(h.recent[x.key]=[]); r.push(Math.max(0,today)); while(r.length>6) r.shift();
-      const rn=(h.recentN||(h.recentN={}))[x.key]||(h.recentN[x.key]=[]); rn.push(Math.max(0,(cnt[x.key]||0)-(countBefore(h,[x])[x.key]||0))); while(rn.length>6) rn.shift(); } }
-  return scoreWants(S,h,W,had,cnt,opts,turned,{eaten, budget, plan, bought, outside, units:got});
-}
-
-// Today's points, want by want, for wellbeing and the household panel: got, amount, ✓/✗ and the one-line why not.
-export function scoreWants(S,h,W,had,cnt,opts,turned,extra){
-  const wants=[]; let pts=0, max=0, hp=0, hmax=0;
-  for(const x of W){
-    const d=periodDays(x.w), g=had[x.key]||0, nU=cnt[x.key]||0;
-    const p=x.amount>1e-9 ? x.w.weight*x.amount*curveOf(x.w.curve,g/x.amount)/d : 0, m=x.w.weight*x.amount/d;
-    let why='';
-    if(x.on && x.amount>1e-9 && nU<x.amount*0.95){
-      const sellers=opts.filter(o=>tagOf(o,x.w)>0);
-      why = !sellers.length ? 'nobody in town sells it'
-          : sellers.some(o=>turned[o.key]) ? 'sold out'
-          : `not worth $${Math.min(...sellers.map(o=>o.price)).toFixed(2)} to them`;
+  for (const [sector, field] of [['grocery', 'shop'], ['restaurant', 'eat']]) {
+    const unitsByBusiness = {};
+    for (const purchase of bought) {
+      if (purchase.id !== 'world' && town.byId[purchase.id].sector === sector) {
+        unitsByBusiness[purchase.id] = (unitsByBusiness[purchase.id] || 0) + purchase.units;
+      }
     }
-    wants.push({key:x.key, label:x.w.label, level:x.w.level, per:x.w.per, on:x.on, strength:x.strength, unlocked:h.unlocked[x.key]??null, amount:x.amount, got:g, n:nU, quality:nU>1e-9?g/nU:0, points:p, max:m, why});
-    if(x.w.fills==='portion') continue;
-    hp+=p; hmax+=m;
+    const mostUsed = Object.entries(unitsByBusiness).sort((a, b) => b[1] - a[1])[0];
+    household[field] = mostUsed ? mostUsed[0] : null;
   }
-  const por=wants.find(w=>w.key==='portions'), basic=por&&por.amount>0?Math.min(1,por.got/por.amount):0;   // like the old food need: portions × their quality
-  const contentment=hmax>1e-9?hp/hmax:1;
-  return {level:basic, basic, contentment, wants, ...extra};
+
+  // exposure: every unit tried strengthens that want (up to 1); and today's units join the weekly window
+  for (const want of wants) {
+    const isWeekly = want.w.per === 'week';
+    let hadEarlier = 0;
+    if (isWeekly) {
+      hadEarlier = hadBefore(household, [want])[want.key] || 0;
+    }
+    const today = (had[want.key] || 0) - hadEarlier;
+
+    if (want.w.unlock && today > 1e-9) {
+      const strengthBefore = household.strength[want.key] ?? EXPOSURE.start;
+      const gained = EXPOSURE.perUnit * today / Math.max(1e-9, satisfaction('standard'));
+      household.strength[want.key] = Math.min(1, strengthBefore + gained);
+    }
+
+    if (isWeekly) {
+      if (!household.recent[want.key]) {
+        household.recent[want.key] = [];
+      }
+      const recent = household.recent[want.key];
+      recent.push(Math.max(0, today));
+      while (recent.length > 6) {
+        recent.shift();
+      }
+
+      if (!household.recentN) {
+        household.recentN = {};
+      }
+      if (!household.recentN[want.key]) {
+        household.recentN[want.key] = [];
+      }
+      const recentCounts = household.recentN[want.key];
+      const countedEarlier = countBefore(household, [want])[want.key] || 0;
+      recentCounts.push(Math.max(0, (counted[want.key] || 0) - countedEarlier));
+      while (recentCounts.length > 6) {
+        recentCounts.shift();
+      }
+    }
+  }
+
+  return scoreWants(town, household, wants, had, counted, options, turnedAway, {
+    eaten, budget, plan: firstPlan, bought, outside, units: unitsBought,
+  });
 }
 
-// One line for the household panel, e.g. "3 portions ✓ · 1 meal out ✓ · Asian 2/wk ✗ (nobody in town sells it)"
-export function wantsLine(h){
-  const f=h.needs&&h.needs.food; if(!f||!f.wants) return '';
-  return f.wants.filter(w=>w.on&&w.amount>1e-6).map(w=>{
-    const ok=w.n>=w.amount*0.95, wk=w.per==='week';
-    const n=v=>wk?`${v.toFixed(1)}/wk`:`${+v.toFixed(1)}`;
-    return `${w.label} ${n(w.amount)} ${ok?'✓':w.n>1e-3?`½ (${n(w.n)})`:'✗'}${w.why?` (${w.why})`:''}`;
+/**
+ * Today's points, want by want, for wellbeing and the household panel: got, amount, ✓/✗ and the one-line why not.
+ * Basic = the portions want's fill; contentment = points of all the other wants ÷ the most they could be.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} household - the household
+ * @param {Array<object>} wants - today's wants, from wantsOf()
+ * @param {Object<string, number>} had - quality-weighted units counted towards each want, by want key
+ * @param {Object<string, number>} counted - units counted towards each want whatever their quality, by want key
+ * @param {Array<object>} options - today's food options, from foodOptions()
+ * @param {Object<string, boolean>} turnedAway - option keys whose usual place turned them away today
+ * @param {object} extra - more fields to add to the result as they are
+ * @returns {object} {level, basic, contentment, wants, ...extra}; each entry of wants has key, label, level, per,
+ *   on, strength, unlocked, amount, got, n, quality, points, max and why
+ */
+export function scoreWants(town, household, wants, had, counted, options, turnedAway, extra) {
+  const scored = [];
+  let otherPoints = 0;
+  let otherMax = 0;
+  for (const want of wants) {
+    const days = periodDays(want.w);
+    const got = had[want.key] || 0;
+    const units = counted[want.key] || 0;
+    let points = 0;
+    if (want.amount > 1e-9) {
+      points = want.w.weight * want.amount * curveOf(want.w.curve, got / want.amount) / days;
+    }
+    const max = want.w.weight * want.amount / days;
+
+    let why = '';
+    if (want.on && want.amount > 1e-9 && units < want.amount * 0.95) {
+      const optionsForIt = options.filter(option => tagOf(option, want.w) > 0);
+      if (!optionsForIt.length) {
+        why = 'nobody in town sells it';
+      } else if (optionsForIt.some(option => turnedAway[option.key])) {
+        why = 'sold out';
+      } else {
+        const cheapest = Math.min(...optionsForIt.map(option => option.price));
+        why = `not worth $${cheapest.toFixed(2)} to them`;
+      }
+    }
+
+    scored.push({
+      key: want.key, label: want.w.label, level: want.w.level, per: want.w.per, on: want.on,
+      strength: want.strength, unlocked: household.unlocked[want.key] ?? null, amount: want.amount, got, n: units,
+      quality: units > 1e-9 ? got / units : 0, points, max, why,
+    });
+    if (want.w.fills !== 'portion') {
+      otherPoints += points;
+      otherMax += max;
+    }
+  }
+
+  // like the old food need: portions × their quality
+  const portionsWant = scored.find(want => want.key === 'portions');
+  let basic = 0;
+  if (portionsWant && portionsWant.amount > 0) {
+    basic = Math.min(1, portionsWant.got / portionsWant.amount);
+  }
+  const contentment = otherMax > 1e-9 ? otherPoints / otherMax : 1;
+  return { level: basic, basic, contentment, wants: scored, ...extra };
+}
+
+/**
+ * One line for the household panel, e.g. "3 portions ✓ · 1 meal out ✓ · Asian 2/wk ✗ (nobody in town sells it)".
+ *
+ * @param {object} household - the household
+ * @returns {string} the line, or '' if it hasn't eaten yet
+ */
+export function wantsLine(household) {
+  const food = household.needs && household.needs.food;
+  if (!food || !food.wants) {
+    return '';
+  }
+
+  const shown = food.wants.filter(want => want.on && want.amount > 1e-6);
+  return shown.map(function (want) {
+    const isWeekly = want.per === 'week';
+
+    /**
+     * A number of units as shown: "2.0/wk" for a weekly want, "3" or "1.5" for a daily one.
+     *
+     * @param {number} units - the units
+     * @returns {string} the text
+     */
+    function unitsText(units) {
+      if (isWeekly) {
+        return `${units.toFixed(1)}/wk`;
+      }
+      return `${Number(units.toFixed(1))}`;
+    }
+
+    let status;
+    if (want.n >= want.amount * 0.95) {
+      status = '✓';
+    } else if (want.n > 1e-3) {
+      status = `½ (${unitsText(want.n)})`;
+    } else {
+      status = '✗';
+    }
+    const reason = want.why ? ` (${want.why})` : '';
+    return `${want.label} ${unitsText(want.amount)} ${status}${reason}`;
   }).join(' · ');
 }
 
-// buy from the usual place for a kind of food first, then the most appealing others of the same kind with room left.
-// A secondary product (a cup at a café) takes its share of a meal's room in the kitchen.
-// Records when the usual place had to turn them away.
-export function buyFood(S,h,o,units,maxSpend,room){
-  const pref=o.firm, sat=o.q, sh=o.share||1;
-  const order=sectorFirms(S,o.sec).filter(f=>sameKind(f,o.quality,o.spec)).sort((a,b)=>(b===pref)-(a===pref)||appeal(S,h,b,sat)-appeal(S,h,a,sat));
-  let left=units, cash=Math.max(0,Math.min(maxSpend,h.cash)), turned=false; const from=[];
-  for(const f of order){
-    if(left<=1e-6||cash<=1e-6) break;
-    const price=f.price*sh, affordable=Math.min(left,cash/price), r=(room[f.id]||0)/sh;
-    if(f===pref && r<affordable-1e-6){ turned=true; f.unmetT+=(affordable-r)*sh; }
-    const can=Math.min(affordable,r);
-    if(can>0){ room[f.id]-=can*sh; left-=can;
-      if(o.secondary){ const paid=trade(S,f.id,h.id,o.good,can,price,f.quality); f.servedT+=can*sh; f.revT+=paid; f.secondaryT=(f.secondaryT||0)+can; cash-=paid; }
-      else cash-=sell(S,f,h.id,o.good,can,f.price,f.quality);
-      from.push({id:f.id, good:o.good, quality:f.quality, units:can, spec:f.spec||null}); }
+/**
+ * Buys food from the usual place for a kind of food first, then the most appealing others of the same kind with
+ * room left. A secondary product (a cup at a café) takes its share of a meal's room in the kitchen. Records when
+ * the usual place had to turn them away (as unmet demand on that business).
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} household - the household buying
+ * @param {object} option - what to buy, from foodOptions(); option.firm is the usual place
+ * @param {number} units - how many units to buy
+ * @param {number} maxSpend - the most to spend (never more than the household's cash)
+ * @param {Object<string, number>} room - what each business can still serve today, in meals, by business id
+ *   (used up here)
+ * @returns {{bought: number, from: Array<object>, turned: boolean}} the units bought, one {id, good, quality, units,
+ *   spec} per place bought from, and whether the usual place turned them away
+ */
+export function buyFood(town, household, option, units, maxSpend, room) {
+  const usualPlace = option.firm;
+  const optionSatisfaction = option.q;
+  const share = option.share || 1;
+
+  /**
+   * Sort order: the usual place first, then the most appealing to this household.
+   *
+   * @param {object} a - a business
+   * @param {object} b - another business
+   * @returns {number} negative if a comes first
+   */
+  function usualThenMostAppealing(a, b) {
+    const usualFirst = Number(b === usualPlace) - Number(a === usualPlace);
+    if (usualFirst) {
+      return usualFirst;
+    }
+    return appeal(town, household, b, optionSatisfaction) - appeal(town, household, a, optionSatisfaction);
   }
-  return {bought:units-left, from, turned};
+
+  const places = sectorFirms(town, option.sec)
+    .filter(business => sameKind(business, option.quality, option.spec))
+    .sort(usualThenMostAppealing);
+
+  let unitsLeft = units;
+  let cash = Math.max(0, Math.min(maxSpend, household.cash));
+  let turned = false;
+  const from = [];
+  for (const business of places) {
+    if (unitsLeft <= 1e-6 || cash <= 1e-6) {
+      break;
+    }
+    const price = business.price * share;
+    const affordable = Math.min(unitsLeft, cash / price);
+    const roomFor = (room[business.id] || 0) / share;
+    if (business === usualPlace && roomFor < affordable - 1e-6) {
+      turned = true;
+      business.unmetT += (affordable - roomFor) * share;
+    }
+    const canBuy = Math.min(affordable, roomFor);
+    if (canBuy > 0) {
+      room[business.id] -= canBuy * share;
+      unitsLeft -= canBuy;
+      if (option.secondary) {
+        const paid = trade(town, business.id, household.id, option.good, canBuy, price, business.quality);
+        business.servedT += canBuy * share;
+        business.revT += paid;
+        business.secondaryT = (business.secondaryT || 0) + canBuy;
+        cash -= paid;
+      } else {
+        cash -= sell(town, business, household.id, option.good, canBuy, business.price, business.quality);
+      }
+      from.push({
+        id: business.id, good: option.good, quality: business.quality, units: canBuy, spec: business.spec || null,
+      });
+    }
+  }
+  return { bought: units - unitsLeft, from, turned };
 }
