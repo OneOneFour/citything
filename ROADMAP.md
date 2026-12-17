@@ -17,6 +17,12 @@ Target: a playable prototype of a ~100-person village on a top-down grid. People
 | Map | **128×128 tiles** (~10 m each): land, road, water, lots. Bigger businesses take more lots. |
 | Starting map | **Empty map with one road to the outside**, which carries trade. You lay roads and zones; the first households arrive as homes are built. |
 | Graph view | **Kept as a second tab** next to the map. |
+| Map look | **Clean flat tiles:** coloured land, roads and water; buildings as rounded blocks with the business's icon. |
+| Footprints | **Per catalogue entry** (e.g. café 2×2, grocery 2×3, farm 6×6, house 1×1), separate from production caps. Variants can differ. |
+| Phase 1 test town | **Riverside on a hand-made layout** in town.jsonc (a dev/test town); the real game's empty start arrives with zoning. |
+| Inspector | **A floating card** next to the clicked building, with overview stats in a top bar. |
+| Businesses | **A catalogue** of hand-written entries, each with fixed **production lines** (recipe, crew cap, output cap, own wage and price), one quality and **one till** per business. Café = kitchen (2 chefs, 20 meals) + coffee bar (4 baristas, 40 cups). Nothing varies between businesses of one entry. |
+| Closing | **Only through debt:** in debt, a daily chance of closing = 1% × debt ÷ opening capital (max 10%). No fixed loss or no-staff deadlines; an unstaffed line keeps trying to hire. |
 | Government | **Early, but no politics.** The town runs under a county-style authority that can do broadly what it likes; politics comes as the town grows. |
 | Funds | **General fund + capital fund + bonds**, with a credit rating that sets the interest rate. |
 | Taxes | **Property tax only**, on building + land value. |
