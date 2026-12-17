@@ -31,7 +31,7 @@ const COLOR_TOKENS = [
   'person-towork', 'person-working', 'person-lunch', 'person-shopping', 'person-walking', 'person-home', 'person-edge',
 ];
 
-/** Game minutes a real second at the standard speed: a game day in 2 real minutes. */
+/** Game minutes a real second at the standard speed (3 = a game day in 8 real minutes). */
 // game minutes per real second at 1× (settings: traffic.standardMinutesPerSecond)
 export const STANDARD_MINUTES_A_SECOND = SETTINGS.traffic.standardMinutesPerSecond;
 

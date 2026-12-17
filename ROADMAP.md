@@ -11,7 +11,7 @@ Target: a playable prototype of a ~100-person village on a top-down grid. People
 | Topic | Decision |
 |---|---|
 | Language | **Plain JavaScript** (no TypeScript). Tidy the logic as we go: modular, reusable helpers, with common logic grouped into classes and subclasses. |
-| Time | **Consecutive days; the economy keeps its day-based tuning.** Slow dynamics taking time is fine. Standard speed ≈ **2 real minutes per game day**, with faster speeds that skip drawing frames, not people. |
+| Time | **Consecutive days; the economy keeps its day-based tuning.** Slow dynamics taking time is fine. Standard speed ≈ **8 real minutes per game day** (was 2; user, 2026-12-17: "closer to 6-8 minutes as a start"; a setting), with faster speeds that skip drawing frames, not people. |
 | Building | **Zones, and the sim builds.** The player paints zones; the existing entry rules decide what opens on zoned lots. |
 | Zones | **Residential, Commercial, Industrial, Agricultural.** Farms *and* woodlots (logging) go on agricultural land. |
 | Map | **128×128 tiles** (~10 m each): land, road, water, lots. Bigger businesses take more lots. |

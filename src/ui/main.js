@@ -1,6 +1,6 @@
 // main.js: The page's entry point (build.js bundles from here). Starts a town, wires the views to the selection, and
-// runs the loop: the clock moves on by real time × the speed (12 game minutes a second at the standard speed, so a day
-// takes 2 minutes), the economy runs its day whenever the clock passes 03:00, the active view draws every frame (people
+// runs the loop: the clock moves on by real time × the speed (3 game minutes a second at the standard speed, so a day
+// takes 8 minutes), the economy runs its day whenever the clock passes 03:00, the active view draws every frame (people
 // where they are at that very moment, so they move smoothly), and the numbers, card and panels refresh four times a
 // second. "Fast" runs whole days, as many as fit in each frame.
 

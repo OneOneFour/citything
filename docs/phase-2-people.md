@@ -8,7 +8,7 @@ Households become 1–2 **adults** who walk the roads in game minutes: to work f
 
 ## 1. Time
 
-- **One tick = one game minute.** At standard speed a game day takes **2 real minutes** (12 game minutes a second). Faster speeds run the same simulation and draw fewer frames.
+- **One tick = one game minute.** At standard speed a game day takes **8 real minutes** (3 game minutes a second; was 2 minutes, changed 2026-12-17; `traffic.standardMinutesPerSecond`). Faster speeds run the same simulation and draw fewer frames.
 - **The day:** 00:00–24:00. At **03:00** the economy's slow layer runs on yesterday's totals: averages, prices, wages, hiring and layoffs, entry and closing, migration, outside prices.
 - **The Web Worker:** the simulation runs off the page's thread. Each frame the page gets a small snapshot (the clock, and where every person and van is), plus the full detail of whatever card is open.
 

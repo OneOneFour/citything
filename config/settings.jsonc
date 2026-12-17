@@ -181,9 +181,9 @@
   // Places are where the household actually bought today: its meal place, coffee bar and grocery.
   // pageStartsAtHour: the time of day a new town starts at on the page (after its first economic day has run).
   "traffic": {
-    // how fast the clock runs at 1×, in game minutes per real second (12 = a day in 2 real minutes); the other speed buttons
-    // are multiples of it. Lower it (e.g. 3) to watch people walk at 1×.
-    "standardMinutesPerSecond": 12,
+    // how fast the clock runs at 1×, in game minutes per real second (3 = a day in 8 real minutes, 4 = 6 minutes, 12 = 2
+    // minutes); the other speed buttons are multiples of it.
+    "standardMinutesPerSecond": 3,
     "economyAtHour": 3,
     "walkKmPerHour": 5,
     "tileMetres": 10,
