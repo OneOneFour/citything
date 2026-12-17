@@ -1,6 +1,6 @@
 // actions.js: Player actions (shocks, opening businesses, building flats) and debug actions.
 
-import { HOMES, SETTINGS, qualityLabel, satisfaction, typeHasQuality } from './config.js';
+import { HOMES, HOME_TYPES, SETTINGS, qualityLabel, satisfaction, typeHasQuality } from './config.js';
 import { newHome, newHousehold } from './town.js';
 import { decide, freeHomes, isOpen, localInvestor, log, residences, staffOf } from './queries.js';
 import { pay, spend } from './ledger.js';
@@ -149,50 +149,57 @@ export const actions = {
   },
 
   /**
-   * Builds a block of apartments at a quality on the first free housing spot. A local investor pays for it (and becomes
-   * the landlord) if one is rich enough; otherwise an outside developer builds it and the rent goes out of town.
+   * Builds homes to rent out: one building of a home type (economy.jsonc homeTypes) at a quality, on the first free
+   * housing spot. A local investor pays for it (and becomes the landlord) if one is rich enough; otherwise an outside
+   * developer builds it and the rent goes out of town.
    *
    * @param {Town} town - the simulation state
-   * @param {string} [quality='standard'] - how well the flats are built, e.g. 'good'
-   * @returns {Home|undefined} the new block, or undefined if there's no land left
+   * @param {string} [quality='standard'] - how well the homes are built, e.g. 'good'
+   * @param {string} [homeType='smallFlats'] - which kind of building, e.g. 'block'
+   * @returns {Home|undefined} the new building, or undefined if there's no land left
    */
-  housing(town, quality = 'standard') {
-    const housingAction = SETTINGS.housingAction;
+  housing(town, quality = 'standard', homeType = 'smallFlats') {
+    const typeEntry = HOME_TYPES[homeType];
+    if (!typeEntry) {
+      throw new Error(`"${homeType}" isn't a home type in economy.jsonc homeTypes`);
+    }
     const takenSpots = residences(town).map(home => home.x + ',' + home.y);
     const spot = town.town.housingSpots.find(position => !takenSpots.includes(position[0] + ',' + position[1]));
     if (!spot) {
       log(town, 'There’s no more land for apartments.', 'warn');
       return;
     }
-    town.blocks = (town.blocks || 0) + 1;
-    const cost = HOMES.buildCostPerHome[quality] * housingAction.homes;
-    const investor = localInvestor(town, cost * housingAction.investorWealthMultiple);
-    const block = newHome(town, {
-      name: 'New block ' + town.blocks,
-      emoji: '🏗️',
+    town.homeBuildings = (town.homeBuildings || 0) + 1;
+    const cost = HOMES.buildCostPerHome[quality] * typeEntry.homes;
+    const investor = localInvestor(town, cost * SETTINGS.housingAction.investorWealthMultiple);
+    const building = newHome(town, {
+      name: 'New ' + typeEntry.label.toLowerCase() + ' ' + town.homeBuildings,
+      homeType,
       x: spot[0],
       y: spot[1],
-      cap: housingAction.homes,
       tenure: 'rent',
       built: quality,
       condition: 1,
     });
     if (investor) {
-      block.landlord = investor.id;
+      building.landlord = investor.id;
     } else {
-      block.landlord = 'world';
+      building.landlord = 'world';
     }
-    const rent = unitCost(town, block).total * (1 + block.profile.markup);
-    block.priceLogged = rent;
-    block.price = rent;
-    const flats = `${housingAction.homes} ${qualityLabel(quality)} flats`;
+    const rent = unitCost(town, building).total * (1 + building.profile.markup);
+    building.priceLogged = rent;
+    building.price = rent;
+    let homesText = `${typeEntry.homes} ${qualityLabel(quality)} homes`;
+    if (typeEntry.homes === 1) {
+      homesText = `one ${qualityLabel(quality)} home`;
+    }
     if (investor) {
       spend(town, investor, 'world', cost, 'construction');
-      log(town, `${investor.name} builds ${block.name}: ${flats} for $${cost}, with a local landlord.`, 'good');
+      log(town, `${investor.name} builds ${building.name}: ${homesText} for $${cost}, with a local landlord.`, 'good');
     } else {
-      log(town, `An outside developer builds ${block.name}: ${flats}, rent paid out of town.`, 'good');
+      log(town, `An outside developer builds ${building.name}: ${homesText}, rent paid out of town.`, 'good');
     }
-    return block;
+    return building;
   },
 
   /**
