@@ -18,7 +18,10 @@ Target: a playable prototype of a ~100-person village on a top-down grid. People
 | Starting map | **Empty map with one road to the outside**, which carries trade. You lay roads and zones; the first households arrive as homes are built. |
 | Graph view | **Kept as a second tab** next to the map. |
 | Map look | **Clean flat tiles:** coloured land, roads and water; buildings as rounded blocks with the business's icon. |
-| Footprints | **Per catalogue entry** (e.g. café 2×2, grocery 2×3, farm 6×6, house 1×1), separate from production caps. Variants can differ. |
+| Footprints | **Per catalogue entry**, separate from production caps: house 1×1 · flats 2×2 · café, bistro, noodle bar 2×2 · diner 2×3 · grocery and workshop 3×3 · power and water 4×4 · bus depot 3×4 · **farm and logging camp 12×12** (rural land reads as fields and forest). Variants can differ. |
+| Homes | **A home-type catalogue** (house: 1 home, 1×1; small flats: 4 homes, 2×2; block: 8 homes, 3×3), each buildable at any quality. |
+| Controls | **A top bar** (play/speed, day, key stats) and a **tool palette** at the side (open a business, build homes, shocks, town picker, debug), SimCity-style. |
+| Renderer | **Canvas 2D**, no library. |
 | Phase 1 test town | **Riverside on a hand-made layout** in town.jsonc (a dev/test town); the real game's empty start arrives with zoning. |
 | Inspector | **A floating card** next to the clicked building, with overview stats in a top bar. |
 | Businesses | **A catalogue** of hand-written entries, each defined as a list of **production lines** (inline: role, recipe, properties it adds such as cuisine, crew cap, output cap, own wage and price), one quality and **one till** per business. A shared **roles** list (e.g. chef: education 0, type culinary). A new line's first offer is 25% under the lowest wage paid to its role's education level (fallback: its baseWage). Café = kitchen (2 chefs, 20 meals) + coffee bar (4 baristas, 40 cups). Nothing varies between businesses of one entry. |
