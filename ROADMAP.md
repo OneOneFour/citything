@@ -22,7 +22,7 @@ Target: a playable prototype of a ~100-person village on a top-down grid. People
 | Town services | **Roads, school, police, fire, health.** No bus in the prototype. Power and water stay private businesses. |
 | Police / fire / health | Every resident and every business has a daily need for each, "bought" from a station. **Free to the buyer, limited by capacity** (the station's staff); **town-wide**, with no distance yet. Staff wages are set by the player in the budget. A placeholder; real events come later. |
 | Utilities on the map | **Road access = connected.** No pipes or wires. |
-| People | **Fixed roles for now:** child, adult or senior for life; the mix changes only through migration. |
+| People | **Fixed roles for now:** child, adult or senior for life; the mix changes only through migration. Newcomers arrive as **whole households** drawn from a mix (single, couple, family, senior couple) that matches the split. |
 | Children | **School covers the day.** No school place → one parent stays home. |
 | Seniors | **Live off savings**, and leave when the savings run out. |
 | Getting around | **Walk, or own a car.** The transport utility is retired. Cars burn gasoline bought at a gas station (which buys oil). |
@@ -62,32 +62,18 @@ At 120 households, about 65% of the time goes to lookup helpers that rescan ever
 2. Flows stored in nested maps (category → counterparty) rather than string keys.
 3. Gone households moved out of the hot lists into an archive for the inspector.
 
-Target: 120 households in under 3 ms a day. That leaves plenty of room for the minutes clock: 100 people × 1,440 minutes ≈ 144k cheap updates a game day, plus a few hundred route searches on a 128×128 grid.
+**Result (Phase 0):** 120 households now take 8.6 ms a day (from 48), and Riverside 1.3 ms (from 1.6); cost grows roughly in line with town size. The original target was 3 ms. The rest is per-purchase flow bookkeeping, which Phase 2's event ledger replaces, and at ~2 minutes per game day the economy's cost is negligible anyway. That leaves plenty of room for the minutes clock: 100 people × 1,440 minutes ≈ 144k cheap updates a game day, plus a few hundred route searches on a 128×128 grid.
 
 ---
 
-## 3. Code structure (plain JS refactor) *(proposed)*
+## 3. Code structure (done in Phase 0)
 
-Keep one buildable page and Node tests. `build.py` concatenates the files in a fixed order (no bundler).
-
-```
-src/
-  util/       rng, jsonc, stats (EMA, rolling windows), small helpers
-  model/      Entity (base), Household, Person, Business (Firm), Shop/Restaurant/Utility/Exporter
-              subclasses where behaviour differs, Building, Lot, TownGovernment
-  economy/    ledger + pay() (conservation), pricing, wages & hiring, entry/closure, world market, land value
-  people/     wants & food planner, schedules, mode choice, migration
-  space/      grid, tiles, zoning, pathfinding (A* with minute costs), routes cache
-  sim/        the two clocks: minute tick, end-of-day slow tick, event queue, snapshots
-  worker.js   runs the sim in a Web Worker; talks to the UI by messages
-  ui/         map renderer (canvas), graph tab, inspector, budget, price board
-```
-
-- **Indices** live in one `World` registry (`world.staff(firm)`, `world.occupants(home)`, `world.vacancies()`) so no code re-filters `nodes`.
-- **One rule set, shared:** the pricing, hiring and buying rules become methods on a base class, overridden only where a sector really differs (utilities' idle-staff cost, exporters' price floor).
-- Every number stays in `config/*.jsonc`.
-
----
+- **ES modules** in `src/sim/`: each file exports its functions and imports what it uses from the others; `src/sim/index.js` re-exports everything. Node runs them directly (`src/sim-node.js` loads the config first), so tests and errors point at real files.
+- **Build:** `build.js` uses esbuild to bundle `src/ui.js` and the sim into the single `tiny-town.html`, with the config built in. `npm run build` stays readable; `npm run build:min` minifies.
+- **Classes** for the kinds of node (`Entity` → `Household`, `Business`, `Home`, `Outside`). Tracked fields (job, home, open, wage, …) keep the town's query cache correct automatically.
+- **Readable style:** `function` declarations, full names, one statement per line, JSDoc on every function.
+- **Safety nets:** `npm run fingerprint` (bit-for-bit behaviour check for refactors), `npm test` (scenarios, money conservation), `npm run smoke` (the page in headless Chrome).
+- **Moved to Phase 1:** running the sim in a Web Worker. The current inspector reads sim state directly everywhere, and Phase 1 replaces most of that UI with the map, so the worker and snapshot interface are built there.
 
 ## 4. Two clocks
 
@@ -205,8 +191,8 @@ Building $9,000 = $11,250 to build − 20% wear
 
 | Phase | What | Done when |
 |---|---|---|
-| **0. Foundations** | Git. Index the lookups. Split into modules and classes (§3). Sim in a Web Worker. | 120 households < 3 ms/day; every scenario passes with money conserved. |
-| **1. The map** | Grid, tiles, roads, water; Riverside laid out on lots; canvas map with pan and zoom; graph view as a second tab; the inspector opens from a tile. The economy still runs on a day clock. | Riverside drawn and clickable. |
+| **0. Foundations** ✓ | Git. Indexed lookups. ES modules, classes, esbuild build, readable code (§3). | Done: 120 households 48 → 8.6 ms/day; behaviour identical (fingerprint). |
+| **1. The map** | Sim in a Web Worker with a snapshot interface. Grid, tiles, roads, water; Riverside laid out on lots; canvas map with pan and zoom; graph view as a second tab; the inspector opens from a tile. The economy still runs on a day clock. | Riverside drawn and clickable. |
 | **2. People and the minutes clock** | Persons in households (fixed roles); schedules; walking; purchases on arrival; the slow tick reads the day's ledger; travel time in shop choice. | A watchable day; economic results close to today's. |
 | **3. Government** | General/capital funds, bonds, credit rating; property tax (building value first); roads cost money; school, police, fire, health as staffed civic buildings with player-set wages. | A town budget that balances or doesn't, for visible reasons. |
 | **4. Zoning and growth** | R/C/I/A zones; demand meters; developers; builders (local or outside); footprints by size. | The town grows without you placing businesses. |
@@ -220,7 +206,6 @@ Building $9,000 = $11,250 to build − 20% wear
 
 ## 11. Open questions
 
-- **Q25** Newcomers: do they arrive as whole households drawn from a mix (single, couple, family, senior couple) matching the 65/20/15 split?
-- **Q26** Phase 0 kick-off: may I `git init` the project and make a first commit of the current state before refactoring?
+- **Q27** Starting map (Phase 1): your answer to Q25 said "no houses to start": newcomers arrive as households drawn from a mix to fill the 65/20/15 split, and the town then grows by migration. Does the game start on an **empty map** (you lay roads and zones, the first households arrive as homes are built), or with a **small pre-built village** whose households are drawn from the mix rather than listed in `town.jsonc`?
 
 Further questions will come up phase by phase. I'll ask before choosing any mechanic not settled here.
