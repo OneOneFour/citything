@@ -259,6 +259,7 @@ function checkAmount(need) {
       return;
     }
     if (typeof amount.max !== 'number') configError(`${where}: an attitude needs a "max" or a "shareOf"`);
+    if (amount.perPerson != null && typeof amount.perPerson !== 'boolean') configError(`${where}: "perPerson" must be true or false`);
     return;
   }
   if (amount.need != null) {
@@ -492,6 +493,8 @@ export function fullAmounts(household) {
       resolveShares(amount.shareOf);
     } else if (amount.attitude != null) {
       amounts[key] = household.att[amount.attitude] * amount.max;
+      // "perPerson": the most anyone wants is per adult, so a couple can want twice as much
+      if (amount.perPerson) amounts[key] *= household.members.length;
     } else {
       amounts[key] = Math.max(0, resolve(amount.need) - resolve(amount.minus));
     }
@@ -709,7 +712,8 @@ export function amountInWords(need) {
     return `its liking for ${ATTITUDES[amount.attitude].label} × its ${needPhrase(base)}${weekly} ${per}${shared}`;
   }
   if (amount.attitude != null) {
-    return `its liking for ${ATTITUDES[amount.attitude].label} × ${amount.max} ${per}`;
+    const each = amount.perPerson ? ' for each adult' : '';
+    return `its liking for ${ATTITUDES[amount.attitude].label} × ${amount.max}${each} ${per}`;
   }
   return `its ${needPhrase(NEED_BY_KEY[amount.need])} less its ${needPhrase(NEED_BY_KEY[amount.minus])} ${per}`;
 }

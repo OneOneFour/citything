@@ -28,6 +28,7 @@
   //                    3                                             a number
   //                    {"trait": "portions"}                         one of its traits (below)
   //                    {"attitude": "coffee", "max": 2}              its liking (0 to 1) × the most anyone wants
+  //                    {"attitude": "coffee", "max": 2, "perPerson": true}   … × the number of adults (each wants up to 2)
   //                    {"attitude": "french", "shareOf": "eatingOut"} its liking × another need's amount (a weekly share of
   //                                                                  a daily need counts 7 days of it); the shares of one
   //                                                                  need are scaled down together if they add up to more
@@ -63,7 +64,7 @@
                     "level": 2, "feeds": "contentment", "weight": 0.3, "curve": 1.5},
     "eatingOut":   {"label": "Meals out",    "icon": "🍽️", "counts": {"tag": "eatenOut"}, "amount": {"trait": "mealsOut"}, "per": "day",
                     "level": 3, "feeds": "contentment", "weight": 0.45, "curve": 1.5},
-    "coffee":      {"label": "Coffee",       "icon": "☕", "counts": {"tag": "coffee"}, "amount": {"attitude": "coffee", "max": 2}, "per": "day",
+    "coffee":      {"label": "Coffee",       "icon": "☕", "counts": {"tag": "coffee"}, "amount": {"attitude": "coffee", "max": 2, "perPerson": true}, "per": "day",
                     "level": 4, "feeds": "contentment", "weight": 0.5, "curve": 1.5, "unlock": {"afterDays": 30, "minIncome": 60}},
     // a share of its portions eaten at Good or better, anywhere
     "goodFood":    {"label": "Good food",    "icon": "⭐", "counts": {"tag": "food", "minQuality": "good"}, "amount": {"attitude": "goodFood", "shareOf": "hunger"}, "per": "week",
