@@ -1,7 +1,7 @@
-// config.js: Configuration: reads TOWN_CONFIG (the three config/*.jsonc files), normalises recipes to per-unit amounts,
+// config.js: Configuration: reads TOWN_CONFIG (the four config/*.jsonc files), normalises recipes to per-unit amounts,
 // checks the business catalogue, and builds the derived tables (qualities, utilities, local materials).
 
-// The three config files, parsed: {economy, settings, town}. In the page, build.js puts them in at build time; in Node,
+// The four config files, parsed: {economy, settings, needs, town}. In the page, build.js puts them in at build time; in Node,
 // src/sim-node.js reads config/*.jsonc and sets globalThis.TOWN_CONFIG before this module loads.
 export const CONFIG = globalThis.TOWN_CONFIG;
 if (!CONFIG) {
@@ -9,6 +9,7 @@ if (!CONFIG) {
 }
 export const ECONOMY = CONFIG.economy;
 export const SETTINGS = CONFIG.settings;
+export const NEEDS_CONFIG = CONFIG.needs;
 export const STARTING_TOWNS = CONFIG.town;
 export const GOODS = ECONOMY.goods;
 export const RECIPES = ECONOMY.recipes;
@@ -114,16 +115,52 @@ for (const type in BUSINESS_TYPES) {
 }
 
 /**
- * What a line of the business catalogue adds to what it makes: its kitchen's cuisine, if any.
+ * The properties a line of the business catalogue adds to what it makes (its 'adds'), e.g. a kitchen's cuisine.
  *
  * @param {object} lineSetup - a line of the business catalogue
- * @returns {string|null} e.g. 'french', or null
+ * @returns {Object<string, string>} e.g. {cuisine: 'french'}; {} if it adds none
  */
-export function lineCuisine(lineSetup) {
-  if (lineSetup.adds && lineSetup.adds.cuisine) {
-    return lineSetup.adds.cuisine;
+export function lineAdds(lineSetup) {
+  return lineSetup.adds || {};
+}
+
+/**
+ * A short text naming a set of properties, the same whatever order they're listed in: what makes one kind of a good
+ * different from another (a household has a usual place for each kind).
+ *
+ * @param {Object<string, string>} properties - e.g. {cuisine: 'french'}
+ * @returns {string} e.g. 'cuisine=french'; '' for none
+ */
+export function propertiesKey(properties) {
+  const names = Object.keys(properties).sort();
+  const parts = [];
+  for (const name of names) {
+    parts.push(name + '=' + properties[name]);
   }
-  return null;
+  return parts.join(',');
+}
+
+/**
+ * How a set of properties is written after a good's name (economy.jsonc propertyLabels): each value's label, joined
+ * with commas, leaving out the ones labelled "". A value with no label is written as it is, with a capital letter.
+ *
+ * @param {Object<string, string>} properties - e.g. {cuisine: 'french'}
+ * @returns {string} e.g. 'French'; '' if nothing is written
+ */
+export function propertiesLabel(properties) {
+  const labels = ECONOMY.propertyLabels || {};
+  const parts = [];
+  for (const name of Object.keys(properties)) {
+    const value = properties[name];
+    let label = value.charAt(0).toUpperCase() + value.slice(1);
+    if (labels[name] && labels[name][value] != null) {
+      label = labels[name][value];
+    }
+    if (label) {
+      parts.push(label);
+    }
+  }
+  return parts.join(', ');
 }
 
 /**
@@ -136,9 +173,6 @@ export function educationOf(line) {
   const lineSetup = line.profile || line;
   return ROLES[lineSetup.role].education;
 }
-
-// the food eaten away from home (meals), which each household limits to its own mealsOut a day
-export const EATEN_OUT = Object.keys(GOODS).find(good => GOODS[good].eatenOut);
 
 // The outside market trades every good that isn't local-only (meals, homes), at one base price per good and quality;
 // haulage is added to imports and taken off exports. importOnly goods (groceries) are sold to the town but never bought
@@ -215,7 +249,7 @@ export function inputYield(gap) {
   return ECONOMY.inputQualityYield[String(clampedGap)];
 }
 
-// --- utilities and food
+// --- utilities
 
 // the utility goods (power, water, transport): every household and business buys them each day
 export const UTILITIES = Object.keys(GOODS).filter(good => GOODS[good].utility);
@@ -229,13 +263,6 @@ export const UTILITIES = Object.keys(GOODS).filter(good => GOODS[good].utility);
 export function isUtilityGood(good) {
   return Boolean(GOODS[good] && GOODS[good].utility);
 }
-
-// the goods households eat: groceries and meals
-export const FOOD_GOODS = Object.keys(GOODS).filter(good => GOODS[good].meets === 'food');
-
-// the goods households buy from shops, restaurants and cafés with their food budget: food, and coffee (which fills the
-// coffee want but isn't a portion). Lines making these plan each morning and sell until they run out.
-export const SHOP_GOODS = [...FOOD_GOODS, 'coffee'];
 
 // --- recipes and production lines
 
@@ -481,19 +508,19 @@ export function qualityGoodLabel(quality, good) {
 }
 
 /**
- * A good with its quality and, for a meal that isn't homestyle, its cuisine, for display.
+ * A good with its quality and the properties its maker added (those with a label), for display.
  *
  * @param {string|null} quality - e.g. 'good'; null for goods without a quality
  * @param {string} good - e.g. 'meals'
- * @param {string|null} cuisine - e.g. 'french', or null
+ * @param {Object<string, string>} properties - what its production line adds, e.g. {cuisine: 'french'}
  * @returns {string} e.g. 'Good meals (French)'
  */
-export function kindLabel(quality, good, cuisine) {
-  let cuisineText = '';
-  if (cuisine && cuisine !== 'homestyle') {
-    cuisineText = ` (${cuisine.charAt(0).toUpperCase()}${cuisine.slice(1)})`;
+export function kindLabel(quality, good, properties) {
+  const label = propertiesLabel(properties);
+  if (label) {
+    return `${qualityGoodLabel(quality, good)} (${label})`;
   }
-  return qualityGoodLabel(quality, good) + cuisineText;
+  return qualityGoodLabel(quality, good);
 }
 
 /**
@@ -505,7 +532,7 @@ export function kindLabel(quality, good, cuisine) {
  */
 export function typeMakesLabel(type, quality) {
   const labels = BUSINESS_TYPES[type].lines.map(function (lineSetup) {
-    return kindLabel(quality, RECIPES[lineSetup.recipe].makes, lineCuisine(lineSetup));
+    return kindLabel(quality, RECIPES[lineSetup.recipe].makes, lineAdds(lineSetup));
   });
   return labels.join(' and ');
 }

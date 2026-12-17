@@ -1,7 +1,8 @@
 // day.js: One day: step() runs the day's phases in order, then slowLayer() makes the decisions. Making and selling are
 // done by production lines (each business's lines, in business order); money paid out to owners is the business's.
 
-import { LOCAL_MATERIALS, SETTINGS, SHOP_GOODS, UTILITIES, isExporter, materialOf, productOf, recipeOf } from './config.js';
+import { LOCAL_MATERIALS, SETTINGS, UTILITIES, isExporter, materialOf, productOf, recipeOf } from './config.js';
+import { SHOP_GOODS } from './needs.js';
 import { updateWorld } from './world.js';
 import { updateCulture } from './town.js';
 import {

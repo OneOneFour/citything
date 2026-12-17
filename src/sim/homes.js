@@ -58,8 +58,8 @@ export function maintainHomes(town) {
  * @param {Town} town - the simulation state
  * @param {Household} household - who is sleeping there
  * @param {Home} home - the household's home
- * @returns {{level: number, quality: string, from: string}} how much of the shelter need was met, at what quality, and
- *   the home's id
+ * @returns {{units: number, level: number, quality: string, from: string}} nights had, how much of the shelter need
+ *   they met (nights × quality), at what quality, and the home's id
  */
 export function takeShelter(town, household, home) {
   const homeSatisfaction = satisfaction(home.quality);
@@ -69,11 +69,11 @@ export function takeShelter(town, household, home) {
     ship(town, home.id, household.id, 'shelter', nights, home.quality);
     home.servedT += nights;
     home.revT += nights * home.price;
-    return { level: nights * homeSatisfaction, quality: home.quality, from: home.id };
+    return { units: nights, level: nights * homeSatisfaction, quality: home.quality, from: home.id };
   }
   ship(town, home.id, household.id, 'shelter', 1, home.quality);
   home.servedT += 1;
-  return { level: homeSatisfaction, quality: home.quality, from: home.id };
+  return { units: 1, level: homeSatisfaction, quality: home.quality, from: home.id };
 }
 
 /**

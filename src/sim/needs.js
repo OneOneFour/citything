@@ -1,0 +1,687 @@
+// needs.js: What households need and want, read from config/needs.jsonc: each need (what counts towards it, how much,
+// how it's valued, what it feeds), households' traits and attitudes, and the rules that turn them into today's wants.
+//
+// A NEED counts units of goods: those with a tag (goods carry tags in economy.jsonc), one good, or those whose
+// production line added a property (the catalogue's 'adds', e.g. a bistro kitchen's cuisine). Each unit counts by its
+// quality's satisfaction. A need is met in one of three ways, worked out from what it counts:
+//   home      metBy "home": the home the household lives in (shelter)
+//   utility   a must-meet need for a utility good (power, water, transport): bought each day, before shopping
+//   shop      everything else: bought day to day with one planner (shopping.js), must-meet needs first
+//
+// Words used below:
+//   need      one entry of NEEDS: its config entry plus key, buying ('home', 'utility' or 'shop') and goods (counted)
+//   want      one entry of todaysWants(): {key, need, on, strength, amount}, a need as it is for one household today
+
+import {
+  BUSINESS_TYPES, GOODS, NEEDS_CONFIG, QUALITY_KEYS, RECIPES, isLocalOnly, isUtilityGood, lineAdds, propertiesLabel,
+  qualityIndex, qualityLabel,
+} from './config.js';
+
+export const TRAITS = NEEDS_CONFIG.traits;
+export const TRAIT_KEYS = Object.keys(TRAITS);
+export const ATTITUDES = NEEDS_CONFIG.attitudes;
+export const ATTITUDE_KEYS = Object.keys(ATTITUDES);
+export const CULTURE = NEEDS_CONFIG.culture;
+export const UNLOCKING = NEEDS_CONFIG.unlocking;
+export const EXPOSURE = UNLOCKING.exposure;
+
+/**
+ * Whether a good carries a tag (economy.jsonc goods' tags).
+ *
+ * @param {string} good - e.g. 'meals'
+ * @param {string} tag - e.g. 'food'
+ * @returns {boolean} true if it has the tag
+ */
+export function goodHasTag(good, tag) {
+  const tags = GOODS[good] && GOODS[good].tags;
+  return Boolean(tags && tags.includes(tag));
+}
+
+/**
+ * Whether a set of properties includes every one asked for.
+ *
+ * @param {Object<string, string>} properties - what a production line added, e.g. {cuisine: 'french'}
+ * @param {Object<string, string>} wanted - the properties asked for, e.g. {cuisine: 'french'}
+ * @returns {boolean} true if each wanted property has the wanted value
+ */
+export function hasProperties(properties, wanted) {
+  for (const name of Object.keys(wanted)) {
+    if (!properties || properties[name] !== wanted[name]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Whether units of a good, at a quality, with the properties its maker added, count towards a need's 'counts': every
+ * condition given (tag, good, property, minQuality) must hold.
+ *
+ * @param {string} good - e.g. 'meals'
+ * @param {string|null} quality - e.g. 'good'; null for goods without a quality
+ * @param {Object<string, string>} properties - what its production line added; {} for none
+ * @param {object} counts - a need's counts, e.g. {tag: 'food', minQuality: 'good'}
+ * @returns {boolean} true if they count
+ */
+export function matchesCounts(good, quality, properties, counts) {
+  if (counts.good != null && good !== counts.good) {
+    return false;
+  }
+  if (counts.tag != null && !goodHasTag(good, counts.tag)) {
+    return false;
+  }
+  if (counts.property != null && !hasProperties(properties, counts.property)) {
+    return false;
+  }
+  if (counts.minQuality != null && qualityIndex(quality) < qualityIndex(counts.minQuality)) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * What one unit of an option gives towards a need, before its quality is counted.
+ *
+ * @param {object} option - something to buy: at least good, quality and adds (the properties its maker added)
+ * @param {object} need - one of NEEDS
+ * @returns {number} 1 if the option counts towards the need, otherwise 0
+ */
+export function countsTowards(option, need) {
+  if (matchesCounts(option.good, option.quality, option.adds, need.counts)) {
+    return 1;
+  }
+  return 0;
+}
+
+// every line of the business catalogue, for working out which goods carry a property
+const CATALOGUE_LINES = [];
+for (const type in BUSINESS_TYPES) {
+  for (const lineSetup of BUSINESS_TYPES[type].lines) {
+    CATALOGUE_LINES.push(lineSetup);
+  }
+}
+
+/**
+ * Whether some line of the business catalogue makes a good and adds these properties to it.
+ *
+ * @param {string} good - e.g. 'meals'
+ * @param {Object<string, string>} properties - e.g. {cuisine: 'french'}
+ * @returns {boolean} true if one does
+ */
+function someLineAdds(good, properties) {
+  return CATALOGUE_LINES.some(function (lineSetup) {
+    return RECIPES[lineSetup.recipe].makes === good && hasProperties(lineAdds(lineSetup), properties);
+  });
+}
+
+/**
+ * The goods that can count towards a need, in economy.jsonc order: those with its tag, its good, or made by a
+ * catalogue line that adds its property.
+ *
+ * @param {object} counts - a need's counts
+ * @returns {Array<string>} the goods
+ */
+export function goodsCountedBy(counts) {
+  return Object.keys(GOODS).filter(function (good) {
+    if (counts.good != null && good !== counts.good) {
+      return false;
+    }
+    if (counts.tag != null && !goodHasTag(good, counts.tag)) {
+      return false;
+    }
+    if (counts.property != null && !someLineAdds(good, counts.property)) {
+      return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * How a need is met, from its entry and what it counts: 'home' (metBy home), 'utility' (it counts only utility goods)
+ * or 'shop' (bought with the planner).
+ *
+ * @param {object} need - a need's config entry, with its goods
+ * @returns {string} 'home', 'utility' or 'shop'
+ */
+function buyingOf(need) {
+  if (need.metBy === 'home') {
+    return 'home';
+  }
+  if (need.goods.length && need.goods.every(isUtilityGood)) {
+    return 'utility';
+  }
+  return 'shop';
+}
+
+// NEEDS, in config order, each its config entry plus key, goods (what can count towards it) and buying
+export const NEEDS = Object.keys(NEEDS_CONFIG.needs).map(function (key) {
+  const need = { key, ...NEEDS_CONFIG.needs[key] };
+  need.goods = goodsCountedBy(need.counts || {});
+  need.buying = buyingOf(need);
+  return need;
+});
+export const NEED_KEYS = NEEDS.map(need => need.key);
+export const NEED_BY_KEY = Object.fromEntries(NEEDS.map(need => [need.key, need]));
+
+// the needs bought day to day with the planner, in order
+export const SHOP_NEEDS = NEEDS.filter(need => need.buying === 'shop');
+
+/**
+ * The goods counted by some of a list of needs, in economy.jsonc order.
+ *
+ * @param {Array<object>} needs - some of NEEDS
+ * @returns {Array<string>} the goods
+ */
+function goodsOf(needs) {
+  return Object.keys(GOODS).filter(good => needs.some(need => need.goods.includes(good)));
+}
+
+// the goods households buy day to day from shops, restaurants and cafés (groceries, meals, coffee). Lines making these
+// plan each morning and sell until they run out.
+export const SHOP_GOODS = goodsOf(SHOP_NEEDS);
+
+// the goods that meet a must-meet need bought in the planner (groceries and meals: food): any one of them can stand in
+// for another, so each has rivals
+export const STAPLE_GOODS = goodsOf(SHOP_NEEDS.filter(need => need.mustMeet));
+
+// staple goods that can't be imported (meals): when nobody in town sells one, someone soon steps in
+export const NEEDED_LOCAL_GOODS = STAPLE_GOODS.filter(isLocalOnly);
+
+/**
+ * The goods a household can buy towards a need, for display: each good's label in lower case, joined with "or".
+ *
+ * @param {object} need - one of NEEDS
+ * @returns {string} e.g. 'groceries or meals'
+ */
+function goodsText(need) {
+  const labels = need.goods.map(good => GOODS[good].label.toLowerCase());
+  return labels.join(' or ') || 'nothing on sale yet';
+}
+
+// ----- checking needs.jsonc --------------------------------------------------------------------------------------
+
+/**
+ * Throws a clear error about needs.jsonc.
+ *
+ * @param {string} message - what's wrong
+ * @returns {never}
+ */
+function configError(message) {
+  throw new Error('needs.jsonc: ' + message);
+}
+
+/**
+ * The other needs a need's amount is worked out from.
+ *
+ * @param {object} need - one of NEEDS
+ * @returns {Array<string>} their keys
+ */
+function amountDependsOn(need) {
+  const amount = need.amount;
+  if (typeof amount !== 'object' || amount === null) {
+    return [];
+  }
+  if (amount.shareOf != null) {
+    return [amount.shareOf];
+  }
+  if (amount.need != null) {
+    return [amount.need, amount.minus];
+  }
+  return [];
+}
+
+/**
+ * Checks a need's amount is one of the allowed forms, naming things that exist.
+ *
+ * @param {object} need - one of NEEDS
+ * @returns {void}
+ */
+function checkAmount(need) {
+  const amount = need.amount;
+  const where = `need "${need.key}", amount`;
+  if (typeof amount === 'number') {
+    return;
+  }
+  if (typeof amount !== 'object' || amount === null) {
+    configError(`${where}: must be a number or one of the forms listed at the top of the file`);
+  }
+  if (amount.trait != null) {
+    if (!TRAITS[amount.trait]) configError(`${where}: "${amount.trait}" isn't a trait`);
+    return;
+  }
+  if (amount.attitude != null) {
+    if (!ATTITUDES[amount.attitude]) configError(`${where}: "${amount.attitude}" isn't an attitude`);
+    if (amount.shareOf != null) {
+      if (!NEED_BY_KEY[amount.shareOf]) configError(`${where}: "${amount.shareOf}" isn't a need`);
+      return;
+    }
+    if (typeof amount.max !== 'number') configError(`${where}: an attitude needs a "max" or a "shareOf"`);
+    return;
+  }
+  if (amount.need != null) {
+    if (!NEED_BY_KEY[amount.need]) configError(`${where}: "${amount.need}" isn't a need`);
+    if (!NEED_BY_KEY[amount.minus]) configError(`${where}: "minus" must name a need`);
+    return;
+  }
+  configError(`${where}: must be a number or one of the forms listed at the top of the file`);
+}
+
+/**
+ * Checks a 'counts' (or budgetFloor) names tags, goods and qualities that exist, and properties that can be keys.
+ *
+ * @param {object} counts - what counts
+ * @param {string} where - where it is, for the error message
+ * @returns {void}
+ */
+function checkCounts(counts, where) {
+  if (!counts || (counts.tag == null && counts.good == null && counts.property == null)) {
+    configError(`${where}: needs a "tag", a "good" or a "property"`);
+  }
+  if (counts.tag != null && !Object.keys(GOODS).some(good => goodHasTag(good, counts.tag))) {
+    configError(`${where}: no good in economy.jsonc has the tag "${counts.tag}"`);
+  }
+  if (counts.good != null && !GOODS[counts.good]) {
+    configError(`${where}: "${counts.good}" isn't a good in economy.jsonc`);
+  }
+  if (counts.minQuality != null && !QUALITY_KEYS.includes(counts.minQuality)) {
+    configError(`${where}: "${counts.minQuality}" isn't a quality`);
+  }
+}
+
+for (const need of NEEDS) {
+  const where = `need "${need.key}"`;
+  checkCounts(need.counts, where + ', counts');
+  checkAmount(need);
+  if (need.per !== 'day' && need.per !== 'week') configError(`${where}: per must be "day" or "week"`);
+  if (need.feeds !== 'basic' && need.feeds !== 'contentment') configError(`${where}: feeds must be "basic" or "contentment"`);
+  if (typeof need.level !== 'number') configError(`${where}: needs a level`);
+  if (need.metBy != null && need.metBy !== 'home') configError(`${where}: metBy can only be "home"`);
+  const valued = need.buying === 'shop' || need.feeds === 'contentment';
+  if (valued && (typeof need.weight !== 'number' || typeof need.curve !== 'number')) {
+    configError(`${where}: needs a weight and a curve (it's bought in the planner or feeds contentment)`);
+  }
+  if (need.unlock && need.buying !== 'shop') configError(`${where}: only needs bought in the planner can unlock`);
+  if (need.buying === 'utility' && (!need.mustMeet || need.goods.length !== 1)) {
+    configError(`${where}: a need for a utility must be mustMeet and count exactly one good`);
+  }
+  if (need.buying === 'shop' && need.goods.some(isUtilityGood)) {
+    configError(`${where}: counts both utilities and other goods`);
+  }
+  if (need.budgetFloor != null) {
+    if (!need.mustMeet || need.buying !== 'shop') configError(`${where}: budgetFloor is only for must-meet needs bought in the planner`);
+    checkCounts(need.budgetFloor, where + ', budgetFloor');
+  }
+}
+
+// no need's amount may depend on itself, through any chain of others
+for (const need of NEEDS) {
+  const visiting = new Set();
+
+  /**
+   * Walks the needs an amount depends on, throwing if it comes back to one it's still working out.
+   *
+   * @param {string} key - a need's key
+   * @returns {void}
+   */
+  function walk(key) {
+    if (visiting.has(key)) configError(`need "${need.key}": its amount depends on itself`);
+    visiting.add(key);
+    for (const other of amountDependsOn(NEED_BY_KEY[key])) {
+      walk(other);
+    }
+    visiting.delete(key);
+  }
+  walk(need.key);
+}
+
+// the needs that take a share of each need, in order (their amounts are scaled down together)
+const SHARES_OF = {};
+for (const need of NEEDS) {
+  const amount = need.amount;
+  if (typeof amount === 'object' && amount !== null && amount.shareOf != null) {
+    if (!SHARES_OF[amount.shareOf]) {
+      SHARES_OF[amount.shareOf] = [];
+    }
+    SHARES_OF[amount.shareOf].push(need);
+  }
+}
+for (const baseKey in SHARES_OF) {
+  const shares = SHARES_OF[baseKey];
+  if (shares.some(need => need.per !== shares[0].per)) {
+    configError(`the shares of "${baseKey}" (${shares.map(need => need.key).join(', ')}) must all be per day or all per week`);
+  }
+}
+
+// traits: known draws, and 'of' naming an earlier trait
+TRAIT_KEYS.forEach(function (key, index) {
+  const trait = TRAITS[key];
+  const where = `trait "${key}"`;
+  if (trait.draw === 'wholeNumber' || trait.draw === 'logUniform') {
+    if (!Array.isArray(trait.range) || trait.range.length !== 2) configError(`${where}: needs a range [lowest, highest]`);
+  } else if (trait.draw === 'count') {
+    if (!TRAIT_KEYS.slice(0, index).includes(trait.of)) configError(`${where}: "of" must name a trait listed before it`);
+    if (!trait.chance || !ATTITUDES[trait.chance.attitude]) configError(`${where}: "chance" must name an attitude`);
+  } else {
+    configError(`${where}: draw must be "wholeNumber", "count" or "logUniform"`);
+  }
+});
+if (!TRAITS.moneyValue) {
+  configError('traits must include moneyValue (the planner uses it)');
+}
+
+// property names and values become part of the key a household's usual place is stored under
+for (const lineSetup of CATALOGUE_LINES) {
+  for (const [name, value] of Object.entries(lineAdds(lineSetup))) {
+    if (/[:,=]/.test(name + value)) {
+      throw new Error(`economy.jsonc: a line's adds can't use ":", "," or "=" ("${name}": "${value}")`);
+    }
+  }
+}
+
+// the business catalogue's 'fills' names the need a kind of business opens to serve
+for (const type in BUSINESS_TYPES) {
+  const fills = BUSINESS_TYPES[type].fills;
+  if (fills != null && !NEED_BY_KEY[fills]) {
+    throw new Error(`economy.jsonc: business "${type}" fills "${fills}", which isn't a need in needs.jsonc`);
+  }
+}
+
+// ----- amounts, unlocks and values --------------------------------------------------------------------------------
+
+/**
+ * The want curve: how much of a need's value a fill gives. It flattens as the need fills, so the first units are worth
+ * the most: (1 − e^(−c·fill)) ÷ (1 − e^(−c)), or a straight line when c is about 0.
+ *
+ * @param {number} curve - the need's curve, c (0 = straight line, bigger = flattens sooner)
+ * @param {number} fill - units got ÷ units wanted; clamped to 0..1
+ * @returns {number} the share of the need's full value, 0..1
+ */
+export function curveOf(curve, fill) {
+  fill = Math.max(0, Math.min(1, fill));
+  if (curve > 1e-6) {
+    return (1 - Math.exp(-curve * fill)) / (1 - Math.exp(-curve));
+  }
+  return fill;
+}
+
+/**
+ * How many days a need's amount is counted over.
+ *
+ * @param {object} need - one of NEEDS
+ * @returns {number} 7 for a weekly need, otherwise 1
+ */
+export function periodDays(need) {
+  if (need.per === 'week') {
+    return 7;
+  }
+  return 1;
+}
+
+/**
+ * The full amount of each need for a household (before unlocks and strength), from its amount in needs.jsonc: a
+ * number, a trait, an attitude × a maximum, a share of another need (shares of one need scaled down together if they
+ * add up to more than it), or one need less another.
+ *
+ * @param {object} household - the household (its traits and att)
+ * @returns {Object<string, number>} each need's full amount per its period, by need key
+ */
+export function fullAmounts(household) {
+  const amounts = {};
+
+  /**
+   * Works out one need's amount (and those it depends on), once.
+   *
+   * @param {string} key - the need's key
+   * @returns {number} its amount
+   */
+  function resolve(key) {
+    if (key in amounts) {
+      return amounts[key];
+    }
+    const amount = NEED_BY_KEY[key].amount;
+    if (typeof amount === 'number') {
+      amounts[key] = amount;
+    } else if (amount.trait != null) {
+      amounts[key] = household.traits[amount.trait];
+    } else if (amount.shareOf != null) {
+      resolveShares(amount.shareOf);
+    } else if (amount.attitude != null) {
+      amounts[key] = household.att[amount.attitude] * amount.max;
+    } else {
+      amounts[key] = Math.max(0, resolve(amount.need) - resolve(amount.minus));
+    }
+    return amounts[key];
+  }
+
+  /**
+   * Works out every share of one need: each liking × the need's amount (counted over the shares' period), then all
+   * scaled down together if they add up to more than the need.
+   *
+   * @param {string} baseKey - the need they're shares of
+   * @returns {void}
+   */
+  function resolveShares(baseKey) {
+    const shares = SHARES_OF[baseKey];
+    const base = resolve(baseKey);
+    const daysOfBase = periodDays(shares[0]) / periodDays(NEED_BY_KEY[baseKey]);
+    let total = 0;
+    for (const need of shares) {
+      amounts[need.key] = household.att[need.amount.attitude] * base * daysOfBase;
+      total += amounts[need.key];
+    }
+    const limit = base * daysOfBase;
+    if (total > limit) {
+      for (const need of shares) {
+        amounts[need.key] *= limit / total;
+      }
+    }
+  }
+
+  for (const need of NEEDS) {
+    resolve(need.key);
+  }
+  return amounts;
+}
+
+/**
+ * Today's wants: the needs bought in the planner, with their amounts. Needs without an unlock are always on; the rest
+ * unlock and grow:
+ *   a need becomes POSSIBLE once the household has lived here afterDays, earns at least minIncome a day (30-day
+ *   average), and the always-on needs on the levels below are met: units had ÷ wanted ≥ levelsMetAt, smoothed (level
+ *   0 by basic wellbeing). It then stays possible (this records the unlock day on the household).
+ *   Its STRENGTH starts at exposure.start (starting households: 1) and grows by exposure.perUnit for each unit they
+ *   consume, up to 1: you come to want what you've tried. Amount = strength × the household's full amount for it.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} household - the household
+ * @returns {Array<{key: string, need: object, on: boolean, strength: number, amount: number}>} one entry per need
+ *   bought in the planner, in order: its key, its definition, whether it's unlocked, its strength and today's amount
+ *   (0 when off)
+ */
+export function todaysWants(town, household) {
+  const amounts = fullAmounts(household);
+  const list = [];
+  for (const need of SHOP_NEEDS) {
+    const unlock = need.unlock;
+
+    if (unlock && household.unlocked[need.key] == null) {
+      const levelFill = Object.entries(household.levelFill || {});
+      const levelsBelowMet = levelFill.every(function ([level, fill]) {
+        return +level >= need.level || fill >= UNLOCKING.levelsMetAt;
+      });
+      const livedHereLongEnough = town.day - household.since >= unlock.afterDays;
+      const earnsEnough = (household.incomeEMA || 0) >= unlock.minIncome;
+      if (livedHereLongEnough && earnsEnough && levelsBelowMet) {
+        household.unlocked[need.key] = town.day;
+      }
+    }
+
+    const on = !unlock || household.unlocked[need.key] != null;
+    let strength = 1;
+    if (unlock) {
+      strength = Math.min(1, household.strength[need.key] ?? EXPOSURE.start);
+    }
+    const amount = amounts[need.key] * strength;
+    list.push({ key: need.key, need, on, strength, amount: on ? amount : 0 });
+  }
+  return list;
+}
+
+/**
+ * A need's daily points and the most they could be: weight × amount × curve(got ÷ amount), and weight × amount, each
+ * ÷ the days in its period. Needs without a weight score nothing.
+ *
+ * @param {object} need - one of NEEDS
+ * @param {number} amount - today's amount
+ * @param {number} got - quality-weighted units counted towards it
+ * @returns {{points: number, max: number}} today's points and the most they could be
+ */
+export function needPoints(need, amount, got) {
+  if (typeof need.weight !== 'number') {
+    return { points: 0, max: 0 };
+  }
+  const days = periodDays(need);
+  let points = 0;
+  if (amount > 1e-9) {
+    points = need.weight * amount * curveOf(need.curve, got / amount) / days;
+  }
+  const max = need.weight * amount / days;
+  return { points, max };
+}
+
+/**
+ * A scored need met at home or by a utility, for wellbeing and the household panel: the units had and their
+ * quality-weighted worth against the amount.
+ *
+ * @param {object} need - one of NEEDS (met at home or by a utility)
+ * @param {number} amount - its amount today
+ * @param {{units: number, level: number}} met - what was had: units, and their worth (units × quality)
+ * @returns {object} the same fields as a scored want (key, label, level, per, feeds, buying, on, strength, unlocked,
+ *   amount, got, n, quality, points, max, why)
+ */
+export function scoreMetNeed(need, amount, met) {
+  const score = needPoints(need, amount, met.level);
+  return {
+    key: need.key, label: need.label, level: need.level, per: need.per, feeds: need.feeds, buying: need.buying,
+    on: true, strength: 1, unlocked: null, amount, got: met.level, n: met.units,
+    quality: met.units > 1e-9 ? met.level / met.units : 0, points: score.points, max: score.max, why: '',
+  };
+}
+
+/**
+ * A need's part in basic wellbeing: its fill, units × quality ÷ amount, at most 1 (0 if it wants none).
+ *
+ * @param {object} scored - a scored need (got and amount)
+ * @returns {number} its fill, 0 to 1
+ */
+export function basicLevel(scored) {
+  if (scored.amount > 0) {
+    return Math.min(1, scored.got / scored.amount);
+  }
+  return 0;
+}
+
+/**
+ * Basic wellbeing and contentment from a day's scored needs: basic = the average fill of the needs that feed it;
+ * contentment = the points of the needs that feed it ÷ the most they could be (1 if they could be none).
+ *
+ * @param {Array<object>} scored - every need, scored, in order
+ * @returns {{basic: number, contentment: number}} both, 0 to 1
+ */
+export function wellbeingParts(scored) {
+  const basicLevels = [];
+  let contentmentPoints = 0;
+  let contentmentMax = 0;
+  for (const entry of scored) {
+    if (entry.feeds === 'basic') {
+      basicLevels.push(basicLevel(entry));
+    } else {
+      contentmentPoints += entry.points;
+      contentmentMax += entry.max;
+    }
+  }
+  let basic = 0;
+  if (basicLevels.length) {
+    basic = basicLevels.reduce((total, level) => total + level, 0) / basicLevels.length;
+  }
+  const contentment = contentmentMax > 1e-9 ? contentmentPoints / contentmentMax : 1;
+  return { basic, contentment };
+}
+
+// ----- in plain words, for the page -------------------------------------------------------------------------------
+
+/**
+ * How a need reads in a sentence: its phrase, or its label in lower case.
+ *
+ * @param {object} need - one of NEEDS
+ * @returns {string} e.g. 'French food', 'coffee'
+ */
+export function needPhrase(need) {
+  return need.phrase || need.label.toLowerCase();
+}
+
+/**
+ * What counts towards a need, in plain words.
+ *
+ * @param {object} need - one of NEEDS
+ * @returns {string} e.g. 'any Good-or-better groceries or meals'
+ */
+export function countsInWords(need) {
+  const counts = need.counts;
+  let text = goodsText(need);
+  if (counts.property != null) {
+    const label = propertiesLabel(counts.property);
+    if (label) {
+      text = `${label} ${text}`;
+    }
+  }
+  if (counts.minQuality != null) {
+    text = `${qualityLabel(counts.minQuality)}-or-better ${text}`;
+  }
+  return 'any ' + text;
+}
+
+/**
+ * How much of a need a household wants, in plain words, e.g. "its coffee liking × 2 a day".
+ *
+ * @param {object} need - one of NEEDS
+ * @returns {string} the amount's rule, with its period
+ */
+export function amountInWords(need) {
+  const amount = need.amount;
+  const per = need.per === 'week' ? 'a week' : 'a day';
+  if (typeof amount === 'number') {
+    return `${amount} ${per}`;
+  }
+  if (amount.trait != null) {
+    return `its ${TRAITS[amount.trait].label.toLowerCase()} (a trait)`;
+  }
+  if (amount.shareOf != null) {
+    const base = NEED_BY_KEY[amount.shareOf];
+    const weekly = need.per === 'week' && base.per === 'day' ? ' × 7' : '';
+    const others = SHARES_OF[amount.shareOf].filter(other => other !== need).map(needPhrase);
+    const shared = others.length ? ` (scaled down with ${others.join(', ')} if together they come to more)` : '';
+    return `its liking for ${ATTITUDES[amount.attitude].label} × its ${needPhrase(base)}${weekly} ${per}${shared}`;
+  }
+  if (amount.attitude != null) {
+    return `its liking for ${ATTITUDES[amount.attitude].label} × ${amount.max} ${per}`;
+  }
+  return `its ${needPhrase(NEED_BY_KEY[amount.need])} less its ${needPhrase(NEED_BY_KEY[amount.minus])} ${per}`;
+}
+
+/**
+ * How a trait is drawn, in plain words.
+ *
+ * @param {string} key - the trait's key
+ * @returns {string} e.g. '2–4, all equally likely'
+ */
+export function traitInWords(key) {
+  const trait = TRAITS[key];
+  if (trait.draw === 'wholeNumber') {
+    return `${trait.range[0]}–${trait.range[1]}, all equally likely`;
+  }
+  if (trait.draw === 'count') {
+    return `each of its ${TRAITS[trait.of].label.toLowerCase()} with a chance of its liking for ${ATTITUDES[trait.chance.attitude].label}`;
+  }
+  return `${trait.range[0]}–${trait.range[1]}, log-uniform`;
+}

@@ -2,73 +2,99 @@
 // plus newcomers. A household works at a business's production line: household.job is the line's id.
 
 import { formatPrice } from './util.js';
-import { SETTINGS, UTILITIES, qualityGoodLabel, qualityLabel, satisfaction } from './config.js';
+import { SETTINGS, qualityGoodLabel, qualityLabel, satisfaction } from './config.js';
+import { NEEDS, NEED_BY_KEY, fullAmounts, scoreMetNeed, wellbeingParts } from './needs.js';
 import { newHousehold } from './town.js';
 import { decide, freeHomes, isOpen, isOwner, log, occupants, rentals, staffOf, vacancies, wealth } from './queries.js';
 import { categoryTotal, pay, withdraw } from './ledger.js';
 import { appeal, choose } from './choice.js';
 import { buyService } from './production.js';
 import { takeShelter } from './homes.js';
-import { WANTS, eat } from './food.js';
+import { shop } from './shopping.js';
 import { affordableWage } from './business.js';
 
-// ----- A household's day: shelter, services, food, then wellbeing ----------------------------------
+// ----- A household's day: its home, its utilities, shopping, then wellbeing ------------------------------------------
 
 /**
- * A household's day: it keeps some cash in hand, takes shelter, buys one of each service and eats, then updates its
- * wellbeing. Each need is met by units × quality satisfaction (services, which have no quality, count fully).
- * Wellbeing is a smoothed average of the five basic needs, blended with a share of contentment (the other wants).
+ * A household's day, need by need (needs.jsonc): it keeps some cash in hand, has its home (needs met by the home),
+ * buys its utilities (each must-meet utility need's amount), then shops for everything else with one planner, then
+ * updates its wellbeing. Each unit counts by its quality's satisfaction (utilities, which have no quality, count
+ * fully). Wellbeing is a smoothed average of the basic needs, blended with a share of contentment (the other wants).
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household living its day
- * @param {Object<string, number>} room - what each line selling to households can still serve today, by line id (eating uses it up)
+ * @param {Object<string, number>} room - what each line selling to households can still serve today, by line id (shopping uses it up)
  * @returns {void}
  */
 export function householdDay(town, household, room) {
   const home = town.byId[household.home];
-  const needs = {};
+  const met = {};
   // keep some cash in hand while there are savings in the bank
   if (household.cash < SETTINGS.savings.cashInHand) {
     withdraw(town, household, SETTINGS.savings.cashInHand - household.cash);
   }
-  needs.shelter = takeShelter(town, household, home);
-  for (const utility of UTILITIES) {
-    const bought = buyService(town, household.id, utility, 1);
-    needs[utility] = {
-      units: bought.units,
-      level: bought.units,
-      price: bought.units > 0 ? bought.cost / bought.units : 0,
-      localShare: bought.units > 0 ? bought.local / bought.units : 0,
-    };
+
+  // first the home, then the utilities, in need order
+  const amounts = fullAmounts(household);
+  const utilities = [];
+  for (const need of NEEDS) {
+    if (need.buying === 'home') {
+      met[need.key] = takeShelter(town, household, home);
+    } else if (need.buying === 'utility') {
+      const good = need.goods[0];
+      const bought = buyService(town, household.id, good, amounts[need.key]);
+      utilities.push({ good, amount: amounts[need.key] });
+      met[need.key] = {
+        units: bought.units,
+        level: bought.units,
+        price: bought.units > 0 ? bought.cost / bought.units : 0,
+        localShare: bought.units > 0 ? bought.local / bought.units : 0,
+      };
+    }
   }
   const wage = household.job ? town.byId[household.job].wage : 0;
   const dividends = categoryTotal(household.inByCategory, 'dividends');
   const rentIncome = categoryTotal(household.inByCategory, 'shelter');
   household.incomeEMA += (wage + dividends + rentIncome - household.incomeEMA) / SETTINGS.pricing.averagingDays;
-  needs.food = eat(town, household, home, room);
-  household.needs = needs;
+  const shopping = shop(town, household, home, room, utilities);
+  household.needs = met;
+  household.shopping = shopping;
 
-  // basic wellbeing: the five basic needs (food = its portions, by quality); then a share of contentment (the other
-  // wants)
-  const basicLevels = [needs.shelter.level, needs.food.basic, ...UTILITIES.map(utility => needs[utility].level)];
-  household.basicToday = basicLevels.reduce((total, level) => total + level, 0) / basicLevels.length;
+  // every need scored, in order: those met at home or by a utility, and those shopped for
+  const shopped = {};
+  for (const want of shopping.wants) {
+    shopped[want.key] = want;
+  }
+  const scored = NEEDS.map(function (need) {
+    if (need.buying === 'shop') {
+      return shopped[need.key];
+    }
+    return scoreMetNeed(need, amounts[need.key], met[need.key]);
+  });
+  household.needsToday = scored;
+
+  // basic wellbeing: the needs that feed it (food by its portions × quality); then a share of contentment (the needs
+  // that feed it)
+  const parts = wellbeingParts(scored);
+  household.basicToday = parts.basic;
+  household.contentmentToday = parts.contentment;
   const contentmentShare = SETTINGS.wellbeing.contentmentShare;
-  household.today = (1 - contentmentShare) * household.basicToday + contentmentShare * needs.food.contentment;
+  household.today = (1 - contentmentShare) * household.basicToday + contentmentShare * parts.contentment;
   household.wb += (household.today - household.wb) / SETTINGS.wellbeing.smoothingDays;
-  household.contentment += (needs.food.contentment - household.contentment) / SETTINGS.wellbeing.smoothingDays;
+  household.contentment += (parts.contentment - household.contentment) / SETTINGS.wellbeing.smoothingDays;
 
-  // how well each level of wants is met (smoothed), which gates the unlocking of the levels above
-  // (only the always-on wants count: wanting Asian food shouldn't wait on drinking coffee)
+  // how well each level of needs is met (smoothed), which gates the unlocking of the levels above
+  // (only the always-on needs count: wanting Asian food shouldn't wait on drinking coffee)
   const byLevel = {};
-  for (const want of needs.food.wants) {
-    if (want.on && want.amount > 1e-9 && !WANTS[want.key].unlock) {
-      if (!byLevel[want.level]) byLevel[want.level] = { filled: 0, count: 0 };
-      const levelTotals = byLevel[want.level];
-      levelTotals.filled += Math.min(1, want.n / want.amount);   // units had, whatever their quality
+  for (const entry of scored) {
+    if (entry.level >= 1 && entry.on && entry.amount > 1e-9 && !NEED_BY_KEY[entry.key].unlock) {
+      if (!byLevel[entry.level]) byLevel[entry.level] = { filled: 0, count: 0 };
+      const levelTotals = byLevel[entry.level];
+      levelTotals.filled += Math.min(1, entry.n / entry.amount);   // units had, whatever their quality
       levelTotals.count++;
     }
   }
-  // level 0: shelter and services
+  // level 0: the basics as a whole (basic wellbeing)
   byLevel[0] = { filled: household.basicToday, count: 1 };
   for (const level in byLevel) {
     const fill = byLevel[level].filled / byLevel[level].count;
@@ -78,14 +104,14 @@ export function householdDay(town, household, room) {
 }
 
 /**
- * A household's daily cost of living: rent, one of each service and its cheapest diet cooked at home (as of yesterday).
- * Before it has eaten once, a stand-in of 40.
+ * A household's daily cost of living: rent, its utilities and the cheapest way to meet its must-meet wants (as of
+ * yesterday). Before it has shopped once, a stand-in of 40.
  *
  * @param {Household} household - the household
  * @returns {number} its daily cost of living, at least 1
  */
 export function livingCost(household) {
-  const budget = household.needs.food && household.needs.food.budget;
+  const budget = household.shopping && household.shopping.budget;
   if (budget) {
     return Math.max(1, budget.fixed + budget.basic);
   }
@@ -165,7 +191,7 @@ export function householdDecisions(town, household) {
 }
 
 /**
- * Switch usual place (per kind, quality and cuisine of food) when another is more appealing by more than the switching
+ * Switch usual place (per kind of good: its quality and the properties its maker added) when another is more appealing by more than the switching
  * cost.
  *
  * @param {Town} town - the simulation state
@@ -174,10 +200,10 @@ export function householdDecisions(town, household) {
  */
 export function reconsiderShops(town, household) {
   for (const key in household.usual) {
-    const [good, quality, cuisine] = key.split(':');
+    const [good, quality, addsKey] = key.split(':');
     const current = town.byId[household.usual[key]];
     if (!isOpen(current)) continue;
-    const next = choose(town, household, good, quality, current, cuisine || null);
+    const next = choose(town, household, good, quality, current, addsKey || '');
     if (!next || next === current) continue;
     let why;
     if ((household.away[key] || 0) > 0.2) {

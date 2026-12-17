@@ -90,7 +90,11 @@ export class Entity extends Tracked {}
 
 defineTrackedFields(Entity.prototype, TRACKED_FIELDS);
 
-/** A household: shares a budget, a home and a job; buys food, shelter and services. kind 'household'. */
+/**
+ * A household: shares a budget, a home and a job; meets its needs (needs.jsonc) each day. Its traits and att (attitudes)
+ * are drawn once; needs (what its home and utilities gave it today), shopping (today's shopping) and needsToday (every
+ * need, scored) are filled in each day. kind 'household'.
+ */
 export class Household extends Entity {}
 
 /**
@@ -109,10 +113,11 @@ export class Business extends Entity {
 }
 
 /**
- * A production line inside a business: one recipe (its recipeKey, cuisine and profile: its set-up from the business
- * catalogue), its own staff (households whose job is its id), wage, price, capacity and today's tallies. Lines of one
- * business hire, set wages and set prices separately, but share the business's till, owner, quality and open/closed
- * state (FORWARDED_TO_BUSINESS). A line that let its last worker go while losing money is paused: it doesn't hire
+ * A production line inside a business: one recipe (its recipeKey, adds: the properties it adds to what it makes, such
+ * as a cuisine, with addsKey naming them, and profile: its set-up from the business catalogue), its own staff
+ * (households whose job is its id), wage, price, capacity and today's tallies. Lines of one business hire, set wages
+ * and set prices separately, but share the business's till, owner, quality and open/closed state
+ * (FORWARDED_TO_BUSINESS). A line that let its last worker go while losing money is paused: it doesn't hire
  * until one worker would pay for themselves again.
  *
  * Its own money tallies (paidInT and paidOutT: what it was paid and what it paid today) give its profit. Dividends,

@@ -16,18 +16,18 @@
   "inputQualityYield": {"-3": 0, "-2": 0, "-1": 0.5, "0": 1.0, "1": 1.1, "2": 1.2, "3": 1.3},
 
   // Every good has a unit. Goods with a quality come in quality levels, each with its own price; the rest are the same whoever makes
-  // them. 'meets' names the household need a good satisfies; 'eatenOut' marks the food eaten away from home (limited per
-  // household, see food.wants in settings); 'utility' marks power, water and transport: every household and business buys
-  // them each day, from local utilities first (cheapest first) and then the outside world.
+  // them. 'tags' say what a good is, for the needs in needs.jsonc to count (a need counting {"tag": "food"} counts groceries
+  // and meals). 'utility' marks power, water and transport: every household and business buys them each day, from local
+  // utilities first (cheapest first) and then the outside world.
   "goods": {
-    "shelter":   {"icon": "🏠", "label": "Shelter",   "unit": "night",      "hasQuality": true},
-    "groceries": {"icon": "🧺", "label": "Groceries", "unit": "bag",        "hasQuality": true,  "meets": "food"},
-    "meals":     {"icon": "🍲", "label": "Meals",     "unit": "meal",       "hasQuality": true,  "meets": "food", "eatenOut": true},
+    "shelter":   {"icon": "🏠", "label": "Shelter",   "unit": "night",      "hasQuality": true,  "tags": ["shelter"]},
+    "groceries": {"icon": "🧺", "label": "Groceries", "unit": "bag",        "hasQuality": true,  "tags": ["food", "homeCooked"]},
+    "meals":     {"icon": "🍲", "label": "Meals",     "unit": "meal",       "hasQuality": true,  "tags": ["food", "eatenOut"]},
     // sold by cafés' coffee bars (see businesses.cafe), at the café's quality; local only
-    "coffee":    {"icon": "☕", "label": "Coffee",    "unit": "cup",        "hasQuality": true},
-    "power":     {"icon": "⚡", "label": "Power",     "unit": "unit",       "hasQuality": false, "meets": "power",     "utility": true},
-    "water":     {"icon": "💧", "label": "Water",     "unit": "unit",       "hasQuality": false, "meets": "water",     "utility": true},
-    "transport": {"icon": "🚌", "label": "Transport", "unit": "trip",       "hasQuality": false, "meets": "transport", "utility": true},
+    "coffee":    {"icon": "☕", "label": "Coffee",    "unit": "cup",        "hasQuality": true,  "tags": ["coffee"]},
+    "power":     {"icon": "⚡", "label": "Power",     "unit": "unit",       "hasQuality": false, "tags": ["power"],     "utility": true},
+    "water":     {"icon": "💧", "label": "Water",     "unit": "unit",       "hasQuality": false, "tags": ["water"],     "utility": true},
+    "transport": {"icon": "🚌", "label": "Transport", "unit": "trip",       "hasQuality": false, "tags": ["transport"], "utility": true},
     "labour":    {"icon": "👷", "label": "Labour",    "unit": "worker-day", "hasQuality": false},
     "produce":   {"icon": "🥕", "label": "Produce",   "unit": "basket",     "hasQuality": true},
     "timber":    {"icon": "🪵", "label": "Timber",    "unit": "log",        "hasQuality": true},
@@ -35,6 +35,10 @@
     "oil":       {"icon": "🛢️", "label": "Oil",       "unit": "barrel",     "hasQuality": false},
     "parts":     {"icon": "🔧", "label": "Parts",     "unit": "box",        "hasQuality": false}
   },
+
+  // How a property a production line adds (see 'adds' in the business catalogue) is written after its good's name, e.g.
+  // "Good meals (French)". "" = not written. A value not listed here is written as it is, with a capital letter.
+  "propertyLabels": {"cuisine": {"homestyle": "", "french": "French", "asian": "Asian"}},
 
   // Recipes are named by what they make, and written as batches: 'labour' worker-days plus 'inputs' make 'output' units (output defaults to 1).
   // Most are one worker's day: "1 worker packs 30 bags from 30 baskets, 1 power, ½ water and 1 transport".
@@ -113,14 +117,15 @@
   },
 
   // THE BUSINESS CATALOGUE. One entry per kind of business: what it does, as a list of production lines. Each line has a
-  // key (its name within the business), a label, the role it hires (see roles), a recipe, what it adds to what it makes
-  // (adds: e.g. a kitchen's cuisine), a fixed crew cap (maxCrew: the most staff it hires) and output cap (maxOutput: the
-  // most it makes a day), its own base wage (baseWage: its first offer when nobody with its role's education works in town)
-  // and markup. A line makes the smaller of its output cap and what its staff can make, and hires on its own, up to its
-  // crew cap. All lines of a business make the business's one quality and share one till. qualities = what it opens at by
-  // itself (the player can open any quality with a recipe); opensBySelf = whether the town's entry rules open it without
-  // the player; fills = the want it opens to serve. openingCost = what an investor puts in to open one: the capital it
-  // runs on. Nothing varies between businesses of the same entry; a variant (say, a different café) is an entry of its own.
+  // key (its name within the business), a label, the role it hires (see roles), a recipe, the properties it adds to what
+  // it makes (adds: e.g. a kitchen's cuisine, which needs in needs.jsonc can count), a fixed crew cap (maxCrew: the most
+  // staff it hires) and output cap (maxOutput: the most it makes a day), its own base wage (baseWage: its first offer when
+  // nobody with its role's education works in town) and markup. A line makes the smaller of its output cap and what its
+  // staff can make, and hires on its own, up to its crew cap. All lines of a business make the business's one quality and
+  // share one till. qualities = what it opens at by itself (the player can open any quality with a recipe); opensBySelf =
+  // whether the town's entry rules open it without the player; fills = the need (needs.jsonc) it opens to serve.
+  // openingCost = what an investor puts in to open one: the capital it runs on. Nothing varies between businesses of the
+  // same entry; a variant (say, a different café) is an entry of its own.
   // Groceries stop at Standard and diners start at Good, so eating out is how households get better food: at the same
   // quality a meal is just groceries plus labour, so it could never compete.
   "businesses": {

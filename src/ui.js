@@ -1,6 +1,6 @@
 import {
-  BUSINESS_TYPES, ECONOMY, FOOD_GOODS, ROLES, SHOP_GOODS, closingChance, educationLabel, lineCuisine, GOODS, HOMES, LOCAL_MATERIALS, QUALITIES, QUALITY_KEYS, RECIPES, UTILITIES,
-  SETTINGS, STARTING_TOWNS, WANTS, WORLD, actions, createTown, businesses, freeHomes, households, isExporter,
+  BUSINESS_TYPES, ECONOMY, ROLES, SHOP_GOODS, closingChance, educationLabel, lineAdds, propertiesLabel, GOODS, HOMES, LOCAL_MATERIALS, QUALITIES, QUALITY_KEYS, RECIPES, UTILITIES,
+  SETTINGS, STARTING_TOWNS, NEEDS, NEED_BY_KEY, TRAITS, TRAIT_KEYS, ATTITUDES, CULTURE, UNLOCKING, EXPOSURE, amountInWords, countsInWords, traitInWords, basicLevel, needPhrase, goodsCountedBy, WORLD, actions, createTown, businesses, freeHomes, households, isExporter,
   isLocalOnly, isOpen, isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, productOf, materialOf,
   affordableWage, maxWorkersOf, percent, qualityIndex, qualityLabel, qualityRecipe, recipeOf, recipeQualities,
   residences, selfOpeningQualities, spend, staffOf, staffSpeed, step, sum, townMoney, typeQualities,
@@ -63,7 +63,7 @@ function edges(){
   for(const h of households(S)){
     E.push({a:h, b:S.byId[h.home], t:'home'});
     if(h.job) E.push({a:h, b:mapNode(h.job), t:'work'});
-    const places = new Set([h.shop, h.eat, h.coffee].filter(Boolean).map(mapNode));
+    const places = new Set(Object.values(h.usedMost || {}).filter(Boolean).map(mapNode));
     for (const place of places) E.push({a:h, b:place, t:'eat'});
   }
   for(const n of S.nodes){
@@ -920,8 +920,8 @@ function moneyBlock(business) {
  */
 function lineBlock(line) {
   const product = productOf(line);
-  const cuisine = line.cuisine && line.cuisine !== 'homestyle' ? `${line.cuisine} ` : '';
-  const makes = `${cuisine}${GOODS[product].label.toLowerCase()}`;
+  const added = propertiesLabel(line.adds);
+  const makes = `${added ? added + ' ' : ''}${GOODS[product].label.toLowerCase()}`;
   const [tone, text] = lineStatus(line);
   return `<section class="lineblock"><h3>${gi(product)} ${line.profile.label} <small class="muted">${makes} · crew cap ${maxWorkersOf(line)} · output cap ${n1(line.profile.maxOutput)} a day</small></h3>`
     + statusLine(tone, text) + recipeFlow(line) + supplyDemand(line) + staffBlock(line) + priceLine(line) + lineLedger(line)
@@ -985,7 +985,7 @@ function recipeCard(n){
 }
 // ---- households ----
 // where a household's money goes, over 30 days: one bar, a segment per kind of spending (and what's left over, saved)
-const SPEND_KINDS=[['rent','🏠','var(--c-rent)',c=>c==='shelter'],['food','🍲','var(--c-spend)',c=>c==='meals'||c==='groceries'],['bills','⚡','var(--c-fees)',c=>isUtilityGood(c)],
+const SPEND_KINDS=[['rent','🏠','var(--c-rent)',c=>c==='shelter'],['shopping','🍲','var(--c-spend)',c=>SHOP_GOODS.includes(c)],['bills','⚡','var(--c-fees)',c=>isUtilityGood(c)],
   ['upkeep','🔧','var(--c-supplies)',c=>c==='parts'||c==='repairs'||c==='construction'],['invested','🏗️','var(--c-dividends)',c=>c==='investment'||c==='debts paid']];
 function moneyBar(n){
   const earn=flowSum(n.inE,c=>['wages','dividends','shelter'].includes(c)), parts=SPEND_KINDS.map(([k,ic,col,t])=>({k,ic,col,v:flowSum(n.outE,t)})), spent=parts.reduce((a,p)=>a+p.v,0);
@@ -1005,7 +1005,7 @@ function householdLedger(n){
   inRow('wage','wages','👷'); inRow('profits','dividends','💼');
   { const t=by(yi,'shelter'); if(t.length) rows.push(`<tr><td>rent in</td><td>🏠 ${t.length} tenant${t.length>1?'s':''}</td><td class="num" style="color:var(--good)">+${money(t.reduce((a,[,v])=>a+v,0))}</td></tr>`); }
   const outRow=(label,cat,icon)=>{ for(const [id,v] of by(yo,cat)){ const u=units[cat+'|'+id]??(cat==='shelter'?units[cat+'|'+S.byId[n.home]?.id]:null); rows.push(`<tr><td>${label}</td><td>${icon}${u!=null&&GOODS[cat]?` ${unitsOf(u,cat)}`:''} ${who(id)}</td><td class="num">−${money(v)}</td></tr>`); } };
-  outRow('rent','shelter',gi('shelter')); outRow('food','meals',gi('meals')); outRow('food','groceries',gi('groceries'));
+  outRow('rent','shelter',gi('shelter')); for(const g of SHOP_GOODS) outRow('shopping',g,gi(g));
   for(const s of UTILITIES) outRow('bills',s,gi(s));
   outRow('upkeep','parts',gi('parts')); outRow('repairs','repairs','🛠️'); outRow('built','construction','🏗️'); outRow('invested','investment','💼'); outRow('debts','debts paid','🧾');
   const toBank=flowSum(yo,c=>c==='savings'), fromBank=flowSum(yi,c=>c==='savings withdrawn');
@@ -1016,28 +1016,38 @@ function householdLedger(n){
   let last=''; const out=rows.map(r=>{ const m=r.match(/^<tr><td>([^<]*)<\/td>/); const l=m?m[1]:''; const rr=l===last?r.replace(`<td>${l}</td>`,'<td></td>'):r; last=l; return rr; });
   return `<h3>Today</h3><table class="ledger">${out.join('')}<tr class="net"><td>net</td><td></td><td class="num">${smoney(net)}</td></tr></table>`;
 }
-// what the household wants, want by want: amount, ✓/✗ and why not; then the wants not yet possible, and what they wait for
+// what the household shops for, need by need (needs.jsonc): amount, ✓/✗ and why not; then the wants not yet
+// possible, and what they wait for. Hovering a need's name says how its amount is worked out.
 function wantsBlock(n){
-  const fd=(n.needs||{}).food; if(!fd||!fd.wants) return '';
+  const fd=n.shopping; if(!fd||!fd.wants) return '';
   const fmt=(w,v)=>w.per==='week'||v<1?`${n1(w.per==='week'?v:v*7)} a week`:`${n1(v)} a day`;   // under one a day reads better per week
-  const icon={portions:gi('meals'),home:gi('groceries'),out:'🍽️',coffee:gi('coffee'),asian:'🍜',french:'🥖',quality:'⭐'};
   const rows=fd.wants.filter(w=>w.on&&w.amount>1e-6).map(w=>{
-    const ok=w.n>=w.amount*0.95, part=!ok&&w.n>1e-3, W=WANTS[w.key];
+    const ok=w.n>=w.amount*0.95, part=!ok&&w.n>1e-3, W=NEED_BY_KEY[w.key];
     const qual = w.n>1e-3 && w.quality<0.995 ? ` · ${pc(w.quality)} quality` : '';
     const since = W.unlock && w.unlocked!=null && w.unlocked>0 ? ` · since day ${w.unlocked}` : '';
     const grow = W.unlock && w.strength<0.999 ? ` · ${pc(w.strength)} strength (grows as they try it)` : '';
-    return `<tr><td>${icon[w.key]||'🍜'} ${w.label}</td><td>${fmt(w,w.amount)}</td><td class="${ok?'ok':part?'':'no'}">${ok?'✓':part?`½ ${fmt(w,w.n)}`:'✗'}</td><td class="muted">${w.why||''}${qual}${since}${grow}</td></tr>`; }).join('');
-  const later=fd.wants.filter(w=>!w.on && WANTS[w.key].unlock).map(w=>{ const u=WANTS[w.key].unlock, days=u.afterDays-(S.day-n.since);
-    return `${w.label} (${[days>0?`after ${days} more days here`:'',(n.incomeEMA||0)<u.minIncome?`once earning ${money(u.minIncome)} a day`:''].filter(Boolean).join(', ')||'once they reliably eat and eat out as they like'})`; });
-  return `<h3>Wants <small class="muted">contentment ${pc(fd.contentment)}</small></h3><table class="ledger wants">${rows}</table>${later.length?`<p class="facts">Not yet: ${later.join(' · ')}</p>`:''}`;
+    return `<tr><td title="${countsInWords(W)} · ${amountInWords(W)}">${W.icon||''} ${w.label}</td><td>${fmt(w,w.amount)}</td><td class="${ok?'ok':part?'':'no'}">${ok?'✓':part?`½ ${fmt(w,w.n)}`:'✗'}</td><td class="muted">${w.why||''}${qual}${since}${grow}</td></tr>`; }).join('');
+  const later=fd.wants.filter(w=>!w.on && NEED_BY_KEY[w.key].unlock).map(w=>{ const u=NEED_BY_KEY[w.key].unlock, days=u.afterDays-(S.day-n.since);
+    return `${w.label} (${[days>0?`after ${days} more days here`:'',(n.incomeEMA||0)<u.minIncome?`once earning ${money(u.minIncome)} a day`:''].filter(Boolean).join(', ')||'once the needs below are reliably met'})`; });
+  return `<h3>Wants <small class="muted">contentment ${pc(n.contentmentToday??1)}</small></h3><table class="ledger wants">${rows}</table>${later.length?`<p class="facts">Not yet: ${later.join(' · ')}</p>`:''}`;
+}
+// why a basic need is short today, in a few words
+function shortWhy(n, entry){
+  const need=NEED_BY_KEY[entry.key], home=S.byId[n.home], fd=n.shopping||{};
+  if(need.buying==='home') return `a ${qualityName(home.quality)} home`;
+  if(need.buying==='utility') return S.avail[need.goods[0]]<0.999 ? `only ${pc(S.avail[need.goods[0]])} supplied today` : `can't afford it`;
+  const got=(fd.mustMeetGot||{})[entry.key];
+  if(got!=null && got<entry.amount-0.05) return `can only afford ${n1(got)} of ${n1(entry.amount)}`;
+  return `mostly ${qualityName((fd.bought||[]).filter(b=>need.goods.includes(b.good)).sort((a,b)=>b.units-a.units)[0]?.quality)||'cheap'} ${need.goods.map(g=>GOODS[g].label.toLowerCase()).join(' and ')}`;
 }
 function renderHousehold(n){
-  const home=S.byId[n.home], nd=n.needs||{}, fd=nd.food||{}, job=n.job&&S.byId[n.job], sp=staffSpeed(n.wb);
+  const home=S.byId[n.home], nd=n.needs||{}, fd=n.shopping||{}, job=n.job&&S.byId[n.job], sp=staffSpeed(n.wb);
+  const scored=n.needsToday||[], basics=scored.filter(e=>e.feeds==='basic');
   const owns=S.nodes.filter(m=>visible(m) && m!==home && (m.owner===n.id||m.landlord===n.id));
   const where = home.tenure==='own' ? `owns ${link(home.id)}` : `rents in ${link(home.id)}`;
   let h=`<h2>${n.name}</h2><p class="sub">${job?`Works as a ${roleName(job)} at ${link(job.business.id)}`:`Out of work for ${n.unempDays} days`} · ${home.tenure==='own'?`owns ${[home,...owns].map(m=>link(m.id)).join(', ')}`:`${where}${owns.length?` · owns ${owns.map(m=>link(m.id)).join(', ')}`:''}`}</p>`;
   const earn=flowSum(n.inE,c=>['wages','dividends','shelter'].includes(c)), wage=flowSum(n.inE,c=>c==='wages'), prof=flowSum(n.inE,c=>c==='dividends'||c==='shelter');
-  const rent=flowSum(n.outE,c=>c==='shelter'), food=flowSum(n.outE,c=>c==='meals'||c==='groceries'), bills=flowSum(n.outE,c=>isUtilityGood(c)), upkeep=flowSum(n.outE,c=>c==='parts'||c==='repairs');
+  const rent=flowSum(n.outE,c=>c==='shelter'), food=flowSum(n.outE,c=>SHOP_GOODS.includes(c)), bills=flowSum(n.outE,c=>isUtilityGood(c)), upkeep=flowSum(n.outE,c=>c==='parts'||c==='repairs');
   const spend=rent+food+bills+upkeep, net=earn-spend;
   const wbTone=n.wb>=0.8?'good':n.wb>=0.6?'':'bad';
   const cs=SETTINGS.wellbeing.contentmentShare;
@@ -1051,22 +1061,26 @@ function renderHousehold(n){
     const grace=M.leaving.graceDays-n.unempDays, days=Math.round(wealth(n)/livingCost(n));
     s = `${look} ${grace>0 ? `Starts thinking of leaving town in ${grace} days` : `A ${pcs(leaveChance(n))} chance a day of leaving town`} (savings cover ${days} days).`; }
   else if(n.wb>=0.8) s='Doing well.';
-  else {
+  else if(basics.length){
     tone=n.wb>=0.6?'warn':'bad';
-    const L=[['shelter',nd.shelter&&nd.shelter.level],['food',fd.level],...UTILITIES.map(x=>[x,nd[x]&&nd[x].level])].filter(x=>x[1]!=null).sort((a,b)=>a[1]-b[1])[0];
-    const why = L[0]==='shelter' ? `a ${qualityName(home.quality)} home` : L[0]==='food' ? ((fd.eaten||0)<n.portions-0.05 ? `can only afford ${n1(fd.eaten||0)} of ${n.portions} portions` : `mostly ${qualityName((fd.bought||[]).sort((a,b)=>b.units-a.units)[0]?.quality)||'cheap'} food`) : S.avail[L[0]]<0.999 ? `only ${pc(S.avail[L[0]])} supplied today` : `can't afford it`;
-    s=`Short on ${GOODS[L[0]]?GOODS[L[0]].label.toLowerCase():L[0]}: ${why}.`;
+    const lowest=basics.slice().sort((a,b)=>basicLevel(a)-basicLevel(b))[0];
+    s=`Short on ${NEED_BY_KEY[lowest.key].label.toLowerCase()}: ${shortWhy(n,lowest)}.`;
   }
   h+=statusLine(tone,s);
-  if(nd.shelter) h+=bar(gicon('shelter',home.quality),'Shelter',nd.shelter.level, home.tenure==='own'?`own house, ${qualityName(home.quality)}`:`${link(home.id)}, ${qualityName(home.quality)}, ${priceStr(home.price)}`);
-  if(fd.level!=null){
-    const merged={}; for(const b of fd.bought||[]){ const k=b.id+'|'+b.good+'|'+b.quality; merged[k]=merged[k]?{...merged[k],units:merged[k].units+b.units}:{...b}; }
-    const parts=Object.values(merged).filter(b=>b.units>0.05).map(b=>`${n1(b.units)} ${gicon(b.good,b.quality)} ${b.id==='world'?'🌍 outside':link(b.id)}`);
-    h+=bar(gi('meals'),'Food',fd.level, `${parts.join(' + ')||'nothing'} · ${priceStr((fd.budget||{}).total||0)} budget · ${(fd.eaten||0)<n.portions-0.05?`ate ${n1(fd.eaten||0)} of ${n.portions} portions`:`${n.portions} portions`}`);
+  for(const entry of basics){
+    const need=NEED_BY_KEY[entry.key];
+    if(need.buying==='home') h+=bar(gicon(need.goods[0]||'shelter',home.quality),need.label,basicLevel(entry), home.tenure==='own'?`own house, ${qualityName(home.quality)}`:`${link(home.id)}, ${qualityName(home.quality)}, ${priceStr(home.price)}`);
+    else if(need.buying==='shop'){
+      const merged={}; for(const b of fd.bought||[]){ if(!need.goods.includes(b.good)) continue; const k=b.id+'|'+b.good+'|'+b.quality; merged[k]=merged[k]?{...merged[k],units:merged[k].units+b.units}:{...b}; }
+      const parts=Object.values(merged).filter(b=>b.units>0.05).map(b=>`${n1(b.units)} ${gicon(b.good,b.quality)} ${b.id==='world'?'🌍 outside':link(b.id)}`);
+      const got=(fd.mustMeetGot||{})[entry.key];
+      const short=got!=null && got<entry.amount-0.05;
+      h+=bar(need.icon||'',need.label,basicLevel(entry), `${parts.join(' + ')||'nothing'} · ${priceStr((fd.budget||{}).total||0)} budget · ${short?`had ${n1(got)} of ${n1(entry.amount)}`:`${n1(entry.amount)} a day`}`);
+    }
   }
-  const svc=UTILITIES.filter(x=>nd[x]);
-  if(svc.every(x=>nd[x].level>0.999)) h+=bar(`<span style="font-size:.62em;letter-spacing:-1px">${svc.map(gi).join('')}</span>`,'Bills',1, `${priceStr(svc.reduce((a,x)=>a+nd[x].units*nd[x].price,0))} a day`);
-  else for(const x of svc) h+=bar(gi(x),GOODS[x].label,nd[x].level, nd[x].level>0.999?`${priceStr(nd[x].price)}`:S.avail[x]<0.999?`only ${pc(S.avail[x])} supplied today`:`can't afford it`);
+  const svc=basics.filter(e=>NEED_BY_KEY[e.key].buying==='utility').map(e=>e.key);
+  if(svc.length && svc.every(x=>nd[x].level>0.999)) h+=bar(`<span style="font-size:.62em;letter-spacing:-1px">${svc.map(x=>NEED_BY_KEY[x].icon||'').join('')}</span>`,'Bills',1, `${priceStr(svc.reduce((a,x)=>a+nd[x].units*nd[x].price,0))} a day`);
+  else for(const x of svc){ const good=NEED_BY_KEY[x].goods[0]; h+=bar(NEED_BY_KEY[x].icon||gi(good),NEED_BY_KEY[x].label,nd[x].level, nd[x].level>0.999?`${priceStr(nd[x].price)}`:S.avail[good]<0.999?`only ${pc(S.avail[good])} supplied today`:`can't afford it`); }
   h+=wantsBlock(n);
   h+=moneyBar(n)+householdLedger(n);
   h+=`<h3>Recent decisions</h3>`;
@@ -1181,7 +1195,7 @@ function recipeKind(recipeKey) {
   const product = RECIPES[recipeKey].makes;
   if (recipeKey === 'residence') return 'homes';
   if (isUtilityGood(product)) return 'utilities';
-  if (FOOD_GOODS.includes(product) || product === 'coffee') return 'food';
+  if (SHOP_GOODS.includes(product)) return 'food';
   return 'production';
 }
 
@@ -1302,8 +1316,8 @@ function bookCard(card){
   if (isHome) opens = 'you build these';
   else if (card.autoOpens) opens = 'opens by itself';
   const usedByText = card.usedBy.length ? `<div class="rmeta"><span>used by ${card.usedBy.map(function (user) {
-    const cuisine = lineCuisine(user.setup) && lineCuisine(user.setup) !== 'homestyle' ? ` (${lineCuisine(user.setup)})` : '';
-    return user.label + cuisine;
+    const added = propertiesLabel(lineAdds(user.setup));
+    return user.label + (added ? ` (${added})` : '');
   }).join(', ')}</span></div>` : '';
   const idealCost = missing ? 'ideal cost: <b>an input isn’t on sale at this quality</b>' : `ideal cost <b>${priceStr(cost)}</b> a ${unit}`;
   let usersText = '<div class="rmeta"><span>none in town</span></div>';
@@ -1338,7 +1352,7 @@ function renderRecipes(){
     if (RB.inUse && !cardUsers(card).length) return false;
     if (!query) return true;
     const words = [card.label, card.recipeKey, card.makes, GOODS[card.makes].label, card.quality ? qualityLabel(card.quality) : '', card.kind,
-      ...card.usedBy.map(user => user.label + ' ' + (lineCuisine(user.setup) || '')), ...Object.keys(card.R.inputs).map(good => GOODS[good].label)].join(' ').toLowerCase();
+      ...card.usedBy.map(user => user.label + ' ' + Object.values(lineAdds(user.setup)).join(' ')), ...Object.keys(card.R.inputs).map(good => GOODS[good].label)].join(' ').toLowerCase();
     return query.split(/\s+/).every(word => words.includes(word));
   }
   const list = RLIST.filter(matches);
@@ -1386,9 +1400,9 @@ function renderSettings(){
       const ins=Object.entries(B.inputs).flatMap(([g,x])=> typeof x==='object' ? Object.entries(x).map(([q,a])=>`${gicon(g,q)} ${qty(a)}`) : [`${gi(g)} ${qty(x)}`]);
       return `<tr${unused?' class="muted"':''}><td>${name}</td><td>${t?qualityLabel(t):'—'}${unused?' (not used)':''}</td><td>${B.labour>0?qty(B.labour):'—'}</td><td>${ins.join(' ')} → ${gi(R0.makes)} ${qty(B.output)}</td></tr>`; }); }).join('');
   const ladder=side=>Object.keys(WORLD[side]).map(g=>`${gi(g)} ${worldQualities(side,g).map(t=>`${t?qualityLabel(t)+' ':''}${priceStr(typeof WORLD[side][g]==='number'?WORLD[side][g]:WORLD[side][g][t])}`).join(' / ')} ${per(g)}`).join(', ');
-  const F=SETTINGS.food, Ch=SETTINGS.choice, Pr=SETTINGS.pricing, M=SETTINGS.migration, Hm=SETTINGS.homes, Rn=Hm.repair, E=SETTINGS.entry;
+  const F=SETTINGS.shopping, Ch=SETTINGS.choice, Pr=SETTINGS.pricing, M=SETTINGS.migration, Hm=SETTINGS.homes, Rn=Hm.repair, E=SETTINGS.entry;
   el.innerHTML =
-    `<p class="muted">Every number here is read from <code>config/economy.jsonc</code>, <code>config/settings.jsonc</code> and <code>config/town.jsonc</code>.</p>`+
+    `<p class="muted">Every number here is read from <code>config/economy.jsonc</code>, <code>config/settings.jsonc</code>, <code>config/needs.jsonc</code> and <code>config/town.jsonc</code>.</p>`+
     `<h4>Quality levels</h4><div class="wide">${qualitiesT}</div><p class="muted">Input quality factor in efficiency, by how far an input's quality is from the one the recipe expects:</p><div class="wide">${yieldT}</div>`+
     `<h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make. Every business of a kind is set up the same.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${prof}</table></div>`+
     `<h4>Recipes</h4><p class="muted">Every recipe is in the <b>Recipe book</b> below the price board, searchable. Each line, labour included, is divided by efficiency.</p>`+
@@ -1396,25 +1410,25 @@ function renderSettings(){
       ['Caps', 'each line hires up to its crew cap and makes up to its output cap a day', 'both set in the business catalogue; a line makes the smaller of its output cap and what its staff can make'],
       ['Efficiency', 'staff wellbeing × input quality factor', 'every line of the recipe, labour included, is divided by it; no economies of scale for now']]) +
     sec('Households',[
-      ['Food needed', `${F.portions[0]}–${F.portions[1]} portions a day`, 'each household draws its own, once; a meal or a bag of groceries is one portion; food satisfaction is their average quality'],
-      ['Meals out', `each portion is one it eats out with its own eat-out liking (town median ${pcs(SETTINGS.attitudes.mean.eatOut)})`, 'each household draws its liking once; the rest it cooks at home'],
-      ['Value of money', `an upgrade must buy at least ${SETTINGS.food.moneyValue[0]}–${SETTINGS.food.moneyValue[1]} points per extra dollar (each household draws its own) × $100 ÷ its income`, 'richer households upgrade more readily'],
-      ['Food budget', `a basic diet + ${pcs(F.budgetShareOfSpare)} of spare income + ${pcs(F.budgetShareOfSavings)} of savings above ${money(F.savingsReserve)}`, 'basic diet = the cheapest way to cook every portion at home; spare income is what is left after rent, services and that'],
+      ...TRAIT_KEYS.map(k=>[TRAITS[k].label, traitInWords(k), k==='moneyValue' ? 'a trait, drawn once; an upgrade must buy at least this many points per extra dollar × $100 ÷ its income (never under '+money(F.incomeFloor)+'), so richer households upgrade more readily' : 'a trait, drawn once when it arrives']),
+      ['Shopping budget', `the must-meet needs met the cheapest way + ${pcs(F.budgetShareOfSpare)} of spare income + ${pcs(F.budgetShareOfSavings)} of savings above ${money(F.savingsReserve)}`, `${NEEDS.filter(x=>x.budgetFloor).map(x=>`${x.label.toLowerCase()} in full from the cheapest ${goodsCountedBy(x.budgetFloor).map(g=>GOODS[g].label.toLowerCase()).join(' or ')}`).join(', ')}; spare income is what is left after rent, utilities and that; out of town costs a ${GOODS[F.tripOutOfTown].unit} of ${GOODS[F.tripOutOfTown].label.toLowerCase()}`],
       ['Cash in hand', `topped up to ${money(SETTINGS.savings.cashInHand)} from bank savings`, ''],
       ['Savings moved to a bank out of town', `${pcs(SETTINGS.savings.bankShare)} a day of anything above ${money(SETTINGS.savings.bankAbove)}`, 'can be drawn on to invest'],
-      ['Wellbeing', `average of the five needs, smoothed over about ${SETTINGS.wellbeing.smoothingDays} days`, ''],
+      ['Wellbeing', `${pcs(1-SETTINGS.wellbeing.contentmentShare)} basic wellbeing (the average of ${NEEDS.filter(x=>x.feeds==='basic').map(x=>x.label.toLowerCase()).join(', ')}) + ${pcs(SETTINGS.wellbeing.contentmentShare)} contentment, smoothed over about ${SETTINGS.wellbeing.smoothingDays} days`, 'each basic need by units × quality ÷ amount, at most 1'],
       ['Leaves town', `after ${M.leaving.graceDays} days out of work: a ${pcs(M.leaving.dailyChance)} chance a day when broke, falling as savings cover more days of living costs, to ${pcs(M.leaving.minDailyChance)} once they cover ${M.leaving.cushionDays}`, 'owners never leave for want of a job'],
       ['Moves in', `when a job and a home are both free (${pcs(M.arriveChance)} chance a day for each open job)`, `arrives with ${money(M.arriveCash)}`],
       ['Reconsiders', `${pcs(Ch.reconsiderShare)} of households a day`, 'where to shop, eat and live, and whether a better-paid job is open'],
       ['Choosing a place', `appeal = −${Ch.priceWeight}·log(price) + ${Ch.satisfactionWeight}·satisfaction + tastes − ${Ch.busyWeight}·(how often too busy)`, `switching costs: shop or restaurant ${Ch.switchCost}, home ${Ch.moveCost}`]]) +
-    sec('Wants (what households want, beyond being fed)',[
-      ...Object.entries(WANTS).map(([k,w])=>[`${w.label}`, `level ${w.level} · weight ${w.weight} a ${w.per==='week'?'meal a week':'unit'} · filled by ${w.fills==='cuisine'?w.cuisine+' meals':w.fills==='portion'?'any meal or bag':w.fills==='home'?'groceries (cooked at home)':w.fills==='out'?'any meal out':w.fills==='quality'?`any ${qualityLabel(w.minQuality)}-or-better portion`:'cups of coffee'}`,
-        (w.unlock?`unlocks after ${w.unlock.afterDays} days in town, at ${money(w.unlock.minIncome)}+ a day, with the levels below met; `:'always on; ')+`value flattens as it fills (curve ${w.curve})`]),
-      ['How much they want', `portions: their own; home cooking: the portions they don't eat out; meals out: their habit; coffee: liking × ${SETTINGS.food.mostCoffee} a day; each cuisine: liking × meals out × 7 a week`, 'from each household\'s attitudes'],
-      ['Trying it', `a new want starts at ${pcs(SETTINGS.food.exposure.start)} of its amount and grows ${pcs(SETTINGS.food.exposure.perUnit)} per Standard unit tried, up to full`, 'starting households are settled: full strength'],
-      ['Contentment', `points from every want but portions ÷ the most they could be`, `wellbeing = ${pcs(1-SETTINGS.wellbeing.contentmentShare)} basic needs + ${pcs(SETTINGS.wellbeing.contentmentShare)} contentment; a discontented household is up to ${pcs(SETTINGS.migration.leaving.discontentBoost)} more likely to leave when out of work`],
-      ['Attitudes', `town medians: ${Object.entries(SETTINGS.attitudes.mean).map(([k,v])=>`${k} ${pcs(v)}`).join(', ')}`, `newcomers draw from ${pcs(1-SETTINGS.attitudes.residentsPull)} outside culture (which drifts slowly) + ${pcs(SETTINGS.attitudes.residentsPull)} the town's residents; residents never change`],
-      ['Kinds of eatery', Object.values(BUSINESS_TYPES).filter(entry=>entry.lines.some(line=>lineCuisine(line))).map(entry=>`${entry.label}: ${entry.lines.map(line=>lineCuisine(line)?`${lineCuisine(line)} meals`:GOODS[RECIPES[line.recipe].makes].label.toLowerCase()).join(' + ')}`).join(' · '), 'one that fills a want opens when households want what it serves and nobody sells it']]) +
+    sec('Needs and wants (config/needs.jsonc), in order',[
+      ...NEEDS.map(x=>[`${x.icon||''} ${x.label}`, `${amountInWords(x)} · ${countsInWords(x)} · level ${x.level} · feeds ${x.feeds}${x.weight!=null?` · weight ${x.weight}, curve ${x.curve}`:''}`,
+        [x.buying==='home'?'met by the home they live in':x.buying==='utility'?'must-meet: bought each day from local utilities, then outside':x.mustMeet?'must-meet: bought in full first, as cheaply as possible':'', x.unlock?`unlocks after ${x.unlock.afterDays} days in town, at ${money(x.unlock.minIncome)}+ a day, with the levels below met`:x.buying==='shop'&&!x.mustMeet?'always on':''].filter(Boolean).join('; ')]),
+      ['Value', 'weight × amount × curve(fill), fill = units × quality ÷ amount (at most 1)', 'the curve flattens as a need fills, so the first units count most'],
+      ['Trying it', `a new want starts at ${pcs(EXPOSURE.start)} of its amount and grows ${pcs(EXPOSURE.perUnit)} per Standard unit tried, up to full`, `starting households are settled: full strength, and count as ${UNLOCKING.startingDaysInTown} days in town`],
+      ['Levels below met', `the always-on needs on each level below are had at least ${pcs(UNLOCKING.levelsMetAt)} (smoothed)`, 'level 0 counts as met by basic wellbeing as a whole'],
+      ['Contentment', `points from ${NEEDS.filter(x=>x.feeds==='contentment').map(x=>x.label.toLowerCase()).join(', ')} ÷ the most they could be`, `a discontented household is up to ${pcs(SETTINGS.migration.leaving.discontentBoost)} more likely to leave when out of work`],
+      ...Object.keys(ATTITUDES).map(k=>[`Liking for ${ATTITUDES[k].label}`, `town median ${pcs(ATTITUDES[k].mean)}, spread ${ATTITUDES[k].spread}`, 'an attitude, drawn once']),
+      ['Attitudes drift', `newcomers draw from ${pcs(1-CULTURE.residentsPull)} outside culture + ${pcs(CULTURE.residentsPull)} the town's residents`, `the outside culture drifts ${CULTURE.drift} a day (in log-odds) and is pulled back ${CULTURE.revert} of the gap; residents never change`],
+      ['Kinds of eatery', Object.values(BUSINESS_TYPES).filter(entry=>entry.lines.some(line=>Object.keys(lineAdds(line)).length)).map(entry=>`${entry.label}: ${entry.lines.map(line=>{ const added=propertiesLabel(lineAdds(line)); return `${added?added+' ':''}${GOODS[RECIPES[line.recipe].makes].label.toLowerCase()}`; }).join(' + ')}`).join(' · '), `what a line adds to what it makes (its cuisine) is a property needs can count; one that fills a need (${Object.values(BUSINESS_TYPES).filter(entry=>entry.fills).map(entry=>`${entry.label}: ${needPhrase(NEED_BY_KEY[entry.fills])}`).join(', ')}) opens when households want it and nobody sells it`]]) +
     sec('Prices and wages',[
       ['Target price', 'unit cost × (1 + markup)', 'unit cost = (labour + inputs) ÷ efficiency (homes: daily upkeep)'],
       ['Above target', `only while sold out: customers want more than ${pcs(Pr.soldOutAbove)} of capacity beyond what it can supply`, ''],

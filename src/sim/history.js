@@ -3,9 +3,9 @@
 import { sum } from './util.js';
 import { GOODS, QUALITY_KEYS, SETTINGS, WORLD, productOf } from './config.js';
 import { exportPrice, importPrice } from './world.js';
-import { ATTITUDE_KEYS, logistic, residentMeans } from './town.js';
+import { logistic, residentMeans } from './town.js';
 import { households, sellers, townMoney } from './queries.js';
-import { WANTS } from './food.js';
+import { ATTITUDE_KEYS, NEED_BY_KEY, TRAIT_KEYS } from './needs.js';
 
 // --- the money check and the history used by the charts
 
@@ -132,13 +132,14 @@ export function recordPrices(town) {
 }
 
 /**
- * For the harness and the town panel: how well each want is met on average (units had ÷ units wanted, over the
- * households that have it), what share of households have each unlockable want, and the residents' mean attitudes
- * (plus the outside culture's mean, which newcomers half draw from).
+ * For the harness and the town panel: how well each need is met on average (units had ÷ units wanted, over the
+ * households that have it), what share of households have each unlockable need, the residents' mean attitudes (plus
+ * the outside culture's mean, which newcomers half draw from) and their mean traits.
  *
  * @param {Town} town - the simulation state
- * @returns {{needs: Object<string, number>, attitudes: Object<string, number>}} average fill by want key (plus
- *   'basic', 'contentment' and 'on:<want>'), and mean attitudes by key (plus 'mealsOut' and 'outside_<key>')
+ * @returns {{needs: Object<string, number>, attitudes: Object<string, number>}} average fill by need key (plus
+ *   'basic', 'contentment' and 'on:<need>'), and mean attitudes by key (plus each trait's mean, by trait key, and
+ *   'outside_<key>')
  */
 export function wantsReport(town) {
   const allHouseholds = households(town);
@@ -160,20 +161,20 @@ export function wantsReport(town) {
   }
 
   for (const household of allHouseholds) {
-    const food = household.needs.food;
-    if (!food || !food.wants) {
+    const scored = household.needsToday;
+    if (!scored) {
       continue;
     }
-    addToAverage('basic', household.basicToday ?? food.basic);
-    addToAverage('contentment', food.contentment);
-    for (const want of food.wants) {
-      if (want.on && want.amount > 1e-9) {
-        addToAverage(want.key, Math.min(1, want.n / want.amount));   // units had ÷ wanted
+    addToAverage('basic', household.basicToday);
+    addToAverage('contentment', household.contentmentToday);
+    for (const entry of scored) {
+      if (entry.on && entry.amount > 1e-9) {
+        addToAverage(entry.key, Math.min(1, entry.n / entry.amount));   // units had ÷ wanted
       }
     }
-    for (const want of food.wants) {
-      if (WANTS[want.key].unlock) {
-        addToAverage('on:' + want.key, want.on ? 1 : 0);
+    for (const entry of scored) {
+      if (NEED_BY_KEY[entry.key].unlock) {
+        addToAverage('on:' + entry.key, entry.on ? 1 : 0);
       }
     }
   }
@@ -189,11 +190,13 @@ export function wantsReport(town) {
   for (const key of ATTITUDE_KEYS) {
     attitudes[key] = residents[key] ?? NaN;
   }
-  let totalMealsOut = 0;
-  for (const household of allHouseholds) {
-    totalMealsOut = totalMealsOut + household.mealsOut;
+  for (const traitKey of TRAIT_KEYS) {
+    let total = 0;
+    for (const household of allHouseholds) {
+      total = total + household.traits[traitKey];
+    }
+    attitudes[traitKey] = total / Math.max(1, allHouseholds.length);
   }
-  attitudes.mealsOut = totalMealsOut / Math.max(1, allHouseholds.length);
   for (const key of ATTITUDE_KEYS) {
     attitudes['outside_' + key] = logistic(town.culture.outside[key]);
   }

@@ -3,14 +3,15 @@
 
 import { formatPrice, percent, sum } from './util.js';
 import {
-  BUSINESS_TYPES, FOOD_GOODS, GOODS, lineCuisine, LOCAL_MATERIALS, RECIPES, SETTINGS, canExport, inputYield, isExporter,
-  isMaterial, isUtilityGood, ingredientsOf, productOf, materialOf, qualityIndex, qualityRecipe, recipeOf, satisfaction,
-  SHOP_GOODS, selfOpeningQualities,
+  BUSINESS_TYPES, GOODS, lineAdds, LOCAL_MATERIALS, RECIPES, SETTINGS, canExport, inputYield, isExporter,
+  isMaterial, isUtilityGood, ingredientsOf, productOf, materialOf, propertiesKey, qualityIndex, qualityRecipe, recipeOf,
+  satisfaction, selfOpeningQualities,
 } from './config.js';
+import { SHOP_GOODS, STAPLE_GOODS, todaysWants } from './needs.js';
 import { exportPrice, importPrice } from './world.js';
 import { decide, households, inputPrice, isUtility, linesMaking, rentals, staffOf } from './queries.js';
 import { bestMaterial, labourCostAtFullEfficiency, materialSources, otherInputsPerUnit } from './production.js';
-import { foodMoneyValue, foodOptions, tagsOf, weightedUnitsBefore, planFood, todaysWants } from './food.js';
+import { moneyValueToday, mustMeetAmounts, planShopping, shopOptions, weightedUnitsBefore } from './shopping.js';
 import { expectedWage } from './business.js';
 
 // --- unit cost
@@ -93,8 +94,8 @@ function marginOf(seller) {
 }
 
 /**
- * Someone to lose customers to: another seller of the same quality; for food, also every other kind and quality of
- * food; for a rented home, any other rented home.
+ * Someone to lose customers to: another seller of the same quality; for a staple (food: groceries, meals), also every
+ * other kind and quality of staple; for a rented home, any other rented home.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine|Home} seller - the seller
@@ -103,7 +104,7 @@ function marginOf(seller) {
 function hasRivals(town, seller) {
   if (seller.kind === 'residence') return rentals(town).some(home => home !== seller);
   const good = productOf(seller);
-  if (FOOD_GOODS.includes(good)) return true;
+  if (STAPLE_GOODS.includes(good)) return true;
   return linesMaking(town, good).filter(line => line.quality === seller.quality).length > 1;
 }
 
@@ -254,7 +255,7 @@ export function expectedLineProfit(town, profile, quality) {
   if (canExport(makes, quality) && !isUtilityGood(makes)) {
     units = Math.min(maxUnits, estimate.perWorker);
   } else if (SHOP_GOODS.includes(makes)) {
-    units = Math.min(maxUnits, foodDemandAt(town, profile, quality, estimate.price));
+    units = Math.min(maxUnits, shopDemandAt(town, profile, quality, estimate.price));
   } else if (isUtilityGood(makes)) {
     units = Math.min(maxUnits, utilityDemandAt(town, makes, estimate.price));
   } else {
@@ -286,29 +287,30 @@ export function expectedProfit(town, type, quality) {
 }
 
 /**
- * How much food (or coffee) a new production line would sell a day at this price: each household's diet planner is
- * offered it alongside what it can already buy.
+ * How much a new production line selling to households (food, coffee) would sell a day at this price: each household's
+ * planner is offered it alongside what it can already buy.
  *
  * @param {Town} town - the simulation state
- * @param {object} profile - the line's set-up from the business catalogue (its recipe and cuisine)
+ * @param {object} profile - the line's set-up from the business catalogue (its recipe and what it adds)
  * @param {string|null} quality - the quality it would sell
  * @param {number} price - its price per unit, in $
  * @returns {number} units a day
  */
-export function foodDemandAt(town, profile, quality, price) {
+export function shopDemandAt(town, profile, quality, price) {
   const good = RECIPES[profile.recipe].makes;
+  const adds = lineAdds(profile);
   const candidate = {
-    key: 'candidate', good, quality, cuisine: lineCuisine(profile), firm: {}, price, q: satisfaction(quality),
-    trip: 0, ...tagsOf(good),
+    key: 'candidate', good, quality, adds, addsKey: propertiesKey(adds), firm: {}, price, q: satisfaction(quality),
+    trip: 0,
   };
   let demand = 0;
   for (const household of households(town)) {
-    const budget = household.needs.food && household.needs.food.budget;
+    const budget = household.shopping && household.shopping.budget;
     if (!budget) continue;
     const wants = household.wantsToday || todaysWants(town, household);
-    const options = [...foodOptions(town, household), candidate];
+    const options = [...shopOptions(town, household), candidate];
     const had = weightedUnitsBefore(household, wants);
-    const plan = planFood(wants, had, options, household.portions, budget.total, foodMoneyValue(household));
+    const plan = planShopping(wants, had, options, mustMeetAmounts(wants), budget.total, moneyValueToday(household));
     const units = plan.units;
     demand += units.candidate || 0;
   }

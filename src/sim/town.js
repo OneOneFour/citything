@@ -4,13 +4,13 @@
 import { makeRng } from './util.js';
 import {
   BUSINESS_TYPES, HOMES, QUALITY_KEYS, SETTINGS, STARTING_TOWNS, STARTING_WELLBEING, UTILITIES, WORLD, canExport,
-  lineCuisine, productOf, qualityIndex, typeHasQuality,
+  lineAdds, productOf, propertiesKey, qualityIndex, typeHasQuality,
 } from './config.js';
+import { ATTITUDES, ATTITUDE_KEYS, CULTURE, NEED_KEYS, TRAITS, TRAIT_KEYS, UNLOCKING } from './needs.js';
 import { ProductionLine, TownIndex, makeEntity } from './entities.js';
 import { WORLD_INDEX_NAMES, exportPrice, importPrice } from './world.js';
 import { households, isUtility, linesMaking, log, productionLines, residences, staffOf } from './queries.js';
 import { resetFlows } from './ledger.js';
-import { WANT_KEYS } from './food.js';
 import { estimateCost, unitCost } from './pricing.js';
 
 /**
@@ -109,10 +109,10 @@ export function createTown(seed, townKey) {
     const jobId = householdConfig.job ? firmsByRef[householdConfig.job].lines[0].id : null;
     return newHousehold(town, homeId, jobId, householdConfig.cash);
   });
-  // the starting town is settled: its wants are full strength
+  // the starting town is settled: its needs are full strength
   for (const household of startingHouseholds) {
-    household.since = -ATTITUDES.startingDaysInTown;
-    for (const key of WANT_KEYS) household.strength[key] = 1;
+    household.since = -UNLOCKING.startingDaysInTown;
+    for (const key of NEED_KEYS) household.strength[key] = 1;
   }
 
   /**
@@ -177,7 +177,8 @@ const LINE_OPTIONS = ['wanted', 'price', 'wage'];
  * @param {Town} town - the simulation state
  * @param {Business} business - the business it belongs to
  * @param {string} key - its name within the business, e.g. 'kitchen'
- * @param {object} fields - its own fields: recipeKey, cuisine, profile, wanted, wage, price and its starting averages
+ * @param {object} fields - its own fields: recipeKey, adds and addsKey (the properties it adds to what it makes, and
+ *   their propertiesKey), profile, wanted, wage, price and its starting averages
  * @returns {ProductionLine} the new line
  */
 export function addProductionLine(town, business, key, fields) {
@@ -234,7 +235,7 @@ export function newBusiness(town, type, options) {
   });
   for (const lineSetup of entry.lines) {
     addProductionLine(town, business, lineSetup.key, {
-      recipeKey: lineSetup.recipe, cuisine: lineCuisine(lineSetup),
+      recipeKey: lineSetup.recipe, adds: lineAdds(lineSetup), addsKey: propertiesKey(lineAdds(lineSetup)),
       wanted: 0, price: null, wage: lineSetup.baseWage,
       profitEMA: 0, revEMA: 0, vacantDays: 0, servedEMA: 0, capEMA: 0, unmetEMA: 0, made: 0,
       from: [],
@@ -313,11 +314,9 @@ export function newHome(town, details) {
   return home;
 }
 
-// --- attitudes (settings.attitudes): each household draws a liking in [0,1] per item, logistic(m + spread·normal),
-// where m blends the outside culture with the town's residents. The outside culture random-walks slowly
-// (updateCulture).
-export const ATTITUDES = SETTINGS.attitudes;
-export const ATTITUDE_KEYS = Object.keys(ATTITUDES.mean);
+// --- attitudes (needs.jsonc attitudes): each household draws a liking in [0,1] per item, logistic(m + spread·normal),
+// where m blends the outside culture with the town's residents (needs.jsonc culture). The outside culture random-walks
+// slowly (updateCulture).
 
 /**
  * The log-odds of a probability (kept away from 0 and 1 so it stays finite).
@@ -360,7 +359,7 @@ export function randomNormal(town) {
 export function newCulture() {
   const logOdds = {};
   for (const key of ATTITUDE_KEYS) {
-    logOdds[key] = logit(ATTITUDES.mean[key]);
+    logOdds[key] = logit(ATTITUDES[key].mean);
   }
   return { outside: logOdds, base: { ...logOdds } };
 }
@@ -374,8 +373,8 @@ export function newCulture() {
 export function updateCulture(town) {
   const culture = town.culture;
   for (const key of ATTITUDE_KEYS) {
-    const pullBack = ATTITUDES.revert * (culture.base[key] - culture.outside[key]);
-    culture.outside[key] += ATTITUDES.drift * randomNormal(town) + pullBack;
+    const pullBack = CULTURE.revert * (culture.base[key] - culture.outside[key]);
+    culture.outside[key] += CULTURE.drift * randomNormal(town) + pullBack;
   }
 }
 
@@ -420,9 +419,9 @@ export function drawAttitudes(town) {
   for (const key of ATTITUDE_KEYS) {
     let centre = town.culture.outside[key];
     if (residents) {
-      centre = (1 - ATTITUDES.residentsPull) * town.culture.outside[key] + ATTITUDES.residentsPull * residents[key];
+      centre = (1 - CULTURE.residentsPull) * town.culture.outside[key] + CULTURE.residentsPull * residents[key];
     }
-    attitudes[key] = logistic(centre + ATTITUDES.spread[key] * randomNormal(town));
+    attitudes[key] = logistic(centre + ATTITUDES[key].spread * randomNormal(town));
   }
   return attitudes;
 }
@@ -440,8 +439,46 @@ export function randomWholeNumber(town, range) {
 }
 
 /**
- * Add a new household to the town. It draws how many portions it eats a day (each one it would eat out with chance
- * att.eatOut), its attitudes, and how much it values money (log-uniform: as many thrifty as lavish).
+ * Whether drawing a trait needs the household's attitudes (a count whose chance is a liking).
+ *
+ * @param {object} trait - a trait from needs.jsonc
+ * @returns {boolean} true if it uses an attitude
+ */
+function traitUsesAttitudes(trait) {
+  return Boolean(trait.chance && trait.chance.attitude);
+}
+
+/**
+ * Draws one of a household's traits (needs.jsonc traits): a whole number in a range, a count of another trait's units
+ * that come up with a chance (an attitude), or a log-uniform number in a range.
+ *
+ * @param {Town} town - the simulation state (for its random numbers)
+ * @param {object} trait - the trait's entry in needs.jsonc
+ * @param {Object<string, number>} traits - the traits drawn so far
+ * @param {Object<string, number>} attitudes - the household's attitudes (when the trait uses one)
+ * @returns {number} the draw
+ */
+export function drawTrait(town, trait, traits, attitudes) {
+  if (trait.draw === 'wholeNumber') {
+    return randomWholeNumber(town, trait.range);
+  }
+  if (trait.draw === 'count') {
+    const chance = attitudes[trait.chance.attitude];
+    let count = 0;
+    for (let i = 0; i < traits[trait.of]; i++) {
+      if (town.rng() < chance) count++;
+    }
+    return count;
+  }
+  // log-uniform: as many at the low end as at the high
+  const [lowest, highest] = trait.range;
+  return lowest * Math.pow(highest / lowest, town.rng());
+}
+
+/**
+ * Add a new household to the town. It draws its traits (needs.jsonc: how many portions it eats a day, how many of
+ * them it eats out, how much it values money...) in order, and its attitudes just before the first trait that uses
+ * one.
  *
  * @param {Town} town - the simulation state
  * @param {string} home - the id of the home it lives in
@@ -450,18 +487,20 @@ export function randomWholeNumber(town, range) {
  * @returns {Household} the new household
  */
 export function newHousehold(town, home, job, cash) {
-  const portions = randomWholeNumber(town, SETTINGS.food.portions);
-  const att = drawAttitudes(town);
-  let mealsOut = 0;
-  for (let i = 0; i < portions; i++) {
-    if (town.rng() < att.eatOut) mealsOut++;
+  const traits = {};
+  let att = null;
+  for (const key of TRAIT_KEYS) {
+    if (!att && traitUsesAttitudes(TRAITS[key])) {
+      att = drawAttitudes(town);
+    }
+    traits[key] = drawTrait(town, TRAITS[key], traits, att);
   }
-  // log-uniform: as many thrifty as lavish
-  const [lowest, highest] = SETTINGS.food.moneyValue;
-  const moneyValue = lowest * Math.pow(highest / lowest, town.rng());
+  if (!att) {
+    att = drawAttitudes(town);
+  }
   return town.add({
-    kind: 'household', name: town.newName(), cash, home, job, usual: {}, away: {}, shop: null, eat: null, needs: {},
-    wb: STARTING_WELLBEING, unempDays: 0, portions, mealsOut, moneyValue, att, since: town.day, unlocked: {},
+    kind: 'household', name: town.newName(), cash, home, job, usual: {}, away: {}, usedMost: {}, needs: {},
+    wb: STARTING_WELLBEING, unempDays: 0, traits, att, since: town.day, unlocked: {},
     strength: {}, recent: {}, levelFill: {}, contentment: 1, incomeEMA: job ? town.byId[job].wage : 0,
   });
 }

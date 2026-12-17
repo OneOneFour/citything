@@ -4,7 +4,7 @@
 
 import { formatPrice, percent } from './util.js';
 import {
-  BUSINESS_TYPES, GOODS, RECIPES, ROLES, SETTINGS, educationOf, isExporter, isLocalOnly, maxWorkersOf, productOf, recipeOf,
+  BUSINESS_TYPES, GOODS, RECIPES, ROLES, SETTINGS, educationOf, isExporter, maxWorkersOf, productOf, recipeOf,
   selfOpeningQualities, typeMakesLabel, typeProducts,
 } from './config.js';
 import { exportPrice } from './world.js';
@@ -15,7 +15,7 @@ import {
 } from './queries.js';
 import { pay, spend } from './ledger.js';
 import { reconsiderJob } from './households.js';
-import { WANTS } from './food.js';
+import { NEEDED_LOCAL_GOODS, NEED_BY_KEY, needPhrase } from './needs.js';
 import { bestQuality, expectedLineProfit, expectedProfit } from './pricing.js';
 
 // --- wages
@@ -611,11 +611,8 @@ function statusOf(town, line, staff) {
 // the kinds of business that open by themselves
 export const SELF_OPENING_TYPES = Object.keys(BUSINESS_TYPES).filter(type => BUSINESS_TYPES[type].opensBySelf);
 
-// goods households need that can't be imported (meals): when nobody in town sells one, someone soon steps in
 // every product a self-opening kind makes: the town tries a missing kind of each now and then (openMissingKind)
 export const SELF_OPENED_GOODS = [...new Set(SELF_OPENING_TYPES.flatMap(type => typeProducts(type)))];
-
-export const NEEDED_LOCAL_GOODS = Object.keys(GOODS).filter(good => GOODS[good].meets && isLocalOnly(good));
 
 /**
  * Opens new businesses where the town needs them: a needed local-only good nobody sells, a kind whose businesses all
@@ -633,7 +630,8 @@ export function openNewBusinesses(town) {
     .reduce((total, line) => total + line.wanted - staffOf(town, line).length, 0);
   if (free <= openJobs) return;
 
-  // the goods nobody sells yet (as it was before any opened in this pass)
+  // the goods households need that can't be imported (meals) and nobody sells yet (as it was before any opened in this
+  // pass)
   const unsold = NEEDED_LOCAL_GOODS.filter(good => !linesMaking(town, good).length);
   for (const good of unsold) {
     openWhereNoneSold(town, good);
@@ -750,11 +748,11 @@ export function expectedSalesText(estimate) {
 }
 
 /**
- * A kind of business opens to serve a want: "because 8 households want Asian food and nobody sells it".
+ * A kind of business opens to serve a need: "because 8 households want Asian food and nobody sells it".
  *
  * @param {Town} town - the simulation state
- * @param {string} type - the kind of business (its catalogue entry's fills names the want)
- * @returns {string|null} the reason, or null if it fills no want or nobody wants it today
+ * @param {string} type - the kind of business (its catalogue entry's fills names the need)
+ * @returns {string|null} the reason, or null if it fills no need or nobody wants it today
  */
 export function wantReason(town, type) {
   const wantKey = BUSINESS_TYPES[type].fills;
@@ -762,9 +760,7 @@ export function wantReason(town, type) {
   const wanting = households(town).filter(household => (household.wantsToday || [])
     .some(want => want.key === wantKey && want.amount > 1e-6)).length;
   if (!wanting) return null;
-  const want = WANTS[wantKey];
-  const label = want.fills === 'cuisine' ? want.label : want.label.toLowerCase();
-  return `because ${wanting} households want ${label} and nobody sells it`;
+  return `because ${wanting} households want ${needPhrase(NEED_BY_KEY[wantKey])} and nobody sells it`;
 }
 
 // --- opening and closing

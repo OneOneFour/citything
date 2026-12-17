@@ -9,13 +9,20 @@ import { parseJsonc } from './sim/util.js';
 const CONFIG_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'config');
 
 /**
- * Read and parse the three config files.
- * @returns {{economy: object, settings: object, town: object}}
+ * Read and parse the four config files.
+ *
+ * @returns {{economy: object, settings: object, needs: object, town: object}} each file, parsed
  */
 export function readConfig() {
+  /**
+   * Read and parse one config file.
+   *
+   * @param {string} name - the file's name in config/, without .jsonc
+   * @returns {object} its contents
+   */
   function read(name) {
     const text = fs.readFileSync(path.join(CONFIG_DIR, name + '.jsonc'), 'utf8');
     return parseJsonc(text);
   }
-  return { economy: read('economy'), settings: read('settings'), town: read('town') };
+  return { economy: read('economy'), settings: read('settings'), needs: read('needs'), town: read('town') };
 }

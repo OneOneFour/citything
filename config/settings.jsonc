@@ -1,65 +1,23 @@
 // How people and businesses behave: every number the simulation uses that isn't a recipe, a set-up or the starting town.
 // This is JSON with comments (// and /* */) and trailing commas allowed.
 {
-  // Each household draws, once, how many portions it eats a day (a whole number between the two values, all equally likely).
-  // Budget = a basic diet + a share of spare income + a share of savings above a reserve.
-  // Money left over is worth something: a household pays for better food only if each extra dollar buys at least its
-  // moneyValue of satisfaction (a portion's worth = 1), scaled by $100 ÷ its daily income (never less than incomeFloor).
-  // Each household draws its moneyValue once, between the two values (log-uniform).
-  "food": {
-    "portions": [2, 4],
-    "moneyValue": [0.006, 0.06],
+  // SHOPPING: what households buy day to day (food, coffee; see config/needs.jsonc for what they want). A day's budget =
+  // what it takes to meet the must-meet needs in full the cheapest way (each need's budgetFloor) + budgetShareOfSpare of
+  // the income left after rent, utilities and that + budgetShareOfSavings of savings above savingsReserve, never more
+  // than the cash in hand. Money left over is worth something: a household pays for more only if each extra dollar buys
+  // at least its moneyValue trait of satisfaction (a portion's worth = 1), scaled by $100 ÷ its daily income (never less
+  // than incomeFloor). Goods the outside world sells (groceries) can be bought out of town for one unit of tripOutOfTown.
+  "shopping": {
     "incomeFloor": 30,
     "budgetShareOfSpare": 0.5,
     "budgetShareOfSavings": 0.005,
     "savingsReserve": 150,
-    // the most cups of coffee a day a coffee lover wants (each household wants its coffee liking × this)
-    "mostCoffee": 2,
-    // WANTS. Each is counted per 'per' (day or week), sits on a Maslow 'level' (1 = survival … 5 = variety), and is filled
-    // by goods tagged with what it takes ('fills': portion, home, out, coffee, or cuisine = meals of that cuisine).
-    // Value = weight × amount × curve(fill): fill = quality-weighted units ÷ amount (capped at 1), and
-    // curve(x) = (1 − e^(−curve·x)) ÷ (1 − e^(−curve)), which flattens as the want fills (curve 0 = a straight line).
-    // Amounts are the household's own: portions = its portions; home = portions it doesn't eat out; out = its meals out;
-    // coffee = coffee liking × mostCoffee a day; each cuisine = its liking × meals out × 7 a week (sharing the meals out).
-    // 'unlock': the want becomes possible after afterDays in town, at minIncome a day or more, with the always-on wants
-    // below met (see levelsMetAt); trying it then strengthens it (see exposure).
-    "wants": {
-      "portions": {"label": "Portions",     "level": 1, "fills": "portion", "per": "day",  "weight": 1.0,  "curve": 0.3},
-      "home":     {"label": "Home cooking", "level": 2, "fills": "home",    "per": "day",  "weight": 0.3,  "curve": 1.5},
-      "out":      {"label": "Meals out",    "level": 3, "fills": "out",     "per": "day",  "weight": 0.45, "curve": 1.5},
-      "coffee":   {"label": "Coffee",       "level": 4, "fills": "coffee",  "per": "day",  "weight": 0.5,  "curve": 1.5, "unlock": {"afterDays": 30,  "minIncome": 60}},
-      // Good food: a share of its portions (its 'quality' liking × portions × 7 a week) eaten at Good or better, anywhere
-      "quality":  {"label": "Good food",    "level": 4, "fills": "quality", "minQuality": "good", "per": "week", "weight": 0.6, "curve": 1.5, "unlock": {"afterDays": 90, "minIncome": 100}},
-      "asian":    {"label": "Asian food",   "level": 5, "fills": "cuisine", "cuisine": "asian",  "per": "week", "weight": 0.65, "curve": 1.5, "unlock": {"afterDays": 60,  "minIncome": 70}},
-      "french":   {"label": "French food",  "level": 5, "fills": "cuisine", "cuisine": "french", "per": "week", "weight": 0.7,  "curve": 1.5, "unlock": {"afterDays": 120, "minIncome": 90}}
-    },
-    // the always-on wants on the levels below an unlockable want count as met when their smoothed fill (units had ÷ wanted)
-    // is at least this
-    "levelsMetAt": 0.8,
-    // trying a want strengthens it: a newly possible want starts at 'start' of its full amount and grows by perUnit for each
-    // Standard-quality unit consumed (better quality counts for more), up to the full amount. Starting households are settled
-    // (full strength).
-    "exposure": {"start": 0.4, "perUnit": 0.1}
-  },
-  // ATTITUDES: each household draws, once, a liking between 0 and 1 for each item below: liking = logistic(m + spread × a
-  // standard normal), where m is the logit of the culture's typical (median) liking; 'mean' below is that starting median. eatOut = the chance each portion is one it would eat out
-  // (so mealsOut ~ Binomial(portions, eatOut)); asian / french = the share of its meals out it wants of that cuisine
-  // (scaled down together if they add up to more than all of them); coffee = the share of food.mostCoffee cups a day it wants.
-  // Newcomers draw from a blend of the outside culture (weight 1 − residentsPull) and the town's own residents (residentsPull),
-  // in logit terms (the residents' average logit liking). The outside culture random-walks slowly: each day its logit moves by drift × a standard normal, and is
-  // pulled back towards its starting mean by revert of the gap. So the town's attitudes shift only as people come and go.
-  "attitudes": {
-    "mean":   {"eatOut": 0.45, "asian": 0.25, "french": 0.15, "coffee": 0.35, "quality": 0.15},
-    "spread": {"eatOut": 1.0,  "asian": 1.2,  "french": 1.2,  "coffee": 1.2,  "quality": 1.2},
-    "residentsPull": 0.5,
-    "drift": 0.006,
-    "revert": 0.0005,
-    // households in the starting town count as having lived here this many days already
-    "startingDaysInTown": 365
+    "tripOutOfTown": "transport"
   },
   "savings": {"bankAbove": 1500, "bankShare": 0.02, "cashInHand": 150},
-  // Wellbeing (a worker's speed) = (1 − contentmentShare) × the basic needs (shelter, food portions, power, water, transport)
-  // + contentmentShare × contentment (how well the household's other wants are met), smoothed over smoothingDays.
+  // Wellbeing (a worker's speed) = (1 − contentmentShare) × basic wellbeing (the needs that feed "basic" in needs.jsonc:
+  // shelter, food portions × quality, power, water, transport) + contentmentShare × contentment (how well the needs that
+  // feed "contentment" are met), smoothed over smoothingDays.
   "wellbeing": {"smoothingDays": 10, "contentmentShare": 0.15},
 
   // appeal = −priceWeight·log(price) + satisfactionWeight·satisfaction + tastes − busyWeight·(how often it was too busy).
