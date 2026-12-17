@@ -1,6 +1,6 @@
 # Phase 2: people, the minutes clock and traffic
 
-Status: **draft for review, 2026-12-17.** Built from your Phase 2 answers (ROADMAP §1). Items marked *(proposed)* are mine; the open questions are at the end.
+Status: **approved 2026-12-17.** Built from your Phase 2 answers (ROADMAP §1); the open questions are answered at the end.
 
 ## What changes, in one paragraph
 
@@ -15,14 +15,14 @@ Households become 1–2 **adults** who walk the roads in game minutes: to work f
 ## 2. People and households
 
 - **Person** (a new kind of node): their household, their job (a production line), where they are, what they're doing and what they're carrying. In Phase 2 everyone is an adult; children and seniors come with the school in Phase 3.
-- **Household:** 1 or 2 adults, drawn from a mix in `needs.jsonc` *(proposed: 45% single, 55% couple)*. It shares one budget, one home, one stock of groceries, and its attitudes and wants. Its income is the sum of its members' wages.
+- **Household:** 1 or 2 adults, drawn from a mix in `needs.jsonc` (45% single, 55% couple). It shares one budget, one home, one stock of groceries, and its attitudes and wants. Its income is the sum of its members' wages.
 - **Jobs belong to people.** In a couple, both adults can work. A household leaves town (under today's rules) only when nobody in it has a job.
 - **Starting towns:** each listed household becomes a single or a couple. The listed job goes to the first adult, and any second adult starts out looking for work.
 
 ## 3. A day
 
 - **06:00, the household plans** with today's planner, now allowing for the groceries already at home. It decides who eats out where, and what groceries to buy to keep the home stocked.
-- **Working adults** walk to work in time for their line's opening, work until closing, take lunch at their usual place if it falls in their shift, and walk home. Coffee is bought on the way to work.
+- **Working adults** walk to work in time for their line's opening, work until closing, take lunch at their usual place at a time spread across 11:30–14:00 (each person their own), ~30 minutes at the table, their line a worker short meanwhile, and walk home. Coffee is bought on the way to work.
 - **Adults without a job** do the household's grocery run during the day and eat out at their usual places.
 - **After work,** one adult does any grocery run that's still needed.
 - **Shopping on arrival:** a line sells only while it's open and only what it has: meals made so far today, or storable goods in stock. Otherwise the customer is turned away, which counts as "sold out".
@@ -33,7 +33,7 @@ Households become 1–2 **adults** who walk the roads in game minutes: to work f
 
 ## 4. Walking and routes
 
-- **People walk on roads at ~5 km/h:** a 10 m tile takes ~7 game seconds, so the village is ~5 minutes across and the road out ~10 minutes. *(proposed: roads only; off-road walking later)*
+- **People walk on roads at ~5 km/h:** a 10 m tile takes ~7 game seconds, so the village is ~5 minutes across and the road out ~10 minutes. (roads only for now)
 - **Routes** run along the road grid from a building's road-side entrance to another's. They're cached, since the road network rarely changes.
 
 ## 5. Production through opening hours
@@ -48,11 +48,11 @@ Households become 1–2 **adults** who walk the roads in game minutes: to work f
 ## 6. Vans
 
 - **The seller sends a van for each delivery.** Town businesses send them from their lot; the outside world sends them from the road out.
-- **They drive the roads at ~30 km/h, free and with unlimited load,** until real vehicles and fuel (Phase 6). *(proposed: a van drives there and back, so it's visible on its way home too)*
+- **They drive the roads at ~30 km/h, free and with unlimited load,** until real vehicles and fuel (Phase 6). A van vanishes when it arrives.
 
 ## 7. Removed or changed
 
-- **The transport need and trips are gone,** and transport leaves the recipes: walking and vans replace it. **The bus company leaves the catalogue** *(proposed; buses can come back with cars)*.
+- **The transport need and trips are gone,** and transport leaves the recipes: walking and vans replace it. **The bus company leaves the catalogue and the starting towns** (buses can come back with cars).
 - **Stock is allowed for storable goods, up to caps.** This replaces "no stockpiles".
 - **The "trip out of town" for groceries** becomes a real walk to the road out.
 
@@ -66,7 +66,7 @@ The day's ledger feeds yesterday's totals into the slow layer at 03:00: served a
   - people are small figures walking the roads, coloured by what they're doing (to work, working, shopping, eating, home);
   - vans are small vehicles;
   - the top bar shows the clock;
-  - *(proposed: a gentle evening and night tint)*.
+  - a gentle evening and night tint.
 - **Click a person** to open their card: household, job, where they're going and why. A household's card lists its members, and a business's card shows who's in right now.
 
 ## 10. Engines and code
@@ -80,7 +80,7 @@ The day's ledger feeds yesterday's totals into the slow layer at 03:00: served a
   - the scenarios run for two years with towns staying alive;
   - the page smoke test also checks that people move.
 
-## 11. Proposed defaults (to tune later)
+## 11. Defaults (approved; tune later in config)
 
 | Line | Opening hours | Storage cap |
 |---|---|---|
@@ -93,12 +93,19 @@ The day's ledger feeds yesterday's totals into the slow layer at 03:00: served a
 | Power, water plants | 09–17 staffed (supply is continuous) | none |
 | Homes | – | house 20 bags · small flats 15 each · block 12 each |
 
-## Open questions
+## Answers (2026-12-17)
 
-1. Household mix: 45% single / 55% couple?
-2. The opening hours and storage caps above?
-3. Walking on roads only (no cutting across land) for now?
-4. Lunch: a fixed hour (12–13) for anyone working through midday, ~30 minutes at the table?
-5. Do vans drive back after delivering, or vanish on arrival?
-6. Bus company: leave the catalogue until cars, or stay as a business nobody uses?
-7. An evening and night tint on the map?
+1. Household mix 45% single / 55% couple: yes.
+2. Opening hours and storage caps above: yes, tune later in config.
+3. Walk on roads only: yes.
+4. Lunch: each person at their own time across 11:30–14:00, ~30 minutes.
+5. Vans vanish on arrival.
+6. The bus company leaves the catalogue and the starting towns.
+7. Evening and night tint: yes.
+
+## Build order
+
+- **2a.** Remove transport (the need, the recipes' trips, the bus company). People as nodes: households of 1–2 adults, jobs per person. The economy still runs in daily batches.
+- **2b.** The traffic engine and the clock: one-minute ticks, schedules, routes on roads, people walking. The sim moves into a Web Worker with snapshots; people and the clock appear on the map. Purchases still settle in the daily batch.
+- **2c.** The economy through the day: production through opening hours, storage caps, orders and vans, purchases on arrival, groceries at home, walks to the road out, staggered lunch.
+- **2d.** Cards for people and households, the night tint, polish and docs.
