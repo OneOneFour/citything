@@ -7,7 +7,7 @@ import {
 } from './config.js';
 import { exportPrice, worldQualities, importPrice } from './world.js';
 import {
-  availabilityOf, decide, businesses, inputPrice, isOpen, isService, sectorBusinesses, sellers, staffOf,
+  availabilityOf, decide, businesses, inputPrice, isOpen, isService, sectorBusinesses, staffOf,
 } from './queries.js';
 import { sell, trade } from './ledger.js';
 

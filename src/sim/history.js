@@ -5,7 +5,6 @@ import { GOODS, QUALITY_KEYS, SETTINGS, WORLD, productOf } from './config.js';
 import { exportPrice, importPrice } from './world.js';
 import { ATTITUDE_KEYS, logistic, residentMeans } from './town.js';
 import { households, sellers, townMoney } from './queries.js';
-import { sell } from './ledger.js';
 import { WANTS } from './food.js';
 
 // --- the money check and the history used by the charts
