@@ -301,7 +301,6 @@ export function shopDemandAt(town, profile, quality, price) {
   const adds = lineAdds(profile);
   const candidate = {
     key: 'candidate', good, quality, adds, addsKey: propertiesKey(adds), firm: {}, price, q: satisfaction(quality),
-    trip: 0,
   };
   let demand = 0;
   for (const household of households(town)) {
@@ -322,7 +321,7 @@ export function shopDemandAt(town, profile, quality, price) {
  * world is cheaper.
  *
  * @param {Town} town - the simulation state
- * @param {string} good - the utility good ('power', 'water', 'transport')
+ * @param {string} good - the utility good ('power' or 'water')
  * @param {number} price - its price per unit, in $
  * @returns {number} units a day it would sell
  */

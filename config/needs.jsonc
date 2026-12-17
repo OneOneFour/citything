@@ -46,7 +46,6 @@
                     "level": 1, "feeds": "basic", "mustMeet": true, "weight": 1.0, "curve": 0.3, "budgetFloor": {"tag": "homeCooked"}},
     "power":       {"label": "Power",        "icon": "⚡", "counts": {"tag": "power"},     "amount": 1, "per": "day", "level": 0, "feeds": "basic", "mustMeet": true},
     "water":       {"label": "Water",        "icon": "💧", "counts": {"tag": "water"},     "amount": 1, "per": "day", "level": 0, "feeds": "basic", "mustMeet": true},
-    "transport":   {"label": "Transport",    "icon": "🚌", "counts": {"tag": "transport"}, "amount": 1, "per": "day", "level": 0, "feeds": "basic", "mustMeet": true},
     // the portions it doesn't eat out, cooked at home
     "homeCooking": {"label": "Home cooking", "icon": "🧺", "counts": {"tag": "homeCooked"}, "amount": {"need": "hunger", "minus": "eatingOut"}, "per": "day",
                     "level": 2, "feeds": "contentment", "weight": 0.3, "curve": 1.5},

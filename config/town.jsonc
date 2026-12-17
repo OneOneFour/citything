@@ -35,7 +35,6 @@
    "firms": [
     {"ref": "power",     "type": "power", "lot": [30, 61], "x": 0.3,  "y": 0.08, "cash": 2500, "owner": "world"},
     {"ref": "water",     "type": "water", "lot": [79, 56], "x": 0.5,  "y": 0.08, "cash": 2500, "owner": "household:3"},
-    {"ref": "transport", "type": "transport", "lot": [35, 61], "x": 0.7,  "y": 0.08, "cash": 2500, "owner": "household:4"},
     {"ref": "logging",   "type": "logging", "lot": [97, 30], "quality": "standard", "x": 0.86, "y": 0.24, "cash": 2500, "owner": "world"},
     {"ref": "workshop",  "type": "workshop", "lot": [66, 61], "quality": "standard", "x": 0.7,  "y": 0.34, "cash": 2000, "owner": "household:5"},
     {"ref": "farm",      "type": "farm", "lot": [36, 76], "quality": "standard", "x": 0.62, "y": 0.72, "cash": 2000, "owner": "world"},
@@ -79,10 +78,10 @@
     {"home": "Harbour flats", "job": "diner",     "cash": 600},
     {"home": "Birch row",     "job": "power",     "cash": 600},
     {"home": "Maple flats",   "job": "water",     "cash": 600},
-    {"home": "Maple flats",   "job": "transport", "cash": 600},
+    {"home": "Maple flats",   "job": "grocery",   "cash": 600},
     {"home": "Maple flats",   "job": "power",     "cash": 600},
     {"home": "Maple flats",   "job": "water",     "cash": 600},
-    {"home": "Birch row",     "job": "transport", "cash": 600},
+    {"home": "Birch row",     "job": "diner",     "cash": 600},
     {"home": "Birch row",     "job": null,        "cash": 600}
    ]
   },
@@ -106,7 +105,6 @@
    "firms": [
     {"ref": "power",     "type": "power", "lot": [61, 70], "x": 0.3,  "y": 0.08, "cash": 1600, "owner": "world"},
     {"ref": "water",     "type": "water", "lot": [56, 70], "x": 0.5,  "y": 0.08, "cash": 1600, "owner": "household:3"},
-    {"ref": "transport", "type": "transport", "lot": [61, 75], "x": 0.7,  "y": 0.08, "cash": 1600, "owner": "household:4"},
     {"ref": "logging",   "type": "logging", "lot": [21, 44], "quality": "standard", "x": 0.78, "y": 0.28, "cash": 1000, "owner": "world"},
     {"ref": "diner",     "type": "diner", "lot": [57, 57], "quality": "good",     "x": 0.5,  "y": 0.5,  "cash": 1000, "taste": 0.25, "owner": "household:0"},
     {"ref": "grocery",   "type": "grocery", "lot": [61, 57], "quality": "standard", "x": 0.5,  "y": 0.87, "cash": 1000, "taste": 0,    "owner": "household:2"}
@@ -136,7 +134,7 @@
     {"home": "Elm block",     "job": "grocery",   "cash": 400},
     {"home": "Harbour flats", "job": "power",     "cash": 400},
     {"home": "Harbour flats", "job": "water",     "cash": 400},
-    {"home": "Harbour flats", "job": "transport", "cash": 400}
+    {"home": "Harbour flats", "job": "diner",     "cash": 400}
    ]
   }
  }

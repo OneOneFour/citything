@@ -6,17 +6,17 @@
   // the income left after rent, utilities and that + budgetShareOfSavings of savings above savingsReserve, never more
   // than the cash in hand. Money left over is worth something: a household pays for more only if each extra dollar buys
   // at least its moneyValue trait of satisfaction (a portion's worth = 1), scaled by $100 ÷ its daily income (never less
-  // than incomeFloor). Goods the outside world sells (groceries) can be bought out of town for one unit of tripOutOfTown.
+  // than incomeFloor). Goods the outside world sells (groceries) can also be bought out of town, at the outside price and
+  // free to get to for now (Phase 2's walking will make it a walk to the road out).
   "shopping": {
     "incomeFloor": 30,
     "budgetShareOfSpare": 0.5,
     "budgetShareOfSavings": 0.005,
-    "savingsReserve": 150,
-    "tripOutOfTown": "transport"
+    "savingsReserve": 150
   },
   "savings": {"bankAbove": 1500, "bankShare": 0.02, "cashInHand": 150},
   // Wellbeing (a worker's speed) = (1 − contentmentShare) × basic wellbeing (the needs that feed "basic" in needs.jsonc:
-  // shelter, food portions × quality, power, water, transport) + contentmentShare × contentment (how well the needs that
+  // shelter, food portions × quality, power, water) + contentmentShare × contentment (how well the needs that
   // feed "contentment" are met), smoothed over smoothingDays.
   "wellbeing": {"smoothingDays": 10, "contentmentShare": 0.15},
 
@@ -128,7 +128,7 @@
     "loggingReopen": {"afterClosedDays": 60, "timberIndexAbove": 0.85, "dailyChance": 0.02, "investment": 2000, "workers": 2}
   },
 
-  // Power, water and transport: local utilities sell first when they're cheaper than the outside world; the world supplies
+  // Power and water: local utilities sell first when they're cheaper than the outside world; the world supplies
   // the rest. Utilities plan from demand smoothed over this many days.
   "utilities": {"demandSmoothingDays": 3},
   // the player's shock buttons: meant to hurt. A crash multiplies the timber price level, a spike the oil (energy) level

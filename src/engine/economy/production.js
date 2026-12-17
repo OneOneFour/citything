@@ -33,7 +33,7 @@ export function averageStaffSpeed(town, line) {
   return totalSpeed / staff.length;
 }
 
-// --- Utilities (power, water, transport) are ordinary businesses whose goods have no quality. Local utilities feed
+// --- Utilities (power, water) are ordinary businesses whose goods have no quality. Local utilities feed
 // each other (water needs power, power needs water...), so what each can make today is solved together: plan each
 // one's capacity (output cap, staff × speed, inputs), then work out what share of the demand the town can get, local first
 // and imports for the rest. If that share is short (local utilities can't cover demand and the good can't be

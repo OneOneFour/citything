@@ -123,7 +123,7 @@ export function relatedIds(node) {
 export const EDGE_COLOR = { home: 'ink', work: 'c-wages', eat: 'c-spend', own: 'c-dividends', supply: 'c-supplies' };
 
 // how often a shipment sends a moving icon, by good (others: by how many units it carries)
-const GOOD_RATE = { shelter: 0.03, power: 0.05, water: 0.05, transport: 0.05, labour: 0.06 };
+const GOOD_RATE = { shelter: 0.03, power: 0.05, water: 0.05, labour: 0.06 };
 
 /**
  * Whether a shipment sends a moving icon this time: a few of each kind, fewer when the clock runs fast.

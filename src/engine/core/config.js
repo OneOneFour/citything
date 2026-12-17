@@ -278,11 +278,11 @@ export function inputYield(gap) {
 
 // --- utilities
 
-// the utility goods (power, water, transport): every household and business buys them each day
+// the utility goods (power, water): every household and business buys them each day
 export const UTILITIES = Object.keys(GOODS).filter(good => GOODS[good].utility);
 
 /**
- * Whether a good is a utility (power, water, transport): bought by everyone each day, from local utilities first.
+ * Whether a good is a utility (power, water): bought by everyone each day, from local utilities first.
  *
  * @param {string} good - e.g. 'power'
  * @returns {boolean} true for a utility good

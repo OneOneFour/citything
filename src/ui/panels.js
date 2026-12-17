@@ -443,7 +443,7 @@ export function initRecipeBook() {
 // ----- The price board: every good, quality by quality ------------------------------------------------------------------
 // Cheapest in town, the outside world's prices, net trade (← imports, → exports, a 30-day average) and a sparkline.
 
-const BOARD_GOODS = ['meals', 'groceries', 'shelter', 'produce', 'timber', 'furniture', 'power', 'water', 'transport', 'oil', 'parts'];
+const BOARD_GOODS = ['meals', 'groceries', 'shelter', 'produce', 'timber', 'furniture', 'power', 'water', 'oil', 'parts'];
 
 /**
  * Net trade as an arrow: "← 3" for imports, "3 →" for exports, a dash for none.
@@ -777,8 +777,7 @@ function householdRows() {
     const goods = goodsCountedBy(need.budgetFloor).map(good => GOODS[good].label.toLowerCase()).join(' or ');
     return `${need.label.toLowerCase()} in full from the cheapest ${goods}`;
   }).join(', ');
-  const trip = GOODS[shopping.tripOutOfTown];
-  rows.push(['Shopping budget', `the must-meet needs met the cheapest way + ${percentPrecise(shopping.budgetShareOfSpare)} of spare income + ${percentPrecise(shopping.budgetShareOfSavings)} of savings above ${money(shopping.savingsReserve)}`, `${floors}; spare income is what is left after rent, utilities and that; out of town costs a ${trip.unit} of ${trip.label.toLowerCase()}`]);
+  rows.push(['Shopping budget', `the must-meet needs met the cheapest way + ${percentPrecise(shopping.budgetShareOfSpare)} of spare income + ${percentPrecise(shopping.budgetShareOfSavings)} of savings above ${money(shopping.savingsReserve)}`, `${floors}; spare income is what is left after rent, utilities and that; shopping out of town costs only the outside price for now`]);
   rows.push(['Cash in hand', `topped up to ${money(SETTINGS.savings.cashInHand)} from bank savings`, '']);
   rows.push(['Savings moved to a bank out of town', `${percentPrecise(SETTINGS.savings.bankShare)} a day of anything above ${money(SETTINGS.savings.bankAbove)}`, 'can be drawn on to invest']);
   const basicNeeds = NEEDS.filter(need => need.feeds === 'basic').map(needPhrase).join(', ');

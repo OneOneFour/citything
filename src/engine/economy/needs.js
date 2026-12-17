@@ -5,7 +5,7 @@
 // production line added a property (the catalogue's 'adds', e.g. a bistro kitchen's cuisine). Each unit counts by its
 // quality's satisfaction. A need is met in one of three ways, worked out from what it counts:
 //   home      metBy "home": the home the household lives in (shelter)
-//   utility   a must-meet need for a utility good (power, water, transport): bought each day, before shopping
+//   utility   a must-meet need for a utility good (power, water): bought each day, before shopping
 //   shop      everything else: bought day to day with one planner (shopping.js), must-meet needs first
 //
 // Words used below:

@@ -358,7 +358,7 @@ function cutPayIfNeeded(town, line, staff) {
 }
 
 /**
- * Is the town short of what this utility line makes? A shortage of power, water or transport holds back every business
+ * Is the town short of what this utility line makes? A shortage of power or water holds back every business
  * in town, so a utility then hires quickly and doesn't lay anyone off.
  *
  * @param {Town} town - the simulation state

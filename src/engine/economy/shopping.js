@@ -9,7 +9,6 @@ import { worldQualities, importPrice } from './market.js';
 import { linesMaking } from '../core/queries.js';
 import { sell, trade } from '../core/ledger.js';
 import { appeal, sameKind, usualFirm, usualKey } from './choice.js';
-import { buyService } from './production.js';
 
 // GOODS carry TAGS (economy.jsonc), and production lines add PROPERTIES to what they make (the catalogue's 'adds'):
 //   a bag of groceries   food + homeCooked             a meal   food + eatenOut, plus its kitchen's cuisine
@@ -48,13 +47,14 @@ export function slotNeedOf(option, wants) {
 /**
  * The ways to buy things today: for each good households shop for, each quality and set of properties on sale, the
  * household's usual place (a production line: a café's kitchen for its meals, its coffee bar for its cups); and goods
- * the outside world sells (groceries), bought out of town (plus one trip). May pick a new usual place.
+ * the outside world sells (groceries), bought out of town (free to get to for now; Phase 2's walking makes it a walk
+ * to the road out). May pick a new usual place.
  *
  * @param {Town} town - the simulation state
  * @param {object} household - the household
  * @returns {Array<object>} the options with a price above 0. Each has key (also its usual place's key), good, quality,
  *   adds and addsKey (the properties its maker added), firm (the usual place's production line; null for out of
- *   town), price, q (satisfaction) and trip (the fare, if it needs one)
+ *   town), price and q (satisfaction)
  */
 export function shopOptions(town, household) {
   const options = [];
@@ -74,21 +74,17 @@ export function shopOptions(town, household) {
       }
       options.push({
         key: usualKey(good, kind.quality, kind.addsKey), good, quality: kind.quality, adds: kind.adds,
-        addsKey: kind.addsKey, firm: place, price: place.price, q: satisfaction(kind.quality), trip: 0,
+        addsKey: kind.addsKey, firm: place, price: place.price, q: satisfaction(kind.quality),
       });
     }
   }
 
-  const tripGood = SETTINGS.shopping.tripOutOfTown;
-  if (town.avail[tripGood] > 0.5) {
-    for (const good of SHOP_GOODS) {
-      for (const quality of worldQualities('sells', good)) {
-        options.push({
-          key: 'outside:' + good + ':' + quality, good, quality, adds: {}, addsKey: '', firm: null,
-          price: importPrice(town, good, quality), q: satisfaction(quality),
-          trip: town.svcPrice[tripGood] * town.avail[tripGood],
-        });
-      }
+  for (const good of SHOP_GOODS) {
+    for (const quality of worldQualities('sells', good)) {
+      options.push({
+        key: 'outside:' + good + ':' + quality, good, quality, adds: {}, addsKey: '', firm: null,
+        price: importPrice(town, good, quality), q: satisfaction(quality),
+      });
     }
   }
   return options.filter(option => option.price > 0);
@@ -133,7 +129,7 @@ export function shoppingBudget(town, household, home, wants, options, utilities)
       }
     }
     if (pool.length) {
-      basic += Math.min(...pool.map(option => want.amount * option.price + option.trip));
+      basic += Math.min(...pool.map(option => want.amount * option.price));
     }
   }
 
@@ -150,7 +146,6 @@ export function shoppingBudget(town, household, home, wants, options, utilities)
 //      unit of an extra) with the most value per extra dollar, as long as that beats the household's value of money
 //      (moneyValueToday) and the budget allows; changes that save money are made when the money saved is worth more
 //      to them than the value lost. Repeat until nothing pays.
-// A trip out of town is paid once, if anything is bought outside.
 // (Internally each option is a vector of what one unit adds to each want, so a change is costed want by want.)
 
 /**
@@ -160,10 +155,10 @@ export function shoppingBudget(town, household, home, wants, options, utilities)
  * @param {Object<string, number>} had - quality-weighted units already counted towards each want, by want key
  * @param {Array<object>} options - the options to choose from, from shopOptions()
  * @param {Object<string, number>} mustMeetLeft - units still to buy of each must-meet want, by want key
- * @param {number} budget - the most it may cost, trip included
+ * @param {number} budget - the most it may cost
  * @param {number} moneyValue - the least value an extra dollar must buy (from moneyValueToday())
  * @returns {{units: Object<string, number>, cost: number, value: number}} units of each option by option key, what
- *   they cost (trip included), and the value of the plan in want points (counting 'had')
+ *   they cost, and the value of the plan in want points (counting 'had')
  */
 export function planShopping(wants, had, options, mustMeetLeft, budget, moneyValue) {
   const activeWants = wants.filter(want => want.amount > 1e-9);
@@ -208,27 +203,12 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
   }
 
   /**
-   * The trip out of town the plan needs: the dearest fare among the options it buys any of (0 if none).
-   *
-   * @returns {number} the fare
-   */
-  function tripCost() {
-    let fare = 0;
-    options.forEach(function (option, i) {
-      if (unitsPerOption[i] > 1e-9 && option.trip) {
-        fare = Math.max(fare, option.trip);
-      }
-    });
-    return fare;
-  }
-
-  /**
-   * What the plan costs so far, trip included.
+   * What the plan costs so far.
    *
    * @returns {number} the cost
    */
   function totalCost() {
-    return moneySpent + tripCost();
+    return moneySpent;
   }
 
   /**
@@ -277,8 +257,7 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
   }
 
   /**
-   * When no whole slot is affordable: the cheapest option for it (price plus fare), and as much of it as the money
-   * left buys.
+   * When no whole slot is affordable: the cheapest option for it, and as much of it as the money left buys.
    *
    * @param {Array<number>} candidates - the options that can fill the slot, by index
    * @param {number} units - the size of the slot wanted
@@ -287,15 +266,10 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
    */
   function cheapestAffordablePart(candidates, units, costBefore) {
     const byPrice = [...candidates].sort(function (a, b) {
-      return options[a].price + options[a].trip - options[b].price - options[b].trip;
+      return options[a].price - options[b].price;
     });
     const cheapest = byPrice[0];
-    // would buying any of it add a trip? (try a tiny amount, then take it back)
-    const tripBefore = tripCost();
-    unitsPerOption[cheapest] += 1e-12;
-    const extraTrip = tripCost() - tripBefore;
-    unitsPerOption[cheapest] -= 1e-12;
-    const affordable = Math.min(units, Math.max(0, budget - costBefore - extraTrip) / options[cheapest].price);
+    const affordable = Math.min(units, Math.max(0, budget - costBefore) / options[cheapest].price);
     return { optionIndex: cheapest, units: affordable };
   }
 
@@ -504,7 +478,7 @@ export function unitsBefore(household, wants) {
 
 /**
  * A household's shopping for the day: works out its wants, options and budget, plans with planShopping() and shops.
- * If a place runs out (or the trip out of town can't be had), it plans again without it, up to 3 rounds. Then it
+ * If a place runs out, it plans again without it, up to 3 rounds. Then it
  * updates how often its usual places turned it away, the place it used most for each good (for the map), how
  * strongly it wants each thing, and its weekly record.
  *
@@ -538,8 +512,6 @@ export function shop(town, household, home, room, utilities) {
   }
   let moneyLeft = budget.total;
   let firstPlan = null;
-  const tripOption = options.find(option => option.trip > 0);
-  let fareToPay = tripOption ? tripOption.trip : 0;   // 0 once the trip is paid (or if there's none)
 
   /**
    * Counts units bought towards every want they fill, quality-weighted in 'had' and plain in 'counted'.
@@ -569,13 +541,7 @@ export function shop(town, household, home, room, utilities) {
   }
 
   for (let round = 0; round < 3 && moneyLeft > 1e-6; round++) {
-    // once the trip is paid, buying outside costs no more fare
-    const available = options.filter(option => !unavailable.has(option.key)).map(function (option) {
-      if (fareToPay > 0 || !option.trip) {
-        return option;
-      }
-      return { ...option, trip: 0 };
-    });
+    const available = options.filter(option => !unavailable.has(option.key));
     const plan = planShopping(wants, had, available, mustMeetLeft, moneyLeft, moneyValue);
     if (!firstPlan) {
       firstPlan = plan;
@@ -590,20 +556,7 @@ export function shop(town, household, home, room, utilities) {
       const cashBefore = household.cash;
       let units = 0;
       if (!option.firm) {
-        // out of town: make the trip once, then buy
-        if (fareToPay > 0) {
-          if (buyService(town, household.id, SETTINGS.shopping.tripOutOfTown, 1).units > 0.5) {
-            fareToPay = 0;
-          } else {
-            for (const other of options) {
-              if (!other.firm) {
-                unavailable.add(other.key);
-              }
-            }
-            missing = true;
-            continue;
-          }
-        }
+        // out of town
         units = Math.min(wanted, Math.max(0, household.cash) / option.price);
         trade(town, 'world', household.id, option.good, units, option.price, option.quality);
         outside.units += units;

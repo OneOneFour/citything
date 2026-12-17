@@ -29,7 +29,7 @@ export const actions = {
   energy(town) {
     const shocks = SETTINGS.shocks;
     town.world.mean.energy = Math.min(shocks.oilSpikeCap, town.world.mean.energy * shocks.oilSpike);
-    log(town, 'World oil prices spike. Power and Transport, which run on imported oil, see their costs jump.', 'bad');
+    log(town, 'World oil prices spike. Power, which runs on imported oil, sees its costs jump.', 'bad');
   },
 
   /**
@@ -60,16 +60,6 @@ export const actions = {
    */
   water(town) {
     openBusiness(town, 'water', 'to sell water to the town');
-  },
-
-  /**
-   * Opens a transport company.
-   *
-   * @param {Town} town - the simulation state
-   * @returns {void}
-   */
-  transport(town) {
-    openBusiness(town, 'transport', 'to run transport in town');
   },
 
   /**
