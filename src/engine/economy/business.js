@@ -325,8 +325,31 @@ function decideWhileClosed(town, business) {
   }
   // gone for good: its lot is free for a new building
   if (!logging && business.closedDays > SETTINGS.closing.goneAfterDays) {
+    settleLeftoverCash(town, business);
     business.gone = true;
     clearLot(town, business);
+  }
+}
+
+/**
+ * A closed business that is about to disappear hands over any money that reached it after it closed (an order a
+ * buyer placed with it that morning is still paid for at the rollover): to its owner, or the outside world; a debt
+ * is written off by the outside world. Without this the money would vanish with it and the money check would fail.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business} business - the closed business
+ * @returns {void}
+ */
+function settleLeftoverCash(town, business) {
+  if (business.cash > 0) {
+    let ownerId = 'world';
+    const owner = business.owner && town.byId[business.owner];
+    if (owner && !owner.gone) {
+      ownerId = owner.id;
+    }
+    pay(town, business.id, ownerId, business.cash, 'dividends');
+  } else if (business.cash < 0) {
+    pay(town, 'world', business.id, -business.cash, 'debt written off');
   }
 }
 
