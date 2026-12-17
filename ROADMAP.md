@@ -21,7 +21,9 @@ Target: a playable prototype of a ~100-person village on a top-down grid. People
 | Footprints | **Per catalogue entry** (e.g. café 2×2, grocery 2×3, farm 6×6, house 1×1), separate from production caps. Variants can differ. |
 | Phase 1 test town | **Riverside on a hand-made layout** in town.jsonc (a dev/test town); the real game's empty start arrives with zoning. |
 | Inspector | **A floating card** next to the clicked building, with overview stats in a top bar. |
-| Businesses | **A catalogue** of hand-written entries, each with fixed **production lines** (recipe, crew cap, output cap, own wage and price), one quality and **one till** per business. Café = kitchen (2 chefs, 20 meals) + coffee bar (4 baristas, 40 cups). Nothing varies between businesses of one entry. |
+| Businesses | **A catalogue** of hand-written entries, each defined as a list of **production lines** (inline: role, recipe, properties it adds such as cuisine, crew cap, output cap, own wage and price), one quality and **one till** per business. A shared **roles** list (e.g. chef: education 0, type culinary). A new line's first offer is 25% under the lowest wage paid to its role's education level (fallback: its baseWage). Café = kitchen (2 chefs, 20 meals) + coffee bar (4 baristas, 40 cups). Nothing varies between businesses of one entry. |
+| Needs | **All needs and wants defined in JSON** (hunger, shelter, utilities, eating out, cuisines, coffee, good food…): what they count, how much, per day or week, weight, curve, level, unlocks, basic or contentment. A new need needs no code. |
+| Products | **One good, with properties:** goods carry tags (meal: food, eaten out); a production line adds properties to what it makes (bistro: cuisine french). No separate markets per property for now. |
 | Closing | **Only through debt:** in debt, a daily chance of closing = 1% × debt ÷ opening capital (max 10%). No fixed loss or no-staff deadlines; an unstaffed line keeps trying to hire. |
 | Government | **Early, but no politics.** The town runs under a county-style authority that can do broadly what it likes; politics comes as the town grows. |
 | Funds | **General fund + capital fund + bonds**, with a credit rating that sets the interest rate. |
@@ -199,6 +201,7 @@ Building $9,000 = $11,250 to build − 20% wear
 | Phase | What | Done when |
 |---|---|---|
 | **0. Foundations** ✓ | Git. Indexed lookups. ES modules, classes, esbuild build, readable code (§3). | Done: 120 households 48 → 8.6 ms/day; behaviour identical (fingerprint). |
+| **0.5 Economy generalisation** | (a) Production lines inside businesses ✓. (b) Business catalogue, roles, two-line café, debt-only closing, inspector by line. (c) Generic needs and products from JSON (tags and properties; one planner for every need). | A new need, product or business type can be added from config alone. |
 | **1. The map** | Sim in a Web Worker with a snapshot interface. Grid, tiles, roads, water; Riverside laid out on lots; canvas map with pan and zoom; graph view as a second tab; the inspector opens from a tile. The economy still runs on a day clock. | Riverside drawn and clickable. |
 | **2. People and the minutes clock** | Persons in households (fixed roles); schedules; walking; purchases on arrival; the slow tick reads the day's ledger; travel time in shop choice. | A watchable day; economic results close to today's. |
 | **3. Government** | General/capital funds, bonds, credit rating; property tax (building value first); roads cost money; school, police, fire, health as staffed civic buildings with player-set wages. | A town budget that balances or doesn't, for visible reasons. |
