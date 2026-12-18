@@ -277,8 +277,9 @@ function plannedOutput(line) {
 
 /**
  * What a line will use today of each storable input it orders, by good and quality: each material at the qualities
- * this morning's sources give it (line.from, reserved for capWork units, scaled to what it means to make), and each
- * other storable input (oil) at its recipe's amount ÷ efficiency.
+ * this morning's sources give it (line.from, reserved for all its work today, capWork, scaled down if it means to make
+ * less than it can: a line that can do only part of a unit today still needs the inputs for that part), and each other
+ * storable input (oil) at its recipe's amount ÷ efficiency.
  *
  * @param {ProductionLine} line - the production line (its day planned)
  * @returns {Array<{good: string, quality: string|null, use: number, bought: boolean}>} today's use of each, in a
@@ -291,7 +292,12 @@ function plannedUse(line) {
   const uses = [];
   const material = materialOf(recipe);
   if (material && (line.capWork || 0) > 1e-9) {
-    const share = Math.min(1, planned / line.capWork);
+    // making all it can, it works all its capacity (the part of a unit it won't finish today carries over, so it needs
+    // the inputs for that too); making less, only its share
+    let share = 1;
+    if (planned < (line.capT || 0)) {
+      share = planned / line.capWork;
+    }
     for (const reservation of line.from || []) {
       let entry = uses.find(use => use.good === material && use.quality === reservation.quality);
       if (!entry) {
