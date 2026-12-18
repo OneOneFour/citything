@@ -7,9 +7,8 @@
 // rents for less. A unit's rent is its building's rent scaled by its bedrooms.
 
 import { SETTINGS, fullRepairCost, satisfaction } from '../core/config.js';
-import { setHomeQuality } from '../town.js';
 import { NEED_BY_KEY, goodsCountedBy, hasRoomFor, homeAmounts } from './needs.js';
-import { decide, log, residentsOf, unitOf, unitRent, vacantUnits } from '../core/queries.js';
+import { OPTIONS_LOOKED_AT, decide, log, residentsOf, sampleOf, unitOf, unitRent, vacantUnits } from '../core/queries.js';
 import { pay, ship } from '../core/ledger.js';
 import { clearLot } from '../world/space.js';
 
@@ -156,7 +155,8 @@ export function affordableHomes(town, places, income) {
 }
 
 /**
- * The places with enough bedrooms for a household, among the empty units of rented homes other than one it leaves.
+ * The places with enough bedrooms for a household, among the empty units of up to OPTIONS_LOOKED_AT rented homes with
+ * room that it looks at, other than one it leaves.
  *
  * @param {Town} town - the simulation state
  * @param {Array<Home>} homes - rented homes with room
@@ -165,7 +165,8 @@ export function affordableHomes(town, places, income) {
  * @returns {Array<HomePlace>} the places
  */
 export function roomyPlaces(town, homes, household, leaving) {
-  return vacantPlaces(town, homes).filter(function (place) {
+  const looked = sampleOf(homes, OPTIONS_LOOKED_AT, (household.id || household.makeup) + '|' + town.round);
+  return vacantPlaces(town, looked).filter(function (place) {
     return place.home !== leaving && !place.home.gone && hasRoomFor(place.unit, household.makeup);
   });
 }

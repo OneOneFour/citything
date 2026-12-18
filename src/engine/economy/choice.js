@@ -2,7 +2,7 @@
 // or restaurant.
 
 import { SETTINGS, satisfaction } from '../core/config.js';
-import { isOpen, linesOfKind } from '../core/queries.js';
+import { OPTIONS_LOOKED_AT, isOpen, linesOfKind, sampleOf } from '../core/queries.js';
 import { tripFeel, tripMinutes } from './travel.js';
 
 /**
@@ -91,8 +91,9 @@ export function sameKind(line, quality, addsKey) {
 }
 
 /**
- * The most appealing open production line making one kind of good (a quality and properties), for a household. The
- * household's current place gets a bonus (the cost of switching), so people don't hop between near-identical shops.
+ * The most appealing open production line making one kind of good (a quality and properties), for a household, among
+ * up to OPTIONS_LOOKED_AT it looks at (and its current place). The household's current place gets a bonus (the cost of
+ * switching), so people don't hop between near-identical shops.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - who is choosing
@@ -105,7 +106,11 @@ export function sameKind(line, quality, addsKey) {
  */
 export function choose(town, household, good, quality, current, addsKey, noDraw) {
   const key = usualKey(good, quality, addsKey);
-  const options = linesOfKind(town, good, quality, addsKey).filter(line => isReachableFrom(town, household, line));
+  const looked = sampleOf(linesOfKind(town, good, quality, addsKey), OPTIONS_LOOKED_AT, household.id + '|' + town.round);
+  const options = looked.filter(line => isReachableFrom(town, household, line));
+  if (current && isOpen(current) && !options.includes(current)) {
+    options.push(current);
+  }
   if (!options.length) {
     return null;
   }

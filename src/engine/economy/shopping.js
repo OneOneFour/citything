@@ -6,7 +6,7 @@ import { SETTINGS, satisfaction } from '../core/config.js';
 import {
   EXPOSURE, SHOP_GOODS, countsTowards, curveOf, drawTodaysWants, matchesCounts, needPoints, todaysWants, wantRowKey,
 } from './needs.js';
-import { kindsOnSale, linesOfKind, unitOf, unitRent } from '../core/queries.js';
+import { OPTIONS_LOOKED_AT, kindsOnSale, linesOfKind, sampleOf, unitOf, unitRent } from '../core/queries.js';
 import { sell } from '../core/ledger.js';
 import { appeal, choose, isReachableFrom, usualFirm, usualKey } from './choice.js';
 import { noteTurnedAway, takeSold, unitsOnSale } from './production.js';
@@ -761,8 +761,8 @@ export function wholeUnitsFor(money, price) {
 }
 
 /**
- * Buys an option, in whole units, from the usual place for its kind first, then the other places of the same kind
- * (the most appealing first), each with what it has on sale now. Each place is a production line. A place that can't
+ * Buys an option, in whole units, from the usual place for its kind first, then other places of the same kind (the
+ * most appealing first, of up to OPTIONS_LOOKED_AT it looks at), each with what it has on sale now. Each place is a production line. A place that can't
  * serve everything they could afford counts the rest as customers it turned away.
  *
  * @param {Town} town - the simulation state
@@ -806,7 +806,8 @@ export function buyFromPlaces(town, household, option, units, maxSpend) {
 
   buyAt(usualPlace);
   if (unitsLeft > 0 && cash > 1e-6) {
-    const others = linesOfKind(town, option.good, option.quality, option.addsKey)
+    const sameKind = linesOfKind(town, option.good, option.quality, option.addsKey);
+    const others = sampleOf(sameKind, OPTIONS_LOOKED_AT, household.id + '|' + town.round)
       .filter(place => place !== usualPlace && unitsOnSale(place) > 0 && isReachableFrom(town, household, place));
     const appealByPlace = new Map();
     for (const place of others) {

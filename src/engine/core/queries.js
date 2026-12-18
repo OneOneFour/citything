@@ -9,6 +9,7 @@
 // cached for the round (roundCached).
 
 import { GOODS, HOME_TYPES, QUALITY_KEYS, isUtilityGood, productOf } from './config.js';
+import { hashText } from './util.js';
 import { unitKey } from './town-index.js';
 import { exportPrice, importPrice } from '../economy/market.js';
 
@@ -65,6 +66,32 @@ export function groupBy(items, keyOf) {
   }
   return groups;
 }
+
+/**
+ * At most some items of a list, spread evenly through it from a starting point that depends on who is asking, so an
+ * agent that looks at a few options (a household choosing among shops, homes or jobs) costs the same however big the
+ * town is. With no more items than asked for, the whole list, in order.
+ *
+ * @param {Array} items - the list
+ * @param {number} count - the most to look at
+ * @param {string} seedText - who is asking and when (e.g. a household's id and the round), so the pick varies
+ * @returns {Array} the items to look at
+ */
+export function sampleOf(items, count, seedText) {
+  if (items.length <= count) {
+    return items;
+  }
+  const stride = items.length / count;
+  const start = hashText(seedText) % items.length;
+  const picked = [];
+  for (let i = 0; i < count; i++) {
+    picked.push(items[(start + Math.floor(i * stride)) % items.length]);
+  }
+  return picked;
+}
+
+// how many options of one kind an agent looks at, at most (shops of a kind, empty homes, open jobs)
+export const OPTIONS_LOOKED_AT = 12;
 
 // --- the town's nodes, by kind
 

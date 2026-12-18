@@ -17,6 +17,7 @@
 import { hashText } from './core/util.js';
 import { BUSINESS_TYPES, RECIPES } from './core/config.js';
 import { businesses, households, residences, townMoney } from './core/queries.js';
+import { resetFlows } from './core/ledger.js';
 import { reviewBusiness } from './economy/business-review.js';
 import { reviewHome } from './economy/home-review.js';
 import { reviewHousehold } from './economy/household-review.js';
@@ -258,6 +259,7 @@ export function startRound(town) {
   town.goods = [];
   town.worldThisRound = { in: {}, out: {} };
   town.utilityBoughtThisRound = {};
+  resetFlows(town.byId.world);
   for (const gateway of town.gateways) {
     gateway.spacesUsed = 0;
   }

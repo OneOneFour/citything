@@ -8,8 +8,8 @@ import { HOMES, SETTINGS, qualityGoodLabel, qualityLabel, satisfaction } from '.
 import { hasRoomFor } from './needs.js';
 import { drawHouseholdMakeup, newHousehold } from '../town.js';
 import {
-  businesses, decide, freeHomes, hasWork, householdOf, isOpen, isOwner, log, membersOf, occupants, placeName, rentals,
-  residences, staffCount, unitOf, unitRent, vacancies, wealth,
+  OPTIONS_LOOKED_AT, businesses, decide, freeHomes, hasWork, householdOf, isOpen, isOwner, log, membersOf, occupants, placeName, rentals,
+  residences, sampleOf, staffCount, unitOf, unitRent, vacancies, wealth,
 } from '../core/queries.js';
 import { pay } from '../core/ledger.js';
 import { appeal, choose } from './choice.js';
@@ -124,15 +124,15 @@ export function leaveTown(town, household, why, logWhy) {
 // --- jobs
 
 /**
- * A person out of work looks for a job: with jobFindChance a round, they take the best-paid open job (ties: the first
- * listed).
+ * A person out of work looks for a job: with jobFindChance a round, they take the best-paid of the open jobs they look
+ * at (up to OPTIONS_LOOKED_AT; ties: the first listed).
  *
  * @param {Town} town - the simulation state
  * @param {Person} person - the person looking for work
  * @returns {boolean} true if they took a job
  */
 export function lookForWork(town, person) {
-  const openJobs = vacancies(town);
+  const openJobs = jobsLookedAt(town, person);
   if (!openJobs.length || town.rng() >= SETTINGS.migration.jobFindChance) {
     return false;
   }
@@ -140,6 +140,17 @@ export function lookForWork(town, person) {
   takeJob(town, person, employer,
     `${person.name} started at ${employer.name}: the best-paid open job, $${employer.wage.toFixed(0)} a round`);
   return true;
+}
+
+/**
+ * The open jobs a person looks at: up to OPTIONS_LOOKED_AT of the town's open jobs (all of them in a small town).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Person} person - the person looking
+ * @returns {Array<ProductionLine>} lines with open jobs
+ */
+function jobsLookedAt(town, person) {
+  return sampleOf(vacancies(town), OPTIONS_LOOKED_AT, person.id + '|' + town.round);
 }
 
 /**
@@ -178,7 +189,8 @@ export function takeJob(town, person, line, text) {
 }
 
 /**
- * A person with a job takes an open job at another line that pays enough more (by betterJobPremium).
+ * A person with a job takes an open job at another line (of those they look at) that pays enough more (by
+ * betterJobPremium).
  *
  * @param {Town} town - the simulation state
  * @param {Person} person - the person reconsidering their job
@@ -188,7 +200,8 @@ export function reconsiderJob(town, person) {
   if (!person.job) return;
   const household = householdOf(town, person);
   const employer = town.byId[person.job];
-  const better = vacancies(town).filter(line => line.wage >= (1 + SETTINGS.migration.betterJobPremium) * employer.wage);
+  const better = jobsLookedAt(town, person)
+    .filter(line => line.wage >= (1 + SETTINGS.migration.betterJobPremium) * employer.wage);
   if (!better.length) return;
   const next = bestPaid(better);
   decide(town, household,
@@ -319,7 +332,7 @@ export function reconsiderHome(town, household) {
   const hereAppeal = placeAppeal(town, household, here);
   const roomy = roomyPlaces(town, freeHomes(town), household, home);
   const best = mostAppealing(town, household, affordableHomes(town, roomy, household.incomeEMA));
-  for (const fullHome of rentals(town)) {
+  for (const fullHome of sampleOf(rentals(town), OPTIONS_LOOKED_AT, household.id + '|' + town.round)) {
     if (fullHome === home || occupants(town, fullHome) < fullHome.cap) {
       continue;
     }

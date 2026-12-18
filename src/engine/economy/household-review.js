@@ -7,10 +7,10 @@
 //   6. score needs, wellbeing and contentment for the round (long trips lower contentment a little);
 //   7. decide: look for work or a better job, move home, leave town; then write its people's rows of the trip table.
 
-import { SETTINGS, satisfaction } from '../core/config.js';
+import { SETTINGS } from '../core/config.js';
 import { NEEDS, NEED_BY_KEY, homeNeedAmounts, scoreMetNeed, wellbeingParts } from './needs.js';
 import { hasWork, isOpen, membersOf, unitOf } from '../core/queries.js';
-import { movingAverage, pay, ship, withdraw } from '../core/ledger.js';
+import { movingAverage, pay, ship, updateAverages, withdraw } from '../core/ledger.js';
 import { buyService } from './production.js';
 import { takeShelter } from './homes.js';
 import { householdScore, shopForRound } from './shopping.js';
@@ -29,7 +29,8 @@ import { writePeopleRows } from './trip-table.js';
  * @returns {void}
  */
 export function reviewHousehold(town, household) {
-  // 1. travel
+  // 1. the round just ended folds into its averages; travel messages into its travel minutes
+  updateAverages(town, household);
   foldTravelMessages(town, household);
 
   // 2. wages
@@ -281,14 +282,4 @@ function decide(town, household) {
     leaveUnaffordableHome(town, household);
   }
   maybeLeaveForWork(town, household);
-}
-
-/**
- * The quality factor of a home, for display (its building's quality's satisfaction).
- *
- * @param {Home} home - a home building
- * @returns {number} 0 to 1
- */
-export function homeSatisfaction(home) {
-  return satisfaction(home.quality);
 }
