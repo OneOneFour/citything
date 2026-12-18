@@ -11,6 +11,7 @@ import { NEED_BY_KEY, goodsCountedBy, hasRoomFor, homeAmounts } from './needs.js
 import { OPTIONS_LOOKED_AT, decide, log, residentsOf, sampleOf, unitOf, unitRent, vacantUnits } from '../core/queries.js';
 import { pay, ship } from '../core/ledger.js';
 import { clearLot } from '../world/space.js';
+import { dayShare } from '../core/time.js';
 
 /**
  * A place to live: one unit of a home building. Homes are chosen as places.
@@ -140,25 +141,26 @@ export function roomyPlaces(town, homes, household, leaving) {
 }
 
 /**
- * A round's shelter: owners just live there; renters pay a whole round's rent for their unit (to a landlord in town,
- * or onto the building's balance for an outside owner), or, if they can't, pay nothing (and must move or leave: there
- * is no debt for rent). The shelter is at the building's quality now.
+ * A check-in's shelter (its share of a day): owners just live there; renters pay the check-in's share of the day's rent
+ * for their unit (to a landlord in town, or onto the building's balance for an outside owner), or, if they can't, pay
+ * nothing (and must move or leave: there is no debt for rent). The shelter is at the building's quality now.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - who lives there
  * @param {Home} home - the household's home building
- * @returns {{units: number, level: number, quality: string, paid: boolean}} rounds of shelter had, how much of the
- *   shelter need they met (rounds × quality), at what quality, and whether the rent was paid
+ * @returns {{units: number, level: number, quality: string, paid: boolean}} days of shelter had (a check-in's share),
+ *   how much of the shelter need they met (that × quality), at what quality, and whether the rent was paid
  */
 export function takeShelter(town, household, home) {
   const unit = unitOf(town, household);
   const homeSatisfaction = satisfaction(home.quality);
+  const share = dayShare();
   if (home.tenure !== 'rent') {
-    ship(town, home.id, household.id, 'shelter', 1, home.quality);
+    ship(town, home.id, household.id, 'shelter', share, home.quality);
     home.servedT = (home.servedT || 0) + 1;
-    return { units: 1, level: homeSatisfaction, quality: home.quality, paid: true };
+    return { units: share, level: homeSatisfaction * share, quality: home.quality, paid: true };
   }
-  const rent = unitRent(home, unit);
+  const rent = unitRent(home, unit) * share;
   if (household.cash < rent) {
     return { units: 0, level: 0, quality: home.quality, paid: false };
   }
@@ -166,10 +168,10 @@ export function takeShelter(town, household, home) {
   if (home.landlord === 'world') {
     home.balance = (home.balance || 0) + rent;
   }
-  ship(town, home.id, household.id, 'shelter', 1, home.quality);
+  ship(town, home.id, household.id, 'shelter', share, home.quality);
   home.servedT = (home.servedT || 0) + 1;
   home.revT = (home.revT || 0) + rent;
-  return { units: 1, level: homeSatisfaction, quality: home.quality, paid: true };
+  return { units: share, level: homeSatisfaction * share, quality: home.quality, paid: true };
 }
 
 /**

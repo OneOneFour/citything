@@ -1,43 +1,45 @@
 // How people and businesses behave: every number the simulation uses that isn't a recipe, a set-up or the starting town.
 // This is JSON with comments (// and /* */) and trailing commas allowed.
 //
-// The economy counts ROUNDS (src/engine/round.js): every household, business and home building is reviewed once a
-// round. Every amount is per round (a wage, a rent, what a household eats, what a line makes); a round keeps the
-// numbers the old code had for a day. Rates of change (how fast prices and wages move, how often businesses open) were
-// made about five times faster when days became rounds (stage 1, 18 Dec 2026); they are first guesses, not targets.
+// REAL DAYS (stage 2b, 18 Dec 2026). Every amount and every chance here is per DAY, the street clock's day: a wage, a
+// rent, a chance of hiring. The economy checks in 4 times a day (src/engine/core/time.js): at each check-in every
+// business, home building and household is reviewed once, money moves a quarter of the day's, and things change hands
+// only whole, as they fall due. Periods are in street hours or days. Rates of change keep about the pace the stage 1
+// rounds had per street day (12 days a street day then); they are first guesses, not targets.
 {
-  // THE ROUND. On the page a round lasts this many street minutes, however few agents there are (stage 2); headless, a
-  // new round starts as soon as the last one's queue is done.
-  "economy": {"roundStreetMinutes": 120},
+  // THE CHECK-IN (a day, in the code). One lasts this many street minutes, however few agents there are: 360, so 4 a
+  // day, every 6 street hours. Headless, a new one starts as soon as the last one's queue is done.
+  "economy": {"roundStreetMinutes": 360},
 
   // THE STREET CLOCK (src/engine/street.js): the streets show one typical day, on a loop. At 1× the page moves it on
-  // minutesPerSecond street minutes each real second, so a street day takes 24 real minutes and a round 2. A new town's
-  // street clock starts at startHour.
+  // minutesPerSecond street minutes each real second, so a street day takes 24 real minutes and a check-in 6. A new
+  // town's street clock starts at startHour (on a check-in: a multiple of 6).
   "street": {"minutesPerSecond": 1, "startHour": 6},
 
-  // SHOPPING: what households buy each round (food, coffee; see config/needs.jsonc for what they want), only from
-  // shops in town. A round's budget = what it takes to meet the must-meet needs in full the cheapest way (each need's
+  // SHOPPING: what households buy each day (food, coffee; see config/needs.jsonc for what they want), only from
+  // shops in town. A day's budget = what it takes to meet the must-meet needs in full the cheapest way (each need's
   // budgetFloor) + budgetShareOfSpare of the income left after rent, utilities and that + budgetShareOfSavings of
   // savings above savingsReserve, never more than the cash in hand. Money left over is worth something: a household
   // pays for more only if each extra dollar buys at least its moneyValue trait of satisfaction (a portion's worth = 1),
-  // scaled by $100 ÷ its income a round (never less than incomeFloor).
+  // scaled by $100 ÷ its income a day (never less than incomeFloor).
   "shopping": {
     "incomeFloor": 30,
     "budgetShareOfSpare": 0.5,
-    "budgetShareOfSavings": 0.005,
+    "budgetShareOfSavingsPerDay": 0.06,
     "savingsReserve": 150
   },
-  // A household banks bankShare of its cash above bankAbove each round (out of town), and draws savings back to keep
-  // cashInHand.
-  "savings": {"bankAbove": 1500, "bankShare": 0.02, "cashInHand": 150},
+  // A household banks bankSharePerDay of its cash above bankAbove a day (out of town; a check-in's share at each
+  // check-in), and draws savings back to keep cashInHand.
+  "savings": {"bankAbove": 1500, "bankSharePerDay": 0.2, "cashInHand": 150},
   // Wellbeing (a worker's speed) = (1 − contentmentShare) × basic wellbeing (the needs that feed "basic" in needs.jsonc:
   // shelter, food portions × quality, power, water) + contentmentShare × contentment (how well the needs that feed
-  // "contentment" are met), smoothed over smoothingRounds.
-  "wellbeing": {"smoothingRounds": 10, "contentmentShare": 0.15},
+  // "contentment" are met), each need judged over the last day (its units due and had), and wellbeing smoothed over
+  // smoothingDays.
+  "wellbeing": {"smoothingDays": 1, "contentmentShare": 0.15},
 
   // appeal = −priceWeight·log(price) + satisfactionWeight·satisfaction + tastes − busyWeight·(how often it was sold out
   // when they came to buy) − travel.appealWeight·(1 − how trips there feel; see travel). A place must beat the current
-  // one by the switching cost. Each round a household reconsiders where it shops, works and lives with reconsiderShare.
+  // one by the switching cost. A household reconsiders where it shops, works and lives with reconsiderChancePerDay.
   "choice": {
     "priceWeight": 3,
     "satisfactionWeight": 3,
@@ -46,8 +48,8 @@
     "placeTasteSpread": 0.2,
     "switchCost": 0.15,
     "moveCost": 0.6,
-    "reconsiderShare": 0.03,
-    // Homes are chosen on their cost a round = rent + the power and water the home uses at today's prices
+    "reconsiderChancePerDay": 0.3,
+    // Homes are chosen on their cost a day = rent + the power and water the home uses at today's prices
     // (homeCostARound), only among homes costing at most this share of the household's income (a newcomer: its new
     // job's wage). If none is that cheap, the cheapest to live in.
     "homeCostShareMax": 0.5
@@ -56,99 +58,109 @@
   // THE PRICE RULE (one sentence: cost plus markup, up when sold out, down when under-used). Target = unit cost × (1 +
   // markup). Above target only while sold out: customers want more than soldOutAbove of capacity beyond what it can
   // supply. Below it when under underUsedBelow of capacity with someone to lose customers to (a same-quality rival; for
-  // food, any other food); never below cost. At most step a round, except belowCostStep a round while the price is
-  // under cost. Averages are over averagingRounds (a plain average while a business is younger than that).
+  // food, any other food); never below cost. At most stepPerDay a day, except belowCostStepPerDay while the price is
+  // under cost (each check-in takes its share of the day's step). Averages are per day, over averagingDays (a plain
+  // average while a business is younger than that).
   "pricing": {
-    "step": 0.015,
-    "belowCostStep": 0.1,
+    "stepPerDay": 0.2,
+    "belowCostStepPerDay": 2,
     "soldOutAbove": 0.05,
     "underUsedBelow": 0.6,
-    "averagingRounds": 8
+    "averagingDays": 2
   },
 
   // THE WAGE RULE (one sentence: raise while a job stays open, cut while losing money). A new line offers
   // startBelowMedian under the median wage paid in town to workers with its role's education (its baseWage while nobody
-  // at that level works here). Every raiseAfterVacantRounds nobody takes a job, it raises its offer by raiseStep, but
-  // never above (1 − keepShare) of what each worker brings in. A job unfilled for giveUpAfterRounds is withdrawn from a
-  // line that has some staff. A line that's losing money cuts its wage by cutShare at most once every cutEveryRounds,
+  // at that level works here). Every raiseAfterVacantHours nobody takes a job, it raises its offer by raiseStep, but
+  // never above (1 − keepShare) of what each worker brings in. A job unfilled for giveUpAfterHours is withdrawn from a
+  // line that has some staff. A line that's losing money cuts its wage by cutShare at most once every cutEveryHours,
   // never below the starting offer.
   "wages": {
-    "startBelowMedian": 0.25, "raiseStep": 0.1, "raiseAfterVacantRounds": 2, "cutShare": 0.1, "cutEveryRounds": 6,
-    "giveUpAfterRounds": 12, "keepShare": 0.15
+    "startBelowMedian": 0.25, "raiseStep": 0.1, "raiseAfterVacantHours": 6, "cutShare": 0.1, "cutEveryHours": 12,
+    "giveUpAfterHours": 24, "keepShare": 0.15
   },
 
-  // A business hires (chance a round, one job at a time) when its staff are the limit, it isn't losing money, it could
-  // afford one more worker at its wage, and the extra output would sell: in town, only while it keeps selling out; if
-  // it can export, while it makes more than profitShareOfWage of a wage a round at minUse of capacity. A utility also
-  // hires ahead of demand once it sells more than utilityFullAbove of what it can make.
-  "hiring": {"chance": 0.25, "profitShareOfWage": 0.25, "minUse": 0.85, "minCash": 600, "utilityFullAbove": 0.9},
+  // A business hires (chancePerDay, one job at a time) when its staff are the limit, it isn't losing money, it has at
+  // least minCashDays of running costs in cash, and the extra output would sell: in town, only while it keeps selling
+  // out; if it can export, while it makes more than profitShareOfWage of a wage a day at minUse of capacity. A utility
+  // also hires ahead of demand once it sells more than utilityFullAbove of what it can make.
+  "hiring": {"chancePerDay": 0.97, "profitShareOfWage": 0.25, "minUse": 0.85, "minCashDays": 1, "utilityFullAbove": 0.9},
 
-  // Lay off one worker (chance a round) when losing more than lossShareOfWage of a wage a round, or to make less: when
+  // Lay off one worker (chancePerDay) when losing more than lossShareOfWage of a wage a day, or to make less: when
   // the last worker's output isn't worth their wage (one fewer could still make everything the town buys, with
   // spareShare to spare, and anything extra would only be exported at a price that, less inputs, doesn't cover the
   // wage).
-  "layoffs": {"chance": 0.2, "lossShareOfWage": 0.15, "spareShare": 0.25},
-  // A business runs on its capital: what it opened with (its catalogue entry's openingCost) is its cushion. Once its cash
-  // is below zero, each round it has a chance of closing: perCapital × (debt ÷ opening capital), at most maxChance. A
-  // closed business is gone after goneAfterRounds (a closed logging camp can reopen instead; see world.loggingReopen).
-  "closing": {"perCapital": 0.007, "maxChance": 0.10, "goneAfterRounds": 5},
-  "dividends": {"buffer": 1500, "share": 0.15},
+  "layoffs": {"chancePerDay": 0.93, "lossShareOfWage": 0.15, "spareShare": 0.25},
+  // MONEY IN DAYS (stage 2b). A business's RUNNING COSTS are what a day at its plan costs: wages, inputs, power, water
+  // and haulage (estimated from its plan when it is new, then its own average). A new business opens with
+  // openingStakeDays of running costs. It CLOSES when its cash is gone and it has lost money on average over the last
+  // lossDays, having been open at least that long: no chance involved, and a run of bad days with cash in hand never
+  // closes it. A closed business is gone after goneAfterDays (a closed logging camp can reopen instead; see
+  // world.loggingReopen).
+  "closing": {"openingStakeDays": 2, "lossDays": 2, "goneAfterDays": 1},
+  // An owner is paid sharePerDay of the cash above reserveDays of running costs, a day (a check-in's share at each
+  // check-in): a healthy business builds a cushion first, then pays out.
+  "dividends": {"reserveDays": 5, "sharePerDay": 0.5},
 
-  // PRODUCTION. A line plans what to make each round: an exporter for whom exporting pays all it can; one selling a
+  // PRODUCTION. A line plans what to make at each check-in (a check-in's share of its day's capacity): an exporter for whom exporting pays all it can; one selling a
   // storable good in town (a grocery) enough to hold its expected sales and planMargin more (never past its storage
   // cap); one selling a service (meals, coffee, power, water) its expected sales and planMargin more, as far as it can.
-  // It buys its inputs for that plan and fills its store of each input: what's left after the round's use is its
+  // It buys its inputs for that plan and fills its store of each input: what's left after the day's use is its
   // building's storage cap (config/buildings, "storage").
   "production": {"planMargin": 0.25},
 
-  // HOMES. Each home building has one condition, from 0 to 1. Each round its owner pays the building's upkeep if it has
-  // the cash; unpaid upkeep lowers the condition by decayPerRound. Below each threshold in economy.jsonc homes.qualityDrops
+  // HOMES. Each home building has one condition, from 0 to 1. At each check-in its owner pays its share of the
+  // building's daily upkeep if it has the cash; unpaid upkeep lowers the condition by its share of decayPerDay. Below each threshold in economy.jsonc homes.qualityDrops
   // the building drops a quality level. An owner who can afford it (repairWealthMultiple × the cost) repairs a building
   // back to 100% once its condition is below repairBelow; a repair from 0% costs the building's repairCost, less the
   // condition it still has. An outside owner spends on a building only what that building has earned (its balance:
   // rent collected less upkeep and repairs paid).
-  "homes": {"decayPerRound": 0.002, "minCondition": 0.05, "repairBelow": 0.7, "repairWealthMultiple": 1.2},
+  "homes": {"decayPerDay": 0.024, "minCondition": 0.05, "repairBelow": 0.7, "repairWealthMultiple": 1.2},
 
   "migration": {
-    "jobFindChance": 0.25,
+    // someone out of work finds one of the open jobs they look at with this chance a day
+    "jobFindChancePerDay": 0.97,
     "betterJobPremium": 0.1,
-    // Leaving town is a chance each round, not a deadline. After graceRounds out of work, a household (not an owner)
-    // leaves with chance chance × (savings shortfall)^power, where the shortfall is 1 − savings ÷ (cushionRounds of
-    // living), but never less than minChance: so the chance stays near minChance while savings last and rises quickly as
-    // they run out. A discontented household (contentment under 50%) is up to discontentBoost more likely to go.
-    "leaving": {"graceRounds": 8, "chance": 0.03, "minChance": 0.0005, "cushionRounds": 60, "discontentBoost": 0.5, "power": 2},
-    // when a home is free, each open job has this chance a round of drawing a newcomer in (at most one a round)
-    "arriveChance": 0.08,
+    // Leaving town is a chance, not a deadline. After graceHours out of work, a household (not an owner) leaves with
+    // chancePerDay × (savings shortfall)^power, where the shortfall is 1 − savings ÷ (cushionDays of living), but never
+    // less than minChancePerDay: so the chance stays small while savings last and rises quickly as they run out. A
+    // discontented household (contentment under 50%) is up to discontentBoost more likely to go.
+    "leaving": {"graceHours": 18, "chancePerDay": 0.3, "minChancePerDay": 0.006, "cushionDays": 3, "discontentBoost": 0.5, "power": 2},
+    // when a home is free, each open job has this chance a day of drawing a newcomer in (at most mostPerCheckIn
+    // households at a check-in)
+    "arriveChancePerDay": 0.63,
+    "mostPerCheckIn": 3,
     "arriveCash": 250,
-    // nights a round of unmet demand each rental sees when jobs are free but every home is full
+    // nights a day of unmet demand each rental sees when jobs are free but every home is full
     "fullHomesUnmet": 0.1
   },
 
   // Kinds of business with opensBySelf in the catalogue open by themselves, only if someone could work there: more people
-  // out of work plus room for newcomers than jobs already open. Then: when nobody in town sells meals (noneChance: the
-  // most profitable kind and quality that sells them opens), when every business of a kind and quality keeps selling out
-  // on one of its lines (customers turned away above soldOutShare of what it can make) with a full crew (chance), or when
-  // a quality of a kind nobody runs looks profitable enough, its lines' expected profits summed (newQualityChance, a
-  // roll for each product; the most profitable opens).
+  // out of work plus room for newcomers than jobs already open. Then: when nobody in town sells meals
+  // (noneChancePerDay: the most profitable kind and quality that sells them opens), when every business of a kind and
+  // quality keeps selling out on one of its lines (customers turned away above soldOutShare of what it can make) with a
+  // full crew (chancePerDay), or when a quality of a kind nobody runs looks profitable enough, its lines' expected
+  // profits summed (newQualityChancePerDay, a roll for each product; the most profitable opens).
   "entry": {
-    "noneChance": 0.25,
-    "chance": 0.08,
+    "noneChancePerDay": 0.97,
+    "chancePerDay": 0.63,
     "soldOutShare": 0.15,
-    "newQualityChance": 0.04,
+    "newQualityChancePerDay": 0.39,
     "newQualityMinProfitShareOfWage": 0.25,
     "localInvestorWealthMultiple": 1.2,
     "minHouseholds": 3
   },
 
-  // THE OUTSIDE WORLD's prices drift: each round each index moves randomly (noise) and is pulled back towards its level
-  // (revert), and the level recovers towards 1 over recoverRounds. WORLD EVENTS: each round there is eventChance of one
-  // (a timber crash or an oil spike, as likely as each other; see shocks), announced in the news.
+  // THE OUTSIDE WORLD's prices drift: each index moves randomly (noisePerDay: how far it wanders in a day) and is
+  // pulled back towards its level (revertPerDay of the gap a day), and the level recovers towards 1 over recoverDays.
+  // WORLD EVENTS: eventChancePerDay of one (a timber crash or an oil spike, as likely as each other; see shocks),
+  // announced in the news. The outside culture newcomers draw their tastes from drifts once a day.
   "world": {
-    "recoverRounds": 300,
-    "revert": 0.02,
-    "noise": 0.015,
-    "eventChance": 0.004,
-    "loggingReopen": {"afterClosedRounds": 60, "timberIndexAbove": 0.85, "chance": 0.02, "investment": 2000, "workers": 2}
+    "recoverDays": 25,
+    "revertPerDay": 0.22,
+    "noisePerDay": 0.052,
+    "eventChancePerDay": 0.047,
+    "loggingReopen": {"afterClosedDays": 5, "timberIndexAbove": 0.85, "chancePerDay": 0.22, "investment": 2000, "workers": 2}
   },
 
   // the world events (and their debug triggers): a crash multiplies the timber price level, a spike the oil (energy) level

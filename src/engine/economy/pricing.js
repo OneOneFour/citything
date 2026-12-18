@@ -1,6 +1,7 @@
 // pricing.js: Pricing: unit cost, the one pricing rule for every seller (each business's production lines price
 // separately, and so does every rented home), and estimates for businesses that do not exist yet.
 
+import { stepThisCheckIn } from '../core/time.js';
 import { formatPrice, percent, sum } from '../core/util.js';
 import {
   BUSINESS_TYPES, GOODS, lineAdds, LOCAL_MATERIALS, RECIPES, SETTINGS, buildingUpkeep, canExport, inputYield,
@@ -104,9 +105,8 @@ function hasRivals(town, seller) {
 /**
  * The same rule for every seller (production lines, utilities' included, and landlords): aim for cost × (1 + markup);
  * go above it only when sold out; cut towards cost when under-used with a same-quality rival; never go below cost; move
- * at most a small step a round. Sellers to the outside world take the world price for their quality. Sets price, cost,
+ * at most a small step a day (a check-in's share of it at each check-in). Sellers to the outside world take the world price for their quality. Sets price, cost,
  * target, priceWhy, util and margin, and logs a decision when the price has moved more than 5% since last logged.
- * At most a small step a round.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine|Home} seller - the production line or rented home setting its price
@@ -114,6 +114,8 @@ function hasRivals(town, seller) {
  */
 export function setPrice(town, seller) {
   const pricing = SETTINGS.pricing;
+  // the check-in's share of the day's step
+  const step = stepThisCheckIn(pricing.stepPerDay);
   const cost = unitCost(town, seller);
   const target = cost.total * (1 + seller.profile.markup);
   seller.cost = cost;
@@ -141,7 +143,7 @@ export function setPrice(town, seller) {
   let next;
   let why;
   if (util !== null && seller.unmetEMA > pricing.soldOutAbove * seller.capEMA) {
-    next = seller.price * (1 + pricing.step);
+    next = seller.price * (1 + step);
     if (seller.kind === 'residence') {
       why = `Full, with people wanting to move in, so raising the rent`;
     } else {
@@ -149,13 +151,13 @@ export function setPrice(town, seller) {
       why = `Sold out: customers want about ${extra} more a day than it can make, so raising the price`;
     }
   } else if (util !== null && util < pricing.underUsedBelow && rivals) {
-    next = Math.max(cost.total, seller.price * (1 - pricing.step));
+    next = Math.max(cost.total, seller.price * (1 - step));
     why = `Only ${percent(util)} busy, with rivals, so cutting the price to win customers`;
   } else {
     if (seller.price < target) {
-      next = Math.min(target, seller.price * (1 + pricing.step));
+      next = Math.min(target, seller.price * (1 + step));
     } else {
-      next = Math.max(target, seller.price * (1 - pricing.step));
+      next = Math.max(target, seller.price * (1 - step));
     }
     if (Math.abs(seller.price / target - 1) < 0.01) {
       why = 'Charging cost plus its markup';
@@ -168,7 +170,7 @@ export function setPrice(town, seller) {
   // never below cost or the export price; never above what importing would cost
   next = Math.min(Math.max(next, cost.total, floor), cap);
   // even a jump in cost passes through gradually (faster while under cost)
-  const maxStepUp = seller.price < cost.total ? pricing.belowCostStep : pricing.step;
+  const maxStepUp = seller.price < cost.total ? stepThisCheckIn(pricing.belowCostStepPerDay) : step;
   if (next > seller.price * (1 + maxStepUp)) next = seller.price * (1 + maxStepUp);
   seller.price = next;
   seller.priceWhy = why;

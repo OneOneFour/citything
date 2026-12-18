@@ -96,7 +96,7 @@ function checkQueueOrder(townKey) {
     `${townKey}: the queue should hold every open business, home and household once, and the town`);
 
   // a later round shuffles the households differently
-  town.round = 1;
+  town.round = town.round + 1;
   const nextRound = C.buildQueue(town);
   const householdsNow = queue.filter((id, index) => kinds[index] === 2).join();
   const householdsNext = nextRound.filter(id => town.byId[id] && town.byId[id].kind === 'household').join();

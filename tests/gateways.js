@@ -57,8 +57,9 @@ function checkBand() {
 }
 
 /**
- * Rule: a gateway moves at most trucksPerRound truckloads a round, imports and exports together; orders past that are
- * not filled this round, and the next round has room again.
+ * Rule: a gateway moves at most trucksPerDay truckloads a day, imports and exports together, first come first served
+ * through the day; orders past that are not filled that day, the rest of the day's check-ins have no room, and the next
+ * day has room again.
  *
  * @returns {void}
  */
@@ -66,7 +67,7 @@ function checkTruckLimit() {
   const town = C.createTown(5, 'riverside');
   C.startRound(town);
   const gateway = town.gateways[0];
-  const room = gateway.trucksPerRound * C.WORLD.truckSpaces;
+  const room = gateway.trucksPerDay * C.WORLD.truckSpaces;
   const kitchen = C.productionLines(town).find(line => C.productOf(line) === 'meals');
   // timber takes 4 spaces a log: a round's room is room ÷ 4 logs
   const wanted = room;
@@ -75,18 +76,26 @@ function checkTruckLimit() {
     `a gateway with ${room} spaces should let ${room / C.truckSpaceOf('timber')} logs through, not ${got.units}`);
   check(C.gatewaySpacesLeft(gateway) === 0, 'the gateway should be full');
   const more = C.importGoods(town, kitchen.id, 'produce', 'standard', 10);
-  check(more.units === 0, 'an order past the trucks\' room should not be filled this round');
+  check(more.units === 0, 'an order past the trucks\' room should not be filled today');
   const exportRoom = C.exportRoom(town, kitchen.id, 'timber');
   check(exportRoom.units === 0, 'exports share the trucks with imports: no room left to export');
+  // the rest of the day's check-ins: still full; the first check-in of the next day: room again
+  let fullAllDay = true;
+  while (C.checkInOfDay(town.round + 1) !== 0) {
+    C.runReviews(town, C.reviewsLeftInRound(town));
+    C.startRound(town);
+    if (C.gatewaySpacesLeft(gateway) !== 0) fullAllDay = false;
+  }
+  check(fullAllDay, 'the day\'s trucks should stay used for the rest of the day');
   C.runReviews(town, C.reviewsLeftInRound(town));
   C.startRound(town);
-  check(C.gatewaySpacesLeft(gateway) === room, 'a new round should have the trucks\' full room again');
-  console.log(`a gateway with ${gateway.trucksPerRound} trucks of ${C.WORLD.truckSpaces} spaces let ${got.units} logs through in a round, then nothing more`);
+  check(C.gatewaySpacesLeft(gateway) === room, 'a new day should have the trucks\' full room again');
+  console.log(`a gateway with ${gateway.trucksPerDay} trucks of ${C.WORLD.truckSpaces} spaces let ${got.units} logs through in a day, then nothing more until the next`);
 }
 
 /**
- * Rule: local haulage is one truckload for each truck's worth of spaces, rounded up, at the flat price, paid to the
- * outside world; a mixed load shares its trucks.
+ * Rule: local haulage is the share of a truckload a delivery fills (its spaces ÷ a truck's), at the flat price a
+ * truckload, paid to the outside world; a mixed load shares its trucks.
  *
  * @returns {void}
  */
@@ -95,12 +104,12 @@ function checkLocalHaulage() {
   C.startRound(town);
   const kitchen = C.productionLines(town).find(line => C.productOf(line) === 'meals');
   const before = kitchen.cash;
-  // 40 logs (160 spaces) and 4 chairs (60 spaces): 220 spaces, 2 truckloads
+  // 40 logs (160 spaces) and 4 chairs (60 spaces): 220 spaces, 220 ÷ 120 truckloads
   const spaces = 40 * C.truckSpaceOf('timber') + 4 * C.truckSpaceOf('furniture');
   const truckloads = C.payLocalHaulage(town, kitchen.id, spaces);
-  check(truckloads === 2, `220 spaces should fill 2 trucks, not ${truckloads}`);
-  check(same(before - kitchen.cash, 2 * C.WORLD.localHaulagePrice), 'the buyer should pay the flat price for each truckload');
-  check(C.payLocalHaulage(town, kitchen.id, 1) === 1, 'one basket still takes a truck');
+  check(same(truckloads, 220 / C.WORLD.truckSpaces), `220 spaces should be ${220 / C.WORLD.truckSpaces} truckloads, not ${truckloads}`);
+  check(same(before - kitchen.cash, truckloads * C.WORLD.localHaulagePrice), 'the buyer should pay the flat price for its share of truckloads');
+  check(same(C.payLocalHaulage(town, kitchen.id, 1), 1 / C.WORLD.truckSpaces), 'one basket pays for its one space');
 }
 
 /**
@@ -138,8 +147,10 @@ function checkExporterPricesInBand() {
     const good = C.productOf(line);
     const low = C.exportPrice(town, good, line.quality);
     const high = C.importPrice(town, good, line.quality);
-    // the outside prices drift a little between a line's review and now
-    check(line.price >= low * 0.97 && line.price <= high * 1.03,
+    // the outside prices drift between a line's review and now: up to a check-in's noise (world.noisePerDay × √(a
+    // check-in's share of a day)) and a little reverting, so allow twice that
+    const drift = 2 * C.SETTINGS.world.noisePerDay * Math.sqrt(C.dayShare()) + 0.01;
+    check(line.price >= low * (1 - drift) && line.price <= high * (1 + drift),
       `${line.name}: ${good} at ${line.price.toFixed(2)}, outside its band ${low.toFixed(2)}–${high.toFixed(2)}`);
   }
 }
@@ -154,4 +165,4 @@ if (failures) {
   console.log(`${failures} of ${checks} gateway checks failed`);
   process.exit(1);
 }
-console.log(`OK: ${checks} gateway checks: import and export prices are the outside price ± haulage; a gateway's trucks limit imports and exports together, round by round; local haulage is a flat price a truckload; households buy only in town; exporters price inside their band.`);
+console.log(`OK: ${checks} gateway checks: import and export prices are the outside price ± haulage; a gateway's trucks limit imports and exports together, day by day; local haulage is a flat price a truckload, by the share filled; households buy only in town; exporters price inside their band.`);

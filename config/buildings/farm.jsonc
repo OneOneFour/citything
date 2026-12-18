@@ -6,7 +6,6 @@
   "footprint": [12, 12],
   "names": ["Hill Farm", "River Farm", "Orchard", "Market garden"],
   "icons": ["🌾", "🚜", "🍎", "🥬"],
-  "openingCost": 1000,
   "opensBySelf": true,
   "qualities": ["standard", "good", "enhanced"],
   "lines": [

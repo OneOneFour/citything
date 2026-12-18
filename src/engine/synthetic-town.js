@@ -6,7 +6,8 @@
 // farms and logging camps along a road below it. One gateway, with trucks enough that trade isn't the limit. The
 // economy is handed the same free-flow estimate as any town, from the road graph.
 
-import { BUSINESS_TYPES, HOME_TYPES } from './core/config.js';
+import { BUSINESS_TYPES, HOME_TYPES, SETTINGS } from './core/config.js';
+import { runningCostPerDay } from './economy/business.js';
 import { createTown, newBusiness, newHome, newHousehold, openingPrice } from './town.js';
 import { placeBuilding } from './world/space.js';
 import { unitCost } from './economy/pricing.js';
@@ -96,7 +97,7 @@ function townDescription(plan) {
     label: 'A synthetic town',
     welcome: 'A synthetic town, built to measure speed.',
     map: { size: [side, height], roads, outside: [0, ROAD_EVERY_DOWN] },
-    gateways: [{ name: 'Road out', trucksPerRound: 1000000 }],
+    gateways: [{ name: 'Road out', trucksPerDay: 1000000 }],
     firms: [],
     homes: [],
     households: [],
@@ -171,7 +172,7 @@ export function createSyntheticTown(seed, people) {
   }
 
   for (const entry of plan.businesses) {
-    const business = newBusiness(town, entry.type, { cash: BUSINESS_TYPES[entry.type].openingCost, quality: entry.quality });
+    const business = newBusiness(town, entry.type, { cash: 0, quality: entry.quality });
     business.owner = 'world';
     placeNext(business, BUSINESS_TYPES[entry.type].footprint);
   }
@@ -212,6 +213,10 @@ export function createSyntheticTown(seed, people) {
       line.priceLogged = line.price;
       stockStartingLine(town, line);
     }
+    // it opens with closing.openingStakeDays of its wages, as a business opened during play would of its costs
+    const stake = Math.round(SETTINGS.closing.openingStakeDays * runningCostPerDay(town, business));
+    business.cash = stake;
+    business.openingCost = stake;
   }
   for (const home of town.nodes.filter(node => node.kind === 'residence')) {
     home.price = unitCost(town, home).total * (1 + home.profile.markup);

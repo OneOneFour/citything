@@ -22,6 +22,7 @@ import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space
 import { estimateCost, unitCost } from './economy/pricing.js';
 import { newTripTable } from './economy/trip-table.js';
 import { travelMinutes } from './world/roadgraph.js';
+import { checkInsPerDay, firstRound } from './core/time.js';
 
 /**
  * Build a new town from one of the starting towns in config/town.jsonc: its map, the outside world, the town's
@@ -50,7 +51,7 @@ export function createTown(seed, townKey) {
   }
 
   const town = {
-    town: townConfig, round: 0, queue: null, seed: townSeed, gateways: [], nodes: [], byId: {}, rng, log: [],
+    town: townConfig, round: firstRound(), queue: null, seed: townSeed, gateways: [], nodes: [], byId: {}, rng, log: [],
     culture: newCulture(), transfers: [], goods: [], lastRoundTransfers: [], lastRoundGoods: [],
     worldThisRound: { in: {}, out: {} }, utilityBoughtThisRound: {}, history: [], nextId: 1, world, worldHist: [],
     priceHist: [], nameUse: {}, svcPrice: {}, svcDemand: {},
@@ -137,7 +138,7 @@ export function createTown(seed, townKey) {
   });
   // the starting town is settled: everyone's needs are full strength
   for (const household of startingHouseholds) {
-    household.since = -UNLOCKING.startingRoundsInTown;
+    household.since = town.round - UNLOCKING.startingDaysInTown * checkInsPerDay();
     for (const person of membersOf(town, household)) {
       for (const key of NEED_KEYS) {
         person.strength[key] = 1;
@@ -202,18 +203,19 @@ export function createTown(seed, townKey) {
 
 /**
  * A town's gateways: one for each road that crosses the edge of the town's land (its "gateways" in town.jsonc), each
- * with its name and how many truckloads it moves a round (its own trucksPerRound, or the default in economy.jsonc
+ * with its name and how many truckloads it moves a day (its own trucksPerDay, or the default in economy.jsonc
  * world.gateways). With none listed, the map's road out is the one gateway.
  *
  * @param {object} townConfig - the town's entry in town.jsonc
- * @returns {Array<{id: string, name: string, trucksPerRound: number, spacesUsed: number}>} the gateways
+ * @returns {Array<{id: string, name: string, trucksPerDay: number, spacesUsed: number}>} the gateways (spacesUsed:
+ *   today's)
  */
 export function gatewaysOf(townConfig) {
-  const defaults = WORLD.gateways || { trucksPerRound: 8 };
+  const defaults = WORLD.gateways || { trucksPerDay: 8 };
   const listed = townConfig.gateways || [{ name: 'Road out' }];
   return listed.map(function (entry, index) {
     return {
-      id: 'gate' + (index + 1), name: entry.name, trucksPerRound: entry.trucksPerRound ?? defaults.trucksPerRound,
+      id: 'gate' + (index + 1), name: entry.name, trucksPerDay: entry.trucksPerDay ?? defaults.trucksPerDay,
       spacesUsed: 0,
     };
   });
@@ -393,10 +395,12 @@ export function newBusiness(town, type, options) {
     kind: 'firm', type,
     name: freeBusinessName(town, entry, nameCount),
     emoji: entry.icons[(nameCount - 1) % entry.icons.length],
-    open: true, owner: null, openingCost: entry.openingCost,
+    open: true, owner: null, openingCost: 0,
     profitEMA: 0, age: 0, openedOnRound: town.round,
     ...businessOptions, quality, taste,
   });
+  // what it opened with: its starting cash (a business opened during play sets it from its stake, business.js)
+  business.openingCost = business.cash;
   for (const lineSetup of entry.lines) {
     addProductionLine(town, business, lineSetup.key, {
       recipeKey: lineSetup.recipe, adds: lineAdds(lineSetup), addsKey: propertiesKey(lineAdds(lineSetup)),

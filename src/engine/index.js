@@ -21,6 +21,7 @@ export * from './core/town-index.js';
 export * from './core/queries.js';
 export * from './core/ledger.js';
 export * from './core/fingerprint.js';
+export * from './core/time.js';
 
 export * from './economy/market.js';
 export * from './economy/travel.js';

@@ -1,5 +1,5 @@
 // The street clock (src/engine/street.js): a round's reviews are spread evenly over its street minutes; a round takes
-// economy.roundStreetMinutes (120) street minutes whether the town has 1 agent, about 45 or about 1,200; the street
+// economy.roundStreetMinutes street minutes whether the town has 1 agent, about 45 or about 1,200; the street
 // clock counts the time of day; and a town run through advanceStreet reaches the same economy as the same town run
 // headless with runRound.
 //   node tests/street.js
@@ -88,7 +88,9 @@ function checkClock() {
   C.advanceStreet(town, C.MINUTES_PER_DAY);
   check(C.streetDayOf(street.minute) === 1, 'after 1,440 minutes it should be the next street day');
   check(C.minuteOfDay(street.minute) === C.SETTINGS.street.startHour * 60, 'and the same time of day');
-  check(town.round === C.MINUTES_PER_DAY / ROUND, `a street day should hold ${C.MINUTES_PER_DAY / ROUND} rounds, not ${town.round}`);
+  const roundsADay = C.MINUTES_PER_DAY / ROUND;
+  check(town.round === C.firstRound() + roundsADay, `a street day should hold ${roundsADay} check-ins, not ${town.round - C.firstRound()}`);
+  check(C.dayOfRound(town.round) === C.streetDayOf(street.minute), 'the economy\'s day should be the street clock\'s day');
 }
 
 /**
@@ -124,22 +126,20 @@ function checkHeadlessEqualsStreet(seed, rounds) {
 }
 
 /**
- * Rule: the Very fast speed runs reviews without the street; afterwards the round's street minute matches how far its
- * queue has got, and the round still ends at its 120th minute.
+ * Rule: the Very fast speed moves the clock and the economy on together with nobody on the streets: the economy's day
+ * stays the clock's day, no travel messages are written, and the street carries on afterwards.
  *
  * @returns {void}
  */
 function checkEconomyOnly() {
   const town = C.createTown(5, 'riverside');
   C.advanceStreet(town, 10);
-  const minuteBefore = town.street.minute;
-  const round = town.round;
-  const total = town.queue.ids.length;
-  C.runEconomyOnly(town, Math.floor(total / 2) - town.queue.next);
-  check(town.street.minute === minuteBefore, 'the street clock should stand still at Very fast');
-  check(C.reviewsDueBy(total, town.street.roundMinute) >= town.queue.next, 'the round minute should have caught up with the queue');
-  C.advanceStreet(town, ROUND - town.street.roundMinute);
-  check(town.round === round + 1 && town.queue.next === 0, 'the round should end at its 120th minute after Very fast');
+  C.runEconomyOnly(town, 3 * C.MINUTES_PER_DAY);
+  check(C.dayOfRound(town.round) === C.streetDayOf(town.street.minute), 'at Very fast the economy\'s day should stay the clock\'s day');
+  check(C.trucksToday(town).length === 0 && Object.keys(C.trafficOf(town).stops).length === 0, 'nobody should be on the streets at Very fast');
+  C.advanceStreet(town, 600);
+  check(Object.keys(C.trafficOf(town).stops).length > 0, 'the street day should start again after Very fast');
+  check(C.dayOfRound(town.round) === C.streetDayOf(town.street.minute), 'and the days should still agree');
 }
 
 checkClock();

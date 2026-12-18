@@ -14,8 +14,9 @@
 // headless with runRound reach the same state. The street's own draws (which visits happen today) come from hashes,
 // never from the town's random numbers.
 //
-// At the Very fast speed the page calls runEconomyOnly instead: the economy runs reviews as fast as it can, the street
-// clock stands still and nobody moves.
+// At the Very fast speed the page calls runEconomyOnly instead: the clock and the reviews run as fast as the page likes,
+// with nobody on the streets. The clock always moves with the economy, so the day it shows is the economy's day (a
+// round covers its own stretch of the clock: core/time.js).
 
 import { SETTINGS } from './core/config.js';
 import { roundFinished, runReviews, startRound } from './round.js';
@@ -34,14 +35,20 @@ export const MINUTES_PER_DAY = 1440;
  */
 
 /**
- * The town's street clock, started at street.startHour on its first use.
+ * The town's street clock, started on its first use where the economy is (a new town: street.startHour).
  *
  * @param {Town} town - the simulation state
  * @returns {StreetState} the clock
  */
 export function streetOf(town) {
   if (!town.street) {
-    town.street = { minute: SETTINGS.street.startHour * 60, roundMinute: 0 };
+    // the clock starts where the economy is: at the start of its current round, or of the next if that one is done
+    // (a new town's first round starts at street.startHour)
+    let round = town.round;
+    if (town.queue && roundFinished(town)) {
+      round++;
+    }
+    town.street = { minute: round * SETTINGS.economy.roundStreetMinutes, roundMinute: 0 };
   }
   return town.street;
 }
@@ -86,6 +93,19 @@ export function reviewsDueBy(reviewsInRound, roundMinute) {
  * @returns {void}
  */
 export function advanceStreet(town, minutes) {
+  moveClock(town, minutes, true);
+}
+
+/**
+ * Moves the clock on by whole street minutes, running the economy's share of reviews in each, and the traffic step
+ * too unless the streets are paused.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} minutes - how many street minutes (whole; a fraction is ignored)
+ * @param {boolean} withTraffic - false at Very fast: nobody moves and no travel messages are written
+ * @returns {void}
+ */
+function moveClock(town, minutes, withTraffic) {
   const street = streetOf(town);
   const roundLength = SETTINGS.economy.roundStreetMinutes;
   for (let step = 0; step < Math.floor(minutes); step++) {
@@ -93,8 +113,10 @@ export function advanceStreet(town, minutes) {
       startRound(town);
     }
     // 1. traffic, for the minute that is ending
-    for (const message of stepTraffic(town, street.minute)) {
-      postMessage(town, message);
+    if (withTraffic) {
+      for (const message of stepTraffic(town, street.minute)) {
+        postMessage(town, message);
+      }
     }
     street.minute++;
     // 2. the economy's share of reviews
@@ -138,29 +160,16 @@ function postMessage(town, message) {
 }
 
 /**
- * Runs the economy alone, as fast as the page likes (the Very fast speed): some reviews, starting rounds as needed,
- * with the street clock standing still and everyone off the streets. Afterwards the round's street minute is set to
- * match how far its queue has got, so the street carries on from there when the page slows down again.
+ * Runs the clock and the economy with the streets paused (the Very fast speed): some street minutes, everyone off the
+ * streets, no travel messages. The days go by as fast as the page likes, and the clock shows them.
  *
  * @param {Town} town - the simulation state
- * @param {number} reviews - how many reviews to run
+ * @param {number} minutes - how many street minutes
  * @returns {void}
  */
-export function runEconomyOnly(town, reviews) {
-  const street = streetOf(town);
+export function runEconomyOnly(town, minutes) {
   stopTraffic(town);
-  runReviews(town, reviews);
-  if (roundFinished(town)) {
-    startRound(town);
-  }
-  const total = town.queue.ids.length;
-  const roundLength = SETTINGS.economy.roundStreetMinutes;
-  // the first minute of the round by which this many reviews would have run
-  let roundMinute = 0;
-  while (roundMinute < roundLength && reviewsDueBy(total, roundMinute) < town.queue.next) {
-    roundMinute++;
-  }
-  street.roundMinute = roundMinute;
+  moveClock(town, minutes, false);
 }
 
 /**

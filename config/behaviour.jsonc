@@ -6,7 +6,7 @@
 {
   // ACTIVITIES: what people go out to do, each a visit to a place that sells something. Each:
   //   for          what it's for: {"good": "meals"}, or {"stockpiled": true} for the household's groceries (one visit a
-  //                round, by its first member)
+  //                day, by its first member)
   //   stayMinutes  minutes there
   //   window       when in the day: from and to are hours of the day, or "fromOpening": true and "hours" for the
   //                place's first hours; fit says what must fall in the window: "setOff" (when they set off), "arrive"

@@ -67,7 +67,7 @@ function checkWageRule() {
   const staff = C.staffOf(town, line);
   line.wanted = staff.length + 1;
   line.cost = null;
-  line.vacantRounds = wages.raiseAfterVacantRounds - 1;
+  line.vacantRounds = C.checkInsIn(wages.raiseAfterVacantHours) - 1;
   const before = line.wage;
   C.setWage(town, line, staff);
   check(same(line.wage, before * (1 + wages.raiseStep)), `an open job should raise the offer ${wages.raiseStep * 100}%: ${before} → ${line.wage}`);
@@ -87,7 +87,7 @@ function checkWageRule() {
   check(same(cutter.wage, steady * (1 - wages.cutShare)), `a line losing money should cut its wage ${wages.cutShare * 100}%`);
   const afterCut = cutter.wage;
   C.setWage(town, cutter, cutterStaff);
-  check(cutter.wage === afterCut, `a line should cut at most once every ${wages.cutEveryRounds} rounds`);
+  check(cutter.wage === afterCut, `a line should cut at most once every ${wages.cutEveryHours} hours`);
   console.log(`wages: an open job raised ${line.name}'s offer $${before.toFixed(0)} → $${line.wage.toFixed(0)}; losing money cut ${cutter.name}'s $${steady.toFixed(0)} → $${afterCut.toFixed(0)}`);
 }
 
@@ -98,7 +98,8 @@ function checkWageRule() {
  */
 function checkPriceRule() {
   const town = settledTown();
-  const step = C.SETTINGS.pricing.step;
+  // a check-in's share of the day's step
+  const step = C.stepThisCheckIn(C.SETTINGS.pricing.stepPerDay);
   const line = lineMaking(town, 'meals');
   C.setPrice(town, line);
   const cost = line.cost.total;
@@ -119,27 +120,50 @@ function checkPriceRule() {
 }
 
 /**
- * Rule (closing): a business in debt can close (by a chance that grows with the debt); one with cash can't.
+ * Rule (closing): a business closes when its money is gone (cash and the inputs it holds) and it has lost money on
+ * average over the last closing.lossDays, having been open that long; with money in hand, or making money, or too new,
+ * it doesn't. Its card says why, in numbers that match its figures.
  *
  * @returns {void}
  */
 function checkClosingRule() {
   const town = settledTown();
   const businesses = C.businesses(town).filter(business => business.open && business.type !== 'power');
-  const inDebt = businesses[0];
+  const broke = businesses[0];
   const withCash = businesses[1];
-  inDebt.cash = -inDebt.openingCost * 5;
+  const profitable = businesses[2];
+  const young = businesses[3];
+  const oldEnough = C.checkInsInDays(C.SETTINGS.closing.lossDays);
+  for (const business of [broke, withCash, profitable, young]) {
+    business.age = oldEnough;
+    business.inputStockValue = 0;
+  }
+  broke.cash = -50;
+  broke.profitEMA = -40;
   withCash.cash = 100;
-  check(C.closingChance(inDebt) > 0, 'a business in debt should have a chance of closing');
-  check(C.closingChance(withCash) === 0, 'a business with cash should have no chance of closing');
-  town.rng = function () {
-    return 0;
-  };
-  C.considerClosing(town, withCash);
-  C.considerClosing(town, inDebt);
-  check(!inDebt.open, 'a business in debt, on its chance, should close');
-  check(withCash.open, 'a business with cash should never close');
-  check(inDebt.decisions[0].text.startsWith('Closed:'), 'closing should say why');
+  withCash.profitEMA = -40;
+  profitable.cash = -50;
+  profitable.profitEMA = 30;
+  young.cash = -50;
+  young.profitEMA = -40;
+  young.age = oldEnough - 1;
+  for (const business of [broke, withCash, profitable, young]) {
+    C.considerClosing(town, business);
+  }
+  check(!broke.open, 'a business out of money and losing it should close');
+  check(withCash.open, 'a business losing money with cash in hand should not close');
+  check(profitable.open, 'a business out of cash but making money should not close');
+  check(young.open, `a business open less than ${C.SETTINGS.closing.lossDays} days should not close`);
+  const why = broke.decisions[0].text;
+  check(why.startsWith('Closed:') && why.includes('$40 a day'), `closing should say why, in its own numbers: "${why}"`);
+  // inputs it holds count as money: a shop that has just filled its stores isn't broke
+  const stocked = C.businesses(town).find(business => business.open && business !== broke && business.type !== 'power');
+  stocked.age = oldEnough;
+  stocked.cash = -50;
+  stocked.profitEMA = -40;
+  stocked.inputStockValue = 200;
+  C.considerClosing(town, stocked);
+  check(stocked.open, 'a business whose inputs in stock are worth more than its debt should not close');
 }
 
 /**
@@ -184,15 +208,16 @@ function checkHomeRules() {
   owner.cash = 0;
   owner.bank = 0;
   C.reviewHome(town, local);
-  check(same(local.condition, 0.9 - settings.decayPerRound), 'a home whose owner can\'t pay its upkeep should lose condition');
+  check(same(local.condition, 0.9 - settings.decayPerDay * C.dayShare()), 'a home whose owner can\'t pay its upkeep should lose condition');
 
   const outside = C.rentals(town).find(home => home.landlord === 'world');
   outside.condition = 0.9;
   outside.balance = 0;
   C.reviewHome(town, outside);
-  check(same(outside.condition, 0.9 - settings.decayPerRound), 'an outside owner should spend nothing a building hasn\'t earned');
+  check(same(outside.condition, 0.9 - settings.decayPerDay * C.dayShare()), 'an outside owner should spend nothing a building hasn\'t earned');
   outside.balance = 1000;
-  const upkeep = C.buildingUpkeep(outside);
+  // a check-in's share of the day's upkeep
+  const upkeep = C.buildingUpkeep(outside) * C.dayShare();
   const conditionNow = outside.condition;
   C.reviewHome(town, outside);
   check(outside.condition === conditionNow && same(outside.balance, 1000 - upkeep), 'an outside owner should pay upkeep out of what the building earned');
@@ -247,7 +272,7 @@ function checkExportRule() {
   C.setUnits(farm.outputStock, 'produce', farm.quality, 100);
   const shipped = C.exportLeftover(town, farm);
   check(shipped.length === 1 && shipped[0].units === 100 && C.currentStock(farm) === 0, 'an exporter should export its unsold stock');
-  town.gateways[0].spacesUsed = town.gateways[0].trucksPerRound * C.WORLD.truckSpaces;
+  town.gateways[0].spacesUsed = town.gateways[0].trucksPerDay * C.WORLD.truckSpaces;
   C.setUnits(farm.outputStock, 'produce', farm.quality, 100);
   const none = C.exportLeftover(town, farm);
   check(none.length === 0 && C.currentStock(farm) === 100, 'with the gateway full, the stock should stay');
@@ -302,8 +327,8 @@ function checkTravelRules() {
 }
 
 /**
- * Rule (whole units): a line whose staff make part of a unit a round carries the part over, so a joiner who makes 0.8
- * of a chair a round finishes one in the next round.
+ * Rule (whole units): a line whose staff make part of a unit at a check-in carries the part over, so a joiner who makes
+ * 0.8 of a chair a day finishes one about every day and a quarter.
  *
  * @returns {void}
  */
@@ -316,14 +341,19 @@ function checkPartUnitsCarryOver() {
   joiner.commuteMinutes = 0;
   bench.wanted = 1;
   C.planCapacity(town, bench);
-  check(bench.capT === 0 && bench.capWork > 0.5, `one joiner should make part of a chair a round, not ${bench.capWork}`);
+  const perCheckIn = bench.capDay * C.dayShare();
+  check(bench.capT === 0 && bench.capWork > 0 && bench.capWork < 1,
+    `one joiner should make part of a chair at a check-in, not ${bench.capWork}`);
   let made = 0;
-  for (let round = 0; round < 3; round++) {
+  const checkIns = 3 * C.checkInsPerDay();
+  for (let round = 0; round < checkIns; round++) {
     C.startRound(town);
     C.reviewBusiness(town, bench.business);
     made += bench.made || 0;
   }
-  check(made >= 2, `in 3 rounds at 0.8 a round the joiner should finish 2 chairs, not ${made}`);
+  const expected = Math.floor(perCheckIn * checkIns + 1e-9);
+  check(made >= expected - 1 && made >= 1,
+    `in 3 days at ${bench.capDay.toFixed(2)} a day the joiner should finish about ${expected} chairs, not ${made}`);
 }
 
 checkWageRule();

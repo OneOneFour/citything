@@ -5,7 +5,6 @@
   "footprint": [4, 4],
   "names": ["Water Works", "Spring Water", "Lakeside Water"],
   "icons": ["💧", "🚰", "🌊"],
-  "openingCost": 3000,
   "opensBySelf": true,
   "lines": [
     {

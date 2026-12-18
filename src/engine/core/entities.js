@@ -23,7 +23,7 @@
  * @property {number} round - rounds since the start, from 0 (round.js)
  * @property {object|null} queue - this round's review queue: {round, ids, next} (round.js)
  * @property {number} seed - the seed the town was made with
- * @property {Array<object>} gateways - the roads out to the outside world: {id, name, trucksPerRound, spacesUsed}
+ * @property {Array<object>} gateways - the roads out to the outside world: {id, name, trucksPerDay, spacesUsed}
  * @property {Object<string, Array<object>>} travelInbox - travel messages waiting for each agent's review (travel.js)
  * @property {object} tripTable - who goes where and what is shipped where (trip-table.js)
  * @property {function(): number} rng - the town's random numbers in [0, 1); every random draw goes through it

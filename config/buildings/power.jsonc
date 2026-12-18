@@ -5,7 +5,6 @@
   "footprint": [4, 4],
   "names": ["Power Co.", "Riverside Power", "Hilltop Solar"],
   "icons": ["⚡", "🔌", "☀️"],
-  "openingCost": 3000,
   "opensBySelf": true,
   "lines": [
     {

@@ -78,7 +78,7 @@ function checkJobChangeBetweenReviews() {
   const paid = wagesPaidTo(town, household).filter(transfer => transfer.from === oldLine.id || transfer.from === newLine.id);
   check(paid.length === 1 && paid[0].from === newLine.id,
     `after changing job ${worker.name} should be paid once, by ${newLine.name}: paid by ${paid.map(transfer => transfer.from).join(', ')}`);
-  check(Math.abs(paid[0].amt - newLine.wage) < 1e-9, 'the wage should be the new line\'s');
+  check(Math.abs(paid[0].amt - newLine.wage * C.dayShare()) < 1e-9, 'the wage should be the new line\'s (a check-in\'s share of its day\'s wage)');
 }
 
 /**

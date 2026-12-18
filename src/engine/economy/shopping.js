@@ -2,6 +2,7 @@
 // sale, the budget, the value-per-dollar planner, shopping, and this round's points need by need. A household plans and pays
 // as one, but every unit it buys is for one of its people and counts only towards that person's needs.
 
+import { dayShare } from '../core/time.js';
 import { SETTINGS, satisfaction } from '../core/config.js';
 import {
   EXPOSURE, SHOP_GOODS, countsTowards, curveOf, drawTodaysWants, matchesCounts, needPoints, todaysWants, wantRowKey,
@@ -90,19 +91,19 @@ export function shopOptions(town, household, estimating) {
 }
 
 /**
- * The round's budget: enough to meet every person's must-meet wants in full the cheapest way (from options that count
- * its budgetFloor, if any is on sale: food cooked at home), plus a share of the income left after rent, utilities and
- * that, plus a little of savings. Never more than the cash in hand.
+ * A check-in's budget: enough to meet every person's must-meet wants due now in full the cheapest way (from options
+ * that count its budgetFloor, if any is on sale: food cooked at home), plus the check-in's share of a share of the
+ * income left after a day's rent and utilities, less that, plus a little of savings. Never more than the cash in hand.
  *
  * @param {Town} town - the simulation state
  * @param {object} household - the household
  * @param {object} home - the household's home (its unit's rent counts if it's rented)
  * @param {Array<object>} wants - this round's wants, from this roundsWants()
  * @param {Array<object>} options - this round's options, from shopOptions()
- * @param {Array<{good: string, amount: number}>} utilities - the utilities it buys each round, and how much of each
+ * @param {Array<{good: string, amount: number}>} utilities - the utilities it buys, and how much of each a day
  * @returns {{total: number, basic: number, basicByPerson: Object<string, number>, fromIncome: number,
  *   fromSavings: number, fixed: number}} the budget and its parts; basic = the must-meet wants met the cheapest way
- *   (basicByPerson: each person's part of it, by person id); fixed = rent and utilities a round
+ *   (basicByPerson: each person's part of it, by person id); fixed = rent and utilities a day
  */
 export function shoppingBudget(town, household, home, wants, options, utilities) {
   const shopping = SETTINGS.shopping;
@@ -139,8 +140,10 @@ export function shoppingBudget(town, household, home, wants, options, utilities)
     }
   }
 
-  const fromIncome = shopping.budgetShareOfSpare * Math.max(0, household.incomeEMA - fixed - basic);
-  const fromSavings = shopping.budgetShareOfSavings * Math.max(0, household.cash - shopping.savingsReserve);
+  // income, rent and bills are a day's; this check-in's budget takes its share of the spare, and of the savings share
+  const share = dayShare();
+  const fromIncome = shopping.budgetShareOfSpare * Math.max(0, (household.incomeEMA - fixed) * share - basic);
+  const fromSavings = shopping.budgetShareOfSavingsPerDay * share * Math.max(0, household.cash - shopping.savingsReserve);
   const total = Math.min(Math.max(0, household.cash), basic + fromIncome + fromSavings);
   return { total, basic, basicByPerson, fromIncome, fromSavings, fixed };
 }

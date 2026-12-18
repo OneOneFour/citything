@@ -1,14 +1,18 @@
-// household-review.js: A household's review, once a round (round.js). In order:
+// household-review.js: A household's review, at each check-in (a round: round.js). In order:
 //   1. fold its travel messages into its smoothed travel minutes (travel.js);
-//   2. collect one round's wage for each working member from their employer (whose cash may go below zero);
-//   3. pay the rent (a whole round, or it moves or leaves: never a debt);
-//   4. draw this round's wants, in whole units (a want of 0.5 is a 50% chance of 1);
+//   2. collect the check-in's share of each working member's daily wage from their employer (whose cash may go below
+//      zero);
+//   3. pay the check-in's share of the rent (or it moves or leaves: never a debt);
+//   4. work out what is due now, in whole units (core/time.js: the due rule turns each daily want into whole units at
+//      particular check-ins);
 //   5. buy power and water, then plan and buy everything else from shops in town (shopping.js);
-//   6. score needs, wellbeing and contentment for the round (long trips lower contentment a little);
-//   7. decide: look for work or a better job, move home, leave town; then write its people's rows of the trip table.
+//   6. score needs over the last day (units due and had), then wellbeing and contentment (long trips lower contentment
+//      a little);
+//   7. decide: look for work or a better job, move home, leave town; at the day's last check-in, write its people's rows
+//      of the trip table from the day's purchases.
 
 import { SETTINGS } from '../core/config.js';
-import { NEEDS, NEED_BY_KEY, homeNeedAmounts, scoreMetNeed, wellbeingParts } from './needs.js';
+import { NEEDS, NEED_BY_KEY, homeNeedAmounts, needPoints, scoreMetNeed, wellbeingParts } from './needs.js';
 import { hasWork, isOpen, membersOf, unitOf } from '../core/queries.js';
 import { movingAverage, pay, ship, updateAverages, withdraw } from '../core/ledger.js';
 import { buyService } from './production.js';
@@ -19,7 +23,9 @@ import {
   rehouseOrLeave,
 } from './households.js';
 import { foldTravelMessages, lateness, tripFeel } from './travel.js';
-import { writePeopleRows } from './trip-table.js';
+import { updateHomeAndWork, writePeopleRows } from './trip-table.js';
+import { averagingCheckIns } from '../core/ledger.js';
+import { chanceThisCheckIn, checkInOfDay, checkInsInDays, checkInsPerDay, dayShare, unitsDue } from '../core/time.js';
 
 /**
  * A household's review for the round (see the top of this file).
@@ -51,19 +57,23 @@ export function reviewHousehold(town, household) {
     shelter = takeShelter(town, household, home);
   }
 
-  // 4 and 5. wants, utilities and shopping
-  const amounts = homeNeedAmounts(home, unitOf(town, household));
-  const met = { shelter: { units: shelter.units, level: shelter.level } };
+  // 4 and 5. wants, utilities and shopping. The home's needs are a day's: at this check-in, shelter is its share of a
+  // day, and power and water the whole units due now
+  const dayAmounts = homeNeedAmounts(home, unitOf(town, household));
+  const amounts = {};
+  const met = {};
   const utilities = [];
   for (const need of NEEDS) {
     if (need.buying === 'home') {
+      amounts[need.key] = dayAmounts[need.key] * dayShare();
       met[need.key] = { units: shelter.units, level: shelter.level };
     } else if (need.buying === 'utility') {
       const good = need.goods[0];
-      const wanted = Math.ceil(amounts[need.key] - 1e-9);
+      const wanted = unitsDue(dayAmounts[need.key], town.round, household.id + '|' + good);
       const bought = buyService(town, household.id, good, wanted);
+      amounts[need.key] = wanted;
       met[need.key] = { units: bought.units, level: bought.units };
-      utilities.push({ good, amount: amounts[need.key] });
+      utilities.push({ good, amount: dayAmounts[need.key] });
     }
   }
   household.needs = met;
@@ -76,7 +86,8 @@ export function reviewHousehold(town, household) {
   // savings: big savings go to the bank out of town
   const savings = SETTINGS.savings;
   if (household.cash > savings.bankAbove) {
-    const banked = pay(town, household.id, 'world', (household.cash - savings.bankAbove) * savings.bankShare, 'savings');
+    const share = chanceThisCheckIn(savings.bankSharePerDay);
+    const banked = pay(town, household.id, 'world', (household.cash - savings.bankAbove) * share, 'savings');
     household.bank = (household.bank || 0) + banked;
   }
 
@@ -85,13 +96,30 @@ export function reviewHousehold(town, household) {
   if (household.gone) {
     return;
   }
-  writePeopleRows(town, household, shopping.bought);
+  // the trip table's rows are the day's visits: written at the day's last check-in (or the first time, from what
+  // it bought so far), so the street day after shows what the household bought in the day just gone
+  if (!household.dayPurchases) {
+    household.dayPurchases = [];
+  }
+  for (const purchase of shopping.bought) {
+    household.dayPurchases.push(purchase);
+  }
+  const lastOfDay = checkInOfDay(town.round) === checkInsPerDay() - 1;
+  const noRowsYet = !town.tripTable.people[household.members[0]];
+  if (lastOfDay || noRowsYet) {
+    writePeopleRows(town, household, household.dayPurchases);
+  } else {
+    updateHomeAndWork(town, household);
+  }
+  if (lastOfDay) {
+    household.dayPurchases = [];
+  }
 }
 
 /**
- * Collects one round's wage for each working member from their employer's till (the employer's cash may go below
- * zero), and folds the round's wages into the household's income average. Each worker's labour is recorded as
- * shipped to their line (as much of a worker-round as they worked, after lateness), for the Economy graph.
+ * Collects the check-in's share of each working member's daily wage from their employer's till (the employer's cash
+ * may go below zero), and folds it into the household's income average, a day's worth. Each worker's labour is
+ * recorded as shipped to their line (their share of a worker-day, after lateness), for the Economy graph.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household
@@ -107,13 +135,14 @@ export function collectWages(town, household) {
     if (!isOpen(line)) {
       continue;
     }
-    wages += pay(town, line.id, household.id, line.wage, 'wages');
-    ship(town, household.id, line.id, 'labour', lateness(town, person), null);
+    wages += pay(town, line.id, household.id, line.wage * dayShare(), 'wages');
+    ship(town, household.id, line.id, 'labour', lateness(town, person) * dayShare(), null);
   }
   household.wagesT = wages;
-  const rounds = Math.min(SETTINGS.pricing.averagingRounds, (household.roundsHere || 0) + 1);
+  const rounds = Math.min(averagingCheckIns(), (household.roundsHere || 0) + 1);
   household.roundsHere = (household.roundsHere || 0) + 1;
-  household.incomeEMA = movingAverage(household.incomeEMA || 0, wages, rounds);
+  // income a day
+  household.incomeEMA = movingAverage(household.incomeEMA || 0, wages / dayShare(), rounds);
   return wages;
 }
 
@@ -159,15 +188,22 @@ function scoreRound(town, household, amounts, met, shopping) {
 
   const members = membersOf(town, household).filter(person => rowsByPerson[person.id]);
   const contentmentShare = SETTINGS.wellbeing.contentmentShare;
-  const smoothing = SETTINGS.wellbeing.smoothingRounds;
+  const smoothing = checkInsInDays(SETTINGS.wellbeing.smoothingDays);
   const travelShare = SETTINGS.travel.contentmentShare;
+  const dayRowsByPerson = {};
   for (const person of members) {
-    const scored = NEEDS.map(function (need) {
+    const scoredNow = NEEDS.map(function (need) {
       if (need.buying === 'shop') {
         return rowsByPerson[person.id][need.key];
       }
       return homeScores[need.key];
     });
+    // each need judged over the last day: its units due and had at each check-in, averaged over a day's check-ins
+    const scored = scoredNow.map(entry => overTheDay(person, entry));
+    dayRowsByPerson[person.id] = {};
+    for (const entry of scored) {
+      dayRowsByPerson[person.id][entry.key] = entry;
+    }
     person.needsToday = scored;
     const parts = wellbeingParts(scored);
     parts.contentment = (1 - travelShare) * parts.contentment + travelShare * travelFeel;
@@ -185,7 +221,10 @@ function scoreRound(town, household, amounts, met, shopping) {
   household.contentment = meanOver(members, person => person.contentment);
   household.needsToday = NEEDS.map(function (need) {
     if (need.buying === 'shop') {
-      return householdScore(need, members.map(person => rowsByPerson[person.id][need.key]));
+      return householdScore(need, members.map(person => dayRowsByPerson[person.id][need.key]));
+    }
+    if (members.length) {
+      return dayRowsByPerson[members[0].id][need.key];
     }
     return homeScores[need.key];
   });
@@ -206,6 +245,48 @@ function scoreRound(town, household, amounts, met, shopping) {
     const previous = household.levelFill[level] ?? fill;
     household.levelFill[level] = previous + (fill - previous) / smoothing;
   }
+}
+
+/**
+ * A need scored over the last day rather than one check-in: the units due (amount) and had (got, n) at each check-in
+ * are folded into averages over a day's check-ins kept on the person (person.needDay), and the need is scored on a
+ * day's worth of each. A check-in where nothing was due isn't a short one; one where something due went unbought is.
+ * With nothing due all day the need counts as met.
+ *
+ * @param {Person} person - the person
+ * @param {object} entry - the need scored for this check-in (amount, got, n, ...)
+ * @returns {object} the same entry with amount, got, n, quality, points and max for a day
+ */
+function overTheDay(person, entry) {
+  if (!person.needDay) {
+    person.needDay = {};
+  }
+  const perDay = checkInsPerDay();
+  const before = person.needDay[entry.key];
+  let averages;
+  if (!before) {
+    averages = { amount: entry.amount, got: entry.got, n: entry.n };
+  } else {
+    averages = {
+      amount: movingAverage(before.amount, entry.amount, perDay),
+      got: movingAverage(before.got, entry.got, perDay),
+      n: movingAverage(before.n, entry.n, perDay),
+    };
+  }
+  person.needDay[entry.key] = averages;
+  let amount = averages.amount * perDay;
+  let got = averages.got * perDay;
+  let units = averages.n * perDay;
+  if (amount <= 1e-6) {
+    // nothing due all day: met
+    amount = 1e-6;
+    got = 1e-6;
+    units = 1e-6;
+  }
+  const score = needPoints(NEED_BY_KEY[entry.key], amount, got);
+  return {
+    ...entry, amount, got, n: units, quality: units > 1e-9 ? got / units : 0, points: score.points, max: score.max,
+  };
 }
 
 /**
@@ -272,7 +353,7 @@ function decide(town, household) {
   } else {
     household.unempRounds = (household.unempRounds || 0) + 1;
   }
-  if (town.rng() < SETTINGS.choice.reconsiderShare) {
+  if (town.rng() < chanceThisCheckIn(SETTINGS.choice.reconsiderChancePerDay)) {
     reconsiderShops(town, household);
     for (const person of members) {
       reconsiderJob(town, person);

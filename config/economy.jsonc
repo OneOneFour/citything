@@ -39,7 +39,7 @@
     "coffee":    {"icon": "☕", "label": "Coffee",    "unit": "cup",        "hasQuality": true,  "tags": ["coffee"], "service": true},
     "power":     {"icon": "⚡", "label": "Power",     "unit": "unit",       "hasQuality": false, "tags": ["power"],     "utility": true, "service": true},
     "water":     {"icon": "💧", "label": "Water",     "unit": "unit",       "hasQuality": false, "tags": ["water"],     "utility": true, "service": true},
-    "labour":    {"icon": "👷", "label": "Labour",    "unit": "worker-round", "hasQuality": false},
+    "labour":    {"icon": "👷", "label": "Labour",    "unit": "worker-day", "hasQuality": false},
     "produce":   {"icon": "🥕", "label": "Produce",   "unit": "basket",     "hasQuality": true,  "truckSpace": 1},
     "timber":    {"icon": "🪵", "label": "Timber",    "unit": "log",        "hasQuality": true,  "truckSpace": 4},
     "furniture": {"icon": "🪑", "label": "Furniture", "unit": "piece",      "hasQuality": true,  "truckSpace": 15},
@@ -50,7 +50,7 @@
   // "Good meals (French)". "" = not written. A value not listed here is written as it is, with a capital letter.
   "propertyLabels": {"cuisine": {"french": "French", "asian": "Asian"}},
 
-  // Recipes are named by what they make, and written as batches: 'labour' worker-rounds plus 'inputs' make 'output' units (output defaults to 1).
+  // Recipes are named by what they make, and written as batches: 'labour' worker-days plus 'inputs' make 'output' units (output defaults to 1).
   // Most are one worker's day: "1 worker packs 30 bags from 30 baskets, 5 power and 2½ water".
   // An input with a quality lists how much of each quality it takes, e.g.
   // "produce": {"standard": 6, "good": 4}; a plain number means the recipe's own quality. Each quality is an ingredient
@@ -133,11 +133,12 @@
   // lines of a business make the business's one quality and share one till. qualities = what it opens at by itself
   // (the player can open any quality with a recipe); opensBySelf = whether the town's entry rules open it without the
   // player; fills = the need (needs.jsonc) it opens to serve. names and icons: what a new one is called and drawn as,
-  // in turn. openingCost = what an investor puts in to open one: the capital it runs on. Nothing varies between
+  // in turn. (What an investor puts in to open one is days of its running costs: settings.jsonc closing.) Nothing varies between
   // businesses of the same kind; a variant (say, a different café) is a file of its own. footprint = [width, height]:
   // the lot it takes on the map, in tiles (a tile is about 10 m); it has nothing to do with how much it makes.
   // hours = [open, close]: the line's opening hours, in hours of the day (0 to 24; 11.5 is 11:30). Its staff walk in
-  // for the opening and go home at closing; it makes things through these hours and sells only while open. Power and
+  // for the opening and go home at closing, and customers come in these hours (the streets; the economy itself sells at
+  // any check-in of the day). Power and
   // water supply runs all day; their hours are when the staff are in.
   // space and minutesPerCustomer (lines that customers walk to; step 2c-3): how many customers fit in at once (seats,
   // or room at the counter or in the aisles) and how many minutes of one worker's time serving a customer takes. Its
@@ -189,15 +190,16 @@
   // households buy only from shops in town. prices are the outside prices (Standard and the rest), each × a drifting
   // index (below). haulage is the cost per unit of bringing a good from the outside to the gateway: the town imports at
   // the outside price + haulage and exports at the outside price − haulage, so local prices float in a wide band between
-  // (Standard produce: $3.50 outside, $4.70 to import, $2.30 to export). A gateway moves at most trucksPerRound
-  // truckloads a round, imports and exports together (truckSpaces spaces each; goods' truckSpace in goods above);
-  // orders past that aren't filled that round. LOCAL HAULAGE: every delivery between two businesses, or between a
-  // business and a gateway, buys one truckload of haulage for each truckSpaces spaces (rounded up), at
-  // localHaulagePrice, from the outside world, wherever it goes. Power and water come through the network instead (no
+  // (Standard produce: $3.50 outside, $4.70 to import, $2.30 to export). A gateway moves at most trucksPerDay
+  // truckloads a day, imports and exports together (truckSpaces spaces each; goods' truckSpace in goods above), first
+  // come first served through the day; orders past that wait for the next day. LOCAL HAULAGE: every delivery between
+  // two businesses, or between a business and a gateway, pays for the share of a truckload it fills (its spaces ÷
+  // truckSpaces) at localHaulagePrice a truckload, from the outside world, wherever it goes. (Billing the exact share
+  // keeps a day's deliveries, made a quarter at each check-in, from paying for four part-empty trucks.) Power and water come through the network instead (no
   // trucks), at the outside price × (1 + networkPremium). importOnly goods are sold to the town but never bought from
   // it (a shop doesn't export). Outside groceries come only at the qualities listed (Poor and Standard).
   "world": {
-    "gateways": {"trucksPerRound": 8},
+    "gateways": {"trucksPerDay": 8},
     "truckSpaces": 120,
     "localHaulagePrice": 2.4,
     "networkPremium": 0.1,

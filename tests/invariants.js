@@ -59,7 +59,8 @@ function checkRound(town, where) {
   const at = `${where} round ${town.round}`;
   check(Math.abs(town.conservationError) < 1e-6, `${at}: money not conserved (${town.conservationError})`);
   for (const shipment of town.goods) {
-    if (shipment.good === 'labour') {
+    // labour and shelter are time, not goods: a worker's share of a day's work, a household's share of a day's shelter
+    if (shipment.good === 'labour' || shipment.good === 'shelter') {
       continue;
     }
     check(isWhole(shipment.units), `${at}: ${shipment.units} ${shipment.good} went from ${shipment.from} to ${shipment.to}`);

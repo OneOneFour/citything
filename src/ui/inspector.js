@@ -2253,7 +2253,7 @@ function renderWorldNode(world) {
     [money(network), 'power and water from the network'],
     [money(haulage), 'local haulage'],
   ]);
-  const gateways = town.gateways.map(gateway => `${gateway.name}: ${shortNumber(gateway.spacesUsed / WORLD.truckSpaces)} of ${gateway.trucksPerRound} truckloads used today`);
+  const gateways = town.gateways.map(gateway => `${gateway.name}: ${shortNumber(gateway.spacesUsed / WORLD.truckSpaces)} of ${gateway.trucksPerDay} truckloads used today`);
   html += facts([
     ...gateways,
     `Out of town yesterday: profits, rent, upkeep and savings ${money(leaks)}.`,

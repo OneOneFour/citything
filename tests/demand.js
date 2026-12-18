@@ -108,13 +108,13 @@ function checkWorkerDay() {
  * @returns {void}
  */
 function checkChance() {
-  const visit = { place: 'n5', purpose: 'groceries', perRound: 0.5 };
+  const visit = { place: 'n5', purpose: 'groceries', perDay: 0.5 };
   let days = 0;
   for (let day = 0; day < 200; day++) {
     days += visitsToday('n42', day, visit);
   }
   check(days >= 80 && days <= 120, `a 0.5 visit should happen on about half of 200 street days, not ${days}`);
-  const often = { place: 'n5', purpose: 'lunch', perRound: 2.3 };
+  const often = { place: 'n5', purpose: 'lunch', perDay: 2.3 };
   let threes = 0;
   let wrong = 0;
   for (let day = 0; day < 200; day++) {
@@ -130,7 +130,7 @@ function checkChance() {
   const person = C.people(town).find(candidate => !candidate.job);
   const grocery = C.businesses(town).find(business => business.type === 'grocery');
   town.tripTable.people[person.id] = {
-    home: town.byId[person.household].home, work: null, visits: [{ place: grocery.id, purpose: 'groceries', perRound: 0.5 }],
+    home: town.byId[person.household].home, work: null, visits: [{ place: grocery.id, purpose: 'groceries', perDay: 0.5 }],
   };
   let went = 0;
   for (let day = 0; day < 200; day++) {
@@ -150,7 +150,7 @@ function checkDropped() {
   const worker = C.people(town).find(person => person.job && town.tripTable.people[person.id].work);
   const row = town.tripTable.people[worker.id];
   const grocery = C.businesses(town).find(business => business.type === 'grocery');
-  row.visits = [{ place: grocery.id, purpose: 'groceries', perRound: 1 }];
+  row.visits = [{ place: grocery.id, purpose: 'groceries', perDay: 1 }];
   const without = JSON.stringify(planStreetDay(town, worker.id, 7));
   // the farthest diner from work: too far for lunch if the walk there and back is longer than the lunch window
   const window = C.BEHAVIOUR.activities.lunch.window;
@@ -168,7 +168,7 @@ function checkDropped() {
     console.log('  (every place is near enough for lunch from this worker; skipping the dropped-stop check)');
     return;
   }
-  row.visits = [{ place: farthest.id, purpose: 'lunch', perRound: 1 }, { place: grocery.id, purpose: 'groceries', perRound: 1 }];
+  row.visits = [{ place: farthest.id, purpose: 'lunch', perDay: 1 }, { place: grocery.id, purpose: 'groceries', perDay: 1 }];
   const withLunch = planStreetDay(town, worker.id, 7);
   check(!withLunch.some(stop => stop.purpose === 'lunch'), `a lunch ${farthestMinutes.toFixed(0)} minutes' walk away shouldn't fit the window`);
   check(JSON.stringify(withLunch) === without, 'dropping the stop that doesn\'t fit should leave the rest of the day as it was');

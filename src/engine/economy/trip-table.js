@@ -1,14 +1,16 @@
 // trip-table.js: The trip table, the one thing the economy hands to traffic (from stage 2): who goes where and how
-// often, and what is shipped where. Each agent's review writes its own rows, so the table is always up to date and
-// nothing rebuilds it whole (no review scans every agent).
-//   town.tripTable.people[personId] = {home, work: {place, line, hours} or null, visits: [{place, purpose, perRound}]}
-//   town.tripTable.freight[businessId] = [{from, to, good, unitsPerRound}]
-// A household's review writes its members' rows after its decisions; a business's review writes its freight rows
-// after buying its inputs (its deliveries in) and exporting (its exports out), each averaged over its last few rounds.
+// often, and what is shipped where, all per day. Each agent's review writes its own rows, so the table is always up to
+// date and nothing rebuilds it whole (no review scans every agent).
+//   town.tripTable.people[personId] = {home, work: {place, line, hours} or null, visits: [{place, purpose, perDay}]}
+//   town.tripTable.freight[businessId] = [{from, to, good, unitsPerDay}]
+// A household's review writes its members' rows at the day's last check-in, from the day's purchases; a business's
+// review writes its freight rows after buying its inputs (its deliveries in) and exporting (its exports out), each a
+// day's worth averaged over its last few days.
 // Leaving town and closing remove the rows.
 
 import { BEHAVIOUR, SETTINGS } from '../core/config.js';
-import { movingAverage } from '../core/ledger.js';
+import { averagingCheckIns, movingAverage } from '../core/ledger.js';
+import { dayShare } from '../core/time.js';
 
 /**
  * An empty trip table.
@@ -40,13 +42,13 @@ export function purposeOfGood(good) {
 }
 
 /**
- * Writes the rows of a household's people: where they live, where and when they work, and the places they visit each
- * round with how often, from this round's purchases (each meal or cup is a visit of its own; a household's groceries
- * are one visit a round by its first member, whoever they were bought for).
+ * Writes the rows of a household's people: where they live, where and when they work, and the places they visit a day
+ * with how often, from a day's purchases (each meal or cup is a visit of its own; a household's groceries are one
+ * visit a day to each grocery by its first member, whoever they were bought for).
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household, after its review's decisions
- * @param {Array<{id: string, good: string, units: number, person: string}>} purchases - what it bought this round
+ * @param {Array<{id: string, good: string, units: number, person: string}>} purchases - what it bought in the day
  *   from places in town, each for one person
  * @returns {void}
  */
@@ -75,13 +77,37 @@ export function writePeopleRows(town, household, purchases) {
       const same = visits.find(visit => visit.place === place && visit.purpose === purpose);
       if (same) {
         if (purpose !== 'groceries') {
-          same.perRound += count;
+          same.perDay += count;
         }
       } else {
-        visits.push({ place, purpose, perRound: count });
+        visits.push({ place, purpose, perDay: count });
       }
     }
     town.tripTable.people[personId] = { home: household.home, work, visits };
+  }
+}
+
+/**
+ * Keeps a household's rows up to date with where its people live and work, between the day's writes of their visits
+ * (a move or a new job shows in the next street day's plans). People without a row yet are left for writePeopleRows.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household, after its review's decisions
+ * @returns {void}
+ */
+export function updateHomeAndWork(town, household) {
+  for (const personId of household.members) {
+    const row = town.tripTable.people[personId];
+    if (!row) {
+      continue;
+    }
+    const person = town.byId[personId];
+    row.home = household.home;
+    row.work = null;
+    if (person.job) {
+      const line = town.byId[person.job];
+      row.work = { place: line.business.id, line: line.id, hours: line.profile.hours || null };
+    }
   }
 }
 
@@ -99,9 +125,9 @@ export function removePeopleRows(town, household) {
 }
 
 /**
- * Writes a business's freight rows from this round's deliveries in and exports out, each folded into a moving
- * average over the last pricing.averagingRounds rounds (business.freightAverage, by 'from>to>good'); a flow that has
- * stopped fades out and is dropped below a hundredth of a unit a round.
+ * Writes a business's freight rows from this check-in's deliveries in and exports out, each a day's worth folded into
+ * a moving average over pricing.averagingDays (business.freightAverage, by 'from>to>good'); a flow that has stopped
+ * fades out and is dropped below a hundredth of a unit a day.
  *
  * @param {Town} town - the simulation state
  * @param {Business} business - the business, after buying its inputs and exporting
@@ -112,7 +138,7 @@ export function writeFreightRows(town, business, shipments) {
   if (!business.freightAverage) {
     business.freightAverage = {};
   }
-  const rounds = SETTINGS.pricing.averagingRounds;
+  const rounds = averagingCheckIns();
   const thisRound = {};
   for (const shipment of shipments) {
     const key = shipment.from + '>' + shipment.to + '>' + shipment.good;
@@ -121,14 +147,14 @@ export function writeFreightRows(town, business, shipments) {
   const keys = new Set([...Object.keys(business.freightAverage), ...Object.keys(thisRound)]);
   const rows = [];
   for (const key of [...keys].sort()) {
-    const average = movingAverage(business.freightAverage[key] || 0, thisRound[key] || 0, rounds);
+    const average = movingAverage(business.freightAverage[key] || 0, (thisRound[key] || 0) / dayShare(), rounds);
     if (!(key in thisRound) && average < 0.01) {
       delete business.freightAverage[key];
       continue;
     }
     business.freightAverage[key] = average;
     const [from, to, good] = key.split('>');
-    rows.push({ from, to, good, unitsPerRound: average });
+    rows.push({ from, to, good, unitsPerDay: average });
   }
   town.tripTable.freight[business.id] = rows;
 }

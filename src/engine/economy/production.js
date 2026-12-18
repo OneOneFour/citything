@@ -1,21 +1,22 @@
-// production.js: Making things, once a round, by PRODUCTION LINES (entities.js): what a line can make (its staff's
-// work, after lateness, and its output cap), what it plans to make, buying its inputs (the best-value source for each
-// ingredient: a local maker's stock or a gateway), making, what it has on sale, utilities (power and water), and
-// exports. A line's business reviews it (business-review.js); this file has the pieces.
+// production.js: Making things, at each check-in, by PRODUCTION LINES (entities.js): what a line can make (its staff's
+// work, after lateness, and its output cap, both per day), what it plans to make, buying its inputs (the best-value
+// source for each ingredient: a local maker's stock or a gateway), making, what it has on sale, utilities (power and
+// water), and exports. A line's business reviews it (business-review.js); this file has the pieces.
 //
-// GOODS AND SERVICES. A line making a storable good (produce, groceries, timber, furniture) makes it at its review into
-// its output stock, which it sells from until it runs out. A line making a service (meals, coffee, power, water) makes
-// it to order: at its review it puts on sale as many units as its staff can make and its inputs can support, and each
-// unit sold uses its inputs then; what isn't sold by its next review is lost. Either way a line's output is on sale from
-// its review until its next one.
+// GOODS AND SERVICES. A line making a storable good (produce, groceries, timber, furniture) makes the check-in's share of
+// its day's capacity at its review into its output stock (a part-made unit carries over), which it sells from until it
+// runs out. A line making a service (meals, coffee, power, water) makes it to order, from a DAY'S ALLOWANCE: as many
+// units a day as its staff can make, sold first come first served at any check-in of the day while its inputs can
+// support them, each unit using its inputs when sold; what isn't sold by the end of the day is lost, and the next day's
+// allowance starts fresh.
 //
 // EFFICIENCY = staff speed (their wellbeing) × the input quality factor, and divides every input of the recipe, labour
 // included: at 80% efficiency a unit needs 1/0.8 of each input. An ingredient of better quality than the recipe expects
 // runs at +10% a level, worse at −50% a level (economy.jsonc inputQualityYield); with several ingredients of a material,
 // the worst sets the factor and none counts above 1.
 //
-// POWER AND WATER are bought on each building's meter: a line's use is added up through the round and billed in whole
-// units at its business's next review, from the cheapest local utility with units on sale, the network (the outside
+// POWER AND WATER are bought on each building's meter: a line's use is added up through the check-in and billed in
+// whole units at its business's next review (the part of a unit left over carried to the next bill), from the cheapest local utility with units on sale, the network (the outside
 // world), then dearer local ones.
 //
 // Not to be confused with a recipe's INGREDIENTS (ingredientsOf in config.js): one good at one quality, e.g. "6
@@ -31,6 +32,7 @@ import {
   exportPrice, exportRoom, importGoods, importPrice, localHaulagePerUnit, payLocalHaulage, worldQualities,
 } from './market.js';
 import { deliveryShare, lateness } from './travel.js';
+import { dayOfRound, dayShare } from '../core/time.js';
 import { addUnits, dropEmpty, goodTotal, listByQuality, removeUnits, setUnits, trimGoodToCap, unitsHeld } from './inventory.js';
 
 // --- staff and capacity
@@ -88,16 +90,29 @@ export function planCapacity(town, line) {
     line.qualityF = 1;
   }
   line.eff = line.speed * line.qualityF;
+  // what its staff can make in a day, and its day's capacity (never past its output cap)
   line.staffCap = staff.work * line.qualityF / recipe.labour;
-  let progress = 0;
-  if (staff.workers && isStorable(productOf(line))) {
-    progress = line.progress || 0;
+  line.capDay = Math.min(line.profile.maxOutput, line.staffCap);
+  if (isStorable(productOf(line))) {
+    // a storable good: the check-in's share of the day's capacity, plus the unit part-made last time
+    let progress = 0;
+    if (staff.workers) {
+      progress = line.progress || 0;
+    }
+    line.capWork = line.capDay * dayShare() + progress;
+  } else {
+    // a service: a day's allowance, sold first come first served at any check-in of the day, fresh each day
+    const today = dayOfRound(town.round);
+    if (line.serviceDay !== today) {
+      line.serviceDay = today;
+      line.servedToday = 0;
+    }
+    line.capWork = Math.max(0, line.capDay - line.servedToday);
   }
-  line.capWork = Math.min(line.profile.maxOutput, line.staffCap + progress);
   line.capT = wholeUnitsIn(line.capWork);
   if (!staff.workers) {
     line.limitBy = 'labour';
-  } else if (line.profile.maxOutput < line.staffCap + progress) {
+  } else if (line.profile.maxOutput < line.staffCap) {
     line.limitBy = 'outputCap';
   } else {
     line.limitBy = 'labour';
@@ -298,6 +313,8 @@ function paidPrice(town, line, good, quality) {
 function noteStockValue(line, value) {
   line.stockValueChangeT = (line.stockValueChangeT || 0) + value;
   line.business.stockValueChangeT = (line.business.stockValueChangeT || 0) + value;
+  // what the inputs it holds cost it, all told (part of what it has, with its cash, when it decides whether to close)
+  line.business.inputStockValue = Math.max(0, (line.business.inputStockValue || 0) + value);
 }
 
 /**
@@ -478,7 +495,7 @@ export function useInputs(town, line, units) {
  */
 export function expectedSales(line) {
   if (!(line.days > 0)) {
-    return line.expectUnits ?? line.capT * 0.6;
+    return line.expectUnits ?? (line.capDay || 0) * 0.6;
   }
   return Math.max(0, (line.servedEMA || 0) - (line.exportEMA || 0)) + (line.unmetEMA || 0);
 }
@@ -504,7 +521,8 @@ export function planOutput(line) {
     const target = Math.ceil(expected * (1 + SETTINGS.production.planMargin) - 1e-9);
     plan = Math.min(target, storageCap(line.profile, good)) - currentStock(line);
   } else {
-    plan = Math.ceil(expected * (1 + SETTINGS.production.planMargin) - 1e-9);
+    // a service: what's left of the day's expected sales (and the margin) after what it has served today
+    plan = Math.ceil(expected * (1 + SETTINGS.production.planMargin) - 1e-9) - (line.servedToday || 0);
   }
   line.plan = Math.max(0, Math.min(line.capT, plan));
   return line.plan;
@@ -755,6 +773,7 @@ export function takeSold(town, line, units) {
   }
   line.onSale = Math.max(0, (line.onSale || 0) - units);
   line.made = (line.made || 0) + units;
+  line.servedToday = (line.servedToday || 0) + units;
   useInputs(town, line, units);
 }
 
@@ -810,7 +829,16 @@ export function billMeters(town, business) {
     if (!reading || reading.used <= 1e-9) {
       continue;
     }
-    const units = Math.ceil(reading.used - 1e-9);
+    // whole units, the part of a unit left over carried to the next bill (nothing rounded up)
+    if (!business.meterCarry) {
+      business.meterCarry = {};
+    }
+    const owed = reading.used + (business.meterCarry[good] || 0);
+    const units = Math.floor(owed + 1e-9);
+    business.meterCarry[good] = Math.max(0, owed - units);
+    if (units <= 0) {
+      continue;
+    }
     // bought as one purchase, by the line using most, and its cost shared by use
     let biggest = null;
     for (const lineId in reading.byLine) {

@@ -7,6 +7,7 @@
 // (rent collected less upkeep and repairs paid), shown on its card, and its owner spends no more than that on it. So a
 // full block is kept up and an empty one runs down.
 
+import { dayShare } from '../core/time.js';
 import { SETTINGS, buildingUpkeep, qualityLabel } from '../core/config.js';
 import { percent } from '../core/util.js';
 import { setHomeQuality } from '../town.js';
@@ -68,8 +69,8 @@ export function reviewHome(town, home) {
   home.servedT = 0;
   home.unmetT = 0;
 
-  // 1. upkeep
-  const upkeep = buildingUpkeep(home);
+  // 1. upkeep: the check-in's share of the day's
+  const upkeep = buildingUpkeep(home) * dayShare();
   if (ownerMoneyFor(town, home) >= upkeep) {
     ownerSpends(town, home, upkeep, 'upkeep');
     home.upkeepT = upkeep;
@@ -77,7 +78,7 @@ export function reviewHome(town, home) {
   } else {
     home.upkeepT = 0;
     home.upkeepPaid = false;
-    home.condition = Math.max(settings.minCondition, home.condition - settings.decayPerRound);
+    home.condition = Math.max(settings.minCondition, home.condition - settings.decayPerDay * dayShare());
   }
 
   // 2. the quality its condition allows

@@ -69,7 +69,7 @@ export function freightPairs(town) {
   for (const businessId of businessIds) {
     for (const row of town.tripTable.freight[businessId]) {
       const space = GOODS[row.good] ? GOODS[row.good].truckSpace : undefined;
-      if (!space || row.unitsPerRound <= 0) continue;
+      if (!space || row.unitsPerDay <= 0) continue;
       const from = placeOfEnd(town, row.from);
       const to = placeOfEnd(town, row.to);
       if (from === to) continue;
@@ -79,7 +79,7 @@ export function freightPairs(town) {
         pair = { from, to, spaces: 0, goods: [] };
         byPair.set(key, pair);
       }
-      pair.spaces += row.unitsPerRound * space;
+      pair.spaces += row.unitsPerDay * space;
       if (!pair.goods.includes(row.good)) {
         pair.goods.push(row.good);
       }

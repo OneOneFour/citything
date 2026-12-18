@@ -1,10 +1,12 @@
 // ledger.js: Money and goods. pay() is the only place money moves, so money is conserved. Also each node's averages of
-// its flows over recent rounds.
+// its flows, as rates a DAY (stage 2b), and its totals for yesterday.
 //
-// Each node records the flows of its current round (from its last review to its next) twice:
+// Each node records the flows of its current check-in (a round: from its last review to its next) twice:
 //   inT / outT                   keyed 'category|counterparty' ('wages|n12'), for the inspector's ledger
 //   inByCategory / outByCategory category → counterparty → amount, so the total of one category is quick to find
-// At its review they fold into its averages (inE / outE, over pricing.averagingRounds) and start again.
+// At its review they fold into its averages (inE / outE: each check-in's flow ÷ the share of a day it covers, averaged
+// over pricing.averagingDays), and are added to the day's totals; when the day's last check-in is folded, those become
+// yesterday's (yIn / yOut). Then the check-in's flows start again.
 //
 // A production line has no flows of its own: its flows are its business's (entities.js), with the line's id as the
 // counterparty. It keeps two tallies for the round instead, paidInT and paidOutT, which give its own profit.
@@ -12,6 +14,7 @@
 import { sum } from './util.js';
 import { SETTINGS } from './config.js';
 import { ProductionLine } from './entities.js';
+import { checkInOfDay, checkInsInDays, checkInsPerDay, dayShare } from './time.js';
 
 /**
  * Start a node's flows for a new round.
@@ -183,7 +186,7 @@ export function movingAverage(average, value, rounds) {
 }
 
 /**
- * Fold the round just ended into a node's averages (over pricing.averagingRounds): of every flow; for a rented home,
+ * Fold the check-in just ended into a node's averages, as rates a day (over pricing.averagingDays): of every flow; for a rented home,
  * of its profit and sales; for an open business, of its profit, and for each of its production lines, of the line's
  * profit and sales. While a node is younger than the window these are plain averages of the rounds so far, so nothing
  * starts out at zero. Then the round's flows (and each line's money tallies) start again.
@@ -192,15 +195,17 @@ export function movingAverage(average, value, rounds) {
  * @param {Entity} node - any node
  */
 export function updateAverages(town, node) {
+  // node.days counts the check-ins it has been reviewed at
   node.days = (node.days || 0) + 1;
-  const rounds = Math.min(SETTINGS.pricing.averagingRounds, node.days);
+  const rounds = Math.min(averagingCheckIns(), node.days);
+  const share = dayShare();
 
   for (const side of ['in', 'out']) {
     const averages = node[side + 'E'];
     const thisRound = node[side + 'T'];
     const keys = new Set([...Object.keys(averages), ...Object.keys(thisRound)]);
     for (const key of keys) {
-      const average = movingAverage(averages[key] || 0, thisRound[key] || 0, rounds);
+      const average = movingAverage(averages[key] || 0, (thisRound[key] || 0) / share, rounds);
       // a flow that has stopped fades out; once under half a cent a round it's dropped, so the lists don't grow forever
       if (!(key in thisRound) && Math.abs(average) < FADED_FLOW) delete averages[key];
       else averages[key] = average;
@@ -209,7 +214,7 @@ export function updateAverages(town, node) {
 
   if (node.kind === 'residence' && node.tenure === 'rent') {
     const profit = (node.revT || 0) - (node.upkeepT || 0);
-    node.profitEMA = movingAverage(node.profitEMA, profit, rounds);
+    node.profitEMA = movingAverage(node.profitEMA, profit / share, rounds);
     averageSales(node, rounds);
   } else if (node.kind === 'firm' && node.open) {
     // money in minus money out, leaving out what goes to or comes from the owner (dividends, investment, debts); inputs
@@ -221,16 +226,25 @@ export function updateAverages(town, node) {
       - categoryTotal(node.inByCategory, 'debts paid')
       + (node.stockValueChangeT || 0);
     node.profitT = profit;
-    node.profitEMA = movingAverage(node.profitEMA, profit, rounds);
+    node.profitEMA = movingAverage(node.profitEMA, profit / share, rounds);
+    // what a day costs it to run: money out, less what goes to its owner, plus inputs used from stock
+    const costs = sum(node.outT) - categoryTotal(node.outByCategory, 'dividends') - (node.stockValueChangeT || 0);
+    node.costEMA = movingAverage(node.costEMA || 0, Math.max(0, costs) / share, rounds);
     for (const line of node.lines) {
       averageLineProfit(line, rounds);
       averageSales(line, rounds);
     }
   }
 
-  // the last round's flows, for the inspector's ledger
-  node.yIn = node.inT;
-  node.yOut = node.outT;
+  // the day's totals, for the inspector's ledger: yesterday's once the day's last check-in is folded
+  addInto(node, 'dayIn', node.inT);
+  addInto(node, 'dayOut', node.outT);
+  if (checkInOfDay(town.round - 1) === checkInsPerDay() - 1) {
+    node.yIn = node.dayIn;
+    node.yOut = node.dayOut;
+    node.dayIn = {};
+    node.dayOut = {};
+  }
   resetFlows(node);
   node.stockValueChangeT = 0;
   if (node.lines) {
@@ -257,7 +271,33 @@ function averageLineProfit(line, rounds) {
     line.profitEMA = line.business.profitEMA;
   } else {
     line.profitT = line.paidInT - line.paidOutT + (line.stockValueChangeT || 0);
-    line.profitEMA = movingAverage(line.profitEMA, line.profitT, rounds);
+    line.profitEMA = movingAverage(line.profitEMA, line.profitT / dayShare(), rounds);
+  }
+}
+
+/**
+ * How many check-ins the averages run over: pricing.averagingDays of them.
+ *
+ * @returns {number} check-ins
+ */
+export function averagingCheckIns() {
+  return checkInsInDays(SETTINGS.pricing.averagingDays);
+}
+
+/**
+ * Adds a check-in's flows into a node's running totals for the day.
+ *
+ * @param {Entity} node - any node
+ * @param {string} field - 'dayIn' or 'dayOut'
+ * @param {Object<string, number>} flows - the check-in's flows, by key
+ * @returns {void}
+ */
+function addInto(node, field, flows) {
+  if (!node[field]) {
+    node[field] = {};
+  }
+  for (const key in flows) {
+    node[field][key] = (node[field][key] || 0) + flows[key];
   }
 }
 
@@ -270,18 +310,23 @@ function averageLineProfit(line, rounds) {
  * @returns {void}
  */
 function averageSales(seller, rounds) {
-  seller.revEMA = movingAverage(seller.revEMA || 0, seller.revT || 0, rounds);
-  seller.servedEMA = movingAverage(seller.servedEMA || 0, seller.servedT || 0, rounds);
+  const share = dayShare();
+  // a home's units let (and households it had no room for) are counts at each check-in, not flows: they aren't scaled
+  let unitShare = share;
+  if (seller.kind === 'residence') unitShare = 1;
+  seller.revEMA = movingAverage(seller.revEMA || 0, (seller.revT || 0) / share, rounds);
+  seller.servedEMA = movingAverage(seller.servedEMA || 0, (seller.servedT || 0) / unitShare, rounds);
   // the part of servedEMA that went abroad
-  seller.exportEMA = movingAverage(seller.exportEMA || 0, seller.exportT || 0, rounds);
+  seller.exportEMA = movingAverage(seller.exportEMA || 0, (seller.exportT || 0) / unitShare, rounds);
 
+  // what it could make or let in a day: a line's day capacity; a home's units (nights a day)
   let capacity;
   if (seller.kind === 'residence') capacity = seller.cap;
-  else capacity = seller.capT || 0;
+  else capacity = seller.capDay || 0;
   seller.capEMA = movingAverage(seller.capEMA || 0, capacity, rounds);
 
   // sold out = customers turned away while offering all it could make (a line short of the inputs it planned isn't)
   const soldOut = seller.atCap !== false ? (seller.unmetT || 0) : 0;
-  seller.unmetEMA = movingAverage(seller.unmetEMA || 0, soldOut, rounds);
-  seller.wasteEMA = movingAverage(seller.wasteEMA || 0, seller.wasteT || 0, rounds);
+  seller.unmetEMA = movingAverage(seller.unmetEMA || 0, soldOut / unitShare, rounds);
+  seller.wasteEMA = movingAverage(seller.wasteEMA || 0, (seller.wasteT || 0) / unitShare, rounds);
 }

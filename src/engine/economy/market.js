@@ -7,19 +7,22 @@
 // to import, $2.30 to export). Power and water come through the network instead, at the outside price × (1 ±
 // networkPremium), and use no trucks.
 //
-// Trucks. A gateway moves at most trucksPerRound truckloads a round, imports and exports together; a truck holds
-// world.truckSpaces spaces and each unit of a good takes its truckSpace. Orders past that wait for the next round.
+// Trucks. A gateway moves at most trucksPerDay truckloads a day, imports and exports together, first come first served
+// through the day (its spacesUsed starts again at midnight); a truck holds world.truckSpaces spaces and each unit of a
+// good takes its truckSpace. Orders past that wait for the next day.
 //
-// Local haulage. Every delivery between two businesses, or between a business and a gateway, buys one truckload of
-// haulage for each truck's worth of spaces (rounded up) at one flat price (world.localHaulagePrice), from the outside
-// world, wherever it goes.
+// Local haulage. Every delivery between two businesses, or between a business and a gateway, pays for the share of a
+// truckload it fills (its spaces ÷ world.truckSpaces) at one flat price a truckload (world.localHaulagePrice), from
+// the outside world, wherever it goes.
 //
-// The outside prices drift each round, and now and then a world event (a timber crash, an oil spike) moves a level.
+// The outside prices drift at each check-in (a check-in's share of a day's drift), and now and then a world event (a
+// timber crash, an oil spike) moves a level.
 
 import { SETTINGS, WORLD, isUtilityGood, truckSpaceOf } from '../core/config.js';
 import { log } from '../core/queries.js';
 import { pay, trade } from '../core/ledger.js';
 import { deliveryShare } from './travel.js';
+import { chanceThisCheckIn, checkInsPerDay, dayShare } from '../core/time.js';
 
 // --- outside prices
 
@@ -169,35 +172,35 @@ export function localHaulagePerUnit(good) {
 }
 
 /**
- * Pays for one delivery's local haulage: one truckload of it for each truck's worth of spaces (rounded up), at the
- * flat price, to the outside world.
+ * Pays for one delivery's local haulage: the share of a truckload its spaces fill, at the flat price a truckload, to
+ * the outside world.
  *
  * @param {Town} town - the simulation state
  * @param {string} payerId - who pays (the buyer, or an exporter)
  * @param {number} spaces - the delivery's truck spaces, all its goods together
- * @returns {number} truckloads bought
+ * @returns {number} truckloads paid for (a fraction)
  */
 export function payLocalHaulage(town, payerId, spaces) {
-  const truckloads = truckloadsFor(spaces);
-  if (truckloads > 0) {
+  const truckloads = spaces / WORLD.truckSpaces;
+  if (truckloads > 1e-9) {
     pay(town, payerId, 'world', truckloads * WORLD.localHaulagePrice, 'haulage');
   }
   return truckloads;
 }
 
 /**
- * How many truck spaces a gateway has left this round.
+ * How many truck spaces a gateway has left today.
  *
  * @param {object} gateway - one of town.gateways
  * @returns {number} spaces
  */
 export function gatewaySpacesLeft(gateway) {
-  return Math.max(0, gateway.trucksPerRound * WORLD.truckSpaces - gateway.spacesUsed);
+  return Math.max(0, gateway.trucksPerDay * WORLD.truckSpaces - gateway.spacesUsed);
 }
 
 /**
  * The gateway a business trades through: the first one that it can reach and that has room for a unit of the good
- * this round, or null.
+ * today, or null.
  *
  * @param {Town} town - the simulation state
  * @param {string} businessId - the business (or one of its lines)
@@ -219,7 +222,7 @@ export function gatewayFor(town, businessId, good) {
 
 /**
  * A business imports whole units of a good: power and water through the network (any amount); anything else through
- * a gateway, as many as its trucks have room for this round, of which the share that gets through arrives (and only
+ * a gateway, as many as its trucks have room for today, of which the share that gets through arrives (and only
  * that is paid for). The import price is paid to the outside world now; local haulage is the buyer's to pay for the
  * delivery as a whole (see payLocalHaulage).
  *
@@ -254,7 +257,7 @@ export function importGoods(town, buyerId, good, quality, units) {
 }
 
 /**
- * Room through a gateway to export a good this round, in whole units (power and water go through the network: any
+ * Room through a gateway to export a good today, in whole units (power and water go through the network: any
  * amount).
  *
  * @param {Town} town - the simulation state
@@ -276,7 +279,7 @@ export function exportRoom(town, sellerId, good) {
 // --- drift and world events
 
 /**
- * Moves the outside prices for a round. Each index drifts randomly around a level and is pulled back towards it; world
+ * Moves the outside prices for a check-in (its share of a day). Each index drifts randomly around a level and is pulled back towards it; world
  * events move the level, which itself recovers slowly towards 1.
  *
  * @param {Town} town - the simulation state (its world price indices change)
@@ -285,10 +288,14 @@ export function exportRoom(town, sellerId, good) {
 export function updateWorld(town) {
   const world = town.world;
   const settings = SETTINGS.world;
+  // a check-in's share of a day's drift: noise scales with the square root of the time (a random walk)
+  const recoverCheckIns = settings.recoverDays * checkInsPerDay();
+  const revert = chanceThisCheckIn(settings.revertPerDay);
+  const noiseSize = settings.noisePerDay * Math.sqrt(dayShare());
   for (const key of WORLD_INDEX_NAMES) {
-    world.mean[key] += (1 - world.mean[key]) / settings.recoverRounds;
-    const noise = (town.rng() * 2 - 1) * settings.noise;
-    world.idx[key] += settings.revert * (world.mean[key] - world.idx[key]) + noise;
+    world.mean[key] += (1 - world.mean[key]) / recoverCheckIns;
+    const noise = (town.rng() * 2 - 1) * noiseSize;
+    world.idx[key] += revert * (world.mean[key] - world.idx[key]) + noise;
   }
 }
 
@@ -316,14 +323,14 @@ export function oilSpike(town) {
 }
 
 /**
- * Now and then (world.eventChance a round) a world event happens by itself: a timber crash or an oil spike, as likely
+ * Now and then (world.eventChancePerDay) a world event happens by itself: a timber crash or an oil spike, as likely
  * as each other.
  *
  * @param {Town} town - the simulation state
  * @returns {string|null} the event that happened ('timberCrash' or 'oilSpike'), or null
  */
 export function maybeWorldEvent(town) {
-  if (town.rng() >= SETTINGS.world.eventChance) {
+  if (town.rng() >= chanceThisCheckIn(SETTINGS.world.eventChancePerDay)) {
     return null;
   }
   if (town.rng() < 0.5) {

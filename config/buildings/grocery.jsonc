@@ -7,7 +7,6 @@
   "footprint": [3, 3],
   "names": ["Grocery", "Corner shop", "Market hall", "Food co-op"],
   "icons": ["🛒", "🏪", "🧺", "🏬"],
-  "openingCost": 900,
   "opensBySelf": true,
   "qualities": ["poor", "standard"],
   "lines": [

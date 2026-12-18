@@ -599,7 +599,7 @@ export function outsideMarketHtml() {
   }).join('');
   const gatewayRows = town.gateways.map(function (gateway) {
     const trucks = gateway.spacesUsed / WORLD.truckSpaces;
-    return `<tr><td>${gateway.name}</td><td class="num">${shortNumber(trucks)} of ${gateway.trucksPerRound}</td></tr>`;
+    return `<tr><td>${gateway.name}</td><td class="num">${shortNumber(trucks)} of ${gateway.trucksPerDay}</td></tr>`;
   }).join('');
   return `<p class="muted">Outside price indices (1 is normal) and the level each drifts around; world events move the level, which recovers slowly.</p>
     <div class="wide"><table class="grid"><tr><th>Index</th><th>Now</th><th>Level</th></tr>${indexRows}</table></div>

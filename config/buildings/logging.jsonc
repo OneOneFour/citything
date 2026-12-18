@@ -6,7 +6,6 @@
   "footprint": [12, 12],
   "names": ["Logging Co.", "Pine Ridge Timber", "North Woods"],
   "icons": ["🌲", "🪵", "🌳"],
-  "openingCost": 2500,
   "opensBySelf": false,
   "qualities": ["standard"],
   "lines": [

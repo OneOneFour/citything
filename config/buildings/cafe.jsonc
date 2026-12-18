@@ -5,7 +5,6 @@
   "footprint": [2, 2],
   "names": ["Café", "Bean There", "The Daily Grind"],
   "icons": ["☕", "🥐", "🍰"],
-  "openingCost": 900,
   "opensBySelf": true,
   "qualities": ["standard", "good"],
   "fills": "coffee",

@@ -169,15 +169,15 @@ function checkTruckCounts() {
   const grocery = C.productionLines(town).find(line => C.productOf(line) === 'groceries');
   const diner = C.productionLines(town).find(line => C.productOf(line) === 'meals');
   town.tripTable.freight = {
-    [grocery.business.id]: [{ from: farm.id, to: grocery.id, good: 'produce', unitsPerRound: 250 }],
+    [grocery.business.id]: [{ from: farm.id, to: grocery.id, good: 'produce', unitsPerDay: 250 }],
     [diner.business.id]: [
-      { from: farm.id, to: diner.id, good: 'produce', unitsPerRound: 100 },
-      { from: grocery.id, to: diner.id, good: 'groceries', unitsPerRound: 0.2 },
+      { from: farm.id, to: diner.id, good: 'produce', unitsPerDay: 100 },
+      { from: grocery.id, to: diner.id, good: 'groceries', unitsPerDay: 0.2 },
     ],
   };
   town.tripTable.freight.mixed = [
-    { from: 'gate1', to: grocery.id, good: 'produce', unitsPerRound: 100 },
-    { from: 'gate1', to: grocery.id, good: 'groceries', unitsPerRound: 10 },
+    { from: 'gate1', to: grocery.id, good: 'produce', unitsPerDay: 100 },
+    { from: 'gate1', to: grocery.id, good: 'groceries', unitsPerDay: 10 },
   ];
   const trucks = C.truckDay(town, 0);
   const count = (from, to) => trucks.filter(truck => truck.from === from && truck.to === to).length;

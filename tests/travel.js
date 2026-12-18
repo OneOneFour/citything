@@ -208,19 +208,22 @@ function checkTripTable() {
   check(row && row.home === household.home, 'a person\'s row should name their home');
   check(row && row.work && row.work.line === worker.job, 'a person\'s row should name their work');
   const lunch = row ? row.visits.find(visit => visit.purpose === 'lunch') : null;
-  check(lunch && lunch.perRound === 2, 'two meals bought for a person should be two lunch visits a round');
+  check(lunch && lunch.perDay === 2, 'two meals bought for a person should be two lunch visits a round');
   const firstRow = town.tripTable.people[household.members[0]];
   const groceryRun = firstRow.visits.find(visit => visit.purpose === 'groceries');
-  check(groceryRun && groceryRun.perRound === 1, 'a household\'s groceries should be one visit a round by its first member');
+  check(groceryRun && groceryRun.perDay === 1, 'a household\'s groceries should be one visit a round by its first member');
   C.removePeopleRows(town, household);
   check(!town.tripTable.people[worker.id], 'leaving should remove the people\'s rows');
 
   const business = shop.business;
-  const rounds = C.SETTINGS.pricing.averagingRounds;
+  // 80 baskets in one check-in is a day's worth of 80 ÷ (the share of a day a check-in is), folded into an average over
+  // the averaging window from nothing
+  const checkIns = C.averagingCheckIns();
+  const expected = 80 / C.dayShare() / checkIns;
   C.writeFreightRows(town, business, [{ from: 'n5:fields', to: shop.id, good: 'produce', units: 80 }]);
   const freight = town.tripTable.freight[business.id];
-  check(freight.length === 1 && near(freight[0].unitsPerRound, 80 / rounds),
-    `80 baskets in a business's first round should average ${80 / rounds} a round, not ${freight[0] && freight[0].unitsPerRound}`);
+  check(freight.length === 1 && near(freight[0].unitsPerDay, expected),
+    `80 baskets in a business's first check-in should average ${expected} a day, not ${freight[0] && freight[0].unitsPerDay}`);
   C.removeFreightRows(town, business);
   check(!town.tripTable.freight[business.id], 'closing should remove the freight rows');
 }

@@ -5,7 +5,6 @@
   "footprint": [3, 3],
   "names": ["Oak Workshop", "Birch Joinery", "Pine & Co.", "Cedar Works"],
   "icons": ["🪑"],
-  "openingCost": 1200,
   "opensBySelf": false,
   "qualities": ["standard", "good", "enhanced"],
   "lines": [

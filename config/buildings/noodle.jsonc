@@ -5,7 +5,6 @@
   "footprint": [2, 2],
   "names": ["Noodle bar", "Wok & Roll", "Pho House"],
   "icons": ["🍜", "🥢", "🍱"],
-  "openingCost": 900,
   "opensBySelf": true,
   "qualities": ["poor", "standard"],
   "fills": "asian",

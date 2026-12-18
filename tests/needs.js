@@ -205,11 +205,12 @@ for (const testCase of COUPLE_CASES) {
   C.runRound(town);
   const couple = C.households(town).find(household => household.members.length === 2);
   const [first, second] = C.membersOf(town, couple);
-  first.traits.portions = 1;
+  // portions a day that make exactly 1 and 4 due at every check-in
+  first.traits.portions = 1 * C.checkInsPerDay();
   first.traits.mealsOut = 0;
-  second.traits.portions = 4;
+  second.traits.portions = 4 * C.checkInsPerDay();
   second.traits.mealsOut = 0;
-  // draw this round's wants again from the new traits
+  // work out this check-in's wants again from the new traits
   first.wantsRound = -1;
   second.wantsRound = -1;
   // every shop has plenty on sale; the household has the money for the dearest portion and one of the cheapest, so

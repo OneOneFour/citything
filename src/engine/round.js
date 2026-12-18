@@ -22,6 +22,7 @@ import { reviewBusiness } from './economy/business-review.js';
 import { reviewHome } from './economy/home-review.js';
 import { reviewHousehold } from './economy/household-review.js';
 import { reviewTown } from './economy/town-review.js';
+import { checkInOfDay } from './core/time.js';
 
 /** The id the town's own review is queued under. */
 export const TOWN_AGENT = 'town';
@@ -260,8 +261,11 @@ export function startRound(town) {
   town.worldThisRound = { in: {}, out: {} };
   town.utilityBoughtThisRound = {};
   resetFlows(town.byId.world);
-  for (const gateway of town.gateways) {
-    gateway.spacesUsed = 0;
+  // a gateway's trucks are a day's allowance: they start again at midnight
+  if (checkInOfDay(town.round) === 0) {
+    for (const gateway of town.gateways) {
+      gateway.spacesUsed = 0;
+    }
   }
   town.moneyAtRoundStart = townMoney(town);
   town.queue = { round: town.round, ids: buildQueue(town), next: 0 };

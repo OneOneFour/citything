@@ -1,30 +1,34 @@
-// business-review.js: A business's review, once a round (round.js). In order:
-//   1. close the books on the round just ended: power and water billed, what the town left unsold exported (if
-//      exporting pays and the gateway's trucks have room), unsold services lost, stocks kept within their caps, and the
-//      round folded into the averages (inputs bought and not yet used count as stock, not as a cost);
+// business-review.js: A business's review, at each check-in (a round: round.js). In order:
+//   1. close the books on the check-in just ended: power and water billed, what the town left unsold exported (if
+//      exporting pays and the gateway's trucks have room), stocks kept within their caps, and the check-in folded into
+//      the averages, per day (inputs bought and not yet used count as stock, not as a cost); a day's tallies become
+//      yesterday's (line.lastRound) when its last check-in is folded;
 //   2. set each line's price and wage (one rule each);
 //   3. hire or lay off; pause or resume a line;
-//   4. buy inputs for the coming round (its plan, plus a top-up to its stock target);
-//   5. make the round's output (staff × their speed × lateness), which is on sale until its next review;
-//   6. pay dividends; while in debt, roll the chance of closing.
+//   4. buy inputs for the coming check-in (its plan, plus a top-up to its stock target);
+//   5. make the check-in's output (a storable good: its share of the day's capacity) or put the rest of the day's
+//      allowance of a service on sale;
+//   6. pay dividends from cash above its reserve; close if its cash is gone and it has been losing money.
 // A business's lines do each step in turn; they share one till.
 
 import { SETTINGS } from '../core/config.js';
+import { chanceThisCheckIn, checkInOfDay, checkInsPerDay } from '../core/time.js';
 import { staffOf } from '../core/queries.js';
 import { pay, updateAverages } from '../core/ledger.js';
 import { setPrice } from './pricing.js';
-import { considerClosing, decideStaff, setWage, statusOf } from './business.js';
+import { considerClosing, decideStaff, runningCostPerDay, setWage, statusOf } from './business.js';
 import {
   billMeters, buyInputs, exportLeftover, makeOutput, planCapacity, planOutput, trimStocks,
 } from './production.js';
 import { foldTravelMessages } from './travel.js';
 import { writeFreightRows } from './trip-table.js';
 
-// a line's tallies for the round, kept as its last round (line.lastRound) for the card when the next round starts
-const ROUND_FIELDS = [
-  'servedT', 'unmetT', 'exportT', 'revT', 'wasteT', 'made', 'offered', 'capT', 'plan', 'speed', 'eff', 'qualityF',
-  'limitBy', 'atCap', 'inputWasteT', 'unsoldT', 'profitT', 'supplyShare', 'ingredientFactors', 'onSaleStart', 'staffCap',
-  'workers',
+// a line's tallies for a check-in that add up over a day into yesterday's (line.lastRound, for the card)
+const DAY_TOTAL_FIELDS = ['servedT', 'unmetT', 'exportT', 'revT', 'wasteT', 'made', 'plan', 'unsoldT', 'profitT'];
+// a line's figures that yesterday's keeps as they stood at the day's last check-in
+const DAY_LAST_FIELDS = [
+  'offered', 'capT', 'capDay', 'speed', 'eff', 'qualityF', 'limitBy', 'atCap', 'supplyShare', 'ingredientFactors',
+  'onSaleStart', 'staffCap', 'workers',
 ];
 
 /**
@@ -37,6 +41,8 @@ const ROUND_FIELDS = [
 export function reviewBusiness(town, business) {
   foldTravelMessages(town, business);
   business.age = (business.age || 0) + 1;
+  // whether the check-in just ended was the last of its day
+  const endOfDay = checkInOfDay(town.round - 1) === checkInsPerDay() - 1;
 
   // 1. close the books on the round just ended (nothing to close at its first review)
   const shipments = [];
@@ -46,18 +52,17 @@ export function reviewBusiness(town, business) {
       for (const shipment of exportLeftover(town, line)) {
         shipments.push(shipment);
       }
-      line.unsoldT = line.onSale || 0;
+      // a service's allowance left unsold is lost only when the day ends
+      line.unsoldT = 0;
+      if (endOfDay) {
+        line.unsoldT = line.onSale || 0;
+      }
       line.onSale = 0;
       trimStocks(town, line);
     }
     updateAverages(town, business);
     for (const line of business.lines) {
-      const kept = {};
-      for (const field of ROUND_FIELDS) {
-        kept[field] = line[field];
-      }
-      kept.outputStock = { ...line.outputStock };
-      line.lastRound = kept;
+      addToDayTally(line, endOfDay);
     }
   }
   business.reviewed = true;
@@ -101,13 +106,47 @@ export function reviewBusiness(town, business) {
   }
   writeFreightRows(town, business, shipments);
 
-  // 6. dividends, then closing
+  // 6. dividends from cash above its reserve (days of running costs), then closing
   const dividends = SETTINGS.dividends;
-  if (business.owner && business.cash > dividends.buffer) {
-    pay(town, business.id, business.owner, (business.cash - dividends.buffer) * dividends.share, 'dividends');
+  const reserve = dividends.reserveDays * runningCostPerDay(town, business);
+  business.reserve = reserve;
+  if (business.owner && business.cash > reserve) {
+    const paid = (business.cash - reserve) * chanceThisCheckIn(dividends.sharePerDay);
+    pay(town, business.id, business.owner, paid, 'dividends');
   }
   considerClosing(town, business);
   for (const line of business.lines) {
     line.status = statusOf(town, line, staffOf(town, line));
+  }
+}
+
+/**
+ * Adds a line's check-in tallies to its day's, and when the day's last check-in is in, makes them yesterday's
+ * (line.lastRound, for the card): the totals of what adds up (sold, made, exported, revenue, waste), and the figures as
+ * they stood at the end of the day for the rest.
+ *
+ * @param {ProductionLine} line - the line
+ * @param {boolean} endOfDay - whether the check-in just folded was the day's last
+ * @returns {void}
+ */
+function addToDayTally(line, endOfDay) {
+  if (!line.dayTally) {
+    line.dayTally = {};
+  }
+  const tally = line.dayTally;
+  for (const field of DAY_TOTAL_FIELDS) {
+    tally[field] = (tally[field] || 0) + (line[field] || 0);
+  }
+  tally.inputWasteT = tally.inputWasteT || {};
+  for (const key in line.inputWasteT || {}) {
+    tally.inputWasteT[key] = (tally.inputWasteT[key] || 0) + line.inputWasteT[key];
+  }
+  for (const field of DAY_LAST_FIELDS) {
+    tally[field] = line[field];
+  }
+  tally.outputStock = { ...line.outputStock };
+  if (endOfDay) {
+    line.lastRound = tally;
+    line.dayTally = {};
   }
 }

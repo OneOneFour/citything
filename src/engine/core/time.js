@@ -1,0 +1,137 @@
+// time.js: The economy's time in real days (stage 2b). Every amount in config/ is per day: a wage, a rent, what a
+// person eats, what a line makes, a chance of something happening. The economy CHECKS IN a few times a day (a check-in
+// is what the code calls a round: everyone is reviewed once), every economy.roundStreetMinutes street minutes, so
+// checkInsPerDay() = 1,440 ÷ that (4: every 6 street hours). A check-in does its share of the day:
+//   - money moves a share at a time (a $96-a-day wage is $24 a check-in);
+//   - things change hands only whole: unitsDue turns a daily rate into whole units at particular check-ins, so the
+//     units over the days add up to the rate, with nothing rounded and nothing stored;
+//   - a chance per day becomes a chance per check-in, a step per day a step per check-in, a period in hours a count of
+//     check-ins.
+// Round r covers street minutes r × roundStreetMinutes up to the next, so the economy's day (r ÷ checkInsPerDay) is
+// always the street clock's day.
+
+import { SETTINGS } from './config.js';
+import { hashText } from './util.js';
+
+/** Street minutes in a day. */
+export const DAY_MINUTES = 1440;
+
+/**
+ * How many check-ins (rounds) there are in a day.
+ *
+ * @returns {number} 1,440 ÷ economy.roundStreetMinutes (4)
+ */
+export function checkInsPerDay() {
+  return DAY_MINUTES / SETTINGS.economy.roundStreetMinutes;
+}
+
+/**
+ * The share of a day one check-in does.
+ *
+ * @returns {number} 1 ÷ checkInsPerDay (0.25)
+ */
+export function dayShare() {
+  return SETTINGS.economy.roundStreetMinutes / DAY_MINUTES;
+}
+
+/**
+ * The day a round falls in (day 0 is the town's first).
+ *
+ * @param {number} round - a round number
+ * @returns {number} the day
+ */
+export function dayOfRound(round) {
+  return Math.floor(round / checkInsPerDay());
+}
+
+/**
+ * Which check-in of its day a round is (0 is the one starting at midnight).
+ *
+ * @param {number} round - a round number
+ * @returns {number} from 0 to checkInsPerDay − 1
+ */
+export function checkInOfDay(round) {
+  return round % checkInsPerDay();
+}
+
+/**
+ * The round a town starts on, so its first check-in lines up with the street clock's starting hour (street.startHour
+ * must be a whole number of check-ins after midnight).
+ *
+ * @returns {number} the first round's number (1 for a 06:00 start with 6-hour check-ins)
+ */
+export function firstRound() {
+  const minutes = SETTINGS.street.startHour * 60;
+  const round = minutes / SETTINGS.economy.roundStreetMinutes;
+  if (!Number.isInteger(round)) {
+    throw new Error(`settings.jsonc: street.startHour (${SETTINGS.street.startHour}) must fall on a check-in ` +
+      `(a multiple of ${SETTINGS.economy.roundStreetMinutes / 60} hours)`);
+  }
+  return round;
+}
+
+/**
+ * A chance per day as a chance per check-in: the chance that makes it happen with that chance over a whole day.
+ *
+ * @param {number} chancePerDay - from 0 to 1
+ * @returns {number} the chance per check-in: 1 − (1 − p)^(1 ÷ checkInsPerDay)
+ */
+export function chanceThisCheckIn(chancePerDay) {
+  if (chancePerDay >= 1) {
+    return 1;
+  }
+  return 1 - Math.pow(1 - chancePerDay, dayShare());
+}
+
+/**
+ * A step per day (a price rising by up to 20% a day) as a step per check-in: the step that, repeated at every check-in
+ * of a day, comes to the day's step.
+ *
+ * @param {number} stepPerDay - e.g. 0.2 for 20%
+ * @returns {number} the step per check-in
+ */
+export function stepThisCheckIn(stepPerDay) {
+  return Math.pow(1 + stepPerDay, dayShare()) - 1;
+}
+
+/**
+ * A period in hours as a number of check-ins, at least one.
+ *
+ * @param {number} hours - street hours
+ * @returns {number} check-ins
+ */
+export function checkInsIn(hours) {
+  return Math.max(1, Math.round(hours * 60 / SETTINGS.economy.roundStreetMinutes));
+}
+
+/**
+ * A number of days as a number of check-ins.
+ *
+ * @param {number} days - days
+ * @returns {number} check-ins (at least one)
+ */
+export function checkInsInDays(days) {
+  return Math.max(1, Math.round(days * checkInsPerDay()));
+}
+
+/**
+ * THE DUE RULE: how many whole units of a daily rate fall due at a check-in. Units due by the end of check-in s are
+ * floor(rate × (s + 1) ÷ S + offset), where S is checkInsPerDay and offset (0 to 1) comes from a hash of the key, so
+ * each person or building has its own timing; the units due at s are that less the units due by the end of s − 1. Over
+ * any run of check-ins they add up to the rate over the run to within one unit, and over the days exactly.
+ *
+ * @param {number} ratePerDay - units a day (0 or more)
+ * @param {number} round - the check-in (round number)
+ * @param {string} key - whose and what (e.g. 'n14|hunger'), for the offset
+ * @returns {number} whole units due at this check-in
+ */
+export function unitsDue(ratePerDay, round, key) {
+  if (!(ratePerDay > 0)) {
+    return 0;
+  }
+  const perCheckIn = ratePerDay * dayShare();
+  const offset = hashText(key) / 4294967296;
+  const byEnd = Math.floor(perCheckIn * (round + 1) + offset + 1e-9);
+  const byStart = Math.floor(perCheckIn * round + offset + 1e-9);
+  return Math.max(0, byEnd - byStart);
+}

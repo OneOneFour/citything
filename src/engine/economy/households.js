@@ -16,6 +16,7 @@ import { appeal, choose } from './choice.js';
 import { affordableHomes, distinctPlaces, homeCostARound, roomyPlaces } from './homes.js';
 import { removePeopleRows } from './trip-table.js';
 import { tripFeel } from './travel.js';
+import { chanceThisCheckIn, checkInsIn, checkInsPerDay, dayShare } from '../core/time.js';
 
 // --- the cost of living, and leaving town
 
@@ -29,27 +30,29 @@ import { tripFeel } from './travel.js';
 export function livingCost(household) {
   const budget = household.shopping && household.shopping.budget;
   if (budget) {
-    return Math.max(1, budget.fixed + budget.basic);
+    // rent and bills are a day's; the must-meet shopping was for one check-in
+    return Math.max(1, budget.fixed + budget.basic / dayShare());
   }
   return 40;
 }
 
 /**
- * The chance a round that an out-of-work household leaves town: migration.leaving.chance × (savings shortfall)^power,
- * where the shortfall is 1 − savings ÷ (cushionRounds of living), never less than minChance, and higher if it's
- * discontented. So it stays small while savings last and rises quickly as they run out.
+ * The chance at a check-in that an out-of-work household leaves town: the check-in's share of migration.leaving
+ * chancePerDay × (savings shortfall)^power, where the shortfall is 1 − savings ÷ (cushionDays of living), never less
+ * than minChancePerDay, and higher if it's discontented. So it stays small while savings last and rises quickly as they
+ * run out.
  *
  * @param {Household} household - an out-of-work household
- * @returns {number} the chance of leaving this round
+ * @returns {number} the chance of leaving at this check-in
  */
 export function leaveChance(household) {
   const leaving = SETTINGS.migration.leaving;
   // a discontented household (contentment under 50%) is up to discontentBoost more likely to go
   const discontent = leaving.discontentBoost * Math.max(0, 0.5 - (household.contentment ?? 1)) / 0.5;
-  const savingsCover = wealth(household) / (leaving.cushionRounds * livingCost(household));
+  const savingsCover = wealth(household) / (leaving.cushionDays * livingCost(household));
   const shortfall = Math.min(1, Math.max(0, 1 - savingsCover));
-  const chance = leaving.chance * Math.pow(shortfall, leaving.power);
-  return Math.max(leaving.minChance, chance) * (1 + discontent);
+  const chancePerDay = Math.max(leaving.minChancePerDay, leaving.chancePerDay * Math.pow(shortfall, leaving.power));
+  return Math.min(1, chanceThisCheckIn(chancePerDay) * (1 + discontent));
 }
 
 /**
@@ -64,14 +67,16 @@ export function leaveChance(household) {
 export function maybeLeaveForWork(town, household) {
   const leaving = SETTINGS.migration.leaving;
   const outOfWork = !hasWork(town, household) && !isOwner(town, household);
-  if (!outOfWork || household.unempRounds <= leaving.graceRounds) {
+  if (!outOfWork || household.unempRounds <= checkInsIn(leaving.graceHours)) {
     return false;
   }
   if (town.rng() >= leaveChance(household)) {
     return false;
   }
-  const savingsRounds = Math.round(wealth(household) / livingCost(household));
-  leaveTown(town, household, `out of work for ${household.unempRounds} days, with ${savingsRounds} days of savings`,
+  const savingsDays = Math.round(wealth(household) / livingCost(household));
+  const hoursOut = Math.round(household.unempRounds * 24 / checkInsPerDay());
+  const outFor = hoursOut >= 48 ? `${Math.round(hoursOut / 24)} days` : `${hoursOut} hours`;
+  leaveTown(town, household, `out of work for ${outFor}, with ${savingsDays} days of savings`,
     'to look for work elsewhere');
   return true;
 }
@@ -124,7 +129,7 @@ export function leaveTown(town, household, why, logWhy) {
 // --- jobs
 
 /**
- * A person out of work looks for a job: with jobFindChance a round, they take the best-paid of the open jobs they look
+ * A person out of work looks for a job: with jobFindChancePerDay (its share at each check-in), they take the best-paid of the open jobs they look
  * at (up to OPTIONS_LOOKED_AT; ties: the first listed).
  *
  * @param {Town} town - the simulation state
@@ -133,7 +138,7 @@ export function leaveTown(town, household, why, logWhy) {
  */
 export function lookForWork(town, person) {
   const openJobs = jobsLookedAt(town, person);
-  if (!openJobs.length || town.rng() >= SETTINGS.migration.jobFindChance) {
+  if (!openJobs.length || town.rng() >= chanceThisCheckIn(SETTINGS.migration.jobFindChancePerDay)) {
     return false;
   }
   const employer = bestPaid(openJobs);
@@ -452,7 +457,8 @@ export function valueForMoney(town, place) {
 
 /**
  * Newcomers: jobs pull people in, at most one household a round (a single or a couple, drawn from the mix), and only
- * when there is both an open job and a free home. Each open job has arriveChance a round of drawing one in. It moves
+ * when there is both an open job and a free home. Each open job has arriveChancePerDay of drawing one in (its share at
+ * each check-in), up to mostPerCheckIn newcomers at a check-in. It moves
  * into the empty unit with enough bedrooms and the best quality for what it costs (rent + bills), among those its new
  * wage can afford; one adult takes the best-paid open job, a second looks for work like anyone else. If every home is
  * full while there are jobs, landlords see that as unmet demand.
@@ -461,6 +467,24 @@ export function valueForMoney(town, place) {
  * @returns {Household|null} the newcomer, if one came
  */
 export function arrivals(town) {
+  let last = null;
+  for (let tries = 0; tries < SETTINGS.migration.mostPerCheckIn; tries++) {
+    const newcomer = arriveOne(town);
+    if (!newcomer) {
+      break;
+    }
+    last = newcomer;
+  }
+  return last;
+}
+
+/**
+ * One try at a newcomer arriving (see arrivals).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {Household|null} the newcomer, if one came
+ */
+function arriveOne(town) {
   const migration = SETTINGS.migration;
   const openJobs = vacancies(town);
   if (!openJobs.length) {
@@ -477,7 +501,7 @@ export function arrivals(town) {
   for (const line of openJobs) {
     jobCount += openJobsOn(town, line);
   }
-  if (town.rng() >= 1 - Math.pow(1 - migration.arriveChance, jobCount)) {
+  if (town.rng() >= 1 - Math.pow(1 - chanceThisCheckIn(migration.arriveChancePerDay), jobCount)) {
     return null;
   }
   const makeup = drawHouseholdMakeup(town);

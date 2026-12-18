@@ -6,7 +6,6 @@
   "footprint": [2, 3],
   "names": ["Diner", "Grill", "Canteen", "Taco stand", "Pizzeria"],
   "icons": ["🍔", "🥩", "🥘", "🌮", "🍕"],
-  "openingCost": 900,
   "opensBySelf": true,
   "qualities": ["good", "enhanced"],
   "lines": [

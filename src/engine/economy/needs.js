@@ -26,6 +26,7 @@ import {
   BUSINESS_TYPES, GOODS, HOME_TYPES, NEEDS_CONFIG, QUALITY_KEYS, RECIPES, isLocalOnly, isUtilityGood, lineAdds,
   propertiesLabel, qualityIndex, qualityLabel, unitSpecOf,
 } from '../core/config.js';
+import { checkInsPerDay, unitsDue } from '../core/time.js';
 
 export const HOUSEHOLD_MIX = NEEDS_CONFIG.households.mix;
 export const HOUSEHOLD_KINDS = Object.keys(HOUSEHOLD_MIX);
@@ -333,7 +334,7 @@ for (const need of NEEDS) {
   checkCounts(need.counts, where + ', counts');
   if (need.for !== FOR_PERSON && need.for !== FOR_HOME) configError(`${where}: "for" must be "person" or "home"`);
   checkAmount(need);
-  if (need.per !== 'round' && need.per !== 'week') configError(`${where}: per must be "round" or "week"`);
+  if (need.per !== 'day' && need.per !== 'week') configError(`${where}: per must be "day" or "week"`);
   if (need.feeds !== 'basic' && need.feeds !== 'contentment') configError(`${where}: feeds must be "basic" or "contentment"`);
   if (typeof need.level !== 'number') configError(`${where}: needs a level`);
   if (need.metBy != null && need.metBy !== 'home') configError(`${where}: metBy can only be "home"`);
@@ -672,8 +673,8 @@ export function homeNeedAmounts(home, unit) {
  * The rates of a household's wants: for each of its people in turn, each need bought in the planner, with its amount for
  * that person per its period (and as a rate a round). What they actually want this round is drawn from these
  * (drawTodaysWants). Needs without an unlock are always on; the rest unlock and grow, person by person:
- *   a need becomes POSSIBLE for a person once the household has lived here afterRounds, earns at least minIncome a round
- *   (8-round average), and the always-on needs on the levels below are met: units had ÷ wanted ≥ levelsMetAt, smoothed
+ *   a need becomes POSSIBLE for a person once the household has lived here afterDays, earns at least minIncome a day
+ *   (its average), and the always-on needs on the levels below are met: units had ÷ wanted ≥ levelsMetAt, smoothed
  *   and averaged over its people (level 0 by basic wellbeing). It then stays possible for that person (this records
  *   the unlock day on the person).
  *   Its STRENGTH starts at exposure.start (people in starting households: 1) and grows by exposure.perUnit for each
@@ -689,7 +690,8 @@ export function homeNeedAmounts(home, unit) {
  */
 export function todaysWants(town, household) {
   const levelFill = Object.entries(household.levelFill || {});
-  const livedHere = town.round - household.since;
+  // days lived here (since is a round number)
+  const livedHere = (town.round - household.since) / checkInsPerDay();
   const income = household.incomeEMA || 0;
   const list = [];
   for (const personId of household.members) {
@@ -702,7 +704,7 @@ export function todaysWants(town, household) {
         const levelsBelowMet = levelFill.every(function ([level, fill]) {
           return +level >= need.level || fill >= UNLOCKING.levelsMetAt;
         });
-        if (livedHere >= unlock.afterRounds && income >= unlock.minIncome && levelsBelowMet) {
+        if (livedHere >= unlock.afterDays && income >= unlock.minIncome && levelsBelowMet) {
           person.unlocked[need.key] = town.round;
         }
       }
@@ -737,34 +739,18 @@ export function wantRowKey(personId, needKey) {
 }
 
 /**
- * A whole number drawn from a rate: the whole part always, plus one more with the fraction as its chance (1.3 is 1,
- * or 2 three times in ten). A whole rate draws nothing from the random numbers.
+ * Works out one person's wants at this check-in, in whole units, from their rates a day (needs.jsonc amounts are rates:
+ * a weekly amount is spread over its 7 days): each need's units due at this check-in by the due rule (core/time.js),
+ * timed by the person and the need. Each need is worked out once, in need order, except that a need worked out from
+ * others waits for them: a share (each cuisine) is handed some of its base need's units (meals out) by chance, and one
+ * need less another (home cooking) is worked out from theirs.
  *
- * @param {number} rate - the rate, 0 or more
- * @param {function(): number} rng - random numbers in [0, 1)
- * @returns {number} a whole number
+ * @param {Object<string, number>} rates - the person's rate a day for each need bought in the planner, by need key
+ * @param {function(string, number): number} wholeDue - the whole units due now of a need at a rate a day
+ * @param {function(): number} rng - random numbers in [0, 1) (only for handing a need's units to its shares)
+ * @returns {Object<string, number>} this check-in's whole amount of each, by need key
  */
-export function wholeFromRate(rate, rng) {
-  const whole = Math.floor(rate + 1e-9);
-  const fraction = rate - whole;
-  if (fraction > 1e-9 && rng() < fraction) {
-    return whole + 1;
-  }
-  return whole;
-}
-
-/**
- * Draws one person's wants for this round, in whole units, from their rates a round (needs.jsonc amounts are rates: a weekly
- * amount is spread over its 7 days). Each need is drawn once, in need order, except that a need worked out from others
- * waits for them: a share (each cuisine) is drawn after its base need (meals out), and if the shares drawn come to more
- * than the base drawn, the extra is dropped at random, a unit at a time; one need less another (home cooking) is
- * worked out from their draws.
- *
- * @param {Object<string, number>} rates - the person's rate a round for each need bought in the planner, by need key
- * @param {function(): number} rng - random numbers in [0, 1)
- * @returns {Object<string, number>} this round's whole amount of each, by need key
- */
-function drawPersonWants(rates, rng) {
+function drawPersonWants(rates, wholeDue, rng) {
   const drawn = {};
 
   /**
@@ -784,13 +770,15 @@ function drawPersonWants(rates, rng) {
     } else if (isObject && amount.need != null) {
       drawn[key] = Math.max(0, draw(amount.need) - draw(amount.minus));
     } else {
-      drawn[key] = wholeFromRate(rates[key] || 0, rng);
+      drawn[key] = wholeDue(key, rates[key] || 0);
     }
     return drawn[key];
   }
 
   /**
-   * Draws every share of one need, after the need itself, then drops units at random while they come to more than it.
+   * Works out every share of one need from the need itself: each unit of it due now goes to one of its shares (or to
+   * none) with the chance of that share's rate ÷ the need's rate (scaled down if together they come to more), so the
+   * shares come due only with their need and add up to their own rates over time.
    *
    * @param {string} baseKey - the need they're shares of
    * @returns {void}
@@ -798,21 +786,30 @@ function drawPersonWants(rates, rng) {
   function drawShares(baseKey) {
     const base = draw(baseKey);
     const shares = SHARES_OF[baseKey];
-    let total = 0;
+    const baseRate = rates[baseKey] || 0;
+    let chanceTotal = 0;
+    const chances = shares.map(function (need) {
+      let chance = 0;
+      if (baseRate > 0) {
+        chance = (rates[need.key] || 0) / baseRate;
+      }
+      chanceTotal += chance;
+      return chance;
+    });
+    const scale = chanceTotal > 1 ? 1 / chanceTotal : 1;
     for (const need of shares) {
-      drawn[need.key] = wholeFromRate(rates[need.key] || 0, rng);
-      total += drawn[need.key];
+      drawn[need.key] = 0;
     }
-    while (total > base) {
-      let pick = Math.floor(rng() * total);
-      for (const need of shares) {
-        if (pick < drawn[need.key]) {
-          drawn[need.key]--;
+    for (let unit = 0; unit < base; unit++) {
+      let pick = rng();
+      for (let i = 0; i < shares.length; i++) {
+        const chance = chances[i] * scale;
+        if (pick < chance) {
+          drawn[shares[i].key]++;
           break;
         }
-        pick -= drawn[need.key];
+        pick -= chance;
       }
-      total--;
     }
   }
 
@@ -823,10 +820,10 @@ function drawPersonWants(rates, rng) {
 }
 
 /**
- * What a household's people want this round, in whole units: each person's wants drawn from their rates (the rows of
- * this roundsWants), once a round per person, in member order, from the town's random numbers. The draw is kept on the
- * person (wantsToday, wantsRound), so asking again the same round gives the same wants and draws nothing more. Every row
- * is then a round's want: a weekly want missed this round doesn't carry over.
+ * What a household's people want at this check-in, in whole units: each person's units due of each want (the rows of
+ * todaysWants, rates a day), once a check-in per person, in member order. It is kept on the person (wantsToday,
+ * wantsRound), so asking again at the same check-in gives the same wants. A want missed at its check-in doesn't carry
+ * over.
  *
  * @param {Town} town - the simulation state
  * @param {object} household - the household
@@ -845,7 +842,10 @@ export function drawTodaysWants(town, household, rates) {
         personRates[row.key] = row.rate;
       }
     }
-    person.wantsToday = drawPersonWants(personRates, town.rng);
+    const round = town.round;
+    person.wantsToday = drawPersonWants(personRates, function (key, rate) {
+      return unitsDue(rate, round, personId + '|' + key);
+    }, town.rng);
     person.wantsRound = town.round;
   }
   return rates.map(function (row) {
@@ -988,7 +988,7 @@ export function amountInWords(need) {
   }
   if (amount.shareOf != null) {
     const base = NEED_BY_KEY[amount.shareOf];
-    const weekly = need.per === 'week' && base.per === 'round' ? ' × 7' : '';
+    const weekly = need.per === 'week' && base.per === 'day' ? ' × 7' : '';
     const others = SHARES_OF[amount.shareOf].filter(other => other !== need).map(needPhrase);
     const shared = others.length ? ` (scaled down with ${others.join(', ')} if together they come to more)` : '';
     return `their liking for ${ATTITUDES[amount.attitude].label} × their ${needPhrase(base)}${weekly} ${per}${shared}`;

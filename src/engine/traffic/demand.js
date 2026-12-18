@@ -56,12 +56,12 @@ export function streetDraw(text) {
  *
  * @param {string} personId - the person
  * @param {number} day - the street day
- * @param {{place: string, purpose: string, perRound: number}} visit - the visit, from the trip table
+ * @param {{place: string, purpose: string, perDay: number}} visit - the visit, from the trip table
  * @returns {number} trips today
  */
 export function visitsToday(personId, day, visit) {
-  const whole = Math.floor(visit.perRound);
-  const fraction = visit.perRound - whole;
+  const whole = Math.floor(visit.perDay);
+  const fraction = visit.perDay - whole;
   let count = whole;
   if (fraction > 0 && streetDraw(personId + '|' + day + '|' + visit.purpose + '|' + visit.place) < fraction) {
     count++;
