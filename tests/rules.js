@@ -301,8 +301,34 @@ function checkTravelRules() {
   check(choice !== cafe, 'a cut-off place should not be chosen');
 }
 
+/**
+ * Rule (whole units): a line whose staff make part of a unit a round carries the part over, so a joiner who makes 0.8
+ * of a chair a round finishes one in the next round.
+ *
+ * @returns {void}
+ */
+function checkPartUnitsCarryOver() {
+  const town = settledTown();
+  const bench = C.actions.workshop(town, 'standard').lines[0];
+  const joiner = C.people(town).find(person => person.job && person.job !== bench.id);
+  joiner.job = bench.id;
+  joiner.wb = 0.8;
+  joiner.commuteMinutes = 0;
+  bench.wanted = 1;
+  C.planCapacity(town, bench);
+  check(bench.capT === 0 && bench.capWork > 0.5, `one joiner should make part of a chair a round, not ${bench.capWork}`);
+  let made = 0;
+  for (let round = 0; round < 3; round++) {
+    C.startRound(town);
+    C.reviewBusiness(town, bench.business);
+    made += bench.made || 0;
+  }
+  check(made >= 2, `in 3 rounds at 0.8 a round the joiner should finish 2 chairs, not ${made}`);
+}
+
 checkWageRule();
 checkPriceRule();
+checkPartUnitsCarryOver();
 checkClosingRule();
 checkSoldOutSendsToNext();
 checkHomeRules();
@@ -315,4 +341,4 @@ if (failures) {
   console.log(`${failures} of ${checks} rule checks failed`);
   process.exit(1);
 }
-console.log(`OK: ${checks} rule checks: the wage rule raises while a job stays open and cuts while losing money; the price rule goes up when sold out and down when under-used, never below cost; only a business in debt can close; a sold-out seller sends the buyer on and counts them; upkeep, outside owners and repairs follow the home rules; newcomers need an open job and a free home; exporters export what's left as far as the trucks allow; inputs are topped up to the stock target; lateness and unreachable places work.`);
+console.log(`OK: ${checks} rule checks: part-made units carry over; the wage rule raises while a job stays open and cuts while losing money; the price rule goes up when sold out and down when under-used, never below cost; only a business in debt can close; a sold-out seller sends the buyer on and counts them; upkeep, outside owners and repairs follow the home rules; newcomers need an open job and a free home; exporters export what's left as far as the trucks allow; inputs are topped up to the stock target; lateness and unreachable places work.`);

@@ -9,21 +9,25 @@
 
 import {
   BUSINESS_TYPES, GOODS, HOMES, HOME_TYPES, NEED_BY_KEY, ROLES, SETTINGS, SHOP_GOODS, WORLD, actions, affordableWage,
-  amountInWords, basicLevel, buildingUpkeep, closingChance, commuteMinutes, countsInWords, currentStock, educationLabel,
+  amountInWords, basicLevel, buildingUpkeep, closingChance, commuteMinutes, countsInWords, educationLabel,
   expectedSales, exportPrice, freeHomes, hasWork, homeAmounts, homeCostARound, householdWages, households,
   isExporter, isStorable, isUtilityGood, leaveChance, linesMaking, listByQuality, livingCost, maxWorkersOf,
   membersOf, outOfWorkCount, productOf, qualityIndex, recipeOf, repairCost, residentOf, residentsOf, staffOf,
-  staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth,
+  staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth, isMaterial,
+  isUtility, lateness, materialOf, staffWork,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
-  face, facts, goodIcon, goodIconWithMark, goodName, link, minutesText, money, nameOf, needBar,
+  face, facts, goodBadge, goodIcon, goodIconWithMark, goodName, link, minutesText, money, nameOf, needBar,
   percentPrecise, percentText, plural, priceText, qualityChip, qualityName, shareColor, shortNumber, signedMoney,
   statusLine, tiles, unitsOf,
 } from './format.js';
 import { isVisible } from './relations.js';
 import { selectById } from './selection.js';
 import { bindTabs, tabbedCard } from './tabs.js';
+
+// a worker is "new" for this many rounds after starting
+const NEW_ROUNDS = 5;
 
 // whether the "Earlier" decisions are open, kept across redraws
 let earlierOpen = false;
@@ -159,7 +163,46 @@ function partyLink(id) {
 }
 
 /**
- * A ledger of a node's last round: every payment in and out, by category and other party, and the net.
+ * Payments merged into one row per category: the other party named when there are at most two, otherwise counted
+ * ("16 households"), biggest category first.
+ *
+ * @param {Array<{category: string, other: string, amount: number}>} payments - payments by category and other party
+ * @returns {Array<{category: string, parties: string, amount: number}>} one row per category
+ */
+function groupByCategory(payments) {
+  const byCategory = new Map();
+  for (const payment of payments) {
+    if (payment.amount < 0.005) {
+      continue;
+    }
+    if (!byCategory.has(payment.category)) {
+      byCategory.set(payment.category, { category: payment.category, others: [], amount: 0 });
+    }
+    const group = byCategory.get(payment.category);
+    group.others.push(payment.other);
+    group.amount += payment.amount;
+  }
+  const groups = [];
+  for (const group of byCategory.values()) {
+    let parties = group.others.map(partyLink).join(', ');
+    if (group.others.length > 2) {
+      const kinds = new Set(group.others.map(id => (app.town.byId[id] || {}).kind));
+      let word = 'parties';
+      if (kinds.size === 1 && kinds.has('household')) {
+        word = 'households';
+      } else if (kinds.size === 1 && kinds.has('firm')) {
+        word = 'businesses';
+      }
+      parties = `${group.others.length} ${word}`;
+    }
+    groups.push({ category: group.category, parties, amount: group.amount });
+  }
+  groups.sort((a, b) => b.amount - a.amount);
+  return groups;
+}
+
+/**
+ * A ledger of a node's last round: its payments in and out, one row per category, and the net.
  *
  * @param {object} node - any node
  * @returns {string} the HTML
@@ -167,17 +210,11 @@ function partyLink(id) {
 function roundLedger(node) {
   const payments = lastRoundPayments(node);
   const rows = [];
-  for (const payment of payments.moneyIn) {
-    if (payment.amount < 0.005) {
-      continue;
-    }
-    rows.push(`<tr><td>${payment.category}</td><td>${partyLink(payment.other)}</td><td class="num"><span style="color:var(--good)">+${money(payment.amount)}</span></td></tr>`);
+  for (const group of groupByCategory(payments.moneyIn)) {
+    rows.push(`<tr><td>${group.category}</td><td>${group.parties}</td><td class="num"><span style="color:var(--good)">+${money(group.amount)}</span></td></tr>`);
   }
-  for (const payment of payments.moneyOut) {
-    if (payment.amount < 0.005) {
-      continue;
-    }
-    rows.push(`<tr><td>${payment.category}</td><td>${partyLink(payment.other)}</td><td class="num">−${money(payment.amount)}</td></tr>`);
+  for (const group of groupByCategory(payments.moneyOut)) {
+    rows.push(`<tr><td>${group.category}</td><td>${group.parties}</td><td class="num">−${money(group.amount)}</td></tr>`);
   }
   let net = 0;
   for (const payment of payments.moneyIn) {
@@ -475,33 +512,84 @@ function debugButtons(business) {
 }
 
 /**
- * A line's staff: each worker with their wellbeing (their speed), their commute and how late it makes them, and the
- * jobs it still has open.
+ * The town's payments and shipments of its last whole round (or of the round so far, before one has finished), for a
+ * line's ledger and store.
+ *
+ * @returns {{transfers: Array<object>, goods: Array<object>}} the round's record
+ */
+function lastRoundRecord() {
+  const town = app.town;
+  if (town.lastRoundTransfers && town.lastRoundTransfers.length) {
+    return { transfers: town.lastRoundTransfers, goods: town.lastRoundGoods || [] };
+  }
+  return { transfers: town.transfers || [], goods: town.goods || [] };
+}
+
+/**
+ * A line's workers: a slot for each job up to its crew cap (filled = staff, outline = an open job, faded = a job it
+ * isn't hiring for); a row per worker (their name, linked to their household's card, a face for their wellbeing, their
+ * speed and commute, "new" for the first rounds); open jobs; and what each worker makes a round.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
  */
-function lineWorkers(line) {
+function staffBlock(line) {
   const town = app.town;
   const staff = staffOf(town, line);
-  const rows = staff.map(function (person) {
-    const commute = commuteMinutes(town, person);
+  const crewCap = maxWorkersOf(line);
+  const wanted = Math.max(line.wanted || 0, staff.length);
+  const slots = [];
+  for (let i = 0; i < crewCap; i++) {
+    let kind = 'closed';
+    let title = 'not hiring for this job';
+    if (i < staff.length) {
+      kind = 'on';
+      title = 'filled';
+    } else if (i < wanted) {
+      kind = 'open';
+      title = 'open: hiring';
+    }
+    slots.push(`<span class="slot ${kind}" title="${title}"></span>`);
+  }
+  const rows = staff.map(function (worker) {
+    let newTag = '';
+    if (worker.jobSince != null && town.round - worker.jobSince <= NEW_ROUNDS) {
+      newTag = ' <span class="new">new</span>';
+    }
+    const onTime = lateness(town, worker);
     let commuteText = 'can’t get there';
+    const commute = commuteMinutes(town, worker);
     if (Number.isFinite(commute)) {
       commuteText = `${minutesText(commute)} commute`;
+      if (onTime < 0.995) {
+        commuteText += `, ${percentText(1 - onTime)} of the day lost`;
+      }
     }
-    const since = person.jobSince != null ? ` · since round ${person.jobSince}` : '';
-    return `<li><span class="face" title="wellbeing ${percentText(person.wb)}">${face(person.wb)}</span><span class="nm">${link(person.household)}</span><span class="muted">${person.name} · speed ${percentText(staffSpeed(person.wb))} · ${commuteText}${since}</span></li>`;
-  });
-  let open = '';
-  if (line.wanted > staff.length) {
-    open = facts([`${line.wanted - staff.length} more wanted, offering ${money(line.wage)} a round.`]);
+    return `<li><span class="face" title="wellbeing ${percentText(worker.wb)}">${face(worker.wb)}</span><span class="nm">${link(worker.household)}${newTag}</span><span class="muted">${worker.name} · speed ${percentText(staffSpeed(worker.wb))} · ${commuteText}</span></li>`;
+  }).join('');
+  const hiringRows = [];
+  for (let i = staff.length; i < wanted; i++) {
+    hiringRows.push(`<li class="hiring"><span class="face">🪧</span><span class="nm">Now hiring</span><span class="muted">${money(line.wage)} a round</span></li>`);
   }
-  const cap = facts([`Wage ${money(line.wage)} a round · crew cap ${maxWorkersOf(line)}`]);
-  if (!rows.length) {
-    return cap + facts(['No staff.']) + open;
+  const recipe = recipeOf(line);
+  const product = productOf(line);
+  let perWorkerText = '';
+  if (staff.length && recipe.labour > 0) {
+    const efficiency = line.eff ?? 1;
+    const perWorker = efficiency / recipe.labour;
+    const total = Math.min(staff.length * perWorker, line.profile.maxOutput);
+    perWorkerText = facts([`Each makes <b>${shortNumber(perWorker)}</b> ${plural(GOODS[product].unit)} a round at ${percentText(efficiency)} efficiency (${shortNumber(1 / recipe.labour)} at 100%) · ${staff.length} × ${shortNumber(perWorker)} = <b>${shortNumber(total)}</b> a round, before lateness`]);
   }
-  return cap + `<ul class="people">${rows.join('')}</ul>` + open;
+  let list = '';
+  if (rows || hiringRows.length) {
+    list = `<ul class="wk">${rows}${hiringRows.join('')}</ul>`;
+  }
+  let slotsTitle = `${staff.length} of ${crewCap} possible`;
+  if (wanted > staff.length) {
+    slotsTitle += `; hiring ${wanted - staff.length}`;
+  }
+  const wage = facts([`Wage ${money(line.wage)} a round · crew cap ${crewCap}`]);
+  return `<div class="staff"><span class="lab">👷 ${roleTitle(line)}</span><span class="slots" title="${slotsTitle}">${slots.join('')}</span><b>${staff.length}/${crewCap}</b></div>${wage}${list}${perWorkerText}`;
 }
 
 /**
@@ -516,9 +604,11 @@ function lineVisitors(line) {
   const good = productOf(line);
   const last = lastRoundOf(line);
   const regulars = households(town).filter(household => Object.values(household.usual || {}).includes(line.id));
-  const lines = [
-    `Last round: ${unitsOf(last.servedT || 0, good)} sold, ${shortNumber(last.unmetT || 0)} turned away`,
-  ];
+  let awayText = '';
+  if ((last.unmetT || 0) > 0.05) {
+    awayText = ` · <span class="bad">${shortNumber(last.unmetT)} turned away</span>`;
+  }
+  const lines = [`Customers last round: <b>${unitsOf(last.servedT || 0, good)}</b> sold${awayText}`];
   if (SHOP_GOODS.includes(good)) {
     let names = regulars.slice(0, 8).map(household => link(household.id)).join(', ');
     if (regulars.length > 8) {
@@ -530,88 +620,609 @@ function lineVisitors(line) {
 }
 
 /**
- * A line's production: its recipe per unit at its efficiency, its efficiency and why, what it can make this round and
- * what limits it, and what it made, offered and sold in the last round.
+ * The arrows from a recipe's input boxes to its efficiency gauge.
+ *
+ * @param {number} inputCount - how many input boxes
+ * @returns {string} the SVG
+ */
+function flowArrows(inputCount) {
+  const height = Math.max(1, inputCount) * 34;
+  const width = 30;
+  const middle = height / 2;
+  const curves = [];
+  for (let i = 0; i < inputCount; i++) {
+    const y = 17 + i * 34;
+    curves.push(`<path d="M2 ${y} C ${width * 0.6} ${y}, ${width * 0.4} ${middle}, ${width - 4} ${middle}" />`);
+  }
+  return `<svg class="fa" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4">${curves.join('')}</g><path d="M${width - 7} ${middle - 4} L${width - 1} ${middle} L${width - 7} ${middle + 4}" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`;
+}
+
+/**
+ * The efficiency gauge: green from 80%, amber from 60%, red below.
+ *
+ * @param {number} efficiency - staff speed × the input quality factor
+ * @returns {string} the HTML
+ */
+function efficiencyGauge(efficiency) {
+  const title = 'Efficiency: every input and worker-round a unit takes is divided by this. It is staff speed × the input quality factor.';
+  return ringGauge(efficiency, 'efficiency', title, shareColor(efficiency, 0.6));
+}
+
+/**
+ * What makes up a line's efficiency, drawn: its staff's speed (their faces) × the quality of the material it uses
+ * against the quality its recipe expects (the worst ingredient counts).
+ *
+ * @param {ProductionLine} line - the line as of a round (lastRoundOf, or itself)
+ * @returns {string} the HTML
+ */
+function efficiencyBreakdown(line) {
+  const staff = staffOf(app.town, line);
+  const speed = line.speed ?? 1;
+  const parts = [];
+  let faces = '👷';
+  if (staff.length) {
+    faces = staff.map(worker => face(worker.wb)).join('');
+  }
+  parts.push(`<span class="ef" title="Staff speed: each worker's wellbeing is the share of a worker-round they get done">${faces} <b>${percentText(speed)}</b></span>`);
+  const material = materialOf(recipeOf(line));
+  const items = (line.ingredientFactors || []).filter(item => item.mostly);
+  let worst = null;
+  if (items.length > 1) {
+    worst = items[0];
+    for (const item of items) {
+      if (item.factor < worst.factor) {
+        worst = item;
+      }
+    }
+  }
+  /**
+   * One ingredient's chip: the quality it mostly uses → the quality it expects, and its factor.
+   *
+   * @param {object} item - {expected, mostly, factor}
+   * @returns {string} the HTML
+   */
+  function chip(item) {
+    const differs = item.mostly !== item.expected;
+    let title = `${qualityName(item.expected)} ${GOODS[material].label.toLowerCase()}: uses mostly ${qualityName(item.mostly)}`;
+    if (worst === item) {
+      title += ' · the worst ingredient, so it sets the factor';
+    }
+    let expectedChip = '';
+    if (differs) {
+      expectedChip = `<span class="muted">→</span>${qualityChip(item.expected)}`;
+    }
+    return `<span class="ef${worst === item ? ' worst' : ''}" title="${title}">${goodIcon(material)} ${qualityChip(item.mostly)}${expectedChip} <b>${percentText(item.factor)}</b></span>`;
+  }
+  if (items.length === 1) {
+    parts.push(chip(items[0]));
+  } else if (items.length > 1) {
+    parts.push(`<span class="efl">worst of ${items.map(chip).join(' ')}</span>`);
+  }
+  return `<div class="effk">${parts.join('<span class="x">×</span>')}<span class="x">=</span><b class="eftot">${percentText(line.eff ?? speed)}</b></div>`;
+}
+
+/**
+ * A line's recipe over its last round, drawn: a box for each input (what it used, filled to the share of the round's
+ * planned use it had; a material gets one box per ingredient; power and water show the building's meter) → the
+ * efficiency gauge → the output box (made, or for a service sold, last round); then what makes up efficiency.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML
+ */
+function recipeFlow(line) {
+  const last = lastRoundOf(line);
+  const recipe = recipeOf(line);
+  const product = productOf(line);
+  const made = last.made || 0;
+  const efficiency = Math.max(1e-9, last.eff ?? 1);
+  const meter = line.business.lastMeter || {};
+  const inputs = [];
+  for (const good of Object.keys(recipe.inputs)) {
+    if (isMaterial(good)) {
+      for (const ingredient of recipe.ingredients) {
+        if (ingredient.good === good) {
+          inputs.push({ good, ingredient });
+        }
+      }
+    } else {
+      inputs.push({ good, ingredient: null });
+    }
+  }
+  const shortages = [];
+  const boxes = inputs.map(function ({ good, ingredient }) {
+    let perUnitAmount = recipe.inputs[good];
+    let quality = null;
+    let label = GOODS[good].label.toLowerCase();
+    let key = good;
+    if (ingredient) {
+      perUnitAmount = ingredient.amount;
+      quality = ingredient.quality;
+      label = `${qualityName(quality)} ${GOODS[good].label.toLowerCase()}`;
+      key = good + '|' + quality;
+    }
+    perUnitAmount /= efficiency;
+    const used = perUnitAmount * made;
+    let share = (last.supplyShare || {})[key] ?? 1;
+    let unitWord = plural(GOODS[good].unit);
+    if (GOODS[good].unit === 'unit') {
+      unitWord = '';
+    }
+    let title = `${unitsOf(perUnitAmount, good)} of ${label} a ${GOODS[product].unit} × ${shortNumber(made)} · it had ${percentText(share)} of the round's planned use`;
+    let shown = used;
+    if (isUtilityGood(good)) {
+      share = 1;
+      const reading = meter[good];
+      if (reading && reading.billed > 1e-9) {
+        shown = reading.used;
+        title = `${shortNumber(reading.used)} of ${label} used by the building, ${shortNumber(reading.billed)} billed: the meter rounds up to whole units once a round`;
+        unitWord = `billed ${shortNumber(reading.billed)}`;
+      }
+    }
+    const short = share < 0.995;
+    if (short) {
+      shortages.push(`${goodIconWithMark(good, quality)} ${percentText(share)}`);
+    }
+    return `<div class="ib${short ? ' short' : ''}" title="${title}"><span class="ibf" style="width:${share * 100}%"></span>${goodBadge(good, quality)}<b>${shortNumber(shown)}</b><small>${unitWord}</small></div>`;
+  }).join('');
+  let qualityChipHtml = '';
+  if (line.quality) {
+    qualityChipHtml = `<span class="otc">${qualityChip(line.quality)}</span>`;
+  }
+  let shortText = '';
+  if (shortages.length) {
+    shortText = `<p class="shortwhy">⚠️ Short of inputs: it had ${shortages.join(' · ')} of what the round's plan needed</p>`;
+  }
+  let madeWord = 'made last round';
+  if (!isStorable(product)) {
+    madeWord = 'sold last round (made to order)';
+  }
+  return `<div class="flow"><div class="ins">${boxes}</div>${flowArrows(inputs.length)}${efficiencyGauge(last.eff ?? 1)}<span class="fa1">→</span>
+    <div class="ob" title="${madeWord}"><span class="ot">×${shortNumber(made)} ${goodBadge(product, null)}</span>${qualityChipHtml}<small>${madeWord}</small></div></div>
+    ${efficiencyBreakdown(last)}${shortText}`;
+}
+
+/**
+ * The capacity bar for this round: what the line put on sale (made into stock, or offered to order), what it could make
+ * and its output cap; underneath, the chain from its staff to what it could make (staff at 100% × speed × time at
+ * work after commutes × input quality), and its plan.
+ *
+ * @param {ProductionLine} line - the production line (just reviewed)
+ * @returns {string} the HTML
+ */
+function capacityBar(line) {
+  const town = app.town;
+  const recipe = recipeOf(line);
+  const product = productOf(line);
+  const staff = staffOf(town, line);
+  const outputCap = line.profile.maxOutput;
+  let put = line.offered || 0;
+  let putWord = 'offered, made to order';
+  if (isStorable(product)) {
+    put = line.made || 0;
+    putWord = 'made into stock';
+  }
+  const couldMake = Math.min(outputCap, line.capT || 0);
+  /**
+   * A width on the bar for some units, as a percentage of the output cap.
+   *
+   * @param {number} units - the units
+   * @returns {number} the width, 0–100
+   */
+  function widthOf(units) {
+    return Math.max(0, Math.min(100, units / outputCap * 100));
+  }
+  let chain = '';
+  if (staff.length && recipe.labour > 0) {
+    const atFull = staff.length / recipe.labour;
+    const work = staffWork(town, line);
+    let speeds = 0;
+    for (const person of staff) {
+      speeds += staffSpeed(person.wb);
+    }
+    const onTime = speeds > 0 ? work.work / speeds : 1;
+    const chips = [`<span class="ef" title="Its staff at 100%">👷 <b>${shortNumber(atFull)}</b></span>`];
+    chips.push(`<span class="ef" title="Staff speed (their wellbeing)">⚙️ <b>${percentText(line.speed ?? 1)}</b></span>`);
+    if (onTime < 0.995) {
+      chips.push(`<span class="ef short" title="The share of the working day left after long commutes">🚶 <b>${percentText(onTime)}</b></span>`);
+    }
+    if ((line.qualityF ?? 1) < 0.995 || (line.qualityF ?? 1) > 1.005) {
+      chips.push(`<span class="ef" title="Input quality factor">${goodIcon(materialOf(recipe) || product)} <b>${percentText(line.qualityF ?? 1)}</b></span>`);
+    }
+    let result = `<b class="eftot">${shortNumber(couldMake)}</b>`;
+    if (line.limitBy === 'outputCap') {
+      result += ' <span class="muted">(its output cap)</span>';
+    }
+    chain = `<div class="effk chain">${chips.join('<span class="x">×</span>')}<span class="x">=</span>${result}<span class="muted">could make</span></div>`;
+  }
+  let staffWord = plural(roleName(line));
+  if (staff.length === 1) {
+    staffWord = roleName(line);
+  }
+  let planText = `Plans ${shortNumber(line.plan || 0)} this round for expected sales of ${shortNumber(expectedSales(line))}`;
+  if (isExporter(line) && !isUtility(line) && line.exportPays !== false) {
+    planText = `Makes all it can this round: exporting pays (the gateway takes what the town doesn't buy)`;
+  } else if (isStorable(product)) {
+    planText += ` and ${percentPrecise(SETTINGS.production.planMargin)} more, less the ${shortNumber(Math.max(0, (line.onSaleStart || 0) - (line.made || 0)))} it held, never past its store's ${shortNumber(storageCap(line.profile, product))}`;
+  } else {
+    planText += ` and ${percentPrecise(SETTINGS.production.planMargin)} more; ${shortNumber(unitsOnSale(line))} still on sale (what isn't sold by its next review is lost)`;
+  }
+  return `<h4 class="lh">This round</h4><div class="cap"><div class="capbar" aria-hidden="true"><span class="now" style="width:${widthOf(couldMake)}%"></span><span class="made" style="width:${widthOf(put)}%"></span></div>
+    <div class="capkey"><span><i class="sw made"></i><b>${shortNumber(put)}</b> ${putWord}</span><span><i class="sw now"></i><b>${shortNumber(couldMake)}</b> could make <small>(${staff.length} ${staffWord})</small></span><span><i class="sw max"></i><b>${shortNumber(outputCap)}</b> output cap</span></div>
+    ${chain}</div>${facts([planText])}`;
+}
+
+/**
+ * A little person, for the supply and demand panel: filled if served, hollow and dashed if turned away.
+ *
+ * @param {boolean} served - whether they were served
+ * @returns {string} the SVG
+ */
+function personIcon(served) {
+  return `<svg class="pp${served ? '' : ' away'}" viewBox="0 0 12 18" aria-hidden="true"><circle cx="6" cy="4" r="3"/><path d="M6 7 L6 12 M2 9.5 L10 9.5 M6 12 L2.5 17 M6 12 L9.5 17"/></svg>`;
+}
+
+/**
+ * Supply and demand over the last round, drawn: units on sale (crossed out if unsold and lost, or thrown away) against
+ * customers (filled if served, hollow if turned away), with what went abroad.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML
+ */
+function supplyDemand(line) {
+  const last = lastRoundOf(line);
+  if (!line.lastRound) {
+    return '';
+  }
+  const product = productOf(line);
+  const onSale = last.onSaleStart || 0;
+  const exported = last.exportT || 0;
+  const soldInTown = Math.max(0, (last.servedT || 0) - exported);
+  const away = last.unmetT || 0;
+  let lost = last.wasteT || 0;
+  let lostWord = 'thrown away over its store’s cap';
+  if (!isStorable(product)) {
+    lost = last.unsoldT || 0;
+    lostWord = 'unsold and lost';
+  }
+  const biggest = Math.max(onSale, soldInTown + away + exported);
+  const perIcon = [1, 2, 5, 10, 20, 50, 100].find(size => biggest / size <= 12) || 200;
+  /**
+   * How many icons stand for some units.
+   *
+   * @param {number} units - the units
+   * @returns {number} the icon count
+   */
+  function iconCount(units) {
+    return Math.round(units / perIcon);
+  }
+  const unitIcons = [];
+  for (let i = 0; i < iconCount(onSale); i++) {
+    const crossed = i >= iconCount(onSale) - iconCount(lost);
+    unitIcons.push(`<span class="ui${crossed ? ' waste' : ''}">${goodIcon(product)}</span>`);
+  }
+  const people = [];
+  for (let i = 0; i < iconCount(soldInTown); i++) {
+    people.push(personIcon(true));
+  }
+  for (let i = 0; i < iconCount(exported); i++) {
+    people.push('<span class="ui">🌍</span>');
+  }
+  for (let i = 0; i < iconCount(away); i++) {
+    people.push(personIcon(false));
+  }
+  const none = '<span class="muted">—</span>';
+  const supplyNotes = [`<b>${shortNumber(onSale)}</b> on sale`];
+  if (lost > 0.05) {
+    supplyNotes.push(`<span class="bad">${shortNumber(lost)} ${lostWord}</span>`);
+  }
+  const demandNotes = [`<b>${shortNumber(soldInTown)}</b> sold in town`];
+  if (exported > 0.05) {
+    demandNotes.push(`${shortNumber(exported)} exported`);
+  }
+  if (away > 0.05) {
+    demandNotes.push(`<span class="bad">${shortNumber(away)} turned away</span>`);
+  }
+  let perIconText = '';
+  if (perIcon > 1) {
+    perIconText = ` · each icon = ${perIcon}`;
+  }
+  return `<h4 class="lh">Supply and demand <small class="muted">last round${perIconText}</small></h4>
+    <div class="sd"><div><div class="sdh">Supply</div><div class="icons">${unitIcons.join('') || none}</div><div class="sdb">${supplyNotes.join(' · ')}</div></div>
+    <div><div class="sdh">Demand</div><div class="icons">${people.join('') || none}</div><div class="sdb">${demandNotes.join(' · ')}</div></div></div>`;
+}
+
+/**
+ * One line's part of the Workers + Visitors tab: its staff and open jobs (its customers follow, lineVisitors).
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML
+ */
+function lineWorkers(line) {
+  return staffBlock(line);
+}
+
+/**
+ * One line's part of the Production tab: its last round's recipe drawn (inputs → efficiency → output), this round's
+ * capacity and plan, and last round's supply and demand.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
  */
 function lineProduction(line) {
-  const recipe = recipeOf(line);
-  const good = productOf(line);
-  const efficiency = line.eff ?? 1;
-  const inputs = Object.keys(recipe.inputs).map(function (input) {
-    return `${shortNumber(recipe.inputs[input] / Math.max(1e-9, efficiency))} ${goodIcon(input)}`;
-  });
-  const labour = `${shortNumber(recipe.labour / Math.max(1e-9, efficiency))} worker-rounds`;
-  const recipeText = `A unit takes ${[labour, ...inputs].join(' + ')} at ${percentText(efficiency)} efficiency.`;
-  const gauge = ringGauge(efficiency, 'efficiency', 'Every input and worker-round a unit takes is divided by this: staff speed × the input quality factor.', shareColor(efficiency, 0.6));
-  const why = facts([
-    `Efficiency = staff speed ${percentText(line.speed ?? 1)} × input quality ${percentText(line.qualityF ?? 1)}`,
-  ]);
-  let limit = 'its staff';
-  if (line.limitBy === 'outputCap') {
-    limit = 'its output cap';
-  } else if (line.limitBy && line.limitBy !== 'labour') {
-    limit = `its ${line.limitBy}`;
-  }
-  const last = lastRoundOf(line);
-  const now = [
-    `This round: can make ${unitsOf(line.capT || 0, good)} (limited by ${limit}; output cap ${shortNumber(line.profile.maxOutput)}), plans ${shortNumber(line.plan || 0)} for expected sales of ${shortNumber(expectedSales(line))}`,
-  ];
-  if (isStorable(good)) {
-    now.push(`Made ${unitsOf(line.made || 0, good)} into stock at its review; ${shortNumber(currentStock(line))} on sale now`);
-  } else {
-    now.push(`${shortNumber(unitsOnSale(line))} of ${shortNumber(line.offered || 0)} still on sale (made to order; what isn't sold by its next review is lost)`);
-  }
-  const lastLines = [];
+  let lastRound = '';
   if (line.lastRound) {
-    let made = `made ${shortNumber(last.made || 0)}`;
-    if (!isStorable(good)) {
-      made = `offered ${shortNumber(last.offered || 0)}, sold ${shortNumber(last.made || 0)}, ${shortNumber(last.unsoldT || 0)} unsold`;
-    }
-    let exports = '';
-    if (last.exportT) {
-      exports = `, exported ${shortNumber(last.exportT)}`;
-    }
-    lastLines.push(`Last round: ${made}, ${shortNumber(last.servedT || 0)} sold in all${exports}, ${shortNumber(last.unmetT || 0)} turned away, ${shortNumber(last.wasteT || 0)} thrown away`);
+    lastRound = `<h4 class="lh">Last round</h4>${recipeFlow(line)}`;
   }
-  const meter = line.business.lastMeter || {};
-  const bills = Object.keys(meter).map(utility => `${goodIcon(utility)} ${shortNumber(meter[utility].billed)} for ${money(meter[utility].cost)}`);
-  if (bills.length) {
-    lastLines.push(`Power and water billed for the building last round: ${bills.join(', ')}`);
-  }
-  return `<p class="facts">${recipeText}</p><div class="gauges">${gauge}</div>` + why + facts(now) + facts(lastLines);
+  return lastRound + capacityBar(line) + supplyDemand(line);
 }
 
 /**
- * A line's money: its price and why, its unit cost part by part, its wage and what it could afford, and its profit.
+ * A line's price, with its trend over the last rounds (and what exporting would bring, for an exporter), and what the
+ * price is doing and why.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
  */
-function lineFinances(line) {
-  const town = app.town;
-  const good = productOf(line);
-  const unit = GOODS[good].unit;
-  const lines = [`Price ${priceText(line.price)} a ${unit}${line.priceWhy ? ': ' + line.priceWhy.toLowerCase() : ''}`];
+function priceLine(line) {
+  const product = productOf(line);
+  const history = line.ph || [];
+  let before = line.price;
+  if (history.length > 1) {
+    before = history[0];
+  }
+  const rounds = Math.max(1, history.length - 1);
+  const change = line.price / before - 1;
+  let arrow = `<span class="muted" title="steady over ${rounds} rounds">→</span>`;
+  if (change >= 0.01) {
+    arrow = `<span class="up" title="+${percentText(change)} over ${rounds} rounds">⇧</span>`;
+  } else if (change <= -0.01) {
+    arrow = `<span class="dn" title="−${percentText(-change)} over ${rounds} rounds">⇩</span>`;
+  }
+  let exportText = '';
+  if (isExporter(line)) {
+    exportText = ` <span class="muted">· the gateway pays ${priceText(exportPrice(app.town, product, line.quality))}</span>`;
+  }
+  const lines = [];
+  if (line.priceWhy) {
+    lines.push(line.priceWhy + '.');
+  }
   if (line.cost) {
     const parts = Object.entries(line.cost.parts).map(([part, value]) => `${part} ${priceText(value)}`);
     lines.push(`Unit cost ${priceText(line.cost.total)} (${parts.join(', ')}) × (1 + markup ${percentPrecise(line.profile.markup)}) = target ${priceText(line.target ?? line.cost.total)}`);
   }
-  if (isExporter(line)) {
-    lines.push(`The gateway pays ${priceText(exportPrice(town, good, line.quality))} a ${unit} for exports`);
-  }
-  const most = affordableWage(town, line);
+  const most = affordableWage(app.town, line);
   let affordText = '';
   if (isFinite(most)) {
     affordText = `; it could afford up to ${money(most)}`;
   }
   lines.push(`Wage ${money(line.wage)} a round${affordText}`);
-  if (line.business.lines.length > 1) {
-    lines.push(`This line's profit: ${signedMoney(line.profitEMA || 0)} a round (recent average)`);
+  return `<div class="pline"><span class="lab">Price</span><b>${priceText(line.price)}</b><span>/ ${goodIconWithMark(product, line.quality)}</span>${arrow}${exportText}</div>` + facts(lines);
+}
+
+/**
+ * A line's ledger for the town's last round, from the round's payments and shipments that name it: what it bought
+ * (units and $, in town or from outside), wages, haulage, what it sold (in town or exported), and net.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML
+ */
+function lineLedger(line) {
+  const town = app.town;
+  const record = lastRoundRecord();
+  const product = productOf(line);
+  const moneyIn = {};
+  const moneyOut = {};
+  const unitsIn = {};
+  const unitsOut = { town: 0, world: 0 };
+  /**
+   * Adds an amount to one side of a row, by whether the other party is the outside world.
+   *
+   * @param {object} table - moneyIn, moneyOut or unitsIn
+   * @param {string} key - the row
+   * @param {string} otherId - the other party's id
+   * @param {number} amount - $ or units
+   * @returns {void}
+   */
+  function add(table, key, otherId, amount) {
+    if (!table[key]) {
+      table[key] = { town: 0, world: 0 };
+    }
+    table[key][otherId === 'world' ? 'world' : 'town'] += amount;
   }
-  return facts(lines);
+  for (const transfer of record.transfers) {
+    if (transfer.from === line.id) {
+      add(moneyOut, transfer.cat, transfer.to, transfer.amt);
+    }
+    if (transfer.to === line.id) {
+      add(moneyIn, transfer.cat, transfer.from, transfer.amt);
+    }
+  }
+  for (const shipment of record.goods) {
+    if (shipment.good === 'labour') {
+      continue;
+    }
+    if (shipment.to === line.id) {
+      add(unitsIn, shipment.good, shipment.from, shipment.units);
+    }
+    if (shipment.from === line.id && shipment.good === product) {
+      unitsOut[shipment.to === 'world' ? 'world' : 'town'] += shipment.units;
+    }
+  }
+  /**
+   * Both sides of a row added together.
+   *
+   * @param {{town: number, world: number}|undefined} entry - the row
+   * @returns {number} the total
+   */
+  function total(entry) {
+    return entry ? entry.town + entry.world : 0;
+  }
+  const rows = [];
+  let spent = 0;
+  for (const good of Object.keys(recipeOf(line).inputs)) {
+    const paid = total(moneyOut[good]);
+    if (paid < 0.005) {
+      continue;
+    }
+    spent += paid;
+    const units = unitsIn[good] || { town: 0, world: 0 };
+    const where = [];
+    if (units.town > 0.005) {
+      where.push(`${shortNumber(units.town)} in town`);
+    }
+    if (units.world > 0.005) {
+      where.push(`${shortNumber(units.world)} from outside`);
+    }
+    rows.push(`<tr><td>${rows.length ? '' : 'bought'}</td><td>${goodIconWithMark(good, null)} ${unitsOf(total(units), good)} <small class="muted">${where.join(', ')}</small></td><td class="num">−${money(paid)}</td></tr>`);
+  }
+  const wages = total(moneyOut.wages);
+  if (wages > 0) {
+    rows.push(`<tr><td>wages</td><td>👷 ${staffOf(town, line).length}</td><td class="num">−${money(wages)}</td></tr>`);
+  }
+  const haulage = total(moneyOut.haulage);
+  if (haulage > 0) {
+    spent += haulage;
+    rows.push(`<tr><td>haulage</td><td>🚚 ${shortNumber(haulage / WORLD.localHaulagePrice)} truckloads</td><td class="num">−${money(haulage)}</td></tr>`);
+  }
+  const sales = moneyIn[product] || { town: 0, world: 0 };
+  let split = '';
+  if (unitsOut.world > 0.05) {
+    split = ` <small class="muted">${shortNumber(unitsOut.town)} in town, ${shortNumber(unitsOut.world)} exported</small>`;
+  }
+  rows.push(`<tr><td>sold</td><td>${goodIconWithMark(product, line.quality)} ${unitsOf(unitsOut.town + unitsOut.world, product)}${split}</td><td class="num">+${money(total(sales))}</td></tr>`);
+  const net = total(sales) - wages - spent;
+  rows.push(`<tr class="net"><td>net</td><td></td><td class="num">${signedMoney(net)}</td></tr>`);
+  let note = '';
+  if (line.business.lines.length > 1) {
+    note = facts([`This line's profit: ${signedMoney(line.profitEMA || 0)} a round (recent average)`]);
+  }
+  return `<h4 class="lh">Last round</h4><table class="ledger">${rows.join('')}</table>${note}`;
+}
+
+/**
+ * One line's part of the Finances tab: its price and why, and its ledger for the last round.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML
+ */
+function lineFinances(line) {
+  return priceLine(line) + lineLedger(line);
+}
+
+/**
+ * A stock level against its cap, as a small bar and "120 / 300".
+ *
+ * @param {number} units - units in stock
+ * @param {number} cap - the storage cap
+ * @returns {string} the HTML
+ */
+function stockLevel(units, cap) {
+  let width = 0;
+  if (cap > 0) {
+    width = Math.max(0, Math.min(100, units / cap * 100));
+  }
+  return `<span class="capbar stockbar" aria-hidden="true"><span class="now" style="width:${width}%"></span></span> <b>${shortNumber(units)}</b> <span class="muted">/ ${shortNumber(cap)}</span>`;
+}
+
+/**
+ * A store's rows for a table of what's kept: one row with its total against its cap (a bar), then one row for each
+ * quality it holds.
+ *
+ * @param {string} label - the HTML for the total row's name
+ * @param {string} title - a hover title for the total row
+ * @param {string} good - the good
+ * @param {Object<string, number>} store - the inventory it is kept in
+ * @param {number} cap - the most it can hold
+ * @returns {string} the HTML rows
+ */
+function storeRows(label, title, good, store, cap) {
+  const held = listByQuality(store, good).filter(part => part.units > 0.005);
+  let total = 0;
+  for (const part of held) {
+    total += part.units;
+  }
+  const rows = [`<tr><td title="${title}">${label}</td><td class="num">${stockLevel(total, cap)}</td></tr>`];
+  for (const part of held) {
+    if (part.quality) {
+      rows.push(`<tr class="kq"><td>${qualityChip(part.quality)}</td><td class="num">${unitsOf(part.units, good)}</td></tr>`);
+    }
+  }
+  return rows.join('');
+}
+
+/**
+ * A line's stores: what it holds now of its output and each input against its building's storage caps (a bar each, by
+ * quality); then last round's goods: delivered, made, sold and thrown away; and what a change of quality threw away.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML
+ */
+function lineStock(line) {
+  const recipe = recipeOf(line);
+  const product = productOf(line);
+  const kept = [];
+  if (isStorable(product)) {
+    kept.push(storeRows(`${goodBadge(product, null)} ${GOODS[product].label}`, 'What it made and hasn’t sold yet', product, line.outputStock, storageCap(line.profile, product)));
+  }
+  for (const good of Object.keys(recipe.inputs)) {
+    if (isUtilityGood(good) || !isStorable(good)) {
+      continue;
+    }
+    kept.push(storeRows(`${goodBadge(good, null)} ${GOODS[good].label} <small class="muted">(input)</small>`, 'An input: it fills its store each round, so what’s left after the round is its cap', good, line.inputStock, storageCap(line.profile, good)));
+  }
+  let keptHtml = '';
+  if (kept.length) {
+    keptHtml = `<table class="ledger kept">${kept.join('')}</table>`;
+  }
+  const notes = [];
+  if (!isStorable(product)) {
+    notes.push(`Keeps no ${GOODS[product].label.toLowerCase()}: a service, made to order (${shortNumber(unitsOnSale(line))} still on sale this round).`);
+  }
+  if (kept.length > (isStorable(product) ? 1 : 0)) {
+    notes.push('Each round it buys its inputs for the round and fills its store, so what’s left after the round is its building’s storage cap.');
+  }
+  if (line.qualityChangeLoss) {
+    const loss = line.qualityChangeLoss;
+    const parts = loss.parts.map(part => `${shortNumber(part.units)} ${goodName(part.good, part.quality)}`);
+    notes.push(`Round ${loss.round}: changed from ${qualityName(loss.from)} to ${qualityName(loss.to)} and threw away ${parts.join(', ') || 'nothing'}.`);
+  }
+
+  // last round's goods
+  const record = lastRoundRecord();
+  const delivered = new Map();
+  for (const shipment of record.goods) {
+    if (shipment.to !== line.id || shipment.good === 'labour' || isUtilityGood(shipment.good)) {
+      continue;
+    }
+    const key = shipment.good + '|' + (shipment.quality || '');
+    const entry = delivered.get(key) || { good: shipment.good, quality: shipment.quality || null, town: 0, world: 0 };
+    entry[shipment.from === 'world' ? 'world' : 'town'] += shipment.units;
+    delivered.set(key, entry);
+  }
+  const rows = [];
+  for (const entry of delivered.values()) {
+    const where = entry.world > 0.005 && entry.town > 0.005 ? 'in town and from outside' : (entry.world > 0.005 ? 'from outside' : 'in town');
+    rows.push(`<tr><td>${rows.length ? '' : 'delivered'}</td><td>${goodBadge(entry.good, entry.quality)} ${goodName(entry.good, entry.quality)} <small class="muted">${where}</small></td><td class="num">${unitsOf(entry.town + entry.world, entry.good)}</td></tr>`);
+  }
+  const last = lastRoundOf(line);
+  if (line.lastRound) {
+    const madeWord = isStorable(product) ? 'made' : 'made to order';
+    rows.push(`<tr><td>${madeWord}</td><td>${goodBadge(product, line.quality)} ${goodName(product, line.quality)}</td><td class="num">${unitsOf(last.made || 0, product)}</td></tr>`);
+    rows.push(`<tr><td>sold</td><td></td><td class="num">${unitsOf(last.servedT || 0, product)}</td></tr>`);
+    if ((last.wasteT || 0) > 0.05) {
+      rows.push(`<tr><td>thrown away</td><td class="bad">over its store’s cap</td><td class="num bad">${unitsOf(last.wasteT, product)}</td></tr>`);
+    }
+    for (const good in last.inputWasteT || {}) {
+      if (last.inputWasteT[good] > 0.005) {
+        rows.push(`<tr><td>thrown away</td><td class="bad">${GOODS[good].label.toLowerCase()} over its store’s cap</td><td class="num bad">${unitsOf(last.inputWasteT[good], good)}</td></tr>`);
+      }
+    }
+  }
+  let lastHtml = '';
+  if (rows.length) {
+    lastHtml = `<h4 class="lh">Last round</h4><table class="ledger stock">${rows.join('')}</table>`;
+  }
+  return `<h4 class="lh">In store now</h4>${keptHtml}${facts(notes)}${lastHtml}`;
 }
 
 /**
@@ -629,42 +1240,6 @@ function moneyBlock(business) {
   const owner = business.owner === 'world' ? 'an outside company' : nameOf(business.owner);
   const note = facts([`Pays ${percentPrecise(SETTINGS.dividends.share)} of its cash above ${money(SETTINGS.dividends.buffer)} to its owner (${owner}) each round. Inputs bought and not used yet count as stock, not cost.`]);
   return keyNumbers + note + '<h4 class="lh">Last round</h4>' + roundLedger(business);
-}
-
-/**
- * A line's stores: its output stock and each input it keeps, against its storage caps and its stock target, and what
- * a change of quality threw away.
- *
- * @param {ProductionLine} line - the production line
- * @returns {string} the HTML
- */
-function lineStock(line) {
-  const recipe = recipeOf(line);
-  const good = productOf(line);
-  const rows = [];
-  if (isStorable(good)) {
-    rows.push(`<tr><td>${goodIcon(good)} ${GOODS[good].label} (its output)</td><td>${heldText(line.outputStock, good)}</td><td class="num">cap ${shortNumber(storageCap(line.profile, good))}</td></tr>`);
-  } else {
-    rows.push(`<tr><td>${goodIcon(good)} ${GOODS[good].label} (its output)</td><td>${shortNumber(unitsOnSale(line))} on sale, made to order</td><td class="num">never kept</td></tr>`);
-  }
-  for (const input in recipe.inputs) {
-    if (isUtilityGood(input) || !isStorable(input)) {
-      continue;
-    }
-    rows.push(`<tr><td>${goodIcon(input)} ${GOODS[input].label}</td><td>${heldText(line.inputStock, input)}</td><td class="num">cap ${shortNumber(storageCap(line.profile, input))}</td></tr>`);
-  }
-  const notes = ['Each round it buys its inputs for the round and fills its store: what is left after the round is its cap.'];
-  const last = lastRoundOf(line);
-  const thrown = Object.entries(last.inputWasteT || {}).filter(([, units]) => units > 0.005).map(([input, units]) => `${shortNumber(units)} ${goodIcon(input)}`);
-  if (thrown.length) {
-    notes.push(`Last round it threw away ${thrown.join(', ')} of inputs over its caps.`);
-  }
-  if (line.qualityChangeLoss) {
-    const loss = line.qualityChangeLoss;
-    const parts = loss.parts.map(part => `${shortNumber(part.units)} ${goodName(part.good, part.quality)}`);
-    notes.push(`Round ${loss.round}: changed from ${qualityName(loss.from)} to ${qualityName(loss.to)} and threw away ${parts.join(', ') || 'nothing'}.`);
-  }
-  return `<table class="ledger kept">${rows.join('')}</table>` + facts(notes);
 }
 
 /**

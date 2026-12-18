@@ -23,7 +23,8 @@ import { writeFreightRows } from './trip-table.js';
 // a line's tallies for the round, kept as its last round (line.lastRound) for the card when the next round starts
 const ROUND_FIELDS = [
   'servedT', 'unmetT', 'exportT', 'revT', 'wasteT', 'made', 'offered', 'capT', 'plan', 'speed', 'eff', 'qualityF',
-  'limitBy', 'atCap', 'inputWasteT', 'unsoldT', 'profitT',
+  'limitBy', 'atCap', 'inputWasteT', 'unsoldT', 'profitT', 'supplyShare', 'ingredientFactors', 'onSaleStart', 'staffCap',
+  'workers',
 ];
 
 /**

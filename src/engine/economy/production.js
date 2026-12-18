@@ -311,7 +311,8 @@ function noteStockValue(line, value) {
  * @param {number} units - units of the ingredient to take
  * @param {boolean} capAt1 - true when the recipe has several ingredients of the material (none counts above 1)
  * @param {boolean} commit - false to work it out without taking anything
- * @returns {{taken: number, factor: number}} units taken and their blended factor (1 if none)
+ * @returns {{taken: number, factor: number, mostly: (string|null)}} units taken, their blended factor (1 if none), and
+ *   the quality most of them were
  */
 function takeIngredient(town, line, ingredient, units, capAt1, commit) {
   const parts = listByQuality(line.inputStock, ingredient.good).filter(part => part.units > 1e-9);
@@ -328,6 +329,8 @@ function takeIngredient(town, line, ingredient, units, capAt1, commit) {
   });
   let taken = 0;
   let yieldSum = 0;
+  let mostly = null;
+  let mostlyUnits = 0;
   for (const part of parts) {
     if (taken >= units - 1e-9) {
       break;
@@ -346,12 +349,16 @@ function takeIngredient(town, line, ingredient, units, capAt1, commit) {
     }
     taken += amount;
     yieldSum += amount * factor;
+    if (amount > mostlyUnits) {
+      mostly = part.quality;
+      mostlyUnits = amount;
+    }
   }
   let factor = 1;
   if (taken > 1e-9) {
     factor = yieldSum / taken;
   }
-  return { taken, factor };
+  return { taken, factor, mostly };
 }
 
 /**
@@ -558,7 +565,8 @@ export function buyInputs(town, line) {
     } else {
       held = unitsHeld(line.inputStock, target.good, null);
     }
-    let wanted = Math.ceil(target.target - held - 1e-9);
+    // whole units: enough for the round's use, and as near a full store as whole units go without passing its cap
+    let wanted = Math.max(Math.ceil(target.use - held - 1e-9), Math.floor(target.target - held + 1e-9));
     if (wanted <= 0) {
       continue;
     }
@@ -595,7 +603,45 @@ export function buyInputs(town, line) {
   }
   line.qualityF = stockQualityFactor(town, line, line.plan);
   line.eff = line.speed * line.qualityF;
+  noteSupply(town, line);
   return deliveries;
+}
+
+/**
+ * Notes, for the card, how well a line's inputs were supplied for its round: for each storable input (each ingredient
+ * of its material), the share of the round's planned use it holds after buying (supplyShare, by good or
+ * 'good|quality'), and for each ingredient the quality most of the round's use comes from and its blended factor
+ * (ingredientFactors).
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the production line, after buying its inputs
+ * @returns {void}
+ */
+function noteSupply(town, line) {
+  const recipe = recipeOf(line);
+  line.supplyShare = {};
+  line.ingredientFactors = [];
+  for (const target of inputTargets(line)) {
+    let held;
+    let key = target.good;
+    if (target.ingredient) {
+      held = usableHeld(line, target.ingredient);
+      key = target.good + '|' + target.ingredient.quality;
+    } else {
+      held = unitsHeld(line.inputStock, target.good, null);
+    }
+    line.supplyShare[key] = target.use > 1e-9 ? Math.min(1, held / target.use) : 1;
+  }
+  const material = materialOf(recipe);
+  if (!material) {
+    return;
+  }
+  const ingredients = ingredientsOf(recipe, material);
+  for (const ingredient of ingredients) {
+    const units = Math.max(1, line.plan) * ingredient.amount / Math.max(1e-9, line.eff || 1);
+    const taken = takeIngredient(town, line, ingredient, units, ingredients.length > 1, false);
+    line.ingredientFactors.push({ expected: ingredient.quality, mostly: taken.mostly, factor: taken.factor });
+  }
 }
 
 /**
@@ -673,8 +719,10 @@ export function makeOutput(town, line) {
     useInputs(town, line, units);
     addUnits(line.outputStock, good, line.quality, units);
     line.made = units;
-    // a storable good's unfinished unit carries over, if its staff had the work to start it
-    if (line.plan > units && supported > units) {
+    line.onSaleStart = currentStock(line);
+    // a storable good's unfinished unit carries over when the line made all it could (so a joiner who makes 0.8 of a
+    // chair a round finishes one in the next round); a line that made less than it could starts afresh
+    if (units >= line.capT && supported >= line.capWork - 1e-9) {
       line.progress = Math.min(1 - 1e-9, Math.max(0, line.capWork - units));
     } else {
       line.progress = 0;
@@ -685,6 +733,7 @@ export function makeOutput(town, line) {
   const offered = wholeUnitsIn(Math.min(line.capT, line.plan, supported));
   line.onSale = offered;
   line.offered = offered;
+  line.onSaleStart = offered;
   line.made = 0;
   line.atCap = offered >= line.capT;
 }
