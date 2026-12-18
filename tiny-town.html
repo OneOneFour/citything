@@ -4420,14 +4420,22 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   // src/engine/economy/households.js
   function startHouseholdDay(town, household) {
     const home = town.byId[household.home];
+    const rough = sleepingRough(town, household);
     const met = {};
     if (household.cash < SETTINGS.savings.cashInHand) {
       withdraw(town, household, SETTINGS.savings.cashInHand - household.cash);
     }
     const amounts = homeNeedAmounts(home, unitOf(town, household));
+    if (rough) {
+      for (const key in amounts) {
+        amounts[key] = 0;
+      }
+    }
     const utilities = [];
     for (const need of NEEDS) {
-      if (need.buying === "home") {
+      if (need.buying === "home" && rough) {
+        met[need.key] = { units: 0, level: 0, quality: unitOf(town, household).quality, from: home.id };
+      } else if (need.buying === "home") {
         met[need.key] = takeShelter(town, household, home);
       } else if (need.buying === "utility") {
         const good = need.goods[0];
@@ -4691,6 +4699,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     } else {
       household.unempDays++;
     }
+    if (sleepingRough(town, household)) {
+      roughSleeperDecides(town, household);
+      return;
+    }
     if (rng() < SETTINGS.choice.reconsiderShare) {
       reconsiderShops(town, household);
       for (const person of members) {
@@ -4711,6 +4723,42 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         household,
         `out of work for ${household.unempDays} days, with ${savingsDays} days of savings`,
         "to look for work elsewhere"
+      );
+    }
+  }
+  function sleepingRough(town, household) {
+    const home = town.byId[household.home];
+    return Boolean(home && home.gone);
+  }
+  function bestHomeForHomeless(town, household) {
+    const lost = town.byId[household.home];
+    const elsewhere = freeHomes(town).filter((home) => home !== lost && !home.gone);
+    const roomy = vacantPlaces(town, elsewhere).filter((place) => hasRoomFor(place.unit, household.makeup));
+    const choices = affordableHomes(town, roomy, household.incomeEMA);
+    if (!choices.length) {
+      return null;
+    }
+    return choices.sort((a, b) => placeAppeal(town, household, b) - placeAppeal(town, household, a))[0];
+  }
+  function roughSleeperDecides(town, household) {
+    const best = bestHomeForHomeless(town, household);
+    if (best) {
+      const cost = formatPrice(homeCostADay(town, best.home, best.unit));
+      moveHome(
+        town,
+        household,
+        best,
+        `Moved to ${placeName(best.home, best.unit)} after sleeping rough (${qualityLabel(best.unit.quality)}, ${cost} a day with bills)`,
+        `${household.name} moved in after sleeping rough`
+      );
+      return;
+    }
+    if (wealth(household) < livingCost(household)) {
+      leaveTown(
+        town,
+        household,
+        "sleeping rough with no home in town free, and their money has run out",
+        "with nowhere to live and no money left"
       );
     }
   }
@@ -4951,7 +4999,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function pantryCap(town, household) {
     const unit = unitOf(town, household);
-    if (!unit) {
+    if (!unit || sleepingRough(town, household)) {
       return 0;
     }
     return unit.pantry;
@@ -7549,15 +7597,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         continue;
       }
       noteReview(pass, event, household.id, "home");
-      const lost = town.byId[event.home];
-      const elsewhere = freeHomes(town).filter((home) => home !== lost && !home.gone);
-      const roomy = vacantPlaces(town, elsewhere).filter((place) => hasRoomFor(place.unit, household.makeup));
-      const choices = affordableHomes(town, roomy, household.incomeEMA);
-      if (!choices.length) {
-        leaveTown(town, household, `${event.why} and no home in town had room for them`, "with nowhere to live");
+      const best = bestHomeForHomeless(town, household);
+      if (!best) {
+        decide(town, household, `Sleeping rough where ${town.byId[event.home].name} stood: ${event.why} and no home in town had room for them; they will take a home when one comes free, and leave town when their money runs out`);
+        log(town, `${household.name} sleeps rough: no home in town has room for them.`, "bad");
         continue;
       }
-      const best = choices.sort((a, b) => placeAppeal(town, household, b) - placeAppeal(town, household, a))[0];
       const cost = formatPrice(homeCostADay(town, best.home, best.unit));
       moveHome(
         town,
@@ -13735,7 +13780,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           where = `${link(home.id)} ${unitName(home, unit).toLowerCase()}`;
         }
         let note = `${where}, ${qualityName(unit.quality)}, ${priceText(unitRent(home, unit))}`;
-        if (home.tenure === "own") {
+        if (home.gone) {
+          note = `sleeping rough where ${home.name} stood: takes a home when one is free, leaves when the money runs out`;
+        } else if (home.tenure === "own") {
           note = `own house, ${qualityName(unit.quality)}`;
         }
         html += needBar(goodIconWithMark(need.goods[0] || "shelter", unit.quality), need.label, basicLevel(entry), note);

@@ -40,17 +40,25 @@ import { noteChosenPrice, noteHomeFreed, noteJobOpened } from './events.js';
  */
 export function startHouseholdDay(town, household) {
   const home = town.byId[household.home];
+  const rough = sleepingRough(town, household);
   const met = {};
   // keep some cash in hand while there are savings in the bank
   if (household.cash < SETTINGS.savings.cashInHand) {
     withdraw(town, household, SETTINGS.savings.cashInHand - household.cash);
   }
 
-  // first the home, then the utilities, in need order
+  // first the home, then the utilities, in need order (sleeping rough: no night, no rent and no power or water)
   const amounts = homeNeedAmounts(home, unitOf(town, household));
+  if (rough) {
+    for (const key in amounts) {
+      amounts[key] = 0;
+    }
+  }
   const utilities = [];
   for (const need of NEEDS) {
-    if (need.buying === 'home') {
+    if (need.buying === 'home' && rough) {
+      met[need.key] = { units: 0, level: 0, quality: unitOf(town, household).quality, from: home.id };
+    } else if (need.buying === 'home') {
       met[need.key] = takeShelter(town, household, home);
     } else if (need.buying === 'utility') {
       const good = need.goods[0];
@@ -489,6 +497,12 @@ export function householdDecisions(town, household) {
     household.unempDays++;
   }
 
+  // sleeping rough: take a home if one has room, or leave once the money has run out; nothing else to decide
+  if (sleepingRough(town, household)) {
+    roughSleeperDecides(town, household);
+    return;
+  }
+
   // a few households a day reconsider where they shop, eat, work and live; and a household whose trips to one of its
   // usual places have been bad (long waits, long walks) is much more likely to reconsider where it shops and eats
   if (rng() < SETTINGS.choice.reconsiderShare) {
@@ -513,6 +527,62 @@ export function householdDecisions(town, household) {
     const savingsDays = Math.round(wealth(household) / livingCost(household));
     leaveTown(town, household, `out of work for ${household.unempDays} days, with ${savingsDays} days of savings`,
       'to look for work elsewhere');
+  }
+}
+
+/**
+ * Whether a household is sleeping rough: its home was lost (demolished) and no home in town had room for it, so it
+ * stays where its home stood, with no night's shelter, rent, power or water, until it finds a home or its money runs
+ * out (step 2c-4e).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @returns {boolean} true if it is sleeping rough
+ */
+export function sleepingRough(town, household) {
+  const home = town.byId[household.home];
+  return Boolean(home && home.gone);
+}
+
+/**
+ * The home a household without one would move to: the most appealing empty unit with room for it that it can afford
+ * (or the cheapest to live in, if none is that cheap), or null if no home in town has room.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @returns {HomePlace|null} where it would move
+ */
+export function bestHomeForHomeless(town, household) {
+  const lost = town.byId[household.home];
+  const elsewhere = freeHomes(town).filter(home => home !== lost && !home.gone);
+  const roomy = vacantPlaces(town, elsewhere).filter(place => hasRoomFor(place.unit, household.makeup));
+  const choices = affordableHomes(town, roomy, household.incomeEMA);
+  if (!choices.length) {
+    return null;
+  }
+  return choices.sort((a, b) => placeAppeal(town, household, b) - placeAppeal(town, household, a))[0];
+}
+
+/**
+ * A household sleeping rough, at its daily review: it moves into a home if one has room (bestHomeForHomeless), or
+ * leaves town once its money has run out (less than a day's cost of living left).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - a household sleeping rough
+ * @returns {void}
+ */
+function roughSleeperDecides(town, household) {
+  const best = bestHomeForHomeless(town, household);
+  if (best) {
+    const cost = formatPrice(homeCostADay(town, best.home, best.unit));
+    moveHome(town, household, best,
+      `Moved to ${placeName(best.home, best.unit)} after sleeping rough (${qualityLabel(best.unit.quality)}, ${cost} a day with bills)`,
+      `${household.name} moved in after sleeping rough`);
+    return;
+  }
+  if (wealth(household) < livingCost(household)) {
+    leaveTown(town, household, 'sleeping rough with no home in town free, and their money has run out',
+      'with nowhere to live and no money left');
   }
 }
 
@@ -890,7 +960,7 @@ export function arrivals(town) {
  */
 export function pantryCap(town, household) {
   const unit = unitOf(town, household);
-  if (!unit) {
+  if (!unit || sleepingRough(town, household)) {
     return 0;
   }
   return unit.pantry;

@@ -2383,7 +2383,9 @@ function basicNeedBars(household, basics) {
         where = `${link(home.id)} ${unitName(home, unit).toLowerCase()}`;
       }
       let note = `${where}, ${qualityName(unit.quality)}, ${priceText(unitRent(home, unit))}`;
-      if (home.tenure === 'own') {
+      if (home.gone) {
+        note = `sleeping rough where ${home.name} stood: takes a home when one is free, leaves when the money runs out`;
+      } else if (home.tenure === 'own') {
         note = `own house, ${qualityName(unit.quality)}`;
       }
       html += needBar(goodIconWithMark(need.goods[0] || 'shelter', unit.quality), need.label, basicLevel(entry), note);
