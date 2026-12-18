@@ -41,9 +41,10 @@
   //                                                                  need are scaled down together if they add up to more
   //                                                                  than it, and must all be per day or all per week
   //                    {"need": "hunger", "minus": "eatingOut"}      one need's amount less another's (never below 0)
-  //                    {"perBedroom": {"poor": 3, "standard": 5, ...}}  the home's bedrooms × the amount for the home's
-  //                                                                  quality now (every quality listed)
-  //                  A trait or an attitude is only for a "person" need, perBedroom only for a "home" need, and a need
+  //                    {"fromHome": "power"}                         what the home (the household's unit) uses a day at
+  //                                                                  its quality now, as its building's file in
+  //                                                                  config/buildings writes it out under that name
+  //                  A trait or an attitude is only for a "person" need, fromHome only for a "home" need, and a need
   //                  worked out from others (shareOf, need/minus) is for the same as they are.
   //   per            "day" or "week" (a weekly need counts the last 7 days)
   //   level          Maslow-style, 1 = survival … 5 = variety: orders the weights and the unlocks. Level 0 is the basics
@@ -68,12 +69,12 @@
     // hunger: the person's portions a day, eaten at home or out
     "hunger":      {"label": "Hunger",       "for": "person", "icon": "🍲", "unit": "portion", "counts": {"tag": "food"}, "amount": {"trait": "portions"}, "per": "day",
                     "level": 1, "feeds": "basic", "mustMeet": true, "weight": 1.0, "curve": 0.3, "budgetFloor": {"tag": "homeCooked"}},
-    // power and water: per bedroom, by the home's quality now (better homes use more), in the small units of economy.jsonc.
-    // A first guess (user, 2c-1: full amounts, so big and good homes cost much more to run), meant to be retuned later.
+    // power and water: what the household's unit uses a day at its quality now (better homes use more), written out in
+    // its building's file (config/buildings), in the small units of economy.jsonc.
     "power":       {"label": "Power",        "for": "home", "icon": "⚡", "counts": {"tag": "power"},
-                    "amount": {"perBedroom": {"poor": 3, "standard": 5, "good": 7, "enhanced": 10}}, "per": "day", "level": 0, "feeds": "basic", "mustMeet": true},
+                    "amount": {"fromHome": "power"}, "per": "day", "level": 0, "feeds": "basic", "mustMeet": true},
     "water":       {"label": "Water",        "for": "home", "icon": "💧", "counts": {"tag": "water"},
-                    "amount": {"perBedroom": {"poor": 3, "standard": 5, "good": 7, "enhanced": 10}}, "per": "day", "level": 0, "feeds": "basic", "mustMeet": true},
+                    "amount": {"fromHome": "water"}, "per": "day", "level": 0, "feeds": "basic", "mustMeet": true},
     // the portions they don't eat out, cooked at home
     "homeCooking": {"label": "Home cooking", "for": "person", "icon": "🧺", "counts": {"tag": "homeCooked"}, "amount": {"need": "hunger", "minus": "eatingOut"}, "per": "day",
                     "level": 2, "feeds": "contentment", "weight": 0.3, "curve": 1.5},

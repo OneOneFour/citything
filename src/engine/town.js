@@ -13,7 +13,7 @@ import {
 import { ProductionLine, TownIndex, makeEntity } from './core/entities.js';
 import { WORLD_INDEX_NAMES, exportPrice, importPrice } from './economy/market.js';
 import {
-  households, isUtility, linesMaking, log, membersOf, people, productionLines, residences, staffOf,
+  households, isUtility, linesMaking, log, membersOf, people, productionLines, residences, staffOf, unitOf, vacantUnits,
 } from './core/queries.js';
 import { resetFlows } from './core/ledger.js';
 import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space.js';
@@ -96,7 +96,7 @@ export function createTown(seed, townKey) {
     firmsByRef[ref] = business;
   }
   for (const homeConfig of townConfig.homes) {
-    // how many households it holds comes from its home type (economy.jsonc homeTypes)
+    // how many households it holds comes from its home type (its file in config/buildings)
     const { landlord, lot, ...rest } = homeConfig;
     if ('cap' in rest) {
       throw new Error(`${where}: "${homeConfig.name}" lists a cap; leave it out, its home type sets it`);
@@ -206,7 +206,7 @@ function guessUtilityDemand(town) {
     town.svcDemand[utility] = 0;
   }
   for (const household of households(town)) {
-    const amounts = homeNeedAmounts(town.byId[household.home]);
+    const amounts = homeNeedAmounts(town.byId[household.home], unitOf(town, household));
     for (const need of NEEDS) {
       if (need.buying === 'utility') {
         town.svcDemand[need.goods[0]] += amounts[need.key] * STARTING_UTILITY_DEMAND_PER_HOUSEHOLD_USE;
@@ -292,7 +292,7 @@ function freeBusinessName(town, entry, nameCount) {
 }
 
 /**
- * Add a new business to the town, of one kind from the business catalogue (economy.jsonc businesses), with one
+ * Add a new business to the town, of one kind from the business catalogue (config/buildings), with one
  * production line for each line of its entry. Its name and icon come from its entry in turn. Every business of an
  * entry is set up the same; each draws only a taste (how much households like it beyond price and quality), unless
  * given one.
@@ -306,7 +306,7 @@ function freeBusinessName(town, entry, nameCount) {
 export function newBusiness(town, type, options) {
   const entry = BUSINESS_TYPES[type];
   if (!entry) {
-    throw new Error(`"${type}" isn't a business in the catalogue (economy.jsonc, businesses)`);
+    throw new Error(`"${type}" isn't a business in the catalogue (a business file in config/buildings)`);
   }
   town.nameUse[type] = (town.nameUse[type] || 0) + 1;
   const nameCount = town.nameUse[type];
@@ -387,35 +387,55 @@ export function homeQuality(built, condition) {
 }
 
 /**
- * Set a home's quality from what it was built to and its condition (after either changes).
+ * Set each of a home building's units' quality from what the building was built to and the unit's condition (after
+ * either changes), and the building's quality: the best of its units'.
  *
- * @param {Home} home - the home
+ * @param {Home} home - the home building
  * @returns {void}
  */
 export function setHomeQuality(home) {
-  home.quality = homeQuality(home.built, home.condition);
+  let best = 0;
+  for (const unit of home.units) {
+    unit.quality = homeQuality(home.built, unit.condition);
+    best = Math.max(best, qualityIndex(unit.quality));
+  }
+  home.quality = QUALITY_KEYS[best];
 }
 
 /**
- * Add a new home building (a house, small flats or a block of flats: one of economy.jsonc homeTypes) to the town, with
- * no landlord or price yet. It holds as many homes as its type (its cap), each with its type's bedrooms, and is drawn
- * with its type's icon unless given one.
+ * Add a new home building (a house, small flats or a block of flats: a home file in config/buildings) to the town, with
+ * no landlord or price yet. It holds its home file's units, in order (its cap is how many), each starting at the
+ * condition given, and is drawn with its type's icon unless given one.
  *
  * @param {Town} town - the simulation state
  * @param {object} details - its fields from the town file or the builder: name, homeType, tenure ('rent' or owned),
- *   and optionally built, condition, emoji, x, y
+ *   and optionally built, condition (every unit's to start with), emoji, x, y
  * @returns {Home} the new home
  */
 export function newHome(town, details) {
   const homeType = HOME_TYPES[details.homeType];
   if (!homeType) {
-    throw new Error(`"${details.homeType}" (home "${details.name}") isn't a home type in economy.jsonc homeTypes`);
+    throw new Error(`"${details.homeType}" (home "${details.name}") isn't a home type (a home file in config/buildings)`);
   }
+  const { condition, ...fields } = details;
+  let startingCondition = 1;
+  if (condition != null) {
+    startingCondition = condition;
+  }
+  const units = [];
+  homeType.units.forEach(function (unitKind, kindIndex) {
+    for (let copy = 0; copy < unitKind.count; copy++) {
+      units.push({
+        index: units.length, kind: kindIndex, bedrooms: unitKind.bedrooms, pantry: unitKind.pantry,
+        condition: startingCondition, quality: null, upkeepShare: 1,
+      });
+    }
+  });
   const flat = details.tenure === 'rent';
-  const cap = homeType.homes;
+  const cap = units.length;
   const home = town.add({
-    kind: 'residence', built: 'standard', condition: 1, emoji: homeType.icon,
-    ...details, cap, bedrooms: homeType.bedrooms, landlord: null, price: null, priceLogged: null,
+    kind: 'residence', built: 'standard', emoji: homeType.icon,
+    ...fields, cap, units, landlord: null, price: null, priceLogged: null,
     profile: { homes: cap, markup: flat ? HOMES.markupFlat : HOMES.markupHouse },
     profitEMA: 0, servedEMA: 0, capEMA: cap, unmetEMA: 0, revEMA: 0,
   });
@@ -649,21 +669,30 @@ export function newPerson(town, household, job, attitudes) {
  * starts out looking for work.
  *
  * @param {Town} town - the simulation state
- * @param {string} home - the id of the home it lives in
+ * @param {string} home - the id of the home building it lives in
  * @param {string|null} job - the id of the production line its first adult works at, or null
  * @param {number} cash - the cash it starts with
  * @param {string} [makeup] - its kind in households.mix, e.g. 'single'; drawn from the mix if not given
+ * @param {number} [unit] - the index of the unit it lives in; the building's first empty unit if not given
  * @returns {Household} the new household
  */
-export function newHousehold(town, home, job, cash, makeup) {
+export function newHousehold(town, home, job, cash, makeup, unit) {
   const householdMakeup = makeup || drawHouseholdMakeup(town);
   const size = HOUSEHOLD_MIX[householdMakeup].adults;
   const attitudes = [];
   for (let i = 0; i < size; i++) {
     attitudes.push(drawAttitudes(town));
   }
+  let unitIndex = unit;
+  if (unitIndex == null) {
+    const empty = vacantUnits(town, town.byId[home]);
+    if (!empty.length) {
+      throw new Error(`${town.byId[home].name} has no empty unit for a new household`);
+    }
+    unitIndex = empty[0].index;
+  }
   const household = town.add({
-    kind: 'household', makeup: householdMakeup, name: '', cash, home, members: [], usual: {}, away: {}, usedMost: {}, needs: {},
+    kind: 'household', makeup: householdMakeup, name: '', cash, home, unit: unitIndex, members: [], usual: {}, away: {}, usedMost: {}, needs: {},
     pantry: {}, tripScore: {},
     wb: STARTING_WELLBEING, unempDays: 0, traits: {}, since: town.day, levelFill: {}, contentment: 1,
     incomeEMA: job ? town.byId[job].wage : 0,

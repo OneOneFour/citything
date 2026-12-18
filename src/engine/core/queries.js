@@ -5,7 +5,7 @@
 // again is free. Results that callers may sort or edit (staff, vacancies, free homes) are handed out as copies. The
 // others are shared, so callers must not change them in place.
 
-import { GOODS, QUALITY_KEYS, isUtilityGood, productOf } from './config.js';
+import { GOODS, QUALITY_KEYS, averageUnitUpkeep, isUtilityGood, productOf, satisfaction, unitUpkeep } from './config.js';
 import { exportPrice, importPrice } from '../economy/market.js';
 
 export const NO_NODES = Object.freeze([]);
@@ -284,6 +284,104 @@ export function occupants(town, home) {
   });
   const living = byHome.get(home.id);
   return living ? living.length : 0;
+}
+
+/**
+ * Who lives in each unit of each home: a Map from '<home id>#<unit index>' to the household.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {Map<string, Household>} the household in each occupied unit (shared; don't edit)
+ */
+function householdsByUnit(town) {
+  return cachedQuery(town, 'householdsByUnit', function () {
+    const byUnit = new Map();
+    for (const household of households(town)) {
+      byUnit.set(household.home + '#' + household.unit, household);
+    }
+    return byUnit;
+  });
+}
+
+/**
+ * The household living in one unit of a home, if any.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Home} home - a home building
+ * @param {HomeUnit} unit - one of its units
+ * @returns {Household|null} the household living there, or null if it is empty
+ */
+export function residentOf(town, home, unit) {
+  return householdsByUnit(town).get(home.id + '#' + unit.index) || null;
+}
+
+/**
+ * A home's units nobody lives in, in order.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Home} home - a home building
+ * @returns {Array<HomeUnit>} its empty units
+ */
+export function vacantUnits(town, home) {
+  return home.units.filter(unit => !residentOf(town, home, unit));
+}
+
+/**
+ * The unit a household lives in.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @returns {HomeUnit|null} its unit, or null if it has no home
+ */
+export function unitOf(town, household) {
+  const home = town.byId[household.home];
+  if (!home || !home.units) {
+    return null;
+  }
+  return home.units[household.unit] || null;
+}
+
+/**
+ * A unit's rent a night: its building's rent (the price the pricing rule sets, for a unit of average upkeep at the
+ * building's quality) × its own upkeep ÷ the building's average (a bigger flat pays more) × its quality's satisfaction
+ * ÷ the building's quality's (a flat that has dropped below the best in its building pays less). In a building whose
+ * units are all alike, every unit pays the building's rent.
+ *
+ * @param {Home} home - a rented home building
+ * @param {HomeUnit} unit - one of its units
+ * @returns {number} the unit's rent a night, in $
+ */
+export function unitRent(home, unit) {
+  const sizeFactor = unitUpkeep(home, unit) / averageUnitUpkeep(home);
+  const qualityFactor = satisfaction(unit.quality) / satisfaction(home.quality);
+  return home.price * sizeFactor * qualityFactor;
+}
+
+/**
+ * A unit's name, for display: "Flat 3" in a building of flats; the building's own name for a house (one unit).
+ *
+ * @param {Home} home - a home building
+ * @param {HomeUnit} unit - one of its units
+ * @returns {string} e.g. 'Flat 3', or 'House 2'
+ */
+export function unitName(home, unit) {
+  if (home.units.length === 1) {
+    return home.name;
+  }
+  return `Flat ${unit.index + 1}`;
+}
+
+/**
+ * Where a household lives, for display: the building's name, and the flat in a building of flats.
+ *
+ * @param {Home} home - a home building
+ * @param {HomeUnit} unit - one of its units
+ * @returns {string} e.g. 'Elm block, flat 3', or 'House 2'
+ */
+export function placeName(home, unit) {
+  if (home.units.length === 1) {
+    return home.name;
+  }
+  return `${home.name}, flat ${unit.index + 1}`;
 }
 
 /**

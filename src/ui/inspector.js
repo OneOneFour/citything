@@ -10,7 +10,8 @@ import {
   exportPrice, freeHomes, hasWork, homeAmounts, householdWages, households, isExporter, isLocalOnly,
   isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, materialOf, maxWorkersOf, membersOf, needUnit,
   openingHours, people, peopleOutOfWork, personPosition, productOf, propertiesLabel, qualityIndex, recipeOf, staffInNow,
-  staffOf, staffSpeed, storageCap, sum, timeOfDayText, upkeepPerHome, vacancies, wealth, isStorable, madeSoFarAt, stockAt,
+  staffOf, staffSpeed, storageCap, sum, timeOfDayText, vacancies, wealth, isStorable, madeSoFarAt, stockAt,
+  HOME_TYPES, residentOf, unitName, unitOf, unitRent,
   sellsFromStock, cooksToOrder, serviceCapacity, lineVisitors, tripOf, plansOf, pantryCap,
   stockByQualityAt, listByQuality, goodsHeld, goodTotal, inventoryTotal, deliveriesFor, coverDaysOf,
   stalledMinutes, deliveriesOf, daysText, STOCKPILED_GOODS, stockpileRuleOf,
@@ -2059,14 +2060,13 @@ function wantRow(want) {
  */
 function homeNeedRows(household) {
   const town = app.town;
-  const home = town.byId[household.home];
   const needs = household.needs || {};
   return (household.needsToday || []).filter(entry => entry.buying !== 'shop').map(function (entry) {
     const need = NEED_BY_KEY[entry.key];
     const met = needs[entry.key] || { units: 0, price: 0 };
     let note = '';
     if (need.buying === 'home') {
-      note = `a ${qualityName(home.quality)} home`;
+      note = `a ${qualityName(unitOf(town, household).quality)} home`;
       if (entry.n < 0.999) {
         note = 'no night’s shelter';
       }
@@ -2287,10 +2287,9 @@ function personWantsLine(household, person) {
 function shortWhy(household, entry) {
   const town = app.town;
   const need = NEED_BY_KEY[entry.key];
-  const home = town.byId[household.home];
   const shopping = household.shopping || {};
   if (need.buying === 'home') {
-    return `a ${qualityName(home.quality)} home`;
+    return `a ${qualityName(unitOf(town, household).quality)} home`;
   }
   if (need.buying === 'utility') {
     const available = town.avail[need.goods[0]];
@@ -2380,11 +2379,16 @@ function basicNeedBars(household, basics) {
   for (const entry of basics) {
     const need = NEED_BY_KEY[entry.key];
     if (need.buying === 'home') {
-      let note = `${link(home.id)}, ${qualityName(home.quality)}, ${priceText(home.price)}`;
-      if (home.tenure === 'own') {
-        note = `own house, ${qualityName(home.quality)}`;
+      const unit = unitOf(town, household);
+      let where = link(home.id);
+      if (home.units.length > 1) {
+        where = `${link(home.id)} ${unitName(home, unit).toLowerCase()}`;
       }
-      html += needBar(goodIconWithMark(need.goods[0] || 'shelter', home.quality), need.label, basicLevel(entry), note);
+      let note = `${where}, ${qualityName(unit.quality)}, ${priceText(unitRent(home, unit))}`;
+      if (home.tenure === 'own') {
+        note = `own house, ${qualityName(unit.quality)}`;
+      }
+      html += needBar(goodIconWithMark(need.goods[0] || 'shelter', unit.quality), need.label, basicLevel(entry), note);
     } else if (need.buying === 'shop') {
       const merged = {};
       for (const purchase of shopping.bought || []) {
@@ -2576,6 +2580,9 @@ function renderHousehold(household) {
     living = `owns ${[home, ...owns].map(node => link(node.id)).join(', ')}`;
   } else {
     living = `rents in ${link(home.id)}`;
+    if (home.units.length > 1) {
+      living = `rents ${unitName(home, unitOf(town, household)).toLowerCase()} in ${link(home.id)}`;
+    }
     if (owns.length) {
       living += ` · owns ${owns.map(node => link(node.id)).join(', ')}`;
     }
@@ -2649,58 +2656,106 @@ function renderHousehold(household) {
 }
 
 // ----- Homes -----------------------------------------------------------------------------------------------------------
-// A home is built to a quality (its cap); paid upkeep keeps it there, unpaid upkeep lets it slip below.
+// A home building is built to a quality (its cap). Each unit (flat) keeps its own condition: paid upkeep keeps a unit
+// there, unpaid upkeep lets it slip below, unit by unit.
 
 /**
- * How many days until a home drops a quality, at today's share of upkeep paid.
+ * How many days until a unit drops a quality, at today's share of its upkeep paid.
  *
- * @param {Home} home - the home
+ * @param {HomeUnit} unit - the unit
  * @returns {number|null} the days, or null if it isn't falling (or is already Poor)
  */
-function daysToDrop(home) {
-  const thresholds = HOMES.qualityDrops.filter(threshold => home.condition >= threshold - 1e-12);
+function daysToDrop(unit) {
+  const thresholds = HOMES.qualityDrops.filter(threshold => unit.condition >= threshold - 1e-12);
   thresholds.sort((a, b) => b - a);
   const nextDropAt = thresholds[0];
-  const rate = SETTINGS.homes.decayPerDay * (1 - (home.upkeepShare ?? 1));
-  if (nextDropAt == null || rate <= 0 || home.quality === 'poor') {
+  const rate = SETTINGS.homes.decayPerDay * (1 - (unit.upkeepShare ?? 1));
+  if (nextDropAt == null || rate <= 0 || unit.quality === 'poor') {
     return null;
   }
-  return Math.max(0, Math.round((home.condition - nextDropAt) / rate));
+  return Math.max(0, Math.round((unit.condition - nextDropAt) / rate));
 }
 
 /**
- * A home's status sentence: kept up, or falling (and when it drops a quality), and any repair it's waiting on.
+ * The unit of a building that will drop a quality soonest at today's upkeep, and when.
  *
- * @param {Home} home - the home
+ * @param {Home} home - the home building
+ * @returns {{unit: HomeUnit, days: number}|null} the unit and the days, or null if none is falling
+ */
+function nextUnitToDrop(home) {
+  let soonest = null;
+  for (const unit of home.units) {
+    const days = daysToDrop(unit);
+    if (days != null && (!soonest || days < soonest.days)) {
+      soonest = { unit, days };
+    }
+  }
+  return soonest;
+}
+
+/**
+ * The words for a number of a building's units: "flat" or "flats".
+ *
+ * @param {number} count - how many
+ * @returns {string} e.g. '1 flat', '3 flats'
+ */
+function flatsText(count) {
+  if (count === 1) {
+    return '1 flat';
+  }
+  return `${count} flats`;
+}
+
+/**
+ * A home building's status sentence: kept up, or falling (all of it, or the units whose upkeep went unpaid, and when
+ * the next one drops a quality), and any repair it's waiting on.
+ *
+ * @param {Home} home - the home building
  * @returns {Array<string>} [tone, text]
  */
 function homeStatus(home) {
-  const share = home.upkeepShare ?? 1;
-  const days = daysToDrop(home);
-  const below = home.quality !== home.built;
+  const below = home.units.filter(unit => unit.quality !== home.built);
+  const unpaid = home.units.filter(unit => (unit.upkeepShare ?? 1) < 0.999);
+  const single = home.units.length === 1;
   let text;
   let tone;
-  if (share >= 0.999) {
-    if (below) {
-      text = `Kept up, but still ${qualityName(home.quality)} until it’s repaired.`;
+  if (!unpaid.length) {
+    if (below.length && single) {
+      text = `Kept up, but still ${qualityName(below[0].quality)} until it’s repaired.`;
+      tone = 'warn';
+    } else if (below.length) {
+      text = `Kept up, but ${flatsText(below.length)} still below ${qualityName(home.built)} until repaired.`;
       tone = 'warn';
     } else {
       text = `Kept up: stays ${qualityName(home.quality)}.`;
       tone = 'good';
     }
   } else {
+    const share = unpaid[0].upkeepShare ?? 0;
     let paid = 'Upkeep not paid';
-    if (share > 0) {
+    if (unpaid.length < home.units.length) {
+      paid = `Upkeep paid on ${home.units.length - unpaid.length} of ${home.units.length} flats; the other ${flatsText(unpaid.length)} decaying`;
+    } else if (share > 0) {
       paid = `Only ${percentText(share)} of upkeep paid`;
     }
     let dropText = '';
-    if (days != null) {
-      dropText = `, drops to ${qualityName(QUALITY_KEYS[qualityIndex(home.quality) - 1])} in ~${days} days`;
+    const next = nextUnitToDrop(home);
+    if (next) {
+      const lower = qualityName(QUALITY_KEYS[qualityIndex(next.unit.quality) - 1]);
+      if (single) {
+        dropText = `, drops to ${lower} in ~${next.days} days`;
+      } else {
+        dropText = `, ${unitName(home, next.unit)} drops to ${lower} in ~${next.days} days`;
+      }
     }
-    text = `${paid}: condition falling${dropText}.`;
+    if (unpaid.length < home.units.length) {
+      text = `${paid}${dropText}.`;
+    } else {
+      text = `${paid}: condition falling${dropText}.`;
+    }
     tone = 'bad';
   }
-  if (below && home.renoWhy) {
+  if (below.length && home.renoWhy) {
     text += ` ${home.renoWhy}.`;
   }
   return [tone, text];
@@ -2720,44 +2775,94 @@ function bedroomsText(count) {
 }
 
 /**
- * What one of a building's homes uses a day of the needs that go by the home (power and water): bedrooms × the amount
- * for its quality now.
+ * What one unit uses a day of the needs that go by the home (power and water), at its quality now.
  *
  * @param {Home} home - a home building
+ * @param {HomeUnit} unit - one of its units
  * @returns {string} e.g. '⚡ 10 · 💧 10'
  */
-function homeUseText(home) {
-  const amounts = homeAmounts(home);
+function homeUseText(home, unit) {
+  const amounts = homeAmounts(home, unit);
   return Object.keys(amounts).map(key => `${NEED_BY_KEY[key].icon || ''} ${shortNumber(amounts[key])}`).join(' · ');
 }
 
 /**
- * A home's cost card: one night of shelter, its upkeep (a cash cost a day), and its cost against its rent.
+ * A range of numbers in words: one number when they're all the same (as written), else lowest–highest.
  *
- * @param {Home} home - a rented home
+ * @param {Array<number>} values - the numbers
+ * @param {function(number): string} format - writes one, e.g. percentText
+ * @returns {string} e.g. '95%' or '38–95%'
+ */
+function rangeText(values, format) {
+  const lowest = format(Math.min(...values));
+  const highest = format(Math.max(...values));
+  if (lowest === highest) {
+    return lowest;
+  }
+  return `${lowest}–${highest}`;
+}
+
+/**
+ * A building's units grouped by what they are now: one group per kind of unit at each quality, in unit order.
+ *
+ * @param {Home} home - a home building
+ * @returns {Array<Array<HomeUnit>>} the groups
+ */
+function unitGroups(home) {
+  const groups = new Map();
+  for (const unit of home.units) {
+    const key = unit.kind + '|' + unit.quality;
+    if (!groups.has(key)) {
+      groups.set(key, []);
+    }
+    groups.get(key).push(unit);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * A home's cost card: one night of shelter, each kind of unit's upkeep (a cash cost a day), its cost against its
+ * rent, and what each kind of unit uses at its quality now.
+ *
+ * @param {Home} home - a rented home building
  * @returns {string} the HTML
  */
 function homeCostCard(home) {
   const product = productOf(home);
   const cost = home.cost || { parts: {}, total: 0 };
-  const upkeepRow = `<tr><td>🔧 upkeep</td><td>a ${qualityName(home.built)} home of ${bedroomsText(home.bedrooms)}, a day</td><td class="num">${priceText(upkeepPerHome(home))}</td></tr>`;
-  let foot = `Cost ${priceText(cost.total)} · price ${priceText(home.price)} (${percentText(home.price / cost.total - 1)} over cost)`;
+  const upkeepRows = HOME_TYPES[home.homeType].units.map(function (unitKind) {
+    let count = '';
+    if (unitKind.count > 1) {
+      count = ` (${unitKind.count} of them)`;
+    }
+    return `<tr><td>🔧 upkeep</td><td>a ${qualityName(home.built)} flat of ${bedroomsText(unitKind.bedrooms)}${count}, a day</td><td class="num">${priceText(unitKind.upkeep[home.built])}</td></tr>`;
+  });
+  let foot = `Cost ${priceText(cost.total)} · rent ${priceText(home.price)} (${percentText(home.price / cost.total - 1)} over cost)`;
   if (home.target && Math.abs(home.price / home.target - 1) > 0.01) {
     foot += ` · target ${priceText(home.target)}`;
   }
   const today = `Today: ${shortNumber(home.servedT || 0)} of ${home.cap} nights sold`;
-  const bills = `Each flat uses ${homeUseText(home)} units a day (${bedroomsText(home.bedrooms)}, at ${qualityName(home.quality)}); its tenants pay those bills`;
-  return `<table class="card"><tr><td colspan="3" class="ct">${oneUnit(product, home.quality)} ${goodIconWithMark(product, home.quality)}</td></tr>${upkeepRow}
+  const bills = unitGroups(home).map(function (group) {
+    const unit = group[0];
+    let who = 'Each flat';
+    if (group.length < home.units.length) {
+      who = group.length === 1 ? unitName(home, unit) : `${flatsText(group.length)} (${group.map(member => member.index + 1).join(', ')})`;
+    }
+    return `${who}: ${homeUseText(home, unit)} units a day (${bedroomsText(unit.bedrooms)}, at ${qualityName(unit.quality)}), rent ${priceText(unitRent(home, unit))} a night`;
+  });
+  const billRows = bills.map(line => `<tr class="ft"><td colspan="3">${line}</td></tr>`).join('');
+  return `<table class="card"><tr><td colspan="3" class="ct">${oneUnit(product, home.quality)} ${goodIconWithMark(product, home.quality)}</td></tr>${upkeepRows.join('')}
     <tr class="ft"><td colspan="3">${foot}</td></tr><tr class="ft"><td colspan="3">${today}</td></tr>
-    <tr class="ft"><td colspan="3">${bills}</td></tr></table>`;
+    ${billRows}<tr class="ft"><td colspan="3">Tenants pay their flat’s bills; a flat below the building’s best quality rents for less</td></tr></table>`;
 }
 
 /**
  * A home's view: an owner-occupied house (its condition and upkeep, with no tabs: there's little to show), or a rented
- * block, with tabs. Overview: rent, occupancy, condition, the landlord's take, its status and decisions. Residents: its
- * tenants. Costs: its cost card and what the landlord makes a day.
+ * building, with tabs. Overview: rent, occupancy, condition, the landlord's take, its status and decisions. Residents:
+ * its units (flats), each with its bedrooms, condition, quality now and who lives there. Costs: its cost card and what
+ * the landlord makes a day.
  *
- * @param {Home} home - the home
+ * @param {Home} home - the home building
  * @returns {string} the HTML
  */
 function renderHome(home) {
@@ -2767,12 +2872,18 @@ function renderHome(home) {
   if (!home.gone) {
     demolishButton = `<p class="debug"><button data-dbg="demolish" data-id="${home.id}">Debug: demolish (residents rehouse at once)</button></p>`;
   }
-  let header = `<h2><span class="em">${home.emoji}</span>${home.name} ${qualityChip(home.quality)}</h2>`;
+  const below = home.units.filter(unit => qualityIndex(unit.quality) < qualityIndex(home.quality));
+  let belowText = '';
+  if (below.length) {
+    belowText = ` <small class="bad-text">▾ ${flatsText(below.length)} below</small>`;
+  }
+  let header = `<h2><span class="em">${home.emoji}</span>${home.name} ${qualityChip(home.quality)}${belowText}</h2>`;
   let conditionTone = '';
-  if (home.quality !== home.built) {
+  if (home.units.some(unit => unit.quality !== home.built)) {
     conditionTone = 'bad';
   }
-  const conditionTile = [percentText(home.condition), `condition · built ${qualityName(home.built)}`, conditionTone];
+  const conditions = home.units.map(unit => unit.condition);
+  const conditionTile = [rangeText(conditions, percentText), `condition · built ${qualityName(home.built)}`, conditionTone];
   if (home.tenure === 'own') {
     const resident = occupants[0];
     let who = 'Empty';
@@ -2782,9 +2893,9 @@ function renderHome(home) {
     const [tone, text] = homeStatus(home);
     const keyNumbers = tiles([
       conditionTile,
-      [String(home.bedrooms), 'bedrooms'],
+      [String(home.units[0].bedrooms), 'bedrooms'],
       [priceText(buildingUpkeep(home)), 'upkeep a day'],
-      [homeUseText(home), 'units a day'],
+      [homeUseText(home, home.units[0]), 'units a day'],
     ]);
     return header + `<p class="sub">${who}</p>` + keyNumbers + statusLine(tone, text) + decisionList(home) + demolishButton;
   }
@@ -2794,9 +2905,11 @@ function renderHome(home) {
   } else if (home.landlord) {
     landlord = link(home.landlord);
   }
-  header += `<p class="sub">${home.cap} flats of ${bedroomsText(home.bedrooms)} · landlord ${landlord}</p>`;
+  const kinds = HOME_TYPES[home.homeType].units.map(unitKind => `${unitKind.count} of ${bedroomsText(unitKind.bedrooms)}`);
+  header += `<p class="sub">${flatsText(home.cap)}: ${kinds.join(' and ')} · landlord ${landlord}</p>`;
+  const rents = home.units.map(unit => unitRent(home, unit));
   const keyNumbers = tiles([
-    [priceText(home.price), 'rent a night'],
+    [rangeText(rents, priceText), 'rent a night'],
     [`${occupants.length}/${home.cap}`, 'occupied'],
     conditionTile,
     [signedMoney(home.profitEMA || 0), 'a day to landlord'],
@@ -2808,12 +2921,7 @@ function renderHome(home) {
       occupancyText = 'Full, with people wanting in, so raising rent.';
     }
   } else if (occupants.length) {
-    const empty = home.cap - occupants.length;
-    let flats = 'flat';
-    if (empty > 1) {
-      flats = 'flats';
-    }
-    occupancyText = `${empty} ${flats} empty.`;
+    occupancyText = `${flatsText(home.cap - occupants.length)} empty.`;
   }
   const [tone, text] = homeStatus(home);
   let landlordName = nameOf(home.landlord);
@@ -2832,7 +2940,7 @@ function renderHome(home) {
       key: 'residents',
       label: 'Residents',
       render: function () {
-        return tenantsBlock(home, occupants) + demolishButton;
+        return unitsBlock(home) + demolishButton;
       },
     },
     {
@@ -2847,35 +2955,35 @@ function renderHome(home) {
 }
 
 /**
- * A rented block's tenants: one row per household, linked to its card, with how many people it is, its wellbeing and
- * the rent it pays a night; then how many flats are empty.
+ * A rented building's units (flats): one row per unit, in order, with its bedrooms, condition and quality now, its
+ * rent a night, and who lives there (linked to their card, with how many people and their wellbeing) or that it's
+ * empty.
  *
- * @param {Home} home - a rented home
- * @param {Array<Household>} occupants - the households living there
+ * @param {Home} home - a rented home building
  * @returns {string} the HTML
  */
-function tenantsBlock(home, occupants) {
+function unitsBlock(home) {
   const town = app.town;
-  const rows = occupants.map(function (household) {
-    const size = membersOf(town, household).length;
-    let peopleText = '1 person';
-    if (size !== 1) {
-      peopleText = `${size} people`;
+  const rows = home.units.map(function (unit) {
+    const household = residentOf(town, home, unit);
+    let who = '<span class="muted">empty</span>';
+    if (household) {
+      const size = membersOf(town, household).length;
+      let peopleText = '1 person';
+      if (size !== 1) {
+        peopleText = `${size} people`;
+      }
+      who = `<span class="face" title="${peopleText} · wellbeing ${percentText(household.wb)}">${face(household.wb)}</span>${link(household.id)}`;
     }
-    return `<li><span class="face" title="wellbeing ${percentText(household.wb)}">${face(household.wb)}</span><span class="nm">${link(household.id)}</span><span class="muted">${peopleText} · ${percentText(household.wb)} wellbeing</span></li>`;
+    let conditionClass = '';
+    if (unit.quality !== home.built) {
+      conditionClass = ' class="bad-text"';
+    }
+    return `<tr><td>${unitName(home, unit)}</td><td class="num">${unit.bedrooms}</td><td class="num"><span${conditionClass}>${percentText(unit.condition)}</span></td><td>${qualityChip(unit.quality)}</td><td class="num">${priceText(unitRent(home, unit))}</td><td class="who">${who}</td></tr>`;
   });
-  const empty = home.cap - occupants.length;
-  let emptyText = '';
-  if (empty === 1) {
-    emptyText = '1 flat empty.';
-  } else if (empty > 1) {
-    emptyText = `${empty} flats empty.`;
-  }
-  let list = '<p class="facts">No tenants.</p>';
-  if (rows.length) {
-    list = `<ul class="wk">${rows.join('')}</ul>`;
-  }
-  return `<h3>Tenants <small class="muted">${occupants.length} of ${home.cap} flats · rent ${priceText(home.price)} a night</small></h3>${list}${facts([emptyText])}`;
+  const occupied = home.units.filter(unit => residentOf(town, home, unit)).length;
+  const head = '<tr><th>Unit</th><th class="num">Beds</th><th class="num">Cond.</th><th>Quality</th><th class="num">Rent</th><th>Lives here</th></tr>';
+  return `<h3>Flats <small class="muted">${occupied} of ${home.cap} occupied · built ${qualityName(home.built)}</small></h3><table class="unit-list">${head}${rows.join('')}</table>`;
 }
 
 // ----- The outside world -----------------------------------------------------------------------------------------------

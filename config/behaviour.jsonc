@@ -3,8 +3,8 @@
 // This is JSON with comments (// and /* */) and trailing commas allowed.
 {
   // STOCKPILING AT HOME: each good a household keeps a stock of at home, to meet one of its needs. All of them share the
-  // home's pantry (its home type's pantry in economy.jsonc: the most units of everything together; anything over it is
-  // thrown away, the worst first). Each morning the household's plan uses what's in stock first: units planned for
+  // home's pantry (its unit's pantry, in its building's file in config/buildings: the most units of everything
+  // together; anything over it is thrown away, the worst first). Each morning the household's plan uses what's in stock first: units planned for
   // today are set aside from it, and at the end of the day (the rollover) everything set aside is used up (groceries:
   // cooked). What's still missing goes on a run to the shop by the household's shopper (see people's days), who also
   // tops the stock up when it runs low.

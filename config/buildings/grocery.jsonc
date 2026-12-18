@@ -1,0 +1,21 @@
+// A grocery: packs produce into bags of groceries and sells them over the counter.
+// The fields are explained in economy.jsonc, next to the list of buildings. Groceries stop at Standard and diners start
+// at Good, so eating out is how households get better food: at the same quality a meal is just groceries plus labour,
+// so it could never compete.
+{
+  "label": "Grocery",
+  "footprint": [3, 3],
+  "names": ["Grocery", "Corner shop", "Market hall", "Food co-op"],
+  "icons": ["🛒", "🏪", "🧺", "🏬"],
+  "openingCost": 900,
+  "opensBySelf": true,
+  "qualities": ["poor", "standard"],
+  "lines": [
+    {
+      "key": "shop", "label": "Shop floor", "role": "shopAssistant", "recipe": "groceries",
+      "maxCrew": 3, "maxOutput": 90, "baseWage": 72, "markup": 0.25,
+      "space": 8, "minutesPerCustomer": 3, "hours": [8, 20],
+      "storage": {"groceries": 300, "produce": 300}
+    }
+  ]
+}

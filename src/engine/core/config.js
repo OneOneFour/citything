@@ -1,8 +1,11 @@
-// config.js: Configuration: reads TOWN_CONFIG (the config/*.jsonc files), normalises recipes to per-unit amounts,
-// checks the business catalogue, and builds the derived tables (qualities, utilities, local materials).
+// config.js: Configuration: reads TOWN_CONFIG (the config/*.jsonc files and the building files), normalises recipes
+// to per-unit amounts, checks the business catalogue and the home types, and builds the derived tables (qualities,
+// utilities, local materials, each home type's list of units).
 
-// The config files, parsed: {economy, settings, needs, town, behaviour}. In the page, build.js puts them in at build time; in Node,
-// src/engine-node.js reads config/*.jsonc and sets globalThis.TOWN_CONFIG before this module loads.
+// The config files, parsed: {economy, settings, needs, town, behaviour, buildings}, where buildings holds each
+// building file of config/buildings, {homes: {...}, businesses: {...}} by key, in the order economy.jsonc lists them.
+// In the page, build.js puts them in at build time; in Node, src/engine-node.js reads them (src/config-files.js) and
+// sets globalThis.TOWN_CONFIG before this module loads.
 export const CONFIG = globalThis.TOWN_CONFIG;
 if (!CONFIG) {
   throw new Error('No config: in Node, import src/engine-node.js rather than src/engine/index.js');
@@ -15,11 +18,13 @@ export const STARTING_TOWNS = CONFIG.town;
 export const BEHAVIOUR = CONFIG.behaviour;
 export const GOODS = ECONOMY.goods;
 export const RECIPES = ECONOMY.recipes;
-export const BUSINESS_TYPES = ECONOMY.businesses;
+// the business catalogue: one entry per business file (config/buildings), by key
+export const BUSINESS_TYPES = CONFIG.buildings.businesses;
 export const ROLES = ECONOMY.roles;
 export const WORLD = ECONOMY.world;
 export const HOMES = ECONOMY.homes;
-export const HOME_TYPES = ECONOMY.homeTypes;
+// the home types: one entry per home file (config/buildings), by key
+export const HOME_TYPES = CONFIG.buildings.homes;
 export const QUALITIES = ECONOMY.qualities;
 
 // --- recipes
@@ -160,40 +165,81 @@ function checkFootprint(footprint, where) {
 
 // every business and home type takes a lot of the map: its footprint
 for (const type in BUSINESS_TYPES) {
-  checkFootprint(BUSINESS_TYPES[type].footprint, `Business "${type}" (economy.jsonc businesses)`);
+  checkFootprint(BUSINESS_TYPES[type].footprint, `Business "${type}" (config/buildings/${type}.jsonc)`);
 }
-for (const homeType in HOME_TYPES) {
-  const where = `Home type "${homeType}" (economy.jsonc homeTypes)`;
-  checkFootprint(HOME_TYPES[homeType].footprint, where);
-  if (!Number.isInteger(HOME_TYPES[homeType].homes) || HOME_TYPES[homeType].homes < 1) {
-    throw new Error(`${where}: homes must be a whole number of at least 1`);
-  }
-  const bedrooms = HOME_TYPES[homeType].bedrooms;
-  if (!Number.isInteger(bedrooms) || bedrooms < 1 || bedrooms > 3) {
-    throw new Error(`${where}: bedrooms must be a whole number from 1 to 3`);
+
+/**
+ * Checks an amount a home's unit gives for every quality (its upkeep or build cost): a number of 0 or more for each.
+ *
+ * @param {*} byQuality - the amounts as written in the file, e.g. {"poor": 1.375, "standard": 2.75, ...}
+ * @param {string} where - which unit and field, for the error message
+ * @returns {void}
+ */
+function checkAmountByQuality(byQuality, where) {
+  for (const quality of QUALITY_KEYS0) {
+    const amount = byQuality && byQuality[quality];
+    if (typeof amount !== 'number' || amount < 0) {
+      throw new Error(`${where}: needs an amount (0 or more) for "${quality}"`);
+    }
   }
 }
 
 /**
- * Checks a cost that grows with a home's bedrooms, from economy.jsonc homes: {base: {...}, perBedroom: {...}}, each
- * with an amount of 0 or more for every quality.
+ * Checks one kind of unit in a home file: how many there are (count), its bedrooms, pantry, upkeep and build cost for
+ * every quality, and its repair cost. (Its power and water, and anything else the home needs take from it, are checked
+ * with the needs, in needs.js.)
  *
- * @param {*} cost - the cost as written in the config
- * @param {string} where - which setting, for the error message
+ * @param {object} unitKind - the entry in the file's units
+ * @param {string} where - which file and entry, for the error message
  * @returns {void}
  */
-function checkBedroomCost(cost, where) {
-  for (const part of ['base', 'perBedroom']) {
-    for (const quality of QUALITY_KEYS0) {
-      const amount = cost && cost[part] && cost[part][quality];
-      if (typeof amount !== 'number' || amount < 0) {
-        throw new Error(`economy.jsonc ${where}: needs "${part}" with an amount (0 or more) for "${quality}"`);
-      }
-    }
+function checkUnitKind(unitKind, where) {
+  if (!Number.isInteger(unitKind.count) || unitKind.count < 1) {
+    throw new Error(`${where}: count must be a whole number of at least 1`);
+  }
+  if (!Number.isInteger(unitKind.bedrooms) || unitKind.bedrooms < 1 || unitKind.bedrooms > 3) {
+    throw new Error(`${where}: bedrooms must be a whole number from 1 to 3`);
+  }
+  if (!Number.isInteger(unitKind.pantry) || unitKind.pantry < 0) {
+    throw new Error(`${where}: pantry must be a whole number of bags, 0 or more`);
+  }
+  checkAmountByQuality(unitKind.upkeep, `${where}, upkeep`);
+  checkAmountByQuality(unitKind.buildCost, `${where}, buildCost`);
+  if (typeof unitKind.repairCost !== 'number' || unitKind.repairCost < 0) {
+    throw new Error(`${where}: repairCost must be an amount, 0 or more`);
   }
 }
-checkBedroomCost(HOMES.upkeepPerHome, 'homes.upkeepPerHome');
-checkBedroomCost(HOMES.buildCostPerHome, 'homes.buildCostPerHome');
+
+// every home type: its footprint and its units, each kind checked; then its layout, one entry per unit in the order
+// written (a kind with count 3 is three units in a row), and homes, how many households it holds
+for (const homeType in HOME_TYPES) {
+  const typeEntry = HOME_TYPES[homeType];
+  const where = `Home type "${homeType}" (config/buildings/${homeType}.jsonc)`;
+  checkFootprint(typeEntry.footprint, where);
+  if (!Array.isArray(typeEntry.units) || !typeEntry.units.length) {
+    throw new Error(`${where}: needs a list of units, at least one`);
+  }
+  const layout = [];
+  typeEntry.units.forEach(function (unitKind, kindIndex) {
+    checkUnitKind(unitKind, `${where}, units[${kindIndex}]`);
+    for (let copy = 0; copy < unitKind.count; copy++) {
+      layout.push(unitKind);
+    }
+  });
+  typeEntry.layout = layout;
+  typeEntry.homes = layout.length;
+}
+
+/**
+ * The units of a home type, one entry per unit (flat) in order: each is its kind's entry in the home file (bedrooms,
+ * pantry, and power, water, upkeep and build cost by quality).
+ *
+ * @param {string} homeType - a home type, e.g. 'block'
+ * @returns {Array<object>} its units, in order
+ */
+export function homeTypeUnits(homeType) {
+  return HOME_TYPES[homeType].layout;
+}
 
 /**
  * The properties a line of the business catalogue adds to what it makes (its 'adds'), e.g. a kitchen's cuisine.
@@ -481,7 +527,7 @@ export function qualityRecipe(recipeKey, quality) {
 
 /**
  * The per-unit recipe a production line works to: its recipe at its business's quality. (Homes have no recipe: their
- * cost is their upkeep, see upkeepPerHome.)
+ * cost is their upkeep, see unitUpkeep.)
  *
  * @param {ProductionLine} line - a production line
  * @returns {object} the recipe
@@ -491,37 +537,58 @@ export function recipeOf(line) {
 }
 
 /**
- * A cost that grows with a home's bedrooms (economy.jsonc homes): its base plus its amount per bedroom, at a quality.
+ * A unit's entry in its building's home file: its kind (bedrooms, pantry, and power, water, upkeep and build cost by
+ * quality, and its repair cost).
  *
- * @param {{base: Object<string, number>, perBedroom: Object<string, number>}} cost - e.g. HOMES.upkeepPerHome
- * @param {string} quality - e.g. 'good'
- * @param {number} bedrooms - how many bedrooms the home has
- * @returns {number} the cost, in $
+ * @param {Home} home - a home building
+ * @param {HomeUnit} unit - one of its units
+ * @returns {object} the unit's kind, as its home file writes it
  */
-function bedroomCost(cost, quality, bedrooms) {
-  return cost.base[quality] + cost.perBedroom[quality] * bedrooms;
+export function unitSpecOf(home, unit) {
+  return HOME_TYPES[home.homeType].units[unit.kind];
 }
 
 /**
- * What one home in a home building costs its owner a day to keep up: economy.jsonc homes.upkeepPerHome, base + per
- * bedroom, by the quality it was built to. A plain cash cost, paid to the outside world.
+ * What one unit of a home building costs its owner a day to keep up: its upkeep in its home file, by the quality the
+ * building was built to. A plain cash cost, paid to the outside world.
  *
  * @param {Home} home - a home building (a house, small flats or a block)
- * @returns {number} the upkeep of one of its homes, in $ a day
+ * @param {HomeUnit} unit - one of its units
+ * @returns {number} the unit's upkeep, in $ a day
  */
-export function upkeepPerHome(home) {
-  return bedroomCost(HOMES.upkeepPerHome, home.built, home.bedrooms);
+export function unitUpkeep(home, unit) {
+  return unitSpecOf(home, unit).upkeep[home.built];
 }
 
 /**
- * What it costs to build one home of a home type at a quality: economy.jsonc homes.buildCostPerHome, base + per bedroom.
+ * The upkeep of a building's units on average (by the quality it was built to): what one unit of its rent stands for.
+ * Every unit of today's buildings costs the same, so this is any unit's upkeep.
+ *
+ * @param {Home} home - a home building
+ * @returns {number} its upkeep a day ÷ its units, in $
+ */
+export function averageUnitUpkeep(home) {
+  let total = 0;
+  for (const unit of home.units) {
+    total += unitUpkeep(home, unit);
+  }
+  return total / home.units.length;
+}
+
+/**
+ * What it costs to build a whole building of a home type at a quality: each of its units' build cost (its home file),
+ * added up.
  *
  * @param {string} quality - the quality it is built to, e.g. 'standard'
- * @param {string} homeType - a key of economy.jsonc homeTypes, e.g. 'smallFlats'
- * @returns {number} the cost of one of its homes, in $
+ * @param {string} homeType - a home type, e.g. 'smallFlats'
+ * @returns {number} the cost of the building, in $
  */
-export function buildCostPerHome(quality, homeType) {
-  return bedroomCost(HOMES.buildCostPerHome, quality, HOME_TYPES[homeType].bedrooms);
+export function buildCost(quality, homeType) {
+  let total = 0;
+  for (const unitSpec of homeTypeUnits(homeType)) {
+    total += unitSpec.buildCost[quality];
+  }
+  return total;
 }
 
 /**

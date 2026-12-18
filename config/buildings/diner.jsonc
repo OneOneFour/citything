@@ -1,0 +1,20 @@
+// A diner: one kitchen serving good meals at lunch and dinner.
+// The fields are explained in economy.jsonc, next to the list of buildings. Diners start at Good (groceries stop at
+// Standard), so eating out is how households get better food.
+{
+  "label": "Diner",
+  "footprint": [2, 3],
+  "names": ["Diner", "Grill", "Canteen", "Taco stand", "Pizzeria"],
+  "icons": ["🍔", "🥩", "🥘", "🌮", "🍕"],
+  "openingCost": 900,
+  "opensBySelf": true,
+  "qualities": ["good", "enhanced"],
+  "lines": [
+    {
+      "key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal",
+      "maxCrew": 6, "maxOutput": 36, "baseWage": 70, "markup": 0.4,
+      "space": 12, "minutesPerCustomer": 5, "hours": [11, 22],
+      "storage": {"produce": 10}
+    }
+  ]
+}
