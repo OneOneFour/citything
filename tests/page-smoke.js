@@ -3,7 +3,8 @@
 // drawn walking on the map and move between two frames, clicks a building on the map and checks its inspector card
 // opens with content, clicks the card's Production tab and checks it shows (and stays chosen through the card's
 // redraws and for the next business), opens a couple's card, chooses its People tab and checks it lists both people,
-// and at ⅛× watches a grocery's card show its stock through a day.
+// at ⅛× watches a grocery's card show its stock through a day, and at ⅛× around the farms' closing sees a delivery van
+// drawn on the roads.
 // Fails if there was an error, the day didn't advance, nobody walked or moved, or a card didn't open as it should.
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
@@ -240,6 +241,36 @@ async function openACouple(client) {
   return JSON.parse(read.result.value);
 }
 
+// At ⅛× from just before 14:00 (when farms shut and their vans set off), waits for a delivery van to be drawn on the
+// map, and checks it moves.
+async function watchVans(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const town = page.app.town;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      page.app.selected = null;
+      const toNext = minuteOfDay => ((minuteOfDay - town.clock % 1440) % 1440 + 1440) % 1440;
+      page.advanceMinutes(town, toNext(13.95 * 60));
+      page.setSpeed('0.125');
+      page.app.playing = true;
+      let first = [];
+      for (let tries = 0; tries < 60 && !first.length; tries++) {
+        await wait(250);
+        first = page.drawnVans();
+      }
+      await wait(600);
+      const later = page.drawnVans();
+      const same = first.length ? later.find(van => van.id === first[0].id) : null;
+      const moved = Boolean(same) && (Math.abs(same.x - first[0].x) + Math.abs(same.y - first[0].y) > 0.5);
+      return JSON.stringify({ drawn: first.length, moved: moved || (first.length > 0 && !same) });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
 const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiny-town-chrome-'));
 const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', `--remote-debugging-port=${PORT}`,
   `--user-data-dir=${profileDir}`, 'about:blank'], { stdio: 'ignore' });
@@ -281,6 +312,8 @@ try {
   console.log('couple:', couple);
   const stock = await watchGroceryStock(client);
   console.log('grocery stock at ⅛×:', stock);
+  const vans = await watchVans(client);
+  console.log('vans at ⅛×:', vans);
   client.close();
   if (errors.length) {
     console.log('JavaScript errors:\n  ' + errors.join('\n  '));
@@ -306,8 +339,11 @@ try {
   } else if (stock.found && (!stock.changes || !stock.falls || !stock.matches)) {
     console.log('At ⅛× the grocery’s card did not show its stock changing and falling through the day, as the engine has it.');
     process.exitCode = 1;
+  } else if (!vans.drawn || !vans.moved) {
+    console.log('At ⅛× around the farms’ closing no delivery van was drawn moving on the roads.');
+    process.exitCode = 1;
   } else {
-    console.log('OK: no errors, the town is running, people walk the roads, a building’s card opens, its tabs work, a couple’s card lists its people, and at ⅛× a grocery’s card shows its stock rise and fall through the day.');
+    console.log('OK: no errors, the town is running, people walk the roads, a building’s card opens, its tabs work, a couple’s card lists its people, at ⅛× a grocery’s card shows its stock rise and fall through the day, and delivery vans drive the roads.');
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

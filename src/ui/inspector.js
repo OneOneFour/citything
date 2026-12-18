@@ -12,13 +12,14 @@ import {
   openingHours, people, peopleOutOfWork, personPosition, productOf, propertiesLabel, qualityIndex, recipeOf, staffInNow,
   staffOf, staffSpeed, storageCap, sum, timeOfDayText, upkeepPerHome, vacancies, wealth, isStorable, madeSoFarAt, stockAt,
   sellsFromStock, cooksToOrder, serviceCapacity, lineVisitors, tripOf, plansOf, pantryCap,
-  stockByQualityAt, listByQuality, goodsHeld, goodTotal, oldStockPrice, inventoryTotal,
+  stockByQualityAt, listByQuality, goodsHeld, goodTotal, oldStockPrice, inventoryTotal, deliveriesFor, coverDaysOf,
+  supplierScore, hasReplaced, stalledMinutes, deliveriesOf,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
   activityText, face, facts, flowSum, goodBadge, goodIcon, goodIconWithMark, goodName, link, money, nameOf, needBar,
   oneUnit, percentPrecise, percentText, plural, priceText, qualityChip, qualityName, shareColor, shortNumber,
-  signedMoney, statusLine, tiles, unitsOf,
+  signedMoney, statusLine, tiles, unitsOf, minutesText, vanPlaceName,
 } from './format.js';
 import { isVisible } from './relations.js';
 import { selectById } from './selection.js';
@@ -1492,7 +1493,208 @@ function lineStock(liveLine) {
       rows.push(`<tr><td>thrown away</td><td class="bad">${GOODS[good].label.toLowerCase()} over its storage cap</td><td class="num bad">${unitsOf(line.inputWasteT[good], good)}</td></tr>`);
     }
   }
-  return `<h4 class="lh">In stock now <small class="muted">${timeOfDayText(town.clock)}</small></h4>${keptHtml}<h4 class="lh">Yesterday <small class="muted">the last full day</small></h4><table class="ledger stock">${rows.join('')}</table>`;
+  return `<h4 class="lh">In stock now <small class="muted">${timeOfDayText(town.clock)}</small></h4>${keptHtml}${lineDeliveries(liveLine)}<h4 class="lh">Yesterday <small class="muted">the last full day</small></h4><table class="ledger stock">${rows.join('')}</table>`;
+}
+
+/**
+ * A clock reading as a time of day, with "tomorrow" or "yesterday" when it falls on another day than today's.
+ *
+ * @param {number} clock - the clock reading
+ * @returns {string} e.g. '13:00', '08:00 tomorrow'
+ */
+function dayTimeText(clock) {
+  const town = app.town;
+  const today = Math.floor(town.clock / 1440);
+  const day = Math.floor(clock / 1440);
+  let text = timeOfDayText(clock);
+  if (day > today) {
+    text += ' tomorrow';
+  } else if (day < today) {
+    text += ' yesterday';
+  }
+  return text;
+}
+
+/**
+ * One delivery's load, in plain words: "60 baskets of Standard produce".
+ *
+ * @param {object} delivery - the delivery (deliveries.js)
+ * @param {number} units - how many units to say
+ * @returns {string} the HTML
+ */
+function deliveryLoad(delivery, units) {
+  return `${goodBadge(delivery.good, delivery.quality)} ${unitsOf(units, delivery.good)} of ${goodName(delivery.good, delivery.quality)}`;
+}
+
+/**
+ * What a delivery on its way to a line is doing now, in plain words.
+ *
+ * @param {object} delivery - the delivery
+ * @returns {string} e.g. 'van left 13:00, there in a few minutes' or 'waiting for Hill Farm to make them (needed by
+ *   13:46)'
+ */
+function comingText(delivery) {
+  const town = app.town;
+  const from = vanPlaceName(town, delivery.from);
+  if (delivery.status === 'waiting') {
+    return `waiting for ${from} to have them · needed by ${dayTimeText(delivery.neededBy)}`;
+  }
+  return `the van from ${from} left at ${dayTimeText(delivery.setOffAt)}, there in a few minutes`;
+}
+
+/**
+ * How a delivery that came went, in plain words: on time, or how late, and anything not sent.
+ *
+ * @param {object} delivery - the delivery
+ * @returns {string} e.g. 'on time', '2 h after it was needed', 'nothing came: paid back'
+ */
+function receivedText(delivery) {
+  if (delivery.status === 'cancelled') {
+    return `<span class="bad">nothing came: ${vanPlaceName(app.town, delivery.from)} ran short and paid it back</span>`;
+  }
+  const parts = [];
+  if ((delivery.late || 0) >= 1) {
+    parts.push(`<span class="bad">${minutesText(delivery.late)} after it was needed</span>`);
+  } else {
+    parts.push('in time');
+  }
+  if (delivery.refunded > 0) {
+    parts.push(`<span class="bad">${shortNumber(delivery.refunded)} short, paid back</span>`);
+  }
+  return parts.join(' · ');
+}
+
+/**
+ * The name of an input a line ran out of, in lower case, or 'its inputs' if it isn't known.
+ *
+ * @param {string|null} good - the good, e.g. 'produce'
+ * @returns {string} e.g. 'produce'
+ */
+function inputName(good) {
+  if (good && GOODS[good]) {
+    return GOODS[good].label.toLowerCase();
+  }
+  return 'its inputs';
+}
+
+/**
+ * A stall in plain words: "Waited 2 h for produce: the van from Hill Farm left at 13:00".
+ *
+ * @param {{from: number, to: number, good: string, delivery: string|null}} stall - the stall
+ * @returns {string} the HTML
+ */
+function stallText(stall) {
+  const town = app.town;
+  const good = inputName(stall.good);
+  const waited = minutesText(stall.to - stall.from);
+  let delivery = null;
+  if (stall.delivery) {
+    delivery = deliveriesOf(town).byId[stall.delivery];
+  }
+  if (delivery && delivery.setOffAt !== null) {
+    return `Waited ${waited} for ${good} (from ${timeOfDayText(stall.from)}): the van from ${vanPlaceName(town, delivery.from)} left at ${timeOfDayText(delivery.setOffAt)}`;
+  }
+  return `Ran out of ${good} at ${timeOfDayText(stall.from)} and waited ${waited}, until it shut`;
+}
+
+/**
+ * A line's deliveries on the Store / Stockpile tab (step 2c-4b): for a line that buys inputs, the days of them it aims
+ * to keep and has on hand, any stall today, what's on the way, what came today, and how its suppliers' deliveries have
+ * been; for a seller, the vans it sent today.
+ *
+ * @param {ProductionLine} line - the production line (live)
+ * @returns {string} the HTML ('' if it neither orders nor sends anything)
+ */
+function lineDeliveries(line) {
+  const town = app.town;
+  const mine = deliveriesFor(town, line);
+  const parts = [];
+  const plannedUse = line.plannedUseT || {};
+  const buysInputs = Object.keys(plannedUse).length > 0 || mine.coming.length > 0 || mine.received.length > 0;
+  if (buysInputs) {
+    const cover = coverDaysOf(line);
+    const onHand = [];
+    for (const good in plannedUse) {
+      if (plannedUse[good] <= 1e-9) {
+        continue;
+      }
+      const days = goodTotal(line.inputStock, good) / plannedUse[good];
+      onHand.push(`${goodIcon(good)} ${shortNumber(days)} days of ${GOODS[good].label.toLowerCase()} on hand`);
+    }
+    let coverNote = '';
+    if (cover > (line.coverBase || cover) + 0.05) {
+      coverNote = ` (it started at ${shortNumber(line.coverBase)}: up after stalls or late vans, easing back while deliveries come on time)`;
+    }
+    parts.push(`<p class="facts">Aims to keep <b>${shortNumber(cover)} days</b> of inputs${coverNote}, up to its storage cap. ${onHand.join(' · ')}</p>`);
+    const stalls = [...(line.stallsT || [])];
+    if (line.stalledSince !== null && line.stalledSince !== undefined && line.plannedDay === town.day) {
+      const good = inputName(line.stalledFor);
+      parts.push(statusLine('bad', `Waiting for ${good} since ${timeOfDayText(line.stalledSince)}: it has nothing to work with until the van comes`));
+    }
+    if (line.plannedDay === town.day) {
+      for (const stall of stalls) {
+        parts.push(statusLine('warn', stallText(stall)));
+      }
+    }
+    const rows = [];
+    for (const delivery of mine.coming) {
+      rows.push(`<tr><td>on the way</td><td>${deliveryLoad(delivery, delivery.units)}<br><small class="muted">${comingText(delivery)}</small></td></tr>`);
+    }
+    for (const delivery of mine.received) {
+      let when = '';
+      if (delivery.arriveAt !== null) {
+        when = ` at ${dayTimeText(delivery.arriveAt)}`;
+      }
+      rows.push(`<tr><td>came</td><td>${deliveryLoad(delivery, delivery.sent)} from ${vanPlaceName(town, delivery.from)}${when}<br><small class="muted">${receivedText(delivery)}</small></td></tr>`);
+    }
+    if (rows.length) {
+      parts.push(`<table class="ledger deliveries">${rows.join('')}</table>`);
+    } else {
+      parts.push('<p class="facts muted">No deliveries today: what it holds covers today.</p>');
+    }
+    const scores = line.supplierScores || {};
+    const scoreParts = [];
+    for (const sellerId of Object.keys(scores)) {
+      let name = 'the outside world';
+      if (sellerId !== 'world') {
+        name = nameOf(sellerId);
+      }
+      const score = supplierScore(line, sellerId);
+      let text = `${name} <b>${percentText(score)}</b>`;
+      if (hasReplaced(line, sellerId)) {
+        text += ' <span class="bad">(replaced: buying elsewhere for now)</span>';
+      }
+      scoreParts.push(text);
+    }
+    if (scoreParts.length) {
+      parts.push(`<p class="facts" title="Each delivery scores by how long after it was needed it came and the share of the order that came; under ${percentText(SETTINGS.deliveries.satisfaction.switchBelow)} a supplier has a ${percentText(SETTINGS.deliveries.satisfaction.switchChance)} chance a day of being replaced by the next best">Delivery satisfaction: ${scoreParts.join(' · ')}</p>`);
+    }
+  }
+  if (mine.sent.length) {
+    const rows = mine.sent.map(function (delivery) {
+      let to = `to ${vanPlaceName(town, delivery.to)}`;
+      if (delivery.kind === 'export') {
+        to = 'to the road out (exports)';
+      }
+      let when = '';
+      if (delivery.setOffAt !== null) {
+        when = ` at ${dayTimeText(delivery.setOffAt)}`;
+      }
+      let note = '';
+      if (delivery.refunded > 0) {
+        note = ` <small class="bad">${shortNumber(delivery.refunded)} short, paid back</small>`;
+      }
+      return `<tr><td>sent</td><td>${deliveryLoad(delivery, delivery.sent)} ${to}${when}${note}</td></tr>`;
+    });
+    parts.push(`<h4 class="lh">Vans sent today</h4><table class="ledger deliveries">${rows.join('')}</table>`);
+  }
+  if (!parts.length) {
+    return '';
+  }
+  if (buysInputs) {
+    return `<h4 class="lh">Deliveries <small class="muted">ordered each morning, paid when ordered, usable once the van comes</small></h4>${parts.join('')}`;
+  }
+  return parts.join('');
 }
 
 /**
@@ -1502,7 +1704,7 @@ function lineStock(liveLine) {
  * @returns {string} the HTML
  */
 function businessStock(business) {
-  const note = '<p class="facts">Goods are bought, made and sold in whole units, and made at a steady rate through each line’s opening hours. Storable goods are kept up to each line’s storage cap; anything over it is thrown away at night. <span class="gb service"><span class="gbi">⚡</span></span> Services are used when bought, so they’re never stored: power and water come through one meter for the building, billed in whole units.</p>';
+  const note = '<p class="facts">Goods are bought, made and sold in whole units, and made at a steady rate through each line’s opening hours, from the inputs on hand. Inputs are ordered each morning and paid for then; the seller’s van brings them once it has them, and a line that runs out first waits for the van. Storable goods are kept up to each line’s storage cap; anything over it is thrown away at night. <span class="gb service"><span class="gbi">⚡</span></span> Services are used when bought, so they’re never stored: power and water come through one meter for the building, billed in whole units.</p>';
   return note + lineSections(business, lineStock);
 }
 

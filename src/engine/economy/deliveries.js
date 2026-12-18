@@ -474,6 +474,7 @@ export function placeOrders(town, lines, midnight, clock) {
     }
     line.deliveryTroubleT = false;
     line.inputsHeldAtStart = heldAtStart.get(line.id) || {};
+    line.plannedUseT = {};
   }
   for (const line of lines) {
     const uses = plannedUse(line);
@@ -485,6 +486,7 @@ export function placeOrders(town, lines, midnight, clock) {
     for (const entry of uses) {
       useByGood[entry.good] = (useByGood[entry.good] || 0) + entry.use;
     }
+    line.plannedUseT = useByGood;
     // what today needs is ordered first for every input, so a top-up never leaves today short
     const wanted = [];
     let needCost = 0;

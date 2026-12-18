@@ -1,6 +1,7 @@
-// The clock's economy: production worked out lazily gives exactly what settling every minute gives; a shop that runs
-// out late in the day turns later customers away; and each agent's slow minute is fixed for its id and spread over
-// the day. (Buying when people decide, and their trips, are checked in tests/people.js.)
+// The clock's economy: production worked out lazily gives exactly what settling every minute gives, also when vans
+// bring inputs mid-day and lines stall waiting for them; a shop that runs out late in the day turns later customers
+// away; and each agent's slow minute is fixed for its id and spread over the day. (Buying when people decide, and
+// their trips, are checked in tests/people.js; deliveries in tests/vans.js.)
 //   node tests/clock.js [days=40]
 import * as C from '../src/engine-node.js';
 
@@ -71,6 +72,104 @@ function checkLazyEqualsEveryMinute(townKey, seed) {
     }
   }
   console.log(`${townKey} s${seed}: lazy making agrees with ticking every line minute by minute (${compared} line-minutes over ${DAYS} days), and groceries' stock adds up`);
+}
+
+/**
+ * Leaves every line that makes from a material (the grocery, the workshop) with almost none of it, so it runs out
+ * early in its day and waits for its vans.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {void}
+ */
+function starveMakers(town) {
+  for (const line of C.productionLines(town)) {
+    if (!C.isOpen(line) || C.cooksToOrder(line) || !C.materialOf(C.recipeOf(line))) {
+      continue;
+    }
+    for (const key of Object.keys(line.inputStock)) {
+      line.inputStock[key] = Math.min(line.inputStock[key], 2);
+    }
+  }
+}
+
+/**
+ * What a line's making came to, for comparing two runs: its work, units made, input stock and stalls. Numbers are
+ * rounded to 6 places: settling every minute adds the work up in more steps, which can differ in the last bits
+ * (~1e-12) from adding it in one; what matters is that whole units, stalls and stock agree.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the summary
+ */
+function makingSummary(line) {
+  const stock = Object.keys(line.inputStock).sort().map(key => `${key}=${roundTo6(line.inputStock[key] || 0)}`).join(',');
+  const stalls = (line.stallsT || []).map(stall => `${roundTo6(stall.from)}-${stall.to}-${stall.delivery}`).join(',');
+  let stalledSince = 'no';
+  if (line.stalledSince !== null && line.stalledSince !== undefined) {
+    stalledSince = roundTo6(line.stalledSince);
+  }
+  return `${roundTo6(line.workAt || 0)}|${line.madeSoFar}|${stock}|${stalls}|${stalledSince}`;
+}
+
+/**
+ * A number rounded to 6 decimal places, as text (−0 written as 0).
+ *
+ * @param {number} value - the number
+ * @returns {string} the text
+ */
+function roundTo6(value) {
+  const rounded = Math.round(value * 1e6) / 1e6;
+  if (rounded === 0) {
+    return '0';
+  }
+  return String(rounded);
+}
+
+/**
+ * Lazy making stays exact with deliveries: two towns from the same seed, one settled only when something needs it
+ * (fast steps, purchases, vans arriving), the other with every line also settled at every minute. Each night just
+ * before the rollover both have their material makers starved (starveMakers), so they order more, run out early in
+ * the day and stall until their vans come, part-way through their hours. At each day's end every line's work, units
+ * made, input stock and stalls, and every node's cash, must agree.
+ *
+ * @param {string} townKey - which starting town
+ * @param {number} seed - the seed
+ * @returns {void}
+ */
+function checkLazyWithDeliveries(townKey, seed) {
+  const lazy = C.createTown(seed, townKey);
+  const ticked = C.createTown(seed, townKey);
+  const days = 15;
+  let stalls = 0;
+  let endedByVans = 0;
+  C.advanceMinutes(lazy, C.rolloverMinute() - 1);
+  C.advanceMinutes(ticked, C.rolloverMinute() - 1);
+  for (let day = 0; day < days; day++) {
+    starveMakers(lazy);
+    starveMakers(ticked);
+    C.advanceMinutes(lazy, 1440 - 1);
+    for (let minute = 0; minute < 1440 - 1; minute++) {
+      C.advanceMinutes(ticked, 1);
+      if (ticked.today) {
+        for (const line of ticked.today.lines) {
+          C.settleMaking(ticked, line, ticked.clock);
+        }
+      }
+    }
+    for (const line of lazy.today.lines) {
+      const other = ticked.byId[line.id];
+      check(makingSummary(line) === makingSummary(other), `${townKey} s${seed} day ${lazy.day} ${line.id}: lazily ${makingSummary(line)}, settled every minute ${makingSummary(other)}`);
+      stalls += (line.stallsT || []).length;
+      endedByVans += (line.stallsT || []).filter(stall => stall.delivery && stall.to < line.closeAt).length;
+    }
+    for (const node of lazy.nodes) {
+      const otherCash = ticked.byId[node.id].cash;
+      check(node.cash === otherCash || Math.abs(node.cash - otherCash) < 1e-6, `${townKey} s${seed} day ${lazy.day}: ${node.id} has ${node.cash} lazily, ${otherCash} settled every minute`);
+    }
+    C.advanceMinutes(lazy, 1);
+    C.advanceMinutes(ticked, 1);
+  }
+  check(stalls > 0 && endedByVans > 0, `${townKey} s${seed}: the starved makers never stalled and restarted with a van (${stalls} stalls, ${endedByVans} ended by vans)`);
+  console.log(`${townKey} s${seed}: lazy making equals settling every minute with vans arriving mid-day (${stalls} stalls over ${days} days, ${endedByVans} ended by a van while open)`);
 }
 
 /**
@@ -234,6 +333,8 @@ function checkSlowMinutes() {
 
 checkLazyEqualsEveryMinute('riverside', 5);
 checkLazyEqualsEveryMinute('tiny', 9);
+checkLazyWithDeliveries('riverside', 5);
+checkLazyWithDeliveries('riverside', 13);
 checkMakingThroughTheDay('riverside', 5);
 checkMakingThroughTheDay('tiny', 9);
 checkRunningOut();
@@ -243,4 +344,4 @@ if (failures) {
   console.log(`${failures} of ${checks} clock checks failed`);
   process.exit(1);
 }
-console.log(`OK: ${checks} clock checks: lazy making equals minute-by-minute making, a shop that runs out turns later customers away, and slow minutes are fixed per id and spread over the day.`);
+console.log(`OK: ${checks} clock checks: lazy making equals minute-by-minute making (with vans arriving and stalls too), a shop that runs out turns later customers away, and slow minutes are fixed per id and spread over the day.`);

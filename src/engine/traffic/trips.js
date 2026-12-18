@@ -124,10 +124,11 @@ import { serviceCapacity } from '../economy/making.js';
  * @param {Town} town - the simulation state
  * @returns {{trips: Map<string, Trip>, vans: Map<string, VanTrip>, due: Map<number, Array<object>>,
  *   queues: Map<string, Array<Booking>>, waiting: Map<string, Set<string>>, roadQueue: Array<object>,
- *   onRoad: Map<string, number>, minuteDone: number}} the state: each person's latest trip; each van on its way;
- *   what's due at each minute (set-offs, arrivals and ends of stays); each line's bookings; who is waiting for room at
- *   each line; who is waiting for room on the roads (the traffic cap), in order; who is on the roads and when they
- *   get off them (kept only while there is a cap); and the last minute stepped
+ *   onRoad: Map<string, number>, offRoadAt: Map<number, Array<string>>, roadsCountedTo: number, minuteDone: number}}
+ *   the state: each person's latest trip; each van on its way; what's due at each minute (set-offs, arrivals and ends
+ *   of stays); each line's bookings; who is waiting for room at each line; who is waiting for room on the roads (the
+ *   traffic cap), in order; who is on the roads and the minute they get off them, those due off at each minute, and
+ *   the minute that count is up to (kept only while there is a cap); and the last minute stepped
  */
 export function trafficStateOf(town) {
   if (!town.trafficState) {
@@ -139,6 +140,8 @@ export function trafficStateOf(town) {
       waiting: new Map(),
       roadQueue: [],
       onRoad: new Map(),
+      offRoadAt: new Map(),
+      roadsCountedTo: town.minuteDone,
       minuteDone: town.minuteDone,
     };
   }
@@ -738,22 +741,39 @@ function noteOnTheRoad(state, key, offAt) {
   if (!(SETTINGS.traffic.maxTrafficAgents > 0)) {
     return;
   }
-  state.onRoad.set(key, offAt);
+  const offMinute = wholeMinuteOf(offAt);
+  state.onRoad.set(key, offMinute);
+  let due = state.offRoadAt.get(offMinute);
+  if (!due) {
+    due = [];
+    state.offRoadAt.set(offMinute, due);
+  }
+  due.push(key);
 }
 
 /**
- * How many people and vans are on the roads at a moment, under a traffic cap (those who have arrived are forgotten).
+ * How many people and vans are on the roads at a minute, under a traffic cap: those due off the roads by then (they
+ * have arrived) are forgotten first, minute by minute since the last count.
  *
  * @param {object} state - the traffic state
- * @param {number} now - the moment
+ * @param {number} now - the minute (a whole clock reading)
  * @returns {number} how many are on the roads
  */
 function agentsOnTheRoads(state, now) {
-  for (const [key, offAt] of state.onRoad) {
-    if (offAt <= now) {
-      state.onRoad.delete(key);
+  for (let minute = state.roadsCountedTo + 1; minute <= now; minute++) {
+    const due = state.offRoadAt.get(minute);
+    if (!due) {
+      continue;
+    }
+    state.offRoadAt.delete(minute);
+    for (const key of due) {
+      // only if that's still when they get off (they may have set off again since)
+      if (state.onRoad.get(key) === minute) {
+        state.onRoad.delete(key);
+      }
     }
   }
+  state.roadsCountedTo = Math.max(state.roadsCountedTo, now);
   return state.onRoad.size;
 }
 
