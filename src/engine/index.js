@@ -24,7 +24,7 @@ export * from './economy/inventory.js';
 export * from './economy/production.js';
 export * from './economy/making.js';
 export * from './economy/deliveries.js';
-export * from './economy/pantry.js';
+export * from './economy/cover.js';
 export * from './economy/errands.js';
 export * from './economy/people.js';
 export * from './economy/homes.js';

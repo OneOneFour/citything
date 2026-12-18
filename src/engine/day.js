@@ -20,12 +20,13 @@ import {
 } from './economy/production.js';
 import { cooksToOrder, settleMaking, sellsFromStock, startMaking } from './economy/making.js';
 import {
-  dispatchVans, finishDeliveries, keepInputs, placeOrders, reviewUsualSources, startDeliveriesDay,
+  dispatchVans, finishDeliveries, keepInputs, placeOrders, startDeliveriesDay,
 } from './economy/deliveries.js';
 import { morningPlanMinute, planDueHouseholds, wakeDuePeople } from './economy/people.js';
-import { cookFromPantry, driftStockpile } from './economy/pantry.js';
 import { maintainHomes, renovations } from './economy/homes.js';
-import { arrivals, finishHouseholdDay, householdDecisions, startHouseholdDay } from './economy/households.js';
+import {
+  arrivals, driftStockpiles, finishHouseholdDay, householdDecisions, startHouseholdDay, useUpSetAside,
+} from './economy/households.js';
 import { setPrice } from './economy/pricing.js';
 import { businessDecisions, openNewBusinesses } from './economy/business.js';
 import { recordHistory } from './economy/history.js';
@@ -50,7 +51,7 @@ const MINUTES_A_DAY = 1440;
 
 /**
  * Opens a new day, the second half of the rollover: the day's counters start afresh, the outside world's prices move,
- * a few lines choose their usual suppliers afresh, each line plans what it can make (output cap, staff × speed,
+ * each line plans what it can make (output cap, staff × speed,
  * inputs × yield) and shops plan how much to make, wages are paid, exporters check exporting pays, every line orders
  * its inputs (paid now; the vans bring them, deliveries.js) and starts making through its hours, and each household
  * (in a shuffled order) pays its rent and utilities; each will plan its shopping in the morning, at its own fast step
@@ -74,7 +75,6 @@ export function startDay(town, midnight) {
   const openLines = productionLines(town).filter(isOpen);
   resetDailyCounters([...openLines, ...residences(town)]);
   startDeliveriesDay(town);
-  reviewUsualSources(town, openLines);
 
   // 1. what each line can make today (output cap, staff × speed, inputs × yield), and its yield
   planToday(town, openLines);
@@ -168,7 +168,7 @@ export function finishDay(town) {
     }
   }
   for (const household of households(town)) {
-    cookFromPantry(town, household);
+    useUpSetAside(town, household);
   }
   const openLines = today.lines.filter(isOpen);
   for (const line of openLines) {
@@ -491,7 +491,7 @@ function slowReviewsFor(town, midnight) {
 /**
  * The day's tendencies, in order of time (ties: the town first, then in the order the town's nodes were made): each
  * agent whose day of the cycle it is (tendencySlotOf): the outside culture's drift (the town's), and each person's own
- * slow drift (step 2c-4a: their stockpiling preference, driftStockpile).
+ * slow drift (step 2c-4a: their stockpiling preferences, driftStockpiles).
  *
  * @param {Town} town - the simulation state
  * @param {number} midnight - the clock reading of the day's midnight
@@ -543,7 +543,7 @@ export function slowStep(town, clock) {
 
 /**
  * One agent's tendency (about weekly): the town's is the outside culture's drift, a whole cycle's worth at once; a
- * person's is their stockpiling preference drifting back down after a week without a shortage (driftStockpile).
+ * person's is their stockpiling preferences drifting back down after a week without a shortage (driftStockpiles).
  *
  * @param {Town} town - the simulation state
  * @param {string} id - the agent's id, or 'town'
@@ -556,7 +556,7 @@ function tendencyOf(town, id) {
   }
   const node = town.byId[id];
   if (node && !node.gone && node.kind === 'person') {
-    driftStockpile(town, node);
+    driftStockpiles(town, node);
   }
 }
 

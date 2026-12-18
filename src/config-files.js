@@ -9,9 +9,9 @@ import { parseJsonc } from './engine/core/util.js';
 const CONFIG_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'config');
 
 /**
- * Read and parse the four config files.
+ * Read and parse the config files.
  *
- * @returns {{economy: object, settings: object, needs: object, town: object}} each file, parsed
+ * @returns {{economy: object, settings: object, needs: object, town: object, behaviour: object}} each file, parsed
  */
 export function readConfig() {
   /**
@@ -24,5 +24,8 @@ export function readConfig() {
     const text = fs.readFileSync(path.join(CONFIG_DIR, name + '.jsonc'), 'utf8');
     return parseJsonc(text);
   }
-  return { economy: read('economy'), settings: read('settings'), needs: read('needs'), town: read('town') };
+  return {
+    economy: read('economy'), settings: read('settings'), needs: read('needs'), town: read('town'),
+    behaviour: read('behaviour'),
+  };
 }

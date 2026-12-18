@@ -1,7 +1,7 @@
 // choice.js: Choosing a place: appeal (price, quality, taste, how trips there feel), and each household's usual shop
 // or restaurant.
 
-import { SETTINGS, satisfaction } from '../core/config.js';
+import { BEHAVIOUR, SETTINGS, satisfaction } from '../core/config.js';
 import { isOpen, linesMaking } from '../core/queries.js';
 import { walkMinutes } from '../world/routes.js';
 import { noteChosenPrice } from './events.js';
@@ -15,7 +15,7 @@ import { noteChosenPrice } from './events.js';
  * @returns {number} the trip's satisfaction, 0 to 1
  */
 export function tripSatisfaction(waited, walked) {
-  const travel = SETTINGS.travel;
+  const travel = BEHAVIOUR.travel;
   const waitFactor = Math.exp(-Math.max(0, waited) / travel.waitScaleMinutes);
   const walkFactor = Math.exp(-Math.max(0, walked - travel.walkFreeMinutes) / travel.walkScaleMinutes);
   return waitFactor * walkFactor;
@@ -89,7 +89,7 @@ export function appeal(town, household, node, sat, awayFrac, cost) {
   const busyTerm = choice.busyWeight * (awayFrac || 0);
   let travelTerm = 0;
   if (node.business && household.home) {
-    travelTerm = SETTINGS.travel.appealWeight * (1 - placeTripScore(town, household, node));
+    travelTerm = BEHAVIOUR.travel.appealWeight * (1 - placeTripScore(town, household, node));
   }
   return priceTerm + satisfactionTerm + placeTaste + personalTaste - busyTerm - travelTerm;
 }

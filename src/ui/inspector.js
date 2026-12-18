@@ -5,7 +5,7 @@
 // The floating card (card.js) shows them.
 
 import {
-  BUSINESS_TYPES, GOODS, HOMES, LOCAL_MATERIALS, NEED_BY_KEY, QUALITY_KEYS, ROLES, SETTINGS, SHOP_GOODS, UTILITIES,
+  BEHAVIOUR, BUSINESS_TYPES, GOODS, HOMES, LOCAL_MATERIALS, NEED_BY_KEY, QUALITY_KEYS, ROLES, SETTINGS, SHOP_GOODS, UTILITIES,
   WORLD, actions, affordableWage, amountInWords, basicLevel, buildingUpkeep, closingChance, countsInWords, educationLabel,
   exportPrice, freeHomes, hasWork, homeAmounts, householdWages, households, isExporter, isLocalOnly,
   isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, materialOf, maxWorkersOf, membersOf, needUnit,
@@ -13,7 +13,7 @@ import {
   staffOf, staffSpeed, storageCap, sum, timeOfDayText, upkeepPerHome, vacancies, wealth, isStorable, madeSoFarAt, stockAt,
   sellsFromStock, cooksToOrder, serviceCapacity, lineVisitors, tripOf, plansOf, pantryCap,
   stockByQualityAt, listByQuality, goodsHeld, goodTotal, inventoryTotal, deliveriesFor, coverDaysOf,
-  usualSourceOf, stalledMinutes, deliveriesOf, daysText,
+  stalledMinutes, deliveriesOf, daysText, STOCKPILED_GOODS, stockpileRuleOf,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -1559,6 +1559,10 @@ function deliveryLoad(delivery, units) {
 function comingText(delivery) {
   const town = app.town;
   const from = vanPlaceName(town, delivery.from);
+  if (delivery.status === 'waiting' && delivery.seller === 'world') {
+    const leaves = delivery.placedAt + SETTINGS.deliveries.importLeadMinutes;
+    return `the outside world’s van leaves the road out at ${dayTimeText(leaves)} · ordered at ${dayTimeText(delivery.placedAt)}`;
+  }
   if (delivery.status === 'waiting') {
     return `waiting for ${from} to have them · ordered at ${dayTimeText(delivery.placedAt)}`;
   }
@@ -1566,8 +1570,8 @@ function comingText(delivery) {
 }
 
 /**
- * How a delivery that came went, in plain words: how long it took from the order and its score, anything not sent,
- * and any switch of supplier it led to.
+ * How a delivery that came went, in plain words: how long it took from the order and its score (for information), and
+ * anything not sent.
  *
  * @param {object} delivery - the delivery
  * @returns {string} e.g. 'took 10 h 1 min from the order · score 81%', 'nothing came: paid back'
@@ -1582,13 +1586,6 @@ function receivedText(delivery) {
     if (delivery.refunded > 0) {
       parts.push(`<span class="bad">${shortNumber(delivery.refunded)} short, paid back</span>`);
     }
-  }
-  if (delivery.switchedTo) {
-    let name = 'the outside world';
-    if (delivery.switchedTo !== 'world') {
-      name = nameOf(delivery.switchedTo);
-    }
-    parts.push(`<b>so it will buy this from ${name} from now on</b>`);
   }
   return parts.join(' · ');
 }
@@ -1677,23 +1674,10 @@ function lineDeliveries(line) {
       rows.push(`<tr><td>came</td><td>${deliveryLoad(delivery, delivery.sent)} from ${vanPlaceName(town, delivery.from)}${when}<br><small class="muted">${receivedText(delivery)}</small></td></tr>`);
     }
     if (rows.length) {
-      parts.push(`<table class="ledger deliveries">${rows.join('')}</table>`);
+      const satisfaction = SETTINGS.deliveries.satisfaction;
+      parts.push(`<table class="ledger deliveries" title="Each delivery scores e^(−minutes from the order to the van arriving ÷ ${satisfaction.durationScaleMinutes}) × the share that came, for information only: it buys from the best value every day">${rows.join('')}</table>`);
     } else {
       parts.push('<p class="facts muted">No deliveries today: what it holds covers today.</p>');
-    }
-    const usualParts = [];
-    for (const key of Object.keys(line.usualSources || {})) {
-      const [good, quality] = key.split('|');
-      const sellerId = usualSourceOf(line, good, quality || null);
-      let name = 'the outside world';
-      if (sellerId !== 'world') {
-        name = nameOf(sellerId);
-      }
-      usualParts.push(`${goodName(good, quality || null)} from <b>${name}</b>`);
-    }
-    if (usualParts.length) {
-      const satisfaction = SETTINGS.deliveries.satisfaction;
-      parts.push(`<p class="facts" title="Each delivery scores e^(−minutes from the order to the van arriving ÷ ${satisfaction.durationScaleMinutes}) × the share that came; after a poor one there's a chance of switching to the next best source, and each day a ${percentText(satisfaction.reviewChance)} chance of choosing afresh by best value">Usually buys ${usualParts.join(' · ')}</p>`);
     }
   }
   if (mine.sent.length) {
@@ -2191,6 +2175,16 @@ function ordinal(number) {
 }
 
 /**
+ * A text with its first letter made a capital: "cooking" → "Cooking".
+ *
+ * @param {string} text - the text
+ * @returns {string} the text, capitalised
+ */
+function capitalised(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
  * A household's groceries at home (its pantry), as a small table: the total against the pantry's cap, then one row
  * for each quality, and what's set aside for tonight's cooking.
  *
@@ -2205,25 +2199,29 @@ function pantryTable(household) {
       held.push({ good, quality: part.quality, units: part.units });
     }
   }
-  const label = `${goodBadge('groceries', null)} Groceries at home`;
-  const title = 'The pantry: cooking uses it up each night, and the shopper tops it up when it runs low';
+  const firstGood = STOCKPILED_GOODS[0];
+  const usedFor = stockpileRuleOf(firstGood).usedFor;
+  const label = STOCKPILED_GOODS.map(good => `${goodBadge(good, null)} ${GOODS[good].label}`).join(', ') + ' at home';
+  const title = `The pantry: ${usedFor} uses it up each night, and the shopper tops it up when it runs low`;
   const rows = storeRows(label, title, held, pantryCap(town, household), {});
   let setAside = '';
   const basket = household.basket;
   if (basket && basket.day === town.day && basket.setAside) {
     const units = inventoryTotal(basket.setAside);
     if (units > 0) {
-      setAside = ` · ${shortNumber(units)} set aside for tonight’s cooking`;
+      setAside = ` · ${shortNumber(units)} set aside for tonight’s ${usedFor}`;
     }
   }
-  const preferences = membersOf(town, household).filter(person => person.stockpileDays != null).map(function (person) {
-    return `${person.name} ${daysText(person.stockpileDays)}`;
-  });
   let keeps = '';
-  if (preferences.length) {
-    keeps = ` (they like to keep: ${preferences.join(', ')} of food; the shopper’s own choice counts)`;
+  for (const good of STOCKPILED_GOODS) {
+    const preferences = membersOf(town, household).filter(person => person.stockpiles && person.stockpiles[good]).map(function (person) {
+      return `${person.name} ${daysText(person.stockpiles[good].days)}`;
+    });
+    if (preferences.length) {
+      keeps += ` (they like to keep: ${preferences.join(', ')} of ${stockpileRuleOf(good).phrase}; the shopper’s own choice counts)`;
+    }
   }
-  const note = `<p class="facts">Cooking uses them up each night, and when it runs low the shopper tops it up to the days of food they like to keep${keeps}${setAside}</p>`;
+  const note = `<p class="facts">${capitalised(usedFor)} uses them up each night, and when it runs low the shopper tops it up to the days of ${stockpileRuleOf(firstGood).phrase} they like to keep${keeps}${setAside}</p>`;
   return `<table class="ledger kept">${rows}</table>${note}`;
 }
 
@@ -2474,22 +2472,24 @@ function membersBlock(household) {
 }
 
 /**
- * How much food a person likes to keep at home (their stockpiling preference, step 2c-4a), and why it last rose: "likes
- * to keep 2.5 days of food at home (up on day 12: Market Hall was sold out)". When they do the grocery run, it sets how
- * far they top the pantry up.
+ * How much of each stockpiled good a person likes to keep at home (their stockpiling preference, step 2c-4a), and why it
+ * last rose: "likes to keep 2.5 days of food at home (up on day 12: Market Hall was sold out)". When they do the run,
+ * it sets how far they top the stock up.
  *
  * @param {Person} person - the person
  * @returns {string} the HTML
  */
 function stockpileText(person) {
-  if (person.stockpileDays == null) {
-    return '';
+  const parts = [];
+  for (const good in person.stockpiles || {}) {
+    const preference = person.stockpiles[good];
+    let why = '';
+    if (preference.raisedDay != null && preference.why) {
+      why = ` (up on day ${preference.raisedDay}: ${preference.why})`;
+    }
+    parts.push(`likes to keep <b>${daysText(preference.days)}</b> of ${stockpileRuleOf(good).phrase} at home${why}`);
   }
-  let why = '';
-  if (person.stockpileRaisedDay != null && person.stockpileWhy) {
-    why = ` (up on day ${person.stockpileRaisedDay}: ${person.stockpileWhy})`;
-  }
-  return `likes to keep <b>${daysText(person.stockpileDays)}</b> of food at home${why}`;
+  return parts.join(' · ');
 }
 
 /**
@@ -2502,7 +2502,7 @@ function stockpileText(person) {
 function travelText(person) {
   const travel = person.travel ?? 1;
   let tone = '';
-  if (travel < SETTINGS.travel.switchBelow) {
+  if (travel < BEHAVIOUR.travel.switchBelow) {
     tone = ' class="bad"';
   }
   let last = '';

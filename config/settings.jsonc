@@ -7,7 +7,8 @@
   // than the cash in hand. Money left over is worth something: a household pays for more only if each extra dollar buys
   // at least its moneyValue trait of satisfaction (a portion's worth = 1), scaled by $100 ÷ its daily income (never less
   // than incomeFloor). Goods the outside world sells (groceries) can also be bought out of town, at the outside price: a
-  // walk to the road out (see pantry for the time it costs). Groceries already at home (the pantry) count first.
+  // walk to the road out (see behaviour.jsonc roadOut for the time it costs). Groceries already at home (the pantry,
+  // behaviour.jsonc stockpiling) count first.
   "shopping": {
     "incomeFloor": 30,
     "budgetShareOfSpare": 0.5,
@@ -21,8 +22,8 @@
   "wellbeing": {"smoothingDays": 10, "contentmentShare": 0.15},
 
   // appeal = −priceWeight·log(price) + satisfactionWeight·satisfaction + tastes − busyWeight·(how often it was sold out
-  // when they came to buy) − travel.appealWeight·(1 − how trips there feel; see travel). A place must beat the current
-  // one by the switching cost.
+  // when they came to buy) − travel.appealWeight·(1 − how trips there feel; see behaviour.jsonc travel). A place must
+  // beat the current one by the switching cost.
   "choice": {
     "priceWeight": 3,
     "satisfactionWeight": 3,
@@ -198,7 +199,7 @@
   // closes the day (what lines made and wasted, inputs and power and water billed in whole units, dividends and
   // savings, people's needs scored, tonight's cooking from the pantry, the 30-day averages, history and the money
   // check) and opens the next (wages, rent and utilities, what each line can make). Each household plans its shopping
-  // later, in the morning, at a fast step of its own (see traffic).
+  // later, in the morning, at a fast step of its own (see behaviour.jsonc days).
   "clock": {
     // how fast the clock runs at 1×, in game minutes per real second (3 = a day in 8 real minutes, 4 = 6 minutes, 12 = 2
     // minutes); the other speed buttons are multiples of it.
@@ -211,33 +212,13 @@
     "pageStartsAtHour": 5.5
   },
 
-  // PEOPLE'S DAYS (step 2c-3). Each household plans its day's shopping in the morning (at the fast step before its
-  // first member has to set off), and then each person decides for themselves, at the fast steps, when to do their
-  // part, sleeping until their next time to think (the end of a shift, lunch, an errand due) and woken at once when
-  // they arrive somewhere or finish there. The economy settles each purchase when the person decides to go; the walk
-  // there is the traffic's (it only affects how they feel about the trip, see travel).
-  //   work       a worker sets off as early as the walk needs to arrive arriveEarlyMinutes before their line opens,
-  //              and stays until it closes (lunch and other breaks aside);
-  //   coffee     on the way to work when the bar is open then (coffeeMinutes there), otherwise after work, otherwise
-  //              as a break from work; someone without work goes at a time of their own in the bar's first hours;
-  //   lunch      a worker whose shift runs across noon for at least lunch.minShiftHours walks to their meal place at a
-  //              time of their own in the lunch window (lunch.from to lunch.to, in hours), stays lunch.minutes and
-  //              walks back; if that doesn't fit the break they eat after work, staying twice as long (two meals'
-  //              worth); someone without work goes in the lunch window;
-  //   groceries  one adult a household (an adult without work, else the worker who finishes first) walks to the
-  //              grocery when the pantry runs low (see pantry): in the morning between errands.from and errands.to
-  //              (hours), or after work, or as a break from work; shopMinutes there; and carries the bags home;
-  //   anything a person can't fit outside work happens as a break from work (at most maxBreakMinutes), and anything
-  //   that fits nowhere today is not bought (it shows as "no time to get there") and the household plans again
-  //   without it (cooking at home instead of a meal out, say).
-  // Walking: on roads only, at walkKmPerHour, tileMetres a tile, stretched by timeAcceleration (3.5 km/h over 10 m
-  // tiles, 10×, is about 1.7 game minutes a tile). A trip to a place customers come to first asks if it's full (see space in the business catalogue): if
-  // it is, the person waits where they are and asks again retryMinutes later; a place is full when it has no room for
-  // them or they'd queue more than maxQueueMinutes on arrival. After maxWaitMinutes of waiting they go anyway.
-  // Vans (step 2c-4b, see deliveries) drive the same roads at vanKmPerHour. maxTrafficAgents is the most people and
-  // vans on the roads at once (0 = no limit): past it, anyone due to set off waits where they are until there's room,
-  // first come first served (in the order they were due), and that can hold up a delivery or make someone late. 1,000
-  // never binds in the starting towns (Riverside has under 30 on the roads at its busiest).
+  // MOVEMENT: the world's facts about getting about (people's days, their waits and how trips feel are in
+  // behaviour.jsonc). Walking is on roads only, at walkKmPerHour, tileMetres a tile, stretched by timeAcceleration
+  // (3.5 km/h over 10 m tiles, 10×, is about 1.7 game minutes a tile). Vans (step 2c-4b, see deliveries) drive the same
+  // roads at vanKmPerHour. maxTrafficAgents is the most people and vans on the roads at once (0 = no limit): past it,
+  // anyone due to set off waits where they are until there's room, first come first served (in the order they were
+  // due), and that can hold up a delivery or make someone late. 1,000 never binds in the starting towns (Riverside has
+  // under 30 on the roads at its busiest).
   "traffic": {
     // Distances and speeds are real (a walk is 3.5 km/h, a tile 10 m), but the day runs timeAcceleration times faster
     // than the movement in it, so the day/night cycle passes at a playable pace while people can still be followed
@@ -248,73 +229,41 @@
     "walkKmPerHour": 3.5,
     "timeAcceleration": 10,
     "tileMetres": 10,
-    "arriveEarlyMinutes": 5,
-    "lunch": {"from": 11.5, "to": 14, "minutes": 30, "minShiftHours": 4},
-    "coffeeMinutes": 5,
-    "shopMinutes": 15,
-    "errands": {"from": 9.5, "to": 11},
-    // a household with nobody setting off for work earlier plans its day's shopping at a time of its own (fixed by its
-    // id) between these hours, so the plans are spread over the morning
-    "dayOffPlans": {"from": 6, "to": 8},
-    // the longest break from work for an errand that fits nowhere else (the walks and the stay); an errand that can't
-    // be fitted in at all today isn't bought, and the household plans again without it
-    "maxBreakMinutes": 90,
-    "retryMinutes": 10,
-    "maxQueueMinutes": 10,
-    "maxWaitMinutes": 240,
     // a van's real speed, through the same conversion as walking: a 10 m tile takes 1.2 real seconds, 0.2 game
     // minutes, so a van is about 8.6× as fast as a walker and crosses the village in under an hour on the clock
     "vanKmPerHour": 30,
     "maxTrafficAgents": 1000
   },
 
-  // TRAVEL SATISFACTION (step 2c-3): how each trip felt, from 0 to 1 = waitFactor × walkFactor, where
-  //   waitFactor = e^(−(minutes waiting to set off + minutes queueing on arrival) ÷ waitScaleMinutes)
-  //   walkFactor = e^(−(minutes walking − walkFreeMinutes, if more) ÷ walkScaleMinutes)
-  // so a 30-minute wait makes a trip 0.37 and an hour 0.14 (very low), and a walk of 30 minutes or less costs nothing.
-  // Each person's travel satisfaction is an average over their trips (each trip moves it 1 ÷ smoothingTrips of the
-  // way); it makes up contentmentShare of their contentment (the rest is their wants). Each household also keeps one
-  // for every shop or eatery it goes to: a place's appeal (choice) loses appealWeight × (1 − it), and a place it hasn't
-  // been to yet is judged on the walk from home alone. When a usual place's figure is under switchBelow, the
-  // household reconsiders where it goes with chance switchChance a day (on top of choice.reconsiderShare). Rushes only
-  // move people: they never change prices or wages.
-  "travel": {
-    "waitScaleMinutes": 30,
-    "walkFreeMinutes": 30,
-    "walkScaleMinutes": 120,
-    "smoothingTrips": 5,
-    "contentmentShare": 0.2,
-    "appealWeight": 2,
-    "switchBelow": 0.5,
-    "switchChance": 0.3
-  },
-
   // DELIVERIES BY VAN (step 2c-4b). A line that uses a material (produce, timber) or another storable input (oil) orders
   // it each morning at the rollover: what today's plan needs, less what it has, plus a top-up towards its input cover
-  // (below), from its usual source first, then the best value (the cheapest local maker, or the outside world). The
-  // order is paid when it's placed. The seller's van leaves once the seller has the whole order (a farm makes through
-  // its hours, so its van may leave at 13:00; the outside world's vans leave the road out at once), drives the roads at
-  // traffic.vanKmPerHour, free and with no load limit, and the goods can be used only once it arrives: a line whose
-  // input stock runs out before then stalls until it comes. A seller fills its orders in the order they were placed,
+  // (below), from the best value every day (the cheapest local maker with room, or the outside world). The order is
+  // paid when it's placed. The seller's van leaves once the seller has the whole order (a farm makes through its hours,
+  // so its van may leave at 13:00; the outside world's vans leave the road out importLeadMinutes after the order),
+  // drives the roads at traffic.vanKmPerHour, free and with no load limit, and the goods can be used only once it
+  // arrives: a line whose input stock runs out before then stalls until it comes. A seller fills its orders in the order they were placed,
   // each as soon as it has all of it; whatever it can't fill by its closing time it sends as it is, and pays back the
   // rest. Exporters load what the town didn't buy at closing (paid then) and their van takes it to the road out. Power
   // and water stay on the network.
   "deliveries": {
-    // INPUT COVER: each line aims to keep a number of days of its inputs on hand, drawn evenly between cover.from and
-    // cover.to when it's created (from its id, so the town's other random draws are untouched). After a day with a
-    // stall or a short delivery it rises by riseAfterTrouble (never past cover.most); after a day without either it
-    // drifts back down fallPerWeek ÷ 7 a day, towards the days it drew. The morning order tops input stock up towards
-    // that many days of today's planned use, never past the line's storage cap, and the top-up is only what the
-    // business's cash covers once today's own use is paid for, keeping keepCash in hand.
-    "cover": {"from": 1, "to": 3, "riseAfterTrouble": 0.5, "fallPerWeek": 0.1, "most": 7, "keepCash": 200},
-    // THE DELIVERY SCORE: e^(−minutes from the order to the van arriving ÷ durationScaleMinutes) × the share of the
-    // order that came. Orders go in at 03:00 and farms open at 06:00, so a local delivery takes 4 to 11 hours: at 2880
-    // (two days) that scores 0.79 to 0.92; one from the road out takes minutes and scores about 1. After each delivery
-    // the buyer switches that input's usual source to the next best other source (the outside world included) with
-    // chance (1 − score) × switchFactor; nothing is remembered about the old one. Each day a line with usual sources
-    // has reviewChance of choosing them afresh by best value. Slow vans and stalls never move prices: a customer turned
-    // away while a line waits for a van isn't counted as demand it couldn't meet.
-    "satisfaction": {"durationScaleMinutes": 2880, "switchFactor": 0.1, "reviewChance": 0.1}
+    // INPUT COVER: each line aims to keep a number of days of its inputs on hand. It follows the days-of-cover rule
+    // (economy/cover.js), the same rule as a person's stockpiling preference (behaviour.jsonc stockpiling), with its
+    // own numbers: drawn evenly between from and to when the line is created (from its id, so the town's other random
+    // draws are untouched); after a day with a stall or a short delivery it rises by riseAfterShortage (never past
+    // most); after a day without either it falls a day's share of fallPerWeek, never below the days it drew (fallsTo
+    // "drawn"). The morning order tops input stock up towards that many days of today's planned use, never past the
+    // line's storage cap, and the top-up is only what the business's cash covers once today's own use is paid for,
+    // keeping keepCash in hand.
+    "cover": {"from": 1, "to": 3, "riseAfterShortage": 0.5, "most": 7, "fallPerWeek": 0.1, "fallsTo": "drawn", "keepCash": 200},
+    // IMPORTS' LEAD TIME: the outside world's van sets off from the road out this many minutes after the order (at the
+    // fast step at or after then), so imports don't beat local deliveries by arriving at once: 360 (6 hours) puts an
+    // order placed at 03:00 on the road at 09:00, when a farm's van for a small order has often left already
+    "importLeadMinutes": 360,
+    // THE DELIVERY SCORE, for the card only (it changes nothing): e^(−minutes from the order to the van arriving ÷
+    // durationScaleMinutes) × the share of the order that came. At 2880 (two days) a local delivery of 4 to 11 hours
+    // scores 0.79 to 0.92 and an import 6 hours and a few minutes after the order about 0.88. Slow vans and stalls never
+    // move prices: a customer turned away while a line waits for a van isn't counted as demand it couldn't meet.
+    "satisfaction": {"durationScaleMinutes": 2880}
   },
 
   // EVENT-TRIGGERED REVIEWS (step 2c-4a): when something happens that matters to a few agents, only they review the
@@ -326,30 +275,5 @@
   // moved by priceJumpShare or more (up or down) since a household chose it, or a change of quality: its regulars
   // reconsider. Events are handled in the order they happened, each agent at most once per event, and anything a
   // review sets off waits for the next fast step (no cascades). Prices and wages are never moved by events.
-  "events": {"priceJumpShare": 0.2},
-
-  // THE PANTRY (step 2c-3): groceries are carried home and kept, up to the home type's pantry (economy.jsonc
-  // homeTypes), and cooking at home uses them up (at the end of the day). Each morning the planner counts what is in
-  // the pantry first; the household's grocery shopper goes when the pantry runs low: when what's left after today's
-  // cooking would be under restockBelowDays of today's home cooking. Then they buy today's shortfall and top the pantry
-  // up to the shopper's own stockpiling preference (see stockpile), as far as the cash left after today's other
-  // shopping allows and never past the pantry's cap. Groceries from out of town are a walk to the road out (the map's
-  // edge): the planner counts that walk's time as a cost on each bag, the walk there and back in hours × the
-  // household's hourly income (its daily income ÷ hoursOfIncome) × timeCostShare, shared over a full pantry's worth of
-  // bags (timeCostShare 0.5: half; at 1 the poorest lose their cheap Poor bags from out of town and eat less, at 0 one
-  // grocery run in seven was a walk to the road out). A new household starts with its pantry part full: between
-  // startShare.from and startShare.to of its cap (by the household, so they don't all shop on the same day), and at
-  // least a day's portions.
-  // PERSONAL STOCKPILING (step 2c-4a): each person has their own preference for how many days of home cooking to keep
-  // at home beyond today, drawn evenly from daysFrom to daysTo when they're created. A grocery run tops the pantry up
-  // to the SHOPPER's preference × today's home cooking (at least a unit a day), in whole units. A person's preference
-  // rises by raiseDays (at most once a day) when they find the grocery sold out on a run, or when anyone in their
-  // household goes without food; it falls by dropDaysAWeek at their weekly tendency (clock.tendenciesEveryDays) when
-  // nothing has made it rise all week (the shop always had stock for them). It always stays between daysFrom and daysTo.
-  "pantry": {
-    "restockBelowDays": 1,
-    "startShare": {"from": 0.4, "to": 1},
-    "roadOut": {"hoursOfIncome": 8, "timeCostShare": 0.5},
-    "stockpile": {"daysFrom": 1, "daysTo": 4, "raiseDays": 0.5, "dropDaysAWeek": 0.1}
-  }
+  "events": {"priceJumpShare": 0.2}
 }
