@@ -13,6 +13,7 @@ Written 18 December 2026. This is the project's one plan. It is meant to be read
 |---|---|---|
 | 1. The round economy | `docs/stages/stage-1-round-economy.md` | built and accepted 18 Dec 2026 |
 | 2. The street day | `docs/stages/stage-2-street-day.md` | built 18 Dec 2026 (branch `stage-2`), waiting for the owner's play-test |
+| 2b. Real days | `docs/stages/stage-2b-real-days.md` | written 18 Dec 2026 after the owner played stage 2; not started |
 | 3. Build mode and zoning | `docs/stages/stage-3-build-mode-and-zoning.md` | not started |
 | 4. Traffic lab | `docs/stages/stage-4-traffic-lab.md` | not started |
 | 5. Traffic in town | `docs/stages/stage-5-traffic-in-town.md` | not started |

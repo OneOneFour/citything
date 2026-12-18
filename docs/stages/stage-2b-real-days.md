@@ -1,0 +1,234 @@
+# Stage 2b: real days
+
+Read `docs/plan-game-first.md` first (section 3 especially), then the hand-off at the end of `docs/stages/stage-2-street-day.md`. This document is the task list for stage 2b. It changes a decision of the plan (section 3.2, "a round is numerically what the old code called a day"); task 9 updates the plan.
+
+**Why (owner, 18 Dec 2026, after playing stage 2).** The street clock shows a day, while the economy's "days" (rounds) fly past twelve times as fast on the same screen. The owner wants one kind of day: the one on the street clock. Wages, rents, what people eat and what businesses make are all per real day. The economy still steps 12 times a day, so the town reacts within the day. Buffers are small enough that a bad business closes in about a week, and good businesses survive a bad patch.
+
+**Goal.** One kind of day everywhere. Every amount is per street day. The economy checks in 12 times a day (every 2 street hours) and does a twelfth of the day at each check-in. Money is split into twelfths; goods and services only ever change hands whole. Opening cash, reserves and closing are measured in days, so a failing business goes within about a week and a healthy one rides out a bad few days.
+
+**Not in this stage.** No new player tools (stage 3). No change to traffic beyond reading daily rates. No business upgrading its quality.
+
+**Starting point.** Branch `stage-2b` from `stage-2` (or from `game-first` once stage 2 is accepted and merged).
+
+---
+
+## Questions to ask the owner before starting
+
+1. **How fast should prices and wages move, in days?** Today a price can rise 1.5% a check-in while sold out, which is about 18% a street day. A wage offer rises 10% after a job has stayed open for 2 check-ins (4 street hours).
+   - Option A (recommended): keep about today's speed, written in days ("up to 18% a day; raise the offer after a job has been open 4 hours"). A few minutes at 1× still shows prices and hiring move.
+   - Option B: about a third of that (6% a day; raise after half a day). Calmer, more realistic; changes take three times longer to see.
+2. **How long is "about a week"?** A street day takes 24 real minutes at 1× and 8 at 3×.
+   - 7 street days is about 2¾ real hours at 1×, or 56 minutes at 3×.
+   - 5 street days is 2 hours at 1×, or 40 minutes at 3×.
+
+   Today a business that fails takes a median of 73 check-ins to close (about 6 street days), so a week is about today's pace.
+   - Option A (recommended): a failing business closes after **5 days** of losses on average, once its cash is gone.
+   - Option B: 7 days.
+   - Option C: make the street day shorter instead (say 12 real minutes at 1×), which halves every real-time figure but doubles the traffic's speed on screen.
+3. **The buffers** (first guesses; worked example under "Money in days" below):
+   - A new business opens with **5 days of its estimated running costs**.
+   - It keeps a reserve of **10 days of running costs** before paying dividends.
+   - It closes only when its cash is gone **and** it has lost money on average over the last 5 days.
+   - A household keeps about **5 days of spending** as cash in hand.
+
+   Recommendation: as written.
+4. **A second meal needs a time of day.** With real days, a person who eats 2 meals a day needs somewhere to have the second. Add a **dinner** activity (17:00–21:00, at a diner, bistro or noodle bar), so second meals become evening trips? Recommendation: yes.
+
+---
+
+## Design
+
+### Days and check-ins
+
+- A **day** is a street day: 1,440 street minutes on the street clock. The page shows "Day 3 · 14:20", the same day number for the clock and the economy.
+- A **check-in** is what the code calls a round: every business, home building, household and the town is reviewed once.
+  - There are `checkInsPerDay` = 1,440 ÷ `economy.roundStreetMinutes` = **12** a day, one every 2 street hours. Headless, they run back to back.
+  - Check-in k of a day covers street hours 2k to 2k + 2 (check-in 0 is 00:00–02:00).
+  - The economy knows the day (`floor(round ÷ 12)`) and which check-in of the day it is (`round % 12`). This is the only link between the two clocks, and it is fixed.
+- **Every amount in `config/` is per day**: a wage, a rent, a need, a recipe's worker-days, a line's output cap, upkeep, a gateway's trucks. The numbers stay as they are, since stage 1 kept the old day's numbers; only their meaning changes back from "a round" to "a day".
+- **The page never says "round".** The round counter moves to the debug panel. A card's "yesterday" figures are the last whole day's totals (12 check-ins added up).
+
+### Money moves in twelfths
+
+Dollars can be split, so every daily money flow is paid a twelfth at each check-in:
+- wages (Ada's $96 a day is $8 a check-in);
+- rent, upkeep, dividends, and the household's savings banked or drawn.
+
+Nothing rounds.
+
+### Goods and services change hands whole: the "due" rule
+
+Anything counted in units (a meal, a bag of groceries, a unit of power, a chair) changes hands only whole. A daily rate becomes whole units at particular check-ins by one rule, with nothing rounded at the end of the day and nothing stored.
+
+> **Units due at a check-in** = floor(rate × (s + 1) ÷ S + offset) − floor(rate × s ÷ S + offset), where:
+> - rate is per day (or per week for a weekly want, with S counted over the week);
+> - s numbers the check-ins in which the thing can be bought, counted up from the start of the town;
+> - S is how many such check-ins there are in a day;
+> - offset is a fraction from 0 to 1, from a hash of (who, what).
+
+What that means:
+- The units due over any stretch of check-ins add up to the rate over that stretch, give or take one unit, so over the days the totals are exact.
+- Nobody stores a counter: the step number and the hash give it.
+- The offset spreads people out, so the town doesn't all buy on the same check-in.
+- When a rate changes (a want grows stronger, a household moves), the next check-in can be off by at most one unit.
+
+Where the due rule applies:
+- **Wants.** A person's daily want of each good is due by this rule, only in the check-ins that overlap the want's **window**, the hours it is bought in. The window comes from `behaviour.jsonc`: meals in the lunch and dinner windows, coffee in the café's first hours, groceries 9:30–20:00, and the open hours of the place for anything else. This replaces drawing a fractional want as a chance each round (`drawTodaysWants`).
+- **Utilities.** A building's meter bills whole units of power and water by this rule over all 12 check-ins. This replaces billing each round rounded up, so a small café pays for half a unit a day as one unit every other day, not one unit every round (a limit in `DESIGN.md` Part 3 goes away).
+- **Making storable goods.** A line makes a twelfth of its day's capacity each check-in. The existing part-made rule carries the fraction: a farm making 25 baskets a day finishes 2 most check-ins and 3 now and then. A workshop making 0.8 chairs a day finishes one a little more often than every other day.
+
+### Daily allowances: services and trucks
+
+- **A service** (meals, coffee) is made to order, up to the line's **capacity for the day**. Any check-in while the place is open can sell from what's left. If 20 people want lunch in the same two hours, all 20 are served while the day's capacity lasts. Once it's used up the place is **sold out for the rest of the day**; customers try the next place of the kind or go without. It starts fresh each day.
+  - Unused capacity is not carried to the next day (a service can't be stored).
+  - The line keeps one number, what it has sold today, reset at check-in 0.
+  - The card says "Sold out by 13:00 on 3 of the last 5 days: 12 customers turned away."
+- **A gateway's trucks** work the same way: 8 truckloads a **day**, imports and exports together, used first come first served through the day, fresh each day.
+
+### Households: a budget for the day
+
+- At its first check-in of the day a household sets its **budget for the day** by today's rule (must-meet needs the cheapest way, plus a share of spare income and savings), all per day.
+- At each check-in it buys what is due, from places open now:
+  - must-meet units first, the cheapest way;
+  - upgrades only while what it has spent today stays within the day's budget scaled to the share of today's due units that have come up so far.
+- It keeps one number, what it has spent today.
+- **Needs are scored over the day**, not the check-in. A check-in where nothing was due is not a hungry one. A unit due when no open place had it counts as unmet. Wellbeing and contentment are smoothed over days.
+- **Decisions about jobs, home and leaving** happen at any check-in, with daily chances converted to a chance per check-in (below), so someone laid off at 10:00 can be working elsewhere by 14:00.
+
+### Rates and chances, in days
+
+Every rate of change, chance and waiting period in `settings.jsonc` is written per day or in hours and days. The code converts:
+- **A chance per day p** becomes 1 − (1 − p)^(1/12) per check-in.
+- **A step per day** (a price rising up to 18% a day) is applied as its twelfth root at each check-in where its condition holds.
+- **A period** ("after a job has been open 4 hours", "at most every half day") counts check-ins: hours ÷ 2.
+- **Evidence for decisions** reads averages over days, not the last check-in, because a check-in's numbers are small (a grocery sells 2 or 3 bags in two hours). This covers "sold out", "losing money" and "under-used".
+- Keys are renamed so their unit is plain: `raiseAfterVacantRounds` → `raiseAfterVacantHours`, `averagingRounds` → `averagingDays`, and so on.
+
+Today's pace per street day is kept or slowed, by the owner's answer to question 1.
+
+### Money in days: opening, reserve, closing
+
+Buffers are measured in **days of running costs**: wages plus inputs plus utilities and haulage for a day, at its plan. `estimateCost` already gives the running cost of a plan.
+
+| Rule | Today | Stage 2b |
+|---|---|---|
+| A new business opens with | its catalogue's `openingCost` ($900 for a café) | **5 days of running costs** |
+| Dividends are paid from cash above | $1,500 (`dividends.buffer`) | **10 days of running costs** |
+| It closes when | it is in debt, by a chance a round that grows with the debt | its cash is gone **and** it has lost money on average over the last **5 days**: checked at the day's last check-in, no chance involved |
+| A closed business's lot frees | after 5 rounds | after 2 days |
+
+Worked example, a café costing about $200 a day to run:
+
+| Café | What happens |
+|---|---|
+| New and good | Opens with $1,000; makes a profit from its first days; builds up to its $2,000 reserve; then pays its owner dividends. |
+| Good, then a rival opens next door | Loses money for a few days, drawing on its reserve; lowers its price; survives if it can compete. A run of bad days with cash left never closes it. |
+| New and bad (nobody nearby) | Burns its $1,000 in about 5 days and closes. Its card says: "Closed: lost $190 a day on average for the last 5 days, and ran out of money." |
+| Old and slowly failing | Drains its reserve over a week or two while its card shows the losses: time for the player to notice. |
+
+**Households** work the same way:
+- cash in hand of about 5 days of spending;
+- leaving town when out of work, with the leaving rule's "cushion" measured in days of living cost (today 60 rounds, which becomes about 10 days);
+- newcomers arriving with a few days of spending.
+
+### The streets read daily rates
+
+- The trip table's visits become **visits per day**: a household's purchases over its last day, by place and purpose.
+- A person's street day (`traffic/demand.js`) makes each visit with a chance equal to its visits per day, as now. Since the rates are now per day, the trips shown are the day's real number.
+- With question 4: a **dinner** activity, so a second meal is an evening trip.
+- Freight rows are per day, and trucks a day = truckloads a day.
+- Because the due rule puts purchases in their windows, a person's lunch trip falls in the same two hours as the purchase, although the street still draws its own trips (exact matching is not a goal).
+
+### What stays the same
+
+- The queue's order and its four parts.
+- Reviews spread over each check-in's 120 street minutes; headless equals street.
+- Money conservation.
+- Whole units.
+- The four uses of travel.
+- The trip table's shape.
+- Recipes and the catalogue's numbers.
+
+---
+
+## Tasks
+
+1. **(lead) Days and the due rule.**
+   - `checkInsPerDay`, `dayOfRound` and `checkInOfDay` in `round.js`, and the due rule as one function in `core/` (`unitsDue(rate, step, stepsPerDay, offset)`).
+   - `tests/due.js`:
+     - units due over 12 check-ins add up to the daily rate to within one unit, and over 30 days exactly to the floor of the total;
+     - always whole;
+     - offsets spread 100 people's single daily meal over the window's check-ins;
+     - a weekly want.
+2. **(lead) Config in days.** Go through `settings.jsonc`, `economy.jsonc` and the building files.
+   - Label every amount per day.
+   - Rename every `…Rounds` key to hours or days, and convert chances, steps and periods as in "Rates and chances".
+   - Set the buffers and closing values from the owner's answers.
+   - Write each change and its reason in the file's comments and this stage's hand-off.
+   - Config checks reject the old key names with a message naming the new one.
+3. **Money in twelfths.** Wages, rent, upkeep, dividends and banking paid a twelfth a check-in. Rule tests:
+   - a worker's wage over 12 check-ins is the day's wage;
+   - rent likewise;
+   - money conserved.
+4. **Households.**
+   - Wants by the due rule in their windows, the budget for the day, needs scored over the day, and daily chances for jobs, home and leaving.
+   - Remove `drawTodaysWants`'s chance draw for fractions.
+   - Rule tests:
+     - a person with 2 meals a day buys 2 meals a day, in the meal windows;
+     - a want with no open place in its window goes unmet and the card says so;
+     - the day's spending stays within the day's budget.
+5. **Businesses.**
+   - A twelfth of a day's making per check-in.
+   - Services' daily capacity, and the gateway's trucks a day.
+   - Utilities billed by the due rule.
+   - The opening stake, the reserve and the closing rule.
+   - Price, wage, hiring and layoff rules reading averages over days.
+   - Rule and explanation tests:
+     - a café with daily capacity 30 serves a lunch rush of 20 in one check-in and is sold out after 30;
+     - a business with no customers closes after the set number of days with cash gone, and its card's reason matches its ledger;
+     - a profitable business that loses money for 2 days with cash in hand does not close;
+     - a small line's power bill over 10 days equals its use, not its use rounded up per check-in.
+6. **Streets.**
+   - The trip table in visits per day; freight per day.
+   - The dinner activity (if the owner says yes).
+   - `tests/demand.js` and `tests/movers.js` updated.
+   - Headless equals street still holds (`tests/street.js`).
+7. **(parallel, after 3) Page.**
+   - "Day N · hh:mm" from the street clock; the round counter only in the debug panel.
+   - Every figure per day ("yesterday" = the last whole day's totals).
+   - "Sold out by …" and closing reasons in days.
+   - No "round" or "rounds" anywhere visible.
+   - The "How it works" text rewritten for check-ins.
+8. **Invariants and checks.**
+   - `tests/invariants.js` gains: units bought by a household over a day equal its units due, less those that went unmet.
+   - The fingerprint baseline is reset, with the reason in the commit.
+   - `npm run smoke`.
+   - One run of at most 4 seeds through the street for 20 days (crash and money check).
+9. **(lead) Documents.**
+   - The plan's section 3.2 ("A round is a twelfth of a day: a check-in"), section 4's Stock and Scheduler rows, and the appendix line on rounds.
+   - `DESIGN.md` Part 2: rounds, reviews, producers, needs, and Part 3's whole-units limit.
+   - `README.md`.
+   - The hand-off below.
+
+---
+
+## Done when
+
+- `npm test` and `npm run smoke` pass.
+- The top bar shows one day: "Day N · hh:mm", where N goes up at midnight on the street clock. No other counter of days moves on the page, and the word "round" appears nowhere a player can see.
+- Every amount on every card is per day and matches the config (a $96-a-day wage shows "$96 a day").
+- Over 10 street days in Riverside:
+  - money is conserved;
+  - goods are whole;
+  - each household's units bought plus units unmet equal its units due.
+- **Closing (play-through pair, one seed):**
+  - A café opened by the debug tool where nobody can reach it closes within the set number of days (5 or 7, from question 2), with its reason on its card.
+  - The same café opened in the middle of town is still open after 20 days.
+- **A good business survives a bad patch:** a profitable business made to lose money for 2 days (a rival opened beside it for those days, then closed) does not close.
+- At 1× in Riverside, a price or a hire visibly changes within 10 real minutes, and the news strip reports it.
+- Headless and on-street fingerprints match.
+- The stage 2 scale gate still holds: one street minute under 80 ms at 5,000 people.
+
+## Hand-off
+
+At the end, add below this line: the owner's answers, what was built, anything left undone, a "Found along the way" list, and how to play-test.
