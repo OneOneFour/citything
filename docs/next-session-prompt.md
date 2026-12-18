@@ -1,5 +1,7 @@
 # Prompt for the next session (Phase 3 onwards)
 
+> **Stale as of 2026-12-18.** Phase 2 stopped after 2c-4e. You are auditing the approach yourself before the next session; read `docs/session-2026-12-16-to-18.md` (what was done) and `docs/remaining-tasks.md` (what is left) first. The parts of this prompt about working style, code style and checks still apply, except: Tiny is no longer a benchmark; balance runs are now light (tests and the fingerprint per step, about 8 seeds at the end of a step); and the housing/energy rebalance is done.
+
 Paste everything below the line into a new Claude Code session started in `/Users/robcking/MiscProjects/tiny-town`.
 
 ---
