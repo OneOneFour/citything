@@ -23,7 +23,7 @@ import { finishShoppingDay, householdScore, planShoppingDay } from './shopping.j
 import {
   addUnits, dropEmpty, goodTotal, inventoryTotal, pickUnits, removeUnits, stockKeyParts, trimToTotalCap,
 } from './inventory.js';
-import { coverAfterCalm, coverAfterShortage, coverDaysAt, coverUnits, unitsToReachCover } from './cover.js';
+import { coverAfterCalmDay, coverAfterShortage, coverDaysAt, coverUnits, unitsToReachCover } from './cover.js';
 import { affordableWage } from './business.js';
 import { noteChosenPrice, noteHomeFreed, noteJobOpened } from './events.js';
 
@@ -97,7 +97,8 @@ export function planHouseholdShopping(town, household) {
  * their basic needs (the home's, shared, and their own food), blended with a share of their contentment (their other
  * wants, and a share for how their trips have felt: travel satisfaction); the household's wellbeing and contentment
  * are its people's means. If anyone went short of a stockpiled good's need (food), everyone in the household keeps
- * more of it at home from then on (raiseStockpile).
+ * more of it at home from then on (raiseStockpile); otherwise, after a calm day, a little less
+ * (easeStockpilesAfterCalmDay).
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household ending its day (it planned its day at the last rollover)
@@ -109,6 +110,7 @@ export function finishHouseholdDay(town, household) {
   const shopping = finishShoppingDay(town, household);
   household.shopping = shopping;
   raiseStockpilesAfterGoingShort(town, household, shopping.wentWithout);
+  easeStockpilesAfterCalmDay(town, household);
 
   // the home's needs, scored once: everyone living there shares them
   const homeScores = {};
@@ -874,8 +876,9 @@ export function arrivals(town) {
 // whoever it's set aside for at once), and at the rollover everything set aside is used up (groceries: cooked). What's
 // missing is bought on a run by the household's shopper (errands.js), who also tops the stock up when it runs low: to
 // the shopper's own stockpiling preference, in days of today's use (the days-of-cover rule, cover.js), which rises
-// after a sell-out or a day someone at home went short of the good's need and drifts back down while all goes well.
-// Each person's preferences are person.stockpiles: good → {days, drawn, raisedDay, why}.
+// after a sell-out or a day someone at home went short of the good's need and eases back down on each calm day.
+// Each person's preferences are person.stockpiles: good → {days, raisedDay} (raisedDay: the day it last rose, so it
+// rises at most once a day and that day isn't calm).
 
 /**
  * The most units a household can keep at home, all stockpiled goods together: its unit's pantry, from its home file
@@ -1081,14 +1084,14 @@ export function stockNewPantry(town, household) {
  *
  * @param {Town} town - the simulation state (its seed)
  * @param {string} personId - the person's id
- * @returns {Object<string, {days: number, drawn: number, raisedDay: number|null, why: string|null}>} by good
+ * @returns {Object<string, {days: number, raisedDay: number|null}>} by good
  */
 export function drawStockpiles(town, personId) {
   const share = (hashText('stockpile|' + town.seed + '|' + personId) % 10000) / 10000;
   const stockpiles = {};
   for (const good of STOCKPILED_GOODS) {
     const days = coverDaysAt(stockpileRuleOf(good).preference, share);
-    stockpiles[good] = { days, drawn: days, raisedDay: null, why: null };
+    stockpiles[good] = { days, raisedDay: null };
   }
   return stockpiles;
 }
@@ -1096,15 +1099,14 @@ export function drawStockpiles(town, personId) {
 /**
  * A person's stockpiling preference for a good rises (cover.js coverAfterShortage: by riseAfterShortage, never past
  * most), at most once a day: they found the shop sold out, or someone at home went short of the good's need. The day
- * and the reason are kept for the household's card.
+ * is kept (once a day, and that day isn't calm).
  *
  * @param {Town} town - the simulation state
  * @param {Person} person - the person
  * @param {string} good - e.g. 'groceries'
- * @param {string} why - what happened, in plain words, e.g. 'Market Hall was sold out'
  * @returns {boolean} true if it rose today (false if it already had, or is at the top)
  */
-export function raiseStockpile(town, person, good, why) {
+export function raiseStockpile(town, person, good) {
   if (!person || person.gone || !person.stockpiles || !person.stockpiles[good]) {
     return false;
   }
@@ -1113,7 +1115,6 @@ export function raiseStockpile(town, person, good, why) {
     return false;
   }
   preference.raisedDay = town.day;
-  preference.why = why;
   const before = preference.days;
   const after = coverAfterShortage(before, stockpileRuleOf(good).preference);
   if (after <= before + 1e-9) {
@@ -1139,37 +1140,33 @@ function raiseStockpilesAfterGoingShort(town, household, wentWithout) {
     if (!short) {
       continue;
     }
-    const shortPerson = town.byId[short.person];
-    let why = `someone at home went without ${rule.phrase}`;
-    if (shortPerson) {
-      why = `${shortPerson.name} went without ${rule.phrase}`;
-    }
     for (const person of membersOf(town, household)) {
-      raiseStockpile(town, person, good, why);
+      raiseStockpile(town, person, good);
     }
   }
 }
 
 /**
- * A person's weekly drift (their tendency, about weekly): each preference that nothing has made rise for a whole week
- * (the shop always had stock for them, and nobody at home went short) falls (cover.js coverAfterCalm: by fallPerWeek,
- * never below its floor).
+ * At the end of a household's day, each of its people's preferences that didn't rise today (a calm day: the shop had
+ * stock for them and nobody at home went short) eases back (cover.js coverAfterCalmDay: fallPerWeek ÷ 7, never below
+ * from).
  *
  * @param {Town} town - the simulation state
- * @param {Person} person - the person
+ * @param {Household} household - the household
  * @returns {void}
  */
-export function driftStockpiles(town, person) {
-  const week = Math.max(1, SETTINGS.clock.tendenciesEveryDays);
-  if (person.gone || !person.stockpiles) {
-    return;
-  }
-  for (const good in person.stockpiles) {
-    const preference = person.stockpiles[good];
-    if (preference.raisedDay != null && town.day - preference.raisedDay < week) {
+export function easeStockpilesAfterCalmDay(town, household) {
+  for (const person of membersOf(town, household)) {
+    if (person.gone || !person.stockpiles) {
       continue;
     }
-    preference.days = coverAfterCalm(preference.days, preference.drawn, stockpileRuleOf(good).preference, week);
+    for (const good in person.stockpiles) {
+      const preference = person.stockpiles[good];
+      if (preference.raisedDay === town.day) {
+        continue;
+      }
+      preference.days = coverAfterCalmDay(preference.days, stockpileRuleOf(good).preference);
+    }
   }
 }
 

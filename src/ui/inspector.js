@@ -1648,10 +1648,8 @@ function lineDeliveries(line) {
       const days = goodTotal(line.inputStock, good) / plannedUse[good];
       onHand.push(`${goodIcon(good)} ${shortNumber(days)} days of ${GOODS[good].label.toLowerCase()} on hand`);
     }
-    let coverNote = '';
-    if (cover > (line.coverBase || cover) + 0.05) {
-      coverNote = ` (it started at ${shortNumber(line.coverBase)}: up after a stall or a short delivery, easing back while deliveries come in full)`;
-    }
+    const coverRule = SETTINGS.deliveries.cover;
+    const coverNote = ` (up ${shortNumber(coverRule.riseAfterShortage)} after a day with a stall or a short delivery, easing back towards ${shortNumber(coverRule.from)} on calm days)`;
     parts.push(`<p class="facts">Aims to keep <b>${shortNumber(cover)} days</b> of inputs${coverNote}, up to its storage cap. ${onHand.join(' · ')}</p>`);
     const stalls = [...(line.stallsT || [])];
     if (line.stalledSince !== null && line.stalledSince !== undefined && line.plannedDay === town.day) {
@@ -2476,9 +2474,9 @@ function membersBlock(household) {
 }
 
 /**
- * How much of each stockpiled good a person likes to keep at home (their stockpiling preference, step 2c-4a), and why it
- * last rose: "likes to keep 2.5 days of food at home (up on day 12: Market Hall was sold out)". When they do the run,
- * it sets how far they top the stock up.
+ * How much of each stockpiled good a person likes to keep at home (their stockpiling preference, step 2c-4a), and when
+ * it last rose: "likes to keep 2.5 days of food at home (last up on day 12, after a sell-out or going short)". When
+ * they do the run, it sets how far they top the stock up.
  *
  * @param {Person} person - the person
  * @returns {string} the HTML
@@ -2488,8 +2486,8 @@ function stockpileText(person) {
   for (const good in person.stockpiles || {}) {
     const preference = person.stockpiles[good];
     let why = '';
-    if (preference.raisedDay != null && preference.why) {
-      why = ` (up on day ${preference.raisedDay}: ${preference.why})`;
+    if (preference.raisedDay !== null && preference.raisedDay !== undefined) {
+      why = ` (last up on day ${preference.raisedDay}, after a sell-out or going short; easing back on calm days)`;
     }
     parts.push(`likes to keep <b>${daysText(preference.days)}</b> of ${stockpileRuleOf(good).phrase} at home${why}`);
   }

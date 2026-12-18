@@ -247,13 +247,13 @@
   "deliveries": {
     // INPUT COVER: each line aims to keep a number of days of its inputs on hand. It follows the days-of-cover rule
     // (economy/cover.js), the same rule as a person's stockpiling preference (behaviour.jsonc stockpiling), with its
-    // own numbers: drawn evenly between from and to when the line is created (from its id, so the town's other random
-    // draws are untouched); after a day with a stall or a short delivery it rises by riseAfterShortage (never past
-    // most); after a day without either it falls a day's share of fallPerWeek, never below the days it drew (fallsTo
-    // "drawn"). The morning order tops input stock up towards that many days of today's planned use, never past the
+    // own numbers and the same keys: drawn evenly between from and to when the line is created (from its id, so the
+    // town's other random draws are untouched); after a day with a stall or a short delivery it rises by
+    // riseAfterShortage (never past most); after a calm day (neither) it eases back by a seventh of fallPerWeek, never
+    // below from. The morning order tops input stock up towards that many days of today's planned use, never past the
     // line's storage cap, and the top-up is only what the business's cash covers once today's own use is paid for,
     // keeping keepCash in hand.
-    "cover": {"from": 1, "to": 3, "riseAfterShortage": 0.5, "most": 7, "fallPerWeek": 0.1, "fallsTo": "drawn", "keepCash": 200},
+    "cover": {"from": 1, "to": 3, "riseAfterShortage": 0.5, "most": 7, "fallPerWeek": 0.1, "keepCash": 200},
     // IMPORTS' LEAD TIME: the outside world's van sets off from the road out this many minutes after the order (at the
     // fast step at or after then), so imports don't beat local deliveries by arriving at once: 360 (6 hours) puts an
     // order placed at 03:00 on the road at 09:00, when a farm's van for a small order has often left already

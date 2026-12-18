@@ -32,7 +32,7 @@ import { addUnits, dropEmpty, goodsHeld, setUnits, stockKey, unitsHeld } from '.
 import { capInputStock, currentStock, dayTarget } from './production.js';
 import { closeStall, endStall, makingToday, settleMaking } from './making.js';
 import { OUTSIDE_PLACE } from '../world/routes.js';
-import { coverAfterCalm, coverAfterShortage, coverUnits, drawCoverDays, unitsToReachCover } from './cover.js';
+import { coverAfterCalmDay, coverAfterShortage, coverUnits, drawCoverDays, unitsToReachCover } from './cover.js';
 
 // minutes in a game day
 const MINUTES_A_DAY = 1440;
@@ -89,27 +89,27 @@ export function deliveriesOf(town) {
  */
 export function coverDaysOf(line) {
   if (line.coverDays === undefined || line.coverDays === null) {
-    line.coverBase = drawCoverDays(SETTINGS.deliveries.cover, 'cover|' + line.id);
-    line.coverDays = line.coverBase;
+    line.coverDays = drawCoverDays(SETTINGS.deliveries.cover, 'cover|' + line.id);
   }
   return line.coverDays;
 }
 
 /**
- * Moves a line's input cover after its day: up riseAfterShortage after a day with a stall or a short delivery (at most
- * cover.most), otherwise down a day's share of fallPerWeek, never below the days it drew (cover.fallsTo "drawn").
+ * Moves a line's input cover after its day (it runs once a day, at the rollover): up riseAfterShortage after a day
+ * with a stall or a short delivery (never past cover.most), otherwise eased back a day's share of fallPerWeek (never
+ * below cover.from).
  *
  * @param {ProductionLine} line - the production line
- * @param {boolean} trouble - whether today had a stall or a short delivery
+ * @param {boolean} shortage - whether today had a stall or a short delivery
  * @returns {void}
  */
-function coverAfterDay(line, trouble) {
+function coverAfterDay(line, shortage) {
   const cover = SETTINGS.deliveries.cover;
   const days = coverDaysOf(line);
-  if (trouble) {
+  if (shortage) {
     line.coverDays = coverAfterShortage(days, cover);
   } else {
-    line.coverDays = coverAfterCalm(days, line.coverBase, cover, 1);
+    line.coverDays = coverAfterCalmDay(days, cover);
   }
 }
 

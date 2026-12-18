@@ -16,9 +16,8 @@
   //   riseAfterShortage   it rises by this (at most once a day) when the person finds the shop sold out on a run, or
   //                       when anyone at home goes short of the good's need
   //   most                it never rises past this
-  //   fallPerWeek         it falls by this at the person's weekly tendency (settings.jsonc clock.tendenciesEveryDays)
-  //                       when nothing has made it rise all week (the shop always had stock for them)
-  //   fallsTo             how low it can fall: "from" (the bottom of the range) or "drawn" (the days first drawn)
+  //   fallPerWeek         it eases back by a seventh of this at the end of each calm day (a day it didn't rise: the
+  //                       shop had stock for them and nobody at home went short), never below from
   "stockpiling": {
     "groceries": {
       // how the card names it in a sentence: "likes to keep 2 days of food at home"
@@ -33,7 +32,7 @@
       "leastUnitsADay": 1,
       // a run tops the stock up to the SHOPPER's own preference × today's use, in whole units, as far as the cash left
       // after today's other shopping allows and never past the pantry
-      "preference": {"from": 1, "to": 4, "riseAfterShortage": 0.5, "most": 4, "fallPerWeek": 0.1, "fallsTo": "from"},
+      "preference": {"from": 1, "to": 4, "riseAfterShortage": 0.5, "most": 4, "fallPerWeek": 0.1},
       // a new household starts part stocked (a town that has been going a while has full pantries; goods made at the
       // pace they're eaten could never fill them): between shareFrom and shareTo of its pantry (fixed by the
       // household's id, so they don't all shop on the same day), and at least its people's atLeastTrait (one day's

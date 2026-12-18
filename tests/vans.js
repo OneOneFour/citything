@@ -211,7 +211,7 @@ function checkLateVans() {
     C.step(lean);
     const lastDay = line.lastDay || {};
     if ((lastDay.stallsT || []).length === 0 && !line.deliveryTroubleT) {
-      const expected = Math.max(line.coverBase, coverThen - C.SETTINGS.deliveries.cover.fallPerWeek / 7);
+      const expected = Math.max(C.SETTINGS.deliveries.cover.from, coverThen - C.SETTINGS.deliveries.cover.fallPerWeek / 7);
       check(Math.abs(C.coverDaysOf(line) - expected) < 1e-9, `on a day without trouble input cover went from ${coverThen} to ${C.coverDaysOf(line)}, not ${expected}`);
       eased = true;
     }
