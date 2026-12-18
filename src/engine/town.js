@@ -577,16 +577,17 @@ export function updateCulture(town, days) {
 /**
  * The town's residents' mean liking for each item (over everyone living in town), or the mean of its logit (the
  * residents' typical liking, which newcomers blend in; blending the logit of the plain mean would ratchet medians
- * towards ½ generation after generation). The starting town (day 0) draws from the outside culture instead.
+ * towards ½ generation after generation). The starting town (before its first check-in) draws from the outside culture
+ * instead.
  *
  * @param {Town} town - the simulation state
  * @param {boolean} [inLogits] - true for the mean of the logits, false for the plain mean
- * @returns {Object<string, number>|null} the mean per attitude, or null on day 0 or with no residents
+ * @returns {Object<string, number>|null} the mean per attitude, or null before the first check-in or with no residents
  */
 export function residentMeans(town, inLogits) {
   const residents = people(town);
-  // the starting town draws from the outside culture
-  if (!residents.length || town.round === 0) return null;
+  // the starting town (built before its first check-in) draws from the outside culture
+  if (!residents.length || !town.queue) return null;
   const means = {};
   for (const key of ATTITUDE_KEYS) {
     let total = 0;

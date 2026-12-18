@@ -1,13 +1,13 @@
 // The report: a town's figures for a person to read. It never passes or fails.
-//   node tests/report.js [town=riverside] [seed=5] [rounds=500] [every=50]
-// Every `every` rounds it prints households, people, people out of work, businesses open, the median wage, each
+//   node tests/report.js [town=riverside] [seed=5] [days=125] [every=10]
+// Every `every` days it prints households, people, people out of work, businesses open, the median wage, each
 // tradable good's cheapest local price next to its import and export price at the gateway, and the money check.
 import * as C from '../src/engine-node.js';
 
 const townKey = process.argv[2] || 'riverside';
 const seed = Number(process.argv[3]) || 5;
-const rounds = Number(process.argv[4]) || 500;
-const every = Number(process.argv[5]) || 50;
+const days = Number(process.argv[4]) || 125;
+const every = Number(process.argv[5]) || 10;
 
 /**
  * A price for the table: two decimals, or '-' for none.
@@ -58,14 +58,17 @@ function priceLines(town) {
 const town = C.createTown(seed, townKey);
 const started = Date.now();
 let worstError = 0;
-for (let round = 0; round < rounds; round++) {
+const checkIns = days * C.checkInsPerDay();
+for (let checkIn = 0; checkIn < checkIns; checkIn++) {
   C.runRound(town);
   worstError = Math.max(worstError, Math.abs(town.conservationError));
-  if ((round + 1) % every === 0 || round === rounds - 1) {
+  const dayDone = (checkIn + 1) % C.checkInsPerDay() === 0;
+  const day = (checkIn + 1) / C.checkInsPerDay();
+  if ((dayDone && day % every === 0) || checkIn === checkIns - 1) {
     const row = town.history[town.history.length - 1];
     const open = C.businesses(town).filter(business => business.open);
     const median = C.typicalWage(town);
-    console.log(`round ${town.round}: ${row.pop} households, ${row.people} people, ${row.unemp} out of work, ` +
+    console.log(`day ${C.dayOfRound(town.round) + 1}: ${row.pop} households, ${row.people} people, ${row.unemp} out of work, ` +
       `${open.length} businesses open (${open.map(business => business.name).join(', ')}), median wage ` +
       `${money(median)}, wellbeing ${(row.wb * 100).toFixed(0)}%, money check ${town.conservationError.toExponential(1)}`);
     for (const line of priceLines(town)) {
@@ -75,5 +78,5 @@ for (let round = 0; round < rounds; round++) {
 }
 const seconds = (Date.now() - started) / 1000;
 const ok = worstError < 1e-6 ? 'OK' : 'FAILED';
-console.log(`${townKey} seed ${seed}: ${rounds} rounds in ${seconds.toFixed(1)} s; money check ${ok} throughout ` +
+console.log(`${townKey} seed ${seed}: ${days} days (${checkIns} check-ins) in ${seconds.toFixed(1)} s; money check ${ok} throughout ` +
   `(worst ${worstError.toExponential(1)})`);

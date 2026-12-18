@@ -32,7 +32,7 @@ import {
   exportPrice, exportRoom, importGoods, importPrice, localHaulagePerUnit, payLocalHaulage, worldQualities,
 } from './market.js';
 import { deliveryShare, lateness } from './travel.js';
-import { dayOfRound, dayShare } from '../core/time.js';
+import { checkInOfDay, dayOfRound, dayShare } from '../core/time.js';
 import { addUnits, dropEmpty, goodTotal, listByQuality, removeUnits, setUnits, trimGoodToCap, unitsHeld } from './inventory.js';
 
 // --- staff and capacity
@@ -104,8 +104,10 @@ export function planCapacity(town, line) {
     // a service: a day's allowance, sold first come first served at any check-in of the day, fresh each day
     const today = dayOfRound(town.round);
     if (line.serviceDay !== today) {
+      noteSoldOutDay(line);
       line.serviceDay = today;
       line.servedToday = 0;
+      line.soldOutCheckIn = null;
     }
     line.capWork = Math.max(0, line.capDay - line.servedToday);
   }
@@ -775,6 +777,33 @@ export function takeSold(town, line, units) {
   line.made = (line.made || 0) + units;
   line.servedToday = (line.servedToday || 0) + units;
   useInputs(town, line, units);
+  // the day's allowance used up: note when, for the card ("sold out by 18:00 on 3 of the last 5 days")
+  if (line.soldOutCheckIn == null && (line.capDay || 0) - line.servedToday < 1) {
+    line.soldOutCheckIn = checkInOfDay(town.round);
+  }
+}
+
+// how many days of a service's selling out its card shows
+const SOLD_OUT_DAYS_KEPT = 5;
+
+/**
+ * Keeps the record of the day just ended for a service: the check-in by which its day's allowance was used up (null if
+ * it never was), the last few days of it (line.soldOutDays, newest last).
+ *
+ * @param {ProductionLine} line - a line making a service
+ * @returns {void}
+ */
+function noteSoldOutDay(line) {
+  if (line.serviceDay == null) {
+    return;
+  }
+  if (!line.soldOutDays) {
+    line.soldOutDays = [];
+  }
+  line.soldOutDays.push(line.soldOutCheckIn ?? null);
+  if (line.soldOutDays.length > SOLD_OUT_DAYS_KEPT) {
+    line.soldOutDays.shift();
+  }
 }
 
 /**

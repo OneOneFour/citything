@@ -10,7 +10,7 @@
 import * as C from '../src/engine-node.js';
 import { createSyntheticTown } from '../src/engine/synthetic-town.js';
 
-const ROUNDS = Number(process.argv[2]) || 10;
+const ROUNDS = Number(process.argv[2]) || 8;
 const SIZES = (process.argv[3] || '1000,5000,20000').split(',').map(Number);
 const SETTLE_ROUNDS = 3;
 

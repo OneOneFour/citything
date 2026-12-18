@@ -316,8 +316,11 @@ export function moveHome(town, household, place, text, homeText) {
   if (oldHome) {
     decide(town, oldHome, homeText);
   }
-  household.unit = place.unit.index;
+  // out of its unit first, so it is never indexed in someone else's unit on the way (which would make the town rebuild
+  // its index of who lives where)
+  household.unit = null;
   household.home = place.home.id;
+  household.unit = place.unit.index;
   // its travel figures were from the old home: start again from the free-flow estimate
   household.tripMinutes = undefined;
   for (const personId of household.members) {
