@@ -431,7 +431,7 @@ export function qualityRecipe(recipeKey, quality) {
 
 /**
  * The per-unit recipe a production line works to: its recipe at its business's quality. (Homes have no recipe: their
- * cost is their upkeep, see upkeepPerHome.)
+ * cost is their upkeep, see unitUpkeep.)
  *
  * @param {ProductionLine} line - a production line
  * @returns {object} the recipe
@@ -441,14 +441,42 @@ export function recipeOf(line) {
 }
 
 /**
- * What one home in a home building costs its owner a day to keep up: its unit's upkeep (its home file), by the quality
- * the building was built to. A plain cash cost, paid to the outside world.
+ * A unit's entry in its building's home file: its kind (bedrooms, pantry, and power, water, upkeep and build cost by
+ * quality, and its repair cost).
+ *
+ * @param {Home} home - a home building
+ * @param {HomeUnit} unit - one of its units
+ * @returns {object} the unit's kind, as its home file writes it
+ */
+export function unitSpecOf(home, unit) {
+  return HOME_TYPES[home.homeType].units[unit.kind];
+}
+
+/**
+ * What one unit of a home building costs its owner a day to keep up: its upkeep in its home file, by the quality the
+ * building was built to. A plain cash cost, paid to the outside world.
  *
  * @param {Home} home - a home building (a house, small flats or a block)
- * @returns {number} the upkeep of one of its homes, in $ a day
+ * @param {HomeUnit} unit - one of its units
+ * @returns {number} the unit's upkeep, in $ a day
  */
-export function upkeepPerHome(home) {
-  return homeTypeUnits(home.homeType)[0].upkeep[home.built];
+export function unitUpkeep(home, unit) {
+  return unitSpecOf(home, unit).upkeep[home.built];
+}
+
+/**
+ * The upkeep of a building's units on average (by the quality it was built to): what one unit of its rent stands for.
+ * Every unit of today's buildings costs the same, so this is any unit's upkeep.
+ *
+ * @param {Home} home - a home building
+ * @returns {number} its upkeep a day ÷ its units, in $
+ */
+export function averageUnitUpkeep(home) {
+  let total = 0;
+  for (const unit of home.units) {
+    total += unitUpkeep(home, unit);
+  }
+  return total / home.units.length;
 }
 
 /**

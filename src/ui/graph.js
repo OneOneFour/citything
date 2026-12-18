@@ -2,7 +2,7 @@
 // graph positions, each relationship an edge, goods moving along the edges as icons marked by their quality. Tap a
 // node to select it.
 
-import { GOODS, hasWork, households, productOf, qualityLabel, staffOf } from '../engine/index.js';
+import { GOODS, hasWork, households, lowestCondition, productOf, qualityLabel, staffOf } from '../engine/index.js';
 import { app, daysPerSecond } from './state.js';
 import { EDGE_COLOR, edges, isVisible, mapNode, relatedIds, shipmentShows } from './relations.js';
 import { QUALITY_STYLE, BODY_FONT, drawEmoji, drawGoodBadge } from './canvas-kit.js';
@@ -394,7 +394,7 @@ function nodeCaption(node) {
     }
   }
   if (node.kind === 'residence') {
-    sub = `${qualityLabel(node.quality)}, ${Math.round(node.condition * 100)}%`;
+    sub = `${qualityLabel(node.quality)}, ${Math.round(lowestCondition(node) * 100)}%`;
     if (node.tenure !== 'own') {
       sub += `, ${priceText(node.price)} a night`;
     }
@@ -464,11 +464,12 @@ function drawNode(node, dimmed, small) {
   context.stroke();
   context.setLineDash([]);
   if (node.kind === 'residence') {
-    context.strokeStyle = conditionColor(node.condition);
+    const condition = lowestCondition(node);
+    context.strokeStyle = conditionColor(condition);
     context.lineWidth = 3;
     context.beginPath();
     context.moveTo(x - radius, y + radius + 3);
-    context.lineTo(x - radius + 2 * radius * node.condition, y + radius + 3);
+    context.lineTo(x - radius + 2 * radius * condition, y + radius + 3);
     context.stroke();
   }
   // health ring for businesses: green earning, red losing

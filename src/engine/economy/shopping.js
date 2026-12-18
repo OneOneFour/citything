@@ -7,7 +7,7 @@ import {
   EXPOSURE, SHOP_GOODS, countsTowards, curveOf, drawTodaysWants, matchesCounts, needPoints, todaysWants, wantRowKey,
 } from './needs.js';
 import { worldQualities, importPrice } from './market.js';
-import { linesMaking } from '../core/queries.js';
+import { linesMaking, unitOf, unitRent } from '../core/queries.js';
 import { sell, trade } from '../core/ledger.js';
 import { appeal, sameKind, usualFirm, usualKey } from './choice.js';
 import { noteTurnedAway, takeSold, unitsOnSale } from './making.js';
@@ -109,7 +109,7 @@ export function shopOptions(town, household) {
  *
  * @param {Town} town - the simulation state
  * @param {object} household - the household
- * @param {object} home - the household's home (rent counts if it's rented)
+ * @param {object} home - the household's home (its unit's rent counts if it's rented)
  * @param {Array<object>} wants - today's wants, from todaysWants()
  * @param {Array<object>} options - today's options, from shopOptions()
  * @param {Array<{good: string, amount: number}>} utilities - the utilities it buys each day, and how much of each
@@ -126,7 +126,7 @@ export function shoppingBudget(town, household, home, wants, options, utilities,
   for (const utility of utilities) {
     utilitiesCost = utilitiesCost + town.svcPrice[utility.good] * utility.amount;
   }
-  const rent = home.tenure === 'rent' ? home.price : 0;
+  const rent = home.tenure === 'rent' ? unitRent(home, unitOf(town, household)) : 0;
   const fixed = rent + utilitiesCost;
 
   let basic = 0;

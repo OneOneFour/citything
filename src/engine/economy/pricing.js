@@ -5,7 +5,7 @@ import { formatPrice, percent, sum } from '../core/util.js';
 import {
   BUSINESS_TYPES, GOODS, lineAdds, LOCAL_MATERIALS, RECIPES, SETTINGS, canExport, inputYield, isExporter,
   isMaterial, isUtilityGood, ingredientsOf, productOf, materialOf, propertiesKey, qualityIndex, qualityRecipe, recipeOf,
-  satisfaction, selfOpeningQualities, upkeepPerHome,
+  satisfaction, selfOpeningQualities, averageUnitUpkeep,
 } from '../core/config.js';
 import { SHOP_GOODS, STAPLE_GOODS } from './needs.js';
 import { exportPrice, importPrice } from './market.js';
@@ -19,7 +19,7 @@ import { expectedWage } from './business.js';
 /**
  * Unit cost, worked out the same way for every seller: labour per unit (worker-days ÷ speed, at the wage), every other
  * input per unit at today's prices ÷ its yield, and the rounding on its power and water (its building's meter rounds
- * up to whole units once a day: the 30-day billed ÷ used); for a home, its daily upkeep. Also records the seller's
+ * up to whole units once a day: the 30-day billed ÷ used); for a home, a unit's daily upkeep (its building's average). Also records the seller's
  * worker-days per unit (wdpu).
  *
  * @param {Town} town - the simulation state
@@ -31,8 +31,8 @@ export function unitCost(town, seller) {
   const good = productOf(seller);
   const parts = {};
   if (seller.kind === 'residence') {
-    // a home's daily upkeep, by the quality it was built to
-    parts.upkeep = upkeepPerHome(seller);
+    // a unit's daily upkeep (its building's average), by the quality the building was built to
+    parts.upkeep = averageUnitUpkeep(seller);
   } else {
     const recipe = recipeOf(seller);
     const perYield = seller.inputScale ?? 1 / (seller.eff || 1);

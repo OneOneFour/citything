@@ -4,7 +4,8 @@
 // double-click (around the pointer), and only visible tiles are drawn.
 
 import {
-  buildingAt, buildings, deliveriesOf, households, people, peopleInside, tileAt, vansAt, walkersAt,
+  buildingAt, buildings, deliveriesOf, households, people, peopleInside, qualityIndex, residentOf, tileAt, vansAt,
+  walkersAt,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { EDGE_COLOR, edges, isVisible, mapNode } from './relations.js';
@@ -1100,14 +1101,58 @@ function drawBuildingContents(building, block, occupancy, closed, alpha) {
   } else if (showsNameUnder(building)) {
     drawHaloLabel(name, centreX, block.top + block.height + 3, 11);
   }
+  const markSize = Math.min(12, Math.max(8, scale * 0.32));
+  let decayMarkX = block.left + block.width - markSize * 0.6;
   if (qualityMarkOf(building.quality) && shortest >= 18) {
-    const markSize = Math.min(12, Math.max(8, scale * 0.32));
     drawQualityMark(context, building.quality, block.left + block.width - markSize * 0.6, block.top + markSize * 0.55, markSize);
+    decayMarkX -= markSize * 1.9;
+  }
+  if (isHome && unitsBelow(building).length && shortest >= 18) {
+    drawDecayMark(decayMarkX, block.top + markSize * 0.55, markSize);
   }
   if (isHome) {
     drawOccupancy(building, block, occupancy.get(building.id) || 0);
   }
   drawInsideBadge(view.inside ? view.inside.get(building.id) || 0 : 0, block, shortest);
+}
+
+/**
+ * A home building's units whose quality has dropped below the building's (its best unit's): units whose upkeep went
+ * unpaid while others' was paid.
+ *
+ * @param {Home} home - the home building
+ * @returns {Array<HomeUnit>} the units below it
+ */
+function unitsBelow(home) {
+  return home.units.filter(unit => qualityIndex(unit.quality) < qualityIndex(home.quality));
+}
+
+/**
+ * Draws the mark for a home building with some units decayed below the rest: a small "▾" badge in the Poor colour,
+ * top right (left of its quality mark, if it has one).
+ *
+ * @param {number} x - the badge's centre, in pixels
+ * @param {number} y - the badge's centre, in pixels
+ * @param {number} size - its font size, in pixels
+ * @returns {void}
+ */
+function drawDecayMark(x, y, size) {
+  const context = view.context;
+  const colors = app.colors;
+  const color = colors[QUALITY_STYLE.poor.color];
+  context.font = `700 ${size}px ${BODY_FONT}`;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  const width = context.measureText('▾').width + size * 0.5;
+  context.fillStyle = colors.panel;
+  context.beginPath();
+  context.roundRect(x - width / 2, y - size * 0.55, width, size * 1.1, size * 0.3);
+  context.fill();
+  context.strokeStyle = color;
+  context.lineWidth = 1;
+  context.stroke();
+  context.fillStyle = color;
+  context.fillText('▾', x, y + size * 0.05);
 }
 
 /**
@@ -1156,8 +1201,9 @@ function showsNameUnder(building) {
 }
 
 /**
- * Draws a home's occupancy as dots along the bottom of its block (filled = a household lives there), or as "3/6" when
- * the dots won't fit.
+ * Draws a home's units as dots along the bottom of its block, one per unit in order (filled = a household lives
+ * there; a unit decayed below the building's quality is drawn in the Poor colour), or as "3/6" when the dots won't
+ * fit.
  *
  * @param {Home} home - the home
  * @param {{left: number, top: number, width: number, height: number}} block - its block, in pixels
@@ -1175,12 +1221,22 @@ function drawOccupancy(home, block, living) {
     const firstX = block.left + block.width / 2 - rowWidth / 2 + spacing / 2;
     const dotY = block.top + block.height - radius - 3;
     context.lineWidth = 1;
-    context.strokeStyle = colors.ink;
+    const below = unitsBelow(home);
     for (let i = 0; i < capacity; i++) {
+      const unit = home.units[i];
+      let dotColor = colors.ink;
+      if (unit && below.includes(unit)) {
+        dotColor = colors[QUALITY_STYLE.poor.color];
+      }
+      context.strokeStyle = dotColor;
       context.beginPath();
       context.arc(firstX + i * spacing, dotY, radius, 0, Math.PI * 2);
-      if (i < living) {
-        context.fillStyle = colors.ink;
+      let occupied = i < living;
+      if (unit) {
+        occupied = Boolean(residentOf(app.town, home, unit));
+      }
+      if (occupied) {
+        context.fillStyle = dotColor;
         context.fill();
       } else {
         context.fillStyle = colors.panel;

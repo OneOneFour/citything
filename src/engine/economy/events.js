@@ -19,12 +19,16 @@
 // never moved by events: they stay on daily totals. Decisions made this way say so on the cards ("at once: ...").
 
 import { formatPrice } from '../core/util.js';
-import { SETTINGS, qualityGoodLabel, qualityLabel, satisfaction } from '../core/config.js';
-import { decide, freeHomes, households, isOpen, membersOf, occupants, peopleOutOfWork, staffOf } from '../core/queries.js';
+import { SETTINGS, qualityGoodLabel, qualityLabel } from '../core/config.js';
+import {
+  decide, freeHomes, households, isOpen, membersOf, occupants, peopleOutOfWork, placeName, staffOf, unitRent,
+} from '../core/queries.js';
 import { hasRoomFor } from './needs.js';
-import { appeal, choose } from './choice.js';
-import { affordableHomes, homeCostADay } from './homes.js';
-import { cannotAffordHome, leaveTown, lookForWork, moveHome, reservationWage, takeJob } from './households.js';
+import { choose } from './choice.js';
+import { affordableHomes, homeCostADay, vacantPlaces } from './homes.js';
+import {
+  cannotAffordHome, leaveTown, lookForWork, moveHome, placeAppeal, placeOf, reservationWage, takeJob,
+} from './households.js';
 
 /**
  * Something that happened, waiting for the agents it affects to review a decision at the next fast step.
@@ -205,9 +209,9 @@ function noteReview(pass, event, agentId, decision) {
 // ----- homes -------------------------------------------------------------------------------------------------------
 
 /**
- * A home was lost: each household that lived there (and still does) moves at once to the most appealing free home
- * with room for it that it can afford (or the cheapest to live in, if none is that cheap), without weighing the cost
- * of moving: a forced move. With no home free at all, it leaves town.
+ * A home was lost: each household that lived there (and still does) moves at once to the most appealing empty unit
+ * elsewhere with room for it that it can afford (or the cheapest to live in, if none is that cheap), without weighing
+ * the cost of moving: a forced move. With no unit free at all, it leaves town.
  *
  * @param {Town} town - the simulation state
  * @param {EconomyEvent} event - the homeLost event
@@ -222,40 +226,29 @@ function rehouseResidents(town, event, pass) {
     }
     noteReview(pass, event, household.id, 'home');
     const lost = town.byId[event.home];
-    const roomy = freeHomes(town).filter(home => home !== lost && !home.gone && hasRoomFor(home, household.makeup));
+    const elsewhere = freeHomes(town).filter(home => home !== lost && !home.gone);
+    const roomy = vacantPlaces(town, elsewhere).filter(place => hasRoomFor(place.unit, household.makeup));
     const choices = affordableHomes(town, roomy, household.incomeEMA);
     if (!choices.length) {
       leaveTown(town, household, `${event.why} and no home in town had room for them`, 'with nowhere to live');
       continue;
     }
-    const best = choices.sort((a, b) => homeAppeal(town, household, b) - homeAppeal(town, household, a))[0];
-    const cost = formatPrice(homeCostADay(town, best));
+    const best = choices.sort((a, b) => placeAppeal(town, household, b) - placeAppeal(town, household, a))[0];
+    const cost = formatPrice(homeCostADay(town, best.home, best.unit));
     moveHome(town, household, best,
-      `Moved to ${best.name} at once: ${event.why}, a forced move (${qualityLabel(best.quality)}, ${cost} a day with bills)`,
+      `Moved to ${placeName(best.home, best.unit)} at once: ${event.why}, a forced move ` +
+      `(${qualityLabel(best.unit.quality)}, ${cost} a day with bills)`,
       `${household.name} had to move out: ${event.why}`);
   }
 }
 
 /**
- * How appealing a home is to a household, by its cost a day (rent + bills), quality and the household's taste for it
- * (the same rule as reconsidering a home).
- *
- * @param {Town} town - the simulation state
- * @param {Household} household - the household
- * @param {Home} home - a home
- * @returns {number} its appeal (higher is better)
- */
-function homeAppeal(town, household, home) {
-  return appeal(town, household, home, satisfaction(home.quality), 0, homeCostADay(town, home));
-}
-
-/**
- * A rented home has a place free: households that want to move get a look at it, in the order the town lists them,
- * until it is full again:
- *   - a renter who can't afford where it lives moves there if it is cheaper to live in and affordable (as on its
- *     daily look, but now);
- *   - a household that would have moved there when it was full moves if it still beats where it lives by the cost of
- *     moving, and it can afford it.
+ * A rented home has a place free: households that want to move get a look at its empty units, in the order the town
+ * lists them, until it is full again:
+ *   - a renter who can't afford where it lives moves to the most appealing of them it can afford that is cheaper to
+ *     live in (as on its daily look, but now);
+ *   - a household that would have moved there when it was full moves to the most appealing one it can afford if that
+ *     still beats where it lives by the cost of moving.
  *
  * @param {Town} town - the simulation state
  * @param {EconomyEvent} event - the homeFreed event
@@ -271,32 +264,47 @@ function offerFreedHome(town, event, pass) {
     if (occupants(town, freed) >= freed.cap) {
       return;
     }
-    if (household.home === freed.id || !hasRoomFor(freed, household.makeup)) {
+    if (household.home === freed.id) {
       continue;
     }
-    const current = town.byId[household.home];
+    const withRoom = vacantPlaces(town, [freed]).filter(place => hasRoomFor(place.unit, household.makeup));
+    if (!withRoom.length) {
+      continue;
+    }
+    const current = placeOf(town, household);
     const cantAfford = cannotAffordHome(town, household);
     const wanted = (household.wantsToMoveTo || []).includes(freed.id);
     if (!cantAfford && !wanted) {
       continue;
     }
     noteReview(pass, event, household.id, 'home');
-    const affordable = affordableHomes(town, [freed], household.incomeEMA).length > 0 &&
-      homeCostADay(town, freed) <= SETTINGS.choice.homeCostShareMax * household.incomeEMA;
-    if (!affordable) {
+    const limit = SETTINGS.choice.homeCostShareMax * household.incomeEMA;
+    const affordable = withRoom.filter(place => homeCostADay(town, place.home, place.unit) <= limit);
+    if (!affordable.length) {
       continue;
     }
-    if (cantAfford && homeCostADay(town, freed) < homeCostADay(town, current)) {
-      const newCost = formatPrice(homeCostADay(town, freed));
-      const oldCost = formatPrice(homeCostADay(town, current));
-      moveHome(town, household, freed,
-        `Moved from ${current.name} to ${freed.name} at once: a place came free (${event.why}), and they couldn't ` +
-        `afford ${current.name} (${oldCost} a day with bills), now ${newCost}`,
+    const costHere = homeCostADay(town, current.home, current.unit);
+    const cheaper = affordable.filter(place => homeCostADay(town, place.home, place.unit) < costHere);
+    if (cantAfford && cheaper.length) {
+      const best = cheaper.sort((a, b) => placeAppeal(town, household, b) - placeAppeal(town, household, a))[0];
+      const newCost = formatPrice(homeCostADay(town, best.home, best.unit));
+      const oldCost = formatPrice(costHere);
+      moveHome(town, household, best,
+        `Moved from ${placeName(current.home, current.unit)} to ${placeName(best.home, best.unit)} at once: a place ` +
+        `came free (${event.why}), and they couldn't afford ${current.home.name} (${oldCost} a day with bills), now ` +
+        `${newCost}`,
         `${household.name} moved out to ${freed.name}: couldn't afford it`);
-    } else if (wanted && homeAppeal(town, household, freed) > homeAppeal(town, household, current) + SETTINGS.choice.moveCost) {
-      moveHome(town, household, freed,
-        `Moved from ${current.name} to ${freed.name} at once: a place came free (${event.why}) in the home they wanted ` +
-        `(${qualityLabel(freed.quality)} at ${formatPrice(freed.price)} a night)`,
+      continue;
+    }
+    if (!wanted) {
+      continue;
+    }
+    const best = affordable.sort((a, b) => placeAppeal(town, household, b) - placeAppeal(town, household, a))[0];
+    if (placeAppeal(town, household, best) > placeAppeal(town, household, current) + SETTINGS.choice.moveCost) {
+      moveHome(town, household, best,
+        `Moved from ${placeName(current.home, current.unit)} to ${placeName(best.home, best.unit)} at once: a place ` +
+        `came free (${event.why}) in the home they wanted (${qualityLabel(best.unit.quality)} at ` +
+        `${formatPrice(unitRent(best.home, best.unit))} a night)`,
         `${household.name} moved out to ${freed.name}`);
     }
   }

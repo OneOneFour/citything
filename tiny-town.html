@@ -201,12 +201,19 @@ button.lnk{border:0;background:none;padding:0;color:var(--ink);text-decoration:u
 .tile > span{font-size:.75rem;color:var(--muted)}
 .tile.bad b{color:var(--bad)} .tile.good b{color:var(--good)}
 .status{border-left:3px solid var(--tone,var(--line));padding-left:8px;margin:6px 0;font-size:.95rem}
-table.card{width:100%;background:var(--sheet);border:1px dashed var(--line);border-radius:6px;border-collapse:separate;margin:8px 0}
+table.card{position:static;z-index:auto;max-height:none;display:table;box-shadow:none;width:100%;background:var(--sheet);border:1px dashed var(--line);border-radius:6px;border-collapse:separate;margin:8px 0}
 table.card td{border:0;padding:2px 6px;font-size:.84rem}
 table.card td:first-child,table.card td.num{white-space:nowrap}
 table.card td.ct{white-space:normal;font:400 1.05rem var(--hand);color:var(--ink)}
 table.card tr.ft td{border-top:1px solid var(--line);color:var(--muted);font-size:.8rem;white-space:normal}
 table.card tr.note td{border-top:0}
+.bad-text{color:var(--bad)}
+.card h2 small.bad-text{font:700 .8rem var(--body)}
+table.unit-list{width:100%;background:var(--sheet);border:1px dashed var(--line);border-radius:6px;border-collapse:separate;margin:8px 0}
+table.unit-list th{font-size:.74rem;color:var(--muted);font-weight:700;text-align:left;padding:2px 4px}
+table.unit-list td{border:0;padding:2px 4px;font-size:.82rem;white-space:nowrap}
+table.unit-list td.who{white-space:normal}
+table.unit-list .num{text-align:right}
 .gi sup{font:700 .65em var(--body);color:var(--ink);margin-left:-.1em}
 .money{font-size:.86rem;font-variant-numeric:tabular-nums}
 .facts{font-size:.82rem;color:var(--muted);margin:2px 0}
@@ -543,6 +550,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     <p><b>Whole units.</b> Goods are bought, sold and made in whole units only: nobody buys part of a meal. What someone wants is a rate, and each day the whole part is always wanted and the fraction is a fresh chance that day: coffee at 1.3 cups a day is one cup and a 30% chance of a second; French food half a meal a week is a 7% chance a day. A household that can afford only part of something buys the whole units its money covers, and a renter who can’t pay a whole night gets no night and sleeps rough. <b>Services</b> (power, water, meals, coffee) can’t be kept: a buyer who needs 1.5 units buys 2, and a business’s power and water come through one meter for the building, rounded up once a day; the part paid for but not used is shown as rounding on its card and in its unit cost. A kitchen’s part-made meal at closing is lost. <b>Storable goods</b> (produce, groceries, timber, furniture, oil) are kept: inputs are bought in whole units (ordered ahead and brought by van) and what isn’t used is kept for tomorrow, unsold output is kept up to each line’s storage cap, and part of a unit’s work carries over. A grocery tops its shelves up each morning to a target stock instead of making fresh each day. Every store (a business’s output and inputs, a home’s pantry) keeps its goods by quality, and the cards list each quality with its total against the cap. <b>A change of quality</b> (a business’s upgrade; for now only a debug action makes one) throws away all its stock, output and input: a cost of the upgrade, shown on its Store / Stockpile tab.</p>
     <p><b>Quality levels.</b> Shelter, food, produce, timber and furniture come in qualities: Poor (−) meets 60% of a need per unit, Standard 75%, Good (+) 90% and Enhanced (++) 100%. Power, water, oil and labour have no quality. Each quality has its own price.</p>
     <p><b>Businesses.</b> Every kind of business is an entry in a catalogue, and runs one or more <b>production lines</b>: a café has a kitchen (chefs, making meals) and a coffee bar (baristas, making coffee). Each line follows a recipe at the business’s one quality, written as a batch in whole numbers: one worker packs 30 Standard bags from 30 baskets, a Standard chair takes 3 logs. Better qualities pack more input into each unit. A line hires up to its <b>crew cap</b> and makes the smaller of its <b>output cap</b> and what its staff can make; it hires, sets its wage and sets its price on its own, but all the lines share one till. Its <b>efficiency</b> is its staff’s wellbeing × an input quality factor (inputs a level better than the recipe expects give +10%, a level worse −50%), and every input of the recipe, labour included, is divided by it. Power and water are businesses like any other, delivered through the network to every lot on a road; the outside world also sells them, with haulage on top.</p>
+    <p><b>Buildings and their units.</b> Every kind of building has its own data file with its numbers written out: a business’s lines, and a home’s <b>units</b> (flats), each with its bedrooms, pantry, and the power and water it uses, its upkeep and its build cost at each quality. A home building is built to one quality, but <b>each flat keeps its own condition</b>. The owner pays upkeep flat by flat; one short of money pays for the occupied flats first, then the rest in order, and only the flats left unpaid decay and drop a quality, one by one. Each flat’s power and water, rent and appeal follow its own quality, so a run-down flat in a good block is cheaper to rent and to run. A repair brings every flat back at once. On the map, the dots under a home are its flats (filled when someone lives there, red when run down below the rest), and a ▾ mark shows a building with some flats decayed below its best; its card lists every flat.</p>
     <p><b>People.</b> A household is one adult or a couple (45% and 55% of new households), sharing one budget and one home. Each adult can work, and the household earns its members’ wages; a second adult looks for work like anyone else. Needs belong to people: each person has their own appetite (portions, meals out), their own tastes and their own wellbeing, and the household pays for everyone from one purse. The home’s needs (shelter, power, water) are shared.</p>
     <p><b>The clock.</b> Time runs in game minutes: at the standard speed a day takes 8 real minutes (a setting), and everything happens on one schedule in game time, so the town comes out the same at any speed. There are four clocks. <b>Traffic</b> moves every minute: people set off on the trips they asked for, arrive and finish what they went for. <b>The fast economy</b> runs every 30 minutes: households due to plan their day plan it, everyone whose time to think has come decides what to do next, and what each business has made so far is settled. <b>The slow economy</b> runs once a day for each household, business and rented home, each at its own minute of the day, so decisions are spread out: prices, wages, hiring and layoffs, closing; jobs, homes and leaving town. <b>Tendencies</b>, such as the outside culture drifting, move about once a week. At 03:00, a quiet hour when every business is shut, the day <b>rolls over</b>: the day just ended is added up (what was made, wasted and billed, the 30-day averages, the money check, how well everyone’s needs were met, the night’s cooking from each pantry), and the new day starts with wages, rent and bills and each business working out what it can make. Each household plans its shopping later, in the morning, at a time of its own.</p>
     <p><b>A day on the map.</b> Nobody’s day is planned ahead. Each household plans its shopping in the morning, an hour before its first worker has to set off, and then each person decides for themselves when to do their part, sleeping until they next need to think and woken when they get somewhere. Workers walk the roads to arrive just before their line opens (each line has opening hours), leaving as early as the walk needs (even before 03:00 for a long walk to an early shift), and go home at closing, stopping for coffee on the way if they drink it and the bar is open then; whoever works through 11:30–14:00 walks to their usual place for a 30-minute lunch at a time of their own, or, if it’s too far to get there and back in the break, eats there after work instead; anything that fits neither before nor after work is a short break from work, and anything that fits nowhere in their day isn’t bought, so the household plans again without it. One adult does the household’s grocery run when the groceries at home run low; a walk to the road out for groceries from out of town takes hours, so it’s rare. Everyone ends the day at home. People walk at a real 3.5 km/h on roads only, but the day runs 10 times faster than their movement, so a walk across the village can take an hour on the clock.</p>
@@ -551,11 +559,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     <p><b>Things happen, and only those affected react at once.</b> Most decisions wait for each household’s or business’s own minute of the day, but some events make the people they affect think again straight away (at the next half-hour step): when a home is demolished its residents move at once (or leave town if nowhere has room); when a flat comes free, households that can’t afford their home, or wanted that one, get a look; when a business closes its staff look for work and its regulars pick a new place; when a job opens (a business hiring or opening, or someone leaving), people out of work get a look, those who have looked longest first; and when a place’s price moves a fifth or more from what a household chose it at, or it changes quality, its regulars think again. Each person or household reacts once to each event, and anything their reaction sets off (a flat they leave, say) waits for the next step. Prices and wages never move on events. Decisions made this way say “at once” on the cards.</p>
     <p><b>Making and selling through the day.</b> Each business makes things at a steady rate while it’s open, from what its staff and inputs allow. A grocery sells from its stock, which fills as it makes more, so it can run out by evening (or have little left first thing): later shoppers are turned away and their household plans again (another place, or going without). A kitchen or coffee bar cooks to order while it’s open, up to what it planned that morning, from the inputs it has. Farms, the logging camp and the workshop fill their orders as they make the goods (see Deliveries by van); the utilities sell through the network, settled once a day. A business’s card shows its day so far (made, sold, turned away, in stock now) next to its last full day.</p>
     <p><b>Deliveries by van.</b> Every business that uses produce, timber or oil orders it each morning: what today’s work needs, less what it already holds, plus a top-up towards its <b>input cover</b>, a number of days of inputs it likes to keep on hand (each line draws its own, 1 to 3 days; it rises half a day after a day it had to wait for a van or got a short delivery, and eases back slowly otherwise), never more than its storage room or its spare cash. It orders from its usual supplier first, then the best value, a local farm or logging camp or the outside world, and <b>pays when it orders</b>. The seller’s van leaves once the seller has the whole order (a farm makes produce through its hours, so its van may leave at 13:00; the outside world’s vans come in by the road out at once) and drives the roads, and the goods can be used <b>only once the van arrives</b>. A business that runs out first <b>stalls</b>: its staff wait, and a kitchen has to turn diners away, until the van comes. A seller that can’t fill an order by closing time sends what it has and pays the rest back. Exporters load what the town didn’t buy at closing and drive it to the road out. Each delivery gets a score from how long it took from the order and how much of it came; after a poor one the business may switch to the next best supplier for that input, and now and then it looks afresh for the best value. Slow vans never change prices. Power and water come through the network, as before. When the roads are very busy (a cap in the settings), people and vans wait their turn to set off.</p>
-    <p><b>Buying.</b> Businesses buy each input from whichever source makes their own output cheapest, yield included. Households need a night of shelter, 2–4 portions of food per adult, and power and water for their home (its bedrooms × 3 to 10 units of each a day, more in a better home): their basic needs. A home has 1 to 3 bedrooms, and its upkeep, rent and bills grow with them. Everyone walks, so there are no fares.</p>
+    <p><b>Buying.</b> Businesses buy each input from whichever source makes their own output cheapest, yield included. Households need a night of shelter, 2–4 portions of food per adult, and power and water for their home (3 to 30 units of each a day, more in a bigger or better flat, as its building’s file says): their basic needs. A flat has 1 to 3 bedrooms, and its upkeep, rent and bills grow with them. Everyone walks, so there are no fares.</p>
     <p><b>Needs and wants.</b> Every need and want is one entry in a list (<code>config/needs.jsonc</code>): what counts towards it, how much each person (or the home) wants on average, a day or a week, how much it matters, and whether it feeds basic wellbeing or contentment. Goods carry tags (a meal is food eaten out; a bag of groceries is food cooked at home), and a production line can add a property to what it makes (a bistro’s meals are French), so a need counts any unit with its tag or property. Beyond being fed, each household wants, in order of how much they matter: cooking at home, eating out, coffee, Good food, then Asian or French food a few times a week. How much comes from each person’s own traits and attitudes (each person draws their own once, from the town’s culture, which drifts slowly as people come and go). Higher wants unlock with time in town and income, once the ones below are met, and grow as each person tries them. One unit can meet several needs at once: a noodle-bar meal is a portion, a meal out and the Asian want; better quality counts for more, by less and less. Each want is worth less and less as it fills, so hunger matters far more than missing Asian food, and Poor Asian beats no Asian.</p>
     <p><b>Shopping.</b> A household has its home, buys its utilities, then shops for all its people with one rule: it meets everyone’s must-meet needs (every portion) first at the cheapest, taking turns (everyone’s 1st portion, then everyone’s 2nd), so when money runs short everyone goes without about the same and the household’s card says who went without what; then it makes whatever upgrade (a Poor bag to a Standard one, or to a meal out) or extra (a coffee for someone) adds the most per extra dollar, while that beats what a dollar is worth to it (richer households upgrade more readily). Each unit counts only for the person it was bought for. Wellbeing, which is also how fast someone works, is each person’s own: mostly the basic needs plus a little contentment from their wants. A household’s wellbeing is its people’s average.</p>
-    <p><b>Pricing.</b> Every seller aims for cost × (1 + markup), where cost is (labour + inputs) ÷ efficiency, plus the rounding on its power and water (for homes, their daily upkeep). It goes above that only while sold out, and below it only while under-used with a rival, never below cost, and moves at most 0.3% a day (2% while it’s under cost). Exporters take the world price. A new line first offers 25% under the lowest wage in town for work needing the same education. Wages rise while a job stays unfilled, but a line never pays more than 85% of what a worker brings in.</p>
-    <p><b>Slowly</b>, using 30-day averages: businesses hire when their staff are the limit and they keep selling out or making good money, and lay off when losing money. A business runs on the money it opened with; once it is in debt, it has a chance each day of closing, which grows with the debt. A line nobody will work at keeps its job open and never closes the business. New businesses open when no one sells meals, when every one of a kind keeps selling out, or when a quality no one makes looks profitable. Homes are built to a quality and stay there while their upkeep (a cash cost a day) is paid; unpaid upkeep lets them slip, and owners repair them when it pays. A household where nobody has worked for a few weeks may leave, the sooner the less savings it has; when a job and a home are both free, a household moves in and one of its adults takes the job.</p>
+    <p><b>Pricing.</b> Every seller aims for cost × (1 + markup), where cost is (labour + inputs) ÷ efficiency, plus the rounding on its power and water (for homes, a flat’s daily upkeep). It goes above that only while sold out, and below it only while under-used with a rival, never below cost, and moves at most 0.3% a day (2% while it’s under cost). Exporters take the world price. A new line first offers 25% under the lowest wage in town for work needing the same education. Wages rise while a job stays unfilled, but a line never pays more than 85% of what a worker brings in.</p>
+    <p><b>Slowly</b>, using 30-day averages: businesses hire when their staff are the limit and they keep selling out or making good money, and lay off when losing money. A business runs on the money it opened with; once it is in debt, it has a chance each day of closing, which grows with the debt. A line nobody will work at keeps its job open and never closes the business. New businesses open when no one sells meals, when every one of a kind keeps selling out, or when a quality no one makes looks profitable. Homes are built to a quality and each flat stays there while its upkeep (a cash cost a day) is paid; unpaid upkeep lets that flat slip, and owners repair the building when it pays. A household where nobody has worked for a few weeks may leave, the sooner the less savings it has; when a job and a home are both free, a household moves in and one of its adults takes the job.</p>
   </div></section>
 </main>
 
@@ -843,8 +851,18 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function recipeOf(line) {
     return qualityRecipe(line.recipeKey, line.quality);
   }
-  function upkeepPerHome(home) {
-    return homeTypeUnits(home.homeType)[0].upkeep[home.built];
+  function unitSpecOf(home, unit) {
+    return HOME_TYPES[home.homeType].units[unit.kind];
+  }
+  function unitUpkeep(home, unit) {
+    return unitSpecOf(home, unit).upkeep[home.built];
+  }
+  function averageUnitUpkeep(home) {
+    let total = 0;
+    for (const unit of home.units) {
+      total += unitUpkeep(home, unit);
+    }
+    return total / home.units.length;
   }
   function buildCost(quality, homeType) {
     let total = 0;
@@ -992,7 +1010,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
 
   // src/engine/core/entities.js
-  var TRACKED_FIELDS = ["home", "gone", "open", "owner", "landlord"];
+  var TRACKED_FIELDS = ["home", "unit", "gone", "open", "owner", "landlord"];
   var PERSON_TRACKED_FIELDS = ["job"];
   var LINE_TRACKED_FIELDS = ["wanted", "wage"];
   var Tracked = class {
@@ -1328,6 +1346,45 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     });
     const living = byHome.get(home.id);
     return living ? living.length : 0;
+  }
+  function householdsByUnit(town) {
+    return cachedQuery(town, "householdsByUnit", function() {
+      const byUnit = /* @__PURE__ */ new Map();
+      for (const household of households(town)) {
+        byUnit.set(household.home + "#" + household.unit, household);
+      }
+      return byUnit;
+    });
+  }
+  function residentOf(town, home, unit) {
+    return householdsByUnit(town).get(home.id + "#" + unit.index) || null;
+  }
+  function vacantUnits(town, home) {
+    return home.units.filter((unit) => !residentOf(town, home, unit));
+  }
+  function unitOf(town, household) {
+    const home = town.byId[household.home];
+    if (!home || !home.units) {
+      return null;
+    }
+    return home.units[household.unit] || null;
+  }
+  function unitRent(home, unit) {
+    const sizeFactor = unitUpkeep(home, unit) / averageUnitUpkeep(home);
+    const qualityFactor = satisfaction(unit.quality) / satisfaction(home.quality);
+    return home.price * sizeFactor * qualityFactor;
+  }
+  function unitName(home, unit) {
+    if (home.units.length === 1) {
+      return home.name;
+    }
+    return `Flat ${unit.index + 1}`;
+  }
+  function placeName(home, unit) {
+    if (home.units.length === 1) {
+      return home.name;
+    }
+    return `${home.name}, flat ${unit.index + 1}`;
   }
   function vacancies(town) {
     const hiring = cachedQuery(town, "vacancies", function() {
@@ -2267,8 +2324,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       throw new Error(`economy.jsonc: business "${type}" fills "${fills}", which isn't a need in needs.jsonc`);
     }
   }
-  function hasRoomFor(home, makeup) {
-    return home.bedrooms >= HOUSEHOLD_MIX[makeup].bedroomsNeeded;
+  function hasRoomFor(unit, makeup) {
+    return unit.bedrooms >= HOUSEHOLD_MIX[makeup].bedroomsNeeded;
   }
   function combinedTraits(members) {
     const traits = {};
@@ -2311,10 +2368,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return amounts;
   }
-  function homeAmounts(home) {
-    return unitSpecAmounts(homeTypeUnits(home.homeType)[0], home.quality);
+  function homeAmounts(home, unit) {
+    return unitSpecAmounts(unitSpecOf(home, unit), unit.quality);
   }
-  function resolveAmounts(needs, person, home) {
+  function resolveAmounts(needs, person, home, unit) {
     const amounts = {};
     function resolve(key) {
       if (key in amounts) {
@@ -2330,7 +2387,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       } else if (amount.attitude != null) {
         amounts[key] = person.att[amount.attitude] * amount.max;
       } else if (amount.fromHome != null) {
-        amounts[key] = unitAmount(homeTypeUnits(home.homeType)[0], home.quality, amount.fromHome);
+        amounts[key] = unitAmount(unitSpecOf(home, unit), unit.quality, amount.fromHome);
       } else {
         amounts[key] = Math.max(0, resolve(amount.need) - resolve(amount.minus));
       }
@@ -2358,10 +2415,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return amounts;
   }
   function personAmounts(person) {
-    return resolveAmounts(PERSON_NEEDS, person, null);
+    return resolveAmounts(PERSON_NEEDS, person, null, null);
   }
-  function homeNeedAmounts(home) {
-    return resolveAmounts(HOME_NEEDS, null, home);
+  function homeNeedAmounts(home, unit) {
+    return resolveAmounts(HOME_NEEDS, null, home, unit);
   }
   function todaysWants(town, household) {
     const levelFill = Object.entries(household.levelFill || {});
@@ -3659,11 +3716,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
 
   // src/engine/economy/pantry.js
   function pantryCap(town, household) {
-    const home = town.byId[household.home];
-    if (!home || !HOME_TYPES[home.homeType]) {
+    const unit = unitOf(town, household);
+    if (!unit) {
       return 0;
     }
-    return homeTypeUnits(home.homeType)[0].pantry;
+    return unit.pantry;
   }
   function pantryUnits(household) {
     return inventoryTotal(household.pantry);
@@ -3834,7 +3891,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     for (const utility of utilities) {
       utilitiesCost = utilitiesCost + town.svcPrice[utility.good] * utility.amount;
     }
-    const rent = home.tenure === "rent" ? home.price : 0;
+    const rent = home.tenure === "rent" ? unitRent(home, unitOf(town, household)) : 0;
     const fixed = rent + utilitiesCost;
     let basic = 0;
     const basicByPerson = {};
@@ -4545,7 +4602,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (household.cash < SETTINGS.savings.cashInHand) {
       withdraw(town, household, SETTINGS.savings.cashInHand - household.cash);
     }
-    const amounts = homeNeedAmounts(home);
+    const amounts = homeNeedAmounts(home, unitOf(town, household));
     const utilities = [];
     for (const need of NEEDS) {
       if (need.buying === "home") {
@@ -4885,13 +4942,14 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
     }
   }
-  function moveHome(town, household, newHome2, text, homeText) {
+  function moveHome(town, household, place, text, homeText) {
     const oldHome = town.byId[household.home];
     decide(town, household, text);
     if (oldHome) {
       decide(town, oldHome, homeText);
     }
-    household.home = newHome2.id;
+    household.home = place.home.id;
+    household.unit = place.unit.index;
     household.wantsToMoveTo = [];
     trimPantryToCap(town, household);
     if (oldHome && !oldHome.gone && oldHome.tenure === "rent") {
@@ -4968,33 +5026,44 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     person.jobSince = town.day;
     noteJobLeft(town, person, employer);
   }
+  function placeAppeal(town, household, place) {
+    const cost = homeCostADay(town, place.home, place.unit);
+    return appeal(town, household, place.home, satisfaction(place.unit.quality), 0, cost);
+  }
+  function placeOf(town, household) {
+    return { home: town.byId[household.home], unit: unitOf(town, household) };
+  }
   function reconsiderHome(town, household) {
     const home = town.byId[household.home];
     if (home.tenure !== "rent") return;
-    function appealOf(candidate) {
-      return appeal(town, household, candidate, satisfaction(candidate.quality), 0, homeCostADay(town, candidate));
-    }
-    const roomy = freeHomes(town).filter((other) => other !== home && hasRoomFor(other, household.makeup));
-    const best = affordableHomes(town, roomy, household.incomeEMA).sort((a, b) => appealOf(b) - appealOf(a))[0];
+    const here = placeOf(town, household);
+    const roomy = vacantPlaces(town, freeHomes(town)).filter(function(place) {
+      return place.home !== home && hasRoomFor(place.unit, household.makeup);
+    });
+    const best = affordableHomes(town, roomy, household.incomeEMA).sort((a, b) => placeAppeal(town, household, b) - placeAppeal(town, household, a))[0];
     const fullRentals = rentals(town).filter(function(other) {
-      return other !== home && occupants(town, other) >= other.cap && hasRoomFor(other, household.makeup);
+      return other !== home && occupants(town, other) >= other.cap && other.units.some((unit) => hasRoomFor(unit, household.makeup));
     });
     household.wantsToMoveTo = [];
     for (const fullHome of fullRentals) {
-      if (appealOf(fullHome) > appealOf(home) + SETTINGS.choice.moveCost) {
+      const withRoom = fullHome.units.filter((unit) => hasRoomFor(unit, household.makeup));
+      const appeals = distinctPlaces(fullHome, withRoom).map((place) => placeAppeal(town, household, place));
+      const bestThere = Math.max(...appeals);
+      if (bestThere > placeAppeal(town, household, here) + SETTINGS.choice.moveCost) {
         fullHome.unmetT = (fullHome.unmetT || 0) + 1;
         household.wantsToMoveTo.push(fullHome.id);
       }
     }
-    if (best && appealOf(best) > appealOf(home) + SETTINGS.choice.moveCost) {
-      const newPlace = `${qualityLabel(best.quality)} at ${formatPrice(best.price)} a night`;
-      const oldPlace = `${qualityLabel(home.quality)} at ${formatPrice(home.price)}`;
+    if (best && placeAppeal(town, household, best) > placeAppeal(town, household, here) + SETTINGS.choice.moveCost) {
+      const newRent = formatPrice(unitRent(best.home, best.unit));
+      const newPlace = `${qualityLabel(best.unit.quality)} at ${newRent} a night`;
+      const oldPlace = `${qualityLabel(here.unit.quality)} at ${formatPrice(unitRent(home, here.unit))}`;
       moveHome(
         town,
         household,
         best,
-        `Moved from ${home.name} to ${best.name}: ${newPlace}, against ${oldPlace}`,
-        `${household.name} moved out to ${best.name}`
+        `Moved from ${placeName(home, here.unit)} to ${placeName(best.home, best.unit)}: ${newPlace}, against ${oldPlace}`,
+        `${household.name} moved out to ${best.home.name}`
       );
     }
   }
@@ -5003,30 +5072,33 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (home.tenure !== "rent") {
       return;
     }
-    const costHere = homeCostADay(town, home);
+    const here = placeOf(town, household);
+    const costHere = homeCostADay(town, home, here.unit);
     if (costHere <= SETTINGS.choice.homeCostShareMax * household.incomeEMA) {
       return;
     }
-    const roomy = freeHomes(town).filter((other) => other !== home && hasRoomFor(other, household.makeup));
-    const candidates = affordableHomes(town, roomy, household.incomeEMA).filter(function(other) {
-      return homeCostADay(town, other) < costHere;
+    const roomy = vacantPlaces(town, freeHomes(town)).filter(function(place) {
+      return place.home !== home && hasRoomFor(place.unit, household.makeup);
+    });
+    const candidates = affordableHomes(town, roomy, household.incomeEMA).filter(function(place) {
+      return homeCostADay(town, place.home, place.unit) < costHere;
     });
     if (!candidates.length) {
       return;
     }
     const best = candidates.sort(function(a, b) {
-      const appealA = appeal(town, household, a, satisfaction(a.quality), 0, homeCostADay(town, a));
-      const appealB = appeal(town, household, b, satisfaction(b.quality), 0, homeCostADay(town, b));
+      const appealA = placeAppeal(town, household, a);
+      const appealB = placeAppeal(town, household, b);
       return appealB - appealA;
     })[0];
-    const newCost = formatPrice(homeCostADay(town, best));
+    const newCost = formatPrice(homeCostADay(town, best.home, best.unit));
     const oldCost = formatPrice(costHere);
     moveHome(
       town,
       household,
       best,
-      `Moved from ${home.name} to ${best.name}: couldn't afford it (${oldCost} a day with bills), now ${newCost}`,
-      `${household.name} moved out to ${best.name}: couldn't afford it`
+      `Moved from ${placeName(home, here.unit)} to ${placeName(best.home, best.unit)}: couldn't afford it (${oldCost} a day with bills), now ${newCost}`,
+      `${household.name} moved out to ${best.home.name}: couldn't afford it`
     );
   }
   function cannotAffordHome(town, household) {
@@ -5034,7 +5106,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (!home || home.tenure !== "rent") {
       return false;
     }
-    return homeCostADay(town, home) > SETTINGS.choice.homeCostShareMax * household.incomeEMA;
+    return homeCostADay(town, home, unitOf(town, household)) > SETTINGS.choice.homeCostShareMax * household.incomeEMA;
+  }
+  function valueForMoney(town, place) {
+    return satisfaction(place.unit.quality) / homeCostADay(town, place.home, place.unit);
   }
   function arrivals(town) {
     const migration = SETTINGS.migration;
@@ -5050,17 +5125,18 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const jobCount = acceptableJobs.reduce((total, line) => total + line.wanted - staffOf(town, line).length, 0);
     if (acceptableJobs.length && emptyHomes.length && town.rng() < 1 - Math.pow(1 - migration.arriveChance, jobCount)) {
       const makeup = drawHouseholdMakeup(town);
-      const roomy = emptyHomes.filter((home2) => hasRoomFor(home2, makeup));
+      const roomy = vacantPlaces(town, emptyHomes).filter((place2) => hasRoomFor(place2.unit, makeup));
       if (!roomy.length) {
         return;
       }
       const employer = acceptableJobs.slice().sort((a, b) => b.wage - a.wage)[0];
-      const home = affordableHomes(town, roomy, employer.wage).sort(function(a, b) {
-        return satisfaction(b.quality) / homeCostADay(town, b) - satisfaction(a.quality) / homeCostADay(town, a);
+      const place = affordableHomes(town, roomy, employer.wage).sort(function(a, b) {
+        return valueForMoney(town, b) - valueForMoney(town, a);
       })[0];
-      const newcomer = newHousehold(town, home.id, employer.id, 0, makeup);
+      const home = place.home;
+      const newcomer = newHousehold(town, home.id, employer.id, 0, makeup, place.unit.index);
       pay(town, "world", newcomer.id, migration.arriveCash, "arrives");
-      decide(town, newcomer, `Moved to ${home.name} from outside for a job at ${employer.name}`);
+      decide(town, newcomer, `Moved to ${placeName(home, place.unit)} from outside for a job at ${employer.name}`);
       log(town, `${newcomer.name} moves into ${home.name} for a job at ${employer.name}.`, "good");
     }
   }
@@ -5701,7 +5777,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const good = productOf(seller);
     const parts = {};
     if (seller.kind === "residence") {
-      parts.upkeep = upkeepPerHome(seller);
+      parts.upkeep = averageUnitUpkeep(seller);
     } else {
       const recipe = recipeOf(seller);
       const perYield = seller.inputScale ?? 1 / (seller.eff || 1);
@@ -6095,7 +6171,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       town.svcDemand[utility] = 0;
     }
     for (const household of households(town)) {
-      const amounts = homeNeedAmounts(town.byId[household.home]);
+      const amounts = homeNeedAmounts(town.byId[household.home], unitOf(town, household));
       for (const need of NEEDS) {
         if (need.buying === "utility") {
           town.svcDemand[need.goods[0]] += amounts[need.key] * STARTING_UTILITY_DEMAND_PER_HOUSEHOLD_USE;
@@ -6226,23 +6302,46 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return QUALITY_KEYS[Math.max(0, qualityIndex(built2) - drops)];
   }
   function setHomeQuality(home) {
-    home.quality = homeQuality(home.built, home.condition);
+    let best = 0;
+    for (const unit of home.units) {
+      unit.quality = homeQuality(home.built, unit.condition);
+      best = Math.max(best, qualityIndex(unit.quality));
+    }
+    home.quality = QUALITY_KEYS[best];
   }
   function newHome(town, details) {
     const homeType = HOME_TYPES[details.homeType];
     if (!homeType) {
       throw new Error(`"${details.homeType}" (home "${details.name}") isn't a home type (a home file in config/buildings)`);
     }
+    const { condition, ...fields } = details;
+    let startingCondition = 1;
+    if (condition != null) {
+      startingCondition = condition;
+    }
+    const units = [];
+    homeType.units.forEach(function(unitKind, kindIndex) {
+      for (let copy = 0; copy < unitKind.count; copy++) {
+        units.push({
+          index: units.length,
+          kind: kindIndex,
+          bedrooms: unitKind.bedrooms,
+          pantry: unitKind.pantry,
+          condition: startingCondition,
+          quality: null,
+          upkeepShare: 1
+        });
+      }
+    });
     const flat = details.tenure === "rent";
-    const cap = homeType.homes;
+    const cap = units.length;
     const home = town.add({
       kind: "residence",
       built: "standard",
-      condition: 1,
       emoji: homeType.icon,
-      ...details,
+      ...fields,
       cap,
-      bedrooms: homeType.layout[0].bedrooms,
+      units,
       landlord: null,
       price: null,
       priceLogged: null,
@@ -6379,12 +6478,20 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return person;
   }
-  function newHousehold(town, home, job, cash, makeup) {
+  function newHousehold(town, home, job, cash, makeup, unit) {
     const householdMakeup = makeup || drawHouseholdMakeup(town);
     const size = HOUSEHOLD_MIX[householdMakeup].adults;
     const attitudes = [];
     for (let i = 0; i < size; i++) {
       attitudes.push(drawAttitudes(town));
+    }
+    let unitIndex = unit;
+    if (unitIndex == null) {
+      const empty = vacantUnits(town, town.byId[home]);
+      if (!empty.length) {
+        throw new Error(`${town.byId[home].name} has no empty unit for a new household`);
+      }
+      unitIndex = empty[0].index;
     }
     const household = town.add({
       kind: "household",
@@ -6392,6 +6499,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       name: "",
       cash,
       home,
+      unit: unitIndex,
       members: [],
       usual: {},
       away: {},
@@ -6424,17 +6532,24 @@ ul.workers span{color:var(--muted);font-size:.8rem}
 
   // src/engine/economy/homes.js
   function buildingUpkeep(home) {
-    return home.cap * upkeepPerHome(home);
+    let total = 0;
+    for (const unit of home.units) {
+      total += unitUpkeep(home, unit);
+    }
+    return total;
   }
-  function repairCostPerHome(home) {
-    return homeTypeUnits(home.homeType)[0].repairCost;
+  function lowestCondition(home) {
+    return Math.min(...home.units.map((unit) => unit.condition));
   }
-  function homeCostADay(town, home) {
+  function unitRepairCost(home, unit) {
+    return unitSpecOf(home, unit).repairCost * (1 - unit.condition);
+  }
+  function homeCostADay(town, home, unit) {
     let cost = 0;
     if (home.tenure === "rent") {
-      cost = home.price;
+      cost = unitRent(home, unit);
     }
-    const amounts = homeAmounts(home);
+    const amounts = homeAmounts(home, unit);
     for (const needKey in amounts) {
       const goods = goodsCountedBy(NEED_BY_KEY[needKey].counts);
       let cheapest = Infinity;
@@ -6450,57 +6565,185 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return cost;
   }
-  function affordableHomes(town, homes, income) {
+  function distinctPlaces(home, units) {
+    const seen = /* @__PURE__ */ new Set();
+    const places = [];
+    for (const unit of units) {
+      const key = unit.kind + "|" + unit.quality;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      places.push({ home, unit });
+    }
+    return places;
+  }
+  function vacantPlaces(town, homes) {
+    const places = [];
+    for (const home of homes) {
+      for (const place of distinctPlaces(home, vacantUnits(town, home))) {
+        places.push(place);
+      }
+    }
+    return places;
+  }
+  function affordableHomes(town, places, income) {
     const limit = SETTINGS.choice.homeCostShareMax * income;
-    const affordable = homes.filter((home) => homeCostADay(town, home) <= limit);
-    if (affordable.length || !homes.length) {
+    const affordable = places.filter((place) => homeCostADay(town, place.home, place.unit) <= limit);
+    if (affordable.length || !places.length) {
       return affordable;
     }
-    const cheapestFirst = homes.slice().sort((a, b) => homeCostADay(town, a) - homeCostADay(town, b));
+    const cheapestFirst = places.slice().sort(function(a, b) {
+      return homeCostADay(town, a.home, a.unit) - homeCostADay(town, b.home, b.unit);
+    });
     return [cheapestFirst[0]];
+  }
+  function upkeepOrder(town, home) {
+    const occupied = home.units.filter((unit) => residentOf(town, home, unit));
+    const empty = home.units.filter((unit) => !residentOf(town, home, unit));
+    return occupied.concat(empty);
+  }
+  function unitsOwnerPays(town, home, owner) {
+    const available = wealth(owner);
+    if (available >= buildingUpkeep(home)) {
+      return new Set(home.units);
+    }
+    const paid = /* @__PURE__ */ new Set();
+    let left = available;
+    for (const unit of upkeepOrder(town, home)) {
+      const cost = unitUpkeep(home, unit);
+      if (left >= cost) {
+        paid.add(unit);
+        left = left - cost;
+      }
+    }
+    return paid;
+  }
+  function unitsInWords(home, units) {
+    if (home.units.length === 1) {
+      return "";
+    }
+    if (units.length === home.units.length) {
+      return `All ${units.length} flats`;
+    }
+    if (units.length === 1) {
+      return unitName(home, units[0]);
+    }
+    const numbers = units.map((unit) => String(unit.index + 1));
+    const last = numbers.pop();
+    return `Flats ${numbers.join(", ")} and ${last}`;
+  }
+  function logDrops(town, home, drops) {
+    const byChange = /* @__PURE__ */ new Map();
+    for (const drop of drops) {
+      const change = drop.from + ">" + drop.unit.quality;
+      if (!byChange.has(change)) {
+        byChange.set(change, []);
+      }
+      byChange.get(change).push(drop.unit);
+    }
+    for (const units of byChange.values()) {
+      const unit = units[0];
+      const from = qualityLabel(drops.find((drop) => drop.unit === unit).from);
+      const to = qualityLabel(unit.quality);
+      let why = "upkeep not paid";
+      if (unit.upkeepShare > 0) {
+        why = `only ${percent(unit.upkeepShare)} of upkeep paid`;
+      }
+      const who = unitsInWords(home, units);
+      let dropped = "Dropped";
+      if (who) {
+        dropped = `${who} dropped`;
+      }
+      decide(town, home, `${dropped} from ${from} to ${to}: ${why}, condition ${percent(unit.condition)}`);
+    }
   }
   function maintainHomes(town) {
     const homeSettings = SETTINGS.homes;
     for (const home of residences(town)) {
       const landlord = home.landlord && town.byId[home.landlord];
       const cost = buildingUpkeep(home);
-      let share = 0;
-      if (landlord && !landlord.gone) {
-        if (landlord.kind === "world") {
-          share = homeSettings.outsideOwner.upkeepShare;
-        } else if (wealth(landlord) >= cost) {
-          share = 1;
-          spend(town, landlord, "world", cost, "upkeep");
+      let paidTotal = 0;
+      if (landlord && !landlord.gone && landlord.kind === "world") {
+        const share = homeSettings.outsideOwner.upkeepShare;
+        for (const unit of home.units) {
+          unit.upkeepShare = share;
+        }
+        paidTotal = cost * share;
+      } else if (landlord && !landlord.gone) {
+        const paidUnits = unitsOwnerPays(town, home, landlord);
+        for (const unit of home.units) {
+          if (paidUnits.has(unit)) {
+            unit.upkeepShare = 1;
+            paidTotal = paidTotal + unitUpkeep(home, unit);
+          } else {
+            unit.upkeepShare = 0;
+          }
+        }
+        if (paidUnits.size === home.units.length) {
+          paidTotal = cost;
+        }
+        if (paidTotal > 0) {
+          spend(town, landlord, "world", paidTotal, "upkeep");
+        }
+      } else {
+        for (const unit of home.units) {
+          unit.upkeepShare = 0;
         }
       }
-      home.upkeepT = cost * share;
-      home.upkeepShare = share;
-      const qualityBefore = home.quality;
-      home.condition = Math.max(homeSettings.minCondition, home.condition - homeSettings.decayPerDay * (1 - share));
+      home.upkeepT = paidTotal;
+      home.upkeepShare = 0;
+      if (cost > 0) {
+        home.upkeepShare = paidTotal / cost;
+      }
+      const qualitiesBefore = home.units.map((unit) => unit.quality);
+      for (const unit of home.units) {
+        unit.condition = Math.max(homeSettings.minCondition, unit.condition - homeSettings.decayPerDay * (1 - unit.upkeepShare));
+      }
       setHomeQuality(home);
-      if (home.quality !== qualityBefore) {
-        const from = qualityLabel(qualityBefore);
-        const to = qualityLabel(home.quality);
-        decide(town, home, `Dropped from ${from} to ${to}: upkeep not fully paid, condition ${percent(home.condition)}`);
+      const drops = [];
+      home.units.forEach(function(unit, index) {
+        if (unit.quality !== qualitiesBefore[index]) {
+          drops.push({ unit, from: qualitiesBefore[index] });
+        }
+      });
+      if (drops.length) {
+        logDrops(town, home, drops);
       }
     }
   }
   function takeShelter(town, household, home) {
-    const homeSatisfaction = satisfaction(home.quality);
+    const unit = unitOf(town, household);
+    const homeSatisfaction = satisfaction(unit.quality);
     if (home.tenure === "rent") {
+      const rent = unitRent(home, unit);
       let nights = 0;
-      if (household.cash >= home.price) {
+      if (household.cash >= rent) {
         nights = 1;
       }
-      pay(town, household.id, home.landlord, nights * home.price, "shelter");
-      ship(town, home.id, household.id, "shelter", nights, home.quality);
+      pay(town, household.id, home.landlord, nights * rent, "shelter");
+      ship(town, home.id, household.id, "shelter", nights, unit.quality);
       home.servedT += nights;
-      home.revT += nights * home.price;
-      return { units: nights, level: nights * homeSatisfaction, quality: home.quality, from: home.id };
+      home.revT += nights * rent;
+      return { units: nights, level: nights * homeSatisfaction, quality: unit.quality, from: home.id };
     }
-    ship(town, home.id, household.id, "shelter", 1, home.quality);
+    ship(town, home.id, household.id, "shelter", 1, unit.quality);
     home.servedT += 1;
-    return { units: 1, level: homeSatisfaction, quality: home.quality, from: home.id };
+    return { units: 1, level: homeSatisfaction, quality: unit.quality, from: home.id };
+  }
+  function repairValue(home, rentPerSatisfaction) {
+    let gain = 0;
+    let perNightTotal = 0;
+    for (const unit of home.units) {
+      const unitGain = satisfaction(home.built) - satisfaction(unit.quality);
+      gain = gain + unitGain;
+      if (home.tenure === "rent") {
+        perNightTotal = perNightTotal + unitRent(home, unit) * unitGain / satisfaction(unit.quality);
+      } else {
+        perNightTotal = perNightTotal + rentPerSatisfaction * unitGain;
+      }
+    }
+    return { gain, perNight: perNightTotal / home.units.length };
   }
   function renovations(town) {
     const repair = SETTINGS.homes.repair;
@@ -6517,35 +6760,44 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (town.rng() > repair.dailyChance) continue;
       const landlord = home.landlord && town.byId[home.landlord];
       if (!landlord) continue;
-      if (!(home.condition < repair.considerBelow)) {
+      if (!home.units.some((unit) => unit.condition < repair.considerBelow)) {
         home.renoWhy = "";
         continue;
       }
-      const cost = Math.round(repairCostPerHome(home) * home.cap * (1 - home.condition));
+      let fullCost = 0;
+      for (const unit of home.units) {
+        fullCost = fullCost + unitRepairCost(home, unit);
+      }
+      const cost = Math.round(fullCost);
       const newQuality = home.built;
-      const satisfactionGain = satisfaction(newQuality) - satisfaction(home.quality);
-      let nights;
-      let perNight;
+      const value = repairValue(home, rentPerSatisfaction);
+      let nights = 1;
       if (home.tenure === "rent") {
         nights = Math.max(occupants(town, home), home.cap * 0.6);
-        perNight = home.price * satisfactionGain / satisfaction(home.quality);
-      } else {
-        nights = 1;
-        perNight = rentPerSatisfaction * satisfactionGain;
       }
-      const payback = cost / Math.max(1e-9, perNight * nights);
+      const payback = cost / Math.max(1e-9, value.perNight * nights);
       if (landlord.kind === "world") {
-        if (home.condition < outsideOwner.repairBelow) {
-          const before = percent(home.condition);
-          const after = percent(home.condition + outsideOwner.repairGain);
-          decide(town, home, `The outside owner patched it up: condition ${before} → ${after}`);
-          home.condition += outsideOwner.repairGain;
+        const patched = home.units.filter((unit) => unit.condition < outsideOwner.repairBelow);
+        if (patched.length) {
+          const before = percent(patched[0].condition);
+          const after = percent(patched[0].condition + outsideOwner.repairGain);
+          let who = "it";
+          if (home.units.length > 1) {
+            who = unitsInWords(home, patched).toLowerCase();
+            if (patched.length === 1) {
+              who = unitName(home, patched[0]);
+            }
+          }
+          decide(town, home, `The outside owner patched ${who} up: condition ${before} → ${after}`);
+          for (const unit of patched) {
+            unit.condition += outsideOwner.repairGain;
+          }
           setHomeQuality(home);
         } else {
-          home.renoWhy = `The outside owner only patches it up below ${percent(outsideOwner.repairBelow)} condition`;
+          home.renoWhy = `The outside owner only patches up below ${percent(outsideOwner.repairBelow)} condition`;
         }
-      } else if (satisfactionGain <= 0) {
-        home.renoWhy = "A repair wouldn’t lift it a quality";
+      } else if (value.gain <= 0) {
+        home.renoWhy = "A repair wouldn’t lift any unit a quality";
       } else if (payback >= repair.paybackDays) {
         const to = qualityLabel(newQuality);
         const days = Math.round(payback);
@@ -6558,7 +6810,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         decide(town, home, `${landlord.name} repaired it: ${from} → ${to} for $${cost}, paying back in ${days} days`);
         decide(town, landlord, `Repaired ${home.name}`);
         log(town, `${landlord.name} repairs ${home.name} back to ${qualityLabel(newQuality)}.`, "good");
-        home.condition = 1;
+        for (const unit of home.units) {
+          unit.condition = 1;
+        }
         setHomeQuality(home);
         home.renoWhy = "";
       } else {
@@ -6665,25 +6919,23 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       noteReview(pass, event, household.id, "home");
       const lost = town.byId[event.home];
-      const roomy = freeHomes(town).filter((home) => home !== lost && !home.gone && hasRoomFor(home, household.makeup));
+      const elsewhere = freeHomes(town).filter((home) => home !== lost && !home.gone);
+      const roomy = vacantPlaces(town, elsewhere).filter((place) => hasRoomFor(place.unit, household.makeup));
       const choices = affordableHomes(town, roomy, household.incomeEMA);
       if (!choices.length) {
         leaveTown(town, household, `${event.why} and no home in town had room for them`, "with nowhere to live");
         continue;
       }
-      const best = choices.sort((a, b) => homeAppeal(town, household, b) - homeAppeal(town, household, a))[0];
-      const cost = formatPrice(homeCostADay(town, best));
+      const best = choices.sort((a, b) => placeAppeal(town, household, b) - placeAppeal(town, household, a))[0];
+      const cost = formatPrice(homeCostADay(town, best.home, best.unit));
       moveHome(
         town,
         household,
         best,
-        `Moved to ${best.name} at once: ${event.why}, a forced move (${qualityLabel(best.quality)}, ${cost} a day with bills)`,
+        `Moved to ${placeName(best.home, best.unit)} at once: ${event.why}, a forced move (${qualityLabel(best.unit.quality)}, ${cost} a day with bills)`,
         `${household.name} had to move out: ${event.why}`
       );
     }
-  }
-  function homeAppeal(town, household, home) {
-    return appeal(town, household, home, satisfaction(home.quality), 0, homeCostADay(town, home));
   }
   function offerFreedHome(town, event, pass) {
     const freed = town.byId[event.home];
@@ -6694,36 +6946,50 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (occupants(town, freed) >= freed.cap) {
         return;
       }
-      if (household.home === freed.id || !hasRoomFor(freed, household.makeup)) {
+      if (household.home === freed.id) {
         continue;
       }
-      const current = town.byId[household.home];
+      const withRoom = vacantPlaces(town, [freed]).filter((place) => hasRoomFor(place.unit, household.makeup));
+      if (!withRoom.length) {
+        continue;
+      }
+      const current = placeOf(town, household);
       const cantAfford = cannotAffordHome(town, household);
       const wanted = (household.wantsToMoveTo || []).includes(freed.id);
       if (!cantAfford && !wanted) {
         continue;
       }
       noteReview(pass, event, household.id, "home");
-      const affordable = affordableHomes(town, [freed], household.incomeEMA).length > 0 && homeCostADay(town, freed) <= SETTINGS.choice.homeCostShareMax * household.incomeEMA;
-      if (!affordable) {
+      const limit = SETTINGS.choice.homeCostShareMax * household.incomeEMA;
+      const affordable = withRoom.filter((place) => homeCostADay(town, place.home, place.unit) <= limit);
+      if (!affordable.length) {
         continue;
       }
-      if (cantAfford && homeCostADay(town, freed) < homeCostADay(town, current)) {
-        const newCost = formatPrice(homeCostADay(town, freed));
-        const oldCost = formatPrice(homeCostADay(town, current));
+      const costHere = homeCostADay(town, current.home, current.unit);
+      const cheaper = affordable.filter((place) => homeCostADay(town, place.home, place.unit) < costHere);
+      if (cantAfford && cheaper.length) {
+        const best2 = cheaper.sort((a, b) => placeAppeal(town, household, b) - placeAppeal(town, household, a))[0];
+        const newCost = formatPrice(homeCostADay(town, best2.home, best2.unit));
+        const oldCost = formatPrice(costHere);
         moveHome(
           town,
           household,
-          freed,
-          `Moved from ${current.name} to ${freed.name} at once: a place came free (${event.why}), and they couldn't afford ${current.name} (${oldCost} a day with bills), now ${newCost}`,
+          best2,
+          `Moved from ${placeName(current.home, current.unit)} to ${placeName(best2.home, best2.unit)} at once: a place came free (${event.why}), and they couldn't afford ${current.home.name} (${oldCost} a day with bills), now ${newCost}`,
           `${household.name} moved out to ${freed.name}: couldn't afford it`
         );
-      } else if (wanted && homeAppeal(town, household, freed) > homeAppeal(town, household, current) + SETTINGS.choice.moveCost) {
+        continue;
+      }
+      if (!wanted) {
+        continue;
+      }
+      const best = affordable.sort((a, b) => placeAppeal(town, household, b) - placeAppeal(town, household, a))[0];
+      if (placeAppeal(town, household, best) > placeAppeal(town, household, current) + SETTINGS.choice.moveCost) {
         moveHome(
           town,
           household,
-          freed,
-          `Moved from ${current.name} to ${freed.name} at once: a place came free (${event.why}) in the home they wanted (${qualityLabel(freed.quality)} at ${formatPrice(freed.price)} a night)`,
+          best,
+          `Moved from ${placeName(current.home, current.unit)} to ${placeName(best.home, best.unit)} at once: a place came free (${event.why}) in the home they wanted (${qualityLabel(best.unit.quality)} at ${formatPrice(unitRent(best.home, best.unit))} a night)`,
           `${household.name} moved out to ${freed.name}`
         );
       }
@@ -7790,7 +8056,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function minuteOfDay(clock) {
     return (clock % MINUTES_A_DAY + MINUTES_A_DAY) % MINUTES_A_DAY;
   }
-  function placeOf(town, person) {
+  function placeOf2(town, person) {
     if (person.at) {
       return person.at;
     }
@@ -7956,7 +8222,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       return null;
     }
     const home = household.home;
-    const at = placeOf(town, person);
+    const at = placeOf2(town, person);
     const agenda = agendaToday(town, person);
     const errands = errandsToGoOn(town, person);
     giveUpImpossible(town, person, household, errands, at, now);
@@ -8720,16 +8986,17 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       const business = line.business;
       const makeup = drawHouseholdMakeup(town);
-      const roomy = freeHomes(town).filter((home2) => hasRoomFor(home2, makeup));
+      const roomy = vacantPlaces(town, freeHomes(town)).filter((place2) => hasRoomFor(place2.unit, makeup));
       const bestValueFirst = affordableHomes(town, roomy, line.wage).sort(function(a, b) {
-        return satisfaction(b.quality) / homeCostADay(town, b) - satisfaction(a.quality) / homeCostADay(town, a);
+        return valueForMoney(town, b) - valueForMoney(town, a);
       });
-      const home = bestValueFirst[0];
-      if (!home) {
+      const place = bestValueFirst[0];
+      if (!place) {
         log(town, "There’s nowhere for a new worker to live.", "warn");
         return;
       }
-      const household = newHousehold(town, home.id, line.id, 0, makeup);
+      const home = place.home;
+      const household = newHousehold(town, home.id, line.id, 0, makeup, place.unit.index);
       pay(town, "world", household.id, SETTINGS.migration.arriveCash, "arrives");
       line.wanted = Math.max(line.wanted, staffOf(town, line).length);
       decide(town, household, `Moved to ${home.name} to work at ${business.name} (added by the player)`);
@@ -11160,14 +11427,40 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     } else if (showsNameUnder(building)) {
       drawHaloLabel(name, centreX, block.top + block.height + 3, 11);
     }
+    const markSize = Math.min(12, Math.max(8, scale * 0.32));
+    let decayMarkX = block.left + block.width - markSize * 0.6;
     if (qualityMarkOf(building.quality) && shortest >= 18) {
-      const markSize = Math.min(12, Math.max(8, scale * 0.32));
       drawQualityMark(context, building.quality, block.left + block.width - markSize * 0.6, block.top + markSize * 0.55, markSize);
+      decayMarkX -= markSize * 1.9;
+    }
+    if (isHome && unitsBelow(building).length && shortest >= 18) {
+      drawDecayMark(decayMarkX, block.top + markSize * 0.55, markSize);
     }
     if (isHome) {
       drawOccupancy(building, block, occupancy.get(building.id) || 0);
     }
     drawInsideBadge(view.inside ? view.inside.get(building.id) || 0 : 0, block, shortest);
+  }
+  function unitsBelow(home) {
+    return home.units.filter((unit) => qualityIndex(unit.quality) < qualityIndex(home.quality));
+  }
+  function drawDecayMark(x, y, size) {
+    const context = view.context;
+    const colors = app.colors;
+    const color = colors[QUALITY_STYLE.poor.color];
+    context.font = `700 ${size}px ${BODY_FONT}`;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    const width = context.measureText("▾").width + size * 0.5;
+    context.fillStyle = colors.panel;
+    context.beginPath();
+    context.roundRect(x - width / 2, y - size * 0.55, width, size * 1.1, size * 0.3);
+    context.fill();
+    context.strokeStyle = color;
+    context.lineWidth = 1;
+    context.stroke();
+    context.fillStyle = color;
+    context.fillText("▾", x, y + size * 0.05);
   }
   function drawInsideBadge(count, block, shortest) {
     if (count <= 0 || shortest < 22) {
@@ -11207,12 +11500,22 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       const firstX = block.left + block.width / 2 - rowWidth / 2 + spacing / 2;
       const dotY = block.top + block.height - radius - 3;
       context.lineWidth = 1;
-      context.strokeStyle = colors.ink;
+      const below = unitsBelow(home);
       for (let i = 0; i < capacity; i++) {
+        const unit = home.units[i];
+        let dotColor = colors.ink;
+        if (unit && below.includes(unit)) {
+          dotColor = colors[QUALITY_STYLE.poor.color];
+        }
+        context.strokeStyle = dotColor;
         context.beginPath();
         context.arc(firstX + i * spacing, dotY, radius, 0, Math.PI * 2);
-        if (i < living) {
-          context.fillStyle = colors.ink;
+        let occupied = i < living;
+        if (unit) {
+          occupied = Boolean(residentOf(app.town, home, unit));
+        }
+        if (occupied) {
+          context.fillStyle = dotColor;
           context.fill();
         } else {
           context.fillStyle = colors.panel;
@@ -13026,14 +13329,13 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function homeNeedRows(household) {
     const town = app.town;
-    const home = town.byId[household.home];
     const needs = household.needs || {};
     return (household.needsToday || []).filter((entry) => entry.buying !== "shop").map(function(entry) {
       const need = NEED_BY_KEY[entry.key];
       const met = needs[entry.key] || { units: 0, price: 0 };
       let note = "";
       if (need.buying === "home") {
-        note = `a ${qualityName(home.quality)} home`;
+        note = `a ${qualityName(unitOf(town, household).quality)} home`;
         if (entry.n < 0.999) {
           note = "no night’s shelter";
         }
@@ -13182,10 +13484,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function shortWhy(household, entry) {
     const town = app.town;
     const need = NEED_BY_KEY[entry.key];
-    const home = town.byId[household.home];
     const shopping = household.shopping || {};
     if (need.buying === "home") {
-      return `a ${qualityName(home.quality)} home`;
+      return `a ${qualityName(unitOf(town, household).quality)} home`;
     }
     if (need.buying === "utility") {
       const available = town.avail[need.goods[0]];
@@ -13258,11 +13559,16 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     for (const entry of basics) {
       const need = NEED_BY_KEY[entry.key];
       if (need.buying === "home") {
-        let note = `${link(home.id)}, ${qualityName(home.quality)}, ${priceText(home.price)}`;
-        if (home.tenure === "own") {
-          note = `own house, ${qualityName(home.quality)}`;
+        const unit = unitOf(town, household);
+        let where = link(home.id);
+        if (home.units.length > 1) {
+          where = `${link(home.id)} ${unitName(home, unit).toLowerCase()}`;
         }
-        html += needBar(goodIconWithMark(need.goods[0] || "shelter", home.quality), need.label, basicLevel(entry), note);
+        let note = `${where}, ${qualityName(unit.quality)}, ${priceText(unitRent(home, unit))}`;
+        if (home.tenure === "own") {
+          note = `own house, ${qualityName(unit.quality)}`;
+        }
+        html += needBar(goodIconWithMark(need.goods[0] || "shelter", unit.quality), need.label, basicLevel(entry), note);
       } else if (need.buying === "shop") {
         const merged = {};
         for (const purchase of shopping.bought || []) {
@@ -13407,6 +13713,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       living = `owns ${[home, ...owns].map((node) => link(node.id)).join(", ")}`;
     } else {
       living = `rents in ${link(home.id)}`;
+      if (home.units.length > 1) {
+        living = `rents ${unitName(home, unitOf(town, household)).toLowerCase()} in ${link(home.id)}`;
+      }
       if (owns.length) {
         living += ` · owns ${owns.map((node) => link(node.id)).join(", ")}`;
       }
@@ -13478,43 +13787,75 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
     ]);
   }
-  function daysToDrop(home) {
-    const thresholds = HOMES.qualityDrops.filter((threshold) => home.condition >= threshold - 1e-12);
+  function daysToDrop(unit) {
+    const thresholds = HOMES.qualityDrops.filter((threshold) => unit.condition >= threshold - 1e-12);
     thresholds.sort((a, b) => b - a);
     const nextDropAt = thresholds[0];
-    const rate = SETTINGS.homes.decayPerDay * (1 - (home.upkeepShare ?? 1));
-    if (nextDropAt == null || rate <= 0 || home.quality === "poor") {
+    const rate = SETTINGS.homes.decayPerDay * (1 - (unit.upkeepShare ?? 1));
+    if (nextDropAt == null || rate <= 0 || unit.quality === "poor") {
       return null;
     }
-    return Math.max(0, Math.round((home.condition - nextDropAt) / rate));
+    return Math.max(0, Math.round((unit.condition - nextDropAt) / rate));
+  }
+  function nextUnitToDrop(home) {
+    let soonest = null;
+    for (const unit of home.units) {
+      const days = daysToDrop(unit);
+      if (days != null && (!soonest || days < soonest.days)) {
+        soonest = { unit, days };
+      }
+    }
+    return soonest;
+  }
+  function flatsText(count) {
+    if (count === 1) {
+      return "1 flat";
+    }
+    return `${count} flats`;
   }
   function homeStatus(home) {
-    const share = home.upkeepShare ?? 1;
-    const days = daysToDrop(home);
-    const below = home.quality !== home.built;
+    const below = home.units.filter((unit) => unit.quality !== home.built);
+    const unpaid = home.units.filter((unit) => (unit.upkeepShare ?? 1) < 0.999);
+    const single = home.units.length === 1;
     let text;
     let tone;
-    if (share >= 0.999) {
-      if (below) {
-        text = `Kept up, but still ${qualityName(home.quality)} until it’s repaired.`;
+    if (!unpaid.length) {
+      if (below.length && single) {
+        text = `Kept up, but still ${qualityName(below[0].quality)} until it’s repaired.`;
+        tone = "warn";
+      } else if (below.length) {
+        text = `Kept up, but ${flatsText(below.length)} still below ${qualityName(home.built)} until repaired.`;
         tone = "warn";
       } else {
         text = `Kept up: stays ${qualityName(home.quality)}.`;
         tone = "good";
       }
     } else {
+      const share = unpaid[0].upkeepShare ?? 0;
       let paid = "Upkeep not paid";
-      if (share > 0) {
+      if (unpaid.length < home.units.length) {
+        paid = `Upkeep paid on ${home.units.length - unpaid.length} of ${home.units.length} flats; the other ${flatsText(unpaid.length)} decaying`;
+      } else if (share > 0) {
         paid = `Only ${percentText(share)} of upkeep paid`;
       }
       let dropText = "";
-      if (days != null) {
-        dropText = `, drops to ${qualityName(QUALITY_KEYS[qualityIndex(home.quality) - 1])} in ~${days} days`;
+      const next = nextUnitToDrop(home);
+      if (next) {
+        const lower = qualityName(QUALITY_KEYS[qualityIndex(next.unit.quality) - 1]);
+        if (single) {
+          dropText = `, drops to ${lower} in ~${next.days} days`;
+        } else {
+          dropText = `, ${unitName(home, next.unit)} drops to ${lower} in ~${next.days} days`;
+        }
       }
-      text = `${paid}: condition falling${dropText}.`;
+      if (unpaid.length < home.units.length) {
+        text = `${paid}${dropText}.`;
+      } else {
+        text = `${paid}: condition falling${dropText}.`;
+      }
       tone = "bad";
     }
-    if (below && home.renoWhy) {
+    if (below.length && home.renoWhy) {
       text += ` ${home.renoWhy}.`;
     }
     return [tone, text];
@@ -13525,23 +13866,56 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return `${count} bedrooms`;
   }
-  function homeUseText(home) {
-    const amounts = homeAmounts(home);
+  function homeUseText(home, unit) {
+    const amounts = homeAmounts(home, unit);
     return Object.keys(amounts).map((key) => `${NEED_BY_KEY[key].icon || ""} ${shortNumber(amounts[key])}`).join(" · ");
+  }
+  function rangeText(values, format) {
+    const lowest = format(Math.min(...values));
+    const highest = format(Math.max(...values));
+    if (lowest === highest) {
+      return lowest;
+    }
+    return `${lowest}–${highest}`;
+  }
+  function unitGroups(home) {
+    const groups = /* @__PURE__ */ new Map();
+    for (const unit of home.units) {
+      const key = unit.kind + "|" + unit.quality;
+      if (!groups.has(key)) {
+        groups.set(key, []);
+      }
+      groups.get(key).push(unit);
+    }
+    return [...groups.values()];
   }
   function homeCostCard(home) {
     const product = productOf(home);
     const cost = home.cost || { parts: {}, total: 0 };
-    const upkeepRow = `<tr><td>🔧 upkeep</td><td>a ${qualityName(home.built)} home of ${bedroomsText(home.bedrooms)}, a day</td><td class="num">${priceText(upkeepPerHome(home))}</td></tr>`;
-    let foot = `Cost ${priceText(cost.total)} · price ${priceText(home.price)} (${percentText(home.price / cost.total - 1)} over cost)`;
+    const upkeepRows = HOME_TYPES[home.homeType].units.map(function(unitKind) {
+      let count = "";
+      if (unitKind.count > 1) {
+        count = ` (${unitKind.count} of them)`;
+      }
+      return `<tr><td>🔧 upkeep</td><td>a ${qualityName(home.built)} flat of ${bedroomsText(unitKind.bedrooms)}${count}, a day</td><td class="num">${priceText(unitKind.upkeep[home.built])}</td></tr>`;
+    });
+    let foot = `Cost ${priceText(cost.total)} · rent ${priceText(home.price)} (${percentText(home.price / cost.total - 1)} over cost)`;
     if (home.target && Math.abs(home.price / home.target - 1) > 0.01) {
       foot += ` · target ${priceText(home.target)}`;
     }
     const today = `Today: ${shortNumber(home.servedT || 0)} of ${home.cap} nights sold`;
-    const bills = `Each flat uses ${homeUseText(home)} units a day (${bedroomsText(home.bedrooms)}, at ${qualityName(home.quality)}); its tenants pay those bills`;
-    return `<table class="card"><tr><td colspan="3" class="ct">${oneUnit(product, home.quality)} ${goodIconWithMark(product, home.quality)}</td></tr>${upkeepRow}
+    const bills = unitGroups(home).map(function(group) {
+      const unit = group[0];
+      let who = "Each flat";
+      if (group.length < home.units.length) {
+        who = group.length === 1 ? unitName(home, unit) : `${flatsText(group.length)} (${group.map((member) => member.index + 1).join(", ")})`;
+      }
+      return `${who}: ${homeUseText(home, unit)} units a day (${bedroomsText(unit.bedrooms)}, at ${qualityName(unit.quality)}), rent ${priceText(unitRent(home, unit))} a night`;
+    });
+    const billRows = bills.map((line) => `<tr class="ft"><td colspan="3">${line}</td></tr>`).join("");
+    return `<table class="card"><tr><td colspan="3" class="ct">${oneUnit(product, home.quality)} ${goodIconWithMark(product, home.quality)}</td></tr>${upkeepRows.join("")}
     <tr class="ft"><td colspan="3">${foot}</td></tr><tr class="ft"><td colspan="3">${today}</td></tr>
-    <tr class="ft"><td colspan="3">${bills}</td></tr></table>`;
+    ${billRows}<tr class="ft"><td colspan="3">Tenants pay their flat’s bills; a flat below the building’s best quality rents for less</td></tr></table>`;
   }
   function renderHome(home) {
     const town = app.town;
@@ -13550,12 +13924,18 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (!home.gone) {
       demolishButton = `<p class="debug"><button data-dbg="demolish" data-id="${home.id}">Debug: demolish (residents rehouse at once)</button></p>`;
     }
-    let header = `<h2><span class="em">${home.emoji}</span>${home.name} ${qualityChip(home.quality)}</h2>`;
+    const below = home.units.filter((unit) => qualityIndex(unit.quality) < qualityIndex(home.quality));
+    let belowText = "";
+    if (below.length) {
+      belowText = ` <small class="bad-text">▾ ${flatsText(below.length)} below</small>`;
+    }
+    let header = `<h2><span class="em">${home.emoji}</span>${home.name} ${qualityChip(home.quality)}${belowText}</h2>`;
     let conditionTone = "";
-    if (home.quality !== home.built) {
+    if (home.units.some((unit) => unit.quality !== home.built)) {
       conditionTone = "bad";
     }
-    const conditionTile = [percentText(home.condition), `condition · built ${qualityName(home.built)}`, conditionTone];
+    const conditions = home.units.map((unit) => unit.condition);
+    const conditionTile = [rangeText(conditions, percentText), `condition · built ${qualityName(home.built)}`, conditionTone];
     if (home.tenure === "own") {
       const resident = occupants2[0];
       let who = "Empty";
@@ -13565,9 +13945,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       const [tone2, text2] = homeStatus(home);
       const keyNumbers2 = tiles([
         conditionTile,
-        [String(home.bedrooms), "bedrooms"],
+        [String(home.units[0].bedrooms), "bedrooms"],
         [priceText(buildingUpkeep(home)), "upkeep a day"],
-        [homeUseText(home), "units a day"]
+        [homeUseText(home, home.units[0]), "units a day"]
       ]);
       return header + `<p class="sub">${who}</p>` + keyNumbers2 + statusLine(tone2, text2) + decisionList(home) + demolishButton;
     }
@@ -13577,9 +13957,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     } else if (home.landlord) {
       landlord = link(home.landlord);
     }
-    header += `<p class="sub">${home.cap} flats of ${bedroomsText(home.bedrooms)} · landlord ${landlord}</p>`;
+    const kinds = HOME_TYPES[home.homeType].units.map((unitKind) => `${unitKind.count} of ${bedroomsText(unitKind.bedrooms)}`);
+    header += `<p class="sub">${flatsText(home.cap)}: ${kinds.join(" and ")} · landlord ${landlord}</p>`;
+    const rents = home.units.map((unit) => unitRent(home, unit));
     const keyNumbers = tiles([
-      [priceText(home.price), "rent a night"],
+      [rangeText(rents, priceText), "rent a night"],
       [`${occupants2.length}/${home.cap}`, "occupied"],
       conditionTile,
       [signedMoney(home.profitEMA || 0), "a day to landlord"]
@@ -13591,12 +13973,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         occupancyText = "Full, with people wanting in, so raising rent.";
       }
     } else if (occupants2.length) {
-      const empty = home.cap - occupants2.length;
-      let flats = "flat";
-      if (empty > 1) {
-        flats = "flats";
-      }
-      occupancyText = `${empty} ${flats} empty.`;
+      occupancyText = `${flatsText(home.cap - occupants2.length)} empty.`;
     }
     const [tone, text] = homeStatus(home);
     let landlordName = nameOf(home.landlord);
@@ -13615,7 +13992,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         key: "residents",
         label: "Residents",
         render: function() {
-          return tenantsBlock(home, occupants2) + demolishButton;
+          return unitsBlock(home) + demolishButton;
         }
       },
       {
@@ -13628,28 +14005,28 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
     ]);
   }
-  function tenantsBlock(home, occupants2) {
+  function unitsBlock(home) {
     const town = app.town;
-    const rows = occupants2.map(function(household) {
-      const size = membersOf(town, household).length;
-      let peopleText = "1 person";
-      if (size !== 1) {
-        peopleText = `${size} people`;
+    const rows = home.units.map(function(unit) {
+      const household = residentOf(town, home, unit);
+      let who = '<span class="muted">empty</span>';
+      if (household) {
+        const size = membersOf(town, household).length;
+        let peopleText = "1 person";
+        if (size !== 1) {
+          peopleText = `${size} people`;
+        }
+        who = `<span class="face" title="${peopleText} · wellbeing ${percentText(household.wb)}">${face(household.wb)}</span>${link(household.id)}`;
       }
-      return `<li><span class="face" title="wellbeing ${percentText(household.wb)}">${face(household.wb)}</span><span class="nm">${link(household.id)}</span><span class="muted">${peopleText} · ${percentText(household.wb)} wellbeing</span></li>`;
+      let conditionClass = "";
+      if (unit.quality !== home.built) {
+        conditionClass = ' class="bad-text"';
+      }
+      return `<tr><td>${unitName(home, unit)}</td><td class="num">${unit.bedrooms}</td><td class="num"><span${conditionClass}>${percentText(unit.condition)}</span></td><td>${qualityChip(unit.quality)}</td><td class="num">${priceText(unitRent(home, unit))}</td><td class="who">${who}</td></tr>`;
     });
-    const empty = home.cap - occupants2.length;
-    let emptyText = "";
-    if (empty === 1) {
-      emptyText = "1 flat empty.";
-    } else if (empty > 1) {
-      emptyText = `${empty} flats empty.`;
-    }
-    let list = '<p class="facts">No tenants.</p>';
-    if (rows.length) {
-      list = `<ul class="wk">${rows.join("")}</ul>`;
-    }
-    return `<h3>Tenants <small class="muted">${occupants2.length} of ${home.cap} flats · rent ${priceText(home.price)} a night</small></h3>${list}${facts([emptyText])}`;
+    const occupied = home.units.filter((unit) => residentOf(town, home, unit)).length;
+    const head = '<tr><th>Unit</th><th class="num">Beds</th><th class="num">Cond.</th><th>Quality</th><th class="num">Rent</th><th>Lives here</th></tr>';
+    return `<h3>Flats <small class="muted">${occupied} of ${home.cap} occupied · built ${qualityName(home.built)}</small></h3><table class="unit-list">${head}${rows.join("")}</table>`;
   }
   function renderWorldNode(world) {
     const sells = flowSum(world.outE, (category) => Boolean(WORLD.buys[category]));
@@ -13770,7 +14147,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const box = graph.canvas.getBoundingClientRect();
     return { x: event.clientX - box.left, y: event.clientY - box.top };
   }
-  function placeOf2(node) {
+  function placeOf3(node) {
     const marginX = Math.max(34, graph.width * 0.05);
     const marginY = 36;
     return { x: marginX + node.x * (graph.width - 2 * marginX), y: marginY + node.y * (graph.height - 2 * marginY) };
@@ -13778,7 +14155,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function householdPlace(household) {
     const town = app.town;
     const home = town.byId[household.home];
-    const centre = placeOf2(home);
+    const centre = placeOf3(home);
     const mates = households(town).filter((other) => other.home === household.home);
     const index = mates.indexOf(household);
     const slots = Math.max(home.cap, mates.length);
@@ -13793,7 +14170,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (node.kind === "household") {
       return householdPlace(node);
     }
-    return placeOf2(node);
+    return placeOf3(node);
   }
   function radiusOf(node) {
     let radius = 21;
@@ -13965,7 +14342,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
     }
     if (node.kind === "residence") {
-      sub = `${qualityLabel(node.quality)}, ${Math.round(node.condition * 100)}%`;
+      sub = `${qualityLabel(node.quality)}, ${Math.round(lowestCondition(node) * 100)}%`;
       if (node.tenure !== "own") {
         sub += `, ${priceText(node.price)} a night`;
       }
@@ -13987,7 +14364,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function drawNode(node, dimmed, small) {
     const context = graph.context;
     const colors = app.colors;
-    const place = placeOf2(node);
+    const place = placeOf3(node);
     const x = place.x;
     const y = place.y;
     const radius = radiusOf(node);
@@ -14018,11 +14395,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     context.stroke();
     context.setLineDash([]);
     if (node.kind === "residence") {
-      context.strokeStyle = conditionColor(node.condition);
+      const condition = lowestCondition(node);
+      context.strokeStyle = conditionColor(condition);
       context.lineWidth = 3;
       context.beginPath();
       context.moveTo(x - radius, y + radius + 3);
-      context.lineTo(x - radius + 2 * radius * node.condition, y + radius + 3);
+      context.lineTo(x - radius + 2 * radius * condition, y + radius + 3);
       context.stroke();
     }
     if (node.kind === "firm" && node.open) {

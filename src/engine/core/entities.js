@@ -44,7 +44,7 @@
  */
 
 /** Fields of a node the town's cached queries depend on; setting one to a new value drops the cache. */
-export const TRACKED_FIELDS = ['home', 'gone', 'open', 'owner', 'landlord'];
+export const TRACKED_FIELDS = ['home', 'unit', 'gone', 'open', 'owner', 'landlord'];
 
 /** Fields of a person the town's cached queries depend on (who works where), on top of TRACKED_FIELDS. */
 export const PERSON_TRACKED_FIELDS = ['job'];
@@ -194,7 +194,27 @@ for (const field of FORWARDED_TO_BUSINESS) {
   });
 }
 
-/** A block of homes (or one house): rented out or lived in by its owner. kind 'residence'. */
+/**
+ * One unit (flat) of a home building: one household's home. Its kind, bedrooms and pantry come from its building's
+ * home file (config/buildings); every unit is built to its building's quality (built), but each keeps its own
+ * condition, and so its own quality now (homeQuality(built, condition)), and its own share of the day's upkeep paid.
+ *
+ * @typedef {object} HomeUnit
+ * @property {number} index - its place in the building's units, from 0 (shown as "Flat 1" and on)
+ * @property {number} kind - which entry of its home file's units it is
+ * @property {number} bedrooms - its bedrooms (from its home file)
+ * @property {number} pantry - how many bags of groceries its household can keep (from its home file)
+ * @property {number} condition - its condition, from 0 to 1
+ * @property {string} quality - its quality now
+ * @property {number} upkeepShare - the share of its upkeep its owner paid today, 0 to 1
+ */
+
+/**
+ * A home building (a block of flats, small flats or one house): rented out or lived in by its owner. Its units
+ * (HomeUnit) are the homes it holds, one household each (a household's home and unit say where it lives); its built
+ * quality is the building's, its condition and quality now each unit's own, and its quality the best of its units'.
+ * kind 'residence'.
+ */
 export class Home extends Entity {}
 
 /** The outside world: sells imports, buys exports, has unlimited cash. kind 'world'. */

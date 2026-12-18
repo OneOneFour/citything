@@ -23,8 +23,8 @@
 //             whole units (a need's amount is a rate: coffee 1.3 a day is 1 cup and a 30% chance of a 2nd).
 
 import {
-  BUSINESS_TYPES, GOODS, HOME_TYPES, NEEDS_CONFIG, QUALITY_KEYS, RECIPES, homeTypeUnits, isLocalOnly, isUtilityGood,
-  lineAdds, propertiesLabel, qualityIndex, qualityLabel,
+  BUSINESS_TYPES, GOODS, HOME_TYPES, NEEDS_CONFIG, QUALITY_KEYS, RECIPES, isLocalOnly, isUtilityGood, lineAdds,
+  propertiesLabel, qualityIndex, qualityLabel, unitSpecOf,
 } from '../core/config.js';
 
 export const HOUSEHOLD_MIX = NEEDS_CONFIG.households.mix;
@@ -465,14 +465,14 @@ for (const type in BUSINESS_TYPES) {
 // ----- people and their households ---------------------------------------------------------------------------------
 
 /**
- * Whether a home has enough bedrooms for a household of a makeup (a kind in households.mix).
+ * Whether a unit (flat) has enough bedrooms for a household of a makeup (a kind in households.mix).
  *
- * @param {Home} home - a home building (each of its homes has its bedrooms)
+ * @param {HomeUnit} unit - a unit of a home building
  * @param {string} makeup - e.g. 'couple'
  * @returns {boolean} true if it has at least the bedrooms that makeup needs
  */
-export function hasRoomFor(home, makeup) {
-  return home.bedrooms >= HOUSEHOLD_MIX[makeup].bedroomsNeeded;
+export function hasRoomFor(unit, makeup) {
+  return unit.bedrooms >= HOUSEHOLD_MIX[makeup].bedroomsNeeded;
 }
 
 /**
@@ -562,29 +562,31 @@ export function unitSpecAmounts(unitSpec, quality) {
 }
 
 /**
- * What a home uses of each need whose amount comes from the home (needs.jsonc "fromHome": power and water): what its
- * home file writes out for its quality now.
+ * What one unit of a home uses of each need whose amount comes from the home (needs.jsonc "fromHome": power and
+ * water): what its home file writes out for the unit's quality now.
  *
  * @param {Home} home - a home building
- * @returns {Object<string, number>} the amount a day for one of its homes, by need key (only those needs)
+ * @param {HomeUnit} unit - one of its units
+ * @returns {Object<string, number>} the amount a day, by need key (only those needs)
  */
-export function homeAmounts(home) {
-  return unitSpecAmounts(homeTypeUnits(home.homeType)[0], home.quality);
+export function homeAmounts(home, unit) {
+  return unitSpecAmounts(unitSpecOf(home, unit), unit.quality);
 }
 
 /**
  * The full amount of each of a set of needs (before unlocks and strength), from its amount in needs.jsonc: a number, a
  * trait or an attitude × a maximum (the person's own), a share of another need (shares of one need scaled down
- * together if they add up to more than it), one need less another, or what the home writes out for its quality
- * now. The needs are all a person's (with person given) or all the home's (with home given); an amount is only ever
- * worked out from needs for the same (checked when needs.jsonc is read).
+ * together if they add up to more than it), one need less another, or what the home's unit writes out for its
+ * quality now. The needs are all a person's (with person given) or all the home's (with home and unit given); an
+ * amount is only ever worked out from needs for the same (checked when needs.jsonc is read).
  *
  * @param {Array<object>} needs - the needs to work out, all for a person or all for the home
  * @param {Person|null} person - whose traits and attitudes count (for a person's needs)
- * @param {Home|null} home - the home whose file and quality count (for the home's needs)
+ * @param {Home|null} home - the home building (for the home's needs)
+ * @param {HomeUnit|null} unit - the unit whose kind and quality count (for the home's needs)
  * @returns {Object<string, number>} each need's full amount per its period, by need key
  */
-function resolveAmounts(needs, person, home) {
+function resolveAmounts(needs, person, home, unit) {
   const amounts = {};
 
   /**
@@ -607,7 +609,7 @@ function resolveAmounts(needs, person, home) {
     } else if (amount.attitude != null) {
       amounts[key] = person.att[amount.attitude] * amount.max;
     } else if (amount.fromHome != null) {
-      amounts[key] = unitAmount(homeTypeUnits(home.homeType)[0], home.quality, amount.fromHome);
+      amounts[key] = unitAmount(unitSpecOf(home, unit), unit.quality, amount.fromHome);
     } else {
       amounts[key] = Math.max(0, resolve(amount.need) - resolve(amount.minus));
     }
@@ -651,17 +653,19 @@ function resolveAmounts(needs, person, home) {
  * @returns {Object<string, number>} each personal need's full amount per its period, by need key
  */
 export function personAmounts(person) {
-  return resolveAmounts(PERSON_NEEDS, person, null);
+  return resolveAmounts(PERSON_NEEDS, person, null, null);
 }
 
 /**
- * The amount of each of a home's needs ("for": "home": shelter, power, water), shared by everyone living there.
+ * The amount of each of a home's needs ("for": "home": shelter, power, water), shared by everyone living in one of its
+ * units.
  *
- * @param {Home} home - the home building (each of its homes has its bedrooms)
- * @returns {Object<string, number>} each home need's amount per its period, for one of its homes, by need key
+ * @param {Home} home - the home building
+ * @param {HomeUnit} unit - the unit
+ * @returns {Object<string, number>} each home need's amount per its period, for that unit, by need key
  */
-export function homeNeedAmounts(home) {
-  return resolveAmounts(HOME_NEEDS, null, home);
+export function homeNeedAmounts(home, unit) {
+  return resolveAmounts(HOME_NEEDS, null, home, unit);
 }
 
 /**

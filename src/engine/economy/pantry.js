@@ -12,24 +12,25 @@
 // pantry when it's cooked.
 
 import { hashText } from '../core/util.js';
-import { HOME_TYPES, SETTINGS, homeTypeUnits } from '../core/config.js';
+import { SETTINGS } from '../core/config.js';
+import { unitOf } from '../core/queries.js';
 import {
   addUnits, dropEmpty, inventoryTotal, pickUnits, removeUnits, stockKeyParts, trimToTotalCap,
 } from './inventory.js';
 
 /**
- * The most units a household can keep at home: its home's pantry, from its home file (0 with no home).
+ * The most units a household can keep at home: its unit's pantry, from its home file (0 with no home).
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household
  * @returns {number} whole units
  */
 export function pantryCap(town, household) {
-  const home = town.byId[household.home];
-  if (!home || !HOME_TYPES[home.homeType]) {
+  const unit = unitOf(town, household);
+  if (!unit) {
     return 0;
   }
-  return homeTypeUnits(home.homeType)[0].pantry;
+  return unit.pantry;
 }
 
 /**

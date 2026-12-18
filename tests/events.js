@@ -190,6 +190,17 @@ function checkBusinessOpened() {
 // ----- 3. homes: lost (a forced move) and freed (a look for those who want to move) -------------------------------------
 
 /**
+ * What living in a building's first unit costs a day (rent + bills).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Home} home - a home building
+ * @returns {number} $ a day
+ */
+function firstUnitCost(town, home) {
+  return C.homeCostADay(town, home, home.units[0]);
+}
+
+/**
  * Demolishes a rented block with tenants: at the next fast step each household has moved to another home, or left
  * town if nowhere had room, as a forced move, saying so; the block is gone from the list of homes.
  *
@@ -230,17 +241,18 @@ function checkHomeLost() {
  */
 function checkHomeFreed() {
   const town = townAt(9, 'millbrook', 20, 12);
-  const rentalsByCost = C.rentals(town).slice().sort((a, b) => C.homeCostADay(town, a) - C.homeCostADay(town, b));
+  const rentalsByCost = C.rentals(town).slice().sort((a, b) => firstUnitCost(town, a) - firstUnitCost(town, b));
   const cheap = rentalsByCost.find(home => C.occupants(town, home) > 0);
   const leaver = C.households(town).find(household => household.home === cheap.id);
   const mover = C.households(town).find(function (household) {
     const home = town.byId[household.home];
-    return home.tenure === 'rent' && home !== cheap && C.homeCostADay(town, home) > C.homeCostADay(town, cheap) && C.hasRoomFor(cheap, household.makeup);
+    return home.tenure === 'rent' && home !== cheap && C.householdHomeCost(town, household) > C.householdHomeCost(town, leaver) &&
+      C.hasRoomFor(C.unitOf(town, leaver), household.makeup);
   });
   check(Boolean(leaver) && Boolean(mover), 'the test needs a cheap home with a tenant and a household in a dearer one');
   // the mover can afford the cheap home but not its own
-  const ownCost = C.homeCostADay(town, town.byId[mover.home]);
-  const cheapCost = C.homeCostADay(town, cheap);
+  const ownCost = C.householdHomeCost(town, mover);
+  const cheapCost = C.householdHomeCost(town, leaver);
   mover.incomeEMA = (ownCost + cheapCost) / 2 / C.SETTINGS.choice.homeCostShareMax;
   // fill every other free place, so the freed one is the only choice
   const wasHome = mover.home;

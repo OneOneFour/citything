@@ -10,13 +10,13 @@ import { SETTINGS, qualityGoodLabel, qualityLabel, satisfaction } from '../core/
 import { NEEDS, NEED_BY_KEY, hasRoomFor, homeNeedAmounts, scoreMetNeed, wellbeingParts } from './needs.js';
 import { drawHouseholdMakeup, newHousehold } from '../town.js';
 import {
-  decide, freeHomes, hasWork, householdOf, householdWages, households, isOpen, isOwner, log, membersOf, occupants, rentals, staffOf,
-  vacancies, wealth,
+  decide, freeHomes, hasWork, householdOf, householdWages, households, isOpen, isOwner, log, membersOf, occupants,
+  placeName, rentals, staffOf, unitOf, unitRent, vacancies, wealth,
 } from '../core/queries.js';
 import { categoryTotal, pay, withdraw } from '../core/ledger.js';
 import { appeal, choose, placeTripScore } from './choice.js';
 import { buyService } from './production.js';
-import { affordableHomes, homeCostADay, takeShelter } from './homes.js';
+import { affordableHomes, distinctPlaces, homeCostADay, takeShelter, vacantPlaces } from './homes.js';
 import { finishShoppingDay, householdScore, planShoppingDay } from './shopping.js';
 import { raiseStockpile, trimPantryToCap } from './pantry.js';
 import { affordableWage } from './business.js';
@@ -26,7 +26,7 @@ import { noteChosenPrice, noteHomeFreed, noteJobOpened } from './events.js';
 
 /**
  * The start of a household's day, at the rollover (needs.jsonc): it keeps some cash in hand, has its home (needs met
- * by the home: a night's rent) and buys its utilities (each must-meet utility need's amount for the home). Utilities
+ * by the home: a night's rent) and buys its utilities (each must-meet utility need's amount for its unit). Utilities
  * have no quality, so they count fully. Its shopping is planned later, in the morning (planHouseholdShopping).
  *
  * @param {Town} town - the simulation state
@@ -42,7 +42,7 @@ export function startHouseholdDay(town, household) {
   }
 
   // first the home, then the utilities, in need order
-  const amounts = homeNeedAmounts(home);
+  const amounts = homeNeedAmounts(home, unitOf(town, household));
   const utilities = [];
   for (const need of NEEDS) {
     if (need.buying === 'home') {
@@ -583,23 +583,25 @@ export function leaveTown(town, household, why, logWhy) {
 }
 
 /**
- * A household moves to another home: its pantry is trimmed to the new home's cap, the decision is written to its log
- * and its old home's, and a rented home it leaves is open for others at the next fast step (an event: noteHomeFreed).
+ * A household moves to another home (a unit of a building): its pantry is trimmed to the new unit's cap, the decision
+ * is written to its log and its old home's, and a rented home it leaves is open for others at the next fast step (an
+ * event: noteHomeFreed).
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household moving
- * @param {Home} newHome - where it moves to
+ * @param {HomePlace} place - where it moves to: a building and one of its empty units
  * @param {string} text - the decision and its reason, for its log
  * @param {string} homeText - the decision as its old home sees it, for the home's log
  * @returns {void}
  */
-export function moveHome(town, household, newHome, text, homeText) {
+export function moveHome(town, household, place, text, homeText) {
   const oldHome = town.byId[household.home];
   decide(town, household, text);
   if (oldHome) {
     decide(town, oldHome, homeText);
   }
-  household.home = newHome.id;
+  household.home = place.home.id;
+  household.unit = place.unit.index;
   household.wantsToMoveTo = [];
   trimPantryToCap(town, household);
   if (oldHome && !oldHome.gone && oldHome.tenure === 'rent') {
@@ -701,11 +703,36 @@ export function reconsiderJob(town, person, justCut) {
 }
 
 /**
- * Renters use the same appeal rule as for shops, with a bigger cost to move, among homes with enough bedrooms for them
- * (extra bedrooms are no draw for now) that they can afford (affordableHomes). A home's cost is its rent plus its power
- * and water (homeCostADay), so a cheap rent with big bills is no bargain. A full home they would have preferred counts
- * as unmet demand, which lets its rent rise, and they note it (wantsToMoveTo): if a place there comes free, they get a
- * look at it at once (an event, events.js).
+ * How appealing a place (a unit of a building) is to a household: the appeal rule with its cost a day (rent + bills:
+ * homeCostADay), its quality now and the household's taste for the building.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @param {HomePlace} place - a building and one of its units
+ * @returns {number} its appeal (higher is better)
+ */
+export function placeAppeal(town, household, place) {
+  const cost = homeCostADay(town, place.home, place.unit);
+  return appeal(town, household, place.home, satisfaction(place.unit.quality), 0, cost);
+}
+
+/**
+ * Where a household lives, as a place (its building and its unit).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @returns {HomePlace} its home and unit
+ */
+export function placeOf(town, household) {
+  return { home: town.byId[household.home], unit: unitOf(town, household) };
+}
+
+/**
+ * Renters use the same appeal rule as for shops, with a bigger cost to move, among empty units in other buildings
+ * with enough bedrooms for them (extra bedrooms are no draw for now) that they can afford (affordableHomes). A unit's
+ * cost is its rent plus its power and water (homeCostADay), so a cheap rent with big bills is no bargain. A full
+ * building they would have preferred (its best unit for them) counts as unmet demand, which lets its rent rise, and
+ * they note it (wantsToMoveTo): if a place there comes free, they get a look at it at once (an event, events.js).
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household reconsidering its home
@@ -714,43 +741,40 @@ export function reconsiderJob(town, person, justCut) {
 export function reconsiderHome(town, household) {
   const home = town.byId[household.home];
   if (home.tenure !== 'rent') return;
-
-  /**
-   * How appealing a home is to this household, by its cost a day (rent + bills), quality and the household's taste
-   * for it.
-   *
-   * @param {Home} candidate - a home
-   * @returns {number} its appeal (higher is better)
-   */
-  function appealOf(candidate) {
-    return appeal(town, household, candidate, satisfaction(candidate.quality), 0, homeCostADay(town, candidate));
-  }
-
-  const roomy = freeHomes(town).filter(other => other !== home && hasRoomFor(other, household.makeup));
+  const here = placeOf(town, household);
+  // (appeals are worked out in this order, here's after the others', as each first look draws a taste)
+  const roomy = vacantPlaces(town, freeHomes(town)).filter(function (place) {
+    return place.home !== home && hasRoomFor(place.unit, household.makeup);
+  });
   const best = affordableHomes(town, roomy, household.incomeEMA)
-    .sort((a, b) => appealOf(b) - appealOf(a))[0];
+    .sort((a, b) => placeAppeal(town, household, b) - placeAppeal(town, household, a))[0];
   const fullRentals = rentals(town).filter(function (other) {
-    return other !== home && occupants(town, other) >= other.cap && hasRoomFor(other, household.makeup);
+    return other !== home && occupants(town, other) >= other.cap && other.units.some(unit => hasRoomFor(unit, household.makeup));
   });
   household.wantsToMoveTo = [];
   for (const fullHome of fullRentals) {
-    if (appealOf(fullHome) > appealOf(home) + SETTINGS.choice.moveCost) {
+    const withRoom = fullHome.units.filter(unit => hasRoomFor(unit, household.makeup));
+    const appeals = distinctPlaces(fullHome, withRoom).map(place => placeAppeal(town, household, place));
+    const bestThere = Math.max(...appeals);
+    if (bestThere > placeAppeal(town, household, here) + SETTINGS.choice.moveCost) {
       fullHome.unmetT = (fullHome.unmetT || 0) + 1;
       household.wantsToMoveTo.push(fullHome.id);
     }
   }
-  if (best && appealOf(best) > appealOf(home) + SETTINGS.choice.moveCost) {
-    const newPlace = `${qualityLabel(best.quality)} at ${formatPrice(best.price)} a night`;
-    const oldPlace = `${qualityLabel(home.quality)} at ${formatPrice(home.price)}`;
-    moveHome(town, household, best, `Moved from ${home.name} to ${best.name}: ${newPlace}, against ${oldPlace}`,
-      `${household.name} moved out to ${best.name}`);
+  if (best && placeAppeal(town, household, best) > placeAppeal(town, household, here) + SETTINGS.choice.moveCost) {
+    const newRent = formatPrice(unitRent(best.home, best.unit));
+    const newPlace = `${qualityLabel(best.unit.quality)} at ${newRent} a night`;
+    const oldPlace = `${qualityLabel(here.unit.quality)} at ${formatPrice(unitRent(home, here.unit))}`;
+    moveHome(town, household, best,
+      `Moved from ${placeName(home, here.unit)} to ${placeName(best.home, best.unit)}: ${newPlace}, against ${oldPlace}`,
+      `${household.name} moved out to ${best.home.name}`);
   }
 }
 
 /**
  * A renter whose home costs more than it can afford (rent + bills over choice.homeCostShareMax of its income) looks
- * every day, not just now and then, and moves without weighing the cost of moving: to the most appealing free home
- * it can afford, or else to the cheapest free home if that's cheaper to live in than where it is.
+ * every day, not just now and then, and moves without weighing the cost of moving: to the most appealing empty unit
+ * it can afford, or else to the cheapest empty unit if that's cheaper to live in than where it is.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household
@@ -761,31 +785,35 @@ function leaveUnaffordableHome(town, household) {
   if (home.tenure !== 'rent') {
     return;
   }
-  const costHere = homeCostADay(town, home);
+  const here = placeOf(town, household);
+  const costHere = homeCostADay(town, home, here.unit);
   if (costHere <= SETTINGS.choice.homeCostShareMax * household.incomeEMA) {
     return;
   }
-  const roomy = freeHomes(town).filter(other => other !== home && hasRoomFor(other, household.makeup));
-  const candidates = affordableHomes(town, roomy, household.incomeEMA).filter(function (other) {
-    return homeCostADay(town, other) < costHere;
+  const roomy = vacantPlaces(town, freeHomes(town)).filter(function (place) {
+    return place.home !== home && hasRoomFor(place.unit, household.makeup);
+  });
+  const candidates = affordableHomes(town, roomy, household.incomeEMA).filter(function (place) {
+    return homeCostADay(town, place.home, place.unit) < costHere;
   });
   if (!candidates.length) {
     return;
   }
   const best = candidates.sort(function (a, b) {
-    const appealA = appeal(town, household, a, satisfaction(a.quality), 0, homeCostADay(town, a));
-    const appealB = appeal(town, household, b, satisfaction(b.quality), 0, homeCostADay(town, b));
+    const appealA = placeAppeal(town, household, a);
+    const appealB = placeAppeal(town, household, b);
     return appealB - appealA;
   })[0];
-  const newCost = formatPrice(homeCostADay(town, best));
+  const newCost = formatPrice(homeCostADay(town, best.home, best.unit));
   const oldCost = formatPrice(costHere);
   moveHome(town, household, best,
-    `Moved from ${home.name} to ${best.name}: couldn't afford it (${oldCost} a day with bills), now ${newCost}`,
-    `${household.name} moved out to ${best.name}: couldn't afford it`);
+    `Moved from ${placeName(home, here.unit)} to ${placeName(best.home, best.unit)}: couldn't afford it (${oldCost} a ` +
+    `day with bills), now ${newCost}`,
+    `${household.name} moved out to ${best.home.name}: couldn't afford it`);
 }
 
 /**
- * Whether a household can't afford where it lives: a renter whose home costs more a day (rent + bills) than
+ * Whether a household can't afford where it lives: a renter whose unit costs more a day (rent + bills) than
  * choice.homeCostShareMax of its income.
  *
  * @param {Town} town - the simulation state
@@ -797,12 +825,23 @@ export function cannotAffordHome(town, household) {
   if (!home || home.tenure !== 'rent') {
     return false;
   }
-  return homeCostADay(town, home) > SETTINGS.choice.homeCostShareMax * household.incomeEMA;
+  return homeCostADay(town, home, unitOf(town, household)) > SETTINGS.choice.homeCostShareMax * household.incomeEMA;
 }
 
 /**
- * Newcomers: jobs pull people in, at most one household a day (a single or a couple, drawn from the mix), into the free
- * home with enough bedrooms for it and the best quality for what it costs to live there (rent + bills), among homes
+ * A place's quality for what it costs to live there: its unit's satisfaction ÷ its cost a day (rent + bills).
+ *
+ * @param {Town} town - the simulation state
+ * @param {HomePlace} place - a building and one of its units
+ * @returns {number} satisfaction a dollar a day (higher is better value)
+ */
+export function valueForMoney(town, place) {
+  return satisfaction(place.unit.quality) / homeCostADay(town, place.home, place.unit);
+}
+
+/**
+ * Newcomers: jobs pull people in, at most one household a day (a single or a couple, drawn from the mix), into the
+ * empty unit with enough bedrooms for it and the best quality for what it costs to live there (rent + bills: valueForMoney), among units
  * its new wage can afford (none with enough bedrooms: it doesn't come). One
  * adult takes the best-paid open job (when reservation wages are on, only jobs paying what a newcomer would move for
  * count: newcomerWage); a second adult looks for work like anyone else. If every home is full while there are jobs,
@@ -828,19 +867,20 @@ export function arrivals(town) {
   const jobCount = acceptableJobs.reduce((total, line) => total + line.wanted - staffOf(town, line).length, 0);
   if (acceptableJobs.length && emptyHomes.length && town.rng() < 1 - Math.pow(1 - migration.arriveChance, jobCount)) {
     const makeup = drawHouseholdMakeup(town);
-    const roomy = emptyHomes.filter(home => hasRoomFor(home, makeup));
+    const roomy = vacantPlaces(town, emptyHomes).filter(place => hasRoomFor(place.unit, makeup));
     if (!roomy.length) {
       return;
     }
     // like anyone looking for work, they take the best-paid open job (ties: the first listed)
     const employer = acceptableJobs.slice().sort((a, b) => b.wage - a.wage)[0];
-    // the best quality for what it costs to live there (rent + bills), among homes the new wage can afford
-    const home = affordableHomes(town, roomy, employer.wage).sort(function (a, b) {
-      return satisfaction(b.quality) / homeCostADay(town, b) - satisfaction(a.quality) / homeCostADay(town, a);
+    // the best quality for what it costs to live there (rent + bills), among units the new wage can afford
+    const place = affordableHomes(town, roomy, employer.wage).sort(function (a, b) {
+      return valueForMoney(town, b) - valueForMoney(town, a);
     })[0];
-    const newcomer = newHousehold(town, home.id, employer.id, 0, makeup);
+    const home = place.home;
+    const newcomer = newHousehold(town, home.id, employer.id, 0, makeup, place.unit.index);
     pay(town, 'world', newcomer.id, migration.arriveCash, 'arrives');
-    decide(town, newcomer, `Moved to ${home.name} from outside for a job at ${employer.name}`);
+    decide(town, newcomer, `Moved to ${placeName(home, place.unit)} from outside for a job at ${employer.name}`);
     log(town, `${newcomer.name} moves into ${home.name} for a job at ${employer.name}.`, 'good');
   }
 }

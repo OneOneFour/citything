@@ -1,9 +1,10 @@
 // actions.js: Player actions (shocks, opening businesses, building flats) and debug actions.
 
-import { HOME_TYPES, SETTINGS, buildCost, qualityLabel, satisfaction, typeHasQuality } from '../core/config.js';
+import { HOME_TYPES, SETTINGS, buildCost, qualityLabel, typeHasQuality } from '../core/config.js';
 import { drawHouseholdMakeup, newHome, newHousehold } from '../town.js';
 import { hasRoomFor } from './needs.js';
-import { affordableHomes, demolishHome, homeCostADay } from './homes.js';
+import { affordableHomes, demolishHome, vacantPlaces } from './homes.js';
+import { valueForMoney } from './households.js';
 import { noteHomeFreed } from './events.js';
 import { decide, freeHomes, isOpen, localInvestor, log, staffOf } from '../core/queries.js';
 import { pay, spend } from '../core/ledger.js';
@@ -269,16 +270,17 @@ export const actions = {
     }
     const business = line.business;
     const makeup = drawHouseholdMakeup(town);
-    const roomy = freeHomes(town).filter(home => hasRoomFor(home, makeup));
+    const roomy = vacantPlaces(town, freeHomes(town)).filter(place => hasRoomFor(place.unit, makeup));
     const bestValueFirst = affordableHomes(town, roomy, line.wage).sort(function (a, b) {
-      return satisfaction(b.quality) / homeCostADay(town, b) - satisfaction(a.quality) / homeCostADay(town, a);
+      return valueForMoney(town, b) - valueForMoney(town, a);
     });
-    const home = bestValueFirst[0];   // only a home with room: never squeeze them into a full one
-    if (!home) {
+    const place = bestValueFirst[0];   // only an empty unit: never squeeze them into a full one
+    if (!place) {
       log(town, 'There’s nowhere for a new worker to live.', 'warn');
       return;
     }
-    const household = newHousehold(town, home.id, line.id, 0, makeup);
+    const home = place.home;
+    const household = newHousehold(town, home.id, line.id, 0, makeup, place.unit.index);
     pay(town, 'world', household.id, SETTINGS.migration.arriveCash, 'arrives');
     line.wanted = Math.max(line.wanted, staffOf(town, line).length);
     decide(town, household, `Moved to ${home.name} to work at ${business.name} (added by the player)`);
