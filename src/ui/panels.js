@@ -7,7 +7,7 @@ import {
   RECIPES, ROLES, SETTINGS, SHOP_GOODS, STOCKPILED_GOODS, TRAITS, TRAIT_KEYS, UNLOCKING, WORLD, amountInWords, countsInWords,
   exportPrice, goodsCountedBy, importPrice, isLocalOnly, isUtility, isUtilityGood, lineAdds, linesMaking, needPhrase,
   minutesPerTile, vanMinutesPerTile, propertiesLabel, qualityLabel, qualityRecipe, recipeQualities, selfOpeningQualities,
-  timeOfDayText, traitInWords, typicalWage, worldQualities, stockpileRuleOf, buildCost,
+  timeOfDayText, traitInWords, typicalWage, worldQualities, stockpileRuleOf, buildCost, outsideNeglectChance,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -899,8 +899,9 @@ function homeRows() {
     ['Power and water a day', unitKindsText(unitKind => `power ${byQualityText(unitKind.power, String)}; water ${byQualityText(unitKind.water, String)}`), 'by the unit\'s quality now; its household pays the bills'],
     ['Built quality', 'set for the whole building where it is placed: the most any of its units can be', `build cost of a whole building: ${buildCosts.join('; ')}`],
     ['Upkeep', `${unitKindsText(unitKind => byQualityText(unitKind.upkeep, priceText))}, a unit a day`, 'a cash cost by the quality it was built to, paid by the owner (to outside) unit by unit, occupied or not; rent = upkeep × (1 + markup)'],
-    ['Unpaid upkeep', `a unit's condition falls ${percentPrecise(homes.decayPerDay)} a day (times its unpaid share); one quality down below ${HOMES.qualityDrops.map(percentPrecise).join(' and again below ')}`, `an owner short of cash pays occupied units first, then the rest in order, and only the unpaid ones decay; outside owners pay ${percentPrecise(homes.outsideOwner.upkeepShare)} of every unit's upkeep`],
-    ['Repair', `every unit back to 100% at once: ${unitKindsText(unitKind => money(unitKind.repairCost))} a unit from 0%; pro rata`, `considered when a unit is below ${percentPrecise(repair.considerBelow)}; done when the regained quality pays it back within ${repair.paybackDays} days; outside owners only patch up units below ${percentPrecise(homes.outsideOwner.repairBelow)}`],
+    ['Unpaid upkeep', `a unit's condition falls ${percentPrecise(homes.decayPerDay)} a day (times its unpaid share); one quality down below ${HOMES.qualityDrops.map(percentPrecise).join(' and again below ')}`, `an owner short of cash pays occupied units first, then the rest in order, and only the unpaid ones decay`],
+    ['Landlords from out of town', `each month (every ${homes.outsideOwner.monthDays} days, on a day of its own) a building draws whether its landlord lets it go that month: a ${percentPrecise(homes.outsideOwner.neglectBase)} chance ÷ the outside world’s average price index (now ${percentPrecise(outsideNeglectChance(app.town))})`, 'a month it’s let go, no upkeep is paid and every flat decays; otherwise all upkeep is paid, and repairs follow the same payback rule as a local landlord’s'],
+    ['Repair', `every unit back to 100% at once: ${unitKindsText(unitKind => money(unitKind.repairCost))} a unit from 0%; pro rata`, `considered when a unit is below ${percentPrecise(repair.considerBelow)}; done when the regained quality pays it back within ${repair.paybackDays} days (a landlord from out of town only in a month it keeps the building up)`],
   ];
 }
 

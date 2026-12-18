@@ -14,7 +14,7 @@ import {
   HOME_TYPES, residentOf, unitName, unitOf, unitRent,
   sellsFromStock, cooksToOrder, serviceCapacity, lineVisitors, tripOf, plansOf, pantryCap,
   stockByQualityAt, listByQuality, goodsHeld, goodTotal, inventoryTotal, deliveriesFor, coverDaysOf,
-  stalledMinutes, deliveriesOf, daysText, STOCKPILED_GOODS, stockpileRuleOf,
+  stalledMinutes, deliveriesOf, daysText, STOCKPILED_GOODS, stockpileRuleOf, outsideMarketIndex, outsideNeglectChance,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -2923,15 +2923,17 @@ function renderHome(home) {
   }
   const [tone, text] = homeStatus(home);
   let landlordName = nameOf(home.landlord);
+  let outsideLandlordLine = '';
   if (home.landlord === 'world') {
     landlordName = '🌍 outside';
+    outsideLandlordLine = outsideLandlordStatus(home);
   }
   return tabbedCard('home', header, [
     {
       key: 'overview',
       label: 'Overview',
       render: function () {
-        return keyNumbers + statusLine(tone, `${occupancyText} ${text}`) + decisionList(home);
+        return keyNumbers + outsideLandlordLine + statusLine(tone, `${occupancyText} ${text}`) + decisionList(home);
       },
     },
     {
@@ -2950,6 +2952,41 @@ function renderHome(home) {
       },
     },
   ]);
+}
+
+/**
+ * How the outside world's market looks, in a word, by its average price index: weak (below 0.97), strong (above 1.03)
+ * or steady.
+ *
+ * @param {number} index - the average outside price index (1 is normal)
+ * @returns {string} 'weak', 'strong' or 'steady'
+ */
+function outsideMarketWord(index) {
+  if (index < 0.97) {
+    return 'weak';
+  }
+  if (index > 1.03) {
+    return 'strong';
+  }
+  return 'steady';
+}
+
+/**
+ * An outside-owned building's landlord this month, in plain words: keeping it up, or letting it go, with this month's
+ * chance and how the outside market looks. "Landlord from out of town: letting it go this month (the outside market is
+ * weak: a 23% chance a month)".
+ *
+ * @param {Home} home - a building whose landlord is the outside world
+ * @returns {string} the HTML (a status line)
+ */
+function outsideLandlordStatus(home) {
+  const town = app.town;
+  const market = outsideMarketWord(outsideMarketIndex(town));
+  const chance = percentText(outsideNeglectChance(town));
+  if (home.neglected) {
+    return statusLine('bad', `Landlord from out of town: letting it go this month, paying no upkeep (the outside market is ${market}: a ${chance} chance a month).`);
+  }
+  return statusLine('good', `Landlord from out of town: keeping it up this month (a ${chance} chance a month it lets it go; the outside market is ${market}).`);
 }
 
 /**

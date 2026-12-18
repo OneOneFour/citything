@@ -100,14 +100,21 @@
   "dividends": {"buffer": 1500, "share": 0.15},
 
   // Condition falls by decayPerDay times the share of the day's upkeep that wasn't paid. Owners pay upkeep when they can
-  // afford it; outside owners pay only upkeepShare of it. Any owner repairs (back to 100%) when the quality it regains pays
-  // back the cost in time. A repair from 0% costs each unit's repairCost (its building's file in config/buildings), less
-  // the condition it still has.
+  // afford it. Any owner repairs (back to 100%) when the quality it regains pays back the cost in time. A repair from 0%
+  // costs each unit's repairCost (its building's file in config/buildings), less the condition it still has.
   "homes": {
     "decayPerDay": 0.002,
     "minCondition": 0.05,
     "repair": {"paybackDays": 540, "considerBelow": 0.7, "dailyChance": 0.02, "investorWealthMultiple": 1.2},
-    "outsideOwner": {"upkeepShare": 0.5, "repairBelow": 0.2, "repairGain": 0.2}
+    // OUTSIDE ("world") LANDLORDS follow the same rules as local ones, with the outside world's wealth standing in for
+    // their cash (step 2c-4e). Once every monthDays days, on a day of its own (from the building's id, so they don't
+    // all change together), each outside-owned building draws whether its landlord neglects it that month: chance
+    // neglectBase ÷ the average of the outside world's price indices (food, timber, furniture, energy; 1 is normal),
+    // never above 1. A neglected building gets no upkeep that month, so every flat decays; otherwise the landlord pays
+    // all of it and repairs by the same payback-on-rent rule as a local landlord (repair, above), paid from outside.
+    // neglectBase 0.2: a 20% chance a month at indices of 1, 25% when the outside market is weak (0.8), 16% when it's
+    // strong (1.25).
+    "outsideOwner": {"monthDays": 30, "neglectBase": 0.2}
   },
 
   "migration": {

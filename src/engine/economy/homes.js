@@ -5,8 +5,13 @@
 // one quality (built), but each unit keeps its own condition: its owner pays upkeep unit by unit, and a unit whose
 // upkeep isn't paid decays and drops a quality on its own. A unit's power and water, its rent, and how appealing it is
 // all follow its own quality now.
+//
+// Outside ("world") landlords follow the same rules as local ones, with the outside world's wealth standing in for
+// their cash (step 2c-4e): once a month (on a day of its own) each outside-owned building draws whether its landlord
+// neglects it that month (paying no upkeep, so every flat decays) or keeps it up (paying all of it, and repairing by
+// the same payback-on-rent rule as a local landlord). A weak outside market makes neglect more likely.
 
-import { percent } from '../core/util.js';
+import { hashText, percent } from '../core/util.js';
 import { SETTINGS, qualityLabel, satisfaction, unitSpecOf, unitUpkeep } from '../core/config.js';
 import { setHomeQuality } from '../town.js';
 import { NEED_BY_KEY, goodsCountedBy, homeAmounts } from './needs.js';
@@ -16,6 +21,7 @@ import {
 import { pay, ship, spend } from '../core/ledger.js';
 import { clearLot } from '../world/space.js';
 import { noteHomeLost } from './events.js';
+import { outsideMarketIndex } from './market.js';
 
 /**
  * A place to live: one unit of a home building. Homes are chosen as places.
@@ -283,8 +289,8 @@ function logDrops(town, home, drops) {
     const from = qualityLabel(drops.find(drop => drop.unit === unit).from);
     const to = qualityLabel(unit.quality);
     let why = 'upkeep not paid';
-    if (unit.upkeepShare > 0) {
-      why = `only ${percent(unit.upkeepShare)} of upkeep paid`;
+    if (home.landlord === 'world') {
+      why = 'the landlord from out of town let it go this month';
     }
     const who = unitsInWords(home, units);
     let dropped = 'Dropped';
@@ -296,13 +302,56 @@ function logDrops(town, home, drops) {
 }
 
 /**
+ * The chance an outside landlord neglects a building for a month: homes.outsideOwner.neglectBase ÷ how well off the
+ * outside world is (outsideMarketIndex, its average price index), between 0 and 1. At an index of 1 it is neglectBase
+ * (0.2: 20%); a weak outside market at 0.8 makes it 25%, a strong one at 1.25 16%.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {number} the chance, 0 to 1
+ */
+export function outsideNeglectChance(town) {
+  const base = SETTINGS.homes.outsideOwner.neglectBase;
+  const chance = base / Math.max(1e-9, outsideMarketIndex(town));
+  return Math.min(1, Math.max(0, chance));
+}
+
+/**
+ * An outside landlord's month: on the building's own day of each month (from its id, every
+ * homes.outsideOwner.monthDays days, so they don't all change together), and on its first day, it draws whether its
+ * landlord neglects it this month (home.neglected, with chance outsideNeglectChance; the draw comes from the town's
+ * seed, the building and the day, so it moves no other random number). A change is noted in the building's decisions.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Home} home - an outside-owned home building
+ * @returns {void}
+ */
+function drawOutsideLandlordMonth(town, home) {
+  const monthDays = SETTINGS.homes.outsideOwner.monthDays;
+  const firstTime = home.neglected === undefined || home.neglected === null;
+  const itsDay = hashText('landlord month|' + home.id) % monthDays;
+  if (!firstTime && town.day % monthDays !== itsDay) {
+    return;
+  }
+  const roll = (hashText('neglect|' + town.seed + '|' + home.id + '|' + town.day) % 10000) / 10000;
+  const neglected = roll < outsideNeglectChance(town);
+  if (!firstTime && neglected !== home.neglected) {
+    if (neglected) {
+      decide(town, home, 'The landlord from out of town is letting it go this month: no upkeep paid');
+    } else {
+      decide(town, home, 'The landlord from out of town is keeping it up again this month');
+    }
+  }
+  home.neglected = neglected;
+}
+
+/**
  * Owners pay each unit's daily upkeep (a plain cash cost to the outside world, by the building's built quality),
  * occupied or not. A household owner pays every unit if it can afford the whole building; if not, it pays what it
- * can, unit by unit: occupied units first, then empty ones, each in unit order (unitsOwnerPays). Outside owners pay
- * upkeepShare of every unit's upkeep (and, being outside, no money moves in town). Each unit's condition falls by
- * decayPerDay × the share of its own upkeep that wasn't paid, and it drops a level below each threshold, so neglect
- * decays units one by one. Sets each building's upkeepT and upkeepShare (the share of its whole upkeep paid), and each
- * unit's upkeepShare, condition and quality.
+ * can, unit by unit: occupied units first, then empty ones, each in unit order (unitsOwnerPays). An outside landlord
+ * pays all of it, unless it's neglecting the building this month (drawOutsideLandlordMonth), when it pays none (being
+ * outside, no money moves in town). Each unit's condition falls by decayPerDay × the share of its own upkeep that
+ * wasn't paid, and it drops a level below each threshold, so neglect decays units one by one. Sets each building's
+ * upkeepT and upkeepShare (the share of its whole upkeep paid), and each unit's upkeepShare, condition and quality.
  *
  * @param {Town} town - the simulation state
  * @returns {void}
@@ -314,7 +363,11 @@ export function maintainHomes(town) {
     const cost = buildingUpkeep(home);
     let paidTotal = 0;
     if (landlord && !landlord.gone && landlord.kind === 'world') {
-      const share = homeSettings.outsideOwner.upkeepShare;
+      drawOutsideLandlordMonth(town, home);
+      let share = 1;
+      if (home.neglected) {
+        share = 0;
+      }
       for (const unit of home.units) {
         unit.upkeepShare = share;
       }
@@ -424,7 +477,8 @@ function repairValue(home, rentPerSatisfaction) {
  * quality they regain pays back the cost in time. It is considered when any unit is below repair.considerBelow; the
  * cost is every unit's shortfall (unitRepairCost), added up. For a landlord the value is the extra rent the better
  * quality commands; for an owner-occupier, what that much extra satisfaction would cost to rent. A repair never lifts a
- * unit above the quality the building was built to. Outside owners only patch up the units below repairBelow. Each
+ * unit above the quality the building was built to. An outside landlord follows the same rule, with the outside world's
+ * money (no money moves in town), but only in a month it keeps the building up (not while it's neglecting it). Each
  * building is considered on a small daily chance; renoWhy says why it wasn't repaired.
  *
  * @param {Town} town - the simulation state
@@ -432,7 +486,6 @@ function repairValue(home, rentPerSatisfaction) {
  */
 export function renovations(town) {
   const repair = SETTINGS.homes.repair;
-  const outsideOwner = SETTINGS.homes.outsideOwner;
   const rented = rentals(town);
   let rentPerSatisfaction;
   if (rented.length) {
@@ -464,40 +517,28 @@ export function renovations(town) {
     }
     const payback = cost / Math.max(1e-9, value.perNight * nights);
 
-    if (landlord.kind === 'world') {
-      const patched = home.units.filter(unit => unit.condition < outsideOwner.repairBelow);
-      if (patched.length) {
-        const before = percent(patched[0].condition);
-        const after = percent(patched[0].condition + outsideOwner.repairGain);
-        let who = 'it';
-        if (home.units.length > 1) {
-          who = unitsInWords(home, patched).toLowerCase();
-          if (patched.length === 1) {
-            who = unitName(home, patched[0]);
-          }
-        }
-        decide(town, home, `The outside owner patched ${who} up: condition ${before} → ${after}`);
-        for (const unit of patched) {
-          unit.condition += outsideOwner.repairGain;
-        }
-        setHomeQuality(home);
-      } else {
-        home.renoWhy = `The outside owner only patches up below ${percent(outsideOwner.repairBelow)} condition`;
-      }
+    const outside = landlord.kind === 'world';
+    if (outside && home.neglected) {
+      home.renoWhy = 'The landlord from out of town is letting it go this month';
     } else if (value.gain <= 0) {
       home.renoWhy = 'A repair wouldn’t lift any unit a quality';
     } else if (payback >= repair.paybackDays) {
       const to = qualityLabel(newQuality);
       const days = Math.round(payback);
       home.renoWhy = `A repair to ${to} would take ${days} days to pay back, more than ${repair.paybackDays}`;
-    } else if (wealth(landlord) > cost * repair.investorWealthMultiple) {
-      spend(town, landlord, 'world', cost, 'repairs');
+    } else if (outside || wealth(landlord) > cost * repair.investorWealthMultiple) {
+      let owner = landlord.name;
+      if (outside) {
+        owner = 'The landlord from out of town';
+      } else {
+        spend(town, landlord, 'world', cost, 'repairs');
+        decide(town, landlord, `Repaired ${home.name}`);
+      }
       const from = qualityLabel(home.quality);
       const to = qualityLabel(newQuality);
       const days = Math.round(payback);
-      decide(town, home, `${landlord.name} repaired it: ${from} → ${to} for $${cost}, paying back in ${days} days`);
-      decide(town, landlord, `Repaired ${home.name}`);
-      log(town, `${landlord.name} repairs ${home.name} back to ${qualityLabel(newQuality)}.`, 'good');
+      decide(town, home, `${owner} repaired it: ${from} → ${to} for $${cost}, paying back in ${days} days`);
+      log(town, `${owner} repairs ${home.name} back to ${qualityLabel(newQuality)}.`, 'good');
       for (const unit of home.units) {
         unit.condition = 1;
       }

@@ -213,7 +213,8 @@ for (const field of FORWARDED_TO_BUSINESS) {
  * A home building (a block of flats, small flats or one house): rented out or lived in by its owner. Its units
  * (HomeUnit) are the homes it holds, one household each (a household's home and unit say where it lives); its built
  * quality is the building's, its condition and quality now each unit's own, and its quality the best of its units'.
- * kind 'residence'.
+ * An outside-owned building also keeps neglected: whether its landlord from out of town is letting it go this month
+ * (homes.js, drawn once a month). kind 'residence'.
  */
 export class Home extends Entity {}
 
