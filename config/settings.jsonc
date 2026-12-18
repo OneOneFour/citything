@@ -230,8 +230,8 @@
   //   anything a person can't fit outside work happens as a break from work (at most maxBreakMinutes), and anything
   //   that fits nowhere today is not bought (it shows as "no time to get there") and the household plans again
   //   without it (cooking at home instead of a meal out, say).
-  // Walking: on roads only, at walkKmPerHour, tileMetres a tile (0.35 km/h over 10 m tiles is about 1.7 game minutes
-  // a tile). A trip to a place customers come to first asks if it's full (see space in the business catalogue): if
+  // Walking: on roads only, at walkKmPerHour, tileMetres a tile, stretched by timeAcceleration (3.5 km/h over 10 m
+  // tiles, 10×, is about 1.7 game minutes a tile). A trip to a place customers come to first asks if it's full (see space in the business catalogue): if
   // it is, the person waits where they are and asks again retryMinutes later; a place is full when it has no room for
   // them or they'd queue more than maxQueueMinutes on arrival. After maxWaitMinutes of waiting they go anyway.
   // Vans (step 2c-4b, see deliveries) drive the same roads at vanKmPerHour. maxTrafficAgents is the most people and
@@ -239,10 +239,14 @@
   // first come first served (in the order they were due), and that can hold up a delivery or make someone late. 1,000
   // never binds in the starting towns (Riverside has under 30 on the roads at its busiest).
   "traffic": {
-    // walking speed on the roads; much slower than real life (5) on purpose, so people can be followed at 1× (user,
-    // 2026-12-17: 1.5 still felt 4-5× too fast). At 0.35 a 10 m tile takes about 1.7 game minutes, so a trip across
-    // the village can take an hour or more.
-    "walkKmPerHour": 0.35,
+    // Distances and speeds are real (a walk is 3.5 km/h, a tile 10 m), but the day runs timeAcceleration times faster
+    // than the movement in it, so the day/night cycle passes at a playable pace while people can still be followed
+    // (user, 2026-12-18: the time units needed converting, not the look). A trip takes its real time × timeAcceleration
+    // on the clock: a 10 m tile is about 10.3 real seconds of walking, about 1.7 game minutes, so a trip across the
+    // village can take an hour or more. Vehicles go through the same conversion at their own real speeds. (Until
+    // 2026-12-18 this was written as walking at 0.35 km/h; it moves exactly the same.)
+    "walkKmPerHour": 3.5,
+    "timeAcceleration": 10,
     "tileMetres": 10,
     "arriveEarlyMinutes": 5,
     "lunch": {"from": 11.5, "to": 14, "minutes": 30, "minShiftHours": 4},
@@ -258,7 +262,8 @@
     "retryMinutes": 10,
     "maxQueueMinutes": 10,
     "maxWaitMinutes": 240,
-    // about 30 km/h: a van crosses the village in a few minutes (people walk slowly on purpose, vans don't)
+    // a van's real speed, through the same conversion as walking: a 10 m tile takes 1.2 real seconds, 0.2 game
+    // minutes, so a van is about 8.6× as fast as a walker and crosses the village in under an hour on the clock
     "vanKmPerHour": 30,
     "maxTrafficAgents": 1000
   },

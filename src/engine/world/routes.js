@@ -283,25 +283,37 @@ export function stepsBetween(town, from, to) {
 }
 
 /**
- * How long a walker takes to cross one tile: tileMetres at walkKmPerHour (settings.jsonc traffic).
+ * How long a walker takes to cross one tile on the game clock: tileMetres at walkKmPerHour (real units), stretched by
+ * timeAcceleration, since the day runs that many times faster than the movement in it (settings.jsonc traffic).
  *
- * @returns {number} game minutes (about 1.7 for 10 m at 0.35 km/h)
+ * @returns {number} game minutes (about 1.7 for 10 m at 3.5 km/h, 10×)
  */
 export function minutesPerTile() {
-  const traffic = SETTINGS.traffic;
-  const metresAMinute = traffic.walkKmPerHour * 1000 / 60;
-  return traffic.tileMetres / metresAMinute;
+  return clockMinutesToTravel(SETTINGS.traffic.tileMetres, SETTINGS.traffic.walkKmPerHour);
 }
 
 /**
- * How long a van takes to drive one tile (step 2c-4b), at traffic.vanKmPerHour.
+ * Converts a real journey into game-clock minutes: its real time (distance at a real speed) times timeAcceleration,
+ * since the day runs that many times faster than the movement in it. Walkers and vehicles both go through this.
+ *
+ * @param {number} metres - the real distance
+ * @param {number} kmPerHour - the real speed
+ * @returns {number} game minutes on the clock
+ */
+export function clockMinutesToTravel(metres, kmPerHour) {
+  const metresAMinute = kmPerHour * 1000 / 60;
+  const realMinutes = metres / metresAMinute;
+  return realMinutes * SETTINGS.traffic.timeAcceleration;
+}
+
+/**
+ * How long a van takes to drive one tile (step 2c-4b): a tile's real distance at its real speed
+ * (traffic.vanKmPerHour), on the game clock (clockMinutesToTravel, like walking).
  *
  * @returns {number} game minutes a tile
  */
 export function vanMinutesPerTile() {
-  const traffic = SETTINGS.traffic;
-  const metresAMinute = traffic.vanKmPerHour * 1000 / 60;
-  return traffic.tileMetres / metresAMinute;
+  return clockMinutesToTravel(SETTINGS.traffic.tileMetres, SETTINGS.traffic.vanKmPerHour);
 }
 
 /**
