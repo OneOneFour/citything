@@ -8,7 +8,7 @@ The project's plan is `docs/plan-game-first.md`, with one task document per stag
 
 Open `city-game-exp.html` in a browser. It is a single self-contained file; the only things it loads from the internet are two Google fonts, and it works without them.
 
-The economy counts **rounds**: in each round every business, home and household is reviewed once. The top bar shows the round and how far through it the reviews are. At 1× a round takes about two real minutes; 4×, 16× and 60× run faster, and Fast runs whole rounds as fast as it can. People walking the streets come back in stage 2.
+The streets show one typical day on a loop: people walk to work, lunch and the shops, and trucks carry goods between businesses and the road out. Meanwhile the economy counts **rounds** (the page calls them days): in each round every business, home and household is reviewed once. At 1× a street day takes 24 real minutes and a round about two; ½× and 3× run slower and faster, and Very fast runs the economy alone, with the streets paused. Click a walker to follow a person.
 
 ## What's here
 
@@ -23,7 +23,7 @@ The economy counts **rounds**: in each round every business, home and household 
 | `config/settings.jsonc` | How people and businesses behave: the price and wage rules, hiring, closing, homes, migration, entry, travel, the outside world's drift |
 | `config/behaviour.jsonc` | People's activities (lunch, groceries, coffee): when they go and how long they stay, for traffic |
 | `config/town.jsonc` | The starting towns: each one's map and its businesses, homes and households |
-| `src/engine/` | The simulation, as ES modules with no browser code: `core/` (config, node classes, the town's indexes and queries, money and the ledger), `economy/` (the four reviews, production, pricing, wages, needs and shopping, homes, the outside world through gateways, travel and the trip table), `world/` (the map and routes), `town.js` (builds a town), `round.js` (the review queue), `synthetic-town.js` (big towns for measuring speed). `index.js` lists everything |
+| `src/engine/` | The simulation, as ES modules with no browser code: `core/` (config, node classes, the town's indexes and queries, money and the ledger), `economy/` (the four reviews, production, pricing, wages, needs and shopping, homes, the outside world through gateways, travel and the trip table), `world/` (the map and the road graph), `traffic/` (each person's street day, people and trucks on the move, and the travel messages they write), `town.js` (builds a town), `round.js` (the review queue), `street.js` (the street clock, which runs traffic and the reviews together), `synthetic-town.js` (big towns for measuring speed). `index.js` lists everything |
 | `src/ui/` | The page: `main.js` (the build entry and the frame loop), `map.js`, `card.js` and `inspector.js` (the building cards), `graph.js` (the economy graph tab), `panels.js`, `controls.js`, and helpers |
 | `src/shell.html` | Page structure and styles, with an `/*APP*/` placeholder for the script |
 | `build.js` | Bundles `src/ui/main.js` and the simulation with esbuild, with the config built in, into `city-game-exp.html` |
@@ -45,9 +45,9 @@ The config files are JSON with `//` comments and trailing commas. Recipes are wh
 ## Test it
 
     npm test                              # rule tests, gateways, households, invariants, the money check under each scenario, the map, needs, units, inventory, buildings
-    npm run smoke                         # build, open the page in headless Chrome, check cards and the round counter
+    npm run smoke                         # build, open the page in headless Chrome, check cards, walkers and the day counter
     node tests/report.js riverside 5      # a town's figures every 50 rounds for 500 rounds (prices against the gateway band, the money check)
-    node tests/big-town.js                # the speed measure: synthetic towns of 1,000, 5,000 and 20,000 people
+    node tests/big-town.js                # the speed measure: synthetic towns of 1,000, 5,000 and 20,000 people, reviews and the street
     npm run fingerprint                   # hashes of each scenario's final town, for refactors
 
 Tests check that each rule does what it says and that the player's levers move what they claim, never that a town stays steady with nobody playing (plan, section 10). **Refactoring:** `npm run -s fingerprint | diff tests/fingerprint-baseline.txt -` must print nothing when a change isn't meant to change behaviour; when it is, regenerate the baseline and say so in the commit.
