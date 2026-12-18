@@ -1,6 +1,8 @@
 // Page smoke test: opens city-game-exp.html in headless Chrome at 1400×900, lets it run for a few seconds, and checks:
-// the page loads with no JavaScript errors; clicking a building on the map opens its card; every tab of a business, a
-// household and a home card renders without "undefined" or "NaN"; and the round counter advances (the reviews run).
+// the page loads with no JavaScript errors; people walk at 1× (the street is moved on to a time when walkers are drawn,
+// and at least one of them is somewhere else a couple of seconds later); clicking a building on the map opens its
+// card; every tab of a business, a household, a person and a home card renders without "undefined" or "NaN"; a
+// person's card lists their stops today; and the day counter advances while the street clock runs.
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
 
@@ -84,11 +86,12 @@ async function clickABuilding(client) {
   return Object.assign({ clicked: target.name }, JSON.parse(read.result.value));
 }
 
-// For a business (the grocery, or the first), a household (a couple's, if any) and a rented home, selects each, clicks
-// every tab of its card in turn, and reports any tab whose text shows "undefined" or "NaN" (or is empty).
-async function checkEveryTab(client) {
+// For a business (the grocery, or the first), a household (a couple's, if any), a rented home and a person (one seen
+// walking), selects each, clicks every tab of its card in turn, and reports any tab whose text shows "undefined" or "NaN" (or is empty).
+async function checkEveryTab(client, personId) {
   const read = await client.send('Runtime.evaluate', {
     expression: `(async () => {
+      const personId = ${JSON.stringify(personId)};
       const page = window.tinyTown;
       const town = page.app.town;
       const nextFrame = () => new Promise(resolve => setTimeout(resolve, 350));
@@ -101,6 +104,7 @@ async function checkEveryTab(client) {
         households.find(node => node.members.length === 2) || households[0],
         homes.find(node => node.tenure === 'rent') || homes[0],
         homes.find(node => node.tenure !== 'rent') || homes[1],
+        town.byId[personId] || town.nodes.find(node => node.kind === 'person' && !node.gone),
         town.byId.world,
       ].filter(Boolean);
       const results = [];
@@ -128,18 +132,79 @@ async function checkEveryTab(client) {
   return JSON.parse(read.result.value);
 }
 
-// Reads the round counter now and again after a moment at 60×, to check the reviews run and the rounds advance.
-async function watchRounds(client) {
+// Moves the street on, ten minutes at a time, until walkers are drawn on the map (at 1×), then reads where they are,
+// waits a couple of seconds and reads again: at least one walker seen both times should have moved.
+async function watchPeople(client) {
   const read = await client.send('Runtime.evaluate', {
     expression: `(async () => {
       const page = window.tinyTown;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      page.setSpeed(1);
+      let skipped = 0;
+      while (page.drawnPeople().length < 3 && skipped < 1440) {
+        page.skipStreet(10);
+        skipped += 10;
+        await wait(60);
+      }
+      const first = page.drawnPeople();
+      const time = document.querySelector('#s-time').textContent;
+      await wait(2500);
+      const second = page.drawnPeople();
+      const before = new Map(first.map(walker => [walker.id, walker]));
+      let moved = 0;
+      for (const walker of second) {
+        const earlier = before.get(walker.id);
+        if (earlier && Math.hypot(earlier.x - walker.x, earlier.y - walker.y) > 0.5) moved++;
+      }
+      return JSON.stringify({ skipped, time, walkersFirst: first.length, walkersSecond: second.length, moved,
+                              trucks: page.drawnTrucks().length, walker: second[0] ? second[0].id : null });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
+// Opens the card of a person walking (or anyone with stops today) and reads its stops table.
+async function checkPersonStops(client, personId) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const town = page.app.town;
+      let person = town.byId[${JSON.stringify(personId)}];
+      if (!person) {
+        const withStops = Object.keys(town.traffic.stops);
+        person = town.byId[withStops[0]];
+      }
+      page.app.inspectorTabs.person = 'today';
+      page.selectNode(person);
+      await new Promise(resolve => setTimeout(resolve, 400));
+      const rows = [...document.querySelectorAll('#card table.stops tr')].map(row => row.textContent.trim());
+      const title = document.querySelector('#card .card-body h2')?.textContent;
+      page.selectNode(null);
+      return JSON.stringify({ name: person.name, title, rows });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
+// Reads the day counter and the street's time, moves the street on by one of the town's days (120 street minutes),
+// and reads them again after a frame: the day should go up by one while the street clock runs.
+async function watchDays(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       const before = page.app.town.round;
       const shownBefore = document.querySelector('#s-round').textContent;
-      page.setSpeed(60);
-      await new Promise(resolve => setTimeout(resolve, 3000));
-      page.setSpeed(1);
+      const timeBefore = document.querySelector('#s-time').textContent;
+      page.skipStreet(120);
+      await wait(300);
       const after = page.app.town.round;
-      return JSON.stringify({ before, after, shownBefore, shownAfter: document.querySelector('#s-round').textContent });
+      return JSON.stringify({ before, after, shownBefore, shownAfter: document.querySelector('#s-round').textContent,
+                              timeBefore, timeAfter: document.querySelector('#s-time').textContent });
     })()`,
     awaitPromise: true,
     returnByValue: true,
@@ -179,31 +244,41 @@ try {
   if (errors.length) {
     console.log('errors so far:', errors.slice(0, 3).join(' | '));
   }
+  const walking = await watchPeople(client);
+  console.log('people:', walking);
   const card = await clickABuilding(client);
   console.log('card:', card);
-  const tabs = await checkEveryTab(client);
+  const tabs = await checkEveryTab(client, walking.walker);
   for (const tab of tabs) {
     console.log(`tab: ${tab.kind} ${tab.node} / ${tab.tab}${tab.bad ? ' BAD: ' + tab.sample : ''}`);
   }
-  const rounds = await watchRounds(client);
-  console.log('rounds:', rounds);
+  const stops = await checkPersonStops(client, walking.walker);
+  console.log('person:', stops);
+  const days = await watchDays(client);
+  console.log('days:', days);
   client.close();
   const badTabs = tabs.filter(tab => tab.bad);
   const kindsChecked = new Set(tabs.map(tab => tab.kind));
   if (errors.length) {
     console.log('JavaScript errors:\n  ' + errors.join('\n  '));
     process.exitCode = 1;
+  } else if (!walking.walkersFirst || !walking.moved) {
+    console.log('Nobody walked on the map at 1× (no walkers drawn, or none moved in a couple of seconds).');
+    process.exitCode = 1;
   } else if (!card.open || !card.title || card.length < 200) {
     console.log('Clicking a building on the map did not open its card with content.');
     process.exitCode = 1;
-  } else if (badTabs.length || !kindsChecked.has('firm') || !kindsChecked.has('household') || !kindsChecked.has('residence')) {
-    console.log('A card tab showed "undefined" or "NaN", or a business, household or home card wasn’t checked.');
+  } else if (badTabs.length || !['firm', 'household', 'residence', 'person'].every(kind => kindsChecked.has(kind))) {
+    console.log('A card tab showed "undefined" or "NaN", or a business, household, home or person card wasn’t checked.');
     process.exitCode = 1;
-  } else if (!(rounds.after > rounds.before) || rounds.shownAfter === rounds.shownBefore) {
-    console.log('The round counter did not advance.');
+  } else if (!stops.rows.length || !stops.title || !stops.title.includes(stops.name)) {
+    console.log('A person’s card did not list their stops today.');
+    process.exitCode = 1;
+  } else if (days.after !== days.before + 1 || days.shownAfter !== `Day ${days.after}` || days.timeAfter === days.timeBefore) {
+    console.log('The day counter did not advance by one while the street clock ran.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, and the round counter advances (${rounds.shownBefore} → ${rounds.shownAfter}).`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, and the day counter advances (${days.shownBefore} → ${days.shownAfter}, ${days.timeBefore} → ${days.timeAfter}).`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end
