@@ -10,6 +10,11 @@
   // new round starts as soon as the last one's queue is done.
   "economy": {"roundStreetMinutes": 120},
 
+  // THE STREET CLOCK (src/engine/street.js): the streets show one typical day, on a loop. At 1× the page moves it on
+  // minutesPerSecond street minutes each real second, so a street day takes 24 real minutes and a round 2. A new town's
+  // street clock starts at startHour.
+  "street": {"minutesPerSecond": 1, "startHour": 6},
+
   // SHOPPING: what households buy each round (food, coffee; see config/needs.jsonc for what they want), only from
   // shops in town. A round's budget = what it takes to meet the must-meet needs in full the cheapest way (each need's
   // budgetFloor) + budgetShareOfSpare of the income left after rent, utilities and that + budgetShareOfSavings of

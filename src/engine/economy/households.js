@@ -313,6 +313,11 @@ export function moveHome(town, household, place, text, homeText) {
   }
   household.unit = place.unit.index;
   household.home = place.home.id;
+  // its travel figures were from the old home: start again from the free-flow estimate
+  household.tripMinutes = undefined;
+  for (const personId of household.members) {
+    town.byId[personId].commuteMinutes = undefined;
+  }
 }
 
 /**

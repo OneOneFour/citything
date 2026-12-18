@@ -147,8 +147,10 @@ export function foldTravelMessages(town, agent) {
 }
 
 /**
- * Folds one trip into a household's figures: the minutes to the place (a trip that didn't get through changes no
- * minutes), and for a trip to work the person's commute.
+ * Folds one trip into a household's figures: the minutes from home to the place, and for a trip to work the person's
+ * commute. Only a trip that set off from the household's home counts, since the figures are the minutes from home (a
+ * walk from work to lunch, the walk back home, or a trip from a home the household has since left say nothing about
+ * them); a trip that didn't get through changes no minutes; and a trip to a job the person no longer has is no commute.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household
@@ -156,7 +158,7 @@ export function foldTravelMessages(town, agent) {
  * @returns {void}
  */
 function foldTrip(town, household, message) {
-  if (!message.gotThrough) {
+  if (!message.gotThrough || placeOfAgent(town, message.from) !== household.home) {
     return;
   }
   const place = placeOfAgent(town, message.to);
@@ -166,7 +168,8 @@ function foldTrip(town, household, message) {
   const before = household.tripMinutes[place] ?? freeFlowMinutes(town, 'walk', household.id, place);
   household.tripMinutes[place] = foldReading(before, message.minutes);
   const person = town.byId[message.who];
-  if (message.purpose === 'work' && person) {
+  const toWork = person && person.job && placeOfAgent(town, person.job) === place;
+  if (message.purpose === 'work' && toWork) {
     const commuteBefore = person.commuteMinutes ?? freeFlowMinutes(town, 'walk', household.id, place);
     person.commuteMinutes = foldReading(commuteBefore, message.minutes);
   }

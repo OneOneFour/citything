@@ -101,6 +101,43 @@ function checkFolding() {
 }
 
 /**
+ * Rule: only a trip that set off from the household's home moves its figures (a walk from work to lunch, or the walk
+ * back home, doesn't); and moving home starts the household's figures again from the free-flow estimate.
+ *
+ * @returns {void}
+ */
+function checkOnlyTripsFromHome() {
+  const town = C.createTown(5, 'riverside');
+  const worker = C.people(town).find(person => person.job);
+  const household = town.byId[worker.household];
+  const work = town.byId[worker.job];
+  const diner = C.productionLines(town).find(line => C.productOf(line) === 'meals');
+  const before = C.tripMinutes(town, household, diner.id);
+  C.sendTravelMessage(town, household.id, {
+    kind: 'trip', who: worker.id, from: work.business.id, to: diner.business.id, purpose: 'lunch', minutes: before + 80,
+    gotThrough: true,
+  });
+  C.sendTravelMessage(town, household.id, {
+    kind: 'trip', who: worker.id, from: work.business.id, to: household.home, purpose: 'home', minutes: 500, gotThrough: true,
+  });
+  C.foldTravelMessages(town, household);
+  check(C.tripMinutes(town, household, diner.id) === before, 'a walk from work to lunch should not move the minutes from home');
+  check(!household.tripMinutes || household.tripMinutes[household.home] === undefined, 'the walk home should not be folded');
+
+  // a long reading from home moves the figure; moving home starts it again from the free-flow estimate
+  C.sendTravelMessage(town, household.id, {
+    kind: 'trip', who: worker.id, from: household.home, to: work.business.id, purpose: 'work', minutes: 900, gotThrough: true,
+  });
+  C.foldTravelMessages(town, household);
+  check(worker.commuteMinutes > C.commuteMinutes(town, worker) - 1e-9 && household.tripMinutes, 'a trip from home should be folded');
+  const otherHome = C.residences(town).find(home => home.id !== household.home && home.units.some(unit => true));
+  C.moveHome(town, household, { home: otherHome, unit: otherHome.units[0] }, 'a test move', 'a test move');
+  check(household.tripMinutes === undefined, 'moving home should forget the trip minutes from the old home');
+  const freeFlow = C.travelMinutes(town, household.home, work.business.id, C.SETTINGS.traffic.walkKmPerHour);
+  check(near(C.commuteMinutes(town, worker), freeFlow), 'after a move the commute should be the free-flow walk from the new home');
+}
+
+/**
  * Rule: a delivery that didn't get through moves the buyer's delivery share towards 0 by the smoothing share; one that
  * did moves it back towards 1.
  *
@@ -190,6 +227,7 @@ function checkTripTable() {
 
 checkFreeFlowFallback();
 checkFolding();
+checkOnlyTripsFromHome();
 checkDeliveryShare();
 checkUnreachable();
 checkTripTable();

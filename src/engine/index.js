@@ -8,8 +8,11 @@
 //              world through gateways, and travel as the economy sees it (travel messages and the trip table)
 //   world/     the map: tiles, lots, buildings, finding a lot, and the road graph (junctions, links, entrances,
 //              routes and free-flow travel times)
+//   traffic/   the street day: each person's stops from the trip table, people and trucks moving along the road graph,
+//              and the travel messages they write when they arrive
 // town.js builds a town (economy and world together) and hands the economy its free-flow travel estimate; round.js runs
-// the reviews. They are the only files that join the engines. (traffic/ is left out until stage 2 reworks it.)
+// the reviews; street.js is the street clock, the one scheduler that runs traffic and the reviews together. They are
+// the only files that join the engines.
 
 export * from './core/util.js';
 export * from './core/config.js';
@@ -43,3 +46,4 @@ export * from './world/roadgraph.js';
 
 export * from './town.js';
 export * from './round.js';
+export * from './street.js';
