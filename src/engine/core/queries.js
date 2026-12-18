@@ -153,7 +153,7 @@ export function productionLines(town) {
  */
 export function residences(town) {
   return cachedQuery(town, 'residences', function () {
-    return town.nodes.filter(node => node.kind === 'residence');
+    return town.nodes.filter(node => node.kind === 'residence' && !node.gone);
   });
 }
 

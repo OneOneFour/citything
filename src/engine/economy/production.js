@@ -15,7 +15,7 @@ import {
 } from '../core/queries.js';
 import { sell, trade } from '../core/ledger.js';
 import {
-  addUnits, dropEmpty, listByQuality, removeUnits, setUnits, trimGoodToCap, unitsHeld,
+  addUnits, dropEmpty, removeUnits, setUnits, trimGoodToCap, unitsHeld,
 } from './inventory.js';
 
 /**
@@ -641,8 +641,7 @@ export function planStockedProduction(line) {
     line.demVar = Math.pow(line.capT * 0.15, 2);
   }
   const z = 4.91 * (Math.pow(coverRatio, 0.14) - Math.pow(1 - coverRatio, 0.14));
-  // older stock of another quality (after a change of quality) takes room too, until it is sold
-  const room = storageCap(line.profile, productOf(line)) - oldStockUnits(line);
+  const room = storageCap(line.profile, productOf(line));
   const target = Math.min(room, Math.round(line.demEMA + z * Math.sqrt(Math.max(0, line.demVar))));
   const stock = currentStock(line);
   line.cr = coverRatio;
@@ -654,8 +653,8 @@ export function planStockedProduction(line) {
 }
 
 /**
- * A line's output stock of its current quality: what it sells as its own (stock of an older quality, from before a
- * change of quality, is sold apart: see oldStockOf).
+ * A line's output stock of its current quality: what it sells (a change of quality throws all its stock away, so it
+ * holds no other quality).
  *
  * @param {ProductionLine} line - the production line
  * @returns {number} whole units
@@ -665,95 +664,8 @@ export function currentStock(line) {
 }
 
 /**
- * A line's output stock of qualities other than its current one: made before it changed quality, and kept at the
- * quality it was made at until it is sold (at the price it had then: line.oldStockPrices).
- *
- * @param {ProductionLine} line - the production line
- * @returns {Array<{quality: string|null, units: number}>} each older quality it holds, and how many units of it
- */
-export function oldStockOf(line) {
-  const held = listByQuality(line.outputStock, productOf(line));
-  return held.filter(part => part.quality !== line.quality);
-}
-
-/**
- * How many units of older qualities a line holds, all together (see oldStockOf).
- *
- * @param {ProductionLine} line - the production line
- * @returns {number} whole units
- */
-export function oldStockUnits(line) {
-  let units = 0;
-  for (const part of oldStockOf(line)) {
-    units += part.units;
-  }
-  return units;
-}
-
-/**
- * The price a line asks for its older stock of one quality: the price it had when it changed quality (its current
- * price if none was noted).
- *
- * @param {ProductionLine} line - the production line
- * @param {string|null} quality - the older quality
- * @returns {number} $ a unit
- */
-export function oldStockPrice(line, quality) {
-  const prices = line.oldStockPrices || {};
-  return prices[quality || ''] ?? line.price;
-}
-
-/**
- * Sells units of a line's older stock (from before a change of quality) at their own quality and a price: paid for,
- * taken out of its output stock, and counted as its revenue and as old stock sold (oldStockSoldT), not as served, so
- * the forecast for what it makes now isn't moved. Once a quality's old stock is all sold, its noted price goes.
- *
- * @param {Town} town - the simulation state
- * @param {ProductionLine} line - the line selling it
- * @param {string} buyerId - who buys it (a household's id, or 'world')
- * @param {string|null} quality - the older quality
- * @param {number} units - whole units (no more than it holds)
- * @param {number} price - $ a unit
- * @returns {number} what the buyer paid, in $
- */
-export function sellOldStock(town, line, buyerId, quality, units, price) {
-  const good = productOf(line);
-  const paid = trade(town, line.id, buyerId, good, units, price, quality);
-  removeUnits(line.outputStock, good, quality, units);
-  line.revT = (line.revT || 0) + units * price;
-  line.oldStockSoldT = (line.oldStockSoldT || 0) + units;
-  if (unitsHeld(line.outputStock, good, quality) <= 0) {
-    dropEmpty(line.outputStock);
-    if (line.oldStockPrices) {
-      delete line.oldStockPrices[quality || ''];
-    }
-  }
-  return paid;
-}
-
-/**
- * An exporter sells any older stock (from before a change of quality) to the outside world at the rollover, at its
- * own quality's world price (if the outside world buys that quality), before anything else.
- *
- * @param {Town} town - the simulation state
- * @param {ProductionLine} line - an exporting production line
- * @returns {void}
- */
-export function sellOldStockAbroad(town, line) {
-  const good = productOf(line);
-  for (const part of oldStockOf(line)) {
-    const price = exportPrice(town, good, part.quality);
-    if (price == null) {
-      continue;
-    }
-    sellOldStock(town, line, 'world', part.quality, part.units, price);
-    line.exportT = (line.exportT || 0) + part.units;
-  }
-}
-
-/**
- * Keeps a line's unsold output of its current quality as stock for tomorrow, up to its storage cap (less any older
- * stock still waiting to be sold); anything above the cap is thrown away (added to wasteT). A service keeps nothing.
+ * Keeps a line's unsold output of its current quality as stock for tomorrow, up to its storage cap; anything above
+ * the cap is thrown away (added to wasteT). A service keeps nothing.
  *
  * @param {ProductionLine} line - the production line
  * @param {number} unsold - whole units of its current quality left unsold today (its stock included)
@@ -763,7 +675,7 @@ export function keepUnsold(line, unsold) {
   const product = productOf(line);
   let kept = 0;
   if (isStorable(product)) {
-    const room = storageCap(line.profile, product) - oldStockUnits(line);
+    const room = storageCap(line.profile, product);
     kept = Math.min(room, Math.max(0, unsold));
   }
   setUnits(line.outputStock, product, line.quality, kept);

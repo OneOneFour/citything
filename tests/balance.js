@@ -5,15 +5,17 @@
 // Every number is the mean over the seeds. Numbers about a moment (households, people, wages, businesses open,
 // occupancy, savings) are taken on the last day; numbers about a day's flows (bills, rent, food, wellbeing, prices) are
 // averaged over the last 30 days; closures and leaving are counted over the whole run.
-//   node tests/balance.js [days=720] [seeds=5,9,13,21,34,55] [scenario=base]
-// scenario is one of the scenario plans below (as in tests/scenarios.js), or "all" to run every plan.
+//   node tests/balance.js [days=720] [seeds=5,9,13,21,34,55] [scenario=base] [towns=riverside,millbrook]
+// scenario is one of the scenario plans below (as in tests/scenarios.js), or "all" to run every plan. The guardrail
+// towns are Riverside and Millbrook (the ~120-person benchmark town, step 2c-4a); Tiny is still playable and can be run
+// by name (towns=tiny, or riverside,millbrook,tiny), but it is no longer a guardrail.
 import * as C from '../src/engine-node.js';
 
 const DAYS = Number(process.argv[2]) || 720;
 const SEEDS = (process.argv[3] || '5,9,13,21,34,55').split(',').map(Number);
 const SCENARIO_ASKED = process.argv[4] || 'base';
-const TOWNS = ['riverside', 'tiny'];
-const TOWN_LABELS = { riverside: 'Riverside', tiny: 'Tiny' };
+const TOWNS = (process.argv[5] || 'riverside,millbrook').split(',');
+const TOWN_LABELS = { riverside: 'Riverside', millbrook: 'Millbrook', tiny: 'Tiny' };
 // the days near the end whose flows are averaged
 const AVERAGE_OVER_DAYS = 30;
 
@@ -127,6 +129,17 @@ function foodFillOf(household) {
 }
 
 /**
+ * Whether a household had no night's shelter yesterday (it couldn't pay a whole night's rent, so it slept rough).
+ *
+ * @param {Household} household - a household
+ * @returns {boolean} true if it slept rough
+ */
+function sleptRough(household) {
+  const shelter = household.needs && household.needs.shelter;
+  return Boolean(shelter) && shelter.units < 1;
+}
+
+/**
  * The cheapest price a local utility of a good charges now, if any is open and selling.
  *
  * @param {Town} town - the simulation state
@@ -163,6 +176,7 @@ function dailyFlows(town) {
     poorestFoodUnits: mean(poorestFood.map(fill => fill.units)),
     poorestFoodQuality: mean(poorestFood.map(fill => fill.quality)),
     wellbeing: mean(all.map(household => household.wb)),
+    sleepingRough: all.length ? all.filter(sleptRough).length / all.length : null,
     billsByType: {},
   };
   for (const homeType in C.HOME_TYPES) {
@@ -359,6 +373,7 @@ function reportScenario(scenario) {
     row('businesses open', townKey => shown(meanOf(townKey, run => run.last.businessesOpen), 1)),
     row('closures (open→closed)', townKey => shown(meanOf(townKey, run => run.closures), 1)),
     row('mean wellbeing', townKey => shown(meanOf(townKey, run => run.flows.wellbeing), 3)),
+    row('households sleeping rough', townKey => shownPercent(meanOf(townKey, run => run.flows.sleepingRough))),
     row('poorest 25% food: units', townKey => shownPercent(meanOf(townKey, run => run.flows.poorestFoodUnits))),
     row('poorest 25% food: quality', townKey => shownPercent(meanOf(townKey, run => run.flows.poorestFoodQuality))),
     row('bills a household a day', townKey => shown(meanOf(townKey, run => run.flows.billDollars), 2, '$')),
