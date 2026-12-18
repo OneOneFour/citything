@@ -159,10 +159,15 @@ function checkRunningOut() {
   const afterClosing = C.buyFromPlaces(town, buyers[1], option, 1, buyers[1].cash, grocery.closeAt + 30);
   check(afterClosing.from.every(purchase => purchase.id !== grocery.id), 'someone bought from the grocery after it shut');
 
-  // a kitchen cooks to order up to its plan, then turns people away
+  // a kitchen cooks to order up to its plan, then turns people away (it has the inputs: this morning's vans aren't in
+  // yet, so it's given them here)
   const kitchen = town.today.lines.find(line => C.cooksToOrder(line) && C.productOf(line) === 'meals');
   if (kitchen) {
     kitchen.plan = kitchen.servedT + 2;
+    for (const key in kitchen.inputUse) {
+      const parts = C.stockKeyParts(key);
+      C.addUnits(kitchen.inputStock, parts.good, parts.quality, kitchen.inputUse[key] * 3);
+    }
     const lunch = Math.max(kitchen.openAt, midnight + 12.5 * 60);
     const mealOption = optionAt(kitchen);
     const first = C.buyFromPlaces(town, buyers[0], mealOption, 2, buyers[0].cash, lunch);

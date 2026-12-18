@@ -1,14 +1,16 @@
 // production.js: Making things: utilities settled jointly, capacity, local materials (sourcing by cost per unit of
-// output), shops' morning plans, deliveries, exports and buying the rest of a recipe.
+// output), shops' morning plans, what each line means to make, exports and buying the rest of a recipe. Orders for
+// materials and the vans that bring them are deliveries.js's.
 //
 // Everything here is done by PRODUCTION LINES (entities.js): each business's lines make, buy and sell on their own, and
 // pay and are paid from the business's till. Not to be confused with a recipe's INGREDIENTS (ingredientsOf in config.js):
 // one good at one quality, e.g. "6 Standard baskets", each sourced on its own.
 
 import {
-  LOCAL_MATERIALS, SETTINGS, UTILITIES, WORLD, inputYield, isMaterial, isStorable, isUtilityGood, ingredientsOf,
-  productOf, materialOf, qualityIndex, recipeOf, staffSpeed, storageCap,
+  LOCAL_MATERIALS, SETTINGS, UTILITIES, WORLD, inputYield, isExporter, isMaterial, isStorable, isUtilityGood,
+  ingredientsOf, productOf, materialOf, qualityIndex, recipeOf, staffSpeed, storageCap,
 } from '../core/config.js';
+import { SHOP_GOODS } from './needs.js';
 import { exportPrice, worldQualities, importPrice } from './market.js';
 import {
   availabilityOf, decide, inputPrice, isOpen, isUtility, linesMaking, productionLines, staffOf,
@@ -172,9 +174,10 @@ export function wholeUnitsIn(work) {
 }
 
 /**
- * At the end of the day, what's left of each line's work: a storable good that made all it could keeps the part of a
- * unit it didn't finish (progress) for tomorrow; a service that made all it could loses its part-made unit
- * (partLostT, shown as waste). A line that made less than it could keeps the progress it had.
+ * At the end of the day, what's left of each line's work: a storable good keeps the part of a unit it worked on and
+ * didn't finish (progress) for tomorrow: its work done today (making.js, which stops at its target, keeping the part
+ * it carried over, or runs short when an input ran out) less the whole units it made. A service that made all it
+ * could loses its part-made unit (partLostT, shown as waste).
  *
  * @param {Array<ProductionLine>} lines - the open production lines
  * @returns {void}
@@ -182,15 +185,15 @@ export function wholeUnitsIn(work) {
 export function settleWholeUnits(lines) {
   for (const line of lines) {
     line.partLostT = 0;
-    const atCapacity = (line.made || 0) >= (line.capT || 0) - 1e-9 && line.capWork > 0;
-    if (!atCapacity) {
+    if (isStorable(productOf(line))) {
+      if (line.workAt !== undefined) {
+        line.progress = Math.min(1 - 1e-9, Math.max(0, line.workAt - (line.madeSoFar || 0)));
+      }
       continue;
     }
-    const leftOver = Math.max(0, line.capWork - line.capT);
-    if (isStorable(productOf(line))) {
-      line.progress = leftOver;
-    } else {
-      line.partLostT = leftOver;
+    const atCapacity = (line.made || 0) >= (line.capT || 0) - 1e-9 && line.capWork > 0;
+    if (atCapacity) {
+      line.partLostT = Math.max(0, line.capWork - line.capT);
     }
   }
 }
@@ -439,6 +442,8 @@ function fillIngredients(entries, speed, units, factor, commit) {
       let key;
       if (source.supplier) {
         key = source.supplier.id;
+      } else if (source.held !== undefined) {
+        key = 'stock|' + source.quality;
       } else {
         key = 'world|' + source.quality;
       }
@@ -447,6 +452,8 @@ function fillIngredients(entries, speed, units, factor, commit) {
         available = left.get(key);
       } else if (source.supplier) {
         available = source.supplier.left;
+      } else if (source.held !== undefined) {
+        available = source.held;
       } else {
         available = Infinity;
       }
@@ -476,6 +483,71 @@ function fillIngredients(entries, speed, units, factor, commit) {
 }
 
 /**
+ * A buyer's ranked sources without the suppliers it has replaced for bad deliveries (step 2c-4b, deliveries.js:
+ * buyer.replacedSources, by supplier line id or 'world'). If that would leave none, all of them.
+ *
+ * @param {ProductionLine} buyer - the production line buying
+ * @param {Array<object>} sources - its ranked sources (materialSources)
+ * @returns {Array<object>} the sources it still uses, in the same order
+ */
+function sourcesStillUsed(buyer, sources) {
+  const replaced = buyer.replacedSources;
+  if (!replaced) {
+    return sources;
+  }
+  const kept = sources.filter(function (source) {
+    if (source.held !== undefined) {
+      return true;
+    }
+    let key = 'world';
+    if (source.supplier) {
+      key = source.supplier.id;
+    }
+    return !replaced[key];
+  });
+  if (kept.length) {
+    return kept;
+  }
+  return sources;
+}
+
+/**
+ * What a buyer already holds of a material, as sources for one ingredient that come before any seller (step 2c-4b:
+ * stock is used first, so nothing it has paid for is left stranded): one for each quality it holds of the ingredient's
+ * own quality or better (worse would cut its efficiency), at the price it last paid for it (or today's outside
+ * price), its own quality first.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} buyer - the production line buying
+ * @param {string} good - the material
+ * @param {string} expect - the quality the ingredient expects
+ * @param {number} labour - the buyer's labour cost per unit at 100% efficiency
+ * @param {number} other - the buyer's other input cost per unit at 100% efficiency
+ * @param {number} speed - the buyer's staff speed
+ * @returns {Array<object>} sources like materialSources', with held (the units it holds) and id 'stock'
+ */
+function stockSources(town, buyer, good, expect, labour, other, speed) {
+  const sources = [];
+  for (const part of listByQuality(buyer.inputStock, good)) {
+    if (part.units <= 1e-9) {
+      continue;
+    }
+    const qualityYield = inputYield(qualityIndex(part.quality) - qualityIndex(expect));
+    if (qualityYield < 1) {
+      continue;
+    }
+    const paid = (buyer.inputPrices || {})[good + '|' + (part.quality || '')];
+    const price = paid ?? importPrice(town, good, part.quality) ?? 0;
+    sources.push({
+      id: 'stock', quality: part.quality, price, held: part.units, qualityYield, yield: (speed || 1) * qualityYield,
+      unitCost: (labour + other) / ((speed || 1) * qualityYield),
+    });
+  }
+  sources.sort((a, b) => a.qualityYield - b.qualityYield);
+  return sources;
+}
+
+/**
  * Local materials: each buyer (a production line) reserves material for as much output as its output cap and staff allow.
  * Every ingredient is filled from its own ranked sources (cheapest first); an ingredient's factor is the blend of what
  * filled it, and the buyer's input quality factor is its worst ingredient. Efficiency (staff speed × that factor)
@@ -501,6 +573,10 @@ export function reserveMaterial(town, good) {
     const labour = labourCostAtFullEfficiency(buyer, recipe);
     const other = otherInputsPerUnit(town, recipe);
     const entries = ingredientSources(town, recipe, good, speed, labour, other);
+    for (const entry of entries) {
+      entry.sources = [...stockSources(town, buyer, good, entry.ingredient.quality, labour, other, speed),
+        ...sourcesStillUsed(buyer, entry.sources)];
+    }
 
     // the factor depends on which sources fill each ingredient, and how much each needs depends on the factor: settle it
     let factor = worstIngredient(entries.map(firstSourceYield));
@@ -536,6 +612,14 @@ export function reserveMaterial(town, good) {
       results = [];
     }
 
+    // the quality each ingredient would be bought at today (its best source that isn't stock), for topping up
+    buyer.buyQualities = [];
+    for (const entry of entries) {
+      const seller = entry.sources.find(source => source.held === undefined);
+      if (seller && !buyer.buyQualities.includes(seller.quality)) {
+        buyer.buyQualities.push(seller.quality);
+      }
+    }
     buyer.from = [];
     for (const result of results) {
       for (const { source, amount } of result.used) {
@@ -651,6 +735,26 @@ export function planStockedProduction(line) {
   line.plan = Math.max(0, Math.min(line.capT, target - stock));
   line.onHand = stock + line.plan;
   line.atCap = line.plan >= line.capT - 1e-6;
+}
+
+/**
+ * What a line means to make today, in whole units: a shop its morning plan; an exporter (not a utility) that finds
+ * exporting doesn't pay only what was ordered from it this morning less what it holds; anything else all it can
+ * (capT). Called once
+ * its orders are in (deliveries.js placeOrders: an order counts as served when it's placed).
+ *
+ * @param {ProductionLine} line - the production line (its day planned)
+ * @returns {number} whole units
+ */
+export function dayTarget(line) {
+  if (SHOP_GOODS.includes(productOf(line))) {
+    return line.plan || 0;
+  }
+  if (!isUtility(line) && isExporter(line) && line.exportPays === false) {
+    const ordered = Math.ceil((line.servedT || 0) - 1e-9);
+    return Math.min(line.capT || 0, Math.max(0, ordered - currentStock(line)));
+  }
+  return line.capT || 0;
 }
 
 /**
@@ -811,7 +915,7 @@ function keepLeftover(line, good, quality, bought, stillNeeded) {
  * @param {string} good - the input, e.g. 'produce'
  * @returns {void}
  */
-function capInputStock(line, good) {
+export function capInputStock(line, good) {
   const thrown = trimGoodToCap(line.inputStock, good, storageCap(line.profile, good), 'newestFirst');
   if (thrown <= 0) {
     return;
@@ -820,59 +924,6 @@ function capInputStock(line, good) {
     line.inputWasteT = {};
   }
   line.inputWasteT[good] = (line.inputWasteT[good] || 0) + thrown;
-}
-
-/**
- * Takes delivery of the material used for the units actually made: each reservation scaled to what was made, taken
- * from the line's input stock of that quality first, then bought in whole units (rounded up) from the source (the
- * local supplier, or the outside world), the part not used kept as input stock. A local supplier sells only the whole
- * units it has left; the outside world sells any amount and covers the rest.
- *
- * @param {Town} town - the simulation state
- * @param {ProductionLine} buyer - the production line taking delivery
- * @param {number} made - units it made today
- * @returns {void}
- */
-export function deliverMaterial(town, buyer, made) {
-  const recipe = recipeOf(buyer);
-  const good = materialOf(recipe);
-  let share;
-  if (buyer.capWork > 1e-9) {
-    share = Math.min(1, made / buyer.capWork);
-  } else {
-    share = 0;
-  }
-  let boughtInAll = 0;
-  for (const reservation of buyer.from) {
-    const needed = reservation.amount * share;
-    if (needed <= 1e-12) continue;
-    const stockBefore = unitsHeld(buyer.inputStock, good, reservation.quality);
-    const toBuy = wholeUnitsToBuy(buyer, good, reservation.quality, needed);
-    const stillNeeded = needed - Math.min(stockBefore, needed);
-    let fromWorld = toBuy;
-    if (reservation.id !== 'world' && toBuy > 0) {
-      const supplier = town.byId[reservation.id];
-      const supplierHas = wholeUnitsIn((supplier.capT || 0) + currentStock(supplier) - (supplier.servedT || 0));
-      const fromSupplier = Math.min(toBuy, supplierHas);
-      if (fromSupplier > 0) {
-        sell(town, supplier, buyer.id, good, fromSupplier, reservation.price, reservation.quality);
-      }
-      fromWorld = toBuy - fromSupplier;
-    }
-    if (fromWorld > 0) {
-      let price = reservation.price;
-      if (reservation.id !== 'world') {
-        price = importPrice(town, good, reservation.quality);
-      }
-      trade(town, 'world', buyer.id, good, fromWorld, price, reservation.quality);
-    }
-    keepLeftover(buyer, good, reservation.quality, toBuy, stillNeeded);
-    boughtInAll += toBuy;
-  }
-  if (buyer.inputs[good]) {
-    buyer.inputs[good].used = made * recipe.inputs[good] * buyer.inputScale;
-    buyer.inputs[good].bought = boughtInAll;
-  }
 }
 
 /**
@@ -1096,7 +1147,9 @@ export function splitMeterBills(business) {
 /**
  * Every production line uses the rest of its recipe for what it made, divided by its efficiency: utility units go on
  * its building's meter (billed by billMeter), and qualityless imports (oil, a storable good) come from its input stock
- * first and are bought from the outside world in whole units (rounded up), the rest kept as input stock.
+ * (brought by this morning's van, deliveries.js); if a utility sold more than it ordered for and its stock runs short,
+ * the rest is bought from the outside world in whole units there and then (rounded up, the part not used kept), so the
+ * network never stalls.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line

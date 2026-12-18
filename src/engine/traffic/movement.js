@@ -8,8 +8,8 @@
 // building (or at the road out) is placed at its entrance (inside: true); the map doesn't draw them.
 
 import { isOpen } from '../core/queries.js';
-import { OUTSIDE_PLACE, minutesPerTile, placeTile, tilePosition } from '../world/routes.js';
-import { tripOf } from './trips.js';
+import { OUTSIDE_PLACE, minutesPerTile, placeTile, tilePosition, vanMinutesPerTile } from '../world/routes.js';
+import { tripOf, vanTrips } from './trips.js';
 
 /**
  * Where a person is and what they're doing.
@@ -140,6 +140,43 @@ function walkingPosition(town, trip, clock, tileMinutes) {
     y = from.y + headingY * fraction;
   }
   return { x, y, activity: trip.walkActivity, moving: true, place: trip.to, line: null, headingX, headingY };
+}
+
+/**
+ * Where a van is on the roads at a moment, worked out from when it set off, like a walker (step 2c-4b).
+ *
+ * @typedef {object} VanPosition
+ * @property {string} van - the van's id (its delivery's)
+ * @property {number} x - in tiles
+ * @property {number} y - in tiles
+ * @property {number} headingX - the direction it's driving across (−1, 0 or 1)
+ * @property {number} headingY - the direction it's driving down (−1, 0 or 1)
+ * @property {string} from - where it set off from (a building's id, or OUTSIDE_PLACE)
+ * @property {string} to - where it's going
+ */
+
+/**
+ * Every van on the roads at a moment (set off, not there yet), with where it is.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} clock - the moment, as a clock reading
+ * @returns {Array<VanPosition>} the vans, in the order they were asked for
+ */
+export function vansAt(town, clock) {
+  const vans = [];
+  const tileMinutes = vanMinutesPerTile();
+  for (const van of vanTrips(town).values()) {
+    if (van.setOffAt === null || clock < van.setOffAt || clock >= van.arriveAt || !van.route) {
+      continue;
+    }
+    const trip = { route: van.route, setOffAt: van.setOffAt, to: van.to, stayActivity: 'van', walkActivity: 'van' };
+    const position = walkingPosition(town, trip, clock, tileMinutes);
+    vans.push({
+      van: van.van, x: position.x, y: position.y, headingX: position.headingX, headingY: position.headingY,
+      from: van.from, to: van.to,
+    });
+  }
+  return vans;
 }
 
 /**

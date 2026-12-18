@@ -238,11 +238,20 @@ function checkEveningChangeAddsUp() {
   for (let day = 0; day < 10; day++) {
     C.step(town);
   }
-  const grocery = C.businesses(town).find(business => business.type === 'grocery' && business.open);
-  const line = grocery.lines[0];
-  C.advanceMinutes(town, 15 * 60);
-  C.settleMaking(town, line, town.clock);
-  const oldBags = C.currentStock(line);
+  // the first day from the 11th on whose evening the grocery still has bags
+  let grocery = null;
+  let line = null;
+  let oldBags = 0;
+  for (let tries = 0; tries < 20 && oldBags <= 0; tries++) {
+    if (tries > 0) {
+      C.step(town);
+    }
+    grocery = C.businesses(town).find(business => business.type === 'grocery' && business.open);
+    line = grocery.lines[0];
+    C.advanceMinutes(town, 15 * 60);
+    C.settleMaking(town, line, town.clock);
+    oldBags = C.currentStock(line);
+  }
   check(oldBags > 0, 'the test needs a grocery with bags left at 18:00');
   C.actions.changeQuality(town, grocery.id, 'good');
   // to just before the rollover: nobody buys after closing

@@ -234,7 +234,10 @@
   // a tile). A trip to a place customers come to first asks if it's full (see space in the business catalogue): if
   // it is, the person waits where they are and asks again retryMinutes later; a place is full when it has no room for
   // them or they'd queue more than maxQueueMinutes on arrival. After maxWaitMinutes of waiting they go anyway.
-  // maxTrafficAgents (0 = no limit) is for step 2c-4: the most people and vans on the roads at once.
+  // Vans (step 2c-4b, see deliveries) drive the same roads at vanKmPerHour. maxTrafficAgents is the most people and
+  // vans on the roads at once (0 = no limit): past it, anyone due to set off waits where they are until there's room,
+  // first come first served (in the order they were due), and that can hold up a delivery or make someone late. 1,000
+  // never binds in the starting towns (Riverside has under 30 on the roads at its busiest).
   "traffic": {
     // walking speed on the roads; much slower than real life (5) on purpose, so people can be followed at 1× (user,
     // 2026-12-17: 1.5 still felt 4-5× too fast). At 0.35 a 10 m tile takes about 1.7 game minutes, so a trip across
@@ -255,7 +258,9 @@
     "retryMinutes": 10,
     "maxQueueMinutes": 10,
     "maxWaitMinutes": 240,
-    "maxTrafficAgents": 0
+    // about 30 km/h: a van crosses the village in a few minutes (people walk slowly on purpose, vans don't)
+    "vanKmPerHour": 30,
+    "maxTrafficAgents": 1000
   },
 
   // TRAVEL SATISFACTION (step 2c-3): how each trip felt, from 0 to 1 = waitFactor × walkFactor, where
@@ -277,6 +282,35 @@
     "appealWeight": 2,
     "switchBelow": 0.5,
     "switchChance": 0.3
+  },
+
+  // DELIVERIES BY VAN (step 2c-4b). A line that uses a material (produce, timber) or another storable input (oil) orders
+  // it each morning at the rollover: what today's plan needs, less what it has, plus a top-up towards its input cover
+  // (below), from the best-value source (the cheapest local maker, or the outside world, as before). The order is paid
+  // when it's placed. The seller's van leaves once the seller has the goods (a farm makes through its hours, so its van
+  // may leave at 13:00; the outside world's vans leave the road out at once), drives the roads at traffic.vanKmPerHour,
+  // free and with no load limit, and the goods can be used only once it arrives: a line whose input stock runs out
+  // before then stalls until it comes. A seller fills its orders in turn, the one needed soonest first; whatever it
+  // can't fill by its closing time it sends as it is, and pays back the rest. Exporters load what the town didn't buy
+  // at closing (paid then) and their van takes it to the road out. Power and water stay on the network.
+  "deliveries": {
+    // INPUT COVER: each line aims to keep a number of days of its inputs on hand, drawn evenly between cover.from and
+    // cover.to when it's created (from its id, so the town's other random draws are untouched). After a day with a
+    // stall, or a late or short van, it rises by riseAfterTrouble (never past cover.most); after a day without trouble
+    // it drifts back down fallPerWeek ÷ 7 a day, towards the days it drew. The morning order tops input stock up
+    // towards that many days of today's planned use, never past the line's storage cap, and the top-up is only what
+    // the business's cash covers once today's own use is paid for, keeping keepCash in hand.
+    "cover": {"from": 1, "to": 3, "riseAfterTrouble": 0.5, "fallPerWeek": 0.1, "most": 7, "keepCash": 200},
+    // DELIVERY SATISFACTION, like travel satisfaction: each delivery scores e^(−minutes late ÷ lateScaleMinutes) × the
+    // share of the order that came. Late means after the line needed it: when its stock would have run out at today's
+    // planned pace (at its opening, if it had none), so a late van that its stock covered isn't late. Each line keeps a
+    // figure for each supplier it has had deliveries from (the outside world counts as one), moving 1 ÷
+    // smoothingDeliveries of the way with each delivery (one never used counts as 1). A supplier whose figure is under
+    // switchBelow has switchChance a day (at the morning order) of being replaced by the next best source; a replaced
+    // supplier's figure creeps back up by recoverPerDay, and once it's back to switchBelow the line will buy from it
+    // again. Late vans and stalls never move prices: a customer turned away while a line waits for a van isn't counted
+    // as demand it couldn't meet.
+    "satisfaction": {"lateScaleMinutes": 120, "smoothingDeliveries": 5, "switchBelow": 0.5, "switchChance": 0.3, "recoverPerDay": 0.01}
   },
 
   // THE PANTRY (step 2c-3): groceries are carried home and kept, up to the home type's pantry (economy.jsonc

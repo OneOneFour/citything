@@ -294,6 +294,17 @@ export function minutesPerTile() {
 }
 
 /**
+ * How long a van takes to drive one tile (step 2c-4b), at traffic.vanKmPerHour.
+ *
+ * @returns {number} game minutes a tile
+ */
+export function vanMinutesPerTile() {
+  const traffic = SETTINGS.traffic;
+  const metresAMinute = traffic.vanKmPerHour * 1000 / 60;
+  return traffic.tileMetres / metresAMinute;
+}
+
+/**
  * The road tile people go in and out of a place by: a building's entrance, or the edge tile where the road leaves the
  * map for the road out.
  *

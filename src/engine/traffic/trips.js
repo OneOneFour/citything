@@ -13,9 +13,17 @@
 // Traffic never changes anything economic: what is bought, and when, is the economy's; fullness only changes when
 // people get there and how they feel about the trip. Everything happens at whole minutes, in a fixed order, so the
 // result is the same however the clock is moved.
+//
+// VANS (step 2c-4b) are trips too: the economy asks for one ("drive delivery v12 from Hill Farm to the Grocery,
+// setting off now"), traffic drives it along the roads at traffic.vanKmPerHour and reports VAN ARRIVED; the goods and
+// the money are the economy's (deliveries.js). Vans never queue at a place.
+//
+// THE TRAFFIC CAP (traffic.maxTrafficAgents, 0 = none): once that many people and vans are on the roads, anyone due
+// to set off waits where they are, in a line, first come first served; at the start of each minute as many as there
+// is room for set off, in that order.
 
 import { SETTINGS } from '../core/config.js';
-import { minutesPerTile, placeTile, routeBetween } from '../world/routes.js';
+import { minutesPerTile, placeTile, routeBetween, vanMinutesPerTile } from '../world/routes.js';
 import { serviceCapacity } from '../economy/making.js';
 
 /**
@@ -32,6 +40,30 @@ import { serviceCapacity } from '../economy/making.js';
  * @property {number|null} stayUntil - stay until this clock reading (a shift's end); null with stayMinutes null: stay
  *   until the next trip
  * @property {string|null} line - the production line that serves them there, for its space and queue (null: none)
+ */
+
+/**
+ * A van the economy asks for (step 2c-4b), pushed onto town.tripRequests like a person's trip but with `van` set.
+ *
+ * @typedef {object} VanRequest
+ * @property {string} van - the van's id (its delivery's id, deliveries.js)
+ * @property {string} from - where it sets off: a building's id, or OUTSIDE_PLACE
+ * @property {string} to - where it goes: a building's id, or OUTSIDE_PLACE
+ * @property {number} leaveAt - when to set off, as a clock reading (now or later)
+ */
+
+/**
+ * A van on its way, as traffic holds it (town.trafficState.vans, by id) until it arrives.
+ *
+ * @typedef {object} VanTrip
+ * @property {string} van - its id
+ * @property {string} from - where it set off from
+ * @property {string} to - where it's going
+ * @property {number} leaveAt - when it was due to set off
+ * @property {number|null} setOffAt - when it set off (null until it does)
+ * @property {Array<number>|null} route - the road tiles driven (null for no road)
+ * @property {number} drive - minutes driving
+ * @property {number|null} arriveAt - when it arrives (null until it sets off)
  */
 
 /**
@@ -72,11 +104,12 @@ import { serviceCapacity } from '../economy/making.js';
  */
 
 /**
- * What traffic reports back: ARRIVED at a place, or FINISHED a stay there.
+ * What traffic reports back: ARRIVED at a place, or FINISHED a stay there; or VAN ARRIVED.
  *
  * @typedef {object} TrafficEvent
- * @property {string} type - 'arrived' or 'finished'
- * @property {string} person - the person's id
+ * @property {string} type - 'arrived', 'finished' or 'vanArrived'
+ * @property {string} [person] - the person's id (not for a van)
+ * @property {string} [van] - vanArrived: the van's id
  * @property {number} seq - the trip's number
  * @property {string} place - where
  * @property {number} minute - when it happened (a whole clock reading)
@@ -89,18 +122,23 @@ import { serviceCapacity } from '../economy/making.js';
  * The traffic engine's state, kept on the town (town.trafficState), made the first time it's needed.
  *
  * @param {Town} town - the simulation state
- * @returns {{trips: Map<string, Trip>, due: Map<number, Array<object>>, queues: Map<string, Array<Booking>>,
- *   waiting: Map<string, Set<string>>, minuteDone: number}} the state: each person's latest trip; what's due at each
- *   minute (set-offs, arrivals and ends of stays); each line's bookings; who is waiting for room at each line; and
- *   the last minute stepped
+ * @returns {{trips: Map<string, Trip>, vans: Map<string, VanTrip>, due: Map<number, Array<object>>,
+ *   queues: Map<string, Array<Booking>>, waiting: Map<string, Set<string>>, roadQueue: Array<object>,
+ *   onRoad: Map<string, number>, minuteDone: number}} the state: each person's latest trip; each van on its way;
+ *   what's due at each minute (set-offs, arrivals and ends of stays); each line's bookings; who is waiting for room at
+ *   each line; who is waiting for room on the roads (the traffic cap), in order; who is on the roads and when they
+ *   get off them (kept only while there is a cap); and the last minute stepped
  */
 export function trafficStateOf(town) {
   if (!town.trafficState) {
     town.trafficState = {
       trips: new Map(),
+      vans: new Map(),
       due: new Map(),
       queues: new Map(),
       waiting: new Map(),
+      roadQueue: [],
+      onRoad: new Map(),
       minuteDone: town.minuteDone,
     };
   }
@@ -122,7 +160,7 @@ function wholeMinuteOf(clock) {
  *
  * @param {object} state - the traffic state
  * @param {number} minute - a whole clock reading
- * @param {object} item - {type: 'depart' | 'arrive' | 'finish', person, seq}
+ * @param {object} item - {type: 'depart' | 'arrive' | 'finish', person, seq}, or {type: 'vanDepart' | 'vanArrive', van}
  * @returns {void}
  */
 function addDue(state, minute, item) {
@@ -156,8 +194,9 @@ function scheduleOrRun(town, at, item, now, events) {
 }
 
 /**
- * The traffic step: runs everything due up to a minute (people setting off or asking again, arriving, finishing their
- * stays), in order, and returns what happened for the economy.
+ * The traffic step: runs everything due up to a minute, in order: first, under a traffic cap, those waiting for room on
+ * the roads set off as far as there's room; then people and vans setting off (or asking again), arriving and finishing
+ * their stays. Returns what happened, for the economy.
  *
  * @param {Town} town - the simulation state
  * @param {number} minute - the clock reading reached (a whole number)
@@ -167,6 +206,7 @@ export function trafficStep(town, minute) {
   const state = trafficStateOf(town);
   const events = [];
   for (let due = state.minuteDone + 1; due <= minute; due++) {
+    releaseRoadQueue(town, due, events);
     const list = state.due.get(due);
     if (!list) continue;
     state.due.delete(due);
@@ -192,6 +232,10 @@ export function acceptTripRequests(town, requests, now) {
   const state = trafficStateOf(town);
   const events = [];
   for (const request of requests) {
+    if (request.van) {
+      acceptVan(town, request, now, events);
+      continue;
+    }
     const previous = state.trips.get(request.person);
     let from = homeIdOf(town, request.person);
     let fromActivity = 'home';
@@ -211,6 +255,7 @@ export function acceptTripRequests(town, requests, now) {
     if (previous) {
       cancelBooking(state, previous, now);
       stopWaiting(state, previous);
+      state.onRoad.delete(request.person);
     }
     const trip = {
       seq: request.seq, person: request.person, from, fromActivity, fromLine, to: request.to, line: request.line,
@@ -222,6 +267,58 @@ export function acceptTripRequests(town, requests, now) {
     scheduleOrRun(town, trip.leaveAt, { type: 'depart', person: trip.person, seq: trip.seq }, now, events);
   }
   return events;
+}
+
+/**
+ * Takes a van the economy asked for: it sets off at its minute (once there's room on the roads) and drives straight
+ * there.
+ *
+ * @param {Town} town - the simulation state
+ * @param {VanRequest} request - the request
+ * @param {number} now - the minute being run (a whole clock reading)
+ * @param {Array<TrafficEvent>} events - the events so far, added to (an arrival at once, if it has no road to drive)
+ * @returns {void}
+ */
+function acceptVan(town, request, now, events) {
+  const state = trafficStateOf(town);
+  const van = {
+    van: request.van, from: request.from, to: request.to, leaveAt: Math.max(now, request.leaveAt), setOffAt: null,
+    route: null, drive: 0, arriveAt: null,
+  };
+  state.vans.set(van.van, van);
+  scheduleOrRun(town, van.leaveAt, { type: 'vanDepart', van: van.van }, now, events);
+}
+
+/**
+ * Sets a van off along the roads, unless the roads are full (the traffic cap): then it waits its turn.
+ *
+ * @param {Town} town - the simulation state
+ * @param {VanTrip} van - the van
+ * @param {number} now - the minute (a whole clock reading)
+ * @param {Array<TrafficEvent>} events - the events so far, added to
+ * @param {boolean} released - true when it's its turn from the line waiting for room on the roads
+ * @returns {void}
+ */
+function setVanOff(town, van, now, events, released) {
+  const state = trafficStateOf(town);
+  if (!released && !roomOnTheRoads(town, now)) {
+    state.roadQueue.push({ type: 'vanDepart', van: van.van });
+    return;
+  }
+  let route = null;
+  let drive = 0;
+  if (van.from !== van.to) {
+    route = routeBetween(town, placeTile(town, van.from), placeTile(town, van.to));
+    if (route) {
+      drive = (route.length - 1) * vanMinutesPerTile();
+    }
+  }
+  van.setOffAt = now;
+  van.route = route;
+  van.drive = drive;
+  van.arriveAt = now + drive;
+  noteOnTheRoad(state, 'van|' + van.van, van.arriveAt);
+  scheduleOrRun(town, van.arriveAt, { type: 'vanArrive', van: van.van }, now, events);
 }
 
 /**
@@ -254,19 +351,24 @@ function workLineOf(town, personId) {
  * trip that has since been replaced are dropped.
  *
  * @param {Town} town - the simulation state
- * @param {{type: string, person: string, seq: number}} item - what's due
+ * @param {{type: string, person: string, seq: number}|{type: string, van: string}} item - what's due
  * @param {number} now - the minute (a whole clock reading)
  * @param {Array<TrafficEvent>} events - the events so far, added to
+ * @param {boolean} [released] - true when it's a set-off whose turn has come in the line for room on the roads
  * @returns {void}
  */
-function runDue(town, item, now, events) {
+function runDue(town, item, now, events, released) {
   const state = trafficStateOf(town);
+  if (item.van) {
+    runVanDue(town, item, now, events, released === true);
+    return;
+  }
   const trip = state.trips.get(item.person);
   if (!trip || trip.seq !== item.seq) {
     return;
   }
   if (item.type === 'depart') {
-    tryToSetOff(town, trip, now, events);
+    tryToSetOff(town, trip, now, events, released === true);
   } else if (item.type === 'arrive') {
     let waited = 0;
     if (trip.waitingSince !== null) {
@@ -285,22 +387,52 @@ function runDue(town, item, now, events) {
 }
 
 /**
+ * Does something due for a van: setting off, or arriving (reported to the economy; traffic then forgets the van).
+ *
+ * @param {Town} town - the simulation state
+ * @param {{type: string, van: string}} item - what's due
+ * @param {number} now - the minute (a whole clock reading)
+ * @param {Array<TrafficEvent>} events - the events so far, added to
+ * @param {boolean} released - true when it's a set-off whose turn has come in the line for room on the roads
+ * @returns {void}
+ */
+function runVanDue(town, item, now, events, released) {
+  const state = trafficStateOf(town);
+  const van = state.vans.get(item.van);
+  if (!van) {
+    return;
+  }
+  if (item.type === 'vanDepart') {
+    setVanOff(town, van, now, events, released);
+  } else if (item.type === 'vanArrive') {
+    state.vans.delete(item.van);
+    events.push({ type: 'vanArrived', van: van.van, place: van.to, minute: now });
+  }
+}
+
+/**
  * Sets off on a trip, unless the place is full: then they wait where they are and ask again a little later (or, once
- * they've waited traffic.maxWaitMinutes, go anyway).
+ * they've waited traffic.maxWaitMinutes, go anyway). Under a traffic cap with the roads full, they wait their turn
+ * where they are.
  *
  * @param {Town} town - the simulation state
  * @param {Trip} trip - the trip
  * @param {number} now - the minute (a whole clock reading)
  * @param {Array<TrafficEvent>} events - the events so far, added to
+ * @param {boolean} released - true when it's their turn from the line waiting for room on the roads
  * @returns {void}
  */
-function tryToSetOff(town, trip, now, events) {
+function tryToSetOff(town, trip, now, events, released) {
   const state = trafficStateOf(town);
   const traffic = SETTINGS.traffic;
   const plan = plannedTrip(town, trip, now);
   const waitedSoFar = trip.waitingSince === null ? 0 : now - trip.waitingSince;
   const giveUpWaiting = waitedSoFar >= traffic.maxWaitMinutes;
-  if ((plan.full || !roomOnTheRoads(town, now)) && !giveUpWaiting) {
+  if (plan.walk > 0 && !released && !roomOnTheRoads(town, now)) {
+    state.roadQueue.push({ type: 'depart', person: trip.person, seq: trip.seq });
+    return;
+  }
+  if (plan.full && !giveUpWaiting) {
     if (trip.waitingSince === null) {
       trip.waitingSince = now;
       let waiting = state.waiting.get(trip.line);
@@ -322,6 +454,9 @@ function tryToSetOff(town, trip, now, events) {
   trip.finishAt = plan.finishAt;
   if (trip.line && plan.capacity) {
     bookIn(state, trip, plan.capacity.serviceMinutes);
+  }
+  if (plan.walk > 0) {
+    noteOnTheRoad(state, trip.person, trip.arriveAt);
   }
   scheduleOrRun(town, trip.arriveAt, { type: 'arrive', person: trip.person, seq: trip.seq }, now, events);
 }
@@ -570,20 +705,98 @@ export function tripOf(town, personId) {
 }
 
 /**
- * Whether there's room on the roads for one more walker: the hook for step 2c-4's traffic cap (traffic.maxTrafficAgents,
- * 0 = no cap), which will count vans too and decide who waits. Until then there's always room.
+ * Whether someone (a person or a van) due to set off now may go: always without a traffic cap
+ * (traffic.maxTrafficAgents 0); with one, only if nobody is already waiting for room on the roads and fewer than the
+ * cap are on them.
  *
  * @param {Town} town - the simulation state
  * @param {number} now - the moment
- * @returns {boolean} true (2c-4 will compare walkersOnTheRoads with the cap)
+ * @returns {boolean} true if they can set off now
  */
 function roomOnTheRoads(town, now) {
-  return true;
+  const cap = SETTINGS.traffic.maxTrafficAgents;
+  if (!(cap > 0)) {
+    return true;
+  }
+  const state = trafficStateOf(town);
+  if (state.roadQueue.length) {
+    return false;
+  }
+  return agentsOnTheRoads(state, now) < cap;
 }
 
 /**
- * How many people are walking the roads at a moment (for the traffic cap of step 2c-4, maxTrafficAgents; 0 = no cap:
- * for now nobody waits for room on the roads).
+ * Under a traffic cap, notes someone setting off on the roads and when they'll be off them again (without a cap
+ * nothing is kept).
+ *
+ * @param {object} state - the traffic state
+ * @param {string} key - the person's id, or 'van|' and the van's id
+ * @param {number} offAt - when they get off the roads (arrive), as a clock reading
+ * @returns {void}
+ */
+function noteOnTheRoad(state, key, offAt) {
+  if (!(SETTINGS.traffic.maxTrafficAgents > 0)) {
+    return;
+  }
+  state.onRoad.set(key, offAt);
+}
+
+/**
+ * How many people and vans are on the roads at a moment, under a traffic cap (those who have arrived are forgotten).
+ *
+ * @param {object} state - the traffic state
+ * @param {number} now - the moment
+ * @returns {number} how many are on the roads
+ */
+function agentsOnTheRoads(state, now) {
+  for (const [key, offAt] of state.onRoad) {
+    if (offAt <= now) {
+      state.onRoad.delete(key);
+    }
+  }
+  return state.onRoad.size;
+}
+
+/**
+ * At the start of a minute, under a traffic cap, lets those waiting for room on the roads set off, first come first
+ * served, as far as there's room (a person whose place is full then waits for room there instead, as usual).
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} now - the minute (a whole clock reading)
+ * @param {Array<TrafficEvent>} events - the events so far, added to
+ * @returns {void}
+ */
+function releaseRoadQueue(town, now, events) {
+  const state = trafficStateOf(town);
+  const cap = SETTINGS.traffic.maxTrafficAgents;
+  while (state.roadQueue.length && agentsOnTheRoads(state, now) < cap) {
+    const item = state.roadQueue.shift();
+    runDue(town, item, now, events, true);
+  }
+}
+
+/**
+ * How many people and vans are waiting where they are for room on the roads (the traffic cap).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {number} how many are waiting
+ */
+export function waitingForTheRoads(town) {
+  return trafficStateOf(town).roadQueue.length;
+}
+
+/**
+ * The vans on their way (set off or about to), by id, for positions and the card.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {Map<string, VanTrip>} the vans
+ */
+export function vanTrips(town) {
+  return trafficStateOf(town).vans;
+}
+
+/**
+ * How many people are walking the roads at a moment.
  *
  * @param {Town} town - the simulation state
  * @param {number} clock - the moment
