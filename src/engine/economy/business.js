@@ -20,6 +20,7 @@ import { bestQuality, expectedLineProfit, expectedProfit } from './pricing.js';
 import { clearLot, findLot, graphPosition, placeBuilding } from '../world/space.js';
 import { settleMaking } from './making.js';
 import { goodsHeld, listByQuality } from './inventory.js';
+import { noteBusinessClosed, noteBusinessOpened, noteJobOpened, noteQualityChanged } from './events.js';
 
 // --- wages
 
@@ -285,7 +286,14 @@ export function lineDecisions(town, line, staff) {
 
   const short = townIsShortOf(town, line);
   considerHiring(town, line, staff, short);
-  if (staff.length === 0) line.wanted = 1;      // with no staff at all, it starts again from one worker
+  // with no staff at all, it starts again from one worker
+  if (staff.length === 0) {
+    const wasHiring = line.wanted >= 1;
+    line.wanted = 1;
+    if (!wasHiring) {
+      noteJobOpened(town, line, `${line.name} is hiring again`);
+    }
+  }
   considerMakingLess(town, line, staff);
   considerLayoff(town, line, staff, short);
 }
@@ -322,6 +330,7 @@ function decideWhileClosed(town, business) {
     pay(town, 'world', business.id, reopen.investment, 'investment');
     decide(town, business, 'Reopened by an outside company: timber prices have recovered');
     log(town, 'Timber prices have recovered, and an outside company reopens the logging operation.', 'good');
+    noteBusinessOpened(town, business);
   }
   // gone for good: its lot is free for a new building
   if (!logging && business.closedDays > SETTINGS.closing.goneAfterDays) {
@@ -538,6 +547,7 @@ function considerHiring(town, line, staff, short) {
     town.rng() < chance
   ) {
     line.wanted++;
+    noteJobOpened(town, line, `${line.name} is hiring`);
     let reason;
     if (busy) {
       reason = 'it keeps selling out';
@@ -685,6 +695,7 @@ function considerResuming(town, line) {
   if (estimate.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, line.profile)) {
     line.paused = false;
     line.wanted = 1;
+    noteJobOpened(town, line, `${line.name} reopened its ${line.profile.label.toLowerCase()}`);
     const sales = `about ${roundForText(estimate.units)} a day would sell at ${formatPrice(estimate.price)}`;
     decide(town, line, `Reopened the ${line.profile.label.toLowerCase()}: ${sales}`);
   }
@@ -959,6 +970,7 @@ export function closeBusiness(town, business, why) {
   decide(town, business, `Closed: ${why}`);
   const jobsText = staff.length === 1 ? 'job' : 'jobs';
   log(town, `${business.name} closes. ${staff.length} ${jobsText} lost.`, 'bad');
+  noteBusinessClosed(town, business, staff);
 }
 
 /**
@@ -1015,6 +1027,7 @@ export function openBusiness(town, type, why, quality) {
     log(town, `An outside company opens ${business.name}, ${what}, ${why}. Profits will leave town.`, 'warn');
     decide(town, business, `Opened by an outside company, ${what}, ${why}. ${plan}`);
   }
+  noteBusinessOpened(town, business);
   return business;
 }
 
@@ -1066,6 +1079,7 @@ export function changeQuality(town, business, quality) {
     thrownText = `threw away all its stock (${thrownTexts.join(', ')}), a cost of the upgrade`;
   }
   decide(town, business, `Changed from ${qualityLabel(oldQuality)} to ${qualityLabel(quality)}; ${thrownText}`);
+  noteQualityChanged(town, business, oldQuality);
   return true;
 }
 

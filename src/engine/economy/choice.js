@@ -4,6 +4,7 @@
 import { SETTINGS, satisfaction } from '../core/config.js';
 import { isOpen, linesMaking } from '../core/queries.js';
 import { walkMinutes } from '../world/routes.js';
+import { noteChosenPrice } from './events.js';
 
 /**
  * How a trip felt, from 0 to 1 (settings.jsonc travel): e^(−minutes waiting ÷ waitScaleMinutes) × e^(−minutes walking
@@ -179,6 +180,7 @@ export function usualFirm(town, household, good, quality, addsKey) {
   const place = choose(town, household, good, quality, null, addsKey);
   if (place) {
     household.usual[key] = place.id;
+    noteChosenPrice(household, key, place);
   } else {
     household.usual[key] = null;
   }

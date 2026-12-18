@@ -2558,6 +2558,10 @@ function homeCostCard(home) {
 function renderHome(home) {
   const town = app.town;
   const occupants = households(town).filter(household => household.home === home.id);
+  let demolishButton = '';
+  if (!home.gone) {
+    demolishButton = `<p class="debug"><button data-dbg="demolish" data-id="${home.id}">Debug: demolish (residents rehouse at once)</button></p>`;
+  }
   let header = `<h2><span class="em">${home.emoji}</span>${home.name} ${qualityChip(home.quality)}</h2>`;
   let conditionTone = '';
   if (home.quality !== home.built) {
@@ -2577,7 +2581,7 @@ function renderHome(home) {
       [priceText(buildingUpkeep(home)), 'upkeep a day'],
       [homeUseText(home), 'units a day'],
     ]);
-    return header + `<p class="sub">${who}</p>` + keyNumbers + statusLine(tone, text) + decisionList(home);
+    return header + `<p class="sub">${who}</p>` + keyNumbers + statusLine(tone, text) + decisionList(home) + demolishButton;
   }
   let landlord = 'nobody';
   if (home.landlord === 'world') {
@@ -2623,7 +2627,7 @@ function renderHome(home) {
       key: 'residents',
       label: 'Residents',
       render: function () {
-        return tenantsBlock(home, occupants);
+        return tenantsBlock(home, occupants) + demolishButton;
       },
     },
     {

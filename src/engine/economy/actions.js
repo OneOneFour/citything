@@ -3,7 +3,8 @@
 import { HOME_TYPES, SETTINGS, buildCostPerHome, qualityLabel, satisfaction, typeHasQuality } from '../core/config.js';
 import { drawHouseholdMakeup, newHome, newHousehold } from '../town.js';
 import { hasRoomFor } from './needs.js';
-import { affordableHomes, homeCostADay } from './homes.js';
+import { affordableHomes, demolishHome, homeCostADay } from './homes.js';
+import { noteHomeFreed } from './events.js';
 import { decide, freeHomes, isOpen, localInvestor, log, staffOf } from '../core/queries.js';
 import { pay, spend } from '../core/ledger.js';
 import { unitCost } from './pricing.js';
@@ -211,7 +212,26 @@ export const actions = {
     } else {
       log(town, `An outside developer builds ${building.name}: ${homesText}, rent paid out of town.`, 'good');
     }
+    // new homes are free homes: households that want to move get a look at the next fast step
+    noteHomeFreed(town, building, `${building.name} was just built`);
     return building;
+  },
+
+  /**
+   * Debug: demolishes a home building now; the households living there rehouse at once at the next fast step, as a
+   * forced move (or leave town if no home has room for them).
+   *
+   * @param {Town} town - the simulation state
+   * @param {string} id - the home building's id
+   * @returns {boolean} true if it was demolished
+   */
+  demolish(town, id) {
+    const home = town.byId[id];
+    if (!home || home.kind !== 'residence' || home.gone) {
+      return false;
+    }
+    demolishHome(town, home, `${home.name} was demolished`);
+    return true;
   },
 
   /**

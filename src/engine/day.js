@@ -26,6 +26,7 @@ import { arrivals, finishHouseholdDay, householdDecisions, startHouseholdDay } f
 import { setPrice } from './economy/pricing.js';
 import { businessDecisions, openNewBusinesses } from './economy/business.js';
 import { recordHistory } from './economy/history.js';
+import { handleEvents, notePriceSet } from './economy/events.js';
 
 // minutes in a game day (clock.js has the same; this file can't import the clock, which imports it)
 const MINUTES_A_DAY = 1440;
@@ -114,9 +115,10 @@ export function startDay(town, midnight) {
 }
 
 /**
- * The fast step: the households due to plan their day plan it (and their people think what to do), the people whose
- * time to think has come think (buying what they set off for, there and then), then what every line has made up to
- * now is settled.
+ * The fast step: first the events queued since the last one are handled (events.js: only the agents each affects
+ * review the decision it touches, in the order they happened); then the households due to plan their day plan it
+ * (and their people think what to do), the people whose time to think has come think (buying what they set off for,
+ * there and then), then what every line has made up to now is settled.
  *
  * @param {Town} town - the simulation state
  * @param {number} clock - the step's moment, as a clock reading
@@ -126,6 +128,7 @@ export function fastStep(town, clock) {
   if (!town.today) {
     return;
   }
+  handleEvents(town, clock);
   planDueHouseholds(town, clock);
   wakeDuePeople(town, clock);
   for (const line of town.today.lines) {
@@ -613,7 +616,8 @@ function slowReview(town, id) {
 
 /**
  * A seller's price for the day (one rule for everyone who sells: each production line and rented home), and its last
- * 31 days of prices.
+ * 31 days of prices. A line households shop at then queues a priceSet event, so its regulars can see how far its price
+ * has moved since they chose it (events.js).
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine|Home} seller - the seller
@@ -624,4 +628,7 @@ function setDailyPrice(town, seller) {
   if (!seller.ph) seller.ph = [];
   seller.ph.push(seller.price);
   if (seller.ph.length > 31) seller.ph.shift();
+  if (seller.business && SHOP_GOODS.includes(productOf(seller))) {
+    notePriceSet(town, seller);
+  }
 }

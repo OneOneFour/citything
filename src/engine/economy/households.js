@@ -20,6 +20,7 @@ import { affordableHomes, homeCostADay, takeShelter } from './homes.js';
 import { finishShoppingDay, householdScore, planShoppingDay } from './shopping.js';
 import { raiseStockpile, trimPantryToCap } from './pantry.js';
 import { affordableWage } from './business.js';
+import { noteChosenPrice, noteHomeFreed, noteJobOpened } from './events.js';
 
 // ----- A household's day: its home and utilities and its plan at the rollover, then wellbeing at the next ----------
 
@@ -387,26 +388,73 @@ export function newcomerWage(town) {
 /**
  * A person out of work looks for a job: with jobFindChance a day, they take the best-paid open job (a production line
  * with a vacancy; ties: the first listed), if it pays at least their reservation wage (reservationWage; any job when
- * reservation wages are off).
+ * reservation wages are off). Looking because something just happened (step 2c-4a: an event, e.g. their workplace
+ * closed) they look at once, with no chance involved, and the decision says why.
  *
  * @param {Town} town - the simulation state
  * @param {Person} person - the person looking for work
- * @returns {void}
+ * @param {string} [trigger] - what made them look at once, in plain words (e.g. 'Oak Workshop closed'); none for the
+ *   daily look
+ * @returns {boolean} true if they took a job
  */
-export function lookForWork(town, person) {
+export function lookForWork(town, person, trigger) {
   const openJobs = vacancies(town);
-  if (!openJobs.length || town.rng() >= SETTINGS.migration.jobFindChance) return;
+  if (!trigger && (!openJobs.length || town.rng() >= SETTINGS.migration.jobFindChance)) {
+    return false;
+  }
+  const household = householdOf(town, person);
+  if (!openJobs.length) {
+    decide(town, household, `${person.name} looked for work at once (${trigger}): no job is open`);
+    return false;
+  }
   const employer = openJobs.sort((a, b) => b.wage - a.wage)[0];
   const lowestAccepted = reservationWage(town, person);
   if (employer.wage < lowestAccepted) {
-    return;
+    if (trigger) {
+      decide(town, household, `${person.name} looked for work at once (${trigger}): the best open job pays ` +
+        `$${employer.wage.toFixed(0)} a day, less than the $${lowestAccepted.toFixed(0)} they'd take`);
+    }
+    return false;
   }
-  person.job = employer.id;
+  let why = 'the best-paid open job';
+  if (trigger) {
+    why = `looked for work at once (${trigger}); the best-paid open job`;
+  }
+  takeJob(town, person, employer, `${person.name} started at ${employer.name}: ${why}, $${employer.wage.toFixed(0)} a day`);
+  return true;
+}
+
+/**
+ * A person out of work takes a job on a production line: their decision is written to their household's log (with
+ * its reason) and the town's.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Person} person - the person
+ * @param {ProductionLine} line - the line hiring them
+ * @param {string} text - the decision and its reason, for their household's log
+ * @returns {void}
+ */
+export function takeJob(town, person, line, text) {
+  person.job = line.id;
   person.jobSince = town.day;
   person.daysLooking = 0;
-  decide(town, householdOf(town, person),
-    `${person.name} started at ${employer.name}: the best-paid open job, $${employer.wage.toFixed(0)} a day`);
-  log(town, `${person.name} starts work at ${employer.name}.`, 'good');
+  decide(town, householdOf(town, person), text);
+  log(town, `${person.name} starts work at ${line.name}.`, 'good');
+}
+
+/**
+ * A person has just left a job (quit, or left for another): if the line still wants as many staff as before, the job
+ * they left is open, and out-of-work people get a look at it at the next fast step (an event: noteJobOpened).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Person} person - the person who left
+ * @param {ProductionLine} line - the line they left
+ * @returns {void}
+ */
+function noteJobLeft(town, person, line) {
+  if (isOpen(line) && line.wanted > staffOf(town, line).length) {
+    noteJobOpened(town, line, `${person.name} left ${line.name}`);
+  }
 }
 
 /**
@@ -428,6 +476,7 @@ export function quitIfUnderpaid(town, person) {
     `${person.name} quit ${employer.name}: $${employer.wage.toFixed(0)} a day doesn't cover their share of the ` +
     `cost of living ($${lowest.toFixed(0)} at least)`);
   decide(town, employer, `${person.name} quit: the wage no longer covers their cost of living`);
+  noteJobLeft(town, person, employer);
   return true;
 }
 
@@ -479,22 +528,82 @@ export function householdDecisions(town, household) {
   if (outOfWork && household.unempDays > migration.leaving.graceDays && rng() < leaveChance(household)) {
     // their savings as they leave (before their cash goes with them)
     const savingsDays = Math.round(wealth(household) / livingCost(household));
-    household.gone = true;
-    for (const person of members) {
-      person.gone = true;
+    leaveTown(town, household, `out of work for ${household.unempDays} days, with ${savingsDays} days of savings`,
+      'to look for work elsewhere');
+  }
+}
+
+/**
+ * A household leaves town: its people go too, it takes its cash (or the outside world writes off its debt), anything
+ * it owned passes to the outside world, and the home and any jobs it leaves are open for others at the next fast step
+ * (events: noteHomeFreed, noteJobOpened).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household leaving
+ * @param {string} why - the reason, for its decision log ("Left town: ...")
+ * @param {string} [logWhy] - the reason for the town's news ("... leaves town to look for work elsewhere.")
+ * @returns {void}
+ */
+export function leaveTown(town, household, why, logWhy) {
+  const members = membersOf(town, household);
+  const home = town.byId[household.home];
+  const jobsLeft = [];
+  for (const person of members) {
+    if (person.job) {
+      jobsLeft.push({ person, line: town.byId[person.job] });
     }
-    if (household.cash > 0) {
-      pay(town, household.id, 'world', household.cash, 'leaves');
-    } else {
-      pay(town, 'world', household.id, -household.cash, 'debt written off');
+  }
+  household.gone = true;
+  for (const person of members) {
+    person.gone = true;
+  }
+  if (household.cash > 0) {
+    pay(town, household.id, 'world', household.cash, 'leaves');
+  } else {
+    pay(town, 'world', household.id, -household.cash, 'debt written off');
+  }
+  decide(town, household, `Left town: ${why}`);
+  let newsWhy = '';
+  if (logWhy) {
+    newsWhy = ' ' + logWhy;
+  }
+  log(town, `${household.name} leaves town${newsWhy}.`, 'bad');
+  for (const node of town.nodes) {
+    if (node.owner === household.id) node.owner = 'world';
+    if (node.landlord === household.id) node.landlord = 'world';
+  }
+  if (home && !home.gone && home.tenure === 'rent') {
+    noteHomeFreed(town, home, `${household.name} left town`);
+  }
+  for (const left of jobsLeft) {
+    if (left.line) {
+      noteJobLeft(town, left.person, left.line);
     }
-    decide(town, household,
-      `Left town: out of work for ${household.unempDays} days, with ${savingsDays} days of savings`);
-    log(town, `${household.name} leaves town to look for work elsewhere.`, 'bad');
-    for (const node of town.nodes) {
-      if (node.owner === household.id) node.owner = 'world';
-      if (node.landlord === household.id) node.landlord = 'world';
-    }
+  }
+}
+
+/**
+ * A household moves to another home: its pantry is trimmed to the new home's cap, the decision is written to its log
+ * and its old home's, and a rented home it leaves is open for others at the next fast step (an event: noteHomeFreed).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household moving
+ * @param {Home} newHome - where it moves to
+ * @param {string} text - the decision and its reason, for its log
+ * @param {string} homeText - the decision as its old home sees it, for the home's log
+ * @returns {void}
+ */
+export function moveHome(town, household, newHome, text, homeText) {
+  const oldHome = town.byId[household.home];
+  decide(town, household, text);
+  if (oldHome) {
+    decide(town, oldHome, homeText);
+  }
+  household.home = newHome.id;
+  household.wantsToMoveTo = [];
+  trimPantryToCap(town, household);
+  if (oldHome && !oldHome.gone && oldHome.tenure === 'rent') {
+    noteHomeFreed(town, oldHome, `${household.name} moved out`);
   }
 }
 
@@ -545,6 +654,7 @@ export function reconsiderShops(town, household) {
       `Switched from ${current.name} to ${next.name} for ${qualityGoodLabel(quality, good)}: ${why}`);
     household.usual[key] = next.id;
     household.away[key] = 0;
+    noteChosenPrice(household, key, next);
   }
 }
 
@@ -587,13 +697,15 @@ export function reconsiderJob(town, person, justCut) {
   decide(town, employer, `${person.name} left for better pay at ${better.name}`);
   person.job = better.id;
   person.jobSince = town.day;
+  noteJobLeft(town, person, employer);
 }
 
 /**
  * Renters use the same appeal rule as for shops, with a bigger cost to move, among homes with enough bedrooms for them
  * (extra bedrooms are no draw for now) that they can afford (affordableHomes). A home's cost is its rent plus its power
  * and water (homeCostADay), so a cheap rent with big bills is no bargain. A full home they would have preferred counts
- * as unmet demand, which lets its rent rise.
+ * as unmet demand, which lets its rent rise, and they note it (wantsToMoveTo): if a place there comes free, they get a
+ * look at it at once (an event, events.js).
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household reconsidering its home
@@ -620,18 +732,18 @@ export function reconsiderHome(town, household) {
   const fullRentals = rentals(town).filter(function (other) {
     return other !== home && occupants(town, other) >= other.cap && hasRoomFor(other, household.makeup);
   });
+  household.wantsToMoveTo = [];
   for (const fullHome of fullRentals) {
     if (appealOf(fullHome) > appealOf(home) + SETTINGS.choice.moveCost) {
       fullHome.unmetT = (fullHome.unmetT || 0) + 1;
+      household.wantsToMoveTo.push(fullHome.id);
     }
   }
   if (best && appealOf(best) > appealOf(home) + SETTINGS.choice.moveCost) {
     const newPlace = `${qualityLabel(best.quality)} at ${formatPrice(best.price)} a night`;
     const oldPlace = `${qualityLabel(home.quality)} at ${formatPrice(home.price)}`;
-    decide(town, household, `Moved from ${home.name} to ${best.name}: ${newPlace}, against ${oldPlace}`);
-    decide(town, home, `${household.name} moved out to ${best.name}`);
-    household.home = best.id;
-    trimPantryToCap(town, household);
+    moveHome(town, household, best, `Moved from ${home.name} to ${best.name}: ${newPlace}, against ${oldPlace}`,
+      `${household.name} moved out to ${best.name}`);
   }
 }
 
@@ -667,10 +779,25 @@ function leaveUnaffordableHome(town, household) {
   })[0];
   const newCost = formatPrice(homeCostADay(town, best));
   const oldCost = formatPrice(costHere);
-  decide(town, household, `Moved from ${home.name} to ${best.name}: couldn't afford it (${oldCost} a day with bills), now ${newCost}`);
-  decide(town, home, `${household.name} moved out to ${best.name}: couldn't afford it`);
-  household.home = best.id;
-  trimPantryToCap(town, household);
+  moveHome(town, household, best,
+    `Moved from ${home.name} to ${best.name}: couldn't afford it (${oldCost} a day with bills), now ${newCost}`,
+    `${household.name} moved out to ${best.name}: couldn't afford it`);
+}
+
+/**
+ * Whether a household can't afford where it lives: a renter whose home costs more a day (rent + bills) than
+ * choice.homeCostShareMax of its income.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @returns {boolean} true if it can't
+ */
+export function cannotAffordHome(town, household) {
+  const home = town.byId[household.home];
+  if (!home || home.tenure !== 'rent') {
+    return false;
+  }
+  return homeCostADay(town, home) > SETTINGS.choice.homeCostShareMax * household.incomeEMA;
 }
 
 /**
