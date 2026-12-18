@@ -17,6 +17,17 @@ export function isVisible(node) {
 }
 
 /**
+ * Whether a node can stay selected: anything still part of the town, people included (a person has a card of their
+ * own, though the graph and the lists show them as their household).
+ *
+ * @param {object} node - any node
+ * @returns {boolean} true if it can be selected
+ */
+export function isSelectable(node) {
+  return !node.gone;
+}
+
+/**
  * The node to draw or inspect for an id. Jobs, purchases, shipments and flows can name a business's production line
  * ('n12:kitchen'); the views show the business. A person shows as their household.
  *
@@ -128,21 +139,3 @@ export function relatedIds(node) {
 /** The colour token for each kind of edge. */
 export const EDGE_COLOR = { home: 'ink', work: 'c-wages', eat: 'c-spend', own: 'c-dividends', supply: 'c-supplies' };
 
-// how often a shipment sends a moving icon, by good (others: by how many units it carries)
-const GOOD_RATE = { shelter: 0.03, power: 0.05, water: 0.05, labour: 0.06 };
-
-/**
- * Whether a shipment sends a moving icon this time: a few of each kind, fewer when the town runs fast.
- *
- * @param {{good: string, units: number}} shipment - one of a round's shipments
- * @param {number} speed - rounds per second
- * @returns {boolean} true to draw it
- */
-export function shipmentShows(shipment, speed) {
-  let rate = GOOD_RATE[shipment.good];
-  if (rate == null) {
-    rate = Math.min(1, 0.2 + shipment.units / 4);
-  }
-  const chance = rate * Math.min(1, 4 / speed) * 1.2;
-  return Math.random() <= chance;
-}

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>city-game-exp</title>
-<meta name="claude:search" content="city-game-exp: a city-builder experiment in plain JavaScript. A small town's economy, simulated household by household in rounds, on a top-down tile map: households and homes, competing restaurants, cafés and groceries, farms, logging, workshops and utilities, trading with the outside world through the roads out. Click any building to see its numbers and the reasons for its decisions; a second tab shows the same economy as a graph.">
+<meta name="claude:search" content="city-game-exp: a city-builder experiment in plain JavaScript. A small town's economy, simulated household by household one day at a time, on a top-down tile map with people walking its streets: households and homes, competing restaurants, cafés and groceries, farms, logging, workshops and utilities, trading with the outside world through the roads out. Click any building to see its numbers and the reasons for its decisions; a second tab shows the same economy as a graph.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19,7 +19,7 @@
   --map-water:#8FC4E8; --map-water-edge:#72AED8; --map-forest:#86B571; --map-tree:#4F8B47;
   --map-field:#EBDB9E; --map-field-alt:#D9C47C; --map-rural-yard:#D6C79F;
   --map-building:#FFFFFF; --map-building-edge:#5B6B85; --map-home:#FCF1DC; --map-home-edge:#A9845A;
-  --map-label:#1F2633; --map-label-halo:rgba(255,255,255,.88); --map-select:#E0601E;
+  --map-label:#1F2633; --map-label-halo:rgba(255,255,255,.88); --map-select:#E0601E; --map-night:rgba(18,30,78,.3);
   --person-towork:#1F5FD0; --person-working:#24894F; --person-lunch:#E07A10; --person-shopping:#9B3FC4;
   --person-walking:#D2304A; --person-home:#667185; --person-edge:#FFFFFF;
   --shadow:0 10px 30px rgba(20,30,50,.18);
@@ -37,7 +37,7 @@
     --map-water:#1C4A6E; --map-water-edge:#24597F; --map-forest:#16301A; --map-tree:#2C6230;
     --map-field:#55502F; --map-field-alt:#464126; --map-rural-yard:#3D3829;
     --map-building:#1D2C44; --map-building-edge:#9DB8F0; --map-home:#2F2A22; --map-home-edge:#C9A26E;
-    --map-label:#E8EDF5; --map-label-halo:rgba(14,23,38,.9); --map-select:#FFB052;
+    --map-label:#E8EDF5; --map-label-halo:rgba(14,23,38,.9); --map-select:#FFB052; --map-night:rgba(2,6,20,.38);
     --person-towork:#7FB0FF; --person-working:#5FD08F; --person-lunch:#FFB052; --person-shopping:#D3A6FF;
     --person-walking:#FF8A9A; --person-home:#8E9BB0; --person-edge:#0E1726;
     --shadow:0 10px 30px rgba(0,0,0,.5);
@@ -53,7 +53,7 @@
   --map-water:#1C4A6E; --map-water-edge:#24597F; --map-forest:#16301A; --map-tree:#2C6230;
   --map-field:#55502F; --map-field-alt:#464126; --map-rural-yard:#3D3829;
   --map-building:#1D2C44; --map-building-edge:#9DB8F0; --map-home:#2F2A22; --map-home-edge:#C9A26E;
-  --map-label:#E8EDF5; --map-label-halo:rgba(14,23,38,.9); --map-select:#FFB052;
+  --map-label:#E8EDF5; --map-label-halo:rgba(14,23,38,.9); --map-select:#FFB052; --map-night:rgba(2,6,20,.38);
   --person-towork:#7FB0FF; --person-working:#5FD08F; --person-lunch:#FFB052; --person-shopping:#D3A6FF;
   --person-walking:#FF8A9A; --person-home:#8E9BB0; --person-edge:#0E1726;
   --shadow:0 10px 30px rgba(0,0,0,.5);
@@ -133,6 +133,7 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:manipulation}
 .map-legend .vk{display:inline-block;width:12px;height:8px;border-radius:2px;background:var(--pc);margin-right:4px;vertical-align:-.05em}
 .news-strip{position:absolute;left:10px;right:70px;top:8px;margin:0;font-size:.82rem;color:var(--text);background:color-mix(in srgb,var(--panel) 90%,transparent);border:1px solid var(--line);border-radius:8px;padding:3px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:3;width:fit-content;max-width:calc(100% - 80px)}
 .news-strip:empty{display:none}
+.street-paused{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);margin:0;font-size:.82rem;color:var(--text);background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--warn);border-radius:8px;padding:3px 10px;z-index:3;max-width:calc(100% - 24px);text-align:center}
 .news-strip .d{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:4px}
 .news-strip .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--muted);margin-right:6px;vertical-align:1px}
 .news-strip .dot.t-good{background:var(--good)} .news-strip .dot.t-bad{background:var(--bad)} .news-strip .dot.t-warn{background:var(--warn)}
@@ -349,6 +350,15 @@ ul.wk li.hiring .nm{color:var(--ink);font-weight:700;font-size:.84rem}
 ul.wk{list-style:none;margin:2px 0;padding:0 0 0 1.4em;font-size:.88rem}
 ul.wk li{display:grid;grid-template-columns:1.4em 1fr auto;gap:6px;align-items:center}
 ul.wk li .muted{white-space:nowrap;font-size:.8rem}
+table.stops td{font-size:.84rem;padding:2px 6px 2px 0;border-bottom:1px dashed var(--line)}
+table.stops td.t{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--muted);width:3.4em}
+table.stops tr.now td{font-weight:700}
+table.stops tr.now td.t{color:var(--ink)}
+table.stops tr.done td{color:var(--muted)}
+.stops-who{margin:10px 0 2px;font-size:.9rem}
+button.follow{font-size:.8rem;padding:2px 10px;border-radius:10px}
+button.follow[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
+.now-line{font-size:.95rem;margin:6px 0}
 .face{font-size:1rem}
 .new{font-size:.68rem;padding:0 4px;border-radius:6px;background:var(--good);color:var(--panel)}
 .pline b{font:400 1.35rem var(--hand);color:var(--ink)}
@@ -419,20 +429,20 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   <div class="clock">
     <button id="play" class="primary" aria-pressed="false"><span class="pi" aria-hidden="true">⏸</span><span class="pl">Pause</span></button>
     <div class="speeds" role="group" aria-label="Speed">
-      <button data-speed="1" aria-pressed="true" title="Standard speed: a round in 2 minutes">1×</button>
-      <button data-speed="4" aria-pressed="false" title="A round in 30 seconds">4×</button>
-      <button data-speed="16" aria-pressed="false" title="A round in 7½ seconds">16×</button>
-      <button data-speed="60" aria-pressed="false" title="A round in 2 seconds">60×</button>
-      <button data-speed="fast" aria-pressed="false" title="As many rounds a second as it can manage">Fast</button>
+      <button data-speed="0.5" aria-pressed="false" title="Half speed: one of the town's days in 4 real minutes; the streets' 24 hours in 48">½×</button>
+      <button data-speed="1" aria-pressed="true" title="Standard speed: one of the town's days in 2 real minutes; the streets' 24 hours in 24">1×</button>
+      <button data-speed="3" aria-pressed="false" title="One of the town's days in 40 seconds; the streets' 24 hours in 8 minutes">3×</button>
+      <button data-speed="veryFast" aria-pressed="false" title="As many of the town's days a second as it can manage; the streets pause">Very fast</button>
     </div>
-    <div class="time" aria-label="Round"><b id="s-round">Round 0</b><span id="s-progress">0% done</span></div>
+    <div class="time" title="The time of day on the streets: they show one typical day, on a loop."><b id="s-time">06:00</b><span id="s-time-note">on the streets</span></div>
+    <div class="time" title="The town's days: every household and business takes stock once a day. The streets show one typical day on a loop, and 12 of the town's days pass during it."><b id="s-round">Day 0</b><span id="s-progress">0% done</span></div>
   </div>
-  <div class="stats" aria-label="The town this round">
+  <div class="stats" aria-label="The town today">
     <div class="stat"><b id="s-pop">0</b><span>Households</span></div>
     <div class="stat"><b id="s-people">0</b><span>People</span></div>
     <div class="stat"><b id="s-unemp">0</b><span>Out of work</span></div>
     <div class="stat"><b id="s-money">$0</b><span>Money in town</span></div>
-    <div class="stat"><b id="s-net">$0</b><span>Net from outside, a round</span></div>
+    <div class="stat"><b id="s-net">$0</b><span>Net from outside, a day</span></div>
     <div class="stat"><b id="s-wb">0%</b><span>Average wellbeing</span></div>
     <div class="stat alarm" id="s-check-box" hidden><b id="s-check">error</b><span>Money check failed</span></div>
   </div>
@@ -489,6 +499,16 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     </section>
     <section class="flyout" id="fly-debug" aria-label="Debug" hidden>
       <h3>Debug</h3>
+      <h4>Frame rate</h4>
+      <p class="facts"><b id="debug-fps">–</b></p>
+      <label>Synthetic town, for measuring a big one <select id="synthetic-size">
+        <option value="1000">About 1,000 people</option>
+        <option value="5000" selected>About 5,000 people</option>
+        <option value="20000">About 20,000 people</option>
+      </select></label>
+      <button id="a-synthetic">Load it</button>
+      <p class="facts" id="synthetic-note">Replaces the town with a made-up grid town. A big one takes a few seconds to build.</p>
+      <h4>Actions</h4>
       <p class="facts" id="debug-target"></p>
       <div class="row"><button data-debug="close">Force close</button><button data-debug="addWorker">Add a worker</button></div>
       <h4>Outside market</h4>
@@ -499,6 +519,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       <div id="view-map" class="view-map" role="tabpanel" aria-labelledby="tab-map">
         <canvas id="map" tabindex="0" aria-label="Town map. Drag or use the arrow keys to pan; scroll, pinch or press + and − to zoom; 0 fits the village. Click a building to open its card. The Find tool lists everything."></canvas>
         <p id="news-strip" class="news-strip"></p>
+        <p id="street-paused" class="street-paused" hidden>Streets paused at Very fast: the town’s days run as fast as they can, and nobody walks.</p>
         <div class="map-zoom">
           <button id="zoom-in" aria-label="Zoom in">+</button>
           <button id="zoom-out" aria-label="Zoom out">−</button>
@@ -511,11 +532,13 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           <span class="lk"><span class="ln" style="border-color:var(--c-supplies)"></span>supply</span>
           <span class="lk"><span class="ln" style="border-color:var(--c-dividends);border-top-style:dashed"></span>owner</span>
           <span class="lk">◆ service (used when bought) · <span class="key-dot">●</span> goods (can be stored)</span>
+          <span class="lk">walking: <span class="pd" style="--pc:var(--person-towork)"></span>to work <span class="pd" style="--pc:var(--person-lunch)"></span>to eat <span class="pd" style="--pc:var(--person-shopping)"></span>to shop <span class="pd" style="--pc:var(--person-walking)"></span>home</span>
+          <span class="lk"><span class="vk" style="--pc:var(--c-supplies)"></span>truck</span>
         </div>
       </div>
       <div id="view-graph" class="view-graph" role="tabpanel" aria-labelledby="tab-graph" hidden>
         <canvas id="graph" aria-label="The town's economy as a graph. Use Find in the tools to open any node's card."></canvas>
-        <p class="graph-key">Each line is a relationship; moving icons are goods, marked by quality (− Poor, + Good, ++ Enhanced): ◆ service (used when bought) · <span class="key-dot">●</span> goods (can be stored). Tap anything to see its numbers.</p>
+        <p class="graph-key">Each line is a relationship; each moving icon is a truck trip of the street day, marked by quality (− Poor, + Good, ++ Enhanced): ◆ service (used when bought) · <span class="key-dot">●</span> goods (can be stored). Tap anything to see its numbers.</p>
       </div>
     </div>
   </div>
@@ -532,7 +555,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
 
   <section id="view-numbers" class="page" role="tabpanel" aria-labelledby="tab-numbers" hidden><div class="page-inner">
     <div class="twocol">
-      <div><h4>Recent rounds</h4><canvas id="chart"></canvas></div>
+      <div><h4>Recent days</h4><canvas id="chart"></canvas></div>
       <div><h4>Town news</h4><ul id="log"></ul></div>
     </div>
     <h2>All the numbers</h2>
@@ -542,11 +565,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
 
   <section id="view-how" class="page how" role="tabpanel" aria-labelledby="tab-how" hidden><div class="page-inner">
     <h2>How the model works</h2>
-    <p><b>Rounds.</b> The economy counts rounds. In each round every open business, every home building, every household and then the town itself is reviewed once, in that order: businesses in supply-chain order (a farm before the grocery it supplies), households in a shuffle that changes every round. Every amount is per round: a wage, a rent, what a household eats, what a line makes. At the standard speed a round takes 2 real minutes; the street day that shows a typical round on the map comes in the next stage.</p>
-    <p><b>A household's review.</b> It collects each working member's wage, pays a round's rent (or moves somewhere cheaper, or leaves: there is no debt for rent), draws this round's wants in whole units, buys power and water, then shops for everyone with one rule: every portion first at the cheapest, then the upgrade worth most per dollar while it beats the value of money. It scores everyone's needs and wellbeing, and decides about work, home and leaving town.</p>
-    <p><b>A business's review.</b> It closes the books on the round just ended (bills, exports of what the town left unsold, unsold services lost), sets each line's price (cost plus markup, up when sold out, down when under-used) and wage (raised while a job stays open, cut while losing money), hires or lays off, buys its inputs for the round from the best-value source, and makes the round's output, which is on sale until its next review. Deep in debt, it may close.</p>
+    <p><b>Days.</b> The economy counts days. In each day every open business, every home building, every household and then the town itself takes stock once, in that order: businesses in supply-chain order (a farm before the grocery it supplies), households in a shuffle that changes every day. Every amount is per day: a wage, a rent, what a household eats, what a line makes. At the standard speed one of the town's days takes 2 real minutes.</p>
+    <p><b>The streets.</b> The map shows one typical day on a loop, on its own clock: people walk to work, to lunch and to the shops and home again, and trucks carry goods between businesses and the roads out. At the standard speed the streets' 24 hours take 24 real minutes, so 12 of the town's days pass during one loop. Each trip is planned at the start of the streets' day from where the household works and shops. At Very fast the town's days run as fast as they can and the streets pause.</p>
+    <p><b>A household's review.</b> It collects each working member's wage, pays a day's rent (or moves somewhere cheaper, or leaves: there is no debt for rent), draws the day's wants in whole units, buys power and water, then shops for everyone with one rule: every portion first at the cheapest, then the upgrade worth most per dollar while it beats the value of money. It scores everyone's needs and wellbeing, and decides about work, home and leaving town.</p>
+    <p><b>A business's review.</b> It closes the books on the day just ended (bills, exports of what the town left unsold, unsold services lost), sets each line's price (cost plus markup, up when sold out, down when under-used) and wage (raised while a job stays open, cut while losing money), hires or lays off, buys its inputs for the day from the best-value source, and makes the day's output, which is on sale until its next review. Deep in debt, it may close.</p>
     <p><b>Homes.</b> Each home building has one condition. Its owner pays the upkeep if it can; unpaid upkeep wears the building down, and below thresholds it drops a quality level. An owner with the money repairs it. An owner from out of town spends on a building only what that building has earned.</p>
-    <p><b>The outside world.</b> Only businesses trade with the outside, through gateways where a road leaves town. Hauling goods to and from the gateway costs money, so the town imports dear and exports cheap, and local prices float in between. A gateway moves a limited number of truckloads a round, imports and exports together: a full road out holds exports back.</p>
+    <p><b>The outside world.</b> Only businesses trade with the outside, through gateways where a road leaves town. Hauling goods to and from the gateway costs money, so the town imports dear and exports cheap, and local prices float in between. A gateway moves a limited number of truckloads a day, imports and exports together: a full road out holds exports back.</p>
     <p><b>Travel.</b> For now the economy uses the walk along the roads: a place far away is less appealing, long trips lower contentment a little, a long commute makes a worker late, and a place with no road to it can't be reached at all.</p>
   </div></section>
 </main>

@@ -177,7 +177,7 @@ function userCostChain(card, line) {
     idleText = ` + ${priceText(idle)} idle`;
     idleTitle = ' (plus idle staff time: a utility pays a whole worker however little it sells)';
   }
-  const title = `Ideal cost at its own wage and today's prices ÷ its efficiency = its cost${idleTitle}; × (1 + markup) = its target price. The price moves towards the target a little each round.`;
+  const title = `Ideal cost at its own wage and today's prices ÷ its efficiency = its cost${idleTitle}; × (1 + markup) = its target price. The price moves towards the target a little each day.`;
   return `<span title="${title}">${link(line.id)}: ${priceText(ideal)} ÷ ${percentText(efficiency)}${idleText} = <b>${priceText(cost)}</b> × ${(1 + line.profile.markup).toFixed(2)} = ${priceText(target)} · price <b>${priceText(line.price)}</b></span>`;
 }
 
@@ -434,9 +434,9 @@ function tradeArrow(value) {
     return '<span class="muted">—</span>';
   }
   if (value > 0) {
-    return `<span title="imports ${shortNumber(value)} a round">← ${shortNumber(value)}</span>`;
+    return `<span title="imports ${shortNumber(value)} a day">← ${shortNumber(value)}</span>`;
   }
-  return `<span title="exports ${shortNumber(-value)} a round">${shortNumber(-value)} →</span>`;
+  return `<span title="exports ${shortNumber(-value)} a day">${shortNumber(-value)} →</span>`;
 }
 
 /**
@@ -480,7 +480,7 @@ export function renderPriceBoard() {
     if (localOnly) {
       localNote = '<small>local only: no outside trade</small>';
     }
-    html += `<div class="pg"><h5><span>${goodIcon(good)} ${GOODS[good].label} <small>${perUnit(good)}</small></span>${localNote}</h5><div class="pr ph"><span></span><span>in town</span><span title="What the town pays to import a unit: the outside price + haulage">outside sells</span><span title="What the town gets for exporting a unit: the outside price − haulage">outside pays</span><span>trade</span><span>recent rounds</span></div>`;
+    html += `<div class="pg"><h5><span>${goodIcon(good)} ${GOODS[good].label} <small>${perUnit(good)}</small></span>${localNote}</h5><div class="pr ph"><span></span><span>in town</span><span title="What the town pays to import a unit: the outside price + haulage">outside sells</span><span title="What the town gets for exporting a unit: the outside price − haulage">outside pays</span><span>trade</span><span>recent days</span></div>`;
     for (const quality of qualities) {
       const key = good + '|' + (quality || '');
       const row = latest[key];
@@ -603,7 +603,7 @@ export function outsideMarketHtml() {
   }).join('');
   return `<p class="muted">Outside price indices (1 is normal) and the level each drifts around; world events move the level, which recovers slowly.</p>
     <div class="wide"><table class="grid"><tr><th>Index</th><th>Now</th><th>Level</th></tr>${indexRows}</table></div>
-    <p class="muted">Truckloads through each gateway this round, imports and exports together.</p>
+    <p class="muted">Truckloads through each gateway today, imports and exports together.</p>
     <div class="wide"><table class="grid"><tr><th>Gateway</th><th>Trucks</th></tr>${gatewayRows}</table></div>`;
 }
 
@@ -705,26 +705,26 @@ function needsRows() {
     if (need.buying === 'home') {
       notes.push('met by the home they live in');
     } else if (need.buying === 'utility') {
-      notes.push('must-meet: bought each round from local utilities, then the network');
+      notes.push('must-meet: bought each day from local utilities, then the network');
     } else if (need.mustMeet) {
       notes.push('must-meet: bought in full first, as cheaply as possible');
     }
     if (need.unlock) {
-      notes.push(`unlocks after ${need.unlock.afterRounds} rounds in town, at ${money(need.unlock.minIncome)}+ a round, with the levels below met`);
+      notes.push(`unlocks after ${need.unlock.afterRounds} days in town, at ${money(need.unlock.minIncome)}+ a day, with the levels below met`);
     } else if (need.buying === 'shop' && !need.mustMeet) {
       notes.push('always on');
     }
     return [`${need.icon || ''} ${need.label}`, value, notes.join('; ')];
   });
   rows.push(['Value', 'weight × amount × curve(fill), fill = units × quality ÷ amount (at most 1)', 'the curve flattens as a need fills, so the first units count most']);
-  rows.push(['Trying it', `a new want starts at ${percentPrecise(EXPOSURE.start)} of its amount and grows ${percentPrecise(EXPOSURE.perUnit)} per Standard unit that person tries, up to full`, `starting households are settled: full strength, and count as ${UNLOCKING.startingRoundsInTown} rounds in town`]);
+  rows.push(['Trying it', `a new want starts at ${percentPrecise(EXPOSURE.start)} of its amount and grows ${percentPrecise(EXPOSURE.perUnit)} per Standard unit that person tries, up to full`, `starting households are settled: full strength, and count as ${UNLOCKING.startingRoundsInTown} days in town`]);
   rows.push(['Levels below met', `the always-on needs on each level below are had at least ${percentPrecise(UNLOCKING.levelsMetAt)} (smoothed)`, 'level 0 counts as met by basic wellbeing as a whole']);
   const contentmentNeeds = NEEDS.filter(need => need.feeds === 'contentment').map(needPhrase).join(', ');
   rows.push(['Contentment', `points from ${contentmentNeeds} ÷ the most they could be`, `a discontented household is up to ${percentPrecise(SETTINGS.migration.leaving.discontentBoost)} more likely to leave when out of work`]);
   for (const key of Object.keys(ATTITUDES)) {
     rows.push([`Liking for ${ATTITUDES[key].label}`, `town median ${percentPrecise(ATTITUDES[key].mean)}, spread ${ATTITUDES[key].spread}`, 'an attitude, each person’s own, drawn once']);
   }
-  rows.push(['Attitudes drift', `newcomers draw from ${percentPrecise(1 - CULTURE.residentsPull)} outside culture + ${percentPrecise(CULTURE.residentsPull)} the town's people`, `the outside culture drifts ${CULTURE.drift} a round (in log-odds), every 7 rounds, and is pulled back ${CULTURE.revert} of the gap; residents never change`]);
+  rows.push(['Attitudes drift', `newcomers draw from ${percentPrecise(1 - CULTURE.residentsPull)} outside culture + ${percentPrecise(CULTURE.residentsPull)} the town's people`, `the outside culture drifts ${CULTURE.drift} a day (in log-odds), every 7 days, and is pulled back ${CULTURE.revert} of the gap; residents never change`]);
   const eateries = Object.values(BUSINESS_TYPES).filter(entry => entry.lines.some(line => Object.keys(lineAdds(line)).length));
   const eateryText = eateries.map(function (entry) {
     const makes = entry.lines.map(function (line) {
@@ -792,7 +792,7 @@ export function renderSettings() {
   element.innerHTML =
     `<p class="muted">Every number here is read from <code>config/economy.jsonc</code>, <code>config/settings.jsonc</code>, <code>config/needs.jsonc</code>, <code>config/town.jsonc</code> and the building files in <code>config/buildings</code>.</p>`
     + `<h4>Quality levels</h4><div class="wide">${qualitiesTable}</div><p class="muted">Input quality factor in efficiency, by how far an input's quality is from the one the recipe expects:</p><div class="wide">${yieldTable}</div>`
-    + `<h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make in a round. Every business of a kind is set up the same.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Hours</th><th>Room (space · minutes a customer)</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Storage cap (it fills its store of inputs to this)</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${catalogueRows()}</table></div>`
+    + `<h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make in a day. Every business of a kind is set up the same.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Hours</th><th>Room (space · minutes a customer)</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Storage cap (it fills its store of inputs to this)</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${catalogueRows()}</table></div>`
     + `<h4>Recipes</h4><p class="muted">Every recipe is in the <b>Recipe book</b> on the Prices tab, searchable. Each line, labour included, is divided by efficiency.</p>`
     + settingsSection('Needs and wants (config/needs.jsonc), in order', needsRows())
     + settingsTables();
@@ -871,13 +871,13 @@ export function renderChart() {
  */
 export function renderLog() {
   const log = app.town.log;
-  const items = log.slice(0, 14).map(entry => `<li class="t-${entry.tone}"><span class="d">Round ${entry.round}</span> ${entry.msg}</li>`).join('');
+  const items = log.slice(0, 14).map(entry => `<li class="t-${entry.tone}"><span class="d">Day ${entry.round}</span> ${entry.msg}</li>`).join('');
   setHtml(document.querySelector('#log'), items);
   const strip = document.querySelector('#news-strip');
   if (strip) {
     let latest = '';
     if (log[0]) {
-      latest = `<span class="dot t-${log[0].tone}" aria-hidden="true"></span><span class="d">Round ${log[0].round}</span> ${log[0].msg}`;
+      latest = `<span class="dot t-${log[0].tone}" aria-hidden="true"></span><span class="d">Day ${log[0].round}</span> ${log[0].msg}`;
     }
     setHtml(strip, latest);
   }

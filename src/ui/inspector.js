@@ -1,11 +1,13 @@
-// inspector.js: The inspector's views, as HTML: a business (its money, then one block per production line), a
-// household (and its people), a home and the outside world. Every view has the same shape: name → one subtitle line →
+// inspector.js: The inspector's views, as HTML: a business (its money, then one block per production line, and who is
+// inside now), a household (its people and their stops today), a person (where they are going and why, their stops
+// today and their wants), a home and the outside world. Every view has the same shape: name → one subtitle line →
 // tabs (tabs.js), the first an Overview of key numbers → one status sentence → recent decisions, the others the
 // details. A view with only one natural section (a closed business, the outside world) has no tabs. The floating card
 // (card.js) shows them.
 //
-// The economy counts rounds: each business, home and household is reviewed once a round, so the views show the last
-// round's figures (a line's lastRound, a household's last shopping) and what is on sale or in stock now.
+// The economy counts rounds, and the page calls them days: each business, home and household is reviewed once a day,
+// so the views show the last day's figures (a line's lastRound, a household's last shopping) and what is on sale or in
+// stock now. Where people are comes from the street day (street-view.js), at the moment the map is drawing.
 
 import {
   BUSINESS_TYPES, GOODS, HOMES, HOME_TYPES, NEED_BY_KEY, ROLES, SETTINGS, SHOP_GOODS, WORLD, actions, affordableWage,
@@ -14,9 +16,9 @@ import {
   isExporter, isStorable, isUtilityGood, leaveChance, linesMaking, listByQuality, livingCost, maxWorkersOf,
   membersOf, outOfWorkCount, productOf, qualityIndex, recipeOf, repairCost, residentOf, residentsOf, staffOf,
   staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth, isMaterial,
-  isUtility, lateness, materialOf, staffWork,
+  isUtility, lateness, materialOf, staffWork, stopsToday,
 } from '../engine/index.js';
-import { app } from './state.js';
+import { app, streetsRunning } from './state.js';
 import {
   face, facts, goodBadge, goodIcon, goodIconWithMark, goodName, link, minutesText, money, nameOf, needBar,
   percentPrecise, percentText, plural, priceText, qualityChip, qualityName, shareColor, shortNumber, signedMoney,
@@ -25,6 +27,7 @@ import {
 import { isVisible } from './relations.js';
 import { selectById } from './selection.js';
 import { bindTabs, tabbedCard } from './tabs.js';
+import { clockText, doingText, insidePlaceNow, placeName, positionOfPerson, stayText } from './street-view.js';
 
 // a worker is "new" for this many rounds after starting
 const NEW_ROUNDS = 5;
@@ -78,7 +81,7 @@ function decisionList(node, show = 3) {
     if (row.price && row.count > 1) {
       text = `Price $${row.from} → $${row.price} a ${row.unit} (${row.count} changes)`;
     }
-    return `<li><span class="d">Round ${rounds}</span> ${text}</li>`;
+    return `<li><span class="d">Day ${rounds}</span> ${text}</li>`;
   }
   const top = rows.slice(0, show);
   const rest = rows.slice(show);
@@ -224,7 +227,7 @@ function roundLedger(node) {
     net -= payment.amount;
   }
   if (!rows.length) {
-    return '<p class="facts">No payments in the last round.</p>';
+    return '<p class="facts">No payments yesterday.</p>';
   }
   return `<table class="ledger">${rows.join('')}<tr class="net"><td>net</td><td></td><td class="num">${signedMoney(net)}</td></tr></table>`;
 }
@@ -284,9 +287,9 @@ function ringGauge(value, label, title, color) {
  */
 function roundsText(count) {
   if (count === 1) {
-    return '1 round';
+    return '1 day';
   }
-  return `${count} rounds`;
+  return `${count} days`;
 }
 
 /**
@@ -340,20 +343,20 @@ function businessStatus(business) {
     const closed = business.decisions.find(decision => /^Closed/.test(decision.text)) || {};
     let when = '';
     if (closed.round != null) {
-      when = `Round ${closed.round}: `;
+      when = `Day ${closed.round}: `;
     }
     return ['bad', `${when}${closed.text || 'Closed'}.`];
   }
   let tone = 'good';
-  let text = `Making ${money(business.profitEMA || 0)} a round`;
+  let text = `Making ${money(business.profitEMA || 0)} a day`;
   if (business.profitEMA < 0) {
     tone = 'bad';
-    text = `Losing ${money(-business.profitEMA)} a round`;
+    text = `Losing ${money(-business.profitEMA)} a day`;
   }
   text += ' (recent average)';
   if (business.cash < 0) {
     tone = 'bad';
-    text += `; ${money(-business.cash)} in debt, so a ${percentPrecise(closingChance(business))} chance a round of closing`;
+    text += `; ${money(-business.cash)} in debt, so a ${percentPrecise(closingChance(business))} chance a day of closing`;
   }
   const idle = business.lines.filter(line => !staffOf(town, line).length);
   if (idle.length === business.lines.length) {
@@ -382,7 +385,7 @@ function lineStatus(line) {
     if (isFinite(most)) {
       affordText = `, and can afford up to ${money(most)}`;
     }
-    return ['bad', `Idle: no ${roles}. Offers ${money(line.wage)} a round${affordText}; it keeps the job open.`];
+    return ['bad', `Idle: no ${roles}. Offers ${money(line.wage)} a day${affordText}; it keeps the job open.`];
   }
   let tone = 'good';
   if (line.profitEMA < 0) {
@@ -391,9 +394,9 @@ function lineStatus(line) {
   let profitText = '';
   if (line.business.lines.length > 1) {
     if (line.profitEMA < 0) {
-      profitText = `Losing ${money(-line.profitEMA)} a round.`;
+      profitText = `Losing ${money(-line.profitEMA)} a day.`;
     } else {
-      profitText = `Making ${money(line.profitEMA)} a round.`;
+      profitText = `Making ${money(line.profitEMA)} a day.`;
     }
   }
   let action = '';
@@ -407,7 +410,7 @@ function lineStatus(line) {
       if (line.vacantRounds >= wages.raiseAfterVacantRounds) {
         unfilled = ` (unfilled ${roundsText(line.vacantRounds)}; the offer rises ${percentPrecise(wages.raiseStep)} every ${roundsText(wages.raiseAfterVacantRounds)} nobody takes it)`;
       }
-      action = `Hiring ${open} at ${money(line.wage)} a round${unfilled}.`;
+      action = `Hiring ${open} at ${money(line.wage)} a day${unfilled}.`;
     } else {
       let who = roleName(line);
       if (open > 1) {
@@ -420,7 +423,7 @@ function lineStatus(line) {
   } else if (!isExporter(line)) {
     const rivals = linesMaking(town, product).filter(other => other.business !== line.business && other.quality === line.quality).length;
     if (isSoldOut(line)) {
-      action = `Sold out by about ${shortNumber(line.unmetEMA)} a round, so raising its price.`;
+      action = `Sold out by about ${shortNumber(line.unmetEMA)} a day, so raising its price.`;
     } else if (line.util != null && line.util < SETTINGS.pricing.underUsedBelow && rivals) {
       action = `Only ${percentText(line.util)} busy, so cutting its price.`;
     } else if (line.target && Math.abs(line.price / line.target - 1) > 0.01) {
@@ -476,16 +479,21 @@ function businessOverview(business) {
   if ((business.profitEMA || 0) < 0) {
     profitTone = 'bad';
   }
+  let insideCount = '—';
+  if (streetsRunning()) {
+    insideCount = String(insidePlaceNow(business.id).length);
+  }
   const keyNumbers = tiles([
     [money(business.cash), 'cash', cashTone],
-    [signedMoney(business.profitEMA || 0), 'profit a round', profitTone],
+    [signedMoney(business.profitEMA || 0), 'profit a day', profitTone],
     [`${staff}/${Math.max(staff, wanted)}`, 'staff / wanted'],
+    [insideCount, 'inside now'],
   ]);
   const statuses = business.lines.map(function (line) {
     const [lineTone, lineText] = lineStatus(line);
     const last = lastRoundOf(line);
     const good = productOf(line);
-    const sold = `${unitsOf(last.servedT || 0, good)} sold last round at ${priceText(line.price)}`;
+    const sold = `${unitsOf(last.servedT || 0, good)} sold yesterday at ${priceText(line.price)}`;
     return `<section class="lineblock">${lineHeading(line)}${facts([sold])}${statusLine(lineTone, lineText)}</section>`;
   }).join('');
   const decisions = decisionList(business, 4) || '<p class="facts">None yet.</p>';
@@ -569,7 +577,7 @@ function staffBlock(line) {
   }).join('');
   const hiringRows = [];
   for (let i = staff.length; i < wanted; i++) {
-    hiringRows.push(`<li class="hiring"><span class="face">🪧</span><span class="nm">Now hiring</span><span class="muted">${money(line.wage)} a round</span></li>`);
+    hiringRows.push(`<li class="hiring"><span class="face">🪧</span><span class="nm">Now hiring</span><span class="muted">${money(line.wage)} a day</span></li>`);
   }
   const recipe = recipeOf(line);
   const product = productOf(line);
@@ -578,7 +586,7 @@ function staffBlock(line) {
     const efficiency = line.eff ?? 1;
     const perWorker = efficiency / recipe.labour;
     const total = Math.min(staff.length * perWorker, line.profile.maxOutput);
-    perWorkerText = facts([`Each makes <b>${shortNumber(perWorker)}</b> ${plural(GOODS[product].unit)} a round at ${percentText(efficiency)} efficiency (${shortNumber(1 / recipe.labour)} at 100%) · ${staff.length} × ${shortNumber(perWorker)} = <b>${shortNumber(total)}</b> a round, before lateness`]);
+    perWorkerText = facts([`Each makes <b>${shortNumber(perWorker)}</b> ${plural(GOODS[product].unit)} a day at ${percentText(efficiency)} efficiency (${shortNumber(1 / recipe.labour)} at 100%) · ${staff.length} × ${shortNumber(perWorker)} = <b>${shortNumber(total)}</b> a day, before lateness`]);
   }
   let list = '';
   if (rows || hiringRows.length) {
@@ -588,7 +596,7 @@ function staffBlock(line) {
   if (wanted > staff.length) {
     slotsTitle += `; hiring ${wanted - staff.length}`;
   }
-  const wage = facts([`Wage ${money(line.wage)} a round · crew cap ${crewCap}`]);
+  const wage = facts([`Wage ${money(line.wage)} a day · crew cap ${crewCap}`]);
   return `<div class="staff"><span class="lab">👷 ${roleTitle(line)}</span><span class="slots" title="${slotsTitle}">${slots.join('')}</span><b>${staff.length}/${crewCap}</b></div>${wage}${list}${perWorkerText}`;
 }
 
@@ -608,7 +616,7 @@ function lineVisitors(line) {
   if ((last.unmetT || 0) > 0.05) {
     awayText = ` · <span class="bad">${shortNumber(last.unmetT)} turned away</span>`;
   }
-  const lines = [`Customers last round: <b>${unitsOf(last.servedT || 0, good)}</b> sold${awayText}`];
+  const lines = [`Customers yesterday: <b>${unitsOf(last.servedT || 0, good)}</b> sold${awayText}`];
   if (SHOP_GOODS.includes(good)) {
     let names = regulars.slice(0, 8).map(household => link(household.id)).join(', ');
     if (regulars.length > 8) {
@@ -644,7 +652,7 @@ function flowArrows(inputCount) {
  * @returns {string} the HTML
  */
 function efficiencyGauge(efficiency) {
-  const title = 'Efficiency: every input and worker-round a unit takes is divided by this. It is staff speed × the input quality factor.';
+  const title = 'Efficiency: every input and worker-day a unit takes is divided by this. It is staff speed × the input quality factor.';
   return ringGauge(efficiency, 'efficiency', title, shareColor(efficiency, 0.6));
 }
 
@@ -663,7 +671,7 @@ function efficiencyBreakdown(line) {
   if (staff.length) {
     faces = staff.map(worker => face(worker.wb)).join('');
   }
-  parts.push(`<span class="ef" title="Staff speed: each worker's wellbeing is the share of a worker-round they get done">${faces} <b>${percentText(speed)}</b></span>`);
+  parts.push(`<span class="ef" title="Staff speed: each worker's wellbeing is the share of a worker-day they get done">${faces} <b>${percentText(speed)}</b></span>`);
   const material = materialOf(recipeOf(line));
   const items = (line.ingredientFactors || []).filter(item => item.mostly);
   let worst = null;
@@ -747,14 +755,14 @@ function recipeFlow(line) {
     if (GOODS[good].unit === 'unit') {
       unitWord = '';
     }
-    let title = `${unitsOf(perUnitAmount, good)} of ${label} a ${GOODS[product].unit} × ${shortNumber(made)} · it had ${percentText(share)} of the round's planned use`;
+    let title = `${unitsOf(perUnitAmount, good)} of ${label} a ${GOODS[product].unit} × ${shortNumber(made)} · it had ${percentText(share)} of the day's planned use`;
     let shown = used;
     if (isUtilityGood(good)) {
       share = 1;
       const reading = meter[good];
       if (reading && reading.billed > 1e-9) {
         shown = reading.used;
-        title = `${shortNumber(reading.used)} of ${label} used by the building, ${shortNumber(reading.billed)} billed: the meter rounds up to whole units once a round`;
+        title = `${shortNumber(reading.used)} of ${label} used by the building, ${shortNumber(reading.billed)} billed: the meter rounds up to whole units once a day`;
         unitWord = `billed ${shortNumber(reading.billed)}`;
       }
     }
@@ -770,11 +778,11 @@ function recipeFlow(line) {
   }
   let shortText = '';
   if (shortages.length) {
-    shortText = `<p class="shortwhy">⚠️ Short of inputs: it had ${shortages.join(' · ')} of what the round's plan needed</p>`;
+    shortText = `<p class="shortwhy">⚠️ Short of inputs: it had ${shortages.join(' · ')} of what the day's plan needed</p>`;
   }
-  let madeWord = 'made last round';
+  let madeWord = 'made yesterday';
   if (!isStorable(product)) {
-    madeWord = 'sold last round (made to order)';
+    madeWord = 'sold yesterday (made to order)';
   }
   return `<div class="flow"><div class="ins">${boxes}</div>${flowArrows(inputs.length)}${efficiencyGauge(last.eff ?? 1)}<span class="fa1">→</span>
     <div class="ob" title="${madeWord}"><span class="ot">×${shortNumber(made)} ${goodBadge(product, null)}</span>${qualityChipHtml}<small>${madeWord}</small></div></div>
@@ -838,15 +846,15 @@ function capacityBar(line) {
   if (staff.length === 1) {
     staffWord = roleName(line);
   }
-  let planText = `Plans ${shortNumber(line.plan || 0)} this round for expected sales of ${shortNumber(expectedSales(line))}`;
+  let planText = `Plans ${shortNumber(line.plan || 0)} today for expected sales of ${shortNumber(expectedSales(line))}`;
   if (isExporter(line) && !isUtility(line) && line.exportPays !== false) {
-    planText = `Makes all it can this round: exporting pays (the gateway takes what the town doesn't buy)`;
+    planText = `Makes all it can today: exporting pays (the gateway takes what the town doesn't buy)`;
   } else if (isStorable(product)) {
     planText += ` and ${percentPrecise(SETTINGS.production.planMargin)} more, less the ${shortNumber(Math.max(0, (line.onSaleStart || 0) - (line.made || 0)))} it held, never past its store's ${shortNumber(storageCap(line.profile, product))}`;
   } else {
     planText += ` and ${percentPrecise(SETTINGS.production.planMargin)} more; ${shortNumber(unitsOnSale(line))} still on sale (what isn't sold by its next review is lost)`;
   }
-  return `<h4 class="lh">This round</h4><div class="cap"><div class="capbar" aria-hidden="true"><span class="now" style="width:${widthOf(couldMake)}%"></span><span class="made" style="width:${widthOf(put)}%"></span></div>
+  return `<h4 class="lh">Today</h4><div class="cap"><div class="capbar" aria-hidden="true"><span class="now" style="width:${widthOf(couldMake)}%"></span><span class="made" style="width:${widthOf(put)}%"></span></div>
     <div class="capkey"><span><i class="sw made"></i><b>${shortNumber(put)}</b> ${putWord}</span><span><i class="sw now"></i><b>${shortNumber(couldMake)}</b> could make <small>(${staff.length} ${staffWord})</small></span><span><i class="sw max"></i><b>${shortNumber(outputCap)}</b> output cap</span></div>
     ${chain}</div>${facts([planText])}`;
 }
@@ -926,7 +934,7 @@ function supplyDemand(line) {
   if (perIcon > 1) {
     perIconText = ` · each icon = ${perIcon}`;
   }
-  return `<h4 class="lh">Supply and demand <small class="muted">last round${perIconText}</small></h4>
+  return `<h4 class="lh">Supply and demand <small class="muted">yesterday${perIconText}</small></h4>
     <div class="sd"><div><div class="sdh">Supply</div><div class="icons">${unitIcons.join('') || none}</div><div class="sdb">${supplyNotes.join(' · ')}</div></div>
     <div><div class="sdh">Demand</div><div class="icons">${people.join('') || none}</div><div class="sdb">${demandNotes.join(' · ')}</div></div></div>`;
 }
@@ -951,7 +959,7 @@ function lineWorkers(line) {
 function lineProduction(line) {
   let lastRound = '';
   if (line.lastRound) {
-    lastRound = `<h4 class="lh">Last round</h4>${recipeFlow(line)}`;
+    lastRound = `<h4 class="lh">Yesterday</h4>${recipeFlow(line)}`;
   }
   return lastRound + capacityBar(line) + supplyDemand(line);
 }
@@ -972,11 +980,11 @@ function priceLine(line) {
   }
   const rounds = Math.max(1, history.length - 1);
   const change = line.price / before - 1;
-  let arrow = `<span class="muted" title="steady over ${rounds} rounds">→</span>`;
+  let arrow = `<span class="muted" title="steady over ${rounds} days">→</span>`;
   if (change >= 0.01) {
-    arrow = `<span class="up" title="+${percentText(change)} over ${rounds} rounds">⇧</span>`;
+    arrow = `<span class="up" title="+${percentText(change)} over ${rounds} days">⇧</span>`;
   } else if (change <= -0.01) {
-    arrow = `<span class="dn" title="−${percentText(-change)} over ${rounds} rounds">⇩</span>`;
+    arrow = `<span class="dn" title="−${percentText(-change)} over ${rounds} days">⇩</span>`;
   }
   let exportText = '';
   if (isExporter(line)) {
@@ -995,7 +1003,7 @@ function priceLine(line) {
   if (isFinite(most)) {
     affordText = `; it could afford up to ${money(most)}`;
   }
-  lines.push(`Wage ${money(line.wage)} a round${affordText}`);
+  lines.push(`Wage ${money(line.wage)} a day${affordText}`);
   return `<div class="pline"><span class="lab">Price</span><b>${priceText(line.price)}</b><span>/ ${goodIconWithMark(product, line.quality)}</span>${arrow}${exportText}</div>` + facts(lines);
 }
 
@@ -1094,9 +1102,9 @@ function lineLedger(line) {
   rows.push(`<tr class="net"><td>net</td><td></td><td class="num">${signedMoney(net)}</td></tr>`);
   let note = '';
   if (line.business.lines.length > 1) {
-    note = facts([`This line's profit: ${signedMoney(line.profitEMA || 0)} a round (recent average)`]);
+    note = facts([`This line's profit: ${signedMoney(line.profitEMA || 0)} a day (recent average)`]);
   }
-  return `<h4 class="lh">Last round</h4><table class="ledger">${rows.join('')}</table>${note}`;
+  return `<h4 class="lh">Yesterday</h4><table class="ledger">${rows.join('')}</table>${note}`;
 }
 
 /**
@@ -1168,7 +1176,7 @@ function lineStock(line) {
     if (isUtilityGood(good) || !isStorable(good)) {
       continue;
     }
-    kept.push(storeRows(`${goodBadge(good, null)} ${GOODS[good].label} <small class="muted">(input)</small>`, 'An input: it fills its store each round, so what’s left after the round is its cap', good, line.inputStock, storageCap(line.profile, good)));
+    kept.push(storeRows(`${goodBadge(good, null)} ${GOODS[good].label} <small class="muted">(input)</small>`, 'An input: it fills its store each day, so what’s left after the day is its cap', good, line.inputStock, storageCap(line.profile, good)));
   }
   let keptHtml = '';
   if (kept.length) {
@@ -1176,15 +1184,15 @@ function lineStock(line) {
   }
   const notes = [];
   if (!isStorable(product)) {
-    notes.push(`Keeps no ${GOODS[product].label.toLowerCase()}: a service, made to order (${shortNumber(unitsOnSale(line))} still on sale this round).`);
+    notes.push(`Keeps no ${GOODS[product].label.toLowerCase()}: a service, made to order (${shortNumber(unitsOnSale(line))} still on sale today).`);
   }
   if (kept.length > (isStorable(product) ? 1 : 0)) {
-    notes.push('Each round it buys its inputs for the round and fills its store, so what’s left after the round is its building’s storage cap.');
+    notes.push('Each day it buys its inputs for the day and fills its store, so what’s left after the day is its building’s storage cap.');
   }
   if (line.qualityChangeLoss) {
     const loss = line.qualityChangeLoss;
     const parts = loss.parts.map(part => `${shortNumber(part.units)} ${goodName(part.good, part.quality)}`);
-    notes.push(`Round ${loss.round}: changed from ${qualityName(loss.from)} to ${qualityName(loss.to)} and threw away ${parts.join(', ') || 'nothing'}.`);
+    notes.push(`Day ${loss.round}: changed from ${qualityName(loss.from)} to ${qualityName(loss.to)} and threw away ${parts.join(', ') || 'nothing'}.`);
   }
 
   // last round's goods
@@ -1220,7 +1228,7 @@ function lineStock(line) {
   }
   let lastHtml = '';
   if (rows.length) {
-    lastHtml = `<h4 class="lh">Last round</h4><table class="ledger stock">${rows.join('')}</table>`;
+    lastHtml = `<h4 class="lh">Yesterday</h4><table class="ledger stock">${rows.join('')}</table>`;
   }
   return `<h4 class="lh">In store now</h4>${keptHtml}${facts(notes)}${lastHtml}`;
 }
@@ -1234,12 +1242,12 @@ function lineStock(line) {
 function moneyBlock(business) {
   const keyNumbers = tiles([
     [money(business.cash), 'cash'],
-    [signedMoney(business.profitT || 0), 'profit last round'],
+    [signedMoney(business.profitT || 0), 'profit yesterday'],
     [signedMoney(business.profitEMA || 0), 'recent average'],
   ]);
   const owner = business.owner === 'world' ? 'an outside company' : nameOf(business.owner);
-  const note = facts([`Pays ${percentPrecise(SETTINGS.dividends.share)} of its cash above ${money(SETTINGS.dividends.buffer)} to its owner (${owner}) each round. Inputs bought and not used yet count as stock, not cost.`]);
-  return keyNumbers + note + '<h4 class="lh">Last round</h4>' + roundLedger(business);
+  const note = facts([`Pays ${percentPrecise(SETTINGS.dividends.share)} of its cash above ${money(SETTINGS.dividends.buffer)} to its owner (${owner}) each day. Inputs bought and not used yet count as stock, not cost.`]);
+  return keyNumbers + note + '<h4 class="lh">Yesterday</h4>' + roundLedger(business);
 }
 
 /**
@@ -1283,7 +1291,7 @@ function renderBusiness(business) {
       key: 'people',
       label: 'Workers + Visitors',
       render: function () {
-        return lineSections(business, line => lineWorkers(line) + lineVisitors(line));
+        return insideNowBlock(business.id) + lineSections(business, line => lineWorkers(line) + lineVisitors(line));
       },
     },
     {
@@ -1308,6 +1316,218 @@ function renderBusiness(business) {
       },
     },
   ]);
+}
+
+// ----- The street day --------------------------------------------------------------------------------------------------
+
+// the most people the "Inside now" list names before "and N more"
+const INSIDE_NAMES = 12;
+
+/**
+ * Who is inside a building now, and why: how many for each reason, then their names (each a link to their card).
+ *
+ * @param {string} placeId - the building's id
+ * @returns {string} the HTML
+ */
+function insideNowBlock(placeId) {
+  const heading = `<h3>Inside now <small class="muted">${clockText(app.streetTime)} on the streets</small></h3>`;
+  if (!streetsRunning()) {
+    return heading + '<p class="facts">Nobody: the streets are paused at Very fast.</p>';
+  }
+  const inside = insidePlaceNow(placeId);
+  if (!inside.length) {
+    return heading + '<p class="facts">Nobody.</p>';
+  }
+  const byReason = new Map();
+  for (const entry of inside) {
+    const reason = stayText(entry.position.purpose);
+    byReason.set(reason, (byReason.get(reason) || 0) + 1);
+  }
+  const counts = [...byReason].map(([reason, count]) => `<b>${count}</b> ${reason}`).join(' · ');
+  const names = inside.slice(0, INSIDE_NAMES).map(function (entry) {
+    return `<li>${link(entry.person.id)} <span class="muted">${stayText(entry.position.purpose)}</span></li>`;
+  }).join('');
+  let more = '';
+  if (inside.length > INSIDE_NAMES) {
+    more = `<p class="facts">and ${inside.length - INSIDE_NAMES} more</p>`;
+  }
+  return `${heading}<p class="facts">${counts}</p><ul class="dec">${names}</ul>${more}`;
+}
+
+/**
+ * A place on the street as a link to its card, or "the road out".
+ *
+ * @param {string} placeId - a building's or gateway's id
+ * @returns {string} the HTML
+ */
+function placeLink(placeId) {
+  const node = app.town.byId[placeId];
+  if (!node) {
+    return placeName(placeId);
+  }
+  return link(placeId);
+}
+
+/**
+ * What a stop is for, in a word or two, with how long they stay: "work, until 17:00", "lunch, until 12:45", "home".
+ *
+ * @param {Stop} stop - the stop
+ * @returns {string} the text
+ */
+function stopPurposeText(stop) {
+  const words = { work: 'work', lunch: 'lunch', groceries: 'groceries', coffee: 'a coffee', shopping: 'shopping', home: 'home for the night' };
+  const what = words[stop.purpose] || stop.purpose;
+  if (stop.leaveAt == null) {
+    return what;
+  }
+  return `${what}, until ${clockText(stop.leaveAt)}`;
+}
+
+/**
+ * A person's stops today, one row each: when they get there, where (a link) and what for. The stop they are walking to
+ * or at now is in bold; stops they have left are faded.
+ *
+ * @param {Person} person - the person
+ * @returns {string} the HTML
+ */
+function stopsTable(person) {
+  if (!streetsRunning()) {
+    return '<p class="facts">The streets are paused at Very fast.</p>';
+  }
+  const stops = stopsToday(app.town, person.id);
+  if (!stops.length) {
+    return '<p class="facts">At home all day today.</p>';
+  }
+  const now = app.streetTime;
+  const rows = stops.map(function (stop) {
+    let state = '';
+    if (stop.leaveAt != null && now >= stop.leaveAt) {
+      state = 'done';
+    } else if (now >= stop.setOffAt) {
+      state = 'now';
+    }
+    const walk = `sets off ${clockText(stop.setOffAt)}, a ${minutesText(stop.minutes)} walk`;
+    return `<tr class="${state}"><td class="t" title="${walk}">${clockText(stop.arriveAt)}</td><td>${placeLink(stop.place)}</td><td class="muted">${stopPurposeText(stop)}</td></tr>`;
+  }).join('');
+  return `<table class="stops">${rows}</table>`;
+}
+
+/**
+ * What a person is doing now, in a sentence, with links to the places.
+ *
+ * @param {Person} person - the person
+ * @returns {string} the HTML
+ */
+function nowText(person) {
+  const position = positionOfPerson(person);
+  if (!position) {
+    return 'The streets are paused at Very fast.';
+  }
+  const doing = doingText(position, placeLink);
+  return `${doing.charAt(0).toUpperCase()}${doing.slice(1)}.`;
+}
+
+// ----- People ----------------------------------------------------------------------------------------------------------
+
+/**
+ * A person's own wants in their household's last day: each want, how much, and whether it was met.
+ *
+ * @param {Person} person - the person
+ * @returns {string} the HTML
+ */
+function personWants(person) {
+  const town = app.town;
+  const household = town.byId[person.household];
+  const shopping = household && household.shopping;
+  if (!shopping || !shopping.wants) {
+    return '<p class="facts">Nothing yet: their household hasn’t been reviewed.</p>';
+  }
+  const own = shopping.wants.filter(want => want.person === person.id && want.on && (want.amount > 1e-6 || want.rate > 1e-6));
+  let rows = own.map(wantRow).join('');
+  if (!rows) {
+    rows = '<tr><td colspan="4" class="muted">No wants of their own yesterday.</td></tr>';
+  }
+  const shared = facts([`Home, power and water are shared with everyone living there: see ${link(household.id)}.`]);
+  return `<h3>Wants <small class="muted">yesterday · contentment ${percentText(person.contentmentToday ?? 1)}</small></h3><table class="ledger wants">${rows}</table>${shared}`;
+}
+
+/**
+ * The view of a person: where they are going and why (or where they are), their stops today, their own wants, and a
+ * toggle that keeps the map centred on them.
+ *
+ * @param {Person} person - the person
+ * @returns {string} the HTML
+ */
+function renderPerson(person) {
+  const town = app.town;
+  const household = town.byId[person.household];
+  const following = app.following === person.id;
+  let followLabel = 'Follow';
+  if (following) {
+    followLabel = 'Following';
+  }
+  const follow = `<button class="follow" data-follow="${person.id}" aria-pressed="${following}" title="Keep the map centred on ${person.name}; panning the map stops it">${followLabel}</button>`;
+  let work = `looking for work (${roundsText(person.roundsLooking || 0)})`;
+  let wageTile = ['—', 'out of work'];
+  let commuteTile = ['—', 'commute'];
+  if (person.job) {
+    const line = town.byId[person.job];
+    work = `${roleName(line)} at ${link(line.business.id)}`;
+    wageTile = [money(line.wage), 'wage a day'];
+    const commute = commuteMinutes(town, person);
+    if (Number.isFinite(commute)) {
+      commuteTile = [minutesText(commute), 'commute'];
+    } else {
+      commuteTile = ['—', 'can’t get to work'];
+    }
+  }
+  let householdText = 'no household';
+  if (household) {
+    householdText = `household ${link(household.id)}`;
+  }
+  const header = `<h2><span class="em">🧍</span>${person.name} ${follow}</h2><p class="sub">${work} · ${householdText}</p>`;
+  let wellbeingTone = 'bad';
+  if ((person.wb ?? 1) >= 0.8) {
+    wellbeingTone = 'good';
+  } else if ((person.wb ?? 1) >= 0.6) {
+    wellbeingTone = '';
+  }
+  const keyNumbers = tiles([
+    [percentText(person.wb ?? 1), 'wellbeing', wellbeingTone],
+    [percentText(person.contentmentToday ?? 1), 'contentment'],
+    wageTile,
+    commuteTile,
+  ]);
+  return tabbedCard('person', header, [
+    {
+      key: 'today',
+      label: 'Today',
+      render: function () {
+        const now = `<p class="now-line"><span class="muted">${clockText(app.streetTime)}</span> ${nowText(person)}</p>`;
+        return keyNumbers + now + '<h3>Stops today</h3>' + stopsTable(person);
+      },
+    },
+    {
+      key: 'wants',
+      label: 'Wants',
+      render: function () {
+        return personWants(person);
+      },
+    },
+  ]);
+}
+
+/**
+ * Each of a household's people and their stops today.
+ *
+ * @param {Household} household - the household
+ * @returns {string} the HTML
+ */
+function householdStops(household) {
+  const town = app.town;
+  return membersOf(town, household).map(function (person) {
+    return `<p class="stops-who"><b>${link(person.id)}</b> <span class="muted">· ${nowText(person)}</span></p>${stopsTable(person)}`;
+  }).join('');
 }
 
 // ----- Households ------------------------------------------------------------------------------------------------------
@@ -1359,11 +1579,11 @@ function moneyBar(household) {
   }
   const bar = segments.map(part => `<span style="width:${part.value / whole * 100}%;background:${part.color}" title="${part.key}: ${money(part.value)}"></span>`).join('');
   const key = segments.map(part => `<span>${part.icon} <b>${money(part.value)}</b> ${part.key}</span>`).join('');
-  let earnsText = `Earned ${money(earn)} last round (income averages ${money(household.incomeEMA || 0)} a round)`;
+  let earnsText = `Earned ${money(earn)} yesterday (income averages ${money(household.incomeEMA || 0)} a day)`;
   if (spent > earn + 0.5) {
     earnsText += ` · spent ${money(spent - earn)} more than it earned`;
   }
-  return `<h3>Where the money went <small class="muted">last round</small></h3>
+  return `<h3>Where the money went <small class="muted">yesterday</small></h3>
     <div class="mbar">${bar}</div>
     <div class="capkey">${key}</div>
     <p class="facts">${earnsText}</p>`;
@@ -1378,12 +1598,12 @@ function moneyBar(household) {
  */
 function wantAmount(want, value) {
   if (want.rate != null) {
-    return `${shortNumber(value)} this round`;
+    return `${shortNumber(value)} that day`;
   }
   if (want.per === 'week') {
     return `${shortNumber(value)} a week`;
   }
-  return `${shortNumber(value)} a round`;
+  return `${shortNumber(value)} a day`;
 }
 
 /**
@@ -1419,7 +1639,7 @@ function wantRow(want) {
     notes.push(`${percentText(want.quality)} quality`);
   }
   if (need.unlock && want.unlocked != null && want.unlocked > 0) {
-    notes.push(`since round ${want.unlocked}`);
+    notes.push(`since day ${want.unlocked}`);
   }
   if (need.unlock && want.strength < 0.999) {
     notes.push(`${percentText(want.strength)} strength (grows as they try it)`);
@@ -1429,11 +1649,11 @@ function wantRow(want) {
   if (want.amount > 1e-6) {
     [markClass, mark] = wantMark(want);
   } else {
-    notes.push('not this round');
+    notes.push('not that day');
   }
   let rate = '';
   if (want.rate != null && Math.abs(want.rate - want.amount) > 1e-6) {
-    rate = ` <small class="muted" title="Wanted on average; each round's amount is drawn from it in whole units">(${shortNumber(want.rate)} a round on average)</small>`;
+    rate = ` <small class="muted" title="Wanted on average; each day's amount is drawn from it in whole units">(${shortNumber(want.rate)} a day on average)</small>`;
   }
   return `<tr><td title="${countsInWords(need)} · ${amountInWords(need)}">${need.icon || ''} ${want.label}</td><td>${wantAmount(want, want.amount)}${rate}</td><td class="${markClass}">${mark}</td><td class="muted">${notes.join(' · ')}</td></tr>`;
 }
@@ -1461,7 +1681,7 @@ function homeNeedRows(household) {
       note = `${priceText(town.svcPrice[need.goods[0]] || 0)} each`;
     }
     const [markClass, mark] = wantMark(entry);
-    return `<tr><td title="${amountInWords(need)}">${need.icon || ''} ${entry.label}</td><td>${shortNumber(entry.amount)} a round</td><td class="${markClass}">${mark}</td><td class="muted">${note}</td></tr>`;
+    return `<tr><td title="${amountInWords(need)}">${need.icon || ''} ${entry.label}</td><td>${shortNumber(entry.amount)} a day</td><td class="${markClass}">${mark}</td><td class="muted">${note}</td></tr>`;
   }).join('');
 }
 
@@ -1481,7 +1701,7 @@ function wantsBlock(household) {
   let rows = '';
   for (const person of membersOf(town, household)) {
     const own = shopping.wants.filter(want => want.person === person.id && want.on && (want.amount > 1e-6 || want.rate > 1e-6));
-    rows += `<tr><td colspan="4"><b>${person.name}</b> <small class="muted">contentment ${percentText(person.contentmentToday ?? 1)}</small></td></tr>`;
+    rows += `<tr><td colspan="4"><b>${link(person.id)}</b> <small class="muted">contentment ${percentText(person.contentmentToday ?? 1)}</small></td></tr>`;
     rows += own.map(wantRow).join('');
   }
   rows += '<tr><td colspan="4"><b>Home</b> <small class="muted">shared by everyone living there</small></td></tr>';
@@ -1502,7 +1722,7 @@ function wantsBlock(household) {
       waits.push(`after ${roundsText(rounds)} more here`);
     }
     if ((household.incomeEMA || 0) < unlock.minIncome) {
-      waits.push(`once earning ${money(unlock.minIncome)} a round`);
+      waits.push(`once earning ${money(unlock.minIncome)} a day`);
     }
     return `${need.label} (${waits.join(', ') || 'once the needs below are reliably met'})`;
   });
@@ -1510,7 +1730,7 @@ function wantsBlock(household) {
   if (later.length) {
     laterText = `<p class="facts">Not yet: ${later.join(' · ')}</p>`;
   }
-  return `<h3>Wants <small class="muted">last round · contentment ${percentText(household.contentmentToday ?? 1)}</small></h3><table class="ledger wants">${rows}</table>${laterText}`;
+  return `<h3>Wants <small class="muted">yesterday · contentment ${percentText(household.contentmentToday ?? 1)}</small></h3><table class="ledger wants">${rows}</table>${laterText}`;
 }
 
 /**
@@ -1530,7 +1750,7 @@ function wentWithoutText(household) {
     const need = NEED_BY_KEY[entry.need];
     return `${person ? person.name : 'someone'} had ${shortNumber(entry.got)} of ${shortNumber(entry.amount)} ${need.unit ? plural(need.unit) : need.label.toLowerCase()} (${entry.why})`;
   });
-  return `Went without last round: ${parts.join('; ')}.`;
+  return `Went without yesterday: ${parts.join('; ')}.`;
 }
 
 /**
@@ -1563,7 +1783,7 @@ function householdStatus(household, basics) {
     }
     const grace = SETTINGS.migration.leaving.graceRounds - (household.unempRounds || 0);
     const rounds = Math.round(wealth(household) / livingCost(household));
-    let leaving = `A ${percentPrecise(leaveChance(household))} chance a round of leaving town`;
+    let leaving = `A ${percentPrecise(leaveChance(household))} chance a day of leaving town`;
     if (grace > 0) {
       leaving = `Starts thinking of leaving town in ${roundsText(grace)}`;
     }
@@ -1579,7 +1799,7 @@ function householdStatus(household, basics) {
     }
     const sorted = basics.slice().sort((a, b) => basicLevel(a) - basicLevel(b));
     const lowest = sorted[0];
-    return [tone, `Short on ${NEED_BY_KEY[lowest.key].label.toLowerCase()} (${percentText(basicLevel(lowest))} met last round).`];
+    return [tone, `Short on ${NEED_BY_KEY[lowest.key].label.toLowerCase()} (${percentText(basicLevel(lowest))} met yesterday).`];
   }
   return ['good', ''];
 }
@@ -1605,7 +1825,7 @@ function basicNeedBars(household, basics) {
       if (home.units.length > 1) {
         where = `${link(home.id)} ${unitName(home, unit).toLowerCase()}`;
       }
-      let note = `${where}, ${qualityName(home.quality)}, ${priceText(unitRent(home, unit))} a round`;
+      let note = `${where}, ${qualityName(home.quality)}, ${priceText(unitRent(home, unit))} a day`;
       if (home.tenure === 'own') {
         note = `own house, ${qualityName(home.quality)}`;
       }
@@ -1626,7 +1846,7 @@ function basicNeedBars(household, basics) {
         return `${shortNumber(purchase.units)} ${goodIconWithMark(purchase.good, purchase.quality)} ${partyLink(purchase.id)}`;
       });
       const budget = (shopping.budget || {}).total || 0;
-      html += needBar(need.icon || '', need.label, basicLevel(entry), `${parts.join(' + ') || 'nothing'} · ${priceText(budget)} budget · ${shortNumber(entry.amount)} a round`);
+      html += needBar(need.icon || '', need.label, basicLevel(entry), `${parts.join(' + ') || 'nothing'} · ${priceText(budget)} budget · ${shortNumber(entry.amount)} a day`);
     } else if (need.buying === 'utility') {
       const met = needs[entry.key] || { units: 0 };
       let note = `${shortNumber(met.units)} of ${shortNumber(entry.amount)} units`;
@@ -1657,9 +1877,9 @@ function membersBlock(household) {
       if (Number.isFinite(commute)) {
         commuteText = `${minutesText(commute)} commute`;
       }
-      work = `${roleName(line)} at ${link(line.business.id)} · ${money(line.wage)} a round · ${commuteText}`;
+      work = `${roleName(line)} at ${link(line.business.id)} · ${money(line.wage)} a day · ${commuteText}`;
     }
-    return `<li><span class="face" title="wellbeing ${percentText(person.wb)}">${face(person.wb)}</span><span class="nm">${person.name}</span><span class="muted">${work} · wellbeing ${percentText(person.wb)}</span></li>`;
+    return `<li><span class="face" title="wellbeing ${percentText(person.wb)}">${face(person.wb)}</span><span class="nm">${link(person.id)}</span><span class="muted">${work} · wellbeing ${percentText(person.wb)}</span></li>`;
   }).join('');
   const places = [];
   for (const id of Object.values(household.usedMost || {})) {
@@ -1741,7 +1961,7 @@ function renderHousehold(household) {
   }
   let wageTile = ['—', 'out of work'];
   if (workers.length) {
-    wageTile = [money(householdWages(town, household)), 'wages a round'];
+    wageTile = [money(householdWages(town, household)), 'wages a day'];
   }
   let savingsLabel = 'cash and savings';
   if (household.bank > 1) {
@@ -1771,6 +1991,13 @@ function renderHousehold(household) {
       },
     },
     {
+      key: 'today',
+      label: 'Today',
+      render: function () {
+        return `<h3>Stops today <small class="muted">${clockText(app.streetTime)} on the streets</small></h3>` + householdStops(household);
+      },
+    },
+    {
       key: 'wants',
       label: 'Needs & wants',
       render: function () {
@@ -1781,7 +2008,7 @@ function renderHousehold(household) {
       key: 'money',
       label: 'Money',
       render: function () {
-        return moneyBar(household) + '<h4 class="lh">Last round</h4>' + roundLedger(household);
+        return moneyBar(household) + '<h4 class="lh">Yesterday</h4>' + roundLedger(household);
       },
     },
   ]);
@@ -1815,7 +2042,7 @@ function homeStatus(home) {
   let tone = 'good';
   if (home.upkeepPaid === false) {
     tone = 'bad';
-    parts.push('Its upkeep wasn’t paid last round, so it is wearing down');
+    parts.push('Its upkeep wasn’t paid yesterday, so it is wearing down');
     const next = HOMES.qualityDrops.filter(threshold => home.condition >= threshold - 1e-12).sort((a, b) => b - a)[0];
     if (next != null && qualityIndex(home.quality) > 0) {
       const rounds = Math.ceil((home.condition - next) / SETTINGS.homes.decayPerRound);
@@ -1850,7 +2077,7 @@ function unitsBlock(home) {
     }
     let rent = '';
     if (home.tenure === 'rent') {
-      rent = ` · ${priceText(unitRent(home, unit))} a round`;
+      rent = ` · ${priceText(unitRent(home, unit))} a day`;
     }
     return `<tr><td>${unitName(home, unit)}</td><td>${unit.bedrooms} bedroom${unit.bedrooms === 1 ? '' : 's'}${rent}</td><td>${who}</td></tr>`;
   });
@@ -1867,7 +2094,7 @@ function unitsBlock(home) {
 function homeCostBlock(home) {
   const town = app.town;
   const lines = [
-    `Upkeep ${priceText(buildingUpkeep(home))} a round for the building (by the quality it was built to, ${qualityName(home.built)})`,
+    `Upkeep ${priceText(buildingUpkeep(home))} a day for the building (by the quality it was built to, ${qualityName(home.built)})`,
     `A repair back to 100% would cost ${money(repairCost(home))} now`,
   ];
   if (home.landlord === 'world') {
@@ -1889,10 +2116,10 @@ function homeCostBlock(home) {
     if (home.tenure === 'rent') {
       rent = `rent ${priceText(unitRent(home, unit))}, `;
     }
-    lines.push(`${who}: ${rent}uses ${useText} a round; ${priceText(homeCostARound(town, home, unit))} a round with bills`);
+    lines.push(`${who}: ${rent}uses ${useText} a day; ${priceText(homeCostARound(town, home, unit))} a day with bills`);
   }
   if (home.tenure === 'rent') {
-    lines.push(`Rent collected ${money(home.revEMA || 0)} a round − upkeep ${money(home.upkeepT || 0)} = ${signedMoney(home.profitEMA || 0)} (recent average)`);
+    lines.push(`Rent collected ${money(home.revEMA || 0)} a day − upkeep ${money(home.upkeepT || 0)} = ${signedMoney(home.profitEMA || 0)} (recent average)`);
     if (home.priceWhy) {
       lines.push(`Rent: ${home.priceWhy.toLowerCase()}`);
     }
@@ -1939,14 +2166,14 @@ function renderHome(home) {
   if (home.tenure === 'own') {
     keyNumbers = tiles([
       conditionTile,
-      [priceText(buildingUpkeep(home)), 'upkeep a round'],
+      [priceText(buildingUpkeep(home)), 'upkeep a day'],
     ]);
   } else {
     keyNumbers = tiles([
-      [priceText(home.price || 0), 'rent a round'],
+      [priceText(home.price || 0), 'rent a day'],
       [`${occupants.length}/${home.cap}`, 'occupied'],
       conditionTile,
-      [signedMoney(home.profitEMA || 0), 'a round to its owner'],
+      [signedMoney(home.profitEMA || 0), 'a day to its owner'],
     ]);
   }
   let occupancyText = '';
@@ -2021,15 +2248,15 @@ function renderWorldNode(world) {
   const leaks = total(payments.moneyIn, category => ['dividends', 'shelter', 'savings', 'upkeep', 'repairs'].includes(category));
   let html = '<h2><span class="em">🌍</span>Outside world</h2><p class="sub">Trades with the town’s businesses through its gateways; households buy only in town</p>';
   html += tiles([
-    [money(exports), 'town exported last round'],
+    [money(exports), 'town exported yesterday'],
     [money(imports), 'town imported'],
     [money(network), 'power and water from the network'],
     [money(haulage), 'local haulage'],
   ]);
-  const gateways = town.gateways.map(gateway => `${gateway.name}: ${shortNumber(gateway.spacesUsed / WORLD.truckSpaces)} of ${gateway.trucksPerRound} truckloads used this round`);
+  const gateways = town.gateways.map(gateway => `${gateway.name}: ${shortNumber(gateway.spacesUsed / WORLD.truckSpaces)} of ${gateway.trucksPerRound} truckloads used today`);
   html += facts([
     ...gateways,
-    `Out of town last round: profits, rent, upkeep and savings ${money(leaks)}.`,
+    `Out of town yesterday: profits, rent, upkeep and savings ${money(leaks)}.`,
     'Prices and net trade for every good are on the Prices tab.',
   ]);
   return html;
@@ -2038,10 +2265,13 @@ function renderWorldNode(world) {
 /**
  * The view for any node.
  *
- * @param {object} node - a business, household, home or the outside world
+ * @param {object} node - a business, household, person, home or the outside world
  * @returns {string} the HTML
  */
 export function inspectorHtml(node) {
+  if (node.kind === 'person') {
+    return renderPerson(node);
+  }
   if (node.kind === 'household') {
     return renderHousehold(node);
   }
@@ -2056,7 +2286,7 @@ export function inspectorHtml(node) {
 
 /**
  * Wires up a freshly drawn view: the tabs choose a section, links select their node, "Earlier" remembers whether it's
- * open, and the debug buttons run their action.
+ * open, Follow keeps the map centred on a person (or stops), and the debug buttons run their action.
  *
  * @param {HTMLElement} container - the element holding the view
  * @param {function(): void} redraw - draws the view again (after a debug action)
@@ -2068,6 +2298,17 @@ export function bindInspector(container, redraw, afterAction) {
   for (const button of container.querySelectorAll('.lnk')) {
     button.addEventListener('click', function () {
       selectById(button.dataset.id);
+    });
+  }
+  const follow = container.querySelector('button.follow');
+  if (follow) {
+    follow.addEventListener('click', function () {
+      if (app.following === follow.dataset.follow) {
+        app.following = null;
+      } else {
+        app.following = follow.dataset.follow;
+      }
+      redraw();
     });
   }
   const earlier = container.querySelector('details.earlier');
