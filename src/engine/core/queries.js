@@ -8,7 +8,7 @@
 // are handed out as copies. Figures for the whole town that are worth working out once a round (the median wage) are
 // cached for the round (roundCached).
 
-import { GOODS, HOME_TYPES, QUALITY_KEYS, isUtilityGood, productOf } from './config.js';
+import { GOODS, QUALITY_KEYS, isUtilityGood, productOf } from './config.js';
 import { hashText } from './util.js';
 import { unitKey } from './town-index.js';
 import { exportPrice, importPrice } from '../economy/market.js';
@@ -706,12 +706,3 @@ export function priceLadder(town, good) {
   return ladder;
 }
 
-/**
- * How many households a home type holds (its units), from its home file.
- *
- * @param {string} homeType - e.g. 'block'
- * @returns {number} its units
- */
-export function homeTypeCapacity(homeType) {
-  return HOME_TYPES[homeType].homes;
-}

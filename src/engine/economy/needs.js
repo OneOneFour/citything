@@ -951,16 +951,6 @@ export function needPhrase(need) {
 }
 
 /**
- * What one unit of a need is called in a sentence: its unit in needs.jsonc, or "unit".
- *
- * @param {object} need - one of NEEDS
- * @returns {string} e.g. 'portion'
- */
-export function needUnit(need) {
-  return need.unit || 'unit';
-}
-
-/**
  * What counts towards a need, in plain words.
  *
  * @param {object} need - one of NEEDS
@@ -1016,19 +1006,3 @@ export function amountInWords(need) {
   return `${whose} ${needPhrase(NEED_BY_KEY[amount.need])} less ${whose} ${needPhrase(NEED_BY_KEY[amount.minus])} ${per}`;
 }
 
-/**
- * How a trait is drawn, in plain words.
- *
- * @param {string} key - the trait's key
- * @returns {string} e.g. '2–4, all equally likely'
- */
-export function traitInWords(key) {
-  const trait = TRAITS[key];
-  if (trait.draw === 'wholeNumber') {
-    return `${trait.range[0]}–${trait.range[1]}, all equally likely`;
-  }
-  if (trait.draw === 'count') {
-    return `each of their ${TRAITS[trait.of].label.toLowerCase()} with a chance of their own liking for ${ATTITUDES[trait.chance.attitude].label}`;
-  }
-  return `${trait.range[0]}–${trait.range[1]}, log-uniform`;
-}

@@ -12,7 +12,7 @@ import {
 import { exportPrice } from './market.js';
 import { newBusiness, openingPrice } from '../town.js';
 import {
-  decide, businesses, householdOf, households, isOpen, isUtility, linesMaking, localInvestor, log, openJobCount,
+  decide, businesses, householdOf, households, isUtility, linesMaking, localInvestor, log, openJobCount,
   outOfWorkCount, people, roomForNewcomers, roundCached, staffCount, staffOf,
 } from '../core/queries.js';
 import { pay, spend } from '../core/ledger.js';

@@ -16,7 +16,7 @@
 //
 // The outside prices drift each round, and now and then a world event (a timber crash, an oil spike) moves a level.
 
-import { GOODS, SETTINGS, WORLD, isUtilityGood, truckSpaceOf } from '../core/config.js';
+import { SETTINGS, WORLD, isUtilityGood, truckSpaceOf } from '../core/config.js';
 import { log } from '../core/queries.js';
 import { pay, trade } from '../core/ledger.js';
 import { deliveryShare } from './travel.js';
@@ -334,12 +334,3 @@ export function maybeWorldEvent(town) {
   return 'oilSpike';
 }
 
-/**
- * Whether goods of this kind are carried by truck (storable goods) rather than through the network or not at all.
- *
- * @param {string} good - e.g. 'produce'
- * @returns {boolean} true if it takes truck space
- */
-export function goesByTruck(good) {
-  return Boolean(GOODS[good]) && truckSpaceOf(good) > 0;
-}

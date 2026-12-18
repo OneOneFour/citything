@@ -3,9 +3,7 @@
 import { sum } from '../core/util.js';
 import { GOODS, QUALITY_KEYS, WORLD, productOf } from '../core/config.js';
 import { exportPrice, importPrice } from './market.js';
-import { logistic, residentMeans } from '../town.js';
 import { households, householdsOutOfWork, outOfWorkCount, people, sellers, townMoney } from '../core/queries.js';
-import { ATTITUDE_KEYS, NEED_BY_KEY, TRAIT_KEYS } from './needs.js';
 
 // --- the money check and the history used by the charts
 
@@ -118,77 +116,4 @@ export function recordPrices(town) {
   if (town.priceHist.length > 540) {
     town.priceHist.shift();
   }
-}
-
-/**
- * For the harness and the town panel: how well each need is met on average (units had ÷ units wanted, over the
- * households that have it), what share of households have each unlockable need, the residents' mean attitudes (plus
- * the outside culture's mean, which newcomers half draw from) and people's mean traits (each person's own).
- *
- * @param {Town} town - the simulation state
- * @returns {{needs: Object<string, number>, attitudes: Object<string, number>}} average fill by need key (plus
- *   'basic', 'contentment' and 'on:<need>'), and mean attitudes by key (plus each trait's mean, by trait key, and
- *   'outside_<key>')
- */
-export function wantsReport(town) {
-  const allHouseholds = households(town);
-  const totals = {};   // by key: [sum, count]
-
-  /**
-   * Adds one household's figure to a running average.
-   *
-   * @param {string} key - what the figure is of
-   * @param {number} value - the figure
-   * @returns {void}
-   */
-  function addToAverage(key, value) {
-    if (!totals[key]) {
-      totals[key] = [0, 0];
-    }
-    totals[key][0] += value;
-    totals[key][1]++;
-  }
-
-  for (const household of allHouseholds) {
-    const scored = household.needsToday;
-    if (!scored) {
-      continue;
-    }
-    addToAverage('basic', household.basicToday);
-    addToAverage('contentment', household.contentmentToday);
-    for (const entry of scored) {
-      if (entry.on && entry.amount > 1e-9) {
-        addToAverage(entry.key, Math.min(1, entry.n / entry.amount));   // units had ÷ wanted
-      }
-    }
-    for (const entry of scored) {
-      if (NEED_BY_KEY[entry.key].unlock) {
-        addToAverage('on:' + entry.key, entry.on ? 1 : 0);
-      }
-    }
-  }
-
-  const needs = {};
-  for (const key in totals) {
-    needs[key] = totals[key][0] / totals[key][1];
-  }
-
-  // round 1 so residentMeans averages the residents (at round 0 it gives none: the starting town draws from outside)
-  const residents = residentMeans(Object.assign({}, town, { round: 1 })) || {};
-  const attitudes = {};
-  for (const key of ATTITUDE_KEYS) {
-    attitudes[key] = residents[key] ?? NaN;
-  }
-  const everyone = people(town);
-  for (const traitKey of TRAIT_KEYS) {
-    let total = 0;
-    for (const person of everyone) {
-      total = total + person.traits[traitKey];
-    }
-    attitudes[traitKey] = total / Math.max(1, everyone.length);
-  }
-  for (const key of ATTITUDE_KEYS) {
-    attitudes['outside_' + key] = logistic(town.culture.outside[key]);
-  }
-  return { needs, attitudes };
 }

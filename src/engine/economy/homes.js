@@ -63,38 +63,6 @@ export function homeCostARound(town, home, unit) {
 }
 
 /**
- * What living where a household lives costs it a round (homeCostARound for its unit).
- *
- * @param {Town} town - the simulation state
- * @param {Household} household - the household
- * @returns {number} $ a round (0 with no home)
- */
-export function householdHomeCost(town, household) {
-  const home = town.byId[household.home];
-  const unit = unitOf(town, household);
-  if (!home || !unit) {
-    return 0;
-  }
-  return homeCostARound(town, home, unit);
-}
-
-/**
- * The rent a household pays a round for its unit: 0 if it owns its home (or has none).
- *
- * @param {Town} town - the simulation state
- * @param {Household} household - the household
- * @returns {number} $ a round
- */
-export function householdRent(town, household) {
-  const home = town.byId[household.home];
-  const unit = unitOf(town, household);
-  if (!home || !unit || home.tenure !== 'rent') {
-    return 0;
-  }
-  return unitRent(home, unit);
-}
-
-/**
  * One place for each different kind of unit among some of a building's units: the first (lowest-numbered) of each
  * kind. Units of one kind cost the same and use the same, so choosing among them is choosing one of them.
  *

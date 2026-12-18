@@ -5,7 +5,7 @@
 
 import { buildingAt, buildings, households, qualityIndex, residentOf, tileAt } from '../engine/index.js';
 import { app } from './state.js';
-import { EDGE_COLOR, edges, isVisible, mapNode } from './relations.js';
+import { EDGE_COLOR, edges, isVisible } from './relations.js';
 import { BODY_FONT, QUALITY_STYLE, drawEmoji, drawQualityMark } from './canvas-kit.js';
 import { qualityMarkOf } from './format.js';
 import { selectNode } from './selection.js';

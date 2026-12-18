@@ -22,8 +22,8 @@
 // Standard baskets", each sourced on its own.
 
 import {
-  RECIPES, inputYield, isExporter, isMaterial, isStorable, isUtilityGood, ingredientsOf, productOf, materialOf,
-  qualityIndex, recipeOf, staffSpeed, storageCap, truckSpaceOf, SETTINGS, UTILITIES,
+  inputYield, isExporter, isMaterial, isStorable, isUtilityGood, ingredientsOf, productOf, materialOf, qualityIndex,
+  recipeOf, staffSpeed, storageCap, truckSpaceOf, SETTINGS, UTILITIES,
 } from '../core/config.js';
 import { decide, inputPrice, isUtility, linesMaking, staffOf } from '../core/queries.js';
 import { sell, trade } from '../core/ledger.js';
@@ -1035,12 +1035,3 @@ export function stockStartingLine(town, line) {
   }
 }
 
-/**
- * The good a recipe makes.
- *
- * @param {string} recipeKey - e.g. 'meal'
- * @returns {string} e.g. 'meals'
- */
-export function recipeMakes(recipeKey) {
-  return RECIPES[recipeKey].makes;
-}

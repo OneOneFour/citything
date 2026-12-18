@@ -226,17 +226,6 @@ for (const homeType in HOME_TYPES) {
 }
 
 /**
- * The units of a home type, one entry per unit (flat) in order: each is its kind's entry in the home file (bedrooms,
- * and power and water by quality).
- *
- * @param {string} homeType - a home type, e.g. 'block'
- * @returns {Array<object>} its units, in order
- */
-export function homeTypeUnits(homeType) {
-  return HOME_TYPES[homeType].layout;
-}
-
-/**
  * The properties a line of the business catalogue adds to what it makes (its 'adds'), e.g. a kitchen's cuisine.
  *
  * @param {object} lineSetup - a line of the business catalogue

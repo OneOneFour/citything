@@ -118,23 +118,6 @@ export function sum(values) {
 }
 
 /**
- * The sum of the flows in one category. Flows are keyed 'category|counterparty', e.g. 'wages|<business id>'.
- *
- * @param {Object<string, number>} flows - amounts keyed 'category|counterparty'
- * @param {string} category - e.g. 'wages'
- * @returns {number} the total of that category's flows
- */
-export function sumCategory(flows, category) {
-  let total = 0;
-  for (const key in flows) {
-    if (key.startsWith(category + '|')) {
-      total += flows[key];
-    }
-  }
-  return total;
-}
-
-/**
  * A share written as a whole percentage, e.g. 0.856 → '86%'.
  *
  * @param {number} share - a fraction, 1 = 100%
