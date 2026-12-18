@@ -283,14 +283,27 @@ export function stepsBetween(town, from, to) {
 }
 
 /**
- * How long a walker takes to cross one tile: tileMetres at walkKmPerHour (settings.jsonc traffic).
+ * How long a walker takes to cross one tile on the game clock: tileMetres at walkKmPerHour (real units), stretched by
+ * timeAcceleration, since the day runs that many times faster than the movement in it (settings.jsonc traffic).
  *
- * @returns {number} game minutes (about 1.7 for 10 m at 0.35 km/h)
+ * @returns {number} game minutes (about 1.7 for 10 m at 3.5 km/h, 10×)
  */
 export function minutesPerTile() {
-  const traffic = SETTINGS.traffic;
-  const metresAMinute = traffic.walkKmPerHour * 1000 / 60;
-  return traffic.tileMetres / metresAMinute;
+  return clockMinutesToTravel(SETTINGS.traffic.tileMetres, SETTINGS.traffic.walkKmPerHour);
+}
+
+/**
+ * Converts a real journey into game-clock minutes: its real time (distance at a real speed) times timeAcceleration,
+ * since the day runs that many times faster than the movement in it. Walkers and vehicles both go through this.
+ *
+ * @param {number} metres - the real distance
+ * @param {number} kmPerHour - the real speed
+ * @returns {number} game minutes on the clock
+ */
+export function clockMinutesToTravel(metres, kmPerHour) {
+  const metresAMinute = kmPerHour * 1000 / 60;
+  const realMinutes = metres / metresAMinute;
+  return realMinutes * SETTINGS.traffic.timeAcceleration;
 }
 
 /**
