@@ -27,7 +27,6 @@
 
 import { SETTINGS, isExporter, isMaterial, isStorable, isUtilityGood, materialOf, productOf, recipeOf, storageCap }
   from '../core/config.js';
-import { hashText } from '../core/util.js';
 import { decide, isUtility, linesMaking, productionLines } from '../core/queries.js';
 import { pay, sell, trade } from '../core/ledger.js';
 import { exportPrice, importPrice } from './market.js';
@@ -35,6 +34,7 @@ import { addUnits, dropEmpty, goodsHeld, setUnits, stockKey, unitsHeld } from '.
 import { capInputStock, currentStock, dayTarget } from './production.js';
 import { closeStall, endStall, makingToday, settleMaking } from './making.js';
 import { OUTSIDE_PLACE } from '../world/routes.js';
+import { coverAfterCalm, coverAfterShortage, coverUnits, drawCoverDays, unitsToReachCover } from './cover.js';
 
 // minutes in a game day
 const MINUTES_A_DAY = 1440;
@@ -83,26 +83,24 @@ export function deliveriesOf(town) {
 // ----- input cover -----------------------------------------------------------------------------------------------
 
 /**
- * The days of inputs a line aims to keep on hand (deliveries.cover in settings): drawn evenly between cover.from and
- * cover.to the first time it's asked for (from the line's id, so the town's random draws are untouched), then moved by
- * coverAfterDay.
+ * The days of inputs a line aims to keep on hand (deliveries.cover in settings, the days-of-cover rule of cover.js):
+ * drawn evenly between cover.from and cover.to the first time it's asked for (from the line's id, so the town's random
+ * draws are untouched), then moved by coverAfterDay.
  *
  * @param {ProductionLine} line - the production line
  * @returns {number} days
  */
 export function coverDaysOf(line) {
   if (line.coverDays === undefined || line.coverDays === null) {
-    const cover = SETTINGS.deliveries.cover;
-    const fraction = (hashText('cover|' + line.id) % 10000) / 10000;
-    line.coverBase = cover.from + fraction * (cover.to - cover.from);
+    line.coverBase = drawCoverDays(SETTINGS.deliveries.cover, 'cover|' + line.id);
     line.coverDays = line.coverBase;
   }
   return line.coverDays;
 }
 
 /**
- * Moves a line's input cover after its day: up riseAfterTrouble after a day with a stall or a short delivery (at most
- * cover.most), otherwise down fallPerWeek ÷ 7, never below the days it drew.
+ * Moves a line's input cover after its day: up riseAfterShortage after a day with a stall or a short delivery (at most
+ * cover.most), otherwise down a day's share of fallPerWeek, never below the days it drew (cover.fallsTo "drawn").
  *
  * @param {ProductionLine} line - the production line
  * @param {boolean} trouble - whether today had a stall or a short delivery
@@ -112,9 +110,9 @@ function coverAfterDay(line, trouble) {
   const cover = SETTINGS.deliveries.cover;
   const days = coverDaysOf(line);
   if (trouble) {
-    line.coverDays = Math.min(cover.most, days + cover.riseAfterTrouble);
+    line.coverDays = coverAfterShortage(days, cover);
   } else {
-    line.coverDays = Math.max(line.coverBase, days - cover.fallPerWeek / 7);
+    line.coverDays = coverAfterCalm(days, line.coverBase, cover, 1);
   }
 }
 
@@ -466,10 +464,10 @@ export function placeOrders(town, lines, clock) {
       const capShare = storageCap(line.profile, entry.good) * entry.use / useByGood[entry.good];
       let target = 0;
       if (entry.bought) {
-        target = Math.min(cover * entry.use, capShare);
+        target = coverUnits(cover, entry.use, capShare);
       }
       const needUnits = Math.max(0, Math.ceil(entry.use - held - 1e-9));
-      const wantUnits = Math.max(needUnits, Math.floor(entry.use + target - held + 1e-9));
+      const wantUnits = Math.max(needUnits, unitsToReachCover(target, held, entry.use));
       const cheapest = orderSources(town, line, entry.good, entry.quality)[0];
       if (cheapest) {
         needCost += needUnits * cheapest.price;

@@ -18,7 +18,7 @@ import {
 import { resetFlows } from './core/ledger.js';
 import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space.js';
 import { estimateCost, unitCost } from './economy/pricing.js';
-import { drawStockpileDays, stockNewPantry } from './economy/pantry.js';
+import { drawStockpiles, stockNewPantry } from './economy/households.js';
 
 /**
  * Build a new town from one of the starting towns in config/town.jsonc: its map, the outside world, the town's
@@ -614,8 +614,8 @@ export function householdName(members) {
  * money) in order; a trait drawn with a chance uses their own attitudes. Each person keeps their own needs' state:
  * what they've unlocked (unlocked: the day, by need key), how strongly they want each (strength), what they want
  * today (wantsToday, drawn once a day: see drawTodaysWants in needs.js, on day wantsDay), and their wellbeing and
- * contentment. They also draw how many days of home cooking they like to keep at home (stockpileDays, step 2c-4a: see
- * pantry.js), which sets the grocery run's target when they do the shopping.
+ * contentment. They also draw how many days of each stockpiled good they like to keep at home (stockpiles, step 2c-4a:
+ * see households.js, stockpiles at home), which sets a run's target when they do the shopping.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household they belong to
@@ -632,9 +632,9 @@ export function newPerson(town, household, job, attitudes) {
     kind: 'person', name: town.newName(), household: household.id, job, traits, att: attitudes,
     unlocked: {}, strength: {}, wantsToday: null, wantsDay: -1, wb: STARTING_WELLBEING, contentment: 1,
     travel: 1, at: null, trip: null, tripSeq: 0, nextThink: null, agenda: null,
-    stockpileDays: null, stockpileRaisedDay: null, stockpileWhy: null,
+    stockpiles: {},
   });
-  person.stockpileDays = drawStockpileDays(town, person.id);
+  person.stockpiles = drawStockpiles(town, person.id);
   if (job) {
     person.jobSince = town.day;
   }
@@ -679,6 +679,6 @@ export function newHousehold(town, home, job, cash, makeup) {
   household.members = members.map(person => person.id);
   household.name = householdName(members);
   household.traits = combinedTraits(members);
-  stockNewPantry(town, household, 'standard');
+  stockNewPantry(town, household);
   return household;
 }

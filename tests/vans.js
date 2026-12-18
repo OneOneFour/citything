@@ -209,7 +209,7 @@ function checkLateVans() {
     console.log(`riverside s5: with 6 baskets the grocery ran out at ${C.timeOfDayText(stall.from)} and stalled until ${order.seller}'s van came at ${C.timeOfDayText(stall.to)} (${Math.round(stall.to - stall.from)} minutes), making ${line.madeSoFar}`);
   }
   C.advanceMinutes(lean, 1);
-  const rise = C.SETTINGS.deliveries.cover.riseAfterTrouble;
+  const rise = C.SETTINGS.deliveries.cover.riseAfterShortage;
   check(Math.abs(C.coverDaysOf(line) - Math.min(C.SETTINGS.deliveries.cover.most, coverBefore + rise)) < 1e-9, `input cover went from ${coverBefore} to ${C.coverDaysOf(line)} after a stall`);
 
   // and it eases back on a day without trouble

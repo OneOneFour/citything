@@ -23,9 +23,10 @@ import {
   dispatchVans, finishDeliveries, keepInputs, placeOrders, reviewUsualSources, startDeliveriesDay,
 } from './economy/deliveries.js';
 import { morningPlanMinute, planDueHouseholds, wakeDuePeople } from './economy/people.js';
-import { cookFromPantry, driftStockpile } from './economy/pantry.js';
 import { maintainHomes, renovations } from './economy/homes.js';
-import { arrivals, finishHouseholdDay, householdDecisions, startHouseholdDay } from './economy/households.js';
+import {
+  arrivals, driftStockpiles, finishHouseholdDay, householdDecisions, startHouseholdDay, useUpSetAside,
+} from './economy/households.js';
 import { setPrice } from './economy/pricing.js';
 import { businessDecisions, openNewBusinesses } from './economy/business.js';
 import { recordHistory } from './economy/history.js';
@@ -168,7 +169,7 @@ export function finishDay(town) {
     }
   }
   for (const household of households(town)) {
-    cookFromPantry(town, household);
+    useUpSetAside(town, household);
   }
   const openLines = today.lines.filter(isOpen);
   for (const line of openLines) {
@@ -491,7 +492,7 @@ function slowReviewsFor(town, midnight) {
 /**
  * The day's tendencies, in order of time (ties: the town first, then in the order the town's nodes were made): each
  * agent whose day of the cycle it is (tendencySlotOf): the outside culture's drift (the town's), and each person's own
- * slow drift (step 2c-4a: their stockpiling preference, driftStockpile).
+ * slow drift (step 2c-4a: their stockpiling preferences, driftStockpiles).
  *
  * @param {Town} town - the simulation state
  * @param {number} midnight - the clock reading of the day's midnight
@@ -543,7 +544,7 @@ export function slowStep(town, clock) {
 
 /**
  * One agent's tendency (about weekly): the town's is the outside culture's drift, a whole cycle's worth at once; a
- * person's is their stockpiling preference drifting back down after a week without a shortage (driftStockpile).
+ * person's is their stockpiling preferences drifting back down after a week without a shortage (driftStockpiles).
  *
  * @param {Town} town - the simulation state
  * @param {string} id - the agent's id, or 'town'
@@ -556,7 +557,7 @@ function tendencyOf(town, id) {
   }
   const node = town.byId[id];
   if (node && !node.gone && node.kind === 'person') {
-    driftStockpile(town, node);
+    driftStockpiles(town, node);
   }
 }
 

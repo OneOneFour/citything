@@ -5,8 +5,10 @@
 // one decision-maker), but each person has their own needs and their own wellbeing; the household's wellbeing is its
 // people's mean.
 
-import { formatPrice } from '../core/util.js';
-import { SETTINGS, qualityGoodLabel, qualityLabel, satisfaction } from '../core/config.js';
+import { formatPrice, hashText } from '../core/util.js';
+import {
+  HOME_TYPES, SETTINGS, STOCKPILED_GOODS, qualityGoodLabel, qualityLabel, satisfaction, stockpileRuleOf,
+} from '../core/config.js';
 import { NEEDS, NEED_BY_KEY, hasRoomFor, homeNeedAmounts, scoreMetNeed, wellbeingParts } from './needs.js';
 import { drawHouseholdMakeup, newHousehold } from '../town.js';
 import {
@@ -18,7 +20,10 @@ import { appeal, choose, placeTripScore } from './choice.js';
 import { buyService } from './production.js';
 import { affordableHomes, homeCostADay, takeShelter } from './homes.js';
 import { finishShoppingDay, householdScore, planShoppingDay } from './shopping.js';
-import { raiseStockpile, trimPantryToCap } from './pantry.js';
+import {
+  addUnits, dropEmpty, goodTotal, inventoryTotal, pickUnits, removeUnits, stockKeyParts, trimToTotalCap,
+} from './inventory.js';
+import { coverAfterCalm, coverAfterShortage, coverDaysAt, coverUnits, unitsToReachCover } from './cover.js';
 import { affordableWage } from './business.js';
 import { noteChosenPrice, noteHomeFreed, noteJobOpened } from './events.js';
 
@@ -91,8 +96,8 @@ export function planHouseholdShopping(town, household) {
  * wellbeing updated. Each unit counts by its quality's satisfaction. A person's wellbeing is a smoothed average of
  * their basic needs (the home's, shared, and their own food), blended with a share of their contentment (their other
  * wants, and a share for how their trips have felt: travel satisfaction); the household's wellbeing and contentment
- * are its people's means. If anyone went without food, everyone in the household keeps more at home from then on
- * (raiseStockpile).
+ * are its people's means. If anyone went short of a stockpiled good's need (food), everyone in the household keeps
+ * more of it at home from then on (raiseStockpile).
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household ending its day (it planned its day at the last rollover)
@@ -103,7 +108,7 @@ export function finishHouseholdDay(town, household) {
   const amounts = household.basket.homeAmounts;
   const shopping = finishShoppingDay(town, household);
   household.shopping = shopping;
-  raiseStockpilesAfterHunger(town, household, shopping.wentWithout);
+  raiseStockpilesAfterGoingShort(town, household, shopping.wentWithout);
 
   // the home's needs, scored once: everyone living there shares them
   const homeScores = {};
@@ -175,30 +180,6 @@ export function finishHouseholdDay(town, household) {
     const fill = fillByLevel[level].filled / fillByLevel[level].count;
     const previous = household.levelFill[level] ?? fill;
     household.levelFill[level] = previous + (fill - previous) / smoothingDays;
-  }
-}
-
-/**
- * When anyone in a household went without food today (short of their hunger need, for whatever reason), each of its
- * people's stockpiling preference rises (raiseStockpile: at most once a day each).
- *
- * @param {Town} town - the simulation state
- * @param {Household} household - the household
- * @param {Array<{person: string, need: string}>} wentWithout - who went without what today (shopping.wentWithout)
- * @returns {void}
- */
-function raiseStockpilesAfterHunger(town, household, wentWithout) {
-  const hungry = (wentWithout || []).find(entry => entry.need === 'hunger');
-  if (!hungry) {
-    return;
-  }
-  const hungryPerson = town.byId[hungry.person];
-  let why = 'someone at home went without food';
-  if (hungryPerson) {
-    why = `${hungryPerson.name} went without food`;
-  }
-  for (const person of membersOf(town, household)) {
-    raiseStockpile(town, person, why);
   }
 }
 
@@ -843,4 +824,325 @@ export function arrivals(town) {
     decide(town, newcomer, `Moved to ${home.name} from outside for a job at ${employer.name}`);
     log(town, `${newcomer.name} moves into ${home.name} for a job at ${employer.name}.`, 'good');
   }
+}
+
+// ----- Stockpiles at home (step 2c-4c; was pantry.js) -------------------------------------------------------------
+// A household keeps the goods behaviour.jsonc stockpiling lists (groceries) at home, in its pantry, up to the pantry's
+// cap (all those goods together). household.pantry is an inventory (inventory.js: whole units by good and quality,
+// 'groceries|standard' → 6), the same kind of store as a business's stock. Each morning the planner's units of a
+// stockpiled good come out of the pantry first (set aside: basket.setAside, an inventory of the same keys, counts for
+// whoever it's set aside for at once), and at the rollover everything set aside is used up (groceries: cooked). What's
+// missing is bought on a run by the household's shopper (errands.js), who also tops the stock up when it runs low: to
+// the shopper's own stockpiling preference, in days of today's use (the days-of-cover rule, cover.js), which rises
+// after a sell-out or a day someone at home went short of the good's need and drifts back down while all goes well.
+// Each person's preferences are person.stockpiles: good → {days, drawn, raisedDay, why}.
+
+/**
+ * The most units a household can keep at home, all stockpiled goods together: its home type's pantry (0 with no home).
+ * Everything reads the pantry's cap through here.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @returns {number} whole units
+ */
+export function pantryCap(town, household) {
+  const home = town.byId[household.home];
+  if (!home || !HOME_TYPES[home.homeType]) {
+    return 0;
+  }
+  return HOME_TYPES[home.homeType].pantry || 0;
+}
+
+/**
+ * How many units a household has at home, all goods and qualities together.
+ *
+ * @param {Household} household - the household
+ * @returns {number} whole units
+ */
+export function pantryUnits(household) {
+  return inventoryTotal(household.pantry);
+}
+
+/**
+ * How many units of a good at home are not yet set aside for today's use.
+ *
+ * @param {Household} household - the household
+ * @param {object|null} basket - today's basket (its setAside), or null
+ * @param {string} good - e.g. 'groceries'
+ * @returns {number} whole units
+ */
+export function pantryFree(household, basket, good) {
+  let setAside = 0;
+  if (basket && basket.setAside) {
+    setAside = goodTotal(basket.setAside, good);
+  }
+  return goodTotal(household.pantry, good) - setAside;
+}
+
+/**
+ * Sets units of a good aside for today's use from what's free in the pantry: the quality asked for first, then the
+ * other qualities, best first. Nothing leaves the pantry until it's used up at the rollover.
+ *
+ * @param {Household} household - the household
+ * @param {object} basket - today's basket (its setAside is added to)
+ * @param {string} good - e.g. 'groceries'
+ * @param {string|null} quality - the quality wanted
+ * @param {number} units - how many units are wanted
+ * @returns {Array<{quality: string|null, units: number}>} what was set aside, by quality (may come to fewer units)
+ */
+export function setAsideFromPantry(household, basket, good, quality, units) {
+  if (!basket.setAside) {
+    basket.setAside = {};
+  }
+  const options = { otherQualities: true, spokenFor: basket.setAside };
+  const picked = pickUnits(household.pantry, good, quality, units, options);
+  for (const part of picked) {
+    addUnits(basket.setAside, good, part.quality, part.units);
+  }
+  return picked;
+}
+
+/**
+ * Using up the day's stock, at the rollover: everything set aside today leaves the pantry (groceries: cooked); then
+ * anything still over the cap is thrown away, the worst first.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @returns {number} the units used up
+ */
+export function useUpSetAside(town, household) {
+  const basket = household.basket;
+  let usedUp = 0;
+  if (basket && basket.setAside) {
+    for (const key in basket.setAside) {
+      const parts = stockKeyParts(key);
+      usedUp += removeUnits(household.pantry, parts.good, parts.quality, basket.setAside[key]);
+    }
+    basket.setAside = {};
+  }
+  trimPantryToCap(town, household);
+  return usedUp;
+}
+
+/**
+ * Throws away what a pantry holds over its cap (after a move to a smaller home), the worst first, leaving what's set
+ * aside for today.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @returns {number} the units thrown away
+ */
+export function trimPantryToCap(town, household) {
+  const basket = household.basket;
+  let setAside = {};
+  if (basket && basket.day === town.day && basket.setAside) {
+    setAside = basket.setAside;
+  }
+  const thrownAway = trimToTotalCap(household.pantry, pantryCap(town, household), 'worstFirst', setAside);
+  dropEmpty(household.pantry);
+  return thrownAway;
+}
+
+/**
+ * Today's use of a stockpiled good for its rules: the units planned today, never under its rule's leastUnitsADay.
+ *
+ * @param {string} good - e.g. 'groceries'
+ * @param {number} plannedToday - the units of it planned today
+ * @returns {number} units
+ */
+function dailyUseOf(good, plannedToday) {
+  return Math.max(stockpileRuleOf(good).leastUnitsADay || 0, plannedToday);
+}
+
+/**
+ * Whether a household's stock of a good is running low: what's free after today's use would be under the good's
+ * restockBelowDays of today's use.
+ *
+ * @param {Household} household - the household
+ * @param {object} basket - today's basket (its setAside)
+ * @param {string} good - e.g. 'groceries'
+ * @param {number} plannedToday - the units of it planned today
+ * @returns {boolean} true if it's time to top it up
+ */
+export function stockRunningLow(household, basket, good, plannedToday) {
+  const enoughFor = stockpileRuleOf(good).restockBelowDays * dailyUseOf(good, plannedToday);
+  return pantryFree(household, basket, good) < enoughFor - 1e-9;
+}
+
+/**
+ * How many units of a good a shopper wants free at home after today's use: their stockpiling preference × today's use,
+ * in whole units, never past the pantry's cap (cover.js coverUnits).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @param {Person|undefined} shopper - who does today's run (their own preference counts)
+ * @param {string} good - e.g. 'groceries'
+ * @param {number} plannedToday - the units of it planned today
+ * @returns {number} whole units
+ */
+export function stockpileTarget(town, household, shopper, good, plannedToday) {
+  const rule = stockpileRuleOf(good);
+  let days = rule.preference.from;
+  const preference = shopper && shopper.stockpiles ? shopper.stockpiles[good] : null;
+  if (preference) {
+    days = preference.days;
+  }
+  return Math.round(coverUnits(days, dailyUseOf(good, plannedToday), pantryCap(town, household)));
+}
+
+/**
+ * How many more units of a good a run should bring home to reach the shopper's target (stockpileTarget), as there's
+ * room for under the pantry's cap once anything else coming home is in.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @param {object} basket - today's basket (its setAside)
+ * @param {string} good - e.g. 'groceries'
+ * @param {number} target - the units wanted free after today's use
+ * @param {number} comingHome - units already on their way home on runs (not yet in the pantry)
+ * @returns {number} whole units (0 or less: none)
+ */
+export function stockpileRoom(town, household, basket, good, target, comingHome) {
+  const roomUnderCap = pantryCap(town, household) - pantryUnits(household) - comingHome;
+  return Math.min(roomUnderCap, unitsToReachCover(target, pantryFree(household, basket, good), 0));
+}
+
+/**
+ * A new household's stock at home: for each stockpiled good, a share of its pantry's cap between the good's
+ * start.shareFrom and .shareTo (fixed by the household's id, so not everyone shops on the same day), and at least its
+ * people's start.atLeastTrait (a day of their portions), of start.quality. A town's households start stocked, as they
+ * would be in a town that has been going a while: goods made at the pace they're used could never fill them.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household (with its members and home)
+ * @returns {void}
+ */
+export function stockNewPantry(town, household) {
+  const cap = pantryCap(town, household);
+  const fraction = (hashText('pantry|' + household.id) % 1000) / 1000;
+  household.pantry = {};
+  for (const good of STOCKPILED_GOODS) {
+    const start = stockpileRuleOf(good).start;
+    let atLeast = 0;
+    for (const personId of household.members) {
+      const person = town.byId[personId];
+      atLeast += (person && person.traits && person.traits[start.atLeastTrait]) || 0;
+    }
+    const share = Math.round(cap * (start.shareFrom + fraction * (start.shareTo - start.shareFrom)));
+    const units = Math.min(cap, Math.max(atLeast, share));
+    addUnits(household.pantry, good, start.quality, units);
+  }
+}
+
+/**
+ * A new person's stockpiling preferences, one for each stockpiled good: one draw a person (from their id and the
+ * town's seed, not the town's random numbers, so adding it left every other draw as it was), the same share of each
+ * good's range (someone who keeps a lot of one good keeps a lot of every good).
+ *
+ * @param {Town} town - the simulation state (its seed)
+ * @param {string} personId - the person's id
+ * @returns {Object<string, {days: number, drawn: number, raisedDay: number|null, why: string|null}>} by good
+ */
+export function drawStockpiles(town, personId) {
+  const share = (hashText('stockpile|' + town.seed + '|' + personId) % 10000) / 10000;
+  const stockpiles = {};
+  for (const good of STOCKPILED_GOODS) {
+    const days = coverDaysAt(stockpileRuleOf(good).preference, share);
+    stockpiles[good] = { days, drawn: days, raisedDay: null, why: null };
+  }
+  return stockpiles;
+}
+
+/**
+ * A person's stockpiling preference for a good rises (cover.js coverAfterShortage: by riseAfterShortage, never past
+ * most), at most once a day: they found the shop sold out, or someone at home went short of the good's need. The day
+ * and the reason are kept for the household's card.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Person} person - the person
+ * @param {string} good - e.g. 'groceries'
+ * @param {string} why - what happened, in plain words, e.g. 'Market Hall was sold out'
+ * @returns {boolean} true if it rose today (false if it already had, or is at the top)
+ */
+export function raiseStockpile(town, person, good, why) {
+  if (!person || person.gone || !person.stockpiles || !person.stockpiles[good]) {
+    return false;
+  }
+  const preference = person.stockpiles[good];
+  if (preference.raisedDay === town.day) {
+    return false;
+  }
+  preference.raisedDay = town.day;
+  preference.why = why;
+  const before = preference.days;
+  const after = coverAfterShortage(before, stockpileRuleOf(good).preference);
+  if (after <= before + 1e-9) {
+    return false;
+  }
+  preference.days = after;
+  return true;
+}
+
+/**
+ * When anyone in a household went short of a stockpiled good's need today (for whatever reason), each of its people's
+ * preference for that good rises (raiseStockpile: at most once a day each).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @param {Array<{person: string, need: string}>} wentWithout - who went without what today (shopping.wentWithout)
+ * @returns {void}
+ */
+function raiseStockpilesAfterGoingShort(town, household, wentWithout) {
+  for (const good of STOCKPILED_GOODS) {
+    const rule = stockpileRuleOf(good);
+    const short = (wentWithout || []).find(entry => entry.need === rule.need);
+    if (!short) {
+      continue;
+    }
+    const shortPerson = town.byId[short.person];
+    let why = `someone at home went without ${rule.phrase}`;
+    if (shortPerson) {
+      why = `${shortPerson.name} went without ${rule.phrase}`;
+    }
+    for (const person of membersOf(town, household)) {
+      raiseStockpile(town, person, good, why);
+    }
+  }
+}
+
+/**
+ * A person's weekly drift (their tendency, about weekly): each preference that nothing has made rise for a whole week
+ * (the shop always had stock for them, and nobody at home went short) falls (cover.js coverAfterCalm: by fallPerWeek,
+ * never below its floor).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Person} person - the person
+ * @returns {void}
+ */
+export function driftStockpiles(town, person) {
+  const week = Math.max(1, SETTINGS.clock.tendenciesEveryDays);
+  if (person.gone || !person.stockpiles) {
+    return;
+  }
+  for (const good in person.stockpiles) {
+    const preference = person.stockpiles[good];
+    if (preference.raisedDay != null && town.day - preference.raisedDay < week) {
+      continue;
+    }
+    preference.days = coverAfterCalm(preference.days, preference.drawn, stockpileRuleOf(good).preference, week);
+  }
+}
+
+/**
+ * Days as plain words, to one decimal place: "1 day", "2.5 days".
+ *
+ * @param {number} days - the days
+ * @returns {string} the text
+ */
+export function daysText(days) {
+  const rounded = Math.round(days * 10) / 10;
+  if (rounded === 1) {
+    return '1 day';
+  }
+  return `${rounded} days`;
 }

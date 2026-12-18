@@ -7,7 +7,8 @@
   // than the cash in hand. Money left over is worth something: a household pays for more only if each extra dollar buys
   // at least its moneyValue trait of satisfaction (a portion's worth = 1), scaled by $100 ÷ its daily income (never less
   // than incomeFloor). Goods the outside world sells (groceries) can also be bought out of town, at the outside price: a
-  // walk to the road out (see pantry for the time it costs). Groceries already at home (the pantry) count first.
+  // walk to the road out (see behaviour.jsonc roadOut for the time it costs). Groceries already at home (the pantry,
+  // behaviour.jsonc stockpiling) count first.
   "shopping": {
     "incomeFloor": 30,
     "budgetShareOfSpare": 0.5,
@@ -300,13 +301,15 @@
   // rest. Exporters load what the town didn't buy at closing (paid then) and their van takes it to the road out. Power
   // and water stay on the network.
   "deliveries": {
-    // INPUT COVER: each line aims to keep a number of days of its inputs on hand, drawn evenly between cover.from and
-    // cover.to when it's created (from its id, so the town's other random draws are untouched). After a day with a
-    // stall or a short delivery it rises by riseAfterTrouble (never past cover.most); after a day without either it
-    // drifts back down fallPerWeek ÷ 7 a day, towards the days it drew. The morning order tops input stock up towards
-    // that many days of today's planned use, never past the line's storage cap, and the top-up is only what the
-    // business's cash covers once today's own use is paid for, keeping keepCash in hand.
-    "cover": {"from": 1, "to": 3, "riseAfterTrouble": 0.5, "fallPerWeek": 0.1, "most": 7, "keepCash": 200},
+    // INPUT COVER: each line aims to keep a number of days of its inputs on hand. It follows the days-of-cover rule
+    // (economy/cover.js), the same rule as a person's stockpiling preference (behaviour.jsonc stockpiling), with its
+    // own numbers: drawn evenly between from and to when the line is created (from its id, so the town's other random
+    // draws are untouched); after a day with a stall or a short delivery it rises by riseAfterShortage (never past
+    // most); after a day without either it falls a day's share of fallPerWeek, never below the days it drew (fallsTo
+    // "drawn"). The morning order tops input stock up towards that many days of today's planned use, never past the
+    // line's storage cap, and the top-up is only what the business's cash covers once today's own use is paid for,
+    // keeping keepCash in hand.
+    "cover": {"from": 1, "to": 3, "riseAfterShortage": 0.5, "most": 7, "fallPerWeek": 0.1, "fallsTo": "drawn", "keepCash": 200},
     // THE DELIVERY SCORE: e^(−minutes from the order to the van arriving ÷ durationScaleMinutes) × the share of the
     // order that came. Orders go in at 03:00 and farms open at 06:00, so a local delivery takes 4 to 11 hours: at 2880
     // (two days) that scores 0.79 to 0.92; one from the road out takes minutes and scores about 1. After each delivery
@@ -326,30 +329,5 @@
   // moved by priceJumpShare or more (up or down) since a household chose it, or a change of quality: its regulars
   // reconsider. Events are handled in the order they happened, each agent at most once per event, and anything a
   // review sets off waits for the next fast step (no cascades). Prices and wages are never moved by events.
-  "events": {"priceJumpShare": 0.2},
-
-  // THE PANTRY (step 2c-3): groceries are carried home and kept, up to the home type's pantry (economy.jsonc
-  // homeTypes), and cooking at home uses them up (at the end of the day). Each morning the planner counts what is in
-  // the pantry first; the household's grocery shopper goes when the pantry runs low: when what's left after today's
-  // cooking would be under restockBelowDays of today's home cooking. Then they buy today's shortfall and top the pantry
-  // up to the shopper's own stockpiling preference (see stockpile), as far as the cash left after today's other
-  // shopping allows and never past the pantry's cap. Groceries from out of town are a walk to the road out (the map's
-  // edge): the planner counts that walk's time as a cost on each bag, the walk there and back in hours × the
-  // household's hourly income (its daily income ÷ hoursOfIncome) × timeCostShare, shared over a full pantry's worth of
-  // bags (timeCostShare 0.5: half; at 1 the poorest lose their cheap Poor bags from out of town and eat less, at 0 one
-  // grocery run in seven was a walk to the road out). A new household starts with its pantry part full: between
-  // startShare.from and startShare.to of its cap (by the household, so they don't all shop on the same day), and at
-  // least a day's portions.
-  // PERSONAL STOCKPILING (step 2c-4a): each person has their own preference for how many days of home cooking to keep
-  // at home beyond today, drawn evenly from daysFrom to daysTo when they're created. A grocery run tops the pantry up
-  // to the SHOPPER's preference × today's home cooking (at least a unit a day), in whole units. A person's preference
-  // rises by raiseDays (at most once a day) when they find the grocery sold out on a run, or when anyone in their
-  // household goes without food; it falls by dropDaysAWeek at their weekly tendency (clock.tendenciesEveryDays) when
-  // nothing has made it rise all week (the shop always had stock for them). It always stays between daysFrom and daysTo.
-  "pantry": {
-    "restockBelowDays": 1,
-    "startShare": {"from": 0.4, "to": 1},
-    "roadOut": {"hoursOfIncome": 8, "timeCostShare": 0.5},
-    "stockpile": {"daysFrom": 1, "daysTo": 4, "raiseDays": 0.5, "dropDaysAWeek": 0.1}
-  }
+  "events": {"priceJumpShare": 0.2}
 }

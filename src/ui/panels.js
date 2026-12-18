@@ -2,12 +2,12 @@
 // and every setting in plain words (Numbers), plus the outside market's inertia for the debug tool.
 
 import {
-  ATTITUDES, BUSINESS_TYPES, CULTURE, ECONOMY, EXPOSURE, GOODS, HOMES, HOME_TYPES, HOUSEHOLD_KINDS, HOUSEHOLD_MIX, NEEDS,
+  ATTITUDES, BEHAVIOUR, BUSINESS_TYPES, CULTURE, ECONOMY, EXPOSURE, GOODS, HOMES, HOME_TYPES, HOUSEHOLD_KINDS, HOUSEHOLD_MIX, NEEDS,
   NEED_BY_KEY, QUALITIES, QUALITY_KEYS,
-  RECIPES, ROLES, SETTINGS, SHOP_GOODS, TRAITS, TRAIT_KEYS, UNLOCKING, WORLD, amountInWords, countsInWords,
+  RECIPES, ROLES, SETTINGS, SHOP_GOODS, STOCKPILED_GOODS, TRAITS, TRAIT_KEYS, UNLOCKING, WORLD, amountInWords, countsInWords,
   exportPrice, goodsCountedBy, importPrice, isLocalOnly, isUtility, isUtilityGood, lineAdds, linesMaking, needPhrase,
   minutesPerTile, vanMinutesPerTile, propertiesLabel, qualityLabel, qualityRecipe, recipeQualities, selfOpeningQualities,
-  timeOfDayText, traitInWords, typicalWage, worldQualities,
+  timeOfDayText, traitInWords, typicalWage, worldQualities, stockpileRuleOf,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -791,12 +791,16 @@ function householdRows() {
   const travel = SETTINGS.travel;
   rows.push(['Choosing a place', `appeal = −${choice.priceWeight}·log(price) + ${choice.satisfactionWeight}·satisfaction + tastes − ${choice.busyWeight}·(how often sold out) − ${travel.appealWeight}·(1 − how trips there feel)`, `switching costs: shop or restaurant ${choice.switchCost}, home ${choice.moveCost}; a place not yet visited is judged on the walk from home`]);
   rows.push(['Travel satisfaction', `each trip: e^(−minutes waiting ÷ ${travel.waitScaleMinutes}) × e^(−minutes walking beyond ${travel.walkFreeMinutes} ÷ ${travel.walkScaleMinutes}); each person’s figure moves 1/${travel.smoothingTrips} of the way with each trip`, `${percentPrecise(travel.contentmentShare)} of their contentment; a household whose trips to a usual place fall under ${percentPrecise(travel.switchBelow)} reconsiders where it goes with a ${percentPrecise(travel.switchChance)} chance a day; rushes never change prices or wages`]);
-  const pantry = SETTINGS.pantry;
   const pantryCaps = Object.values(HOME_TYPES).map(homeType => `${homeType.label.toLowerCase()} ${homeType.pantry}`).join(', ');
-  rows.push(['Groceries at home', `kept in the pantry up to its cap (bags a household: ${pantryCaps}); cooking uses them up each night`, `the grocery shopper goes when what’s left after today would be under ${pantry.restockBelowDays} day’s cooking, and tops it up to their own stockpiling preference as far as the cash allows; new households start ${percentPrecise(pantry.startShare.from)}–${percentPrecise(pantry.startShare.to)} full`]);
-  const stockpile = pantry.stockpile;
-  rows.push(['Stockpiling', `each person likes to keep ${stockpile.daysFrom}–${stockpile.daysTo} days of home cooking at home beyond today (drawn evenly when they arrive)`, `the shopper’s own number × today’s home cooking is the run’s target; +${stockpile.raiseDays} day (once a day at most) when they find the grocery sold out or anyone at home goes without food; −${stockpile.dropDaysAWeek} day at their weekly tendency after a week without a rise`]);
-  rows.push(['Shopping out of town', 'a walk to the road out at the map’s edge', `the planner counts the walk there and back × the household’s hourly income (daily income ÷ ${pantry.roadOut.hoursOfIncome}) × ${pantry.roadOut.timeCostShare}, shared over a full pantry, as a cost on each bag; nobody pays it`]);
+  for (const good of STOCKPILED_GOODS) {
+    const rule = stockpileRuleOf(good);
+    const unit = GOODS[good].unit;
+    const preference = rule.preference;
+    rows.push([`${GOODS[good].label} at home`, `kept in the pantry up to its cap (${unit}s a household, everything kept at home together: ${pantryCaps}); ${rule.usedFor} uses them up each night`, `the shopper goes when what’s left after today would be under ${rule.restockBelowDays} day’s ${rule.usedFor}, and tops it up to their own stockpiling preference as far as the cash allows; new households start ${percentPrecise(rule.start.shareFrom)}–${percentPrecise(rule.start.shareTo)} full`]);
+    rows.push([`Stockpiling ${rule.phrase}`, `each person likes to keep ${preference.from}–${preference.to} days of ${rule.usedFor} at home beyond today (drawn evenly when they arrive)`, `the shopper’s own number × today’s ${rule.usedFor} is the run’s target; +${preference.riseAfterShortage} day (once a day at most, never past ${preference.most}) when they find the shop sold out or anyone at home goes without ${rule.phrase}; −${preference.fallPerWeek} day at their weekly tendency after a week without a rise`]);
+  }
+  const roadOut = BEHAVIOUR.roadOut;
+  rows.push(['Shopping out of town', 'a walk to the road out at the map’s edge', `the planner counts the walk there and back × the household’s hourly income (daily income ÷ ${roadOut.hoursOfIncome}) × ${roadOut.timeCostShare}, shared over a full pantry, as a cost on each unit; nobody pays it`]);
   return rows;
 }
 

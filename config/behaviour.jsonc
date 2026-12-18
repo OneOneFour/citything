@@ -1,0 +1,52 @@
+// How people behave: their "brains" as data (step 2c-4c). The code that reads this is generic: a new good to keep at
+// home needs only an entry here. World facts (walking speed, tile size, the time acceleration) stay in settings.jsonc.
+// This is JSON with comments (// and /* */) and trailing commas allowed.
+{
+  // STOCKPILING AT HOME: each good a household keeps a stock of at home, to meet one of its needs. All of them share the
+  // home's pantry (its home type's pantry in economy.jsonc: the most units of everything together; anything over it is
+  // thrown away, the worst first). Each morning the household's plan uses what's in stock first: units planned for
+  // today are set aside from it, and at the end of the day (the rollover) everything set aside is used up (groceries:
+  // cooked). What's still missing goes on a run to the shop by the household's shopper (see people's days), who also
+  // tops the stock up when it runs low.
+  //
+  // How much to keep is each person's own STOCKPILING PREFERENCE, in days of today's use, and follows the days-of-cover
+  // rule (economy/cover.js, the same rule as a business's input cover in settings.jsonc deliveries.cover):
+  //   from, to            the preference is drawn evenly between these when the person arrives; one draw a person, so
+  //                       someone who keeps a lot of one good keeps a lot of every good (a share of each good's range)
+  //   riseAfterShortage   it rises by this (at most once a day) when the person finds the shop sold out on a run, or
+  //                       when anyone at home goes short of the good's need
+  //   most                it never rises past this
+  //   fallPerWeek         it falls by this at the person's weekly tendency (settings.jsonc clock.tendenciesEveryDays)
+  //                       when nothing has made it rise all week (the shop always had stock for them)
+  //   fallsTo             how low it can fall: "from" (the bottom of the range) or "drawn" (the days first drawn)
+  "stockpiling": {
+    "groceries": {
+      // how the card names it in a sentence: "likes to keep 2 days of food at home"
+      "phrase": "food",
+      // what using it up is called on the cards: "cooking uses them up each night"
+      "usedFor": "cooking",
+      // the need it meets: anyone at home going short of it today raises everyone's preference
+      "need": "hunger",
+      // the shopper goes when what's left after today would be under this many days of today's use
+      "restockBelowDays": 1,
+      // today's use counts as at least this many units a day (so a day with no cooking planned still keeps a bag a day)
+      "leastUnitsADay": 1,
+      // a run tops the stock up to the SHOPPER's own preference × today's use, in whole units, as far as the cash left
+      // after today's other shopping allows and never past the pantry
+      "preference": {"from": 1, "to": 4, "riseAfterShortage": 0.5, "most": 4, "fallPerWeek": 0.1, "fallsTo": "from"},
+      // a new household starts part stocked (a town that has been going a while has full pantries; goods made at the
+      // pace they're eaten could never fill them): between shareFrom and shareTo of its pantry (fixed by the
+      // household's id, so they don't all shop on the same day), and at least its people's atLeastTrait (one day's
+      // portions), of this quality
+      "start": {"shareFrom": 0.4, "shareTo": 1, "atLeastTrait": "portions", "quality": "standard"}
+    }
+  },
+
+  // SHOPPING OUT OF TOWN: a stockpiled good the outside world sells (groceries) can be bought out of town, a walk to the
+  // road out at the map's edge. The planner counts that walk's time as a cost on each unit: the walk there and back in
+  // hours × the household's hourly income (its daily income ÷ hoursOfIncome) × timeCostShare, shared over a full
+  // pantry's worth of units (the most one run can bring home). Nobody pays it. timeCostShare 0.5: half (at 1 the
+  // poorest lose their cheap Poor bags from out of town and eat less, at 0 one grocery run in seven was a walk to the
+  // road out).
+  "roadOut": {"hoursOfIncome": 8, "timeCostShare": 0.5}
+}
