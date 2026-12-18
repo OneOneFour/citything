@@ -17,6 +17,7 @@ export * from './core/config.js';
 export * from './core/entities.js';
 export * from './core/queries.js';
 export * from './core/ledger.js';
+export * from './core/fingerprint.js';
 
 export * from './economy/market.js';
 export * from './economy/choice.js';
@@ -46,3 +47,4 @@ export * from './traffic/movement.js';
 export * from './town.js';
 export * from './day.js';
 export * from './clock.js';
+export * from './round.js';
