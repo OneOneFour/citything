@@ -19,6 +19,7 @@
 
 import { SETTINGS } from './core/config.js';
 import { roundFinished, runReviews, startRound } from './round.js';
+import { sendTravelMessage } from './economy/travel.js';
 import { stepTraffic, stopTraffic } from './traffic/trips.js';
 
 /** Street minutes in a street day. */
@@ -92,7 +93,9 @@ export function advanceStreet(town, minutes) {
       startRound(town);
     }
     // 1. traffic, for the minute that is ending
-    stepTraffic(town, street.minute);
+    for (const message of stepTraffic(town, street.minute)) {
+      postMessage(town, message);
+    }
     street.minute++;
     // 2. the economy's share of reviews
     street.roundMinute++;
@@ -104,6 +107,33 @@ export function advanceStreet(town, minutes) {
       startRound(town);
       street.roundMinute = 0;
     }
+  }
+}
+
+/**
+ * Posts a travel message to the inbox of the agent it concerns: a person's trip to their household, a delivery to the
+ * buying business. A message for someone who has left town, or for a business that isn't open (it isn't reviewed),
+ * or for goods going to the road out, is dropped.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} message - the message, from the traffic step
+ * @returns {void}
+ */
+function postMessage(town, message) {
+  if (message.kind === 'trip') {
+    const person = town.byId[message.who];
+    if (!person || person.gone) {
+      return;
+    }
+    const household = town.byId[person.household];
+    if (household && !household.gone) {
+      sendTravelMessage(town, household.id, message);
+    }
+    return;
+  }
+  const buyer = town.byId[message.who];
+  if (buyer && buyer.kind === 'firm' && buyer.open && !buyer.gone) {
+    sendTravelMessage(town, buyer.id, message);
   }
 }
 

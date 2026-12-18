@@ -44,6 +44,11 @@ export * from './economy/town-review.js';
 export * from './world/space.js';
 export * from './world/roadgraph.js';
 
+export * from './traffic/demand.js';
+export * from './traffic/trucks.js';
+export * from './traffic/trips.js';
+export * from './traffic/movement.js';
+
 export * from './town.js';
 export * from './round.js';
 export * from './street.js';
