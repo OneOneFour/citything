@@ -35,6 +35,7 @@ export * from './economy/pricing.js';
 export * from './economy/business.js';
 export * from './economy/history.js';
 export * from './economy/actions.js';
+export * from './economy/events.js';
 
 export * from './world/space.js';
 export * from './world/routes.js';

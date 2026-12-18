@@ -19,7 +19,8 @@ import { NEEDED_LOCAL_GOODS, NEED_BY_KEY, needPhrase } from './needs.js';
 import { bestQuality, expectedLineProfit, expectedProfit } from './pricing.js';
 import { clearLot, findLot, graphPosition, placeBuilding } from '../world/space.js';
 import { settleMaking } from './making.js';
-import { currentStock } from './production.js';
+import { goodsHeld, listByQuality } from './inventory.js';
+import { noteBusinessClosed, noteBusinessOpened, noteJobOpened, noteQualityChanged } from './events.js';
 
 // --- wages
 
@@ -285,7 +286,14 @@ export function lineDecisions(town, line, staff) {
 
   const short = townIsShortOf(town, line);
   considerHiring(town, line, staff, short);
-  if (staff.length === 0) line.wanted = 1;      // with no staff at all, it starts again from one worker
+  // with no staff at all, it starts again from one worker
+  if (staff.length === 0) {
+    const wasHiring = line.wanted >= 1;
+    line.wanted = 1;
+    if (!wasHiring) {
+      noteJobOpened(town, line, `${line.name} is hiring again`);
+    }
+  }
   considerMakingLess(town, line, staff);
   considerLayoff(town, line, staff, short);
 }
@@ -322,11 +330,35 @@ function decideWhileClosed(town, business) {
     pay(town, 'world', business.id, reopen.investment, 'investment');
     decide(town, business, 'Reopened by an outside company: timber prices have recovered');
     log(town, 'Timber prices have recovered, and an outside company reopens the logging operation.', 'good');
+    noteBusinessOpened(town, business);
   }
   // gone for good: its lot is free for a new building
   if (!logging && business.closedDays > SETTINGS.closing.goneAfterDays) {
+    settleLeftoverCash(town, business);
     business.gone = true;
     clearLot(town, business);
+  }
+}
+
+/**
+ * A closed business that is about to disappear hands over any money that reached it after it closed (an order a
+ * buyer placed with it that morning is still paid for at the rollover): to its owner, or the outside world; a debt
+ * is written off by the outside world. Without this the money would vanish with it and the money check would fail.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business} business - the closed business
+ * @returns {void}
+ */
+function settleLeftoverCash(town, business) {
+  if (business.cash > 0) {
+    let ownerId = 'world';
+    const owner = business.owner && town.byId[business.owner];
+    if (owner && !owner.gone) {
+      ownerId = owner.id;
+    }
+    pay(town, business.id, ownerId, business.cash, 'dividends');
+  } else if (business.cash < 0) {
+    pay(town, 'world', business.id, -business.cash, 'debt written off');
   }
 }
 
@@ -515,6 +547,7 @@ function considerHiring(town, line, staff, short) {
     town.rng() < chance
   ) {
     line.wanted++;
+    noteJobOpened(town, line, `${line.name} is hiring`);
     let reason;
     if (busy) {
       reason = 'it keeps selling out';
@@ -662,6 +695,7 @@ function considerResuming(town, line) {
   if (estimate.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, line.profile)) {
     line.paused = false;
     line.wanted = 1;
+    noteJobOpened(town, line, `${line.name} reopened its ${line.profile.label.toLowerCase()}`);
     const sales = `about ${roundForText(estimate.units)} a day would sell at ${formatPrice(estimate.price)}`;
     decide(town, line, `Reopened the ${line.profile.label.toLowerCase()}: ${sales}`);
   }
@@ -936,6 +970,7 @@ export function closeBusiness(town, business, why) {
   decide(town, business, `Closed: ${why}`);
   const jobsText = staff.length === 1 ? 'job' : 'jobs';
   log(town, `${business.name} closes. ${staff.length} ${jobsText} lost.`, 'bad');
+  noteBusinessClosed(town, business, staff);
 }
 
 /**
@@ -992,15 +1027,21 @@ export function openBusiness(town, type, why, quality) {
     log(town, `An outside company opens ${business.name}, ${what}, ${why}. Profits will leave town.`, 'warn');
     decide(town, business, `Opened by an outside company, ${what}, ${why}. ${plan}`);
   }
+  noteBusinessOpened(town, business);
   return business;
 }
 
 /**
- * Changes what quality a business makes (step 2c-3b). What it has made so far keeps the quality it was made at: each
- * line's making is settled up to now first, and any stock it holds is kept at the old quality and sold first, at the
- * price it had (line.oldStockPrices; shops offer it as an option of its own until it's gone, exporters send it abroad
- * at the rollover). From now on each line makes the new quality, at a new opening price for it. Orders other
- * businesses placed with it this morning are still delivered at the rollover as they were placed.
+ * Changes what quality a business makes (step 2c-4a: replaces 2c-3b's "old stock sold first"). Each line's making is
+ * settled up to now, and then ALL its stock, output and input, is thrown away: a cost of the upgrade. Nothing is paid
+ * for it and no money moves (the goods are just lost); what was thrown away is noted on the line
+ * (qualityChangeLoss: when, from and to which quality, and each good and quality thrown away) for its card, and in
+ * the business's decisions. From now on each line makes the new quality, at a new opening price for it. Orders
+ * other businesses placed with it this morning are still delivered at the rollover as they were placed.
+ *
+ * A change of quality is meant to be the business's own choice, its way to upgrade (as in SimCity), like people
+ * gaining needs; for now only the debug action (actions.changeQuality) makes one. Owner-driven upgrades come later,
+ * to be unified with how people upgrade.
  *
  * @param {Town} town - the simulation state
  * @param {Business} business - the business
@@ -1012,19 +1053,23 @@ export function changeQuality(town, business, quality) {
   if (quality === oldQuality || !typeQualities(business.type).includes(quality)) {
     return false;
   }
+  const thrownTexts = [];
   for (const line of business.lines) {
     settleMaking(town, line, town.clock);
-    const moved = currentStock(line);
-    if (moved > 0) {
-      if (!line.oldStockPrices) {
-        line.oldStockPrices = {};
+    const thrown = throwAwayAllStock(line);
+    // what it can sell today no longer includes the stock it threw away, so tonight it keeps only what it makes from
+    // now on
+    if (line.onHand != null) {
+      line.onHand -= thrown.outputUnits;
+    }
+    line.qualityChangeLoss = { day: town.day, clock: town.clock, from: oldQuality, to: quality, parts: thrown.parts };
+    for (const part of thrown.parts) {
+      let unit = GOODS[part.good].unit + 's';
+      if (part.units === 1) {
+        unit = GOODS[part.good].unit;
       }
-      line.oldStockPrices[oldQuality || ''] = line.price;
-      // what it can sell today as its own no longer includes the old stock, so tonight it keeps only what's left of
-      // the new quality
-      if (line.onHand != null) {
-        line.onHand -= moved;
-      }
+      const what = [qualityLabel(part.quality), GOODS[part.good].label.toLowerCase()].filter(Boolean).join(' ');
+      thrownTexts.push(`${roundForText(part.units)} ${unit} of ${what}`);
     }
   }
   business.quality = quality;
@@ -1033,7 +1078,42 @@ export function changeQuality(town, business, quality) {
     line.priceLogged = line.price;
   }
   town.index.invalidate();
-  decide(town, business, `Changed from ${qualityLabel(oldQuality)} to ${qualityLabel(quality)}; ` +
-    `what it had made already keeps its quality and is sold first, at its old price`);
+  let thrownText = 'it had no stock to throw away';
+  if (thrownTexts.length) {
+    thrownText = `threw away all its stock (${thrownTexts.join(', ')}), a cost of the upgrade`;
+  }
+  decide(town, business, `Changed from ${qualityLabel(oldQuality)} to ${qualityLabel(quality)}; ${thrownText}`);
+  noteQualityChanged(town, business, oldQuality);
   return true;
+}
+
+/**
+ * Throws away everything a line holds, its output stock and its input stock (part units of inputs included), and
+ * says what went: each good and quality, the output first.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {{parts: Array<{good: string, quality: string|null, units: number, input: boolean}>, outputUnits: number}}
+ *   what was thrown away, and how many units of it were its own output
+ */
+function throwAwayAllStock(line) {
+  const parts = [];
+  let outputUnits = 0;
+  for (const good of goodsHeld(line.outputStock)) {
+    for (const part of listByQuality(line.outputStock, good)) {
+      parts.push({ good, quality: part.quality, units: part.units, input: false });
+      if (good === productOf(line)) {
+        outputUnits += part.units;
+      }
+    }
+  }
+  for (const good of goodsHeld(line.inputStock)) {
+    for (const part of listByQuality(line.inputStock, good)) {
+      if (part.units > 1e-9) {
+        parts.push({ good, quality: part.quality, units: part.units, input: true });
+      }
+    }
+  }
+  line.outputStock = {};
+  line.inputStock = {};
+  return { parts, outputUnits };
 }

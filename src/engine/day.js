@@ -15,7 +15,7 @@ import {
 import { pay, ship, updateAverages } from './core/ledger.js';
 import {
   buyRecipe, currentStock, exportOutput, keepUnsold, noteExportPays, planCapacity, planProduction,
-  planStockedProduction, reserveMaterial, sellOldStockAbroad, settleUtilities, settleWholeUnits, billMeter,
+  planStockedProduction, reserveMaterial, settleUtilities, settleWholeUnits, billMeter,
   splitMeterBills,
 } from './economy/production.js';
 import { cooksToOrder, settleMaking, sellsFromStock, startMaking } from './economy/making.js';
@@ -23,12 +23,13 @@ import {
   dispatchVans, finishDeliveries, keepInputs, placeOrders, reviewSuppliers, startDeliveriesDay,
 } from './economy/deliveries.js';
 import { morningPlanMinute, planDueHouseholds, wakeDuePeople } from './economy/people.js';
-import { cookFromPantry } from './economy/pantry.js';
+import { cookFromPantry, driftStockpile } from './economy/pantry.js';
 import { maintainHomes, renovations } from './economy/homes.js';
 import { arrivals, finishHouseholdDay, householdDecisions, startHouseholdDay } from './economy/households.js';
 import { setPrice } from './economy/pricing.js';
 import { businessDecisions, openNewBusinesses } from './economy/business.js';
 import { recordHistory } from './economy/history.js';
+import { handleEvents, notePriceSet } from './economy/events.js';
 
 // minutes in a game day (clock.js has the same; this file can't import the clock, which imports it)
 const MINUTES_A_DAY = 1440;
@@ -125,9 +126,11 @@ export function startDay(town, midnight) {
 }
 
 /**
- * The fast step: the households due to plan their day plan it (and their people think what to do), the people whose
- * time to think has come think (buying what they set off for, there and then), then what every line has made up to
- * now is settled, and the vans whose goods are ready set off (and exporters that have shut load theirs).
+ * The fast step: first the events queued since the last one are handled (events.js: only the agents each affects
+ * review the decision it touches, in the order they happened); then the households due to plan their day plan it
+ * (and their people think what to do), the people whose time to think has come think (buying what they set off for,
+ * there and then), then what every line has made up to now is settled, and the vans whose goods are ready set off
+ * (and exporters that have shut load theirs).
  *
  * @param {Town} town - the simulation state
  * @param {number} clock - the step's moment, as a clock reading
@@ -137,6 +140,7 @@ export function fastStep(town, clock) {
   if (!town.today) {
     return;
   }
+  handleEvents(town, clock);
   planDueHouseholds(town, clock);
   wakeDuePeople(town, clock);
   for (const line of town.today.lines) {
@@ -220,7 +224,7 @@ export function finishDay(town) {
 const LAST_DAY_FIELDS = [
   'made', 'servedT', 'unmetT', 'wasteT', 'partLostT', 'inputWasteT', 'exportT', 'revT', 'atCap', 'capT', 'capWork',
   'capPlan', 'staffCap', 'speed', 'eff', 'qualityF', 'inputScale', 'ingredientFactors', 'limitBy', 'from', 'inputs',
-  'meterT', 'plan', 'onHand', 'cr', 'stockStart', 'targetStock', 'outputStock', 'oldStockSoldT', 'exportPays',
+  'meterT', 'plan', 'onHand', 'cr', 'stockStart', 'targetStock', 'outputStock', 'exportPays',
   'exportInputs', 'stallsT', 'stallTurnedAwayT', 'makeTarget', 'openAt', 'closeAt',
 ];
 
@@ -263,7 +267,6 @@ function resetDailyCounters(sellers) {
     seller.stallTurnedAwayT = 0;
     seller.wasteT = 0;
     seller.inputWasteT = {};
-    seller.oldStockSoldT = 0;
     seller.capT = 0;
     seller.made = 0;
     seller.revT = 0;
@@ -327,8 +330,6 @@ function finishMaking(town, sellsInTown, exporters) {
     }
   }
   for (const line of exporters) {
-    // stock of an older quality (from before a change of quality) goes abroad first, at its own quality
-    sellOldStockAbroad(town, line);
     line.made = line.madeSoFar || 0;
     if (!line.exportPays) {
       keepUnsold(line, currentStock(line) + line.made - (line.servedT || 0));
@@ -488,20 +489,31 @@ function slowReviewsFor(town, midnight) {
 }
 
 /**
- * The day's tendencies, in order of time: each agent whose day of the cycle it is (tendencySlotOf). For now there is
- * one, the outside culture's drift (the town's); people's own slow drifts, when there are any, join the same list.
+ * The day's tendencies, in order of time (ties: the town first, then in the order the town's nodes were made): each
+ * agent whose day of the cycle it is (tendencySlotOf): the outside culture's drift (the town's), and each person's own
+ * slow drift (step 2c-4a: their stockpiling preference, driftStockpile).
  *
  * @param {Town} town - the simulation state
  * @param {number} midnight - the clock reading of the day's midnight
- * @returns {Array<{at: number, id: string}>} the tendencies due today
+ * @returns {Array<{at: number, id: string, order: number}>} the tendencies due today
  */
 function tendenciesFor(town, midnight) {
   const every = Math.max(1, SETTINGS.clock.tendenciesEveryDays);
   const due = [];
   const slot = tendencySlotOf(TOWN_AGENT);
   if (town.day % every === slot.day) {
-    due.push({ at: clockInDay(midnight, slot.minute), id: TOWN_AGENT });
+    due.push({ at: clockInDay(midnight, slot.minute), id: TOWN_AGENT, order: -1 });
   }
+  town.nodes.forEach(function (node, order) {
+    if (node.kind !== 'person' || node.gone) {
+      return;
+    }
+    const personSlot = tendencySlotOf(node.id);
+    if (town.day % every === personSlot.day) {
+      due.push({ at: clockInDay(midnight, personSlot.minute), id: node.id, order });
+    }
+  });
+  due.sort((a, b) => a.at - b.at || a.order - b.order);
   return due;
 }
 
@@ -523,9 +535,28 @@ export function slowStep(town, clock) {
     slowReview(town, review.id);
   }
   while (today.nextTendency < today.tendencies.length && today.tendencies[today.nextTendency].at <= clock) {
+    const tendency = today.tendencies[today.nextTendency];
     today.nextTendency++;
-    // the outside culture drifts a whole cycle's worth at once
+    tendencyOf(town, tendency.id);
+  }
+}
+
+/**
+ * One agent's tendency (about weekly): the town's is the outside culture's drift, a whole cycle's worth at once; a
+ * person's is their stockpiling preference drifting back down after a week without a shortage (driftStockpile).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} id - the agent's id, or 'town'
+ * @returns {void}
+ */
+function tendencyOf(town, id) {
+  if (id === TOWN_AGENT) {
     updateCulture(town, Math.max(1, SETTINGS.clock.tendenciesEveryDays));
+    return;
+  }
+  const node = town.byId[id];
+  if (node && !node.gone && node.kind === 'person') {
+    driftStockpile(town, node);
   }
 }
 
@@ -571,7 +602,8 @@ function slowReview(town, id) {
 
 /**
  * A seller's price for the day (one rule for everyone who sells: each production line and rented home), and its last
- * 31 days of prices.
+ * 31 days of prices. A line households shop at then queues a priceSet event, so its regulars can see how far its price
+ * has moved since they chose it (events.js).
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine|Home} seller - the seller
@@ -582,4 +614,7 @@ function setDailyPrice(town, seller) {
   if (!seller.ph) seller.ph = [];
   seller.ph.push(seller.price);
   if (seller.ph.length > 31) seller.ph.shift();
+  if (seller.business && SHOP_GOODS.includes(productOf(seller))) {
+    notePriceSet(town, seller);
+  }
 }

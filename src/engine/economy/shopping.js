@@ -10,8 +10,7 @@ import { worldQualities, importPrice } from './market.js';
 import { linesMaking } from '../core/queries.js';
 import { sell, trade } from '../core/ledger.js';
 import { appeal, sameKind, usualFirm, usualKey } from './choice.js';
-import { noteTurnedAway, oldStockOnSale, sellsFromStock, takeSold, unitsOnSale } from './making.js';
-import { oldStockOf, oldStockPrice, sellOldStock } from './production.js';
+import { noteTurnedAway, takeSold, unitsOnSale } from './making.js';
 import { pantryCap } from './pantry.js';
 import { stockKeyParts } from './inventory.js';
 import { OUTSIDE_PLACE, walkMinutes } from '../world/routes.js';
@@ -56,18 +55,16 @@ export function slotNeedOf(option, wants) {
 
 /**
  * The ways to buy things today: for each good households shop for, each quality and set of properties on sale, the
- * household's usual place (a production line: a café's kitchen for its meals, its coffee bar for its cups); a shop's
- * older stock of each quality it made before its business changed quality, as an option of its own at that quality
- * and the price it had (oldStock: sold until it's gone); and goods the outside world sells (groceries), bought out of
- * town: a walk to the road out, so their price for choosing is the outside price plus the walk's time cost on each
- * unit (outsideTimeCost), and tradePrice is what is paid. May pick a new usual place.
+ * household's usual place (a production line: a café's kitchen for its meals, its coffee bar for its cups); and goods
+ * the outside world sells (groceries), bought out of town: a walk to the road out, so their price for choosing is the
+ * outside price plus the walk's time cost on each unit (outsideTimeCost), and tradePrice is what is paid. May pick a
+ * new usual place.
  *
  * @param {Town} town - the simulation state
  * @param {object} household - the household
  * @returns {Array<object>} the options with a price above 0. Each has key (also its usual place's key), good, quality,
- *   adds and addsKey (the properties its maker added), firm (the usual place's production line, or the shop with the
- *   older stock; null for out of town), price (for choosing), tradePrice (out of town: what is paid), q
- *   (satisfaction) and, for older stock, oldStock: true
+ *   adds and addsKey (the properties its maker added), firm (the usual place's production line; null for out of
+ *   town), price (for choosing), tradePrice (out of town: what is paid) and q (satisfaction)
  */
 export function shopOptions(town, household) {
   const options = [];
@@ -90,7 +87,6 @@ export function shopOptions(town, household) {
         addsKey: kind.addsKey, firm: place, price: place.price, q: satisfaction(kind.quality),
       });
     }
-    options.push(...oldStockOptions(town, good));
   }
 
   const timeCost = outsideTimeCost(town, household);
@@ -104,31 +100,6 @@ export function shopOptions(town, household) {
     }
   }
   return options.filter(option => option.tradePrice === undefined ? option.price > 0 : option.tradePrice > 0);
-}
-
-/**
- * The options for shops' older stock of a good (made before their business changed quality, and kept at the quality
- * it was made at): one for each shop and older quality it holds, at the price it had then.
- *
- * @param {Town} town - the simulation state
- * @param {string} good - a good households shop for, e.g. 'groceries'
- * @returns {Array<object>} the options (see shopOptions), none while no shop holds older stock
- */
-function oldStockOptions(town, good) {
-  const options = [];
-  for (const line of linesMaking(town, good)) {
-    if (!sellsFromStock(line)) {
-      continue;
-    }
-    for (const part of oldStockOf(line)) {
-      options.push({
-        key: 'oldStock:' + line.id + ':' + part.quality, good, quality: part.quality, adds: line.adds,
-        addsKey: line.addsKey, firm: line, price: oldStockPrice(line, part.quality), q: satisfaction(part.quality),
-        oldStock: true,
-      });
-    }
-  }
-  return options;
 }
 
 /**
@@ -695,7 +666,7 @@ function itemsOfPlan(personIds, plan) {
 /**
  * What a unit bought out of town costs a household in time: the walk to the road out and back, in hours, × its
  * hourly income (its daily income ÷ pantry.roadOut.hoursOfIncome) × timeCostShare, shared over a full pantry's worth
- * of units (a run to the road out fills the pantry). The planner adds it to out-of-town prices; nobody pays it.
+ * of units (the most one run can bring home). The planner adds it to out-of-town prices; nobody pays it.
  *
  * @param {Town} town - the simulation state
  * @param {object} household - the household
@@ -827,14 +798,16 @@ export function handOutToItems(basket, option, units, items) {
  * @param {number} [maxSpend] - the most to spend (default: all the cash)
  * @param {boolean} [countTurnedAway] - false: a usual place that can't serve them all doesn't count it as unmet
  *   (topping up the pantry, which can wait); default true
- * @returns {{units: number, from: Array<{id: string, good: string, quality: string|null, units: number}>}} the units
- *   got, and where from (id 'world' for out of town)
+ * @returns {{units: number, from: Array<{id: string, good: string, quality: string|null, units: number}>,
+ *   soldOut: boolean}} the units got, where from (id 'world' for out of town), and whether the usual place had fewer
+ *   on sale than they could afford (they found it sold out)
  */
 export function buyOption(town, household, basket, option, wanted, clock, maxSpend, countTurnedAway) {
   const cashBefore = household.cash;
   const spendable = Math.max(0, Math.min(household.cash, maxSpend ?? household.cash));
   let units = 0;
   let from = [];
+  let soldOut = false;
   if (!option.firm) {
     const price = option.tradePrice ?? option.price;
     units = Math.min(wanted, wholeUnitsFor(spendable, price));
@@ -848,6 +821,7 @@ export function buyOption(town, household, basket, option, wanted, clock, maxSpe
     const purchase = buyFromPlaces(town, household, option, wanted, spendable, clock, countTurnedAway);
     units = purchase.bought;
     from = purchase.from;
+    soldOut = purchase.soldOut;
     if (purchase.turned) {
       basket.turnedAway[option.key] = true;
     }
@@ -855,7 +829,7 @@ export function buyOption(town, household, basket, option, wanted, clock, maxSpe
   basket.bought.push(...from);
   basket.unitsBought[option.key] = (basket.unitsBought[option.key] || 0) + units;
   basket.moneyLeft -= cashBefore - household.cash;
-  return { units, from };
+  return { units, from, soldOut };
 }
 
 /**
@@ -1119,13 +1093,11 @@ export function wholeUnitsFor(money, price) {
  * @param {number} clock - the moment of the purchase, as a clock reading
  * @param {boolean} [countTurnedAway] - false: units the usual place can't sell aren't counted as unmet on it (and
  *   don't count as turned away); default true
- * @returns {{bought: number, from: Array<object>, turned: boolean}} the units bought, one {id, good, quality, units}
- *   per place bought from (id: its line's), and whether the usual place turned them away
+ * @returns {{bought: number, from: Array<object>, turned: boolean, soldOut: boolean}} the units bought, one {id, good,
+ *   quality, units} per place bought from (id: its line's), whether the usual place turned them away (counted as unmet
+ *   on it), and whether it had fewer on sale than they could afford, counted or not
  */
 export function buyFromPlaces(town, household, option, units, maxSpend, clock, countTurnedAway) {
-  if (option.oldStock) {
-    return buyOldStock(town, household, option, units, maxSpend, clock);
-  }
   const usualPlace = option.firm;
   const optionSatisfaction = option.q;
 
@@ -1155,6 +1127,7 @@ export function buyFromPlaces(town, household, option, units, maxSpend, clock, c
   let unitsLeft = units;
   let cash = Math.max(0, Math.min(maxSpend, household.cash));
   let turned = false;
+  let soldOut = false;
   const from = [];
   for (const place of places) {
     if (unitsLeft <= 1e-6 || cash <= 1e-6) {
@@ -1163,9 +1136,12 @@ export function buyFromPlaces(town, household, option, units, maxSpend, clock, c
     // whole units only: as many as the money buys, and as many whole ones as the place has on sale now
     const affordable = Math.min(unitsLeft, wholeUnitsFor(cash, place.price));
     const onSale = unitsOnSale(town, place, clock);
-    if (place === usualPlace && onSale < affordable - 1e-6 && countTurnedAway !== false) {
-      turned = true;
-      noteTurnedAway(place, affordable - onSale, clock);
+    if (place === usualPlace && onSale < affordable - 1e-6) {
+      soldOut = true;
+      if (countTurnedAway !== false) {
+        turned = true;
+        noteTurnedAway(place, affordable - onSale, clock);
+      }
     }
     const canBuy = Math.min(affordable, onSale);
     if (canBuy > 0) {
@@ -1175,32 +1151,5 @@ export function buyFromPlaces(town, household, option, units, maxSpend, clock, c
       from.push({ id: place.id, good: option.good, quality: place.quality, units: canBuy });
     }
   }
-  return { bought: units - unitsLeft, from, turned };
-}
-
-/**
- * Buys a shop's older stock (an option from oldStockOptions), in whole units: from that shop only, as many as the
- * money buys and it still holds at that moment, at the option's quality and price. Running short of it isn't counted
- * as unmet demand on the shop (what it makes now is a different quality).
- *
- * @param {Town} town - the simulation state
- * @param {object} household - the household buying
- * @param {object} option - the older stock's option; option.firm is the shop
- * @param {number} units - how many units to buy
- * @param {number} maxSpend - the most to spend (never more than the household's cash)
- * @param {number} clock - the moment of the purchase, as a clock reading
- * @returns {{bought: number, from: Array<object>, turned: boolean}} as for buyFromPlaces
- */
-function buyOldStock(town, household, option, units, maxSpend, clock) {
-  const line = option.firm;
-  const cash = Math.max(0, Math.min(maxSpend, household.cash));
-  const affordable = Math.min(units, wholeUnitsFor(cash, option.price));
-  const onSale = oldStockOnSale(town, line, option.quality, clock);
-  const canBuy = Math.min(affordable, onSale);
-  const from = [];
-  if (canBuy > 0) {
-    sellOldStock(town, line, household.id, option.quality, canBuy, option.price);
-    from.push({ id: line.id, good: option.good, quality: option.quality, units: canBuy });
-  }
-  return { bought: canBuy, from, turned: onSale < affordable - 1e-6 };
+  return { bought: units - unitsLeft, from, turned, soldOut };
 }

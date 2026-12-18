@@ -12,8 +12,8 @@ import {
   openingHours, people, peopleOutOfWork, personPosition, productOf, propertiesLabel, qualityIndex, recipeOf, staffInNow,
   staffOf, staffSpeed, storageCap, sum, timeOfDayText, upkeepPerHome, vacancies, wealth, isStorable, madeSoFarAt, stockAt,
   sellsFromStock, cooksToOrder, serviceCapacity, lineVisitors, tripOf, plansOf, pantryCap,
-  stockByQualityAt, listByQuality, goodsHeld, goodTotal, oldStockPrice, inventoryTotal, deliveriesFor, coverDaysOf,
-  supplierScore, hasReplaced, stalledMinutes, deliveriesOf,
+  stockByQualityAt, listByQuality, goodsHeld, goodTotal, inventoryTotal, deliveriesFor, coverDaysOf,
+  supplierScore, hasReplaced, stalledMinutes, deliveriesOf, daysText,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -1388,6 +1388,37 @@ function storeRows(label, title, held, cap, notes) {
   return rows.join('');
 }
 
+// how long after a change of quality its card still says what was thrown away, in days
+const QUALITY_CHANGE_NOTE_DAYS = 30;
+
+/**
+ * What a line threw away at its business's last change of quality (step 2c-4a: all its stock, output and input, a cost
+ * of the upgrade), for its card while it is recent: "Thrown away on day 42 at 14:30, when it changed to Good: 8
+ * Standard bags of groceries, 3.25 Standard baskets of produce". Empty if there was no change lately.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML
+ */
+function qualityChangeLossText(line) {
+  const loss = line.qualityChangeLoss;
+  if (!loss || app.town.day - loss.day > QUALITY_CHANGE_NOTE_DAYS) {
+    return '';
+  }
+  const when = `on day ${loss.day} at ${timeOfDayText(loss.clock)}, when it changed to ${qualityName(loss.to)}`;
+  if (!loss.parts.length) {
+    return `<p class="facts">It held no stock ${when}, so nothing was thrown away.</p>`;
+  }
+  const items = loss.parts.map(function (part) {
+    const quality = part.quality ? `${qualityName(part.quality)} ` : '';
+    let kind = '';
+    if (part.input) {
+      kind = ' (input)';
+    }
+    return `${unitsOf(part.units, part.good)} of ${quality}${GOODS[part.good].label.toLowerCase()}${kind}`;
+  });
+  return `<p class="facts bad">Thrown away ${when}: ${items.join(', ')}. A change of quality throws away all its stock, output and input: a cost of the upgrade.</p>`;
+}
+
 /**
  * One line's part of the Store / Stockpile tab: what it holds now (its output, which a grocery sells from and fills
  * through the day, and each storable input, against its storage caps: services are never kept), then its last full
@@ -1407,15 +1438,9 @@ function lineStock(liveLine) {
   const kept = [];
   if (isStorable(product)) {
     const held = stockByQualityAt(town, liveLine, town.clock);
-    const notes = {};
-    for (const part of held) {
-      if (part.quality !== liveLine.quality) {
-        notes[part.quality || ''] = `made before the change to ${qualityName(liveLine.quality)}: sold first, at its old price of ${priceText(oldStockPrice(liveLine, part.quality))}`;
-      }
-    }
     const label = `${goodBadge(product, null)} ${GOODS[product].label}`;
     const title = 'What it made and hasn’t sold yet';
-    kept.push(storeRows(label, title, held.map(part => ({ good: product, ...part })), storageCap(line.profile, product), notes));
+    kept.push(storeRows(label, title, held.map(part => ({ good: product, ...part })), storageCap(line.profile, product), {}));
   }
   for (const good of Object.keys(recipe.inputs)) {
     if (!isStorable(good)) {
@@ -1430,6 +1455,7 @@ function lineStock(liveLine) {
   if (kept.length) {
     keptHtml = `<table class="ledger kept">${kept.join('')}</table>`;
   }
+  keptHtml += qualityChangeLossText(liveLine);
 
   // the last full day: deliveries (power and water through the building's meter), made, sold, thrown away
   const delivered = {};
@@ -1475,9 +1501,6 @@ function lineStock(liveLine) {
   const madeQuality = line.madeQuality === undefined ? line.quality : line.madeQuality;
   rows.push(`<tr><td>made</td><td>${goodBadge(product, madeQuality)} ${goodName(product, madeQuality)}</td><td class="num">${unitsOf(made, product)}</td></tr>`);
   rows.push(`<tr><td>sold</td><td></td><td class="num">${unitsOf(sold, product)}</td></tr>`);
-  if ((line.oldStockSoldT || 0) > 0) {
-    rows.push(`<tr><td>sold</td><td>older stock, at its own quality and price</td><td class="num">${unitsOf(line.oldStockSoldT, product)}</td></tr>`);
-  }
   if (waste > 0.05) {
     let why = 'unsold at closing';
     if (isStorable(product)) {
@@ -2180,7 +2203,7 @@ function pantryTable(household) {
     }
   }
   const label = `${goodBadge('groceries', null)} Groceries at home`;
-  const title = 'The pantry: cooking uses it up each night, and the shopper fills it when it runs low';
+  const title = 'The pantry: cooking uses it up each night, and the shopper tops it up when it runs low';
   const rows = storeRows(label, title, held, pantryCap(town, household), {});
   let setAside = '';
   const basket = household.basket;
@@ -2190,7 +2213,14 @@ function pantryTable(household) {
       setAside = ` · ${shortNumber(units)} set aside for tonight’s cooking`;
     }
   }
-  const note = `<p class="facts">Cooking uses them up each night, and the shopper fills the pantry when it runs low${setAside}</p>`;
+  const preferences = membersOf(town, household).filter(person => person.stockpileDays != null).map(function (person) {
+    return `${person.name} ${daysText(person.stockpileDays)}`;
+  });
+  let keeps = '';
+  if (preferences.length) {
+    keeps = ` (they like to keep: ${preferences.join(', ')} of food; the shopper’s own choice counts)`;
+  }
+  const note = `<p class="facts">Cooking uses them up each night, and when it runs low the shopper tops it up to the days of food they like to keep${keeps}${setAside}</p>`;
   return `<table class="ledger kept">${rows}</table>${note}`;
 }
 
@@ -2411,7 +2441,8 @@ function basicNeedBars(household, basics) {
 /**
  * A household's people, one row each: their face for their wellbeing, their name, then their job and wage, or
  * "looking for work", and what they're doing right now; then, for each, their wellbeing, how their trips have felt
- * (travel satisfaction, and their last trip), what they're still to go out for today, and their own wants today.
+ * (travel satisfaction, and their last trip), how much food they like to keep at home, what they're still to go out
+ * for today, and their own wants today.
  *
  * @param {Household} household - the household
  * @returns {string} the HTML
@@ -2434,9 +2465,28 @@ function membersBlock(household) {
     if (wants) {
       wantsText = ` · wants ${wants}`;
     }
-    return `<b>${person.name}</b>: ${percentText(person.wb)} wellbeing (also how fast they work) · ${travelText(person)}${errandsText(person)}${wantsText}`;
+    return `<b>${person.name}</b>: ${percentText(person.wb)} wellbeing (also how fast they work) · ${travelText(person)} · ${stockpileText(person)}${errandsText(person)}${wantsText}`;
   });
   return `<h3>People</h3><ul class="wk">${rows}</ul>${facts(lines)}`;
+}
+
+/**
+ * How much food a person likes to keep at home (their stockpiling preference, step 2c-4a), and why it last rose: "likes
+ * to keep 2.5 days of food at home (up on day 12: Market Hall was sold out)". When they do the grocery run, it sets how
+ * far they top the pantry up.
+ *
+ * @param {Person} person - the person
+ * @returns {string} the HTML
+ */
+function stockpileText(person) {
+  if (person.stockpileDays == null) {
+    return '';
+  }
+  let why = '';
+  if (person.stockpileRaisedDay != null && person.stockpileWhy) {
+    why = ` (up on day ${person.stockpileRaisedDay}: ${person.stockpileWhy})`;
+  }
+  return `likes to keep <b>${daysText(person.stockpileDays)}</b> of food at home${why}`;
 }
 
 /**
@@ -2710,6 +2760,10 @@ function homeCostCard(home) {
 function renderHome(home) {
   const town = app.town;
   const occupants = households(town).filter(household => household.home === home.id);
+  let demolishButton = '';
+  if (!home.gone) {
+    demolishButton = `<p class="debug"><button data-dbg="demolish" data-id="${home.id}">Debug: demolish (residents rehouse at once)</button></p>`;
+  }
   let header = `<h2><span class="em">${home.emoji}</span>${home.name} ${qualityChip(home.quality)}</h2>`;
   let conditionTone = '';
   if (home.quality !== home.built) {
@@ -2729,7 +2783,7 @@ function renderHome(home) {
       [priceText(buildingUpkeep(home)), 'upkeep a day'],
       [homeUseText(home), 'units a day'],
     ]);
-    return header + `<p class="sub">${who}</p>` + keyNumbers + statusLine(tone, text) + decisionList(home);
+    return header + `<p class="sub">${who}</p>` + keyNumbers + statusLine(tone, text) + decisionList(home) + demolishButton;
   }
   let landlord = 'nobody';
   if (home.landlord === 'world') {
@@ -2775,7 +2829,7 @@ function renderHome(home) {
       key: 'residents',
       label: 'Residents',
       render: function () {
-        return tenantsBlock(home, occupants);
+        return tenantsBlock(home, occupants) + demolishButton;
       },
     },
     {

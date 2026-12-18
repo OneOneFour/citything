@@ -4,8 +4,10 @@ import { percent } from '../core/util.js';
 import { SETTINGS, qualityLabel, satisfaction, upkeepPerHome } from '../core/config.js';
 import { setHomeQuality } from '../town.js';
 import { NEED_BY_KEY, goodsCountedBy, homeAmounts } from './needs.js';
-import { decide, log, occupants, rentals, residences, wealth } from '../core/queries.js';
+import { decide, households, log, occupants, rentals, residences, wealth } from '../core/queries.js';
 import { pay, ship, spend } from '../core/ledger.js';
+import { clearLot } from '../world/space.js';
+import { noteHomeLost } from './events.js';
 
 /**
  * What a home building costs its owner a day to keep up: the upkeep of each of its homes (by the quality it was
@@ -219,4 +221,30 @@ export function renovations(town) {
       home.renoWhy = `${landlord.name} would repair it, but can’t afford the $${cost}`;
     }
   }
+}
+
+/**
+ * A home building is demolished (step 2c-4a; for now only by the debug action actions.demolish): it is gone, its lot
+ * is free, and the households living there rehouse at once at the next fast step, as a forced move (an event:
+ * noteHomeLost). No money moves.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Home} home - the home building
+ * @param {string} why - what happened, in plain words, e.g. 'Elm block was demolished'
+ * @returns {Array<Household>} the households that lived there
+ */
+export function demolishHome(town, home, why) {
+  const residents = households(town).filter(household => household.home === home.id);
+  decide(town, home, `Demolished: ${why}`);
+  home.gone = true;
+  clearLot(town, home);
+  let residentsText = 'nobody lived there';
+  if (residents.length === 1) {
+    residentsText = 'one household has to move';
+  } else if (residents.length > 1) {
+    residentsText = `${residents.length} households have to move`;
+  }
+  log(town, `${home.name} is demolished: ${residentsText}.`, 'bad');
+  noteHomeLost(town, home, residents.map(household => household.id), why);
+  return residents;
 }

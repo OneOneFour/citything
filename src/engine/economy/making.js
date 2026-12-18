@@ -17,8 +17,7 @@
 // What that means for each kind of line:
 //   - a shop selling a storable good (a grocery) sells from its stock (line.outputStock, an inventory: inventory.js),
 //     and what it makes goes into the stock as it is made, at its quality, so it can run out by evening and later
-//     customers are turned away. Stock of an older quality (from before the business changed quality) is sold apart,
-//     at that quality and the price it had (oldStockOnSale);
+//     customers are turned away (a change of quality throws its stock away, so it only ever holds its own quality);
 //   - a kitchen or coffee bar (a service sold on the spot) cooks to order while open, up to its morning plan, from the
 //     inputs it has: "made so far" is what it has served; once it can't cook another for want of inputs it stalls
 //     until a van comes;
@@ -29,7 +28,7 @@ import { isStorable, materialOf, productOf, recipeOf } from '../core/config.js';
 import { SHOP_GOODS } from './needs.js';
 import { isOpen, staffCount } from '../core/queries.js';
 import { carriedProgress, currentStock, dayTarget, wholeUnitsIn } from './production.js';
-import { addUnits, listByQuality, removeUnits, stockKey, stockKeyParts, unitsHeld } from './inventory.js';
+import { addUnits, listByQuality, removeUnits, stockKey, stockKeyParts } from './inventory.js';
 
 /**
  * A line's opening hours, in minutes from midnight.
@@ -420,23 +419,6 @@ export function noteTurnedAway(line, units, clock) {
   }
   line.unmetT = (line.unmetT || 0) + units - forWantOfInputs;
   line.stallTurnedAwayT = (line.stallTurnedAwayT || 0) + forWantOfInputs;
-}
-
-/**
- * The whole units of a shop's older stock of one quality (from before its business changed quality) it can sell to
- * someone deciding to come at a moment: nothing unless it planned its day today and hasn't shut yet.
- *
- * @param {Town} town - the simulation state
- * @param {ProductionLine} line - a line selling to households
- * @param {string|null} quality - the older quality
- * @param {number} clock - the moment, as a clock reading
- * @returns {number} whole units on sale, 0 or more
- */
-export function oldStockOnSale(town, line, quality, clock) {
-  if (!makingToday(town, line) || clock >= line.closeAt) {
-    return 0;
-  }
-  return wholeUnitsIn(unitsHeld(line.outputStock, productOf(line), quality));
 }
 
 /**

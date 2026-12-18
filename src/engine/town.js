@@ -18,7 +18,7 @@ import {
 import { resetFlows } from './core/ledger.js';
 import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space.js';
 import { estimateCost, unitCost } from './economy/pricing.js';
-import { stockNewPantry } from './economy/pantry.js';
+import { drawStockpileDays, stockNewPantry } from './economy/pantry.js';
 
 /**
  * Build a new town from one of the starting towns in config/town.jsonc: its map, the outside world, the town's
@@ -47,7 +47,7 @@ export function createTown(seed, townKey) {
   }
 
   const town = {
-    town: townConfig, day: 0, clock: 0, minuteDone: -1, trafficMinute: -1, seed: townSeed, trafficState: null, tripRequests: [], wakes: new Map(), thinkSoon: [], nodes: [], byId: {}, rng, log: [], culture: newCulture(), transfers: [], goods: [],
+    town: townConfig, day: 0, clock: 0, minuteDone: -1, trafficMinute: -1, seed: townSeed, trafficState: null, tripRequests: [], wakes: new Map(), thinkSoon: [], events: [], eventReviews: [], nodes: [], byId: {}, rng, log: [], culture: newCulture(), transfers: [], goods: [],
     history: [], nextId: 1, world, worldHist: [], worldToday: { in: {}, out: {} }, priceHist: [], nameUse: {},
     avail: {}, svcPrice: {}, svcSellers: {}, svcDemand: {}, svcDemandT: {},
   };
@@ -261,6 +261,37 @@ export function addProductionLine(town, business, key, fields) {
 }
 
 /**
+ * A name for a new business: the first of its catalogue entry's names (starting from this one's turn) that no open
+ * business already uses, ignoring case, so a town file's "Market Hall" and a newcomer's "Market hall" can't both
+ * open. When every name is taken, the turn's name gets a number ("Grocery 2", "Grocery 3", ...).
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} entry - the business's catalogue entry (its names)
+ * @param {number} nameCount - how many businesses of this kind have opened, this one included
+ * @returns {string} the name
+ */
+function freeBusinessName(town, entry, nameCount) {
+  const namesInUse = new Set();
+  for (const node of town.nodes) {
+    if (node.kind === 'firm' && node.open && node.name) {
+      namesInUse.add(node.name.toLowerCase());
+    }
+  }
+  for (let offset = 0; offset < entry.names.length; offset++) {
+    const name = entry.names[(nameCount - 1 + offset) % entry.names.length];
+    if (!namesInUse.has(name.toLowerCase())) {
+      return name;
+    }
+  }
+  const baseName = entry.names[(nameCount - 1) % entry.names.length];
+  let number = 2;
+  while (namesInUse.has((baseName + ' ' + number).toLowerCase())) {
+    number++;
+  }
+  return baseName + ' ' + number;
+}
+
+/**
  * Add a new business to the town, of one kind from the business catalogue (economy.jsonc businesses), with one
  * production line for each line of its entry. Its name and icon come from its entry in turn. Every business of an
  * entry is set up the same; each draws only a taste (how much households like it beyond price and quality), unless
@@ -297,7 +328,7 @@ export function newBusiness(town, type, options) {
 
   const business = town.add({
     kind: 'firm', type,
-    name: entry.names[(nameCount - 1) % entry.names.length],
+    name: freeBusinessName(town, entry, nameCount),
     emoji: entry.icons[(nameCount - 1) % entry.icons.length],
     open: true, owner: null, openingCost: entry.openingCost,
     profitEMA: 0, age: 0, openedOnDay: town.day,
@@ -583,7 +614,8 @@ export function householdName(members) {
  * money) in order; a trait drawn with a chance uses their own attitudes. Each person keeps their own needs' state:
  * what they've unlocked (unlocked: the day, by need key), how strongly they want each (strength), what they want
  * today (wantsToday, drawn once a day: see drawTodaysWants in needs.js, on day wantsDay), and their wellbeing and
- * contentment.
+ * contentment. They also draw how many days of home cooking they like to keep at home (stockpileDays, step 2c-4a: see
+ * pantry.js), which sets the grocery run's target when they do the shopping.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household they belong to
@@ -600,7 +632,9 @@ export function newPerson(town, household, job, attitudes) {
     kind: 'person', name: town.newName(), household: household.id, job, traits, att: attitudes,
     unlocked: {}, strength: {}, wantsToday: null, wantsDay: -1, wb: STARTING_WELLBEING, contentment: 1,
     travel: 1, at: null, trip: null, tripSeq: 0, nextThink: null, agenda: null,
+    stockpileDays: null, stockpileRaisedDay: null, stockpileWhy: null,
   });
+  person.stockpileDays = drawStockpileDays(town, person.id);
   if (job) {
     person.jobSince = town.day;
   }

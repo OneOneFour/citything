@@ -312,21 +312,39 @@
     // as demand it couldn't meet.
     "satisfaction": {"lateScaleMinutes": 120, "smoothingDeliveries": 5, "switchBelow": 0.5, "switchChance": 0.3, "recoverPerDay": 0.01}
   },
+  // EVENT-TRIGGERED REVIEWS (step 2c-4a): when something happens that matters to a few agents, only they review the
+  // decision it touches, at the next fast step, instead of waiting for their daily minute (which stays as a
+  // backstop). A home lost: its residents rehouse at once (a forced move). A rented home with a place free: households
+  // that can't afford where they live, or that wanted it while it was full, get a look. A business closing: its staff
+  // look for work at once and its regulars pick a new place. A job or business opening (a line hiring, or someone
+  // leaving a job): out-of-work people get a look, those who have looked longest first. A place's daily price that has
+  // moved by priceJumpShare or more (up or down) since a household chose it, or a change of quality: its regulars
+  // reconsider. Events are handled in the order they happened, each agent at most once per event, and anything a
+  // review sets off waits for the next fast step (no cascades). Prices and wages are never moved by events.
+  "events": {"priceJumpShare": 0.2},
 
   // THE PANTRY (step 2c-3): groceries are carried home and kept, up to the home type's pantry (economy.jsonc
   // homeTypes), and cooking at home uses them up (at the end of the day). Each morning the planner counts what is in
   // the pantry first; the household's grocery shopper goes when the pantry runs low: when what's left after today's
-  // cooking would be under restockBelowDays of today's home cooking. Then they buy today's shortfall and fill the
-  // pantry up to its cap, as far as the cash left after today's other shopping allows. Groceries from out of town are
-  // a walk to the road out (the map's edge): the planner counts that walk's time as a cost on each bag, the walk
-  // there and back in hours × the household's hourly income (its daily income ÷ hoursOfIncome) × timeCostShare, shared
-  // over a full pantry's worth of bags (timeCostShare 0.5: half; at 1 the poorest lose their cheap Poor bags from out
-  // of town and eat less, at 0 one grocery run in seven was a walk to the road out). A new household starts with its
-  // pantry part full: between startShare.from and startShare.to of its cap (by the household, so they don't all shop on
-  // the same day), and at least a day's portions.
+  // cooking would be under restockBelowDays of today's home cooking. Then they buy today's shortfall and top the pantry
+  // up to the shopper's own stockpiling preference (see stockpile), as far as the cash left after today's other
+  // shopping allows and never past the pantry's cap. Groceries from out of town are a walk to the road out (the map's
+  // edge): the planner counts that walk's time as a cost on each bag, the walk there and back in hours × the
+  // household's hourly income (its daily income ÷ hoursOfIncome) × timeCostShare, shared over a full pantry's worth of
+  // bags (timeCostShare 0.5: half; at 1 the poorest lose their cheap Poor bags from out of town and eat less, at 0 one
+  // grocery run in seven was a walk to the road out). A new household starts with its pantry part full: between
+  // startShare.from and startShare.to of its cap (by the household, so they don't all shop on the same day), and at
+  // least a day's portions.
+  // PERSONAL STOCKPILING (step 2c-4a): each person has their own preference for how many days of home cooking to keep
+  // at home beyond today, drawn evenly from daysFrom to daysTo when they're created. A grocery run tops the pantry up
+  // to the SHOPPER's preference × today's home cooking (at least a unit a day), in whole units. A person's preference
+  // rises by raiseDays (at most once a day) when they find the grocery sold out on a run, or when anyone in their
+  // household goes without food; it falls by dropDaysAWeek at their weekly tendency (clock.tendenciesEveryDays) when
+  // nothing has made it rise all week (the shop always had stock for them). It always stays between daysFrom and daysTo.
   "pantry": {
     "restockBelowDays": 1,
     "startShare": {"from": 0.4, "to": 1},
-    "roadOut": {"hoursOfIncome": 8, "timeCostShare": 0.5}
+    "roadOut": {"hoursOfIncome": 8, "timeCostShare": 0.5},
+    "stockpile": {"daysFrom": 1, "daysTo": 4, "raiseDays": 0.5, "dropDaysAWeek": 0.1}
   }
 }

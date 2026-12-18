@@ -2,7 +2,9 @@
 // Each morning a household's basket (shopping.js) is turned into errands: each person's meals at their meal place and
 // cups at their coffee bar, and the household's groceries on a grocery run by its shopper (one run to each place:
 // the grocery, or the road out for groceries from out of town). Groceries come out of the pantry first (pantry.js),
-// so a run is only needed for today's shortfall, or to fill the pantry when it runs low.
+// so a run is only needed for today's shortfall, or to top the pantry up when it runs low: to the shopper's own
+// stockpiling preference (step 2c-4a). A shopper who finds the grocery sold out on a run keeps more at home from then
+// on (raiseStockpile).
 //
 // An errand is bought when its person decides to go (buyErrand, from people.js), at that moment, against what the
 // place has then; the walk there comes after (the traffic's). A place that can't serve everything turns the rest away
@@ -11,7 +13,9 @@
 import { SETTINGS, isStorable } from '../core/config.js';
 import { OUTSIDE_PLACE } from '../world/routes.js';
 import { buyOption, handOutToItems, optionAtQuality, planAgain, stillToCome } from './shopping.js';
-import { pantryCap, pantryRunningLow, pantryUnits, setAsideFromPantry } from './pantry.js';
+import {
+  pantryCap, pantryFree, pantryRunningLow, pantryUnits, raiseStockpile, setAsideFromPantry, stockpileTarget,
+} from './pantry.js';
 import { addUnits } from './inventory.js';
 
 /**
@@ -26,7 +30,8 @@ import { addUnits } from './inventory.js';
  * @property {string|null} line - the production line it buys from (null: out of town)
  * @property {string} place - where they go: the line's business's id, or OUTSIDE_PLACE
  * @property {Array<object>} items - the basket's items it buys
- * @property {{key: string, units: number}|null} restock - a run that also fills the pantry: the option and units
+ * @property {{key: string, units: number, target: number}|null} restock - a run that also tops the pantry up: the
+ *   option, the units planned, and the units the shopper wants free in the pantry after today's cooking
  * @property {string} status - 'todo' (not bought yet), 'bought' (paid for, still to go), 'done' (been there),
  *   'turnedAway' (nothing could be bought there) or 'noTime' (no time to go today)
  * @property {number|null} arrivedAt - when they got there, as a clock reading
@@ -52,7 +57,7 @@ export function errandTrip(errand) {
 /**
  * Turns the morning's basket into errands: groceries out of the pantry first, everything else an errand for whoever
  * it's for (groceries for the shopper); and when the pantry runs low (or there's a shortfall to buy anyway) the
- * grocery run fills it up to its cap.
+ * grocery run tops it up to the shopper's stockpiling preference (stockpileTarget).
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household
@@ -78,24 +83,28 @@ export function startErrands(town, household, basket, shopperId) {
     }
   }
   if (shortfall > 0 || pantryRunningLow(household, basket, cookingToday)) {
-    addRestock(town, household, basket, shortfall);
+    addRestock(town, household, basket, shortfall, cookingToday);
   }
   return basket.errands;
 }
 
 /**
- * Adds filling the pantry to the household's grocery run (making one if there's none): its usual groceries (the
- * grocery option planned most, in town first, else the cheapest in town, else the cheapest out of town), up to the
- * pantry's cap once today's shortfall is in.
+ * Adds topping up the pantry to the household's grocery run (making one if there's none): its usual groceries (the
+ * grocery option planned most, in town first, else the cheapest in town, else the cheapest out of town), until what's
+ * free after today's cooking reaches the shopper's target (their stockpiling preference × today's home cooking), never
+ * past the pantry's cap once today's shortfall is in.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household
  * @param {object} basket - its basket
  * @param {number} shortfall - units of today's cooking still to buy on runs
+ * @param {number} cookingToday - the units of home cooking planned today
  * @returns {void}
  */
-function addRestock(town, household, basket, shortfall) {
-  const room = pantryCap(town, household) - pantryUnits(household) - shortfall;
+function addRestock(town, household, basket, shortfall, cookingToday) {
+  const target = stockpileTarget(town, household, town.byId[basket.shopper], cookingToday);
+  const roomUnderCap = pantryCap(town, household) - pantryUnits(household) - shortfall;
+  const room = Math.min(roomUnderCap, target - pantryFree(household, basket));
   if (room <= 0) {
     return;
   }
@@ -107,7 +116,7 @@ function addRestock(town, household, basket, shortfall) {
   if (!errand) {
     errand = newErrand(household, basket, basket.shopper, option, true);
   }
-  errand.restock = { key: option.key, units: room };
+  errand.restock = { key: option.key, units: room, target };
 }
 
 /**
@@ -234,10 +243,11 @@ function takeFromPantry(household, basket, option, item) {
 /**
  * Buys an errand, when its person decides to go: every item still to buy (each option all at once, from the place at
  * that moment), handed out to the people it's for; a run's bags go into the pantry, set aside for tonight's cooking,
- * and a run that fills the pantry tops it up (with the cash left once the rest of today's shopping is allowed for;
- * units the place can't sell for that don't count as turned away). Where a place couldn't serve everything, the
- * household plans again and the new items become errands. Bought from more than one place, the errand goes to the
- * one it bought most from, and the others become errands of their own (already paid for).
+ * and a run that tops the pantry up does so (with the cash left once the rest of today's shopping is allowed for;
+ * units the place can't sell for that don't count as turned away). A shopper who finds the grocery sold out keeps
+ * more at home from then on (raiseStockpile). Where a place couldn't serve everything, the household plans again and
+ * the new items become errands. Bought from more than one place, the errand goes to the one it bought most from, and
+ * the others become errands of their own (already paid for).
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household
@@ -267,6 +277,9 @@ export function buyErrand(town, household, errand, clock) {
       wanted += item.units - (item.got || 0);
     }
     const purchase = buyOption(town, household, basket, option, wanted, clock);
+    if (errand.run && purchase.soldOut) {
+      raiseStockpile(town, town.byId[errand.person], `${option.firm.business.name} was sold out`);
+    }
     for (const part of purchase.from) {
       const asBought = optionAtQuality(option, part.quality);
       if (errand.run) {
@@ -297,7 +310,7 @@ export function buyErrand(town, household, errand, clock) {
     if (errand.run && errand.restock && unitsByPlace.size === 0) {
       const nextRun = newErrands.find(candidate => candidate.run && candidate.status === 'todo' && !candidate.restock);
       if (nextRun && nextRun.items.length) {
-        nextRun.restock = { key: nextRun.items[0].key, units: errand.restock.units };
+        nextRun.restock = { key: nextRun.items[0].key, units: errand.restock.units, target: errand.restock.target };
       }
     }
   }
@@ -311,10 +324,11 @@ export function buyErrand(town, household, errand, clock) {
 }
 
 /**
- * Tops the pantry up on a run: as many units of its restock option as there's room for and the cash allows once the
- * rest of today's shopping is paid for. What the place can't sell for this doesn't count as turned away (they try
- * again on another run, so counting it would count the same groceries day after day), it isn't part of the day's
- * budget, and nobody plans again for it.
+ * Tops the pantry up on a run: as many units of its restock option as it takes for what's free after today's cooking
+ * to reach the shopper's target, as there's room for under the cap and as the cash allows once the rest of today's
+ * shopping is paid for. What the place can't sell for this doesn't count as turned away (they try again on another
+ * run, so counting it would count the same groceries day after day), it isn't part of the day's budget, and nobody
+ * plans again for it; but a shopper who finds it sold out keeps more at home from then on.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household
@@ -326,7 +340,8 @@ export function buyErrand(town, household, errand, clock) {
  */
 function topUpPantry(town, household, basket, errand, clock, unitsByPlace) {
   const option = basket.optionsByKey[errand.restock.key];
-  const room = pantryCap(town, household) - pantryUnits(household);
+  const roomUnderCap = pantryCap(town, household) - pantryUnits(household);
+  const room = Math.min(roomUnderCap, errand.restock.target - pantryFree(household, basket));
   const units = Math.min(errand.restock.units, room);
   if (!option || units <= 0) {
     return;
@@ -335,6 +350,9 @@ function topUpPantry(town, household, basket, errand, clock, unitsByPlace) {
   const moneyLeftBefore = basket.moneyLeft;
   const purchase = buyOption(town, household, basket, option, units, clock, maxSpend, false);
   basket.moneyLeft = moneyLeftBefore;
+  if (purchase.soldOut) {
+    raiseStockpile(town, town.byId[errand.person], `${option.firm.business.name} was sold out`);
+  }
   for (const part of purchase.from) {
     addUnits(household.pantry, option.good, part.quality, part.units);
     addUnitsAt(town, unitsByPlace, part);

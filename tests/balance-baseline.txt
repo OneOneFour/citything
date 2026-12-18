@@ -1,31 +1,32 @@
 == base: day 720, seeds 5, 9, 13, 21, 34, 55 (mean over seeds)
-                                               Riverside                 Tiny
-households (last day)                               28.7                 19.8
-  fewest in a seed                                    24                   17
-people                                              46.7                 30.2
-households left / arrived                      5.0 / 7.7            2.7 / 9.5
-out of work: people                                 4.1%                 4.5%
-out of work: households                             1.1%                 0.8%
-wage lowest                                        $51.1                $64.0
-wage median                                        $65.9                $83.8
-wage highest                                      $114.1               $111.6
-businesses open                                     12.3                 10.0
-closures (open→closed)                               3.8                  3.7
-mean wellbeing                                     0.836                0.853
-poorest 25% food: units                            92.0%                92.8%
-poorest 25% food: quality                          68.6%                68.0%
-bills a household a day                           $26.98               $30.92
-  power units                                       8.25                10.06
-  water units                                       8.19                10.06
-rent a renting household a day                     $5.51                $7.26
-house owners' savings mean / median      $85716 / $55651      $62194 / $34261
-power price local / import           $1.96 (6/6) / $2.39  $1.85 (6/6) / $2.21
-water price local / import           $1.32 (6/6) / $1.62  $1.22 (6/6) / $1.49
-house: occupied / homes                        5.0 / 5.0            5.0 / 5.0
-  bills a household a day                         $66.91               $58.98
-small flats: occupied / homes                 7.8 / 12.0            6.8 / 8.0
-  bills a household a day                         $22.65               $27.90
-block of flats: occupied / homes             15.8 / 16.0            8.0 / 8.0
-  bills a household a day                         $16.40               $15.36
+                                               Riverside            Millbrook
+households (last day)                               29.0                 60.7
+  fewest in a seed                                    27                   56
+people                                              46.5                 93.0
+households left / arrived                      4.8 / 7.8           20.3 / 9.0
+out of work: people                                 1.4%                 3.1%
+out of work: households                             1.1%                 2.2%
+wage lowest                                        $51.8                $55.9
+wage median                                        $66.7                $73.6
+wage highest                                      $114.1               $107.1
+businesses open                                     13.2                 22.7
+closures (open→closed)                               2.8                  3.5
+mean wellbeing                                     0.858                0.828
+households sleeping rough                           0.4%                 0.0%
+poorest 25% food: units                            96.8%                98.8%
+poorest 25% food: quality                          74.0%                68.2%
+bills a household a day                           $26.09               $19.65
+  power units                                       8.07                 6.46
+  water units                                       8.07                 6.41
+rent a renting household a day                     $5.42                $4.58
+house owners' savings mean / median      $78655 / $60346      $86349 / $34195
+power price local / import           $1.92 (6/6) / $2.35  $1.91 (6/6) / $2.19
+water price local / import           $1.31 (6/6) / $1.60  $1.14 (6/6) / $1.35
+house: occupied / homes                        5.0 / 5.0          10.0 / 14.0
+  bills a household a day                         $65.96               $56.49
+small flats: occupied / homes                 8.0 / 12.0           6.2 / 24.0
+  bills a household a day                         $20.62               $18.31
+block of flats: occupied / homes             16.0 / 16.0          44.5 / 48.0
+  bills a household a day                         $16.17               $11.57
 money check (worst error)                             ok                   ok
 
