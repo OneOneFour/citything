@@ -3,8 +3,8 @@
 // the request here. Traffic then:
 //   - holds the person where they are until the minute they set off;
 //   - CHECKS BEFORE LEAVING, for a place customers come to (a line with space in the catalogue): if it would be full
-//     when they got there (no room, or they'd queue longer than traffic.maxQueueMinutes to be served), they wait where
-//     they are and ask again traffic.retryMinutes later (after traffic.maxWaitMinutes they go anyway);
+//     when they got there (no room, or they'd queue longer than behaviour.jsonc waits.maxQueueMinutes to be served),
+//     they wait where they are and ask again waits.retryMinutes later (after waits.maxWaitMinutes they go anyway);
 //   - walks them along the roads (route + the minute they set off: where they are at any moment is worked out from
 //     that, movement.js);
 //   - queues them at the place, served one after another at the line's service rate (making.js serviceCapacity);
@@ -22,7 +22,7 @@
 // to set off waits where they are, in a line, first come first served; at the start of each minute as many as there
 // is room for set off, in that order.
 
-import { SETTINGS } from '../core/config.js';
+import { BEHAVIOUR, SETTINGS } from '../core/config.js';
 import { minutesPerTile, placeTile, routeBetween, vanMinutesPerTile } from '../world/routes.js';
 import { serviceCapacity } from '../economy/making.js';
 
@@ -415,7 +415,7 @@ function runVanDue(town, item, now, events, released) {
 
 /**
  * Sets off on a trip, unless the place is full: then they wait where they are and ask again a little later (or, once
- * they've waited traffic.maxWaitMinutes, go anyway). Under a traffic cap with the roads full, they wait their turn
+ * they've waited behaviour.jsonc waits.maxWaitMinutes, go anyway). Under a traffic cap with the roads full, they wait their turn
  * where they are.
  *
  * @param {Town} town - the simulation state
@@ -427,10 +427,10 @@ function runVanDue(town, item, now, events, released) {
  */
 function tryToSetOff(town, trip, now, events, released) {
   const state = trafficStateOf(town);
-  const traffic = SETTINGS.traffic;
+  const waits = BEHAVIOUR.waits;
   const plan = plannedTrip(town, trip, now);
   const waitedSoFar = trip.waitingSince === null ? 0 : now - trip.waitingSince;
-  const giveUpWaiting = waitedSoFar >= traffic.maxWaitMinutes;
+  const giveUpWaiting = waitedSoFar >= waits.maxWaitMinutes;
   if (plan.walk > 0 && !released && !roomOnTheRoads(town, now)) {
     state.roadQueue.push({ type: 'depart', person: trip.person, seq: trip.seq });
     return;
@@ -445,7 +445,7 @@ function tryToSetOff(town, trip, now, events, released) {
       }
       waiting.add(trip.person);
     }
-    addDue(state, now + Math.max(1, traffic.retryMinutes), { type: 'depart', person: trip.person, seq: trip.seq });
+    addDue(state, now + Math.max(1, waits.retryMinutes), { type: 'depart', person: trip.person, seq: trip.seq });
     return;
   }
   stopWaiting(state, trip);
@@ -496,7 +496,7 @@ function plannedTrip(town, trip, now) {
   if (capacity) {
     const bookings = currentBookings(trafficStateOf(town), trip.line, now);
     serveAt = firstFreeSlot(bookings, arriveAt, capacity.serviceMinutes);
-    const queueTooLong = serveAt - arriveAt > SETTINGS.traffic.maxQueueMinutes + 1e-9;
+    const queueTooLong = serveAt - arriveAt > BEHAVIOUR.waits.maxQueueMinutes + 1e-9;
     const noRoom = mostInside(bookings, arriveAt, serveAt + stay) >= capacity.space;
     full = queueTooLong || noRoom;
   }

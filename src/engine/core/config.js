@@ -408,6 +408,53 @@ export function isStockpiled(good) {
   return stockpileRuleOf(good) !== null;
 }
 
+// --- people's activities (behaviour.jsonc activities, step 2c-4c)
+
+// where in a worker's day an activity may go (an activity's fits), what must fall in its window (window.fit), and who
+// goes (who)
+const ACTIVITY_FITS = ['lunchBreak', 'onTheWay', 'beforeWork', 'afterWork', 'break'];
+const WINDOW_FITS = ['setOff', 'arrive', 'wholeTrip'];
+const ACTIVITY_WHO = ['self', 'shopper'];
+
+// the activities in the order behaviour.jsonc lists them (the order their daily draws are made in); each gets its key
+export const ACTIVITY_KEYS = Object.keys(BEHAVIOUR.activities);
+for (const key of ACTIVITY_KEYS) {
+  const activity = BEHAVIOUR.activities[key];
+  activity.key = key;
+  const where = `behaviour.jsonc activities "${key}"`;
+  for (const slot of activity.fits) {
+    if (!ACTIVITY_FITS.includes(slot)) {
+      throw new Error(`${where}: "${slot}" isn't a place in the day (one of ${ACTIVITY_FITS.join(', ')})`);
+    }
+  }
+  if (!WINDOW_FITS.includes(activity.window.fit)) {
+    throw new Error(`${where}: window fit "${activity.window.fit}" isn't one of ${WINDOW_FITS.join(', ')}`);
+  }
+  if (!ACTIVITY_WHO.includes(activity.who)) {
+    throw new Error(`${where}: who "${activity.who}" isn't one of ${ACTIVITY_WHO.join(', ')}`);
+  }
+  if (activity.for.good && !GOODS[activity.for.good]) {
+    throw new Error(`${where}: "${activity.for.good}" isn't a good in economy.jsonc`);
+  }
+}
+
+/**
+ * The activity that going out for a good is (behaviour.jsonc activities): the one for that good, or for every
+ * stockpiled good.
+ *
+ * @param {string} good - e.g. 'meals'
+ * @returns {object} the activity (with its key)
+ */
+export function activityForGood(good) {
+  for (const key of ACTIVITY_KEYS) {
+    const activity = BEHAVIOUR.activities[key];
+    if (activity.for.good === good || (activity.for.stockpiled && isStockpiled(good))) {
+      return activity;
+    }
+  }
+  throw new Error(`No activity in behaviour.jsonc goes out for ${good}`);
+}
+
 // --- recipes and production lines
 
 /**

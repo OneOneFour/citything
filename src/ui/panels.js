@@ -2,7 +2,7 @@
 // and every setting in plain words (Numbers), plus the outside market's inertia for the debug tool.
 
 import {
-  ATTITUDES, BEHAVIOUR, BUSINESS_TYPES, CULTURE, ECONOMY, EXPOSURE, GOODS, HOMES, HOME_TYPES, HOUSEHOLD_KINDS, HOUSEHOLD_MIX, NEEDS,
+  ACTIVITY_KEYS, ATTITUDES, BEHAVIOUR, BUSINESS_TYPES, CULTURE, ECONOMY, EXPOSURE, GOODS, HOMES, HOME_TYPES, HOUSEHOLD_KINDS, HOUSEHOLD_MIX, NEEDS,
   NEED_BY_KEY, QUALITIES, QUALITY_KEYS,
   RECIPES, ROLES, SETTINGS, SHOP_GOODS, STOCKPILED_GOODS, TRAITS, TRAIT_KEYS, UNLOCKING, WORLD, amountInWords, countsInWords,
   exportPrice, goodsCountedBy, importPrice, isLocalOnly, isUtility, isUtilityGood, lineAdds, linesMaking, needPhrase,
@@ -788,7 +788,7 @@ function householdRows() {
   rows.push(['Leaves town', `after ${leaving.graceDays} days with nobody in it working: a ${percentPrecise(leaving.dailyChance)} chance a day when broke, falling as savings cover more days of living costs, to ${percentPrecise(leaving.minDailyChance)} once they cover ${leaving.cushionDays}`, 'owners never leave for want of a job']);
   rows.push(['Moves in', `a household (a single or a couple) when a job and a home with enough bedrooms are both free (${percentPrecise(migration.arriveChance)} chance a day for each open job)`, `arrives with ${money(migration.arriveCash)}; one adult takes the job`]);
   rows.push(['Reconsiders', `${percentPrecise(choice.reconsiderShare)} of households a day`, 'where to shop, eat and live, and whether a better-paid job is open for each of its workers']);
-  const travel = SETTINGS.travel;
+  const travel = BEHAVIOUR.travel;
   rows.push(['Choosing a place', `appeal = −${choice.priceWeight}·log(price) + ${choice.satisfactionWeight}·satisfaction + tastes − ${choice.busyWeight}·(how often sold out) − ${travel.appealWeight}·(1 − how trips there feel)`, `switching costs: shop or restaurant ${choice.switchCost}, home ${choice.moveCost}; a place not yet visited is judged on the walk from home`]);
   rows.push(['Travel satisfaction', `each trip: e^(−minutes waiting ÷ ${travel.waitScaleMinutes}) × e^(−minutes walking beyond ${travel.walkFreeMinutes} ÷ ${travel.walkScaleMinutes}); each person’s figure moves 1/${travel.smoothingTrips} of the way with each trip`, `${percentPrecise(travel.contentmentShare)} of their contentment; a household whose trips to a usual place fall under ${percentPrecise(travel.switchBelow)} reconsiders where it goes with a ${percentPrecise(travel.switchChance)} chance a day; rushes never change prices or wages`]);
   const pantryCaps = Object.values(HOME_TYPES).map(homeType => `${homeType.label.toLowerCase()} ${homeType.pantry}`).join(', ');
@@ -886,8 +886,8 @@ function homeRows() {
 function clockRows() {
   const clock = SETTINGS.clock;
   const traffic = SETTINGS.traffic;
-  const lunch = traffic.lunch;
-  const errands = traffic.errands;
+  const work = BEHAVIOUR.work;
+  const waits = BEHAVIOUR.waits;
   const deliveries = SETTINGS.deliveries;
   const secondsATile = shortNumber(minutesPerTile() * 60);
   let trafficStep = `${clock.trafficStepMinutes} game minutes`;
@@ -903,18 +903,76 @@ function clockRows() {
     ['Events', 'handled at the next fast step, in the order they happened', `only the agents affected review at once: a demolished home’s residents move; a freed flat is offered to households that can’t afford theirs or wanted it; a closed business’s staff look for work and its regulars pick a new place; a new job goes to people out of work (longest looking first); a price ${percentPrecise(SETTINGS.events.priceJumpShare)} or more from what a household chose it at, or a change of quality, makes its regulars reconsider; once per agent per event, and what a review sets off waits for the next step`],
     ['The rollover', `at ${timeOfDayText(clock.rolloverAtHour * 60)}, when every business is shut`, 'bookkeeping only: the day is added up (made, wasted, billed in whole units, averages, history, the money check, needs scored, tonight’s cooking from the pantry) and the next begins (wages, rent and bills, what each line can make); each household plans its shopping later, at the fast step before its first member sets off'],
     ['Making', 'at a steady rate through each line’s opening hours, from the inputs on hand', 'a grocery sells from stock as it fills, so it can run out; a kitchen or coffee bar cooks to order up to its morning plan; a line that runs out of an input stalls until a van brings more'],
-    ['Ordering inputs', 'each morning at the rollover, paid when ordered', `today’s planned use less what it holds, plus a top-up towards its input cover (${shortNumber(deliveries.cover.from)}–${shortNumber(deliveries.cover.to)} days, drawn per line; +${shortNumber(deliveries.cover.riseAfterTrouble)} day after a stall or a short delivery, easing back ${shortNumber(deliveries.cover.fallPerWeek)} a week; at most ${shortNumber(deliveries.cover.most)}), within its storage cap, the top-up only from cash above ${money(deliveries.cover.keepCash)}; from its usual source first, then the best value (the cheapest local maker or the outside world)`],
+    ['Ordering inputs', 'each morning at the rollover, paid when ordered', `today’s planned use less what it holds, plus a top-up towards its input cover (${shortNumber(deliveries.cover.from)}–${shortNumber(deliveries.cover.to)} days, drawn per line; +${shortNumber(deliveries.cover.riseAfterShortage)} day after a stall or a short delivery, easing back ${shortNumber(deliveries.cover.fallPerWeek)} a week; at most ${shortNumber(deliveries.cover.most)}), within its storage cap, the top-up only from cash above ${money(deliveries.cover.keepCash)}; from its usual source first, then the best value (the cheapest local maker or the outside world)`],
     ['Vans', `${traffic.vanKmPerHour} km/h (real) on the roads, stretched by the same ${traffic.timeAcceleration}× as walking (${shortNumber(vanMinutesPerTile() * 60)} game seconds a tile), free, no load limit`, 'the seller’s van leaves once it has the whole order (the outside world’s at once, from the road out), orders filled in the order placed, each as soon as it can be; whatever a seller can’t fill by closing it sends as it is and pays back the rest; exporters load what the town didn’t buy at closing, paid then, and drive it to the road out; power and water stay on the network'],
     ['Delivery score', `e^(−minutes from the order to the van arriving ÷ ${deliveries.satisfaction.durationScaleMinutes}) × the share that came`, `after each delivery a chance of (1 − score) × ${deliveries.satisfaction.switchFactor} of switching that input’s usual source to the next best (the outside world included), nothing remembered about the old one; each day a ${percentPrecise(deliveries.satisfaction.reviewChance)} chance of choosing usual sources afresh by best value; slow vans never move prices`],
     ['Traffic cap', `at most ${traffic.maxTrafficAgents || 'any number of'} people and vans on the roads at once`, 'past it, anyone due to set off waits where they are, first come first served'],
     ['Walking', `${traffic.walkKmPerHour} km/h (real) on roads only; the day runs ${traffic.timeAcceleration}× faster than movement, so a ${traffic.tileMetres} m tile takes ${secondsATile} game seconds`, 'from entrance to entrance, the shortest way'],
-    ['Work', `in ${traffic.arriveEarlyMinutes} minutes before the line opens, leaving as early as the walk needs; home at closing`, 'each line’s hours are in the business catalogue above'],
-    ['Lunch', `${lunch.minutes} minutes at their meal place, at each person’s own time between ${timeOfDayText(lunch.from * 60)} and ${timeOfDayText(lunch.to * 60)}`, `for workers whose shift runs across noon for ${lunch.minShiftHours} hours or more, and adults without work; a lunch trip that doesn’t fit the break becomes ${2 * lunch.minutes} minutes there after work`],
-    ['Coffee', `${traffic.coffeeMinutes} minutes at their coffee bar on the way to work`, 'when it’s open then (allowing for a queue); otherwise after work, or as a break'],
-    ['Groceries', `one adult a household, ${traffic.shopMinutes} minutes at its grocery, when the pantry runs low`, `an adult without work goes between ${timeOfDayText(errands.from * 60)} and ${timeOfDayText(errands.to * 60)}; otherwise a worker after work`],
-    ['Breaks and no time', `anything that fits neither before nor after work is a break from work of at most ${traffic.maxBreakMinutes} minutes`, 'not in a shift’s first half hour; anything that fits nowhere today isn’t bought (“no time”), and the household plans again without it'],
-    ['Full places', `full when there’s no room inside (space, in the catalogue) or the queue on arrival would be over ${traffic.maxQueueMinutes} minutes`, `they wait where they are and ask again every ${traffic.retryMinutes} minutes (after ${traffic.maxWaitMinutes} they go anyway); service rate = staff × efficiency ÷ minutes a customer, all staff counted, even while one is out`],
+    ['Work', `in ${work.arriveEarlyMinutes} minutes before the line opens, leaving as early as the walk needs; home at closing`, `each line’s hours are in the business catalogue above; a shift across ${timeOfDayText(work.lunchBreak.acrossHour * 60)} of ${work.lunchBreak.minShiftHours} hours or more has a lunch break`],
+    ...activityRows(),
+    ['Breaks and no time', `anything that fits neither before nor after work is a break from work of at most ${work.breaks.longestMinutes} minutes`, `not in a shift’s first ${work.breaks.notInFirstMinutes} minutes; anything that fits nowhere today isn’t bought (“no time”), and the household plans again without it`],
+    ['Full places', `full when there’s no room inside (space, in the catalogue) or the queue on arrival would be over ${waits.maxQueueMinutes} minutes`, `they wait where they are and ask again every ${waits.retryMinutes} minutes (after ${waits.maxWaitMinutes} they go anyway); service rate = staff × efficiency ÷ minutes a customer, all staff counted, even while one is out`],
   ];
+}
+
+// where in a worker's day an activity may go (behaviour.jsonc activities, fits), in plain words
+const FIT_WORDS = {
+  lunchBreak: 'in the lunch break',
+  onTheWay: 'on the way to work (as late as still fits, allowing for a queue)',
+  beforeWork: 'before work',
+  afterWork: 'after work',
+  break: 'as a break from work',
+};
+
+/**
+ * When someone without work goes on an activity (its window), in plain words: "setting off between 09:30 and 11:00".
+ *
+ * @param {object} window - the activity's window (behaviour.jsonc)
+ * @returns {string} the text
+ */
+function windowWords(window) {
+  if (window.fromOpening) {
+    return `getting there in the place’s first ${window.hours} hours`;
+  }
+  const between = `between ${timeOfDayText(window.from * 60)} and ${timeOfDayText(window.to * 60)}`;
+  if (window.fit === 'wholeTrip') {
+    return `${between}, there and back`;
+  }
+  if (window.fit === 'arrive') {
+    return `getting there ${between}`;
+  }
+  return `setting off ${between}`;
+}
+
+/**
+ * One row for each of people's activities (behaviour.jsonc activities): who goes and how long they stay, and where it
+ * fits in a worker's day, in order, and when someone without work goes.
+ *
+ * @returns {Array<Array<string>>} the rows
+ */
+function activityRows() {
+  const rows = [];
+  for (const key of ACTIVITY_KEYS) {
+    const activity = BEHAVIOUR.activities[key];
+    let who = 'each person';
+    if (activity.who === 'shopper') {
+      who = 'one adult a household (an adult without work today, else the worker who finishes first)';
+    }
+    let what = 'their own';
+    if (activity.for.good) {
+      what = `their ${GOODS[activity.for.good].label.toLowerCase()}`;
+    } else if (activity.for.stockpiled) {
+      what = 'what’s kept at home, when it runs low';
+    }
+    const fits = activity.fits.map(slot => FIT_WORDS[slot]).join(', else ');
+    let missed = '';
+    if (activity.missedLunchStayTimes) {
+      missed = `; a lunch that doesn’t fit the break becomes ${activity.missedLunchStayTimes * activity.stayMinutes} minutes there after work`;
+    }
+    const label = key.charAt(0).toUpperCase() + key.slice(1);
+    rows.push([label, `${who}, ${activity.stayMinutes} minutes there, for ${what}`, `a worker goes ${fits}; an adult without work ${windowWords(activity.window)}${missed}`]);
+  }
+  return rows;
 }
 
 /**

@@ -5,7 +5,7 @@
 // The floating card (card.js) shows them.
 
 import {
-  BUSINESS_TYPES, GOODS, HOMES, LOCAL_MATERIALS, NEED_BY_KEY, QUALITY_KEYS, ROLES, SETTINGS, SHOP_GOODS, UTILITIES,
+  BEHAVIOUR, BUSINESS_TYPES, GOODS, HOMES, LOCAL_MATERIALS, NEED_BY_KEY, QUALITY_KEYS, ROLES, SETTINGS, SHOP_GOODS, UTILITIES,
   WORLD, actions, affordableWage, amountInWords, basicLevel, buildingUpkeep, closingChance, countsInWords, educationLabel,
   exportPrice, freeHomes, hasWork, homeAmounts, householdWages, households, isExporter, isLocalOnly,
   isUtility, isUtilityGood, leaveChance, linesMaking, livingCost, materialOf, maxWorkersOf, membersOf, needUnit,
@@ -2518,7 +2518,7 @@ function stockpileText(person) {
 function travelText(person) {
   const travel = person.travel ?? 1;
   let tone = '';
-  if (travel < SETTINGS.travel.switchBelow) {
+  if (travel < BEHAVIOUR.travel.switchBelow) {
     tone = ' class="bad"';
   }
   let last = '';

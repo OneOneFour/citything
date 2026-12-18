@@ -22,8 +22,8 @@
   "wellbeing": {"smoothingDays": 10, "contentmentShare": 0.15},
 
   // appeal = −priceWeight·log(price) + satisfactionWeight·satisfaction + tastes − busyWeight·(how often it was sold out
-  // when they came to buy) − travel.appealWeight·(1 − how trips there feel; see travel). A place must beat the current
-  // one by the switching cost.
+  // when they came to buy) − travel.appealWeight·(1 − how trips there feel; see behaviour.jsonc travel). A place must
+  // beat the current one by the switching cost.
   "choice": {
     "priceWeight": 3,
     "satisfactionWeight": 3,
@@ -199,7 +199,7 @@
   // closes the day (what lines made and wasted, inputs and power and water billed in whole units, dividends and
   // savings, people's needs scored, tonight's cooking from the pantry, the 30-day averages, history and the money
   // check) and opens the next (wages, rent and utilities, what each line can make). Each household plans its shopping
-  // later, in the morning, at a fast step of its own (see traffic).
+  // later, in the morning, at a fast step of its own (see behaviour.jsonc days).
   "clock": {
     // how fast the clock runs at 1×, in game minutes per real second (3 = a day in 8 real minutes, 4 = 6 minutes, 12 = 2
     // minutes); the other speed buttons are multiples of it.
@@ -212,33 +212,13 @@
     "pageStartsAtHour": 5.5
   },
 
-  // PEOPLE'S DAYS (step 2c-3). Each household plans its day's shopping in the morning (at the fast step before its
-  // first member has to set off), and then each person decides for themselves, at the fast steps, when to do their
-  // part, sleeping until their next time to think (the end of a shift, lunch, an errand due) and woken at once when
-  // they arrive somewhere or finish there. The economy settles each purchase when the person decides to go; the walk
-  // there is the traffic's (it only affects how they feel about the trip, see travel).
-  //   work       a worker sets off as early as the walk needs to arrive arriveEarlyMinutes before their line opens,
-  //              and stays until it closes (lunch and other breaks aside);
-  //   coffee     on the way to work when the bar is open then (coffeeMinutes there), otherwise after work, otherwise
-  //              as a break from work; someone without work goes at a time of their own in the bar's first hours;
-  //   lunch      a worker whose shift runs across noon for at least lunch.minShiftHours walks to their meal place at a
-  //              time of their own in the lunch window (lunch.from to lunch.to, in hours), stays lunch.minutes and
-  //              walks back; if that doesn't fit the break they eat after work, staying twice as long (two meals'
-  //              worth); someone without work goes in the lunch window;
-  //   groceries  one adult a household (an adult without work, else the worker who finishes first) walks to the
-  //              grocery when the pantry runs low (see pantry): in the morning between errands.from and errands.to
-  //              (hours), or after work, or as a break from work; shopMinutes there; and carries the bags home;
-  //   anything a person can't fit outside work happens as a break from work (at most maxBreakMinutes), and anything
-  //   that fits nowhere today is not bought (it shows as "no time to get there") and the household plans again
-  //   without it (cooking at home instead of a meal out, say).
-  // Walking: on roads only, at walkKmPerHour, tileMetres a tile, stretched by timeAcceleration (3.5 km/h over 10 m
-  // tiles, 10×, is about 1.7 game minutes a tile). A trip to a place customers come to first asks if it's full (see space in the business catalogue): if
-  // it is, the person waits where they are and asks again retryMinutes later; a place is full when it has no room for
-  // them or they'd queue more than maxQueueMinutes on arrival. After maxWaitMinutes of waiting they go anyway.
-  // Vans (step 2c-4b, see deliveries) drive the same roads at vanKmPerHour. maxTrafficAgents is the most people and
-  // vans on the roads at once (0 = no limit): past it, anyone due to set off waits where they are until there's room,
-  // first come first served (in the order they were due), and that can hold up a delivery or make someone late. 1,000
-  // never binds in the starting towns (Riverside has under 30 on the roads at its busiest).
+  // MOVEMENT: the world's facts about getting about (people's days, their waits and how trips feel are in
+  // behaviour.jsonc). Walking is on roads only, at walkKmPerHour, tileMetres a tile, stretched by timeAcceleration
+  // (3.5 km/h over 10 m tiles, 10×, is about 1.7 game minutes a tile). Vans (step 2c-4b, see deliveries) drive the same
+  // roads at vanKmPerHour. maxTrafficAgents is the most people and vans on the roads at once (0 = no limit): past it,
+  // anyone due to set off waits where they are until there's room, first come first served (in the order they were
+  // due), and that can hold up a delivery or make someone late. 1,000 never binds in the starting towns (Riverside has
+  // under 30 on the roads at its busiest).
   "traffic": {
     // Distances and speeds are real (a walk is 3.5 km/h, a tile 10 m), but the day runs timeAcceleration times faster
     // than the movement in it, so the day/night cycle passes at a playable pace while people can still be followed
@@ -249,45 +229,10 @@
     "walkKmPerHour": 3.5,
     "timeAcceleration": 10,
     "tileMetres": 10,
-    "arriveEarlyMinutes": 5,
-    "lunch": {"from": 11.5, "to": 14, "minutes": 30, "minShiftHours": 4},
-    "coffeeMinutes": 5,
-    "shopMinutes": 15,
-    "errands": {"from": 9.5, "to": 11},
-    // a household with nobody setting off for work earlier plans its day's shopping at a time of its own (fixed by its
-    // id) between these hours, so the plans are spread over the morning
-    "dayOffPlans": {"from": 6, "to": 8},
-    // the longest break from work for an errand that fits nowhere else (the walks and the stay); an errand that can't
-    // be fitted in at all today isn't bought, and the household plans again without it
-    "maxBreakMinutes": 90,
-    "retryMinutes": 10,
-    "maxQueueMinutes": 10,
-    "maxWaitMinutes": 240,
     // a van's real speed, through the same conversion as walking: a 10 m tile takes 1.2 real seconds, 0.2 game
     // minutes, so a van is about 8.6× as fast as a walker and crosses the village in under an hour on the clock
     "vanKmPerHour": 30,
     "maxTrafficAgents": 1000
-  },
-
-  // TRAVEL SATISFACTION (step 2c-3): how each trip felt, from 0 to 1 = waitFactor × walkFactor, where
-  //   waitFactor = e^(−(minutes waiting to set off + minutes queueing on arrival) ÷ waitScaleMinutes)
-  //   walkFactor = e^(−(minutes walking − walkFreeMinutes, if more) ÷ walkScaleMinutes)
-  // so a 30-minute wait makes a trip 0.37 and an hour 0.14 (very low), and a walk of 30 minutes or less costs nothing.
-  // Each person's travel satisfaction is an average over their trips (each trip moves it 1 ÷ smoothingTrips of the
-  // way); it makes up contentmentShare of their contentment (the rest is their wants). Each household also keeps one
-  // for every shop or eatery it goes to: a place's appeal (choice) loses appealWeight × (1 − it), and a place it hasn't
-  // been to yet is judged on the walk from home alone. When a usual place's figure is under switchBelow, the
-  // household reconsiders where it goes with chance switchChance a day (on top of choice.reconsiderShare). Rushes only
-  // move people: they never change prices or wages.
-  "travel": {
-    "waitScaleMinutes": 30,
-    "walkFreeMinutes": 30,
-    "walkScaleMinutes": 120,
-    "smoothingTrips": 5,
-    "contentmentShare": 0.2,
-    "appealWeight": 2,
-    "switchBelow": 0.5,
-    "switchChance": 0.3
   },
 
   // DELIVERIES BY VAN (step 2c-4b). A line that uses a material (produce, timber) or another storable input (oil) orders

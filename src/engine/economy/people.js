@@ -1,7 +1,7 @@
 // people.js: People's days (step 2c-3). Each household plans its shopping in the morning, at a fast step of its own
 // (morningPlanMinute: before its first member has to set off), and its people go out for it on errands (errands.js).
 // From then on each PERSON decides for themselves when to do their part: go to work in time for the opening, stop for
-// coffee on the way, take lunch, do the grocery run, go home. Nobody's day is planned ahead: each person keeps a NEXT
+// coffee on the way, take lunch, do the grocery run, go home (the activities in behaviour.jsonc). Nobody's day is planned ahead: each person keeps a NEXT
 // TIME TO THINK (when they have to set off for work, lunch, an errand) and sleeps until the fast step at or before it,
 // and they're woken at once when they arrive somewhere they stay until further notice (work, home) or finish a stay
 // (a meal, shopping). So the cost of a fast step follows the people who wake, not the population.
@@ -13,22 +13,21 @@
 // contentment and their household's view of the place. The economy never imports the traffic engine.
 
 import { makeRng, hashText } from '../core/util.js';
-import { SETTINGS } from '../core/config.js';
+import { ACTIVITY_KEYS, BEHAVIOUR, SETTINGS } from '../core/config.js';
 import { isOpen, membersOf } from '../core/queries.js';
 import { placeTile, walkMinutes } from '../world/routes.js';
 import { openingHours } from './making.js';
 import { tripSatisfaction } from './choice.js';
-import { buyErrand, errandTrip, giveUpErrand, startErrands } from './errands.js';
+import { activityOf, buyErrand, errandTrip, giveUpErrand, startErrands } from './errands.js';
 import { planHouseholdShopping } from './households.js';
+
+// People's days are data (step 2c-4c): behaviour.jsonc says when households plan (days), how work and its breaks go
+// (work), and each activity's stay, who goes, where in a worker's day it may fit in order of preference (fits) and the
+// window someone without work goes in (window). The code below reads them generically: each place in the day an
+// activity can fit (lunchBreak, onTheWay, beforeWork, afterWork, break) is one function, tried in the activity's order.
 
 // minutes in a game day
 const MINUTES_A_DAY = 1440;
-// a person with this long to spare before their next trip goes home in between
-const GO_HOME_IF_MINUTES_SPARE = 30;
-// how far ahead of a worker's setting off for work their household plans its day (time for a coffee stop)
-const PLAN_AHEAD_MINUTES = 60;
-// no break from work in the first minutes of a shift
-const BREAK_NOT_BEFORE_MINUTES = 30;
 
 /**
  * The fast step's length, in minutes.
@@ -110,15 +109,16 @@ export function shiftOf(town, person, now) {
 }
 
 /**
- * Whether a shift takes a lunch: it runs across noon for at least traffic.lunch.minShiftHours.
+ * Whether a shift takes a lunch break: it runs across behaviour.jsonc work.lunchBreak.acrossHour (noon) and lasts at
+ * least minShiftHours.
  *
  * @param {{openAt: number, closeAt: number}} shift - the shift
  * @returns {boolean} true if it does
  */
 function shiftTakesLunch(shift) {
-  const lunch = SETTINGS.traffic.lunch;
-  const noon = shift.openAt - minuteOfDay(shift.openAt) + 12 * 60;
-  return shift.openAt < noon && shift.closeAt > noon && shift.closeAt - shift.openAt >= lunch.minShiftHours * 60;
+  const lunchBreak = BEHAVIOUR.work.lunchBreak;
+  const noon = shift.openAt - minuteOfDay(shift.openAt) + lunchBreak.acrossHour * 60;
+  return shift.openAt < noon && shift.closeAt > noon && shift.closeAt - shift.openAt >= lunchBreak.minShiftHours * 60;
 }
 
 /**
@@ -140,16 +140,15 @@ function personDayRng(town, person) {
 
 /**
  * A person's day, made when their household plans in the morning: when in the windows they like to do things (drawn
- * once, as shares of each window), and today's shift if it takes a lunch.
+ * once, as shares of each activity's window), and today's shift if it takes a lunch break.
  *
  * @typedef {object} Agenda
  * @property {number} day - the economic day (town.day)
  * @property {number} midnight - the clock reading of the day's midnight
- * @property {number} lunchDraw - where in the lunch window they go, 0 to 1
- * @property {number} errandDraw - where in the errands window someone without work shops, 0 to 1
- * @property {number} coffeeDraw - where in a coffee bar's first two hours someone without work goes, 0 to 1
- * @property {{openAt: number, closeAt: number}|null} lunchShift - today's shift, if it takes a lunch
- * @property {boolean} hadLunch - whether they've eaten their lunch meal (in the break or after work)
+ * @property {Object<string, number>} draws - where in each activity's window they go, 0 to 1, by activity key (drawn
+ *   in the order behaviour.jsonc lists the activities)
+ * @property {{openAt: number, closeAt: number}|null} lunchShift - today's shift, if it takes a lunch break
+ * @property {boolean} hadLunch - whether they've had their lunch (in the break or after work)
  */
 
 /**
@@ -167,10 +166,11 @@ function newAgenda(town, person, now) {
   if (shift && shiftTakesLunch(shift) && shift.openAt < now + MINUTES_A_DAY) {
     lunchShift = { openAt: shift.openAt, closeAt: shift.closeAt };
   }
-  return {
-    day: town.day, midnight: town.today.midnight, lunchDraw: rng(), errandDraw: rng(), coffeeDraw: rng(), lunchShift,
-    hadLunch: false,
-  };
+  const draws = {};
+  for (const key of ACTIVITY_KEYS) {
+    draws[key] = rng();
+  }
+  return { day: town.day, midnight: town.today.midnight, draws, lunchShift, hadLunch: false };
 }
 
 /**
@@ -206,9 +206,9 @@ function errandsToGoOn(town, person) {
 }
 
 /**
- * The minute a household plans its day: the fast step at least PLAN_AHEAD_MINUTES before its first worker has to set
- * off for work (or, for a household with nobody working early, a time of its own between traffic.dayOffPlans.from and
- * .to, fixed by its id), never before the first fast step after the rollover.
+ * The minute a household plans its day: the fast step at least behaviour.jsonc days.planAheadMinutes before its first
+ * worker has to set off for work (or, for a household with nobody working early, a time of its own between
+ * days.dayOffPlans.from and .to, fixed by its id), never before the first fast step after the rollover.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household
@@ -216,16 +216,16 @@ function errandsToGoOn(town, person) {
  * @returns {number} the clock reading
  */
 export function morningPlanMinute(town, household, rolloverClock) {
-  const traffic = SETTINGS.traffic;
+  const days = BEHAVIOUR.days;
   const midnight = rolloverClock - minuteOfDay(rolloverClock);
-  const window = (traffic.dayOffPlans.to - traffic.dayOffPlans.from) * 60;
-  let planAt = midnight + traffic.dayOffPlans.from * 60 + (hashText('plan|' + household.id) % Math.max(1, window));
+  const window = (days.dayOffPlans.to - days.dayOffPlans.from) * 60;
+  let planAt = midnight + days.dayOffPlans.from * 60 + (hashText('plan|' + household.id) % Math.max(1, window));
   for (const person of membersOf(town, household)) {
     const shift = shiftOf(town, person, rolloverClock);
     if (!shift) continue;
     const walk = walkMinutes(town, household.home, shift.place);
     if (!Number.isFinite(walk)) continue;
-    planAt = Math.min(planAt, shift.openAt - traffic.arriveEarlyMinutes - walk - PLAN_AHEAD_MINUTES);
+    planAt = Math.min(planAt, shift.openAt - BEHAVIOUR.work.arriveEarlyMinutes - walk - days.planAheadMinutes);
   }
   return Math.max(nextStepAfter(rolloverClock), stepAtOrBefore(planAt));
 }
@@ -260,7 +260,8 @@ export function planDueHouseholds(town, clock) {
 }
 
 /**
- * Who does a household's grocery runs today: an adult without work today, otherwise the worker whose shift ends first.
+ * Who does a household's runs today (its shopper, for activities whose who is "shopper"): an adult without work today,
+ * otherwise the worker whose shift ends first.
  *
  * @param {Town} town - the simulation state
  * @param {Array<Person>} members - the household's people
@@ -367,14 +368,15 @@ export function decide(town, person, now) {
 
 /**
  * What a person should do next, from where they are, the time, their shift and their errands:
- *   - during their shift (from when they must set off for it until it ends): back to work if they're not there, or a
- *     break for an errand that can't wait until after work (lunch in the lunch window, if it fits; otherwise anything
- *     whose place shuts before they'd get there after work);
- *   - before their shift (or with no work): an errand that fits before they must set off for work (coffee as late as
- *     still fits: on the way), or setting off for work; someone without work goes at their own times in the windows;
+ *   - during their shift (from when they must set off for it until it ends): back to work if they're not there, or an
+ *     errand in the first place in the shift its activity fits (duringShiftMove: the lunch break, waiting until after
+ *     work, or a break); one that fits none of them is given up ("no time");
+ *   - before their shift: an errand that fits before they must set off for work (beforeShiftMove: on the way, or as
+ *     soon as it can be done), or setting off for work; someone without work goes at their own times in the
+ *     activities' windows (freeMove);
  *   - nothing to do: home (if they're not there), or stay put.
- * They go home in between when they've more than GO_HOME_IF_MINUTES_SPARE to spare. Errands that can't be done at all
- * today any more are given up ("no time").
+ * They go home in between when they've more than behaviour.jsonc days.goHomeIfMinutesSpare to spare. Errands that
+ * can't be done at all today any more are given up ("no time").
  *
  * @param {Town} town - the simulation state
  * @param {Person} person - the person
@@ -397,15 +399,15 @@ function nextMove(town, person, now) {
 
   if (shift) {
     const walkToWork = finiteOr(walkMinutes(town, at, shift.place), 0);
-    const workLeave = shift.openAt - SETTINGS.traffic.arriveEarlyMinutes - walkToWork;
+    const workLeave = shift.openAt - BEHAVIOUR.work.arriveEarlyMinutes - walkToWork;
     if (now >= workLeave) {
-      // during the shift: breaks (from work); an errand that fits neither a break nor after work is given up
+      // during the shift: the places in it each errand's activity fits; one that fits none of them is given up
       const atWork = at === shift.place && person.trip && person.trip.kind === 'work';
       for (const errand of live) {
-        const move = breakMove(town, person, agenda, errand, at, now, shift);
-        if (move) {
-          moves.push(move);
-        } else if (atWork && !canDoAfterWork(town, agenda, errand, shift)) {
+        const placed = duringShiftMove(town, person, agenda, errand, at, now, shift);
+        if (placed && placed.move) {
+          moves.push(placed.move);
+        } else if (!placed && atWork) {
           giveUp(town, person, household, errand);
         }
       }
@@ -433,7 +435,7 @@ function nextMove(town, person, now) {
   }
   if (at !== home) {
     const roundTrip = finiteOr(walkMinutes(town, at, home), 0) + finiteOr(walkMinutes(town, home, best.to), 0);
-    if (best.leaveAt - now > roundTrip + GO_HOME_IF_MINUTES_SPARE) {
+    if (best.leaveAt - now > roundTrip + BEHAVIOUR.days.goHomeIfMinutesSpare) {
       return homeMove(home, now);
     }
   }
@@ -491,8 +493,9 @@ function earliest(moves) {
  * @returns {Move} the move
  */
 function workMove(shift, leaveAt) {
+  const work = BEHAVIOUR.work;
   return {
-    kind: 'work', leaveAt, to: shift.place, line: null, errand: null, walkActivity: 'toWork', stayActivity: 'working',
+    kind: 'work', leaveAt, to: shift.place, line: null, errand: null, walkActivity: work.walk, stayActivity: work.stay,
     stayMinutes: null, stayUntil: shift.closeAt, eatsLunch: false,
   };
 }
@@ -505,9 +508,10 @@ function workMove(shift, leaveAt) {
  * @returns {Move} the move
  */
 function homeMove(home, leaveAt) {
+  const homeActivity = BEHAVIOUR.home;
   return {
-    kind: 'home', leaveAt, to: home, line: null, errand: null, walkActivity: 'walking', stayActivity: 'home',
-    stayMinutes: null, stayUntil: null, eatsLunch: false,
+    kind: 'home', leaveAt, to: home, line: null, errand: null, walkActivity: homeActivity.walk,
+    stayActivity: homeActivity.stay, stayMinutes: null, stayUntil: null, eatsLunch: false,
   };
 }
 
@@ -576,18 +580,30 @@ function earliestLeave(town, errand, from, notBefore, stay) {
 }
 
 /**
- * How long someone stays on an errand: a meal is twice as long when it makes up a lunch they missed in their break
- * (two meals' worth).
+ * Whether an errand is someone's lunch still to have: its activity uses the lunch break (fits "lunchBreak"), their
+ * shift today takes one, and they haven't had it yet.
+ *
+ * @param {Agenda|null} agenda - their agenda
+ * @param {Errand} errand - the errand
+ * @returns {boolean} true if it is
+ */
+function isLunchToHave(agenda, errand) {
+  return activityOf(errand).fits.includes('lunchBreak') && Boolean(agenda && agenda.lunchShift && !agenda.hadLunch);
+}
+
+/**
+ * How long someone stays on an errand: a lunch missed in the break and had after work is its activity's
+ * missedLunchStayTimes as long (two meals' worth).
  *
  * @param {Agenda|null} agenda - their agenda
  * @param {Errand} errand - the errand
  * @param {number} now - the moment
- * @returns {{minutes: number, makesUpLunch: boolean}} the minutes, and whether it is their lunch meal made up
+ * @returns {{minutes: number, makesUpLunch: boolean}} the minutes, and whether it is their lunch made up
  */
 function stayFor(agenda, errand, now) {
   const minutes = errandTrip(errand).stayMinutes;
-  if (errand.good === 'meals' && agenda && agenda.lunchShift && !agenda.hadLunch && now >= agenda.lunchShift.closeAt) {
-    return { minutes: 2 * minutes, makesUpLunch: true };
+  if (isLunchToHave(agenda, errand) && now >= agenda.lunchShift.closeAt) {
+    return { minutes: activityOf(errand).missedLunchStayTimes * minutes, makesUpLunch: true };
   }
   return { minutes, makesUpLunch: false };
 }
@@ -639,8 +655,8 @@ function giveUp(town, person, household, errand) {
 }
 
 /**
- * Whether an errand can still be done after a shift ends (from work; a lunch meal made up after work takes twice as
- * long).
+ * Whether an errand can still be done after a shift ends (from work; a lunch missed in the break takes its activity's
+ * missedLunchStayTimes as long).
  *
  * @param {Town} town - the simulation state
  * @param {Agenda|null} agenda - their agenda
@@ -650,17 +666,54 @@ function giveUp(town, person, household, errand) {
  */
 function canDoAfterWork(town, agenda, errand, shift) {
   let stay = errandTrip(errand).stayMinutes;
-  if (errand.good === 'meals' && agenda && agenda.lunchShift && !agenda.hadLunch) {
-    stay = 2 * stay;
+  if (isLunchToHave(agenda, errand)) {
+    stay = activityOf(errand).missedLunchStayTimes * stay;
   }
   return earliestLeave(town, errand, shift.place, shift.closeAt, stay) !== null;
 }
 
 /**
- * An errand during someone's shift, as a break from work (from work: someone not there yet goes to work first): lunch
- * in the lunch window (at their own time in it) if the walks and the meal fit; otherwise nothing now if it can be done
- * after work; otherwise a long lunch at their own time in the lunch window (a meal), or as soon as its place is open
- * (anything else), if the break takes no more than traffic.maxBreakMinutes and they can be back before the shift ends.
+ * The soonest someone could leave work for a break: once they're at work, and not in the shift's first
+ * behaviour.jsonc work.breaks.notInFirstMinutes.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} at - where they are
+ * @param {number} now - the moment
+ * @param {{place: string, openAt: number}} shift - their shift
+ * @returns {number} a clock reading
+ */
+function soonestBreak(town, at, now, shift) {
+  const reachWork = now + finiteOr(walkMinutes(town, at, shift.place), 0);
+  return Math.max(reachWork, shift.openAt + BEHAVIOUR.work.breaks.notInFirstMinutes);
+}
+
+/**
+ * The lunch window as it falls in a shift: the activity's window (hours of the day), within the shift's hours, and
+ * the latest they can leave work to walk there, have their lunch and walk back inside it; with their own time in it
+ * (agenda.draws), rounded to a minute.
+ *
+ * @param {Agenda} agenda - their agenda
+ * @param {Errand} errand - the errand (its activity's window and stay)
+ * @param {{openAt: number, closeAt: number}} shift - their shift
+ * @param {number} there - minutes from work to the place
+ * @returns {{from: number, latestLeave: number, drawn: number}} clock readings
+ */
+function lunchWindowInShift(agenda, errand, shift, there) {
+  const activity = activityOf(errand);
+  const midnight = shift.openAt - minuteOfDay(shift.openAt);
+  const from = Math.max(midnight + activity.window.from * 60, shift.openAt);
+  const to = Math.min(midnight + activity.window.to * 60, shift.closeAt);
+  const latestLeave = to - activity.stayMinutes - 2 * there;
+  const drawn = Math.round(from + agenda.draws[activity.key] * Math.max(0, latestLeave - from));
+  return { from, latestLeave, drawn };
+}
+
+/**
+ * An errand during someone's shift, in the first place in the shift its activity fits (in the order of its fits):
+ *   - lunchBreak: their lunch in the lunch break, at their own time in the window, if the walks and the stay fit;
+ *   - afterWork: nothing now, if it can be done after work;
+ *   - break: a break from work (a lunch missed: at their own time in the window if it can), see breakMove.
+ * Places before work don't apply during the shift.
  *
  * @param {Town} town - the simulation state
  * @param {Person} person - the person
@@ -669,42 +722,91 @@ function canDoAfterWork(town, agenda, errand, shift) {
  * @param {string} at - where they are
  * @param {number} now - the moment
  * @param {{place: string, openAt: number, closeAt: number}} shift - their shift
- * @returns {Move|null} the move, or null if not during this shift
+ * @returns {{move: Move|null}|null} the place it fits (move null: nothing to do now, such as waiting until after work,
+ *   or getting to work first), or null if it fits none of them
  */
-function breakMove(town, person, agenda, errand, at, now, shift) {
-  const lunch = SETTINGS.traffic.lunch;
+function duringShiftMove(town, person, agenda, errand, at, now, shift) {
+  for (const slot of activityOf(errand).fits) {
+    let placed = null;
+    if (slot === 'lunchBreak') {
+      placed = lunchBreakMove(town, agenda, errand, at, now, shift);
+    } else if (slot === 'afterWork' && canDoAfterWork(town, agenda, errand, shift)) {
+      placed = { move: null };
+    } else if (slot === 'break') {
+      const move = breakMove(town, agenda, errand, at, now, shift);
+      if (move) {
+        placed = { move };
+      }
+    }
+    if (placed) {
+      return placed;
+    }
+  }
+  return null;
+}
+
+/**
+ * Someone's lunch in their shift's lunch break: they leave work at their own time in the lunch window (or as soon as
+ * they can after it), if they can walk there, have it and walk back inside the window while the place is open.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Agenda|null} agenda - their agenda
+ * @param {Errand} errand - the errand
+ * @param {string} at - where they are
+ * @param {number} now - the moment
+ * @param {{place: string, openAt: number, closeAt: number}} shift - their shift
+ * @returns {{move: Move|null}|null} the lunch (move null: they get to work first), or null if it isn't their lunch or
+ *   doesn't fit the break
+ */
+function lunchBreakMove(town, agenda, errand, at, now, shift) {
+  if (!isLunchToHave(agenda, errand)) {
+    return null;
+  }
+  const work = shift.place;
+  const there = walkMinutes(town, work, errand.place);
+  if (!Number.isFinite(there)) {
+    return null;
+  }
+  const stay = activityOf(errand).stayMinutes;
+  const window = lunchWindowInShift(agenda, errand, shift, there);
+  if (window.latestLeave < window.from) {
+    return null;
+  }
+  const leave = Math.max(soonestBreak(town, at, now, shift), window.drawn);
+  const hours = errandHours(town, errand);
+  const arrive = leave + there;
+  const openThen = !hours || (arrive >= hours.open && arrive + stay <= hours.close);
+  if (leave > window.latestLeave || !openThen) {
+    return null;
+  }
+  return { move: breakFrom(errand, at, work, leave, now, stay, true) };
+}
+
+/**
+ * An errand as a break from work: as soon as its place is open (a lunch missed in the break: at their own time in the
+ * lunch window if that works), if the walks and the stay take no more than behaviour.jsonc work.breaks.longestMinutes
+ * and they can be back before the shift ends.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Agenda|null} agenda - their agenda
+ * @param {Errand} errand - the errand
+ * @param {string} at - where they are
+ * @param {number} now - the moment
+ * @param {{place: string, openAt: number, closeAt: number}} shift - their shift
+ * @returns {Move|null} the move, or null if it doesn't fit a break (or they must get to work first)
+ */
+function breakMove(town, agenda, errand, at, now, shift) {
   const stay = errandTrip(errand).stayMinutes;
   const work = shift.place;
   const there = walkMinutes(town, work, errand.place);
   if (!Number.isFinite(there)) {
     return null;
   }
-  // the soonest they could leave work for it (not in the first minutes of the shift)
-  const fromWorkAt = Math.max(now + finiteOr(walkMinutes(town, at, work), 0), shift.openAt + BREAK_NOT_BEFORE_MINUTES);
-  const isLunch = errand.good === 'meals' && agenda && agenda.lunchShift && !agenda.hadLunch;
-  // a meal out during the shift goes at their own time in the lunch window, even when it runs over the break
+  const fromWorkAt = soonestBreak(town, at, now, shift);
+  const isLunch = isLunchToHave(agenda, errand);
   let notBefore = fromWorkAt;
   if (isLunch) {
-    const midnight = shift.openAt - minuteOfDay(shift.openAt);
-    const windowFrom = Math.max(midnight + lunch.from * 60, shift.openAt);
-    const windowTo = Math.min(midnight + lunch.to * 60, shift.closeAt);
-    const latestLeave = windowTo - lunch.minutes - 2 * there;
-    const drawn = Math.round(windowFrom + agenda.lunchDraw * Math.max(0, latestLeave - windowFrom));
-    if (latestLeave >= windowFrom) {
-      const leave = Math.max(fromWorkAt, drawn);
-      const hours = errandHours(town, errand);
-      const arrive = leave + there;
-      const openThen = !hours || (arrive >= hours.open && arrive + lunch.minutes <= hours.close);
-      if (leave <= latestLeave && openThen) {
-        return breakFrom(errand, at, work, leave, now, lunch.minutes, true);
-      }
-    }
-    if (earliestLeave(town, errand, work, shift.closeAt, 2 * stay) !== null) {
-      return null;
-    }
-    notBefore = Math.max(fromWorkAt, drawn);
-  } else if (earliestLeave(town, errand, work, shift.closeAt, stay) !== null) {
-    return null;
+    notBefore = Math.max(fromWorkAt, lunchWindowInShift(agenda, errand, shift, there).drawn);
   }
   let leave = earliestLeave(town, errand, work, notBefore, stay);
   if (leave === null) {
@@ -714,11 +816,11 @@ function breakMove(town, person, agenda, errand, at, now, shift) {
     return null;
   }
   const back = finiteOr(walkMinutes(town, errand.place, work), 0);
-  const tooLong = there + stay + back > SETTINGS.traffic.maxBreakMinutes;
+  const tooLong = there + stay + back > BEHAVIOUR.work.breaks.longestMinutes;
   if (tooLong || leave + there + stay + back > shift.closeAt) {
     return null;
   }
-  return breakFrom(errand, at, work, leave, now, stay, Boolean(isLunch));
+  return breakFrom(errand, at, work, leave, now, stay, isLunch);
 }
 
 /**
@@ -730,7 +832,7 @@ function breakMove(town, person, agenda, errand, at, now, shift) {
  * @param {number} leave - when they'd leave work for it
  * @param {number} now - the moment
  * @param {number} stay - minutes there
- * @param {boolean} eatsLunch - whether it's their lunch meal
+ * @param {boolean} eatsLunch - whether it's their lunch
  * @returns {Move|null} the errand (from work), or null when they must get to work first
  */
 function breakFrom(errand, at, work, leave, now, stay, eatsLunch) {
@@ -741,9 +843,12 @@ function breakFrom(errand, at, work, leave, now, stay, eatsLunch) {
 }
 
 /**
- * An errand before someone's next shift: as soon as it can be done (a coffee: as late as still fits, so it's on the
- * way), if they'll still be at work by the opening. A worker's lunch meal waits for the lunch break (or, missed, until
- * after work, when it's twice as long).
+ * An errand before someone's next shift, in the first place before work its activity fits (in the order of its fits):
+ *   - lunchBreak: their lunch still to have in today's break: nothing now, they wait for the break;
+ *   - onTheWay: as late as still fits, allowing for the longest queue (behaviour.jsonc waits.maxQueueMinutes), so
+ *     it's on the way to work;
+ *   - beforeWork: as soon as it can be done, if they'll still be at work by the opening.
+ * Places in or after the shift don't apply yet.
  *
  * @param {Town} town - the simulation state
  * @param {Person} person - the person
@@ -752,39 +857,81 @@ function breakFrom(errand, at, work, leave, now, stay, eatsLunch) {
  * @param {string} at - where they are
  * @param {number} now - the moment
  * @param {{place: string, openAt: number, closeAt: number}} shift - their next shift
- * @returns {Move|null} the move, or null if it doesn't fit before the shift
+ * @returns {Move|null} the move, or null if it doesn't fit before the shift (or waits for the lunch break)
  */
 function beforeShiftMove(town, person, agenda, errand, at, now, shift) {
-  if (errand.good === 'meals' && agenda && agenda.lunchShift && !agenda.hadLunch && now < agenda.lunchShift.closeAt) {
-    return null;
-  }
   const stay = stayFor(agenda, errand, now);
   const there = walkMinutes(town, at, errand.place);
   const onToWork = walkMinutes(town, errand.place, shift.place);
   if (!Number.isFinite(there) || !Number.isFinite(onToWork)) {
     return null;
   }
-  const mustBeAtWork = shift.openAt - SETTINGS.traffic.arriveEarlyMinutes;
-  if (errand.good === 'coffee') {
-    // as late as still fits, allowing for a queue at the bar
-    const latest = mustBeAtWork - onToWork - stay.minutes - there - SETTINGS.traffic.maxQueueMinutes;
-    const hours = errandHours(town, errand);
-    const arrive = latest + there;
-    const openThen = !hours || (arrive >= hours.open && arrive + stay.minutes <= hours.close);
-    if (latest >= now && openThen) {
-      return errandMove(errand, latest, stay.minutes, false);
+  const mustBeAtWork = shift.openAt - BEHAVIOUR.work.arriveEarlyMinutes;
+  for (const slot of activityOf(errand).fits) {
+    if (slot === 'lunchBreak') {
+      if (isLunchToHave(agenda, errand) && now < agenda.lunchShift.closeAt) {
+        return null;
+      }
+    } else if (slot === 'onTheWay') {
+      const latest = mustBeAtWork - onToWork - stay.minutes - there - BEHAVIOUR.waits.maxQueueMinutes;
+      const hours = errandHours(town, errand);
+      const arrive = latest + there;
+      const openThen = !hours || (arrive >= hours.open && arrive + stay.minutes <= hours.close);
+      if (latest >= now && openThen) {
+        return errandMove(errand, latest, stay.minutes, false);
+      }
+    } else if (slot === 'beforeWork') {
+      const leave = earliestLeave(town, errand, at, now, stay.minutes);
+      if (leave !== null && leave + there + stay.minutes + onToWork <= mustBeAtWork) {
+        return errandMove(errand, leave, stay.minutes, stay.makesUpLunch);
+      }
     }
   }
-  const leave = earliestLeave(town, errand, at, now, stay.minutes);
-  if (leave === null || leave + there + stay.minutes + onToWork > mustBeAtWork) {
-    return null;
-  }
-  return errandMove(errand, leave, stay.minutes, stay.makesUpLunch);
+  return null;
 }
 
 /**
- * An errand for someone without work: at their own time in its window (lunch in the lunch window, coffee in the bar's
- * first two hours, groceries in the errands window), or as soon as it can be done if that time doesn't work.
+ * When someone without work would like to set off for an errand: at their own time (agenda.draws) in its activity's
+ * window, where what falls in the window is the activity's window.fit: when they set off ("setOff"), when they get
+ * there ("arrive", from the place's opening for a "fromOpening" window) or the whole trip, there, the stay and back
+ * ("wholeTrip").
+ *
+ * @param {Town} town - the simulation state
+ * @param {Agenda} agenda - their agenda
+ * @param {Errand} errand - the errand
+ * @param {number} walk - minutes from where they are to the place
+ * @param {number} now - the moment
+ * @returns {number} a clock reading (now if there's no window today, such as a "fromOpening" one for the road out)
+ */
+function preferredSetOff(town, agenda, errand, walk, now) {
+  const activity = activityOf(errand);
+  const window = activity.window;
+  const draw = agenda.draws[activity.key];
+  if (window.fromOpening) {
+    const hours = errandHours(town, errand);
+    if (!hours) {
+      return now;
+    }
+    const minutes = window.hours * 60;
+    if (window.fit === 'arrive') {
+      return hours.open - walk + draw * minutes;
+    }
+    return hours.open + draw * minutes;
+  }
+  const from = agenda.midnight + window.from * 60;
+  if (window.fit === 'wholeTrip') {
+    const latest = agenda.midnight + window.to * 60 - activity.stayMinutes - 2 * walk;
+    return from + draw * Math.max(0, latest - from);
+  }
+  if (window.fit === 'arrive') {
+    return from - walk + draw * (window.to - window.from) * 60;
+  }
+  return from + draw * (window.to - window.from) * 60;
+}
+
+/**
+ * An errand for someone without work: at their own time in its activity's window (preferredSetOff), or as soon as it
+ * can be done if that time doesn't work.
  *
  * @param {Town} town - the simulation state
  * @param {Person} person - the person
@@ -795,25 +942,11 @@ function beforeShiftMove(town, person, agenda, errand, at, now, shift) {
  * @returns {Move|null} the move, or null if it can't be done today
  */
 function freeMove(town, person, agenda, errand, at, now) {
-  const traffic = SETTINGS.traffic;
   const stay = stayFor(agenda, errand, now);
   const walk = finiteOr(walkMinutes(town, at, errand.place), 0);
   let preferred = now;
   if (agenda) {
-    const midnight = agenda.midnight;
-    if (errand.good === 'meals') {
-      const from = midnight + traffic.lunch.from * 60;
-      const latest = midnight + traffic.lunch.to * 60 - traffic.lunch.minutes - 2 * walk;
-      preferred = from + agenda.lunchDraw * Math.max(0, latest - from);
-    } else if (errand.good === 'coffee') {
-      const hours = errandHours(town, errand);
-      if (hours) {
-        preferred = hours.open - walk + agenda.coffeeDraw * 120;
-      }
-    } else {
-      const from = midnight + traffic.errands.from * 60;
-      preferred = from + agenda.errandDraw * (traffic.errands.to - traffic.errands.from) * 60;
-    }
+    preferred = preferredSetOff(town, agenda, errand, walk, now);
   }
   let leave = earliestLeave(town, errand, at, Math.max(now, Math.round(preferred)), stay.minutes);
   if (leave === null) {
@@ -822,7 +955,7 @@ function freeMove(town, person, agenda, errand, at, now) {
   if (leave === null) {
     return null;
   }
-  return errandMove(errand, leave, stay.minutes, errand.good === 'meals');
+  return errandMove(errand, leave, stay.minutes, activityOf(errand).fits.includes('lunchBreak'));
 }
 
 /**
@@ -992,7 +1125,7 @@ function errandById(town, person, errandId) {
 }
 
 /**
- * A trip that's just arrived, into the person's travel satisfaction (each trip moves it 1 ÷ travel.smoothingTrips of
+ * A trip that's just arrived, into the person's travel satisfaction (each trip moves it 1 ÷ behaviour.jsonc travel.smoothingTrips of
  * the way) and, for an errand to a shop or eatery, their household's figure for that place.
  *
  * @param {Town} town - the simulation state
@@ -1006,7 +1139,7 @@ function noteTrip(town, person, event, errand) {
   if (event.walked <= 1e-9 && waited <= 1e-9) {
     return;
   }
-  const smoothing = SETTINGS.travel.smoothingTrips;
+  const smoothing = BEHAVIOUR.travel.smoothingTrips;
   const score = tripSatisfaction(waited, event.walked);
   const before = person.travel ?? 1;
   person.travel = before + (score - before) / smoothing;

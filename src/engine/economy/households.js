@@ -7,7 +7,7 @@
 
 import { formatPrice, hashText } from '../core/util.js';
 import {
-  HOME_TYPES, SETTINGS, STOCKPILED_GOODS, qualityGoodLabel, qualityLabel, satisfaction, stockpileRuleOf,
+  BEHAVIOUR, HOME_TYPES, SETTINGS, STOCKPILED_GOODS, qualityGoodLabel, qualityLabel, satisfaction, stockpileRuleOf,
 } from '../core/config.js';
 import { NEEDS, NEED_BY_KEY, hasRoomFor, homeNeedAmounts, scoreMetNeed, wellbeingParts } from './needs.js';
 import { drawHouseholdMakeup, newHousehold } from '../town.js';
@@ -141,7 +141,7 @@ export function finishHouseholdDay(town, household) {
     person.needsToday = scored;
     const parts = wellbeingParts(scored);
     // travel satisfaction (step 2c-3) makes up a share of contentment
-    const travelShare = SETTINGS.travel.contentmentShare;
+    const travelShare = BEHAVIOUR.travel.contentmentShare;
     parts.contentment = (1 - travelShare) * parts.contentment + travelShare * (person.travel ?? 1);
     person.basicToday = parts.basic;
     person.contentmentToday = parts.contentment;
@@ -496,7 +496,7 @@ export function householdDecisions(town, household) {
     }
     reconsiderHome(town, household);
   } else {
-    if (hasBadTrips(town, household) && rng() < SETTINGS.travel.switchChance) {
+    if (hasBadTrips(town, household) && rng() < BEHAVIOUR.travel.switchChance) {
       reconsiderShops(town, household);
     }
     leaveUnaffordableHome(town, household);
@@ -599,7 +599,7 @@ export function moveHome(town, household, newHome, text, homeText) {
 function hasBadTrips(town, household) {
   for (const key in household.usual) {
     const place = town.byId[household.usual[key]];
-    if (isOpen(place) && placeTripScore(town, household, place) < SETTINGS.travel.switchBelow) {
+    if (isOpen(place) && placeTripScore(town, household, place) < BEHAVIOUR.travel.switchBelow) {
       return true;
     }
   }
@@ -624,7 +624,7 @@ export function reconsiderShops(town, household) {
     let why;
     if ((household.away[key] || 0) > 0.2) {
       why = `${current.name} was often sold out`;
-    } else if (placeTripScore(town, household, current) < SETTINGS.travel.switchBelow) {
+    } else if (placeTripScore(town, household, current) < BEHAVIOUR.travel.switchBelow) {
       why = `trips to ${current.name} were slow (long waits or a long walk)`;
     } else if (next.price < current.price * 0.97) {
       why = `cheaper (${formatPrice(next.price)} against ${formatPrice(current.price)})`;

@@ -10,7 +10,7 @@
 // place has then; the walk there comes after (the traffic's). A place that can't serve everything turns the rest away
 // and the household plans again (planAgain), and the new items become new errands (errandsForItems).
 
-import { SETTINGS, STOCKPILED_GOODS, isStockpiled } from '../core/config.js';
+import { STOCKPILED_GOODS, activityForGood, isStockpiled } from '../core/config.js';
 import { OUTSIDE_PLACE } from '../world/routes.js';
 import { buyOption, handOutToItems, optionAtQuality, planAgain, stillToCome } from './shopping.js';
 import { raiseStockpile, setAsideFromPantry, stockRunningLow, stockpileRoom, stockpileTarget } from './households.js';
@@ -36,20 +36,25 @@ import { addUnits } from './inventory.js';
  */
 
 /**
- * The kind of trip an errand is, for the map: what the walk and the stay count as, and how long they stay.
+ * The activity an errand is (behaviour.jsonc activities): when and how its person goes, how long they stay.
+ *
+ * @param {Errand} errand - the errand
+ * @returns {object} the activity
+ */
+export function activityOf(errand) {
+  return activityForGood(errand.good);
+}
+
+/**
+ * The kind of trip an errand is, for the map: what the walk and the stay count as, and how long they stay (its
+ * activity's).
  *
  * @param {Errand} errand - the errand
  * @returns {{walkActivity: string, stayActivity: string, stayMinutes: number}} the activities and minutes there
  */
 export function errandTrip(errand) {
-  const traffic = SETTINGS.traffic;
-  if (errand.good === 'meals') {
-    return { walkActivity: 'lunch', stayActivity: 'lunch', stayMinutes: traffic.lunch.minutes };
-  }
-  if (errand.good === 'coffee') {
-    return { walkActivity: 'shopping', stayActivity: 'shopping', stayMinutes: traffic.coffeeMinutes };
-  }
-  return { walkActivity: 'shopping', stayActivity: 'shopping', stayMinutes: traffic.shopMinutes };
+  const activity = activityOf(errand);
+  return { walkActivity: activity.walk, stayActivity: activity.stay, stayMinutes: activity.stayMinutes };
 }
 
 /**
@@ -193,7 +198,8 @@ function newErrand(household, basket, personId, option, run) {
 
 /**
  * Turns planned items into errands: a stockpiled good (groceries) comes out of the pantry first, and what's left goes
- * on the shopper's run to its place; anything else goes on its person's errand to its place. Items join an errand
+ * on a run to its place; anything else goes on an errand to its place. Who goes is the activity's (behaviour.jsonc
+ * activities, who): the household's shopper, or the person it's for. Items join an errand
  * not yet bought to the same place where there is one.
  *
  * @param {Town} town - the simulation state
@@ -213,7 +219,10 @@ export function errandsForItems(town, household, basket, items) {
         continue;
       }
     }
-    const personId = run ? basket.shopper : item.person;
+    let personId = item.person;
+    if (activityForGood(option.good).who === 'shopper') {
+      personId = basket.shopper;
+    }
     const line = option.firm ? option.firm.id : null;
     let errand = basket.errands.find(function (candidate) {
       return candidate.status === 'todo' && candidate.person === personId && candidate.line === line

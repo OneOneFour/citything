@@ -98,7 +98,7 @@ function checkFullPlaceWaits() {
   }
   // they may set off a walk's length before the room comes free, and ask again only every retryMinutes
   const walk = C.walkMinutes(town, town.byId[person.household].home, kitchen.business.id);
-  const retry = C.SETTINGS.traffic.retryMinutes;
+  const retry = C.BEHAVIOUR.waits.retryMinutes;
   const shortestWait = fullUntil - now - walk - retry;
   check(waitedAtHome >= shortestWait, `${person.name} waited only ${waitedAtHome} minutes for a diner full for an hour`);
   const setOffInTime = setOffAt !== null && setOffAt + walk >= fullUntil - 1e-9 && setOffAt <= fullUntil + retry;
@@ -316,7 +316,7 @@ function checkEarlyShift() {
       for (const person of C.staffOf(town, line)) {
         const household = town.byId[person.household];
         const walk = C.walkMinutes(town, household.home, line.business.id);
-        if (4 * 60 - C.SETTINGS.traffic.arriveEarlyMinutes - walk < C.rolloverMinute()) {
+        if (4 * 60 - C.BEHAVIOUR.work.arriveEarlyMinutes - walk < C.rolloverMinute()) {
           workers.push({ person, line, walk });
         }
       }
