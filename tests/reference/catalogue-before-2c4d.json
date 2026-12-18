@@ -1,0 +1,541 @@
+{
+ "businesses": {
+  "cafe": {
+   "label": "Café",
+   "footprint": [
+    2,
+    2
+   ],
+   "names": [
+    "Café",
+    "Bean There",
+    "The Daily Grind"
+   ],
+   "icons": [
+    "☕",
+    "🥐",
+    "🍰"
+   ],
+   "openingCost": 900,
+   "opensBySelf": true,
+   "qualities": [
+    "standard",
+    "good"
+   ],
+   "fills": "coffee",
+   "lines": [
+    {
+     "key": "kitchen",
+     "label": "Kitchen",
+     "role": "chef",
+     "recipe": "meal",
+     "maxCrew": 2,
+     "maxOutput": 20,
+     "baseWage": 70,
+     "markup": 0.4,
+     "space": 8,
+     "minutesPerCustomer": 4,
+     "hours": [
+      7,
+      15
+     ],
+     "storage": {
+      "produce": 10
+     }
+    },
+    {
+     "key": "coffee",
+     "label": "Coffee bar",
+     "role": "barista",
+     "recipe": "coffee",
+     "maxCrew": 4,
+     "maxOutput": 40,
+     "baseWage": 70,
+     "markup": 0.4,
+     "space": 4,
+     "minutesPerCustomer": 2,
+     "hours": [
+      7,
+      12
+     ],
+     "storage": {
+      "produce": 10
+     }
+    }
+   ]
+  },
+  "diner": {
+   "label": "Diner",
+   "footprint": [
+    2,
+    3
+   ],
+   "names": [
+    "Diner",
+    "Grill",
+    "Canteen",
+    "Taco stand",
+    "Pizzeria"
+   ],
+   "icons": [
+    "🍔",
+    "🥩",
+    "🥘",
+    "🌮",
+    "🍕"
+   ],
+   "openingCost": 900,
+   "opensBySelf": true,
+   "qualities": [
+    "good",
+    "enhanced"
+   ],
+   "lines": [
+    {
+     "key": "kitchen",
+     "label": "Kitchen",
+     "role": "chef",
+     "recipe": "meal",
+     "maxCrew": 6,
+     "maxOutput": 36,
+     "baseWage": 70,
+     "markup": 0.4,
+     "space": 12,
+     "minutesPerCustomer": 5,
+     "hours": [
+      11,
+      22
+     ],
+     "storage": {
+      "produce": 10
+     }
+    }
+   ]
+  },
+  "bistro": {
+   "label": "Bistro",
+   "footprint": [
+    2,
+    2
+   ],
+   "names": [
+    "Bistro",
+    "Le Petit Coin",
+    "Chez Marie"
+   ],
+   "icons": [
+    "🥖",
+    "🍷",
+    "🧀"
+   ],
+   "openingCost": 900,
+   "opensBySelf": true,
+   "qualities": [
+    "good"
+   ],
+   "fills": "french",
+   "lines": [
+    {
+     "key": "kitchen",
+     "label": "Kitchen",
+     "role": "chef",
+     "recipe": "meal",
+     "adds": {
+      "cuisine": "french"
+     },
+     "maxCrew": 5,
+     "maxOutput": 36,
+     "baseWage": 70,
+     "markup": 0.4,
+     "space": 10,
+     "minutesPerCustomer": 6,
+     "hours": [
+      11,
+      22
+     ],
+     "storage": {
+      "produce": 10
+     }
+    }
+   ]
+  },
+  "noodle": {
+   "label": "Noodle bar",
+   "footprint": [
+    2,
+    2
+   ],
+   "names": [
+    "Noodle bar",
+    "Wok & Roll",
+    "Pho House"
+   ],
+   "icons": [
+    "🍜",
+    "🥢",
+    "🍱"
+   ],
+   "openingCost": 900,
+   "opensBySelf": true,
+   "qualities": [
+    "poor",
+    "standard"
+   ],
+   "fills": "asian",
+   "lines": [
+    {
+     "key": "kitchen",
+     "label": "Kitchen",
+     "role": "chef",
+     "recipe": "meal",
+     "adds": {
+      "cuisine": "asian"
+     },
+     "maxCrew": 3,
+     "maxOutput": 36,
+     "baseWage": 70,
+     "markup": 0.4,
+     "space": 8,
+     "minutesPerCustomer": 4,
+     "hours": [
+      11,
+      22
+     ],
+     "storage": {
+      "produce": 10
+     }
+    }
+   ]
+  },
+  "grocery": {
+   "label": "Grocery",
+   "footprint": [
+    3,
+    3
+   ],
+   "names": [
+    "Grocery",
+    "Corner shop",
+    "Market hall",
+    "Food co-op"
+   ],
+   "icons": [
+    "🛒",
+    "🏪",
+    "🧺",
+    "🏬"
+   ],
+   "openingCost": 900,
+   "opensBySelf": true,
+   "qualities": [
+    "poor",
+    "standard"
+   ],
+   "lines": [
+    {
+     "key": "shop",
+     "label": "Shop floor",
+     "role": "shopAssistant",
+     "recipe": "groceries",
+     "maxCrew": 3,
+     "maxOutput": 90,
+     "baseWage": 72,
+     "markup": 0.25,
+     "space": 8,
+     "minutesPerCustomer": 3,
+     "hours": [
+      8,
+      20
+     ],
+     "storage": {
+      "groceries": 300,
+      "produce": 300
+     }
+    }
+   ]
+  },
+  "farm": {
+   "label": "Farm",
+   "rural": true,
+   "footprint": [
+    12,
+    12
+   ],
+   "names": [
+    "Hill Farm",
+    "River Farm",
+    "Orchard",
+    "Market garden"
+   ],
+   "icons": [
+    "🌾",
+    "🚜",
+    "🍎",
+    "🥬"
+   ],
+   "openingCost": 1000,
+   "opensBySelf": true,
+   "qualities": [
+    "standard",
+    "good",
+    "enhanced"
+   ],
+   "lines": [
+    {
+     "key": "fields",
+     "label": "Fields",
+     "role": "farmHand",
+     "recipe": "produce",
+     "maxCrew": 6,
+     "maxOutput": 150,
+     "baseWage": 80,
+     "markup": 0.25,
+     "hours": [
+      6,
+      14
+     ],
+     "storage": {
+      "produce": 600
+     }
+    }
+   ]
+  },
+  "logging": {
+   "label": "Logging camp",
+   "rural": true,
+   "footprint": [
+    12,
+    12
+   ],
+   "names": [
+    "Logging Co.",
+    "Pine Ridge Timber",
+    "North Woods"
+   ],
+   "icons": [
+    "🌲",
+    "🪵",
+    "🌳"
+   ],
+   "openingCost": 2500,
+   "opensBySelf": false,
+   "qualities": [
+    "standard"
+   ],
+   "lines": [
+    {
+     "key": "crew",
+     "label": "Felling",
+     "role": "logger",
+     "recipe": "timber",
+     "maxCrew": 7,
+     "maxOutput": 112,
+     "baseWage": 118,
+     "markup": 0,
+     "hours": [
+      7,
+      15
+     ],
+     "storage": {
+      "timber": 300
+     }
+    }
+   ]
+  },
+  "workshop": {
+   "label": "Workshop",
+   "footprint": [
+    3,
+    3
+   ],
+   "names": [
+    "Oak Workshop",
+    "Birch Joinery",
+    "Pine & Co.",
+    "Cedar Works"
+   ],
+   "icons": [
+    "🪑"
+   ],
+   "openingCost": 1200,
+   "opensBySelf": false,
+   "qualities": [
+    "standard",
+    "good",
+    "enhanced"
+   ],
+   "lines": [
+    {
+     "key": "bench",
+     "label": "Bench",
+     "role": "joiner",
+     "recipe": "furniture",
+     "maxCrew": 7,
+     "maxOutput": 4,
+     "baseWage": 90,
+     "markup": 0,
+     "hours": [
+      8,
+      16
+     ],
+     "storage": {
+      "timber": 50,
+      "furniture": 20
+     }
+    }
+   ]
+  },
+  "power": {
+   "label": "Power",
+   "footprint": [
+    4,
+    4
+   ],
+   "names": [
+    "Power Co.",
+    "Riverside Power",
+    "Hilltop Solar"
+   ],
+   "icons": [
+    "⚡",
+    "🔌",
+    "☀️"
+   ],
+   "openingCost": 3000,
+   "opensBySelf": true,
+   "lines": [
+    {
+     "key": "plant",
+     "label": "Plant",
+     "role": "operator",
+     "recipe": "power",
+     "maxCrew": 3,
+     "maxOutput": 600,
+     "baseWage": 100,
+     "markup": 0.25,
+     "hours": [
+      9,
+      17
+     ],
+     "storage": {
+      "oil": 10
+     }
+    }
+   ]
+  },
+  "water": {
+   "label": "Water",
+   "footprint": [
+    4,
+    4
+   ],
+   "names": [
+    "Water Works",
+    "Spring Water",
+    "Lakeside Water"
+   ],
+   "icons": [
+    "💧",
+    "🚰",
+    "🌊"
+   ],
+   "openingCost": 3000,
+   "opensBySelf": true,
+   "lines": [
+    {
+     "key": "plant",
+     "label": "Plant",
+     "role": "operator",
+     "recipe": "water",
+     "maxCrew": 4,
+     "maxOutput": 600,
+     "baseWage": 85,
+     "markup": 0.25,
+     "hours": [
+      9,
+      17
+     ]
+    }
+   ]
+  }
+ },
+ "homeTypes": {
+  "house": {
+   "label": "House",
+   "homes": 1,
+   "bedrooms": 3,
+   "pantry": 20,
+   "footprint": [
+    1,
+    1
+   ],
+   "icon": "🏠"
+  },
+  "smallFlats": {
+   "label": "Small flats",
+   "homes": 4,
+   "bedrooms": 2,
+   "pantry": 15,
+   "footprint": [
+    2,
+    2
+   ],
+   "icon": "🏘️"
+  },
+  "block": {
+   "label": "Block of flats",
+   "homes": 8,
+   "bedrooms": 1,
+   "pantry": 12,
+   "footprint": [
+    3,
+    3
+   ],
+   "icon": "🏢"
+  }
+ },
+ "upkeepPerHome": {
+  "base": {
+   "poor": 0.6875,
+   "standard": 1.375,
+   "good": 2.0625,
+   "enhanced": 2.75
+  },
+  "perBedroom": {
+   "poor": 0.6875,
+   "standard": 1.375,
+   "good": 2.0625,
+   "enhanced": 2.75
+  }
+ },
+ "buildCostPerHome": {
+  "base": {
+   "poor": 200,
+   "standard": 350,
+   "good": 550,
+   "enhanced": 800
+  },
+  "perBedroom": {
+   "poor": 200,
+   "standard": 350,
+   "good": 550,
+   "enhanced": 800
+  }
+ },
+ "repairCostPerHome": {
+  "base": 1250,
+  "perBedroom": 1250
+ },
+ "powerPerBedroom": {
+  "poor": 3,
+  "standard": 5,
+  "good": 7,
+  "enhanced": 10
+ },
+ "waterPerBedroom": {
+  "poor": 3,
+  "standard": 5,
+  "good": 7,
+  "enhanced": 10
+ }
+}

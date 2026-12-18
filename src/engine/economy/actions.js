@@ -1,6 +1,6 @@
 // actions.js: Player actions (shocks, opening businesses, building flats) and debug actions.
 
-import { HOME_TYPES, SETTINGS, buildCostPerHome, qualityLabel, satisfaction, typeHasQuality } from '../core/config.js';
+import { HOME_TYPES, SETTINGS, buildCost, qualityLabel, satisfaction, typeHasQuality } from '../core/config.js';
 import { drawHouseholdMakeup, newHome, newHousehold } from '../town.js';
 import { hasRoomFor } from './needs.js';
 import { affordableHomes, demolishHome, homeCostADay } from './homes.js';
@@ -161,7 +161,7 @@ export const actions = {
   },
 
   /**
-   * Builds homes to rent out: one building of a home type (economy.jsonc homeTypes) at a quality, on the free lot
+   * Builds homes to rent out: one building of a home type (a home file in config/buildings) at a quality, on the free lot
    * nearest the town centre that fits it (findLot). A local investor pays for it (and becomes the landlord) if one is rich enough; otherwise an outside
    * developer builds it and the rent goes out of town.
    *
@@ -173,7 +173,7 @@ export const actions = {
   housing(town, quality = 'standard', homeType = 'smallFlats') {
     const typeEntry = HOME_TYPES[homeType];
     if (!typeEntry) {
-      throw new Error(`"${homeType}" isn't a home type in economy.jsonc homeTypes`);
+      throw new Error(`"${homeType}" isn't a home type (a home file in config/buildings)`);
     }
     const spot = findLot(town, typeEntry.footprint);
     if (!spot) {
@@ -181,7 +181,7 @@ export const actions = {
       return;
     }
     town.homeBuildings = (town.homeBuildings || 0) + 1;
-    const cost = buildCostPerHome(quality, homeType) * typeEntry.homes;
+    const cost = buildCost(quality, homeType);
     const investor = localInvestor(town, cost * SETTINGS.housingAction.investorWealthMultiple);
     const place = graphPosition(town, spot.x, spot.y, typeEntry.footprint);
     const building = newHome(town, {

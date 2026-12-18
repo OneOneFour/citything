@@ -7,7 +7,7 @@ import {
   RECIPES, ROLES, SETTINGS, SHOP_GOODS, TRAITS, TRAIT_KEYS, UNLOCKING, WORLD, amountInWords, countsInWords,
   exportPrice, goodsCountedBy, importPrice, isLocalOnly, isUtility, isUtilityGood, lineAdds, linesMaking, needPhrase,
   minutesPerTile, vanMinutesPerTile, propertiesLabel, qualityLabel, qualityRecipe, recipeQualities, selfOpeningQualities,
-  timeOfDayText, traitInWords, typicalWage, worldQualities,
+  timeOfDayText, traitInWords, typicalWage, worldQualities, buildCost,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -792,7 +792,7 @@ function householdRows() {
   rows.push(['Choosing a place', `appeal = −${choice.priceWeight}·log(price) + ${choice.satisfactionWeight}·satisfaction + tastes − ${choice.busyWeight}·(how often sold out) − ${travel.appealWeight}·(1 − how trips there feel)`, `switching costs: shop or restaurant ${choice.switchCost}, home ${choice.moveCost}; a place not yet visited is judged on the walk from home`]);
   rows.push(['Travel satisfaction', `each trip: e^(−minutes waiting ÷ ${travel.waitScaleMinutes}) × e^(−minutes walking beyond ${travel.walkFreeMinutes} ÷ ${travel.walkScaleMinutes}); each person’s figure moves 1/${travel.smoothingTrips} of the way with each trip`, `${percentPrecise(travel.contentmentShare)} of their contentment; a household whose trips to a usual place fall under ${percentPrecise(travel.switchBelow)} reconsiders where it goes with a ${percentPrecise(travel.switchChance)} chance a day; rushes never change prices or wages`]);
   const pantry = SETTINGS.pantry;
-  const pantryCaps = Object.values(HOME_TYPES).map(homeType => `${homeType.label.toLowerCase()} ${homeType.pantry}`).join(', ');
+  const pantryCaps = unitKindsText(unitKind => String(unitKind.pantry));
   rows.push(['Groceries at home', `kept in the pantry up to its cap (bags a household: ${pantryCaps}); cooking uses them up each night`, `the grocery shopper goes when what’s left after today would be under ${pantry.restockBelowDays} day’s cooking, and tops it up to their own stockpiling preference as far as the cash allows; new households start ${percentPrecise(pantry.startShare.from)}–${percentPrecise(pantry.startShare.to)} full`]);
   const stockpile = pantry.stockpile;
   rows.push(['Stockpiling', `each person likes to keep ${stockpile.daysFrom}–${stockpile.daysTo} days of home cooking at home beyond today (drawn evenly when they arrive)`, `the shopper’s own number × today’s home cooking is the run’s target; +${stockpile.raiseDays} day (once a day at most) when they find the grocery sold out or anyone at home goes without food; −${stockpile.dropDaysAWeek} day at their weekly tendency after a week without a rise`]);
@@ -840,36 +840,63 @@ function businessDecisionRows() {
 }
 
 /**
- * A cost that grows with a home's bedrooms (economy.jsonc homes), in words: base + per bedroom at each quality.
+ * Amounts a home's unit writes out for each quality, in words.
  *
- * @param {{base: Object<string, number>, perBedroom: Object<string, number>}} cost - e.g. HOMES.upkeepPerHome
- * @param {function(number): string} format - writes an amount of money, e.g. money or priceText
- * @returns {string} e.g. 'Poor $200 + $200 a bedroom, Standard …'
+ * @param {Object<string, number>} byQuality - e.g. a unit's upkeep, {poor: 1.375, standard: 2.75, ...}
+ * @param {function(number): string} format - writes one amount, e.g. money or priceText
+ * @returns {string} e.g. 'Poor $1.38, Standard $2.75, Good $4.13, Enhanced $5.50'
  */
-function bedroomCostText(cost, format) {
-  return QUALITY_KEYS.map(function (quality) {
-    return `${qualityLabel(quality)} ${format(cost.base[quality])} + ${format(cost.perBedroom[quality])} a bedroom`;
-  }).join(', ');
+function byQualityText(byQuality, format) {
+  return QUALITY_KEYS.map(quality => `${qualityLabel(quality)} ${format(byQuality[quality])}`).join(', ');
 }
 
 /**
- * The rows for homes: bedrooms, built quality, upkeep, unpaid upkeep and repair.
+ * Each kind of unit in every home file (config/buildings), in words, with one of its numbers.
+ *
+ * @param {function(object): string} describe - says the number for one kind of unit
+ * @returns {string} e.g. 'house: …; small flats (4 of 2 bedrooms): …'
+ */
+function unitKindsText(describe) {
+  const parts = [];
+  for (const homeType of Object.values(HOME_TYPES)) {
+    for (const unitKind of homeType.units) {
+      let bedroomsWord = 'bedrooms';
+      if (unitKind.bedrooms === 1) {
+        bedroomsWord = 'bedroom';
+      }
+      const name = `${homeType.label.toLowerCase()} (${unitKind.count} × ${unitKind.bedrooms} ${bedroomsWord})`;
+      parts.push(`${name}: ${describe(unitKind)}`);
+    }
+  }
+  return parts.join('; ');
+}
+
+/**
+ * The rows for homes: their files, bedrooms, power and water, built quality, upkeep, condition per unit, unpaid
+ * upkeep and repair.
  *
  * @returns {Array<Array<string>>} the rows
  */
 function homeRows() {
   const homes = SETTINGS.homes;
   const repair = homes.repair;
-  const buildCosts = bedroomCostText(HOMES.buildCostPerHome, money);
-  const upkeep = bedroomCostText(HOMES.upkeepPerHome, priceText);
-  const bedrooms = Object.values(HOME_TYPES).map(homeType => `${homeType.label.toLowerCase()} ${homeType.bedrooms}`).join(', ');
+  const buildCosts = [];
+  for (const [key, homeType] of Object.entries(HOME_TYPES)) {
+    const costs = {};
+    for (const quality of QUALITY_KEYS) {
+      costs[quality] = buildCost(quality, key);
+    }
+    buildCosts.push(`${homeType.label.toLowerCase()}: ${byQualityText(costs, money)}`);
+  }
   const needs = HOUSEHOLD_KINDS.map(kind => `${HOUSEHOLD_MIX[kind].label.toLowerCase()} ${HOUSEHOLD_MIX[kind].bedroomsNeeded}`).join(', ');
   return [
-    ['Bedrooms', `${bedrooms} a home`, `households need at least: ${needs}; extra bedrooms are no draw for now. Power and water a day grow with them (see Needs and wants)`],
-    ['Built quality', 'the most a home can be', `build cost a home: ${buildCosts}`],
-    ['Upkeep', `${upkeep}, a home a day`, 'a cash cost by the quality it was built to, paid by the owner (to outside), occupied or not; rent = upkeep × (1 + markup)'],
-    ['Unpaid upkeep', `condition falls ${percentPrecise(homes.decayPerDay)} a day (times the unpaid share); one quality down below ${HOMES.qualityDrops.map(percentPrecise).join(' and again below ')}`, `outside owners pay ${percentPrecise(homes.outsideOwner.upkeepShare)} of upkeep`],
-    ['Repair', `back to 100% for ${money(repair.costPerHome.base)} + ${money(repair.costPerHome.perBedroom)} a bedroom, a home, from 0%; pro rata`, `considered below ${percentPrecise(repair.considerBelow)}; done when the regained quality pays it back within ${repair.paybackDays} days; outside owners only patch up below ${percentPrecise(homes.outsideOwner.repairBelow)}`],
+    ['Building files', 'every kind of building has its own file (config/buildings), with its numbers written out', 'a home lists its units (flats): each one\'s bedrooms, pantry, and power, water, upkeep and build cost for each quality'],
+    ['Units and bedrooms', unitKindsText(unitKind => `pantry ${unitKind.pantry} bags`), `one household a unit; households need at least: ${needs} bedrooms; extra bedrooms are no draw for now`],
+    ['Power and water a day', unitKindsText(unitKind => `power ${byQualityText(unitKind.power, String)}; water ${byQualityText(unitKind.water, String)}`), 'by the unit\'s quality now; its household pays the bills'],
+    ['Built quality', 'set for the whole building where it is placed: the most any of its units can be', `build cost of a whole building: ${buildCosts.join('; ')}`],
+    ['Upkeep', `${unitKindsText(unitKind => byQualityText(unitKind.upkeep, priceText))}, a unit a day`, 'a cash cost by the quality it was built to, paid by the owner (to outside) unit by unit, occupied or not; rent = upkeep × (1 + markup)'],
+    ['Unpaid upkeep', `a unit's condition falls ${percentPrecise(homes.decayPerDay)} a day (times its unpaid share); one quality down below ${HOMES.qualityDrops.map(percentPrecise).join(' and again below ')}`, `an owner short of cash pays occupied units first, then the rest in order, and only the unpaid ones decay; outside owners pay ${percentPrecise(homes.outsideOwner.upkeepShare)} of every unit's upkeep`],
+    ['Repair', `every unit back to 100% at once: ${unitKindsText(unitKind => money(unitKind.repairCost))} a unit from 0%; pro rata`, `considered when a unit is below ${percentPrecise(repair.considerBelow)}; done when the regained quality pays it back within ${repair.paybackDays} days; outside owners only patch up units below ${percentPrecise(homes.outsideOwner.repairBelow)}`],
   ];
 }
 
@@ -952,7 +979,7 @@ export function renderSettings() {
   const stepCells = steps.map(step => `<td>${percentPrecise(ECONOMY.inputQualityYield[step])}</td>`).join('');
   const yieldTable = `<table class="grid"><tr><th>Input quality vs. expected</th>${stepHeads}</tr><tr><td>Quality factor</td>${stepCells}</tr></table>`;
   element.innerHTML =
-    `<p class="muted">Every number here is read from <code>config/economy.jsonc</code>, <code>config/settings.jsonc</code>, <code>config/needs.jsonc</code> and <code>config/town.jsonc</code>.</p>`
+    `<p class="muted">Every number here is read from <code>config/economy.jsonc</code>, <code>config/settings.jsonc</code>, <code>config/needs.jsonc</code>, <code>config/town.jsonc</code> and the building files in <code>config/buildings</code>.</p>`
     + `<h4>Quality levels</h4><div class="wide">${qualitiesTable}</div><p class="muted">Input quality factor in efficiency, by how far an input's quality is from the one the recipe expects:</p><div class="wide">${yieldTable}</div>`
     + `<h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make. Every business of a kind is set up the same.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Hours</th><th>Room (space · minutes a customer)</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Storage cap</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${catalogueRows()}</table></div>`
     + `<h4>Recipes</h4><p class="muted">Every recipe is in the <b>Recipe book</b> on the Prices tab, searchable. Each line, labour included, is divided by efficiency.</p>`

@@ -3,8 +3,8 @@
 // tool opens a small panel (a flyout) next to the palette.
 
 import {
-  BUSINESS_TYPES, HOME_TYPES, NEED_BY_KEY, QUALITY_KEYS, STARTING_TOWNS, actions, buildCostPerHome, businesses,
-  homeAmounts, households, people, peopleOutOfWork, timeOfDayText, townMoney, typeQualities, upkeepPerHome,
+  BUSINESS_TYPES, HOME_TYPES, NEED_BY_KEY, QUALITY_KEYS, STARTING_TOWNS, actions, buildCost, businesses,
+  unitSpecAmounts, households, people, peopleOutOfWork, timeOfDayText, townMoney, typeQualities,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { money, percentText, priceText, qualityName } from './format.js';
@@ -362,7 +362,24 @@ function fillQualities() {
 }
 
 /**
- * Sets up "Build homes": a home type and a quality, priced as homes × build cost a home.
+ * The kinds of unit in a home type, in words: how many of each and their bedrooms.
+ *
+ * @param {object} homeType - an entry of HOME_TYPES (its file in config/buildings)
+ * @returns {string} e.g. '8 of 1 bedroom', or '6 of 1 bedroom and 2 of 2 bedrooms'
+ */
+function unitKindsText(homeType) {
+  const parts = homeType.units.map(function (unitKind) {
+    let bedroomsWord = 'bedrooms';
+    if (unitKind.bedrooms === 1) {
+      bedroomsWord = 'bedroom';
+    }
+    return `${unitKind.count} of ${unitKind.bedrooms} ${bedroomsWord}`;
+  });
+  return parts.join(' and ');
+}
+
+/**
+ * Sets up "Build homes": a home type and a quality, priced as the building's build cost (its units' added up).
  *
  * @returns {void}
  */
@@ -378,11 +395,7 @@ function initBuildTool() {
     if (homeType.homes === 1) {
       homesWord = 'home';
     }
-    let bedroomsWord = 'bedrooms';
-    if (homeType.bedrooms === 1) {
-      bedroomsWord = 'bedroom';
-    }
-    const size = `${homeType.homes} ${homesWord} of ${homeType.bedrooms} ${bedroomsWord}, ${homeType.footprint[0]}×${homeType.footprint[1]}`;
+    const size = `${homeType.homes} ${homesWord}: ${unitKindsText(homeType)}, ${homeType.footprint[0]}×${homeType.footprint[1]}`;
     options += `<option value="${key}"${selected}>${homeType.icon} ${homeType.label} (${size})</option>`;
   }
   typeSelect.innerHTML = options;
@@ -395,8 +408,8 @@ function initBuildTool() {
 }
 
 /**
- * Fills the build quality menu, each with what the chosen home type costs at that quality (its homes × the build cost
- * of a home with its bedrooms).
+ * Fills the build quality menu, each with what the chosen home type costs at that quality (its units' build costs,
+ * added up).
  *
  * @returns {void}
  */
@@ -411,7 +424,7 @@ function fillBuildQualities() {
     if (quality === chosen) {
       selected = ' selected';
     }
-    const cost = buildCostPerHome(quality, typeKey) * homeType.homes;
+    const cost = buildCost(quality, typeKey);
     options += `<option value="${quality}"${selected}>${qualityName(quality)} · ${money(cost)}</option>`;
   }
   select.innerHTML = options;
@@ -419,8 +432,8 @@ function fillBuildQualities() {
 }
 
 /**
- * Says what each home of the chosen type and quality would cost to build and to run: its build cost, its upkeep a day
- * (paid by the landlord) and the power and water its tenants would use a day.
+ * Says what each kind of unit of the chosen type and quality would cost to build and to run: its build cost, its upkeep
+ * a day (paid by the landlord) and the power and water its tenants would use a day (its home file).
  *
  * @returns {void}
  */
@@ -428,11 +441,16 @@ function describeBuild() {
   const typeKey = element('#build-type').value;
   const quality = element('#build-quality').value;
   const homeType = HOME_TYPES[typeKey];
-  const planned = { built: quality, quality: quality, bedrooms: homeType.bedrooms };
-  const uses = homeAmounts(planned);
-  const useText = Object.keys(uses).map(key => `${NEED_BY_KEY[key].icon || ''} ${uses[key]}`).join(' and ');
-  const note = `Each home: ${money(buildCostPerHome(quality, typeKey))} to build, ${priceText(upkeepPerHome(planned))} a day upkeep, and ${useText} units a day of bills for its tenants.`;
-  element('#build-note').textContent = note;
+  const sentences = homeType.units.map(function (unitKind) {
+    const uses = unitSpecAmounts(unitKind, quality);
+    const useText = Object.keys(uses).map(key => `${NEED_BY_KEY[key].icon || ''} ${uses[key]}`).join(' and ');
+    let who = 'Each home';
+    if (homeType.units.length > 1) {
+      who = `Each ${unitKind.bedrooms}-bedroom flat`;
+    }
+    return `${who}: ${money(unitKind.buildCost[quality])} to build, ${priceText(unitKind.upkeep[quality])} a day upkeep, and ${useText} units a day of bills for its tenants.`;
+  });
+  element('#build-note').textContent = sentences.join(' ');
 }
 
 /**

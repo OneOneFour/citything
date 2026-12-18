@@ -1,0 +1,20 @@
+// A farm: grows produce in the fields at the edge of town.
+// The fields are explained in economy.jsonc, next to the list of buildings.
+{
+  "label": "Farm",
+  "rural": true,
+  "footprint": [12, 12],
+  "names": ["Hill Farm", "River Farm", "Orchard", "Market garden"],
+  "icons": ["🌾", "🚜", "🍎", "🥬"],
+  "openingCost": 1000,
+  "opensBySelf": true,
+  "qualities": ["standard", "good", "enhanced"],
+  "lines": [
+    {
+      "key": "fields", "label": "Fields", "role": "farmHand", "recipe": "produce",
+      "maxCrew": 6, "maxOutput": 150, "baseWage": 80, "markup": 0.25,
+      "hours": [6, 14],
+      "storage": {"produce": 600}
+    }
+  ]
+}

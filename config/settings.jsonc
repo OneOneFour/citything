@@ -59,7 +59,7 @@
   // offer); every worker then checks the open jobs at once, and leaves for one that pays more. A line with no staff
   // offers poachPremium over the town's median wage only when it has to poach (nobody out of work, no free home). Employers
   // counter-offer a worker leaving for better pay when they could pay all the staff they employ or want that much and
-  // still make money. Each line's baseWage (the business catalogue in economy.jsonc) is only the starting town's wage and a
+  // still make money. Each line's baseWage (its business file in config/buildings) is only the starting town's wage and a
   // first guess for estimates before anyone in town has a job.
   "wages": {
     "startBelowLowest": 0.25, "raiseStep": 0.1, "raiseAfterVacantDays": 5, "cutShare": 0.1, "cutEveryDays": 30, "giveUpAfterDays": 60, "poachPremium": 0.12, "keepShare": 0.15,
@@ -100,12 +100,12 @@
 
   // Condition falls by decayPerDay times the share of the day's upkeep that wasn't paid. Owners pay upkeep when they can
   // afford it; outside owners pay only upkeepShare of it. Any owner repairs (back to 100%) when the quality it regains pays
-  // back the cost in time. A repair from 0% costs costPerHome for each home, base + perBedroom × its bedrooms (a 1-bedroom
-  // home what every home cost before 2c-1, a 3-bedroom one twice that), less the condition it still has.
+  // back the cost in time. A repair from 0% costs each unit's repairCost (its building's file in config/buildings), less
+  // the condition it still has.
   "homes": {
     "decayPerDay": 0.002,
     "minCondition": 0.05,
-    "repair": {"costPerHome": {"base": 1250, "perBedroom": 1250}, "paybackDays": 540, "considerBelow": 0.7, "dailyChance": 0.02, "investorWealthMultiple": 1.2},
+    "repair": {"paybackDays": 540, "considerBelow": 0.7, "dailyChance": 0.02, "investorWealthMultiple": 1.2},
     "outsideOwner": {"upkeepShare": 0.5, "repairBelow": 0.2, "repairGain": 0.2}
   },
 
@@ -178,9 +178,8 @@
   "utilities": {"demandSmoothingDays": 3},
   // the player's shock buttons: meant to hurt. A crash multiplies the timber price level, a spike the oil (energy) level
   "shocks": {"timberCrash": 0.35, "oilSpike": 2.5, "oilSpikeCap": 3},
-  // Build homes: the player picks a home type (economy.jsonc homeTypes) and a quality, costing buildCostPerHome a home (by
-  // its bedrooms). A
-  // local investor pays (and becomes the landlord) if they have this multiple of the cost.
+  // Build homes: the player picks a home type (a home file in config/buildings) and a quality, costing its units' build
+  // costs added up. A local investor pays (and becomes the landlord) if they have this multiple of the cost.
   "housingAction": {"investorWealthMultiple": 1.2},
 
   // THE CLOCK (step 2c-2). Time runs in game minutes, and one scheduler runs everything in game-time order (ties in a

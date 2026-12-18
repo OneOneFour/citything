@@ -1,0 +1,19 @@
+// A block of flats: eight flats of one bedroom on a 3×3 lot.
+// The fields are explained in economy.jsonc, next to the list of buildings. Every number is written out; the building's
+// quality (Poor to Enhanced) is set where it is placed, and picks the column. Flats in one building may differ: list
+// each kind with its own count, e.g. six 1-bedroom flats and then two 2-bedroom ones.
+{
+  "label": "Block of flats",
+  "footprint": [3, 3],
+  "icon": "🏢",
+  "units": [
+    {
+      "count": 8, "bedrooms": 1, "pantry": 12,
+      "power":     {"poor": 3,     "standard": 5,    "good": 7,     "enhanced": 10},
+      "water":     {"poor": 3,     "standard": 5,    "good": 7,     "enhanced": 10},
+      "upkeep":    {"poor": 1.375, "standard": 2.75, "good": 4.125, "enhanced": 5.5},
+      "buildCost": {"poor": 400,   "standard": 700,  "good": 1100,  "enhanced": 1600},
+      "repairCost": 2500
+    }
+  ]
+}

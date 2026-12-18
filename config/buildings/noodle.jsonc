@@ -1,0 +1,20 @@
+// A noodle bar: one kitchen serving Asian meals, cheap and quick.
+// The fields are explained in economy.jsonc, next to the list of buildings.
+{
+  "label": "Noodle bar",
+  "footprint": [2, 2],
+  "names": ["Noodle bar", "Wok & Roll", "Pho House"],
+  "icons": ["🍜", "🥢", "🍱"],
+  "openingCost": 900,
+  "opensBySelf": true,
+  "qualities": ["poor", "standard"],
+  "fills": "asian",
+  "lines": [
+    {
+      "key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "adds": {"cuisine": "asian"},
+      "maxCrew": 3, "maxOutput": 36, "baseWage": 70, "markup": 0.4,
+      "space": 8, "minutesPerCustomer": 4, "hours": [11, 22],
+      "storage": {"produce": 10}
+    }
+  ]
+}

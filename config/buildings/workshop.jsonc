@@ -1,0 +1,19 @@
+// A workshop: joiners make furniture from timber. It never opens by itself.
+// The fields are explained in economy.jsonc, next to the list of buildings.
+{
+  "label": "Workshop",
+  "footprint": [3, 3],
+  "names": ["Oak Workshop", "Birch Joinery", "Pine & Co.", "Cedar Works"],
+  "icons": ["🪑"],
+  "openingCost": 1200,
+  "opensBySelf": false,
+  "qualities": ["standard", "good", "enhanced"],
+  "lines": [
+    {
+      "key": "bench", "label": "Bench", "role": "joiner", "recipe": "furniture",
+      "maxCrew": 7, "maxOutput": 4, "baseWage": 90, "markup": 0,
+      "hours": [8, 16],
+      "storage": {"timber": 50, "furniture": 20}
+    }
+  ]
+}

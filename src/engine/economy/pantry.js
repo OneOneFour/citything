@@ -1,5 +1,5 @@
 // pantry.js: Groceries at home (step 2c-3), the household's own rules for its pantry. A household keeps the storable
-// goods it buys (groceries) in its pantry, up to its home type's cap (economy.jsonc homeTypes, pantry), and cooking at
+// goods it buys (groceries) in its pantry, up to its home's cap (its home file in config/buildings, pantry), and cooking at
 // home uses them up at the end of the day. Each morning the planner's home cooking comes out of the pantry first; what
 // it lacks is bought on a grocery run, which also tops the pantry up when it runs low (settings.jsonc pantry): to the
 // shopper's own stockpiling preference (step 2c-4a), a number of days of home cooking each person likes to keep at
@@ -12,13 +12,13 @@
 // pantry when it's cooked.
 
 import { hashText } from '../core/util.js';
-import { HOME_TYPES, SETTINGS } from '../core/config.js';
+import { HOME_TYPES, SETTINGS, homeTypeUnits } from '../core/config.js';
 import {
   addUnits, dropEmpty, inventoryTotal, pickUnits, removeUnits, stockKeyParts, trimToTotalCap,
 } from './inventory.js';
 
 /**
- * The most units a household can keep at home: its home type's pantry (0 with no home).
+ * The most units a household can keep at home: its home's pantry, from its home file (0 with no home).
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household
@@ -29,7 +29,7 @@ export function pantryCap(town, household) {
   if (!home || !HOME_TYPES[home.homeType]) {
     return 0;
   }
-  return HOME_TYPES[home.homeType].pantry || 0;
+  return homeTypeUnits(home.homeType)[0].pantry;
 }
 
 /**

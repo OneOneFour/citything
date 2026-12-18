@@ -1,0 +1,18 @@
+// Small flats: four flats of two bedrooms on a 2×2 lot.
+// The fields are explained in economy.jsonc, next to the list of buildings. Every number is written out; the building's
+// quality (Poor to Enhanced) is set where it is placed, and picks the column.
+{
+  "label": "Small flats",
+  "footprint": [2, 2],
+  "icon": "🏘️",
+  "units": [
+    {
+      "count": 4, "bedrooms": 2, "pantry": 15,
+      "power":     {"poor": 6,      "standard": 10,    "good": 14,     "enhanced": 20},
+      "water":     {"poor": 6,      "standard": 10,    "good": 14,     "enhanced": 20},
+      "upkeep":    {"poor": 2.0625, "standard": 4.125, "good": 6.1875, "enhanced": 8.25},
+      "buildCost": {"poor": 600,    "standard": 1050,  "good": 1650,   "enhanced": 2400},
+      "repairCost": 3750
+    }
+  ]
+}

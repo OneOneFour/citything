@@ -23,8 +23,8 @@
 //             whole units (a need's amount is a rate: coffee 1.3 a day is 1 cup and a 30% chance of a 2nd).
 
 import {
-  BUSINESS_TYPES, GOODS, NEEDS_CONFIG, QUALITY_KEYS, RECIPES, isLocalOnly, isUtilityGood, lineAdds, propertiesLabel,
-  qualityIndex, qualityLabel,
+  BUSINESS_TYPES, GOODS, HOME_TYPES, NEEDS_CONFIG, QUALITY_KEYS, RECIPES, homeTypeUnits, isLocalOnly, isUtilityGood,
+  lineAdds, propertiesLabel, qualityIndex, qualityLabel,
 } from '../core/config.js';
 
 export const HOUSEHOLD_MIX = NEEDS_CONFIG.households.mix;
@@ -286,13 +286,20 @@ function checkAmount(need) {
     if (!NEED_BY_KEY[amount.minus]) configError(`${where}: "minus" must name a need`);
     return;
   }
-  if (amount.perBedroom != null) {
-    if (need.for !== FOR_HOME) configError(`${where}: "perBedroom" goes by the home, so the need must be "for": "home"`);
-    for (const quality of QUALITY_KEYS) {
-      const perBedroom = amount.perBedroom[quality];
-      if (typeof perBedroom !== 'number' || perBedroom < 0) {
-        configError(`${where}: "perBedroom" needs an amount (0 or more) for "${quality}"`);
-      }
+  if (amount.fromHome != null) {
+    if (need.for !== FOR_HOME) configError(`${where}: "fromHome" goes by the home, so the need must be "for": "home"`);
+    // every unit of every home type must write it out for every quality
+    for (const homeType in HOME_TYPES) {
+      HOME_TYPES[homeType].units.forEach(function (unitKind, kindIndex) {
+        const byQuality = unitKind[amount.fromHome];
+        for (const quality of QUALITY_KEYS) {
+          const fromUnit = byQuality && byQuality[quality];
+          if (typeof fromUnit !== 'number' || fromUnit < 0) {
+            configError(`${where}: takes "${amount.fromHome}" from the home, but config/buildings/${homeType}.jsonc ` +
+              `units[${kindIndex}] has no amount (0 or more) for "${quality}"`);
+          }
+        }
+      });
     }
     return;
   }
@@ -524,33 +531,57 @@ export function periodDays(need) {
 }
 
 /**
- * What a home uses of each need whose amount goes by the home (needs.jsonc "perBedroom": power and water): its
- * bedrooms × the amount for the home's quality now.
+ * What one of a home's units uses of a need it writes out (needs.jsonc "fromHome": power and water), at a quality.
  *
- * @param {Home} home - a home building (each of its homes has its bedrooms)
- * @returns {Object<string, number>} the amount a day for one of its homes, by need key (only those needs)
+ * @param {object} unitSpec - the unit's entry in its home file (config/buildings)
+ * @param {string} quality - the unit's quality now
+ * @param {string} name - what the need takes from it, e.g. 'power'
+ * @returns {number} the amount a day
  */
-export function homeAmounts(home) {
+function unitAmount(unitSpec, quality, name) {
+  return unitSpec[name][quality];
+}
+
+/**
+ * What one kind of unit uses at a quality of each need whose amount comes from the home (needs.jsonc "fromHome":
+ * power and water), as its home file writes it out.
+ *
+ * @param {object} unitSpec - the unit's entry in its home file (config/buildings)
+ * @param {string} quality - the quality, e.g. 'standard'
+ * @returns {Object<string, number>} the amount a day, by need key (only those needs)
+ */
+export function unitSpecAmounts(unitSpec, quality) {
   const amounts = {};
   for (const need of NEEDS) {
     const amount = need.amount;
-    if (typeof amount === 'object' && amount !== null && amount.perBedroom != null) {
-      amounts[need.key] = home.bedrooms * amount.perBedroom[home.quality];
+    if (typeof amount === 'object' && amount !== null && amount.fromHome != null) {
+      amounts[need.key] = unitAmount(unitSpec, quality, amount.fromHome);
     }
   }
   return amounts;
 }
 
 /**
+ * What a home uses of each need whose amount comes from the home (needs.jsonc "fromHome": power and water): what its
+ * home file writes out for its quality now.
+ *
+ * @param {Home} home - a home building
+ * @returns {Object<string, number>} the amount a day for one of its homes, by need key (only those needs)
+ */
+export function homeAmounts(home) {
+  return unitSpecAmounts(homeTypeUnits(home.homeType)[0], home.quality);
+}
+
+/**
  * The full amount of each of a set of needs (before unlocks and strength), from its amount in needs.jsonc: a number, a
  * trait or an attitude × a maximum (the person's own), a share of another need (shares of one need scaled down
- * together if they add up to more than it), one need less another, or the home's bedrooms × an amount by its quality
+ * together if they add up to more than it), one need less another, or what the home writes out for its quality
  * now. The needs are all a person's (with person given) or all the home's (with home given); an amount is only ever
  * worked out from needs for the same (checked when needs.jsonc is read).
  *
  * @param {Array<object>} needs - the needs to work out, all for a person or all for the home
  * @param {Person|null} person - whose traits and attitudes count (for a person's needs)
- * @param {Home|null} home - the home whose bedrooms and quality count (for the home's needs)
+ * @param {Home|null} home - the home whose file and quality count (for the home's needs)
  * @returns {Object<string, number>} each need's full amount per its period, by need key
  */
 function resolveAmounts(needs, person, home) {
@@ -575,8 +606,8 @@ function resolveAmounts(needs, person, home) {
       resolveShares(amount.shareOf);
     } else if (amount.attitude != null) {
       amounts[key] = person.att[amount.attitude] * amount.max;
-    } else if (amount.perBedroom != null) {
-      amounts[key] = home.bedrooms * amount.perBedroom[home.quality];
+    } else if (amount.fromHome != null) {
+      amounts[key] = unitAmount(homeTypeUnits(home.homeType)[0], home.quality, amount.fromHome);
     } else {
       amounts[key] = Math.max(0, resolve(amount.need) - resolve(amount.minus));
     }
@@ -971,9 +1002,8 @@ export function amountInWords(need) {
   if (amount.attitude != null) {
     return `their liking for ${ATTITUDES[amount.attitude].label} × ${amount.max} ${per}`;
   }
-  if (amount.perBedroom != null) {
-    const byQuality = QUALITY_KEYS.map(quality => `${qualityLabel(quality)} ${amount.perBedroom[quality]}`).join(', ');
-    return `the home's bedrooms × ${byQuality} (by the home's quality now) ${per}`;
+  if (amount.fromHome != null) {
+    return `what the home uses, as its building's file writes it out for its quality now, ${per}`;
   }
   let whose = 'their';
   if (need.for === FOR_HOME) {

@@ -1,0 +1,26 @@
+// A café: a kitchen serving meals through the morning and a coffee bar, sharing one till.
+// The fields are explained in economy.jsonc, next to the list of buildings.
+{
+  "label": "Café",
+  "footprint": [2, 2],
+  "names": ["Café", "Bean There", "The Daily Grind"],
+  "icons": ["☕", "🥐", "🍰"],
+  "openingCost": 900,
+  "opensBySelf": true,
+  "qualities": ["standard", "good"],
+  "fills": "coffee",
+  "lines": [
+    {
+      "key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal",
+      "maxCrew": 2, "maxOutput": 20, "baseWage": 70, "markup": 0.4,
+      "space": 8, "minutesPerCustomer": 4, "hours": [7, 15],
+      "storage": {"produce": 10}
+    },
+    {
+      "key": "coffee", "label": "Coffee bar", "role": "barista", "recipe": "coffee",
+      "maxCrew": 4, "maxOutput": 40, "baseWage": 70, "markup": 0.4,
+      "space": 4, "minutesPerCustomer": 2, "hours": [7, 12],
+      "storage": {"produce": 10}
+    }
+  ]
+}

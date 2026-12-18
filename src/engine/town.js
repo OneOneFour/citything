@@ -96,7 +96,7 @@ export function createTown(seed, townKey) {
     firmsByRef[ref] = business;
   }
   for (const homeConfig of townConfig.homes) {
-    // how many households it holds comes from its home type (economy.jsonc homeTypes)
+    // how many households it holds comes from its home type (its file in config/buildings)
     const { landlord, lot, ...rest } = homeConfig;
     if ('cap' in rest) {
       throw new Error(`${where}: "${homeConfig.name}" lists a cap; leave it out, its home type sets it`);
@@ -292,7 +292,7 @@ function freeBusinessName(town, entry, nameCount) {
 }
 
 /**
- * Add a new business to the town, of one kind from the business catalogue (economy.jsonc businesses), with one
+ * Add a new business to the town, of one kind from the business catalogue (config/buildings), with one
  * production line for each line of its entry. Its name and icon come from its entry in turn. Every business of an
  * entry is set up the same; each draws only a taste (how much households like it beyond price and quality), unless
  * given one.
@@ -306,7 +306,7 @@ function freeBusinessName(town, entry, nameCount) {
 export function newBusiness(town, type, options) {
   const entry = BUSINESS_TYPES[type];
   if (!entry) {
-    throw new Error(`"${type}" isn't a business in the catalogue (economy.jsonc, businesses)`);
+    throw new Error(`"${type}" isn't a business in the catalogue (a business file in config/buildings)`);
   }
   town.nameUse[type] = (town.nameUse[type] || 0) + 1;
   const nameCount = town.nameUse[type];
@@ -397,7 +397,7 @@ export function setHomeQuality(home) {
 }
 
 /**
- * Add a new home building (a house, small flats or a block of flats: one of economy.jsonc homeTypes) to the town, with
+ * Add a new home building (a house, small flats or a block of flats: a home file in config/buildings) to the town, with
  * no landlord or price yet. It holds as many homes as its type (its cap), each with its type's bedrooms, and is drawn
  * with its type's icon unless given one.
  *
@@ -409,13 +409,13 @@ export function setHomeQuality(home) {
 export function newHome(town, details) {
   const homeType = HOME_TYPES[details.homeType];
   if (!homeType) {
-    throw new Error(`"${details.homeType}" (home "${details.name}") isn't a home type in economy.jsonc homeTypes`);
+    throw new Error(`"${details.homeType}" (home "${details.name}") isn't a home type (a home file in config/buildings)`);
   }
   const flat = details.tenure === 'rent';
   const cap = homeType.homes;
   const home = town.add({
     kind: 'residence', built: 'standard', condition: 1, emoji: homeType.icon,
-    ...details, cap, bedrooms: homeType.bedrooms, landlord: null, price: null, priceLogged: null,
+    ...details, cap, bedrooms: homeType.layout[0].bedrooms, landlord: null, price: null, priceLogged: null,
     profile: { homes: cap, markup: flat ? HOMES.markupFlat : HOMES.markupHouse },
     profitEMA: 0, servedEMA: 0, capEMA: cap, unmetEMA: 0, revEMA: 0,
   });

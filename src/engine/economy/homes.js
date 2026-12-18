@@ -1,7 +1,7 @@
 // homes.js: Homes: daily upkeep and condition, a night's shelter, and repairs.
 
 import { percent } from '../core/util.js';
-import { SETTINGS, qualityLabel, satisfaction, upkeepPerHome } from '../core/config.js';
+import { SETTINGS, homeTypeUnits, qualityLabel, satisfaction, upkeepPerHome } from '../core/config.js';
 import { setHomeQuality } from '../town.js';
 import { NEED_BY_KEY, goodsCountedBy, homeAmounts } from './needs.js';
 import { decide, households, log, occupants, rentals, residences, wealth } from '../core/queries.js';
@@ -21,14 +21,13 @@ export function buildingUpkeep(home) {
 }
 
 /**
- * What repairing one home of a building from 0% condition costs: settings homes.repair.costPerHome, base + per bedroom.
+ * What repairing one home of a building from 0% condition costs: its unit's repairCost, from its home file.
  *
- * @param {Home} home - a home building (each of its homes has its bedrooms)
+ * @param {Home} home - a home building
  * @returns {number} the cost of a full repair of one of its homes, in $
  */
 export function repairCostPerHome(home) {
-  const cost = SETTINGS.homes.repair.costPerHome;
-  return cost.base + cost.perBedroom * home.bedrooms;
+  return homeTypeUnits(home.homeType)[0].repairCost;
 }
 
 /**

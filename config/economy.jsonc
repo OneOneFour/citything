@@ -1,4 +1,5 @@
-// What the economy is made of: quality levels, goods, recipes, the business catalogue, homes and the outside world.
+// What the economy is made of: quality levels, goods, recipes, roles, the list of buildings (each in its own file in
+// config/buildings), homes and the outside world.
 // This is JSON with comments (// and /* */) and trailing commas allowed.
 {
   // mark is drawn above a good's icon on the map and next to its quality name.
@@ -114,103 +115,69 @@
     "operator":      {"label": "Operator",       "education": 0, "type": "utilities"}
   },
 
-  // THE BUSINESS CATALOGUE. One entry per kind of business: what it does, as a list of production lines. Each line has a
-  // key (its name within the business), a label, the role it hires (see roles), a recipe, the properties it adds to what
-  // it makes (adds: e.g. a kitchen's cuisine, which needs in needs.jsonc can count), a fixed crew cap (maxCrew: the most
-  // staff it hires) and output cap (maxOutput: the most it makes a day), its own base wage (baseWage: its first offer when
-  // nobody with its role's education works in town) and markup. A line makes the smaller of its output cap and what its
-  // staff can make, and hires on its own, up to its crew cap. All lines of a business make the business's one quality and
-  // share one till. qualities = what it opens at by itself (the player can open any quality with a recipe); opensBySelf =
-  // whether the town's entry rules open it without the player; fills = the need (needs.jsonc) it opens to serve.
-  // openingCost = what an investor puts in to open one: the capital it runs on. Nothing varies between businesses of the
-  // same entry; a variant (say, a different café) is an entry of its own. footprint = [width, height]: the lot it takes on
-  // the map, in tiles (a tile is about 10 m); it has nothing to do with how much it makes.
-  // hours = [open, close]: the line's opening hours, in hours of the day (0 to 24; 11.5 is 11:30). Its staff walk in for
-  // the opening and go home at closing; it makes things through these hours and sells only while open. Power and water
-  // supply runs all day; their hours are when the staff are in.
-  // space and minutesPerCustomer (lines that customers walk to; step 2c-3): how many customers fit in at once (seats, or
-  // room at the counter or in the aisles) and how many minutes of one worker's time serving a customer takes. Its
-  // service rate = its staff × their efficiency ÷ minutesPerCustomer customers a minute (all its staff count, even while
-  // one is out at lunch). A place is full when it has no room, or when a customer arriving would wait longer than
-  // traffic.maxQueueMinutes (settings.jsonc) to be served: then people wait where they are and try again. Fullness
-  // never changes what is bought (the economy settles that when someone decides to go), only when they get there and
-  // how they feel about the trip. First guesses, to tune.
+  // THE BUILDINGS. Every kind of building, business or home, is a data file of its own: config/buildings/<key>.jsonc,
+  // with its numbers written out (nothing is worked out by a formula). These lists say which files are read, and in
+  // what order (the order matters: the town's entry rules and the build menu go through them in turn). A file in
+  // config/buildings that isn't listed here is an error, so nothing is left out by accident.
+  //
+  // A BUSINESS file (the business catalogue: one file per kind of business) says what it does, as a list of
+  // production lines. Each line has a key (its name within the business), a label, the role it hires (see roles), a
+  // recipe, the properties it adds to what it makes (adds: e.g. a kitchen's cuisine, which needs in needs.jsonc can
+  // count), a fixed crew cap (maxCrew: the most staff it hires) and output cap (maxOutput: the most it makes a day), its
+  // own base wage (baseWage: its first offer when nobody with its role's education works in town) and markup. A line
+  // makes the smaller of its output cap and what its staff can make, and hires on its own, up to its crew cap. All
+  // lines of a business make the business's one quality and share one till. qualities = what it opens at by itself
+  // (the player can open any quality with a recipe); opensBySelf = whether the town's entry rules open it without the
+  // player; fills = the need (needs.jsonc) it opens to serve. names and icons: what a new one is called and drawn as,
+  // in turn. openingCost = what an investor puts in to open one: the capital it runs on. Nothing varies between
+  // businesses of the same kind; a variant (say, a different café) is a file of its own. footprint = [width, height]:
+  // the lot it takes on the map, in tiles (a tile is about 10 m); it has nothing to do with how much it makes.
+  // hours = [open, close]: the line's opening hours, in hours of the day (0 to 24; 11.5 is 11:30). Its staff walk in
+  // for the opening and go home at closing; it makes things through these hours and sells only while open. Power and
+  // water supply runs all day; their hours are when the staff are in.
+  // space and minutesPerCustomer (lines that customers walk to; step 2c-3): how many customers fit in at once (seats,
+  // or room at the counter or in the aisles) and how many minutes of one worker's time serving a customer takes. Its
+  // service rate = its staff × their efficiency ÷ minutesPerCustomer customers a minute (all its staff count, even
+  // while one is out at lunch). A place is full when it has no room, or when a customer arriving would wait longer
+  // than traffic.maxQueueMinutes (settings.jsonc) to be served: then people wait where they are and try again.
+  // Fullness never changes what is bought (the economy settles that when someone decides to go), only when they get
+  // there and how they feel about the trip. First guesses, to tune.
   // storage = the most of each storable good (any good that isn't a service: produce, groceries, timber, furniture,
   // oil) the line keeps overnight, in units: its own output (sold from stock) and its inputs (whole units are bought,
   // and what isn't used is kept). Anything above it is thrown away. Every storable good a line makes or uses needs an
   // entry. Services (meals, coffee, power, water) are never kept. The grocery, farm, logging and workshop caps are the
   // approved defaults (phase-2 plan §11); the kitchens' 10 baskets and the power plant's 10 barrels are first guesses
   // (2c-1) for the part of a unit left over when whole units are bought.
-  // rural = true: a new one goes on a free lot at the edge of town (just outside the built-up area), not near the centre.
-  // Groceries stop at Standard and diners start at Good, so eating out is how households get better food: at the same
-  // quality a meal is just groceries plus labour, so it could never compete.
-  "businesses": {
-    "cafe": {"label": "Café", "footprint": [2, 2], "names": ["Café", "Bean There", "The Daily Grind"], "icons": ["☕", "🥐", "🍰"],
-             "openingCost": 900, "opensBySelf": true, "qualities": ["standard", "good"], "fills": "coffee",
-             "lines": [
-               {"key": "kitchen", "label": "Kitchen",    "role": "chef",    "recipe": "meal",                                   "maxCrew": 2, "maxOutput": 20, "baseWage": 70, "markup": 0.4, "space": 8, "minutesPerCustomer": 4, "hours": [7, 15], "storage": {"produce": 10}},
-               {"key": "coffee",  "label": "Coffee bar", "role": "barista", "recipe": "coffee",                                   "maxCrew": 4, "maxOutput": 40, "baseWage": 70, "markup": 0.4, "space": 4, "minutesPerCustomer": 2, "hours": [7, 12], "storage": {"produce": 10}}
-             ]},
-    "diner": {"label": "Diner", "footprint": [2, 3], "names": ["Diner", "Grill", "Canteen", "Taco stand", "Pizzeria"], "icons": ["🍔", "🥩", "🥘", "🌮", "🍕"],
-              "openingCost": 900, "opensBySelf": true, "qualities": ["good", "enhanced"],
-              "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "maxCrew": 6, "maxOutput": 36, "baseWage": 70, "markup": 0.4, "space": 12, "minutesPerCustomer": 5, "hours": [11, 22], "storage": {"produce": 10}}]},
-    "bistro": {"label": "Bistro", "footprint": [2, 2], "names": ["Bistro", "Le Petit Coin", "Chez Marie"], "icons": ["🥖", "🍷", "🧀"],
-               "openingCost": 900, "opensBySelf": true, "qualities": ["good"], "fills": "french",
-               "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "adds": {"cuisine": "french"}, "maxCrew": 5, "maxOutput": 36, "baseWage": 70, "markup": 0.4, "space": 10, "minutesPerCustomer": 6, "hours": [11, 22], "storage": {"produce": 10}}]},
-    "noodle": {"label": "Noodle bar", "footprint": [2, 2], "names": ["Noodle bar", "Wok & Roll", "Pho House"], "icons": ["🍜", "🥢", "🍱"],
-               "openingCost": 900, "opensBySelf": true, "qualities": ["poor", "standard"], "fills": "asian",
-               "lines": [{"key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "adds": {"cuisine": "asian"}, "maxCrew": 3, "maxOutput": 36, "baseWage": 70, "markup": 0.4, "space": 8, "minutesPerCustomer": 4, "hours": [11, 22], "storage": {"produce": 10}}]},
-    "grocery": {"label": "Grocery", "footprint": [3, 3], "names": ["Grocery", "Corner shop", "Market hall", "Food co-op"], "icons": ["🛒", "🏪", "🧺", "🏬"],
-                "openingCost": 900, "opensBySelf": true, "qualities": ["poor", "standard"],
-                "lines": [{"key": "shop", "label": "Shop floor", "role": "shopAssistant", "recipe": "groceries", "maxCrew": 3, "maxOutput": 90, "baseWage": 72, "markup": 0.25, "space": 8, "minutesPerCustomer": 3, "hours": [8, 20], "storage": {"groceries": 300, "produce": 300}}]},
-    "farm": {"label": "Farm", "rural": true, "footprint": [12, 12], "names": ["Hill Farm", "River Farm", "Orchard", "Market garden"], "icons": ["🌾", "🚜", "🍎", "🥬"],
-             "openingCost": 1000, "opensBySelf": true, "qualities": ["standard", "good", "enhanced"],
-             "lines": [{"key": "fields", "label": "Fields", "role": "farmHand", "recipe": "produce", "maxCrew": 6, "maxOutput": 150, "baseWage": 80, "markup": 0.25, "hours": [6, 14], "storage": {"produce": 600}}]},
-    "logging": {"label": "Logging camp", "rural": true, "footprint": [12, 12], "names": ["Logging Co.", "Pine Ridge Timber", "North Woods"], "icons": ["🌲", "🪵", "🌳"],
-                "openingCost": 2500, "opensBySelf": false, "qualities": ["standard"],
-                "lines": [{"key": "crew", "label": "Felling", "role": "logger", "recipe": "timber", "maxCrew": 7, "maxOutput": 112, "baseWage": 118, "markup": 0, "hours": [7, 15], "storage": {"timber": 300}}]},
-    "workshop": {"label": "Workshop", "footprint": [3, 3], "names": ["Oak Workshop", "Birch Joinery", "Pine & Co.", "Cedar Works"], "icons": ["🪑"],
-                 "openingCost": 1200, "opensBySelf": false, "qualities": ["standard", "good", "enhanced"],
-                 "lines": [{"key": "bench", "label": "Bench", "role": "joiner", "recipe": "furniture", "maxCrew": 7, "maxOutput": 4, "baseWage": 90, "markup": 0, "hours": [8, 16], "storage": {"timber": 50, "furniture": 20}}]},
-    "power": {"label": "Power", "footprint": [4, 4], "names": ["Power Co.", "Riverside Power", "Hilltop Solar"], "icons": ["⚡", "🔌", "☀️"],
-              "openingCost": 3000, "opensBySelf": true,
-              "lines": [{"key": "plant", "label": "Plant", "role": "operator", "recipe": "power", "maxCrew": 3, "maxOutput": 600, "baseWage": 100, "markup": 0.25, "hours": [9, 17], "storage": {"oil": 10}}]},
-    "water": {"label": "Water", "footprint": [4, 4], "names": ["Water Works", "Spring Water", "Lakeside Water"], "icons": ["💧", "🚰", "🌊"],
-              "openingCost": 3000, "opensBySelf": true,
-              "lines": [{"key": "plant", "label": "Plant", "role": "operator", "recipe": "water", "maxCrew": 4, "maxOutput": 600, "baseWage": 85, "markup": 0.25, "hours": [9, 17]}]}
+  // rural = true: a new one goes on a free lot at the edge of town (just outside the built-up area), not near the
+  // centre.
+  //
+  // A HOME file (a house, small flats or a block of flats) gives its label, footprint ([width, height] in tiles) and
+  // icon, and its units: the homes (flats) it holds, one household each. Each kind of unit lists how many there are
+  // (count), its bedrooms (1 to 3: a household needs enough of them, see households.mix in needs.jsonc), its pantry
+  // (how many bags of groceries its household can keep at home; phase-2 plan §11), and for each quality: the power and
+  // water it uses a day (in the small units above; the home needs in needs.jsonc take them from here), its upkeep
+  // ($ a day, paid by its owner to the outside world whether or not it is occupied, by the quality the building was
+  // built to) and what building it costs. repairCost = what a full repair of the unit costs from 0% condition (pro rata
+  // from the condition it still has). Units in one building may differ (six 1-bedroom flats and two 2-bedroom ones are
+  // two entries). Every kind of home can be built at any quality; a building's quality is set where it is placed, and
+  // every unit is built to it, but each unit keeps its own condition (see homes, below).
+  // The numbers are 2c-1's, written out: power and water 3/5/7/10 a bedroom (Poor/Standard/Good/Enhanced), upkeep and
+  // build cost what a 1-bedroom home cost before 2c-1 for each bedroom plus one, and a repair $1,250 for each bedroom
+  // plus one. The rebalance (2c-4e) changes them in the files.
+  "buildings": {
+    "homes": ["house", "smallFlats", "block"],
+    "businesses": ["cafe", "diner", "bistro", "noodle", "grocery", "farm", "logging", "workshop", "power", "water"]
   },
 
-  // Every home is built to a quality: its quality cap. Paid upkeep keeps it there; unpaid upkeep lets its condition fall, and
-  // it drops one level below each threshold in qualityDrops. A repair brings condition back to 100%, never above the built quality.
-  // Rent = upkeep × (1 + markup).
+  // Every home is built to a quality: its quality cap. Each of its units (flats) keeps its own condition: paid upkeep
+  // keeps a unit there; unpaid upkeep lets its condition fall, and it drops one level below each threshold in
+  // qualityDrops. A repair brings condition back to 100%, never above the built quality. Each unit's upkeep, by the
+  // built quality, is in its building's file (config/buildings).
+  // Rent = upkeep × (1 + markup): markupFlat for rented homes, markupHouse for owner-occupied ones.
   "homes": {
-    // upkeep: dollars a day for each home, by the quality it was BUILT to, paid by its owner (to the outside world) whether
-    // or not it's occupied: base + perBedroom × its bedrooms (homeTypes). Step 2c-1 made upkeep a plain cash cost; a
-    // 1-bedroom home costs what every home cost before (Poor $1.375 … Enhanced $5.50), and a 3-bedroom one twice that.
-    "upkeepPerHome": {
-      "base":       {"poor": 0.6875, "standard": 1.375, "good": 2.0625, "enhanced": 2.75},
-      "perBedroom": {"poor": 0.6875, "standard": 1.375, "good": 2.0625, "enhanced": 2.75}
-    },
     "qualityDrops": [0.7, 0.4],
-    // what building one home costs, the same way: base + perBedroom × its bedrooms. A 1-bedroom home costs what every home
-    // cost before 2c-1 (Poor $400 … Enhanced $1,600), a 3-bedroom one twice that.
-    "buildCostPerHome": {
-      "base":       {"poor": 200, "standard": 350, "good": 550, "enhanced": 800},
-      "perBedroom": {"poor": 200, "standard": 350, "good": 550, "enhanced": 800}
-    },
     "markupFlat": 1.0,
     "markupHouse": 0
-  },
-
-  // HOME TYPES: the kinds of home building. homes = how many households it holds; bedrooms = how many bedrooms each of
-  // its homes has (1 to 3: a household needs enough of them, see households.mix in needs.jsonc, and a home's upkeep,
-  // build cost, power and water grow with them); footprint = [width, height], the lot it takes on the map in tiles;
-  // icon = how it is drawn; pantry = how many bags of groceries each of its households can keep at home (phase-2 plan
-  // §11). Every type can be built at any quality, at homes.buildCostPerHome for each of its homes.
-  "homeTypes": {
-    "house":      {"label": "House",          "homes": 1, "bedrooms": 3, "pantry": 20, "footprint": [1, 1], "icon": "🏠"},
-    "smallFlats": {"label": "Small flats",    "homes": 4, "bedrooms": 2, "pantry": 15, "footprint": [2, 2], "icon": "🏘️"},
-    "block":      {"label": "Block of flats", "homes": 8, "bedrooms": 1, "pantry": 12, "footprint": [3, 3], "icon": "🏢"}
   },
 
   // The outside market trades any amount of every good except the local-only ones (meals and homes). Its price is the base
