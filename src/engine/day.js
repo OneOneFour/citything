@@ -20,7 +20,7 @@ import {
 } from './economy/production.js';
 import { cooksToOrder, settleMaking, sellsFromStock, startMaking } from './economy/making.js';
 import {
-  dispatchVans, finishDeliveries, keepInputs, placeOrders, reviewUsualSources, startDeliveriesDay,
+  dispatchVans, finishDeliveries, keepInputs, placeOrders, startDeliveriesDay,
 } from './economy/deliveries.js';
 import { morningPlanMinute, planDueHouseholds, wakeDuePeople } from './economy/people.js';
 import { maintainHomes, renovations } from './economy/homes.js';
@@ -51,7 +51,7 @@ const MINUTES_A_DAY = 1440;
 
 /**
  * Opens a new day, the second half of the rollover: the day's counters start afresh, the outside world's prices move,
- * a few lines choose their usual suppliers afresh, each line plans what it can make (output cap, staff × speed,
+ * each line plans what it can make (output cap, staff × speed,
  * inputs × yield) and shops plan how much to make, wages are paid, exporters check exporting pays, every line orders
  * its inputs (paid now; the vans bring them, deliveries.js) and starts making through its hours, and each household
  * (in a shuffled order) pays its rent and utilities; each will plan its shopping in the morning, at its own fast step
@@ -75,7 +75,6 @@ export function startDay(town, midnight) {
   const openLines = productionLines(town).filter(isOpen);
   resetDailyCounters([...openLines, ...residences(town)]);
   startDeliveriesDay(town);
-  reviewUsualSources(town, openLines);
 
   // 1. what each line can make today (output cap, staff × speed, inputs × yield), and its yield
   planToday(town, openLines);

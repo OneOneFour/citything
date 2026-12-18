@@ -237,11 +237,11 @@
 
   // DELIVERIES BY VAN (step 2c-4b). A line that uses a material (produce, timber) or another storable input (oil) orders
   // it each morning at the rollover: what today's plan needs, less what it has, plus a top-up towards its input cover
-  // (below), from its usual source first, then the best value (the cheapest local maker, or the outside world). The
-  // order is paid when it's placed. The seller's van leaves once the seller has the whole order (a farm makes through
-  // its hours, so its van may leave at 13:00; the outside world's vans leave the road out at once), drives the roads at
-  // traffic.vanKmPerHour, free and with no load limit, and the goods can be used only once it arrives: a line whose
-  // input stock runs out before then stalls until it comes. A seller fills its orders in the order they were placed,
+  // (below), from the best value every day (the cheapest local maker with room, or the outside world). The order is
+  // paid when it's placed. The seller's van leaves once the seller has the whole order (a farm makes through its hours,
+  // so its van may leave at 13:00; the outside world's vans leave the road out importLeadMinutes after the order),
+  // drives the roads at traffic.vanKmPerHour, free and with no load limit, and the goods can be used only once it
+  // arrives: a line whose input stock runs out before then stalls until it comes. A seller fills its orders in the order they were placed,
   // each as soon as it has all of it; whatever it can't fill by its closing time it sends as it is, and pays back the
   // rest. Exporters load what the town didn't buy at closing (paid then) and their van takes it to the road out. Power
   // and water stay on the network.
@@ -255,14 +255,15 @@
     // line's storage cap, and the top-up is only what the business's cash covers once today's own use is paid for,
     // keeping keepCash in hand.
     "cover": {"from": 1, "to": 3, "riseAfterShortage": 0.5, "most": 7, "fallPerWeek": 0.1, "fallsTo": "drawn", "keepCash": 200},
-    // THE DELIVERY SCORE: e^(−minutes from the order to the van arriving ÷ durationScaleMinutes) × the share of the
-    // order that came. Orders go in at 03:00 and farms open at 06:00, so a local delivery takes 4 to 11 hours: at 2880
-    // (two days) that scores 0.79 to 0.92; one from the road out takes minutes and scores about 1. After each delivery
-    // the buyer switches that input's usual source to the next best other source (the outside world included) with
-    // chance (1 − score) × switchFactor; nothing is remembered about the old one. Each day a line with usual sources
-    // has reviewChance of choosing them afresh by best value. Slow vans and stalls never move prices: a customer turned
-    // away while a line waits for a van isn't counted as demand it couldn't meet.
-    "satisfaction": {"durationScaleMinutes": 2880, "switchFactor": 0.1, "reviewChance": 0.1}
+    // IMPORTS' LEAD TIME: the outside world's van sets off from the road out this many minutes after the order (at the
+    // fast step at or after then), so imports don't beat local deliveries by arriving at once: 360 (6 hours) puts an
+    // order placed at 03:00 on the road at 09:00, when a farm's van for a small order has often left already
+    "importLeadMinutes": 360,
+    // THE DELIVERY SCORE, for the card only (it changes nothing): e^(−minutes from the order to the van arriving ÷
+    // durationScaleMinutes) × the share of the order that came. At 2880 (two days) a local delivery of 4 to 11 hours
+    // scores 0.79 to 0.92 and an import 6 hours and a few minutes after the order about 0.88. Slow vans and stalls never
+    // move prices: a customer turned away while a line waits for a van isn't counted as demand it couldn't meet.
+    "satisfaction": {"durationScaleMinutes": 2880}
   },
 
   // EVENT-TRIGGERED REVIEWS (step 2c-4a): when something happens that matters to a few agents, only they review the

@@ -94,7 +94,8 @@ function checkOncePerEvent(town, where) {
 /**
  * Closes the diner at 10:00 with a job open elsewhere: nothing happens before the next fast step; then each of its
  * former staff has looked for work at once (taking the open job, or saying why not), and no household still has it as
- * its usual place; the daily review (the backstop) is not needed for either.
+ * its usual place; the daily review (the backstop) is not needed for either (though someone out of work may take the
+ * open job at their own daily review first).
  *
  * @returns {void}
  */
@@ -115,6 +116,12 @@ function checkBusinessClosed() {
   check(staff.every(person => !person.job), 'the staff kept their jobs');
   toJustBeforeFastStep(town);
   check(regularsBefore.every(household => Object.values(household.usual).includes(diner.lines[0].id)), 'regulars changed before the fast step');
+  // someone out of work may take the open job at their own daily review before the fast step (the backstop): then
+  // the diner's staff find no job open
+  let openJobs = 0;
+  if (C.staffOf(town, other).length < other.wanted) {
+    openJobs = 1;
+  }
   throughFastStep(town);
 
   let tookJob = 0;
@@ -127,7 +134,7 @@ function checkBusinessClosed() {
       tookJob++;
     }
   }
-  check(tookJob === 1, `${tookJob} of the diner's staff took the one open job, not 1`);
+  check(tookJob === openJobs, `${tookJob} of the diner's staff took the open job, not ${openJobs}`);
   for (const household of regularsBefore) {
     check(!Object.values(household.usual).includes(diner.lines[0].id), `${household.name} still eats at the closed diner`);
     check(household.decisions.slice(0, 6).some(entry => entry.text.includes(`${diner.name} closed`)), `${household.name} has no decision about the diner closing`);
@@ -321,7 +328,10 @@ function checkPriceAndQualityJumps() {
   throughFastStep(town);
   for (const household of secondRegulars) {
     check(household.usual[key] !== second.lines[0].id, `${household.name} still goes to the grocery for Standard bags after it went Good`);
-    check(household.decisions[0].text.includes('changed from Standard to Good'), `${household.name}'s decision doesn't mention the change: ${household.decisions[0].text}`);
+    // (one may have switched away at its own daily review just before the fast step: the backstop)
+    const recent = household.decisions.slice(0, 3).filter(entry => entry.day === town.day).map(entry => entry.text);
+    const saysWhy = recent.some(text => text.includes('changed from Standard to Good') || text.startsWith(`Switched from ${second.name}`));
+    check(saysWhy, `${household.name}'s decisions don't mention the change: ${recent.join(' | ')}`);
   }
   console.log(`riverside s5: a 10% price move changed nothing; a 30% jump made ${regulars.length} regulars reconsider (${switched.length} switched); a change to Good sent ${secondRegulars.length} regulars elsewhere`);
 }

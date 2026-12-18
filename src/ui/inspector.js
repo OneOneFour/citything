@@ -13,7 +13,7 @@ import {
   staffOf, staffSpeed, storageCap, sum, timeOfDayText, upkeepPerHome, vacancies, wealth, isStorable, madeSoFarAt, stockAt,
   sellsFromStock, cooksToOrder, serviceCapacity, lineVisitors, tripOf, plansOf, pantryCap,
   stockByQualityAt, listByQuality, goodsHeld, goodTotal, inventoryTotal, deliveriesFor, coverDaysOf,
-  usualSourceOf, stalledMinutes, deliveriesOf, daysText, STOCKPILED_GOODS, stockpileRuleOf,
+  stalledMinutes, deliveriesOf, daysText, STOCKPILED_GOODS, stockpileRuleOf,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -1559,6 +1559,10 @@ function deliveryLoad(delivery, units) {
 function comingText(delivery) {
   const town = app.town;
   const from = vanPlaceName(town, delivery.from);
+  if (delivery.status === 'waiting' && delivery.seller === 'world') {
+    const leaves = delivery.placedAt + SETTINGS.deliveries.importLeadMinutes;
+    return `the outside world’s van leaves the road out at ${dayTimeText(leaves)} · ordered at ${dayTimeText(delivery.placedAt)}`;
+  }
   if (delivery.status === 'waiting') {
     return `waiting for ${from} to have them · ordered at ${dayTimeText(delivery.placedAt)}`;
   }
@@ -1566,8 +1570,8 @@ function comingText(delivery) {
 }
 
 /**
- * How a delivery that came went, in plain words: how long it took from the order and its score, anything not sent,
- * and any switch of supplier it led to.
+ * How a delivery that came went, in plain words: how long it took from the order and its score (for information), and
+ * anything not sent.
  *
  * @param {object} delivery - the delivery
  * @returns {string} e.g. 'took 10 h 1 min from the order · score 81%', 'nothing came: paid back'
@@ -1582,13 +1586,6 @@ function receivedText(delivery) {
     if (delivery.refunded > 0) {
       parts.push(`<span class="bad">${shortNumber(delivery.refunded)} short, paid back</span>`);
     }
-  }
-  if (delivery.switchedTo) {
-    let name = 'the outside world';
-    if (delivery.switchedTo !== 'world') {
-      name = nameOf(delivery.switchedTo);
-    }
-    parts.push(`<b>so it will buy this from ${name} from now on</b>`);
   }
   return parts.join(' · ');
 }
@@ -1677,23 +1674,10 @@ function lineDeliveries(line) {
       rows.push(`<tr><td>came</td><td>${deliveryLoad(delivery, delivery.sent)} from ${vanPlaceName(town, delivery.from)}${when}<br><small class="muted">${receivedText(delivery)}</small></td></tr>`);
     }
     if (rows.length) {
-      parts.push(`<table class="ledger deliveries">${rows.join('')}</table>`);
+      const satisfaction = SETTINGS.deliveries.satisfaction;
+      parts.push(`<table class="ledger deliveries" title="Each delivery scores e^(−minutes from the order to the van arriving ÷ ${satisfaction.durationScaleMinutes}) × the share that came, for information only: it buys from the best value every day">${rows.join('')}</table>`);
     } else {
       parts.push('<p class="facts muted">No deliveries today: what it holds covers today.</p>');
-    }
-    const usualParts = [];
-    for (const key of Object.keys(line.usualSources || {})) {
-      const [good, quality] = key.split('|');
-      const sellerId = usualSourceOf(line, good, quality || null);
-      let name = 'the outside world';
-      if (sellerId !== 'world') {
-        name = nameOf(sellerId);
-      }
-      usualParts.push(`${goodName(good, quality || null)} from <b>${name}</b>`);
-    }
-    if (usualParts.length) {
-      const satisfaction = SETTINGS.deliveries.satisfaction;
-      parts.push(`<p class="facts" title="Each delivery scores e^(−minutes from the order to the van arriving ÷ ${satisfaction.durationScaleMinutes}) × the share that came; after a poor one there's a chance of switching to the next best source, and each day a ${percentText(satisfaction.reviewChance)} chance of choosing afresh by best value">Usually buys ${usualParts.join(' · ')}</p>`);
     }
   }
   if (mine.sent.length) {
