@@ -132,10 +132,10 @@ export const EDGE_COLOR = { home: 'ink', work: 'c-wages', eat: 'c-spend', own: '
 const GOOD_RATE = { shelter: 0.03, power: 0.05, water: 0.05, labour: 0.06 };
 
 /**
- * Whether a shipment sends a moving icon this time: a few of each kind, fewer when the clock runs fast.
+ * Whether a shipment sends a moving icon this time: a few of each kind, fewer when the town runs fast.
  *
- * @param {{good: string, units: number}} shipment - one of today's shipments
- * @param {number} speed - days per second
+ * @param {{good: string, units: number}} shipment - one of a round's shipments
+ * @param {number} speed - rounds per second
  * @returns {boolean} true to draw it
  */
 export function shipmentShows(shipment, speed) {

@@ -1,11 +1,6 @@
-// Page smoke test: opens tiny-town.html in headless Chrome at 1400×900, lets it run for a few seconds, and reports any
-// JavaScript errors plus a few numbers read off the top bar (time, day, households, people). Then it checks people are
-// drawn walking on the map and move between two frames, clicks a building on the map and checks its inspector card
-// opens with content, clicks the card's Production tab and checks it shows (and stays chosen through the card's
-// redraws and for the next business), opens a couple's card, chooses its People tab and checks it lists both people,
-// opens All the numbers and checks every number in it was read, at ⅛× watches a grocery's card show its stock
-// through its first day, and at ⅛× around the farms' closing sees a delivery van drawn on the roads.
-// Fails if there was an error, the day didn't advance, nobody walked or moved, or a card didn't open as it should.
+// Page smoke test: opens tiny-town.html in headless Chrome at 1400×900, lets it run for a few seconds, and checks:
+// the page loads with no JavaScript errors; clicking a building on the map opens its card; every tab of a business, a
+// household and a home card renders without "undefined" or "NaN"; and the round counter advances (the reviews run).
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
 
@@ -89,28 +84,43 @@ async function clickABuilding(client) {
   return Object.assign({ clicked: target.name }, JSON.parse(read.result.value));
 }
 
-// Pauses the clock, moves it on half a minute at a time (up to a day) until someone is drawn walking on the map, then a
-// quarter of a minute more, and checks that someone drawn in both frames moved.
-async function watchPeopleWalk(client) {
+// For a business (the grocery, or the first), a household (a couple's, if any) and a rented home, selects each, clicks
+// every tab of its card in turn, and reports any tab whose text shows "undefined" or "NaN" (or is empty).
+async function checkEveryTab(client) {
   const read = await client.send('Runtime.evaluate', {
     expression: `(async () => {
       const page = window.tinyTown;
       const town = page.app.town;
-      const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      page.app.playing = false;
-      let first = [];
-      for (let tries = 0; tries < 2880 && !first.length; tries++) {
-        page.advanceMinutes(town, 0.5);
+      const nextFrame = () => new Promise(resolve => setTimeout(resolve, 350));
+      const firms = town.nodes.filter(node => node.kind === 'firm' && node.open && !node.gone);
+      const households = town.nodes.filter(node => node.kind === 'household' && !node.gone);
+      const homes = town.nodes.filter(node => node.kind === 'residence' && !node.gone);
+      const picks = [
+        firms.find(node => node.type === 'grocery') || firms[0],
+        firms.find(node => node.lines.length > 1) || firms[1],
+        households.find(node => node.members.length === 2) || households[0],
+        homes.find(node => node.tenure === 'rent') || homes[0],
+        homes.find(node => node.tenure !== 'rent') || homes[1],
+        town.byId.world,
+      ].filter(Boolean);
+      const results = [];
+      for (const node of picks) {
+        page.selectNode(node);
         await nextFrame();
-        first = page.drawnPeople();
+        const tabs = [...document.querySelectorAll('#card .card-tabs [role="tab"]')].map(tab => tab.dataset.tab);
+        const keys = tabs.length ? tabs : [null];
+        for (const key of keys) {
+          if (key) {
+            document.querySelector('#card .card-tabs [data-tab="' + key + '"]').click();
+            await nextFrame();
+          }
+          const text = document.querySelector('#card .card-body').textContent;
+          const bad = /undefined|NaN/.test(text) || text.trim().length < 20;
+          results.push({ node: node.name, kind: node.kind, tab: key || '(one section)', bad, sample: bad ? text.slice(0, 300) : '' });
+        }
       }
-      page.advanceMinutes(town, 0.25);
-      await nextFrame();
-      const second = page.drawnPeople();
-      const moved = first.some(before => second.some(after => after.id === before.id && (after.x !== before.x || after.y !== before.y)));
-      page.app.playing = true;
-      return JSON.stringify({ time: document.querySelector('#s-time').textContent, drawn: first.length,
-                              example: first[0] ? first[0].name + ' ' + first[0].activity : null, moved });
+      page.selectNode(null);
+      return JSON.stringify(results);
     })()`,
     awaitPromise: true,
     returnByValue: true,
@@ -118,170 +128,18 @@ async function watchPeopleWalk(client) {
   return JSON.parse(read.result.value);
 }
 
-// With a business's card open, clicks its Production tab as a mouse would and reads the card: which panel shows,
-// whether it has the recipe drawn, whether the tab is still chosen after the card's redraws, and whether another
-// business's card then opens on the same tab. Puts the card back on Overview afterwards.
-async function clickATab(client) {
-  const where = await client.send('Runtime.evaluate', {
-    expression: `(() => {
-      const tab = document.querySelector('#card .card-tabs [data-tab="production"]');
-      if (!tab) return JSON.stringify({ found: false });
-      const box = tab.getBoundingClientRect();
-      return JSON.stringify({ found: true, x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 });
-    })()`,
-    returnByValue: true,
-  });
-  const target = JSON.parse(where.result.value);
-  if (!target.found) {
-    return { found: false };
-  }
-  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
-    await client.send('Input.dispatchMouseEvent', { type: type, x: target.x, y: target.y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
-  }
-  await sleep(200);
-  const first = await client.send('Runtime.evaluate', {
-    expression: `JSON.stringify({ panel: document.querySelector('#card .card-panel')?.dataset.panel,
-                                  selected: document.querySelector('#card [data-tab="production"]')?.getAttribute('aria-selected'),
-                                  recipe: Boolean(document.querySelector('#card .card-panel .flow')) })`,
-    returnByValue: true,
-  });
-  await sleep(1200);
-  const later = await client.send('Runtime.evaluate', {
-    expression: `(() => {
-      const page = window.tinyTown;
-      const stillOn = document.querySelector('#card .card-panel')?.dataset.panel;
-      const shown = page.app.selected;
-      const other = page.app.town.nodes.find(node => node.kind === 'firm' && node.open && !node.gone && node !== shown);
-      let otherOpensOn = null;
-      if (other) {
-        page.selectNode(other);
-        otherOpensOn = document.querySelector('#card .card-panel')?.dataset.panel;
-      }
-      page.app.inspectorTabs.business = 'overview';
-      page.selectNode(shown);
-      return JSON.stringify({ stillOn, otherOpensOn });
-    })()`,
-    returnByValue: true,
-  });
-  return Object.assign({ found: true }, JSON.parse(first.result.value), JSON.parse(later.result.value));
-}
-
-// At ⅛× speed with the grocery's card open on its Store / Stockpile tab, moves the clock on hour by hour through one
-// day (the page runs at ⅛× for a moment each time, then pauses) and reads the stock the card shows each time, after
-// the card has refreshed by itself: it should change through the day and fall at least once (shoppers buying), and match the
-// engine's own figure.
-async function watchGroceryStock(client) {
+// Reads the round counter now and again after a moment at 60×, to check the reviews run and the rounds advance.
+async function watchRounds(client) {
   const read = await client.send('Runtime.evaluate', {
     expression: `(async () => {
       const page = window.tinyTown;
-      const town = page.app.town;
-      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-      const grocery = town.nodes.find(node => node.kind === 'firm' && node.type === 'grocery' && node.open && !node.gone);
-      if (!grocery) return JSON.stringify({ found: false });
-      page.setSpeed('0.125');
-      page.app.playing = true;
-      page.app.inspectorTabs.business = 'stock';
-      page.selectNode(grocery);
-      // to the next 07:30, on the town’s first day (its lines start part stocked with inputs, so the grocery doesn’t
-      // wait for its first vans), then hour by hour to 20:30
-      const toNext = minuteOfDay => ((minuteOfDay - town.clock % 1440) % 1440 + 1440) % 1440;
-      page.advanceMinutes(town, toNext(7.5 * 60));
-      const readings = [];
-      for (let hour = 0; hour <= 13; hour++) {
-        if (hour > 0) page.advanceMinutes(town, 60);
-        // paused while the card refreshes and is read, so a big purchase (a pantry's worth) can't fall in between
-        page.app.playing = true;
-        await wait(300);
-        page.app.playing = false;
-        await wait(700);
-        const cell = document.querySelector('#card .card-panel .ledger.kept td.num b');
-        const shown = cell ? Number(cell.textContent.replace(/[^0-9.]/g, '')) : null;
-        const line = grocery.lines[0];
-        readings.push({ time: document.querySelector('#s-time').textContent, shown, engine: Math.round(page.stockAt(town, line, town.clock)) });
-      }
-      page.app.playing = true;
-      page.setSpeed('1');
-      page.app.inspectorTabs.business = 'overview';
-      return JSON.stringify({ found: true, name: grocery.name, readings });
-    })()`,
-    awaitPromise: true,
-    returnByValue: true,
-  });
-  const result = JSON.parse(read.result.value);
-  if (!result.found) {
-    return result;
-  }
-  const shown = result.readings.map(reading => reading.shown);
-  result.changes = new Set(shown).size > 1;
-  result.falls = shown.some((value, i) => i > 0 && value < shown[i - 1]);
-  // the card was drawn at its last refresh, a moment before the engine is read: a unit may have been made in between
-  result.matches = result.readings.every(reading => Math.abs(reading.shown - reading.engine) <= 1);
-  result.readings = result.readings.map(reading => `${reading.time} ${reading.shown}`).join(', ');
-  return result;
-}
-
-// Selects a household of two people, chooses its People tab and reads its card: whether it shows the "People" list
-// with both names.
-async function openACouple(client) {
-  const read = await client.send('Runtime.evaluate', {
-    expression: `(() => {
-      const page = window.tinyTown;
-      const town = page.app.town;
-      const couple = town.nodes.find(node => node.kind === 'household' && !node.gone && node.members.length === 2);
-      if (!couple) return JSON.stringify({ found: false });
-      page.selectNode(couple);
-      document.querySelector('#card .card-tabs [data-tab="people"]').click();
-      const body = document.querySelector('#card .card-body');
-      const html = body ? body.innerHTML : '';
-      const names = couple.members.map(id => town.byId[id].name);
-      return JSON.stringify({ found: true, name: couple.name, people: html.includes('<h3>People</h3>'),
-                              bothNamed: names.every(name => html.includes(name)) });
-    })()`,
-    returnByValue: true,
-  });
-  return JSON.parse(read.result.value);
-}
-
-// Opens the Numbers tab, waits for All the numbers to be drawn, and checks it lists people's activities from
-// config/behaviour.jsonc and has no number that failed to read (undefined or NaN); then goes back to the map.
-async function openTheNumbers(client) {
-  await client.send('Runtime.evaluate', { expression: `document.querySelector('#tab-numbers').click()` });
-  await sleep(1500);
-  const read = await client.send('Runtime.evaluate', {
-    expression: `(() => {
-      const text = document.querySelector('#settings-body')?.textContent || '';
-      document.querySelector('[data-view="map"]')?.click();
-      return JSON.stringify({ length: text.length, activities: text.includes('Lunch') && text.includes('Coffee') && text.includes('Groceries'),
-                              broken: /undefined|NaN/.test(text) });
-    })()`,
-    returnByValue: true,
-  });
-  return JSON.parse(read.result.value);
-}
-
-// At ⅛× from just before 14:00 (when farms shut and their vans set off), waits for a delivery van to be drawn on the
-// map, and checks it moves.
-async function watchVans(client) {
-  const read = await client.send('Runtime.evaluate', {
-    expression: `(async () => {
-      const page = window.tinyTown;
-      const town = page.app.town;
-      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-      page.app.selected = null;
-      const toNext = minuteOfDay => ((minuteOfDay - town.clock % 1440) % 1440 + 1440) % 1440;
-      page.advanceMinutes(town, toNext(13.95 * 60));
-      page.setSpeed('0.125');
-      page.app.playing = true;
-      let first = [];
-      for (let tries = 0; tries < 60 && !first.length; tries++) {
-        await wait(250);
-        first = page.drawnVans();
-      }
-      await wait(600);
-      const later = page.drawnVans();
-      const same = first.length ? later.find(van => van.id === first[0].id) : null;
-      const moved = Boolean(same) && (Math.abs(same.x - first[0].x) + Math.abs(same.y - first[0].y) > 0.5);
-      return JSON.stringify({ drawn: first.length, moved: moved || (first.length > 0 && !same) });
+      const before = page.app.town.round;
+      const shownBefore = document.querySelector('#s-round').textContent;
+      page.setSpeed(60);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      page.setSpeed(1);
+      const after = page.app.town.round;
+      return JSON.stringify({ before, after, shownBefore, shownAfter: document.querySelector('#s-round').textContent });
     })()`,
     awaitPromise: true,
     returnByValue: true,
@@ -310,8 +168,7 @@ try {
   await client.send('Page.navigate', { url: 'file://' + PAGE });
   await sleep(SECONDS * 1000);
   const read = await client.send('Runtime.evaluate', {
-    expression: `JSON.stringify({ time: document.querySelector('#s-time')?.textContent,
-                                  day: document.querySelector('#s-day')?.textContent,
+    expression: `JSON.stringify({ round: document.querySelector('#s-round')?.textContent,
                                   households: document.querySelector('#s-pop')?.textContent,
                                   people: document.querySelector('#s-people')?.textContent,
                                   title: document.title })`,
@@ -319,54 +176,34 @@ try {
   });
   const numbers = JSON.parse(read.result.value);
   console.log('page:', numbers);
-  const walking = await watchPeopleWalk(client);
-  console.log('people:', walking);
+  if (errors.length) {
+    console.log('errors so far:', errors.slice(0, 3).join(' | '));
+  }
   const card = await clickABuilding(client);
   console.log('card:', card);
-  const tab = await clickATab(client);
-  console.log('tab:', tab);
-  await sleep(300);
-  const couple = await openACouple(client);
-  console.log('couple:', couple);
-  const numbers2 = await openTheNumbers(client);
-  console.log('numbers tab:', numbers2);
-  const stock = await watchGroceryStock(client);
-  console.log('grocery stock at ⅛×:', stock);
-  const vans = await watchVans(client);
-  console.log('vans at ⅛×:', vans);
+  const tabs = await checkEveryTab(client);
+  for (const tab of tabs) {
+    console.log(`tab: ${tab.kind} ${tab.node} / ${tab.tab}${tab.bad ? ' BAD: ' + tab.sample : ''}`);
+  }
+  const rounds = await watchRounds(client);
+  console.log('rounds:', rounds);
   client.close();
+  const badTabs = tabs.filter(tab => tab.bad);
+  const kindsChecked = new Set(tabs.map(tab => tab.kind));
   if (errors.length) {
     console.log('JavaScript errors:\n  ' + errors.join('\n  '));
-    process.exitCode = 1;
-  } else if (!(Number(numbers.day) > 0)) {
-    console.log('The day did not advance.');
-    process.exitCode = 1;
-  } else if (!walking.drawn || !walking.moved) {
-    console.log('Nobody was drawn walking on the map, or nobody moved between two frames.');
     process.exitCode = 1;
   } else if (!card.open || !card.title || card.length < 200) {
     console.log('Clicking a building on the map did not open its card with content.');
     process.exitCode = 1;
-  } else if (!tab.found || tab.panel !== 'production' || tab.selected !== 'true' || !tab.recipe) {
-    console.log('Clicking the card’s Production tab did not show its section.');
+  } else if (badTabs.length || !kindsChecked.has('firm') || !kindsChecked.has('household') || !kindsChecked.has('residence')) {
+    console.log('A card tab showed "undefined" or "NaN", or a business, household or home card wasn’t checked.');
     process.exitCode = 1;
-  } else if (tab.stillOn !== 'production' || tab.otherOpensOn !== 'production') {
-    console.log('The chosen tab did not survive the card’s redraws, or the next business did not open on it.');
-    process.exitCode = 1;
-  } else if (!couple.found || !couple.people || !couple.bothNamed) {
-    console.log('A couple’s card did not list both of its people.');
-    process.exitCode = 1;
-  } else if (numbers2.length < 1000 || !numbers2.activities || numbers2.broken) {
-    console.log('All the numbers did not list people’s activities, or showed a number that failed to read (undefined or NaN).');
-    process.exitCode = 1;
-  } else if (stock.found && (!stock.changes || !stock.falls || !stock.matches)) {
-    console.log('At ⅛× the grocery’s card did not show its stock changing and falling through the day, as the engine has it.');
-    process.exitCode = 1;
-  } else if (!vans.drawn || !vans.moved) {
-    console.log('At ⅛× around the farms’ closing no delivery van was drawn moving on the roads.');
+  } else if (!(rounds.after > rounds.before) || rounds.shownAfter === rounds.shownBefore) {
+    console.log('The round counter did not advance.');
     process.exitCode = 1;
   } else {
-    console.log('OK: no errors, the town is running, people walk the roads, a building’s card opens, its tabs work, a couple’s card lists its people, All the numbers reads every number, at ⅛× a grocery’s card shows its stock rise and fall through the day, and delivery vans drive the roads.');
+    console.log(`OK: no errors, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, and the round counter advances (${rounds.shownBefore} → ${rounds.shownAfter}).`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

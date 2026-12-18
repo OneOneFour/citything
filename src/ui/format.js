@@ -451,121 +451,10 @@ export function face(wellbeing) {
   return '🙁';
 }
 
-// stands for the road out (where the road leaves the map) in placePhrase
-const OUTSIDE_PLACE_TEXT = 'the road out';
-
-/**
- * A place's name as it reads after "at" or "to": "the Grocery", "the Oak Workshop"; a name that already starts with
- * "The" is left as it is.
- *
- * @param {object|string|undefined} place - a building (or OUTSIDE_PLACE_TEXT for the road out)
- * @returns {string} e.g. 'the Grocery'
- */
-function placePhrase(place) {
-  if (!place) {
-    return 'somewhere';
-  }
-  if (place === OUTSIDE_PLACE_TEXT) {
-    return 'the road out';
-  }
-  if (place.name.startsWith('The ')) {
-    return place.name;
-  }
-  return 'the ' + place.name;
-}
-
-/**
- * What someone is doing, in plain words, from their position on the map (traffic's personPosition).
- *
- * @param {Town} town - the simulation state
- * @param {{activity: string, moving: boolean, place: string}} position - where they are and what they're doing
- * @returns {string} e.g. 'walking to work at the Grocery', 'having lunch at the Diner', 'queueing at the Diner',
- *   'waiting at home: the Diner is full', 'at home'
- */
-export function activityText(town, position) {
-  let place = town.byId[position.place];
-  if (position.place === 'outside') {
-    place = OUTSIDE_PLACE_TEXT;
-  }
-  const where = placePhrase(place);
-  if (position.activity === 'waiting') {
-    const at = town.byId[position.at];
-    let atText = placePhrase(at);
-    if (at && at.kind === 'residence') {
-      atText = 'home';
-    }
-    return `waiting at ${atText}: ${where} is full`;
-  }
-  if (position.activity === 'queueing') {
-    return `queueing at ${where}`;
-  }
-  if (position.moving) {
-    if (position.activity === 'toWork') {
-      return `walking to work at ${where}`;
-    }
-    if (position.activity === 'lunch') {
-      return `walking to lunch at ${where}`;
-    }
-    if (position.activity === 'shopping') {
-      return `walking to ${where} to shop`;
-    }
-    if (place && place.kind === 'residence') {
-      return 'walking home';
-    }
-    return `walking to ${where}`;
-  }
-  if (position.activity === 'working') {
-    return `working at ${where}`;
-  }
-  if (position.activity === 'lunch') {
-    return `having lunch at ${where}`;
-  }
-  if (position.activity === 'shopping') {
-    return `shopping at ${where}`;
-  }
-  return 'at home';
-}
-
-/**
- * Where a delivery's van comes from or goes to, in plain words: a business's name, or 'the road out'.
- *
- * @param {Town} town - the simulation state
- * @param {string} placeId - a building's id, or 'outside'
- * @returns {string} e.g. 'Hill Farm', 'the road out'
- */
-export function vanPlaceName(town, placeId) {
-  if (placeId === 'outside') {
-    return OUTSIDE_PLACE_TEXT;
-  }
-  const place = town.byId[placeId];
-  if (!place) {
-    return 'somewhere';
-  }
-  return place.name;
-}
-
-/**
- * What a van is carrying and where, in plain words (for hovering over it on the map).
- *
- * @param {Town} town - the simulation state
- * @param {object|null} delivery - its delivery (deliveries.js), if known
- * @returns {string} e.g. 'Van: 60 baskets of Standard produce, Hill Farm → Grocery'
- */
-export function vanText(town, delivery) {
-  if (!delivery) {
-    return 'Van';
-  }
-  const load = `${shortNumber(delivery.sent)} ${plural(GOODS[delivery.good].unit)} of ${goodName(delivery.good, delivery.quality)}`;
-  if (delivery.kind === 'export') {
-    return `Van: ${load} from ${vanPlaceName(town, delivery.from)} to the road out (exports)`;
-  }
-  return `Van: ${load}, ${vanPlaceName(town, delivery.from)} → ${vanPlaceName(town, delivery.to)}`;
-}
-
 /**
  * A stretch of time in plain words: "45 min", "2 h", "1 h 20 min".
  *
- * @param {number} minutes - game minutes
+ * @param {number} minutes - street minutes
  * @returns {string} the text
  */
 export function minutesText(minutes) {
@@ -579,4 +468,17 @@ export function minutesText(minutes) {
     return `${hours} h`;
   }
   return `${hours} h ${rest} min`;
+}
+
+/**
+ * An hour of the day as a time: 8 is "08:00", 11.5 is "11:30".
+ *
+ * @param {number} hours - hours from midnight, 0 to 24
+ * @returns {string} the time
+ */
+export function hourText(hours) {
+  const minutes = Math.round(hours * 60);
+  const whole = Math.floor(minutes / 60);
+  const rest = minutes - whole * 60;
+  return String(whole).padStart(2, '0') + ':' + String(rest).padStart(2, '0');
 }

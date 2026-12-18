@@ -1,15 +1,13 @@
 // main.js: The page's entry point (build.js bundles from here). Starts a town, wires the views to the selection, and
-// runs the loop: the clock moves on by real time × the speed (3 game minutes a second at the standard speed, so a day
-// takes 8 minutes), the economy runs its day whenever the clock passes 03:00, the active view draws every frame (people
-// where they are at that very moment, so they move smoothly), and the numbers, card and panels refresh four times a
-// second. "Fast" runs whole days, as many as fit in each frame.
+// runs the loop: the economy's reviews run from its queue at a steady rate (a round's reviews spread over ROUND_SECONDS
+// real seconds at the standard speed, faster at the other speeds), the active view draws every frame, and the
+// numbers, card and panels refresh four times a second. "Fast" runs whole rounds, as many as fit in each frame.
 
-import { MINUTES_A_DAY, SETTINGS, actions, advanceMinutes, createTown, stockAt } from '../engine/index.js';
-import { STANDARD_MINUTES_A_SECOND, app, readColors } from './state.js';
+import { actions, createTown, reviewsLeftInRound, roundFinished, runReviews, runRound } from '../engine/index.js';
+import { ROUND_SECONDS, app, readColors } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
-  anchorRect, cameraVersion, drawMap, drawnPeople, drawnVans, frameVillage, initMap, isFramed, panToNode, resetMapView,
-  updateMap, zoomBy,
+  anchorRect, cameraVersion, drawMap, frameVillage, initMap, isFramed, panToNode, resetMapView, updateMap, zoomBy,
 } from './map.js';
 import { drawGraph, graphAnchorRect, graphVersion, initGraph, resetGraph, spawnGraphGood, updateGraph } from './graph.js';
 import { initCard, isBottomSheet, positionCard, refreshCard, showCard } from './card.js';
@@ -22,7 +20,7 @@ import { isVisible } from './relations.js';
 
 // how often the numbers, the card and the panels refresh, in seconds
 const REFRESH_SECONDS = 0.25;
-// at "fast", how long each frame may spend running days, in milliseconds (the rest of a 60 Hz frame is for drawing)
+// at "fast", how long each frame may spend running rounds, in milliseconds (the rest of a 60 Hz frame is for drawing)
 const FAST_FRAME_BUDGET_MS = 12;
 
 const loop = {
@@ -31,6 +29,8 @@ const loop = {
   seenCamera: -1,
   seenGraph: -1,
   seenNodes: -1,
+  // reviews owed to the queue: real time × the review rate, run as whole reviews
+  reviewsOwed: 0,
 };
 
 /**
@@ -49,8 +49,9 @@ function inWorkspace() {
  */
 function startOver() {
   app.town = createTown(Math.floor(Math.random() * 1e6), chosenTown());
-  // start early in the morning of the first day (the economy has run its first day at 03:00)
-  advanceMinutes(app.town, SETTINGS.clock.pageStartsAtHour * 60);
+  // the first round runs at once, so every card has a round of figures to show
+  runRound(app.town);
+  loop.reviewsOwed = 0;
   resetMapView();
   resetGraph();
   selectNode(null);
@@ -162,33 +163,51 @@ function refreshPanels() {
 }
 
 /**
- * Moves the clock on for the real time since the last frame at the chosen speed (at "fast", whole days for as long as
- * the frame allows), and sends a new day's shipments to the graph as moving goods.
+ * How many reviews a round has: the current queue's length, or (before the first) one per node.
+ *
+ * @returns {number} reviews in a round
+ */
+function reviewsPerRound() {
+  const town = app.town;
+  if (town.queue) {
+    return town.queue.ids.length;
+  }
+  return town.nodes.length;
+}
+
+/**
+ * Runs the economy's reviews for the real time since the last frame at the chosen speed: a round's reviews spread over
+ * ROUND_SECONDS at the standard speed (at "fast", whole rounds for as long as the frame allows), and sends a finished
+ * round's shipments to the graph as moving goods.
  *
  * @param {number} seconds - real time since the last frame
  * @returns {void}
  */
-function runClock(seconds) {
+function runEconomy(seconds) {
   if (!app.playing) {
     return;
   }
-  let daysRun = 0;
+  const roundBefore = app.town.round;
   if (app.speed === 'fast') {
     const started = performance.now();
     while (performance.now() - started < FAST_FRAME_BUDGET_MS) {
-      daysRun += advanceMinutes(app.town, MINUTES_A_DAY);
+      runRound(app.town);
     }
+    loop.reviewsOwed = 0;
   } else {
-    daysRun = advanceMinutes(app.town, seconds * STANDARD_MINUTES_A_SECOND * app.speed);
+    loop.reviewsOwed += seconds * app.speed * reviewsPerRound() / ROUND_SECONDS;
+    const whole = Math.floor(loop.reviewsOwed);
+    loop.reviewsOwed -= whole;
+    runReviews(app.town, whole);
   }
-  // goods move only on the graph tab; on the map, vans come with Phase 2's deliveries
-  if (daysRun > 0 && app.view === 'graph') {
-    for (const shipment of app.town.lastDayGoods || []) spawnGraphGood(shipment);
+  // goods move only on the graph tab; on the map, trucks come with stage 2
+  if (app.town.round !== roundBefore && app.view === 'graph') {
+    for (const shipment of app.town.lastRoundGoods || []) spawnGraphGood(shipment);
   }
 }
 
 /**
- * One frame: run the clock, draw the active view, keep the card next to its building, and refresh the numbers every
+ * One frame: run the economy, draw the active view, keep the card next to its building, and refresh the numbers every
  * REFRESH_SECONDS.
  *
  * @param {number} now - the frame's time, in milliseconds
@@ -197,7 +216,7 @@ function runClock(seconds) {
 function frame(now) {
   const seconds = Math.min(0.1, (now - loop.last) / 1000);
   loop.last = now;
-  runClock(seconds);
+  runEconomy(seconds);
   renderClock();
   if (app.view === 'map') {
     if (!isFramed()) {
@@ -274,7 +293,7 @@ function start() {
   window.addEventListener('resize', positionCard);
   // for the smoke test and the browser console: the page's state, where a node is on the screen, and the actions
   // (debug ones too, such as actions.changeQuality(app.town, businessId, 'good'))
-  window.tinyTown = { app, anchorRect, selectNode, setSpeed, drawnPeople, drawnVans, advanceMinutes, stockAt, actions };
+  window.tinyTown = { app, anchorRect, selectNode, setSpeed, runReviews, runRound, roundFinished, reviewsLeftInRound, actions };
   startOver();
   requestAnimationFrame(function (time) {
     loop.last = time;
