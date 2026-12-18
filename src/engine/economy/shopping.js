@@ -2,7 +2,7 @@
 // sale, the budget, the value-per-dollar planner, shopping, and today's points need by need. A household plans and pays
 // as one, but every unit it buys is for one of its people and counts only towards that person's needs.
 
-import { SETTINGS, satisfaction } from '../core/config.js';
+import { BEHAVIOUR, SETTINGS, satisfaction } from '../core/config.js';
 import {
   EXPOSURE, SHOP_GOODS, countsTowards, curveOf, drawTodaysWants, matchesCounts, needPoints, todaysWants, wantRowKey,
 } from './needs.js';
@@ -11,7 +11,7 @@ import { linesMaking, unitOf, unitRent } from '../core/queries.js';
 import { sell, trade } from '../core/ledger.js';
 import { appeal, sameKind, usualFirm, usualKey } from './choice.js';
 import { noteTurnedAway, takeSold, unitsOnSale } from './making.js';
-import { pantryCap } from './pantry.js';
+import { pantryCap } from './households.js';
 import { stockKeyParts } from './inventory.js';
 import { OUTSIDE_PLACE, walkMinutes } from '../world/routes.js';
 
@@ -584,7 +584,7 @@ export function mustMeetAmounts(wants) {
 
 // A HOUSEHOLD'S SHOPPING THROUGH THE DAY (step 2c-3). Each morning the household plans its day as one
 // (planShoppingDay: today's wants, options, budget and the plan), which gives each of its people the units planned for
-// them (the basket's ITEMS). Groceries for home cooking come out of the pantry first (pantry.js); the rest become each
+// them (the basket's ITEMS). Groceries for home cooking come out of the pantry first (households.js, stockpiles at home); the rest become each
 // person's ERRANDS (errands.js): their meals at their meal place, their cups at their coffee bar, and one grocery run
 // for the household. Each errand is bought when its person decides to go (buyItems, at that moment, against what the
 // place has then), and only then do they walk there. A place that can't serve everything turns the rest away ("sold
@@ -665,7 +665,7 @@ function itemsOfPlan(personIds, plan) {
 
 /**
  * What a unit bought out of town costs a household in time: the walk to the road out and back, in hours, × its
- * hourly income (its daily income ÷ pantry.roadOut.hoursOfIncome) × timeCostShare, shared over a full pantry's worth
+ * hourly income (its daily income ÷ behaviour.jsonc roadOut.hoursOfIncome) × timeCostShare, shared over a full pantry's worth
  * of units (the most one run can bring home). The planner adds it to out-of-town prices; nobody pays it.
  *
  * @param {Town} town - the simulation state
@@ -673,7 +673,7 @@ function itemsOfPlan(personIds, plan) {
  * @returns {number} $ a unit
  */
 export function outsideTimeCost(town, household) {
-  const roadOut = SETTINGS.pantry.roadOut;
+  const roadOut = BEHAVIOUR.roadOut;
   const walk = walkMinutes(town, household.home, OUTSIDE_PLACE);
   if (!Number.isFinite(walk)) {
     return 0;

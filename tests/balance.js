@@ -155,8 +155,32 @@ function localUtilityPrice(town, good) {
 }
 
 /**
- * Today's flow numbers for the town: each household's bills and rent, the poorest quarter's food, wellbeing, and the
- * prices of power and water.
+ * The share of the supply deliveries that came in by the road out (imports) on the day just finished, in units sent.
+ *
+ * @param {Town} town - the simulation state (just after a rollover)
+ * @returns {number|null} 0 to 1, or null if nothing was delivered
+ */
+function supplyFromRoadOut(town) {
+  let fromWorld = 0;
+  let total = 0;
+  for (const delivery of C.deliveriesOf(town).lastDay) {
+    if (delivery.kind !== 'supply' || delivery.status !== 'arrived') {
+      continue;
+    }
+    total += delivery.sent;
+    if (delivery.seller === 'world') {
+      fromWorld += delivery.sent;
+    }
+  }
+  if (total <= 0) {
+    return null;
+  }
+  return fromWorld / total;
+}
+
+/**
+ * Today's flow numbers for the town: each household's bills and rent, the poorest quarter's food, wellbeing, the
+ * prices of power and water, and the share of supply deliveries that came in by the road out.
  *
  * @param {Town} town - the simulation state
  * @returns {object} the numbers, by name
@@ -177,6 +201,7 @@ function dailyFlows(town) {
     poorestFoodQuality: mean(poorestFood.map(fill => fill.quality)),
     wellbeing: mean(all.map(household => household.wb)),
     sleepingRough: all.length ? all.filter(sleptRough).length / all.length : null,
+    supplyFromRoadOut: supplyFromRoadOut(town),
     billsByType: {},
   };
   for (const homeType in C.HOME_TYPES) {
@@ -376,6 +401,7 @@ function reportScenario(scenario) {
     row('households sleeping rough', townKey => shownPercent(meanOf(townKey, run => run.flows.sleepingRough))),
     row('poorest 25% food: units', townKey => shownPercent(meanOf(townKey, run => run.flows.poorestFoodUnits))),
     row('poorest 25% food: quality', townKey => shownPercent(meanOf(townKey, run => run.flows.poorestFoodQuality))),
+    row('supply by the road out (units)', townKey => shownPercent(meanOf(townKey, run => run.flows.supplyFromRoadOut))),
     row('bills a household a day', townKey => shown(meanOf(townKey, run => run.flows.billDollars), 2, '$')),
     row('  power units', townKey => shown(meanOf(townKey, run => run.flows.billPower), 2)),
     row('  water units', townKey => shown(meanOf(townKey, run => run.flows.billWater), 2)),

@@ -1,21 +1,19 @@
 // errands.js: The day's errands (step 2c-3): what each person goes out to buy, and buying it when they decide to go.
 // Each morning a household's basket (shopping.js) is turned into errands: each person's meals at their meal place and
-// cups at their coffee bar, and the household's groceries on a grocery run by its shopper (one run to each place:
-// the grocery, or the road out for groceries from out of town). Groceries come out of the pantry first (pantry.js),
-// so a run is only needed for today's shortfall, or to top the pantry up when it runs low: to the shopper's own
-// stockpiling preference (step 2c-4a). A shopper who finds the grocery sold out on a run keeps more at home from then
-// on (raiseStockpile).
+// cups at their coffee bar, and the household's stockpiled goods (groceries) on a run by its shopper (one run to each
+// place: the grocery, or the road out for groceries from out of town). Stockpiled goods come out of the pantry first
+// (households.js, stockpiles at home), so a run is only needed for today's shortfall, or to top the stock up when it
+// runs low: to the shopper's own stockpiling preference (step 2c-4a). A shopper who finds the shop sold out on a run
+// keeps more at home from then on (raiseStockpile).
 //
 // An errand is bought when its person decides to go (buyErrand, from people.js), at that moment, against what the
 // place has then; the walk there comes after (the traffic's). A place that can't serve everything turns the rest away
 // and the household plans again (planAgain), and the new items become new errands (errandsForItems).
 
-import { SETTINGS, isStorable } from '../core/config.js';
+import { STOCKPILED_GOODS, activityForGood, isStockpiled } from '../core/config.js';
 import { OUTSIDE_PLACE } from '../world/routes.js';
 import { buyOption, handOutToItems, optionAtQuality, planAgain, stillToCome } from './shopping.js';
-import {
-  pantryCap, pantryFree, pantryRunningLow, pantryUnits, raiseStockpile, setAsideFromPantry, stockpileTarget,
-} from './pantry.js';
+import { raiseStockpile, setAsideFromPantry, stockRunningLow, stockpileRoom, stockpileTarget } from './households.js';
 import { addUnits } from './inventory.js';
 
 /**
@@ -26,89 +24,103 @@ import { addUnits } from './inventory.js';
  * @property {string} household - the household's id
  * @property {string} person - who goes
  * @property {string} good - what it's for: 'meals', 'coffee' or 'groceries'
- * @property {boolean} run - true for a grocery run (bags carried home to the pantry)
+ * @property {boolean} run - true for a run for a stockpiled good (groceries: bags carried home to the pantry)
  * @property {string|null} line - the production line it buys from (null: out of town)
  * @property {string} place - where they go: the line's business's id, or OUTSIDE_PLACE
  * @property {Array<object>} items - the basket's items it buys
- * @property {{key: string, units: number, target: number}|null} restock - a run that also tops the pantry up: the
- *   option, the units planned, and the units the shopper wants free in the pantry after today's cooking
+ * @property {{key: string, units: number, target: number}|null} restock - a run that also tops the stock up: the
+ *   option, the units planned, and the units of its good the shopper wants free after today's use
  * @property {string} status - 'todo' (not bought yet), 'bought' (paid for, still to go), 'done' (been there),
  *   'turnedAway' (nothing could be bought there) or 'noTime' (no time to go today)
  * @property {number|null} arrivedAt - when they got there, as a clock reading
  */
 
 /**
- * The kind of trip an errand is, for the map: what the walk and the stay count as, and how long they stay.
+ * The activity an errand is (behaviour.jsonc activities): when and how its person goes, how long they stay.
+ *
+ * @param {Errand} errand - the errand
+ * @returns {object} the activity
+ */
+export function activityOf(errand) {
+  return activityForGood(errand.good);
+}
+
+/**
+ * The kind of trip an errand is, for the map: what the walk and the stay count as, and how long they stay (its
+ * activity's).
  *
  * @param {Errand} errand - the errand
  * @returns {{walkActivity: string, stayActivity: string, stayMinutes: number}} the activities and minutes there
  */
 export function errandTrip(errand) {
-  const traffic = SETTINGS.traffic;
-  if (errand.good === 'meals') {
-    return { walkActivity: 'lunch', stayActivity: 'lunch', stayMinutes: traffic.lunch.minutes };
-  }
-  if (errand.good === 'coffee') {
-    return { walkActivity: 'shopping', stayActivity: 'shopping', stayMinutes: traffic.coffeeMinutes };
-  }
-  return { walkActivity: 'shopping', stayActivity: 'shopping', stayMinutes: traffic.shopMinutes };
+  const activity = activityOf(errand);
+  return { walkActivity: activity.walk, stayActivity: activity.stay, stayMinutes: activity.stayMinutes };
 }
 
 /**
- * Turns the morning's basket into errands: groceries out of the pantry first, everything else an errand for whoever
- * it's for (groceries for the shopper); and when the pantry runs low (or there's a shortfall to buy anyway) the
- * grocery run tops it up to the shopper's stockpiling preference (stockpileTarget).
+ * Turns the morning's basket into errands: stockpiled goods out of the pantry first, everything else an errand for
+ * whoever it's for (stockpiled goods for the shopper); and, for each stockpiled good, when its stock runs low (or
+ * there's a shortfall to buy anyway) the run tops it up to the shopper's stockpiling preference (stockpileTarget).
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household
  * @param {object} basket - its basket, just planned
- * @param {string} shopperId - who does the household's grocery runs
+ * @param {string} shopperId - who does the household's runs
  * @returns {Array<Errand>} the errands (also in basket.errands)
  */
 export function startErrands(town, household, basket, shopperId) {
   basket.shopper = shopperId;
-  let cookingToday = 0;
+  const plannedToday = {};
   for (const item of basket.items) {
-    if (isStorable(basket.optionsByKey[item.key].good)) {
-      cookingToday += item.units;
+    const good = basket.optionsByKey[item.key].good;
+    if (isStockpiled(good)) {
+      plannedToday[good] = (plannedToday[good] || 0) + item.units;
     }
   }
   const errands = errandsForItems(town, household, basket, basket.items);
-  let shortfall = 0;
+  const shortfall = {};
   for (const errand of errands) {
     if (errand.run) {
       for (const item of errand.items) {
-        shortfall += item.units - (item.got || 0);
+        shortfall[errand.good] = (shortfall[errand.good] || 0) + item.units - (item.got || 0);
       }
     }
   }
-  if (shortfall > 0 || pantryRunningLow(household, basket, cookingToday)) {
-    addRestock(town, household, basket, shortfall, cookingToday);
+  let comingHome = 0;
+  for (const good in shortfall) {
+    comingHome += shortfall[good];
+  }
+  for (const good of STOCKPILED_GOODS) {
+    const goodShortfall = shortfall[good] || 0;
+    const planned = plannedToday[good] || 0;
+    if (goodShortfall > 0 || stockRunningLow(household, basket, good, planned)) {
+      addRestock(town, household, basket, good, comingHome, planned);
+    }
   }
   return basket.errands;
 }
 
 /**
- * Adds topping up the pantry to the household's grocery run (making one if there's none): its usual groceries (the
- * grocery option planned most, in town first, else the cheapest in town, else the cheapest out of town), until what's
- * free after today's cooking reaches the shopper's target (their stockpiling preference × today's home cooking), never
- * past the pantry's cap once today's shortfall is in.
+ * Adds topping up a stockpiled good to the household's run (making one if there's none): its usual option (the one
+ * planned most, in town first, else the cheapest in town, else the cheapest out of town), until what's free after
+ * today's use reaches the shopper's target (their stockpiling preference × today's use), never past the pantry's cap
+ * once everything still coming home today is in.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household
  * @param {object} basket - its basket
- * @param {number} shortfall - units of today's cooking still to buy on runs
- * @param {number} cookingToday - the units of home cooking planned today
+ * @param {string} good - the stockpiled good, e.g. 'groceries'
+ * @param {number} comingHome - units of today's use still to buy on runs
+ * @param {number} plannedToday - the units of the good planned today
  * @returns {void}
  */
-function addRestock(town, household, basket, shortfall, cookingToday) {
-  const target = stockpileTarget(town, household, town.byId[basket.shopper], cookingToday);
-  const roomUnderCap = pantryCap(town, household) - pantryUnits(household) - shortfall;
-  const room = Math.min(roomUnderCap, target - pantryFree(household, basket));
+function addRestock(town, household, basket, good, comingHome, plannedToday) {
+  const target = stockpileTarget(town, household, town.byId[basket.shopper], good, plannedToday);
+  const room = stockpileRoom(town, household, basket, good, target, comingHome);
   if (room <= 0) {
     return;
   }
-  const option = restockOption(basket);
+  const option = restockOption(basket, good);
   if (!option) {
     return;
   }
@@ -120,17 +132,18 @@ function addRestock(town, household, basket, shortfall, cookingToday) {
 }
 
 /**
- * The groceries a household tops its pantry up with: the storable option planned most today (in town first), else
- * the cheapest on sale in town, else the cheapest out of town.
+ * The option a household tops its stock of a good up with: the one planned most today (in town first), else the
+ * cheapest on sale in town, else the cheapest out of town.
  *
  * @param {object} basket - the household's basket
+ * @param {string} good - the stockpiled good, e.g. 'groceries'
  * @returns {object|null} the option, or null if none is on sale
  */
-function restockOption(basket) {
+function restockOption(basket, good) {
   const unitsByKey = new Map();
   for (const item of basket.items) {
     const option = basket.optionsByKey[item.key];
-    if (isStorable(option.good) && !basket.unavailable[option.key]) {
+    if (option.good === good && !basket.unavailable[option.key]) {
       unitsByKey.set(item.key, (unitsByKey.get(item.key) || 0) + item.units);
     }
   }
@@ -147,15 +160,15 @@ function restockOption(basket) {
   if (best) {
     return best;
   }
-  const storable = basket.options.filter(option => isStorable(option.good) && !basket.unavailable[option.key]);
-  storable.sort(function (a, b) {
+  const onSale = basket.options.filter(option => option.good === good && !basket.unavailable[option.key]);
+  onSale.sort(function (a, b) {
     const inTownFirst = Number(Boolean(b.firm)) - Number(Boolean(a.firm));
     if (inTownFirst) {
       return inTownFirst;
     }
     return a.price - b.price;
   });
-  return storable[0] || null;
+  return onSale[0] || null;
 }
 
 /**
@@ -184,8 +197,9 @@ function newErrand(household, basket, personId, option, run) {
 }
 
 /**
- * Turns planned items into errands: a storable good (groceries) comes out of the pantry first, and what's left goes
- * on the shopper's run to its place; anything else goes on its person's errand to its place. Items join an errand
+ * Turns planned items into errands: a stockpiled good (groceries) comes out of the pantry first, and what's left goes
+ * on a run to its place; anything else goes on an errand to its place. Who goes is the activity's (behaviour.jsonc
+ * activities, who): the household's shopper, or the person it's for. Items join an errand
  * not yet bought to the same place where there is one.
  *
  * @param {Town} town - the simulation state
@@ -198,14 +212,17 @@ export function errandsForItems(town, household, basket, items) {
   const touched = [];
   for (const item of items) {
     const option = basket.optionsByKey[item.key];
-    const run = isStorable(option.good);
+    const run = isStockpiled(option.good);
     if (run) {
       takeFromPantry(household, basket, option, item);
       if (item.done) {
         continue;
       }
     }
-    const personId = run ? basket.shopper : item.person;
+    let personId = item.person;
+    if (activityForGood(option.good).who === 'shopper') {
+      personId = basket.shopper;
+    }
     const line = option.firm ? option.firm.id : null;
     let errand = basket.errands.find(function (candidate) {
       return candidate.status === 'todo' && candidate.person === personId && candidate.line === line
@@ -223,12 +240,12 @@ export function errandsForItems(town, household, basket, items) {
 }
 
 /**
- * Covers as much of an item as the pantry's free units can: they're set aside for its person's cooking tonight and
- * count for them now (at the quality they are). An item fully covered is done.
+ * Covers as much of an item as the pantry's free units can: they're set aside for its person's use tonight (cooking)
+ * and count for them now (at the quality they are). An item fully covered is done.
  *
  * @param {Household} household - the household
  * @param {object} basket - its basket
- * @param {object} option - the item's option (a storable good)
+ * @param {object} option - the item's option (a stockpiled good)
  * @param {object} item - the item
  * @returns {void}
  */
@@ -242,8 +259,8 @@ function takeFromPantry(household, basket, option, item) {
 
 /**
  * Buys an errand, when its person decides to go: every item still to buy (each option all at once, from the place at
- * that moment), handed out to the people it's for; a run's bags go into the pantry, set aside for tonight's cooking,
- * and a run that tops the pantry up does so (with the cash left once the rest of today's shopping is allowed for;
+ * that moment), handed out to the people it's for; a run's units go into the pantry, set aside for tonight's use,
+ * and a run that tops the stock up does so (with the cash left once the rest of today's shopping is allowed for;
  * units the place can't sell for that don't count as turned away). A shopper who finds the grocery sold out keeps
  * more at home from then on (raiseStockpile). Where a place couldn't serve everything, the household plans again and
  * the new items become errands. Bought from more than one place, the errand goes to the one it bought most from, and
@@ -278,7 +295,7 @@ export function buyErrand(town, household, errand, clock) {
     }
     const purchase = buyOption(town, household, basket, option, wanted, clock);
     if (errand.run && purchase.soldOut) {
-      raiseStockpile(town, town.byId[errand.person], `${option.firm.business.name} was sold out`);
+      raiseStockpile(town, town.byId[errand.person], option.good, `${option.firm.business.name} was sold out`);
     }
     for (const part of purchase.from) {
       const asBought = optionAtQuality(option, part.quality);
@@ -306,7 +323,7 @@ export function buyErrand(town, household, errand, clock) {
   const newErrands = [];
   if (missing) {
     newErrands.push(...errandsForItems(town, household, basket, planAgain(household, basket)));
-    // a run that was to fill the pantry fills it wherever the household now goes for its groceries
+    // a run that was to fill the stock fills it wherever the household now goes for that good
     if (errand.run && errand.restock && unitsByPlace.size === 0) {
       const nextRun = newErrands.find(candidate => candidate.run && candidate.status === 'todo' && !candidate.restock);
       if (nextRun && nextRun.items.length) {
@@ -324,11 +341,11 @@ export function buyErrand(town, household, errand, clock) {
 }
 
 /**
- * Tops the pantry up on a run: as many units of its restock option as it takes for what's free after today's cooking
- * to reach the shopper's target, as there's room for under the cap and as the cash allows once the rest of today's
- * shopping is paid for. What the place can't sell for this doesn't count as turned away (they try again on another
- * run, so counting it would count the same groceries day after day), it isn't part of the day's budget, and nobody
- * plans again for it; but a shopper who finds it sold out keeps more at home from then on.
+ * Tops the stock up on a run: as many units of its restock option as it takes for what's free of its good after
+ * today's use to reach the shopper's target, as there's room for under the cap and as the cash allows once the rest of
+ * today's shopping is paid for. What the place can't sell for this doesn't count as turned away (they try again on
+ * another run, so counting it would count the same groceries day after day), it isn't part of the day's budget, and
+ * nobody plans again for it; but a shopper who finds it sold out keeps more at home from then on.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household
@@ -340,10 +357,12 @@ export function buyErrand(town, household, errand, clock) {
  */
 function topUpPantry(town, household, basket, errand, clock, unitsByPlace) {
   const option = basket.optionsByKey[errand.restock.key];
-  const roomUnderCap = pantryCap(town, household) - pantryUnits(household);
-  const room = Math.min(roomUnderCap, errand.restock.target - pantryFree(household, basket));
+  if (!option) {
+    return;
+  }
+  const room = stockpileRoom(town, household, basket, option.good, errand.restock.target, 0);
   const units = Math.min(errand.restock.units, room);
-  if (!option || units <= 0) {
+  if (units <= 0) {
     return;
   }
   const maxSpend = Math.max(0, household.cash - stillToCome(basket).cost);
@@ -351,7 +370,7 @@ function topUpPantry(town, household, basket, errand, clock, unitsByPlace) {
   const purchase = buyOption(town, household, basket, option, units, clock, maxSpend, false);
   basket.moneyLeft = moneyLeftBefore;
   if (purchase.soldOut) {
-    raiseStockpile(town, town.byId[errand.person], `${option.firm.business.name} was sold out`);
+    raiseStockpile(town, town.byId[errand.person], option.good, `${option.firm.business.name} was sold out`);
   }
   for (const part of purchase.from) {
     addUnits(household.pantry, option.good, part.quality, part.units);

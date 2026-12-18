@@ -483,38 +483,6 @@ function fillIngredients(entries, speed, units, factor, commit) {
 }
 
 /**
- * A buyer's ranked sources for one ingredient with its usual source for that good at the ingredient's own quality
- * first (step 2c-4b, deliveries.js: buyer.usualSources, by 'good|quality', a supplier line id or 'world'); the rest
- * keep their order.
- *
- * @param {ProductionLine} buyer - the production line buying
- * @param {string} good - the material
- * @param {string} quality - the quality the ingredient expects
- * @param {Array<object>} sources - its ranked sources (materialSources)
- * @returns {Array<object>} the same sources, its usual one first
- */
-function usualSourceFirst(buyer, good, quality, sources) {
-  const usual = (buyer.usualSources || {})[good + '|' + (quality || '')];
-  if (!usual) {
-    return sources;
-  }
-  /**
-   * Whether a source is the buyer's usual one for this ingredient.
-   *
-   * @param {object} source - a ranked source
-   * @returns {boolean} true if it is
-   */
-  function isUsual(source) {
-    let id = 'world';
-    if (source.supplier) {
-      id = source.supplier.id;
-    }
-    return id === usual && source.quality === quality;
-  }
-  return [...sources.filter(isUsual), ...sources.filter(source => !isUsual(source))];
-}
-
-/**
  * What a buyer already holds of a material, as sources for one ingredient that come before any seller (step 2c-4b:
  * stock is used first, so nothing it has paid for is left stranded): one for each quality it holds of the ingredient's
  * own quality or better (worse would cut its efficiency), at the price it last paid for it (or today's outside
@@ -578,7 +546,7 @@ export function reserveMaterial(town, good) {
     const entries = ingredientSources(town, recipe, good, speed, labour, other);
     for (const entry of entries) {
       entry.sources = [...stockSources(town, buyer, good, entry.ingredient.quality, labour, other, speed),
-        ...usualSourceFirst(buyer, good, entry.ingredient.quality, entry.sources)];
+        ...entry.sources];
     }
 
     // the factor depends on which sources fill each ingredient, and how much each needs depends on the factor: settle it

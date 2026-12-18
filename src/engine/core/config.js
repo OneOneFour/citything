@@ -1,11 +1,11 @@
-// config.js: Configuration: reads TOWN_CONFIG (the four config/*.jsonc files and the building files), normalises recipes
+// config.js: Configuration: reads TOWN_CONFIG (the config/*.jsonc files and the building files), normalises recipes
 // to per-unit amounts, checks the business catalogue and the home types, and builds the derived tables (qualities,
 // utilities, local materials, each home type's list of units).
 
-// The config files, parsed: {economy, settings, needs, town, buildings}, where buildings holds each building file of
-// config/buildings, {homes: {...}, businesses: {...}} by key, in the order economy.jsonc lists them. In the page,
-// build.js puts them in at build time; in Node, src/engine-node.js reads them (src/config-files.js) and sets
-// globalThis.TOWN_CONFIG before this module loads.
+// The config files, parsed: {economy, settings, needs, town, behaviour, buildings}, where buildings holds each
+// building file of config/buildings, {homes: {...}, businesses: {...}} by key, in the order economy.jsonc lists them.
+// In the page, build.js puts them in at build time; in Node, src/engine-node.js reads them (src/config-files.js) and
+// sets globalThis.TOWN_CONFIG before this module loads.
 export const CONFIG = globalThis.TOWN_CONFIG;
 if (!CONFIG) {
   throw new Error('No config: in Node, import src/engine-node.js rather than src/engine/index.js');
@@ -14,6 +14,8 @@ export const ECONOMY = CONFIG.economy;
 export const SETTINGS = CONFIG.settings;
 export const NEEDS_CONFIG = CONFIG.needs;
 export const STARTING_TOWNS = CONFIG.town;
+// how people behave (step 2c-4c): stockpiling at home, people's days, waits and retries
+export const BEHAVIOUR = CONFIG.behaviour;
 export const GOODS = ECONOMY.goods;
 export const RECIPES = ECONOMY.recipes;
 // the business catalogue: one entry per business file (config/buildings), by key
@@ -410,6 +412,100 @@ export function isService(good) {
  */
 export function isStorable(good) {
   return Boolean(GOODS[good]) && !isService(good) && good !== 'labour' && good !== 'shelter';
+}
+
+// --- stockpiling at home (behaviour.jsonc stockpiling, step 2c-4c)
+
+// the goods households keep a stock of at home, in the order behaviour.jsonc lists them
+export const STOCKPILED_GOODS = Object.keys(BEHAVIOUR.stockpiling || {});
+
+// catch typos early: each must be a storable good, and its need a need in needs.jsonc
+for (const good of STOCKPILED_GOODS) {
+  if (!isStorable(good)) {
+    throw new Error(`behaviour.jsonc stockpiling: "${good}" isn't a good that can be kept (a storable good in economy.jsonc)`);
+  }
+  const need = BEHAVIOUR.stockpiling[good].need;
+  if (need && !NEEDS_CONFIG.needs[need]) {
+    throw new Error(`behaviour.jsonc stockpiling: "${good}" meets "${need}", which isn't a need in needs.jsonc`);
+  }
+}
+
+/**
+ * How households keep a good at home (its entry in behaviour.jsonc stockpiling), if they keep it at all.
+ *
+ * @param {string} good - e.g. 'groceries'
+ * @returns {object|null} the rule, or null for a good nobody keeps at home
+ */
+export function stockpileRuleOf(good) {
+  if (!BEHAVIOUR.stockpiling || !BEHAVIOUR.stockpiling[good]) {
+    return null;
+  }
+  return BEHAVIOUR.stockpiling[good];
+}
+
+/**
+ * Whether households keep a good at home: bought on a run by the household's shopper, kept in the pantry and used
+ * from it (groceries), rather than bought for one person where they use it (a meal, a coffee).
+ *
+ * @param {string} good - e.g. 'groceries'
+ * @returns {boolean} true if it's stockpiled
+ */
+export function isStockpiled(good) {
+  return stockpileRuleOf(good) !== null;
+}
+
+// --- people's activities (behaviour.jsonc activities, step 2c-4c)
+
+// where in a worker's day an activity may go (an activity's fits), what must fall in its window (window.fit), and who
+// goes (who)
+const ACTIVITY_FITS = ['lunchBreak', 'onTheWay', 'beforeWork', 'afterWork', 'break'];
+const WINDOW_FITS = ['setOff', 'arrive', 'wholeTrip'];
+const ACTIVITY_WHO = ['self', 'shopper'];
+
+// each good's activity, found the first time it's asked for (activityForGood)
+const ACTIVITY_BY_GOOD = new Map();
+
+// the activities in the order behaviour.jsonc lists them (the order their daily draws are made in); each gets its key
+export const ACTIVITY_KEYS = Object.keys(BEHAVIOUR.activities);
+for (const key of ACTIVITY_KEYS) {
+  const activity = BEHAVIOUR.activities[key];
+  activity.key = key;
+  const where = `behaviour.jsonc activities "${key}"`;
+  for (const slot of activity.fits) {
+    if (!ACTIVITY_FITS.includes(slot)) {
+      throw new Error(`${where}: "${slot}" isn't a place in the day (one of ${ACTIVITY_FITS.join(', ')})`);
+    }
+  }
+  if (!WINDOW_FITS.includes(activity.window.fit)) {
+    throw new Error(`${where}: window fit "${activity.window.fit}" isn't one of ${WINDOW_FITS.join(', ')}`);
+  }
+  if (!ACTIVITY_WHO.includes(activity.who)) {
+    throw new Error(`${where}: who "${activity.who}" isn't one of ${ACTIVITY_WHO.join(', ')}`);
+  }
+  if (activity.for.good && !GOODS[activity.for.good]) {
+    throw new Error(`${where}: "${activity.for.good}" isn't a good in economy.jsonc`);
+  }
+}
+
+/**
+ * The activity that going out for a good is (behaviour.jsonc activities): the one for that good, or for every
+ * stockpiled good.
+ *
+ * @param {string} good - e.g. 'meals'
+ * @returns {object} the activity (with its key)
+ */
+export function activityForGood(good) {
+  if (ACTIVITY_BY_GOOD.has(good)) {
+    return ACTIVITY_BY_GOOD.get(good);
+  }
+  for (const key of ACTIVITY_KEYS) {
+    const activity = BEHAVIOUR.activities[key];
+    if (activity.for.good === good || (activity.for.stockpiled && isStockpiled(good))) {
+      ACTIVITY_BY_GOOD.set(good, activity);
+      return activity;
+    }
+  }
+  throw new Error(`No activity in behaviour.jsonc goes out for ${good}`);
 }
 
 // --- recipes and production lines

@@ -65,14 +65,14 @@ function readBuildings(lists) {
 }
 
 /**
- * Read and parse the four config files and the building files.
+ * Read and parse the config files and the building files.
  *
- * @returns {{economy: object, settings: object, needs: object, town: object, buildings: object}} each file, parsed;
- *   buildings holds the building files, {homes: {...}, businesses: {...}}, by key
+ * @returns {{economy: object, settings: object, needs: object, town: object, behaviour: object, buildings: object}}
+ *   each file, parsed; buildings holds the building files, {homes: {...}, businesses: {...}}, by key
  */
 export function readConfig() {
   /**
-   * Read and parse one of the four config files.
+   * Read and parse one of the config files in config/.
    *
    * @param {string} name - the file's name in config/, without .jsonc
    * @returns {object} its contents
@@ -86,6 +86,7 @@ export function readConfig() {
     settings: read('settings'),
     needs: read('needs'),
     town: read('town'),
+    behaviour: read('behaviour'),
     buildings: readBuildings(economy.buildings),
   };
 }
