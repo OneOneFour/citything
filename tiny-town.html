@@ -836,6 +836,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   var ACTIVITY_FITS = ["lunchBreak", "onTheWay", "beforeWork", "afterWork", "break"];
   var WINDOW_FITS = ["setOff", "arrive", "wholeTrip"];
   var ACTIVITY_WHO = ["self", "shopper"];
+  var ACTIVITY_BY_GOOD = /* @__PURE__ */ new Map();
   var ACTIVITY_KEYS = Object.keys(BEHAVIOUR.activities);
   for (const key of ACTIVITY_KEYS) {
     const activity = BEHAVIOUR.activities[key];
@@ -857,9 +858,13 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
   }
   function activityForGood(good) {
+    if (ACTIVITY_BY_GOOD.has(good)) {
+      return ACTIVITY_BY_GOOD.get(good);
+    }
     for (const key of ACTIVITY_KEYS) {
       const activity = BEHAVIOUR.activities[key];
       if (activity.for.good === good || activity.for.stockpiled && isStockpiled(good)) {
+        ACTIVITY_BY_GOOD.set(good, activity);
         return activity;
       }
     }

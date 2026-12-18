@@ -37,7 +37,7 @@ Then after editing anything in `config/` or `src/`:
     npm run build          # readable page (easiest to debug)
     npm run build:min      # minified, smaller
 
-All the model's numbers are in `config/`: recipes per quality, the business catalogue (each kind of business's production lines, with their role, recipe, what they add to what they make, crew cap, output cap, base wage and markup, plus its opening cost), world prices, households' needs, traits and attitudes, behaviour settings and the starting town. The files are JSON with comments: `//` and `/* */` comments and trailing commas are allowed. Recipes are written as batches (usually one worker's day) in whole numbers. The page's "All the numbers" panel lists the same settings in plain language. The tests read `config/` directly, so a change there takes effect in the tests without rebuilding.
+All the model's numbers are in `config/`: recipes per quality, the business catalogue (each kind of business's production lines, with their role, recipe, what they add to what they make, crew cap, output cap, base wage and markup, plus its opening cost), world prices, households' needs, traits and attitudes, behaviour settings, how people behave (`config/behaviour.jsonc`: what they keep at home, their days' activities, waits and how trips feel) and the starting town. The files are JSON with comments: `//` and `/* */` comments and trailing commas are allowed. Recipes are written as batches (usually one worker's day) in whole numbers. The page's "All the numbers" panel lists the same settings in plain language. The tests read `config/` directly, so a change there takes effect in the tests without rebuilding.
 
 ## Test it
 

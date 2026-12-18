@@ -416,6 +416,9 @@ const ACTIVITY_FITS = ['lunchBreak', 'onTheWay', 'beforeWork', 'afterWork', 'bre
 const WINDOW_FITS = ['setOff', 'arrive', 'wholeTrip'];
 const ACTIVITY_WHO = ['self', 'shopper'];
 
+// each good's activity, found the first time it's asked for (activityForGood)
+const ACTIVITY_BY_GOOD = new Map();
+
 // the activities in the order behaviour.jsonc lists them (the order their daily draws are made in); each gets its key
 export const ACTIVITY_KEYS = Object.keys(BEHAVIOUR.activities);
 for (const key of ACTIVITY_KEYS) {
@@ -446,9 +449,13 @@ for (const key of ACTIVITY_KEYS) {
  * @returns {object} the activity (with its key)
  */
 export function activityForGood(good) {
+  if (ACTIVITY_BY_GOOD.has(good)) {
+    return ACTIVITY_BY_GOOD.get(good);
+  }
   for (const key of ACTIVITY_KEYS) {
     const activity = BEHAVIOUR.activities[key];
     if (activity.for.good === good || (activity.for.stockpiled && isStockpiled(good))) {
+      ACTIVITY_BY_GOOD.set(good, activity);
       return activity;
     }
   }

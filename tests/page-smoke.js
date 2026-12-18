@@ -3,8 +3,8 @@
 // drawn walking on the map and move between two frames, clicks a building on the map and checks its inspector card
 // opens with content, clicks the card's Production tab and checks it shows (and stays chosen through the card's
 // redraws and for the next business), opens a couple's card, chooses its People tab and checks it lists both people,
-// opens All the numbers and checks every number in it was read, at ⅛× watches a grocery's card show its stock through a day, and at ⅛× around the farms' closing sees a delivery van
-// drawn on the roads.
+// opens All the numbers and checks every number in it was read, at ⅛× watches a grocery's card show its stock
+// through its third day, and at ⅛× around the farms' closing sees a delivery van drawn on the roads.
 // Fails if there was an error, the day didn't advance, nobody walked or moved, or a card didn't open as it should.
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
@@ -182,9 +182,12 @@ async function watchGroceryStock(client) {
       page.app.playing = true;
       page.app.inspectorTabs.business = 'stock';
       page.selectNode(grocery);
-      // to the next 07:30, then hour by hour to 20:30
+      // to 07:30 on the town’s third day (on its first, a new town’s lines hold no inputs yet, so the grocery waits
+      // for its first vans, the outside world's leaving the road out 6 hours after the order, and its morning shoppers
+      // take what it makes as it makes it; on its second it makes little, having kept the first day’s), then hour by
+      // hour to 20:30
       const toNext = minuteOfDay => ((minuteOfDay - town.clock % 1440) % 1440 + 1440) % 1440;
-      page.advanceMinutes(town, toNext(7.5 * 60));
+      page.advanceMinutes(town, toNext(7.5 * 60) + 2 * 1440);
       const readings = [];
       for (let hour = 0; hour <= 13; hour++) {
         if (hour > 0) page.advanceMinutes(town, 60);
