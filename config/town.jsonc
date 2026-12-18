@@ -89,14 +89,16 @@
   },
   "millbrook": {
    "label": "Millbrook (72 households, the benchmark town)",
-   "welcome": "Welcome to Millbrook: 72 households, three logging camps, three workshops, four farms and a high street.",
+   "welcome": "Welcome to Millbrook: 72 households, four logging camps, three workshops, five farms and a high street.",
    // The benchmark town (step 2c-4a): about 100 people once it settles, with a fuller set of businesses than Riverside,
    // used with Riverside for the balance guardrails (tests/balance.js). See Riverside for the map format.
    // Millbrook: a grid of streets west of a river; the high street (y 60) runs east over a bridge to the edge of the
    // map, the road to the outside world. Shops and eateries line the high street, flats fill the northern blocks and
    // houses Mill Lane to the south; a farm lane runs south to the farms, two tracks run into the forest across the
    // river to the north and south logging camps, and a third track runs south from the west end of the high street to
-   // the west camp. Power and water stand by the bridge.
+   // the west camp. Power and water stand by the bridge. Step 2c-4e added local makers for what Millbrook imported
+   // most (a Poor-produce farm at the end of the farm lane, a Good-timber camp on the south track) and a block and
+   // small flats for their workers; oil still comes from outside.
    "map": {
     "size": [128, 128],
     "centre": [52, 60],
@@ -109,7 +111,7 @@
      [96, 62, 4, 50],  // south woods, round the south camp
      [114, 62, 14, 50],
      [101, 62, 13, 8],
-     [101, 86, 13, 26],
+     [101, 98, 13, 14],
      [0, 62, 20, 6],  // west woods, round the west camp
      [0, 84, 20, 30],
      [0, 68, 7, 16],
@@ -120,7 +122,7 @@
      [32, 40, 32, 80], [40, 40, 40, 80], [48, 40, 48, 80], [56, 40, 56, 80],  // cross streets
      [64, 40, 64, 80], [72, 40, 72, 80],
      [32, 44, 72, 44], [32, 52, 72, 52], [32, 68, 72, 68], [32, 76, 72, 76],  // back streets
-     [52, 77, 52, 110],  // farm lane
+     [52, 77, 52, 124],  // farm lane
      [100, 20, 100, 59], [100, 61, 100, 100],  // forest tracks, north and south
      [20, 61, 20, 100]  // the west track
     ],
@@ -134,6 +136,7 @@
     {"ref": "loggingN", "type": "logging", "name": "North Woods", "lot": [101, 26], "quality": "standard", "x": 0.9, "y": 0.15, "cash": 2500, "owner": "world"},
     {"ref": "loggingS", "type": "logging", "name": "Pine Ridge Timber", "lot": [101, 72], "quality": "standard", "x": 0.9, "y": 0.85, "cash": 2500, "owner": "world"},
     {"ref": "loggingW", "type": "logging", "name": "Westwood Timber", "lot": [8, 70], "quality": "standard", "x": 0.05, "y": 0.75, "cash": 2500, "owner": "world"},
+    {"ref": "loggingG", "type": "logging", "name": "Ridge Hardwood", "lot": [101, 86], "quality": "good", "x": 0.9, "y": 0.9, "cash": 2500, "owner": "world"},
     {"ref": "workshopA", "type": "workshop", "name": "Oak Workshop", "lot": [33, 61], "quality": "standard", "x": 0.2, "y": 0.6, "cash": 2000, "owner": "household:5"},
     {"ref": "workshopB", "type": "workshop", "name": "Birch Joinery", "lot": [69, 61], "quality": "good", "x": 0.7, "y": 0.6, "cash": 2000, "owner": "world"},
     {"ref": "workshopC", "type": "workshop", "name": "Cedar Works", "lot": [33, 73], "quality": "enhanced", "x": 0.2, "y": 0.7, "cash": 2000, "owner": "world"},
@@ -141,6 +144,7 @@
     {"ref": "riverFarm", "type": "farm", "name": "River Farm", "lot": [53, 82], "quality": "good", "x": 0.55, "y": 0.85, "cash": 2000, "owner": "household:6"},
     {"ref": "meadow", "type": "farm", "name": "Meadow Farm", "lot": [40, 96], "quality": "standard", "x": 0.4, "y": 0.95, "cash": 2000, "owner": "household:7"},
     {"ref": "orchard", "type": "farm", "name": "Orchard", "lot": [53, 96], "quality": "good", "x": 0.55, "y": 0.95, "cash": 2000, "owner": "world"},
+    {"ref": "lowField", "type": "farm", "name": "Low Field", "lot": [40, 110], "quality": "poor", "x": 0.4, "y": 0.98, "cash": 2000, "owner": "world"},
     {"ref": "grocery", "type": "grocery", "name": "Market Hall", "lot": [49, 57], "quality": "standard", "x": 0.45, "y": 0.5, "cash": 2000, "taste": 0, "owner": "household:2"},
     {"ref": "corner", "type": "grocery", "name": "Corner Shop", "lot": [65, 61], "quality": "poor", "x": 0.65, "y": 0.6, "cash": 2000, "taste": 0, "owner": "household:8"},
     {"ref": "diner", "type": "diner", "name": "Mill Diner", "lot": [53, 57], "quality": "good", "x": 0.5, "y": 0.45, "cash": 2000, "taste": 0.25, "owner": "household:0"},
@@ -160,6 +164,9 @@
     {"name": "Hazel flats", "homeType": "smallFlats", "lot": [54, 50], "x": 0.42, "y": 0.39, "tenure": "rent", "built": "poor", "condition": 0.9, "landlord": "world"},
     {"name": "Linden flats", "homeType": "smallFlats", "lot": [57, 45], "x": 0.45, "y": 0.35, "tenure": "rent", "built": "good", "condition": 0.9, "landlord": "household:11"},
     {"name": "Poplar flats", "homeType": "smallFlats", "lot": [62, 45], "x": 0.48, "y": 0.35, "tenure": "rent", "built": "standard", "condition": 0.95, "landlord": "world"},
+    {"name": "Elm block", "homeType": "block", "lot": [41, 53], "x": 0.32, "y": 0.41, "tenure": "rent", "built": "standard", "condition": 0.95, "landlord": "world"},
+    {"name": "Larch block", "homeType": "block", "lot": [45, 53], "x": 0.35, "y": 0.41, "tenure": "rent", "built": "poor", "condition": 0.95, "landlord": "household:15"},
+    {"name": "Holly flats", "homeType": "smallFlats", "lot": [57, 50], "x": 0.45, "y": 0.39, "tenure": "rent", "built": "standard", "condition": 0.95, "landlord": "world"},
     {"name": "1 Mill Lane", "homeType": "house", "lot": [33, 69], "x": 0.26, "y": 0.54, "tenure": "own", "built": "good", "condition": 0.95, "landlord": "occupant"},
     {"name": "2 Mill Lane", "homeType": "house", "lot": [34, 69], "x": 0.27, "y": 0.54, "tenure": "own", "built": "standard", "condition": 0.95, "landlord": "occupant"},
     {"name": "3 Mill Lane", "homeType": "house", "lot": [35, 69], "x": 0.27, "y": 0.54, "tenure": "own", "built": "enhanced", "condition": 0.95, "landlord": "occupant"},
@@ -236,11 +243,11 @@
     {"home": "Beech block", "job": "diner", "cash": 600},
     {"home": "Beech block", "job": "cafe", "cash": 600},
     {"home": "Beech block", "job": "noodle", "cash": 600},
+    {"home": "Willow flats", "job": "lowField", "cash": 600},
+    {"home": "Willow flats", "job": "lowField", "cash": 600},
     {"home": "Willow flats", "job": null, "cash": 600},
-    {"home": "Willow flats", "job": null, "cash": 600},
-    {"home": "Willow flats", "job": null, "cash": 600},
-    {"home": "Alder flats", "job": null, "cash": 600},
-    {"home": "Alder flats", "job": null, "cash": 600},
+    {"home": "Alder flats", "job": "loggingG", "cash": 600},
+    {"home": "Alder flats", "job": "loggingG", "cash": 600},
     {"home": "Alder flats", "job": null, "cash": 600},
     {"home": "Rowan flats", "job": null, "cash": 600},
     {"home": "Rowan flats", "job": null, "cash": 600},
