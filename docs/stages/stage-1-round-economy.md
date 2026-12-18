@@ -164,3 +164,55 @@ Do them in order. Tasks 3–6 can't run a whole town until task 7 joins them, so
 ## Hand-off
 
 At the end, add below this line: what was built, anything left undone, a "Found along the way" list, and how to play-test.
+
+### Owner's answers (18 Dec 2026)
+
+1. **Gateway numbers:** approved, with one change: trucks are standardised. Every truck holds 120 spaces and each good takes a whole number of them (`truckSpace` in `economy.jsonc` goods: a basket 1, a bag 2, a log 4, a barrel 6, a piece of furniture 15), so 120 / 60 / 30 / 20 / 8 a truck and a mixed load shares its trucks. Produce goes from 100 to 120 a truck; the rest are as proposed. 8 trucks a round per gateway; local haulage $2.40 a truckload.
+2. **Attitudes drifting:** unchanged, every 7 rounds.
+3. **The queue in its restrained form, and the four replacement rules:** confirmed as written.
+
+### What was built
+
+- **The round and the queue** (`src/engine/round.js`): four parts in a fixed order, supply-chain steps from the recipes (power 0, water 1, produce and timber 2, groceries, meals, coffee and furniture 3), repeatable shuffles; `runReviews` in chunks gives the same town as `runRound`.
+- **The four reviews** (`economy/household-review.js`, `business-review.js`, `home-review.js`, `town-review.js`), built from the old `households.js`, `shopping.js`, `needs.js`, `business.js`, `production.js` and `pricing.js`, which were trimmed in place. `homes.js` and `market.js` were rewritten (one condition per building; gateways with wide bands, standard trucks and flat local haulage). Services are made to order (their inputs are used when sold); storable goods are made into stock.
+- **Travel and the trip table** (`economy/travel.js`, `trip-table.js`), with the free-flow estimate handed over by `town.js`. No messages are written yet, so every figure is free-flow.
+- **Indexes kept up to date** (`core/town-index.js`) in place of the cache that was dropped on every change: staff by line, residents by unit, occupants, open jobs, free rentals, people out of work. Figures for the whole town (median wage) are worked out once a round.
+- **Deleted:** `clock.js`, `day.js`, `economy/people.js`, `errands.js`, `events.js`, `making.js`, `deliveries.js`, `cover.js`. `traffic/movement.js` and `traffic/trips.js` are left in the tree, not exported, for stage 2.
+- **Config** moved to rounds as listed above. Also renamed or scaled beyond the list: `pricing.belowCostStep` 0.02 → 0.1 and `entry.newQualityChance` 0.0075 → 0.04 (both rates of change, so five times faster too); `closing` and `homes.decayPerRound` kept their numbers. The travel settings moved from `behaviour.jsonc` to `settings.jsonc` `travel`.
+- **The page** (task 9, done by a subagent and reviewed): runs `runReviews` from the frame loop (a round's reviews over 120 real seconds at 1×), no walkers or vans, the top bar shows the round, the inspector rewritten on the new state (about 3,100 → 1,200 lines) with the same tabs, the Economy graph fed from each round's flows, the recipe book kept.
+- **Tests** (task 8): `round`, `travel`, `rules`, `gateways`, `households`, `invariants`, `scenarios` (200 rounds), `space`, `needs`, `units`, `inventory`, `buildings`; `tests/report.js`; `tests/big-town.js` with `src/engine/synthetic-town.js`; the fingerprint tool runs rounds and its baseline is reset; the smoke test trimmed.
+- **Renamed** to `city-game-exp` (task 10); `DESIGN.md` Part 2 and `README.md` rewritten (task 11).
+- **Commits:** tasks 1 and 2 have their own commits. Tasks 3–6 were committed together with the switch-over (task 7), because the old files they reuse had to be trimmed in the same change.
+
+### Done when: the figures
+
+- `npm test` (12 suites, about 15 s) and `npm run smoke` pass.
+- `node tests/report.js riverside 5`: 500 rounds in 1.5 s, money check OK throughout (worst error 6e-11).
+- Prices sit in their bands and not always at an edge: Standard produce 67–96% up the band, Good produce 32–62%, Enhanced produce near the export edge, timber and furniture at the export edge (their makers' markup is 0, so they price at what exporting brings). Groceries are import-only, so their band has no bottom; they sit just under the import price and once went above it (households can't buy at the gateway, so the rule allows it). A few readings are 1–3% below the export price: outside prices drift in the town's review after a line has set its price.
+- Riverside in chunks of 7 reviews gives the same fingerprint as round by round (`tests/invariants.js`, also Tiny and Millbrook).
+- **`src/engine/economy/` is 7,190 lines, against "about 5,000": missed.** 4,230 of them are code; the rest are the doc comments the house style asks for on every function. The biggest files are `production.js` (1,037), `needs.js` (1,008, a quarter of it checking `needs.jsonc`), `shopping.js` (946, the planner) and `business.js` (894). `travel.js` and `trip-table.js` (460 together) are new. Getting to 5,000 would mean removing working rules or the doc comments; the owner may want to say which.
+- **Scale gate: met.** At 1,000 people 0.076 ms a review, at 5,000 0.082 ms (under 0.3), at 20,000 0.096 ms: 1.27 times the 1,000-person figure (at most 1.5). The first attempt missed the second figure (3.15 times): a household compared every shop of a kind when its usual one sold out, every empty home and every open job. Each now looks at up to 12 of a kind (`sampleOf`, `OPTIONS_LOOKED_AT` in `queries.js`); in the starting towns that is usually all of them. The town's own review adds up the whole town once a round for the money check (20 ms a round at 20,000 people).
+- **What happens to a town left alone:** Riverside settles at 23 households for 150 rounds, then drifts down to 19 by round 500 (from 26), with 3–8 people out of work and 11–12 businesses, new eateries opening and closing. Millbrook starts with 72 households, falls to 39 by round 100, then recovers to 46–50; its median wage slides from $72 to $13 over 500 rounds (see the first item below). Not tuned away.
+
+### Found along the way (not built)
+
+1. **Millbrook's road out is full.** Its farms' and logging camps' exports need more than 8 trucks a round, so exporters can't sell what they make, lose money and cut wages every 6 rounds; new lines then start at 25% under a falling median, and the median wage slides to about $13 by round 500. It is the truck limit doing its job (a full road out hurts exporters), but the wage rule has no floor besides the starting offer, which falls with the median. Options for the owner: more trucks or a second gateway for Millbrook; a floor on wages tied to the cost of living (the old switched-off living-wage prototype); or leave it as the first problem a player fixes.
+2. The economy's line count (above).
+3. **The normal commute** was set to 180 street minutes, not a lower guess: with movement 10 times slower than the clock, a 15-minute real walk is 150 street minutes, and Riverside's farm workers would have lost a fifth of their output to lateness at 60.
+4. **Kitchens hold 10 baskets of produce overnight** (their storage caps) but use 20–40 a round, so they buy most of each round's produce that round and throw away what's left over 10.
+5. **The town's random numbers are a closure,** not plain data, so saving a town (stage 3) will need the generator's state stored.
+6. **Building a big town is slow** (4 s for 20,000 people): adding a node drops the cached list of people, and each new household's attitudes average over everyone. Arrivals at run time do the same, once a round at most.
+7. `household.incomeEMA` was never updated in the old code; it now follows wages over 8 rounds, which changes budgets and unlocks.
+8. Power and water can no longer run short: the network sells any amount, so the old shortage rules (utilities hiring faster, the town short of power) are gone.
+9. A house whose owner leaves town passes to an outside owner and is let from then on.
+10. `tests/reference/` (the old catalogue and the merged planner, used only by the comparisons that were removed) is still in the tree: deleting it needed your approval, which the session couldn't get. `git rm -r tests/reference` removes it.
+
+### How to play-test
+
+1. `npm run build`, then open `city-game-exp.html`. Riverside loads; the top bar shows the round and how far through its reviews the round is. At 1× a round takes about two minutes; try 16× or Fast.
+2. Click a business: **Production** shows last round's figures (made or offered, sold, turned away, exported, the plan and its stock target); **Store** shows its stock; **Finances** the round's money. A farm's card should show exports going out through the road out; a grocery's, produce bought from the farms.
+3. Click a home: one condition for the whole building, the upkeep paid or not, and for an outside-owned block the balance it has earned.
+4. Click a household: its wage, rent, what it bought this round and who went without.
+5. Use the debug world events (timber crash, oil spike) and watch logging and power prices respond within a few rounds.
+6. Pick Millbrook and run Fast for a few hundred rounds: the median wage slides (Found along the way, 1). Is that the problem you want a player to meet, or should it be stopped?
+7. For the numbers without the page: `node tests/report.js riverside 5` (or `millbrook`).
