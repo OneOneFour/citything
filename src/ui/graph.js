@@ -1,10 +1,11 @@
 // graph.js: The economy graph (the second tab): households, homes, businesses and the outside world as nodes at their
-// graph positions, each relationship an edge, goods moving along the edges as icons marked by their quality. Tap a
-// node to select it.
+// graph positions, each relationship an edge, and one moving icon for each truck trip of the street day, from its
+// seller to its buyer (the road out is the outside world), for as long as the drive takes. Tap a node to select it; a
+// selected person shows as their household.
 
-import { GOODS, hasWork, households, productOf, qualityLabel, residentsOf, staffOf } from '../engine/index.js';
-import { app, roundsPerSecond } from './state.js';
-import { EDGE_COLOR, edges, isVisible, mapNode, relatedIds, shipmentShows } from './relations.js';
+import { GOODS, hasWork, households, isRoadOut, productOf, qualityLabel, residentsOf, staffOf } from '../engine/index.js';
+import { app } from './state.js';
+import { EDGE_COLOR, edges, isVisible, mapNode, relatedIds } from './relations.js';
 import { QUALITY_STYLE, BODY_FONT, drawEmoji, drawGoodBadge } from './canvas-kit.js';
 import { plural, priceText, qualityMarkOf } from './format.js';
 import { roleName } from './inspector.js';
@@ -12,6 +13,9 @@ import { selectNode } from './selection.js';
 
 const HAND_FONT = '"Patrick Hand", "Comic Sans MS", cursive';
 const MAX_PARTICLES = 900;
+// how long a moving good takes along its edge, in real seconds: the truck's drive at the speed, kept between these
+const SHORTEST_TRIP_SECONDS = 1.2;
+const LONGEST_TRIP_SECONDS = 8;
 
 const graph = {
   canvas: null,
@@ -196,35 +200,67 @@ function nodeAtPoint(x, y) {
  * @returns {{left: number, top: number, right: number, bottom: number}|null} the rectangle, or null
  */
 export function graphAnchorRect(node) {
-  if (!node || !graph.canvas) {
+  let shown = node;
+  if (shown && shown.kind === 'person') {
+    shown = app.town.byId[shown.household];
+  }
+  if (!shown || !graph.canvas) {
     return null;
   }
   const box = graph.canvas.getBoundingClientRect();
-  const place = positionOf(node);
-  const radius = radiusOf(node);
+  const place = positionOf(shown);
+  const radius = radiusOf(shown);
   return { left: box.left + place.x - radius, top: box.top + place.y - radius, right: box.left + place.x + radius, bottom: box.top + place.y + radius };
 }
 
 /**
- * Adds a moving icon for one of today's shipments, along its edge.
+ * The selection as the graph shows it: a person shows as their household.
  *
- * @param {{from: string, to: string, good: string, units: number, quality: string|null}} shipment - the shipment
+ * @returns {object|null} the selected node, or null
+ */
+function selectedOnGraph() {
+  const selected = app.selected;
+  if (selected && selected.kind === 'person') {
+    return app.town.byId[selected.household] || null;
+  }
+  return selected;
+}
+
+/**
+ * The graph's node for one end of a truck trip: a business, or the outside world for the road out.
+ *
+ * @param {string} placeId - a business's id, or a gateway's (the road out)
+ * @returns {object|undefined} the node
+ */
+function truckEndNode(placeId) {
+  if (isRoadOut(app.town, placeId)) {
+    return app.town.byId.world;
+  }
+  return mapNode(placeId);
+}
+
+/**
+ * Adds a moving icon for a truck that has just set off, along the edge from its seller to its buyer.
+ *
+ * @param {Truck} truck - the truck trip (traffic/trucks.js)
+ * @param {number} seconds - how long its drive takes at this speed, in real seconds
  * @returns {void}
  */
-export function spawnGraphGood(shipment) {
-  if (app.reduceMotion || !shipmentShows(shipment, roundsPerSecond())) {
+export function spawnGraphGood(truck, seconds) {
+  if (app.reduceMotion) {
     return;
   }
-  const from = mapNode(shipment.from);
-  const to = mapNode(shipment.to);
-  if (!from || !to || from.gone || to.gone) {
+  const from = truckEndNode(truck.from);
+  const to = truckEndNode(truck.to);
+  if (!from || !to || from.gone || to.gone || from === to) {
     return;
   }
   let side = 1;
   if (Math.random() < 0.5) {
     side = -1;
   }
-  graph.particles.push({ from, to, time: 0, life: 1.4 + Math.random() * 0.4, good: shipment.good, quality: shipment.quality, bend: (Math.random() * 0.4 + 0.1) * side });
+  const life = Math.min(LONGEST_TRIP_SECONDS, Math.max(SHORTEST_TRIP_SECONDS, seconds));
+  graph.particles.push({ from, to, time: 0, life, good: truck.goods[0], quality: null, bend: (Math.random() * 0.4 + 0.1) * side });
 }
 
 /**
@@ -257,7 +293,7 @@ export function drawGraph() {
   }
   context.setTransform(graph.ratio, 0, 0, graph.ratio, 0, 0);
   context.clearRect(0, 0, graph.width, graph.height);
-  const related = relatedIds(app.selected);
+  const related = relatedIds(selectedOnGraph());
   /**
    * Whether a node is outside the selection's neighbourhood (drawn faint).
    *
@@ -300,7 +336,7 @@ function drawEdges(related) {
     const to = positionOf(edge.b);
     let alpha = baseAlpha[edge.type];
     if (related) {
-      const focus = related.has(edge.a.id) && related.has(edge.b.id) && (edge.a === app.selected || edge.b === app.selected);
+      const focus = related.has(edge.a.id) && related.has(edge.b.id) && (edge.a === selectedOnGraph() || edge.b === selectedOnGraph());
       if (focus) {
         alpha = Math.min(1, alpha * 2.4);
       } else {
@@ -396,7 +432,7 @@ function nodeCaption(node) {
   if (node.kind === 'residence') {
     sub = `${qualityLabel(node.quality)}, ${Math.round(node.condition * 100)}%`;
     if (node.tenure !== 'own') {
-      sub += `, ${priceText(node.price)} a round`;
+      sub += `, ${priceText(node.price)} a day`;
     }
     if (node.quality === 'poor') {
       warn = 'run down';
@@ -451,7 +487,7 @@ function drawNode(node, dimmed, small) {
     context.setLineDash([4, 3]);
   }
   context.lineWidth = 1.6;
-  if (node === app.selected) {
+  if (node === selectedOnGraph()) {
     context.lineWidth = 3;
   }
   context.beginPath();
@@ -627,7 +663,7 @@ function drawHousehold(household, dimmed) {
     context.strokeStyle = colors.ink;
   }
   context.lineWidth = 1.6;
-  if (household === app.selected) {
+  if (household === selectedOnGraph()) {
     context.lineWidth = 3;
   }
   context.beginPath();

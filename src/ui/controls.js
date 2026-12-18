@@ -1,12 +1,15 @@
-// controls.js: The top bar (play and pause, speed, the round, the town's key numbers), the tabs, and the tool palette
-// docked beside the map: open a business, build homes, shocks, find anything, the town picker and debug actions. Each
-// tool opens a small panel (a flyout) next to the palette.
+// controls.js: The top bar (play and pause, the speeds, the street's time of day, the town's day and how far through
+// it the town is, the town's key numbers), the tabs, and the tool palette docked beside the map: open a business,
+// build homes, shocks, find anything, the town picker and the debug tool (debug actions, the frame rate, and a big
+// synthetic town to measure it on). Each tool opens a small panel (a flyout) next to the palette. On the page the
+// economy's rounds are called days.
 
 import {
   BUSINESS_TYPES, HOME_TYPES, NEED_BY_KEY, QUALITY_KEYS, STARTING_TOWNS, actions, buildCost, businesses,
-  unitSpecAmounts, households, outOfWorkCount, people, reviewsLeftInRound, townMoney, typeQualities,
+  unitSpecAmounts, households, outOfWorkCount, people, roundProgress, townMoney, typeQualities,
 } from '../engine/index.js';
-import { app } from './state.js';
+import { VERY_FAST, app, streetsRunning } from './state.js';
+import { clockText } from './street-view.js';
 import { money, percentText, priceText, qualityName } from './format.js';
 import { isVisible } from './relations.js';
 import { outsideMarketHtml, setHtml } from './panels.js';
@@ -17,6 +20,7 @@ const MOST_BUSINESSES = 15;
 
 const hooks = {
   onReset: null,
+  onSynthetic: null,
   onBuilt: null,
   onAction: null,
   onView: null,
@@ -37,6 +41,7 @@ function element(selector) {
  *
  * @param {object} options - what the controls call back
  * @param {function(): void} options.onReset - start over with the chosen town
+ * @param {function(number): void} options.onSynthetic - start over with a synthetic town of about this many people
  * @param {function(object): void} options.onBuilt - a business opened or homes built (to select and pan to)
  * @param {function(): void} options.onAction - after any action (to refresh the news and buttons)
  * @param {function(string): void} options.onView - a tab was chosen
@@ -44,6 +49,7 @@ function element(selector) {
  */
 export function initControls(options) {
   hooks.onReset = options.onReset;
+  hooks.onSynthetic = options.onSynthetic;
   hooks.onBuilt = options.onBuilt;
   hooks.onAction = options.onAction;
   hooks.onView = options.onView;
@@ -61,7 +67,7 @@ export function initControls(options) {
 // ----- Top bar ----------------------------------------------------------------------------------------------------------
 
 /**
- * Sets up play and pause and the speed buttons (1×, 4×, 16×, 60× the standard speed, and fast).
+ * Sets up play and pause and the speed buttons (½×, 1× and 3× the standard speed, and Very fast).
  *
  * @returns {void}
  */
@@ -89,12 +95,12 @@ function initClock() {
 /**
  * Sets the speed and shows which speed button is pressed.
  *
- * @param {string|number} speed - '1', '4', '16', '60' (multiples of the standard speed) or 'fast'
+ * @param {string|number} speed - '0.5', '1', '3' (multiples of the standard speed) or 'veryFast'
  * @returns {void}
  */
 export function setSpeed(speed) {
-  if (String(speed) === 'fast') {
-    app.speed = 'fast';
+  if (String(speed) === VERY_FAST) {
+    app.speed = VERY_FAST;
   } else {
     app.speed = Number(speed);
   }
@@ -104,26 +110,37 @@ export function setSpeed(speed) {
 }
 
 /**
- * Shows the round in the top bar, and how far through its reviews it is (every frame, as the reviews run).
+ * Puts text into an element, only if it changed (the top bar is redrawn every frame).
+ *
+ * @param {string} selector - the element's CSS selector
+ * @param {string} text - the text
+ * @returns {void}
+ */
+function setText(selector, text) {
+  const target = element(selector);
+  if (target.textContent !== text) {
+    target.textContent = text;
+  }
+}
+
+/**
+ * Shows the street's time of day, the town's day (a round, on the page) and how far through it the town is, every
+ * frame; at Very fast, that the streets are paused.
  *
  * @returns {void}
  */
 export function renderClock() {
   const town = app.town;
-  const round = `Round ${town.round}`;
-  const roundElement = element('#s-round');
-  if (roundElement.textContent !== round) {
-    roundElement.textContent = round;
+  const running = streetsRunning();
+  setText('#s-time', clockText(app.streetTime));
+  let timeNote = 'on the streets';
+  if (!running) {
+    timeNote = 'streets paused';
   }
-  let done = 100;
-  if (town.queue && town.queue.ids.length) {
-    done = Math.round(100 * (1 - reviewsLeftInRound(town) / town.queue.ids.length));
-  }
-  const progress = `${done}% done`;
-  const progressElement = element('#s-progress');
-  if (progressElement.textContent !== progress) {
-    progressElement.textContent = progress;
-  }
+  setText('#s-time-note', timeNote);
+  setText('#s-round', `Day ${town.round}`);
+  setText('#s-progress', `${Math.round(100 * roundProgress(town))}% done`);
+  element('#street-paused').hidden = running;
 }
 
 /**
@@ -445,7 +462,7 @@ function describeBuild() {
   const typeKey = element('#build-type').value;
   const quality = element('#build-quality').value;
   const homeType = HOME_TYPES[typeKey];
-  const sentences = [`The building: ${money(homeType.buildCost[quality])} to build and ${priceText(homeType.upkeep[quality])} a round upkeep.`];
+  const sentences = [`The building: ${money(homeType.buildCost[quality])} to build and ${priceText(homeType.upkeep[quality])} a day upkeep.`];
   for (const unitKind of homeType.units) {
     const uses = unitSpecAmounts(unitKind, quality);
     const useText = Object.keys(uses).map(key => `${NEED_BY_KEY[key].icon || ''} ${uses[key]}`).join(' and ');
@@ -453,7 +470,7 @@ function describeBuild() {
     if (homeType.homes > 1) {
       who = `Each ${unitKind.bedrooms}-bedroom flat`;
     }
-    sentences.push(`${who}: ${useText} units a round of bills for its tenants.`);
+    sentences.push(`${who}: ${useText} units a day of bills for its tenants.`);
   }
   element('#build-note').textContent = sentences.join(' ');
 }
@@ -561,11 +578,22 @@ export function syncFind() {
 }
 
 /**
- * Sets up the debug actions on the selected business: force it closed, or bring in a worker.
+ * Sets up the debug tool: the actions on the selected business (force it closed, or bring in a worker), and loading a
+ * synthetic town of a chosen size. Building a big one takes a few seconds, so the note says so first.
  *
  * @returns {void}
  */
 function initDebugTool() {
+  element('#a-synthetic').addEventListener('click', function () {
+    const size = Number(element('#synthetic-size').value);
+    const note = element('#synthetic-note');
+    note.textContent = `Building a town of about ${size.toLocaleString('en')} people…`;
+    // let the note show before the page is busy building
+    setTimeout(function () {
+      hooks.onSynthetic(size);
+      note.textContent = `Loaded a synthetic town of ${people(app.town).length.toLocaleString('en')} people. Start over from the Town tool to go back.`;
+    }, 50);
+  });
   for (const button of document.querySelectorAll('#fly-debug [data-debug]')) {
     button.addEventListener('click', function () {
       const selected = app.selected;
@@ -580,7 +608,8 @@ function initDebugTool() {
 }
 
 /**
- * Draws the debug flyout (when open): which business the actions apply to, and the outside market's inertia.
+ * Draws the debug flyout (when open): the frame rate, which business the actions apply to, and the outside market's
+ * inertia.
  *
  * @returns {void}
  */
@@ -589,6 +618,13 @@ export function renderDebugTool() {
   if (flyout.hidden) {
     return;
   }
+  let speedText = `${app.speed}×`;
+  if (app.speed === 0.5) {
+    speedText = '½×';
+  } else if (!streetsRunning()) {
+    speedText = 'Very fast';
+  }
+  setText('#debug-fps', `${Math.round(app.fps)} frames a second · ${app.frameWorkMs.toFixed(1)} ms of work a frame · ${people(app.town).length.toLocaleString('en')} people · ${speedText}`);
   const selected = app.selected;
   const isBusiness = Boolean(selected && selected.kind === 'firm' && selected.open);
   let target = 'Select an open business on the map to use these.';

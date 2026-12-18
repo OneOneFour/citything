@@ -1,22 +1,33 @@
-import { SETTINGS } from '../engine/index.js';
-// state.js: What the page's modules share: the town being simulated, what is selected, the speed, which tab is showing
-// and the colours read from the page's CSS tokens. Every module reads app.town rather than keeping its own copy, so
-// starting over swaps the town everywhere at once.
+// state.js: What the page's modules share: the town being simulated, what is selected, the speed, the moment of the
+// street day being drawn, who the map follows, which tab is showing and the colours read from the page's CSS tokens.
+// Every module reads app.town rather than keeping its own copy, so starting over swaps the town everywhere at once.
+
+/** The Very fast speed: the economy alone, as fast as it can, with the streets paused. */
+export const VERY_FAST = 'veryFast';
 
 export const app = {
   /** @type {Town|null} the simulation state */
   town: null,
-  /** @type {object|null} the selected node: a business, home, household or the outside world */
+  /** @type {object|null} the selected node: a business, home, household, person or the outside world */
   selected: null,
   /** whether the town is running */
   playing: true,
-  /** how fast the town runs: a multiple of the standard speed, or 'fast' (whole rounds, as many as each frame has time
-   * for) */
+  /** how fast the town runs: a multiple of the standard speed (0.5, 1 or 3: street minutes a real second, times
+   * street.minutesPerSecond), or VERY_FAST */
   speed: 1,
+  /** the moment of the street day being drawn, in street minutes since the town began: the street clock plus the
+   * fraction of a minute the loop owes it, so movers glide between whole-minute steps */
+  streetTime: 0,
+  /** @type {string|null} the id of the person the map keeps centred, or null */
+  following: null,
+  /** the frame rate, averaged over about the last second (the debug tool shows it) */
+  fps: 0,
+  /** the average time each frame spent running the town and drawing, in milliseconds, over the same second */
+  frameWorkMs: 0,
   /** 'map', 'graph', 'prices', 'numbers' or 'how' */
   view: 'map',
-  /** the tab showing in the inspector card, by kind of card ('business', 'household', 'home'), so the next card of the
-   * same kind opens on the same tab; kept while the page is open */
+  /** the tab showing in the inspector card, by kind of card ('business', 'household', 'home', 'person'), so the next
+   * card of the same kind opens on the same tab; kept while the page is open */
   inspectorTabs: {},
   /** colours from the CSS tokens on :root, by token name without the leading -- */
   colors: {},
@@ -30,27 +41,17 @@ const COLOR_TOKENS = [
   'c-wages', 'c-spend', 'c-rent', 'c-fees', 'c-exports', 'c-leak', 'c-dividends', 'c-supplies', 'c-move',
   'map-land', 'map-land-alt', 'map-road', 'map-road-edge', 'map-road-line', 'map-water', 'map-water-edge', 'map-forest',
   'map-tree', 'map-field', 'map-field-alt', 'map-building', 'map-building-edge', 'map-home', 'map-home-edge', 'map-label',
-  'map-label-halo', 'map-select', 'map-rural-yard',
+  'map-label-halo', 'map-select', 'map-rural-yard', 'map-night',
   'person-towork', 'person-working', 'person-lunch', 'person-shopping', 'person-walking', 'person-home', 'person-edge',
 ];
 
-// Until stage 2 brings the street clock, a round lasts economy.roundStreetMinutes real seconds at the standard speed
-// (one street minute a real second): 2 minutes a round at 1×, and the speed buttons are multiples of it.
-export const ROUND_SECONDS = SETTINGS.economy.roundStreetMinutes;
-
-/** Roughly how many rounds a real second "fast" runs, for deciding how many moving goods to show. */
-const FAST_ROUNDS_A_SECOND = 30;
-
 /**
- * How many rounds pass in a real second at the chosen speed.
+ * Whether the streets are running: false at the Very fast speed, when the economy runs alone and nobody moves.
  *
- * @returns {number} rounds a second (1/120 at the standard speed)
+ * @returns {boolean} true at ½×, 1× and 3×
  */
-export function roundsPerSecond() {
-  if (app.speed === 'fast') {
-    return FAST_ROUNDS_A_SECOND;
-  }
-  return app.speed / ROUND_SECONDS;
+export function streetsRunning() {
+  return app.speed !== VERY_FAST;
 }
 
 /**

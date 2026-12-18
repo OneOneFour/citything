@@ -1,13 +1,22 @@
 // main.js: The page's entry point (build.js bundles from here). Starts a town, wires the views to the selection, and
-// runs the loop: the economy's reviews run from its queue at a steady rate (a round's reviews spread over ROUND_SECONDS
-// real seconds at the standard speed, faster at the other speeds), the active view draws every frame, and the
-// numbers, card and panels refresh four times a second. "Fast" runs whole rounds, as many as fit in each frame.
+// runs the loop. Each frame the street clock is owed the real time since the last frame × the speed ×
+// street.minutesPerSecond street minutes; advanceStreet runs the whole ones (the movers and the economy's share of
+// reviews), and the fraction left over is kept for drawing, so movers glide between minutes. At 1× a street minute
+// passes each real second: a street day takes 24 real minutes and one of the town's days (a round, 120 street minutes)
+// 2; at 3×, 8 minutes and 40 seconds. At Very fast the economy runs alone (runEconomyOnly) for as long as each frame
+// allows and the streets are paused. The active view draws every frame, and the numbers, card and panels refresh four
+// times a second.
 
-import { actions, createTown, reviewsLeftInRound, roundFinished, runReviews, runRound } from '../engine/index.js';
-import { ROUND_SECONDS, app, readColors } from './state.js';
+import {
+  SETTINGS, actions, advanceStreet, createTown, reviewsLeftInRound, roundFinished, runEconomyOnly, runReviews,
+  runRound, streetOf, trucksToday,
+} from '../engine/index.js';
+import { createSyntheticTown } from '../engine/synthetic-town.js';
+import { app, readColors, streetsRunning } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
-  anchorRect, cameraVersion, drawMap, frameVillage, initMap, isFramed, panToNode, resetMapView, updateMap, zoomBy,
+  anchorRect, cameraVersion, drawMap, drawnPeople, drawnTrucks, frameVillage, initMap, isFramed, panToNode,
+  resetMapView, updateMap, zoomBy,
 } from './map.js';
 import { drawGraph, graphAnchorRect, graphVersion, initGraph, resetGraph, spawnGraphGood, updateGraph } from './graph.js';
 import { initCard, isBottomSheet, positionCard, refreshCard, showCard } from './card.js';
@@ -16,12 +25,16 @@ import {
   updateButtons,
 } from './controls.js';
 import { initRecipeBook, renderChart, renderLog, renderPriceBoard, renderRecipes, renderSettings } from './panels.js';
-import { isVisible } from './relations.js';
+import { isSelectable } from './relations.js';
 
 // how often the numbers, the card and the panels refresh, in seconds
 const REFRESH_SECONDS = 0.25;
-// at "fast", how long each frame may spend running rounds, in milliseconds (the rest of a 60 Hz frame is for drawing)
-const FAST_FRAME_BUDGET_MS = 12;
+// at Very fast, how long each frame may spend running reviews, in milliseconds (the rest of a 60 Hz frame is for
+// drawing), and how many reviews to run between looks at the clock
+const VERY_FAST_FRAME_BUDGET_MS = 12;
+const VERY_FAST_CHUNK = 25;
+// the frame rate is averaged over this many seconds
+const FPS_SECONDS = 1;
 
 const loop = {
   last: 0,
@@ -29,8 +42,14 @@ const loop = {
   seenCamera: -1,
   seenGraph: -1,
   seenNodes: -1,
-  // reviews owed to the queue: real time × the review rate, run as whole reviews
-  reviewsOwed: 0,
+  // street minutes owed to the street clock: real time × the speed × street.minutesPerSecond, run as whole minutes
+  minutesOwed: 0,
+  // the street time drawn last frame, so trucks that set off since can send a moving good along the graph
+  lastDrawnTime: 0,
+  // the frame rate: frames and work time since the last reading, and when it began
+  fpsFrames: 0,
+  fpsWorkMs: 0,
+  fpsSince: 0,
 };
 
 /**
@@ -48,15 +67,52 @@ function inWorkspace() {
  * @returns {void}
  */
 function startOver() {
-  app.town = createTown(Math.floor(Math.random() * 1e6), chosenTown());
-  // the first round runs at once, so every card has a round of figures to show
+  useTown(createTown(Math.floor(Math.random() * 1e6), chosenTown()));
+}
+
+/**
+ * Starts over with a synthetic town of about some number of people (src/engine/synthetic-town.js), for measuring the
+ * frame rate in a big town (the debug tool).
+ *
+ * @param {number} size - about how many people
+ * @returns {void}
+ */
+function loadSyntheticTown(size) {
+  useTown(createSyntheticTown(Math.floor(Math.random() * 1e6), size));
+}
+
+/**
+ * Makes a town the one on the page: runs its first round at once (so every card has a day of figures to show), and
+ * resets the views, the selection and the following.
+ *
+ * @param {Town} town - the new town
+ * @returns {void}
+ */
+function useTown(town) {
+  app.town = town;
   runRound(app.town);
-  loop.reviewsOwed = 0;
+  loop.minutesOwed = 0;
+  app.streetTime = streetOf(app.town).minute;
+  loop.lastDrawnTime = app.streetTime;
+  app.following = null;
   resetMapView();
   resetGraph();
   selectNode(null);
   syncFind();
   refreshPanels();
+}
+
+/**
+ * Moves the street on by some whole street minutes at once (for the smoke test and the browser console: to reach a
+ * busy time of day, or the next of the town's days).
+ *
+ * @param {number} minutes - street minutes
+ * @returns {void}
+ */
+function skipStreet(minutes) {
+  advanceStreet(app.town, minutes);
+  app.streetTime = streetOf(app.town).minute + loop.minutesOwed;
+  loop.lastDrawnTime = app.streetTime;
 }
 
 /**
@@ -141,7 +197,7 @@ function refreshPanels() {
   renderStats();
   renderLog();
   updateButtons();
-  if (app.selected && !isVisible(app.selected)) {
+  if (app.selected && !isSelectable(app.selected)) {
     selectNode(null);
   }
   if (inWorkspace() && refreshCard()) {
@@ -163,68 +219,98 @@ function refreshPanels() {
 }
 
 /**
- * How many reviews a round has: the current queue's length, or (before the first) one per node.
- *
- * @returns {number} reviews in a round
- */
-function reviewsPerRound() {
-  const town = app.town;
-  if (town.queue) {
-    return town.queue.ids.length;
-  }
-  return town.nodes.length;
-}
-
-/**
- * Runs the economy's reviews for the real time since the last frame at the chosen speed: a round's reviews spread over
- * ROUND_SECONDS at the standard speed (at "fast", whole rounds for as long as the frame allows), and sends a finished
- * round's shipments to the graph as moving goods.
+ * Runs the town for the real time since the last frame at the chosen speed: the street clock's whole minutes owed (at
+ * Very fast, the economy's reviews alone for as long as the frame allows), then sets the moment to draw.
  *
  * @param {number} seconds - real time since the last frame
  * @returns {void}
  */
-function runEconomy(seconds) {
-  if (!app.playing) {
+function runTown(seconds) {
+  const town = app.town;
+  if (app.playing && !streetsRunning()) {
+    const started = performance.now();
+    while (performance.now() - started < VERY_FAST_FRAME_BUDGET_MS) {
+      runEconomyOnly(town, VERY_FAST_CHUNK);
+    }
+    loop.minutesOwed = 0;
+  } else if (app.playing) {
+    loop.minutesOwed += seconds * app.speed * SETTINGS.street.minutesPerSecond;
+    const whole = Math.floor(loop.minutesOwed);
+    loop.minutesOwed -= whole;
+    if (whole > 0) {
+      advanceStreet(town, whole);
+    }
+  }
+  app.streetTime = streetOf(town).minute + loop.minutesOwed;
+}
+
+/**
+ * Sends a moving good along the graph for every truck that set off since the last frame, from its seller to its buyer
+ * (the road out is the outside world), lasting as long as its drive at this speed.
+ *
+ * @returns {void}
+ */
+function sendTrucksToGraph() {
+  const from = loop.lastDrawnTime;
+  const to = app.streetTime;
+  loop.lastDrawnTime = to;
+  if (!streetsRunning() || to <= from) {
     return;
   }
-  const roundBefore = app.town.round;
-  if (app.speed === 'fast') {
-    const started = performance.now();
-    while (performance.now() - started < FAST_FRAME_BUDGET_MS) {
-      runRound(app.town);
+  const minutesPerSecond = app.speed * SETTINGS.street.minutesPerSecond;
+  for (const truck of trucksToday(app.town)) {
+    if (truck.setOffAt >= from && truck.setOffAt < to) {
+      spawnGraphGood(truck, (truck.arriveAt - truck.setOffAt) / minutesPerSecond);
     }
-    loop.reviewsOwed = 0;
-  } else {
-    loop.reviewsOwed += seconds * app.speed * reviewsPerRound() / ROUND_SECONDS;
-    const whole = Math.floor(loop.reviewsOwed);
-    loop.reviewsOwed -= whole;
-    runReviews(app.town, whole);
-  }
-  // goods move only on the graph tab; on the map, trucks come with stage 2
-  if (app.town.round !== roundBefore && app.view === 'graph') {
-    for (const shipment of app.town.lastRoundGoods || []) spawnGraphGood(shipment);
   }
 }
 
 /**
- * One frame: run the economy, draw the active view, keep the card next to its building, and refresh the numbers every
- * REFRESH_SECONDS.
+ * Counts a frame for the frame rate, and every FPS_SECONDS works out the average frames a second and work a frame.
+ *
+ * @param {number} now - the frame's time, in milliseconds
+ * @param {number} workMs - how long this frame spent running the town and drawing
+ * @returns {void}
+ */
+function countFrame(now, workMs) {
+  loop.fpsFrames++;
+  loop.fpsWorkMs += workMs;
+  const elapsed = (now - loop.fpsSince) / 1000;
+  if (elapsed >= FPS_SECONDS) {
+    app.fps = loop.fpsFrames / elapsed;
+    app.frameWorkMs = loop.fpsWorkMs / loop.fpsFrames;
+    loop.fpsFrames = 0;
+    loop.fpsWorkMs = 0;
+    loop.fpsSince = now;
+  }
+}
+
+/**
+ * One frame: run the town, draw the active view, keep the card next to its building (or person), and refresh the
+ * numbers every REFRESH_SECONDS.
  *
  * @param {number} now - the frame's time, in milliseconds
  * @returns {void}
  */
 function frame(now) {
+  const workStarted = performance.now();
   const seconds = Math.min(0.1, (now - loop.last) / 1000);
   loop.last = now;
-  runEconomy(seconds);
+  runTown(seconds);
   renderClock();
+  if (app.view === 'graph') {
+    sendTrucksToGraph();
+  } else {
+    loop.lastDrawnTime = app.streetTime;
+  }
   if (app.view === 'map') {
     if (!isFramed()) {
       frameVillage();
     }
     updateMap(seconds);
     drawMap();
-    if (cameraVersion() !== loop.seenCamera) {
+    // a selected person moves, so their card follows them
+    if (cameraVersion() !== loop.seenCamera || (app.selected && app.selected.kind === 'person')) {
       loop.seenCamera = cameraVersion();
       positionCard();
     }
@@ -241,6 +327,7 @@ function frame(now) {
     loop.sinceRefresh = 0;
     refreshPanels();
   }
+  countFrame(now, performance.now() - workStarted);
   requestAnimationFrame(frame);
 }
 
@@ -280,6 +367,7 @@ function start() {
   initCard({ element: document.querySelector('#card'), anchorOf: cardAnchor, boundsOf: cardBounds, afterAction: refreshPanels });
   initControls({
     onReset: startOver,
+    onSynthetic: loadSyntheticTown,
     onBuilt: node => selectNode(node, { pan: true }),
     onAction: refreshPanels,
     onView: onViewChange,
@@ -293,10 +381,15 @@ function start() {
   window.addEventListener('resize', positionCard);
   // for the smoke test and the browser console: the page's state, where a node is on the screen, and the actions
   // (debug ones too, such as actions.changeQuality(app.town, businessId, 'good'))
-  window.tinyTown = { app, anchorRect, selectNode, setSpeed, runReviews, runRound, roundFinished, reviewsLeftInRound, actions };
+  // (the street: skipStreet(minutes) moves it on at once; drawnPeople() lists the walkers drawn in the last frame)
+  window.tinyTown = {
+    app, anchorRect, selectNode, setSpeed, runReviews, runRound, roundFinished, reviewsLeftInRound, actions, skipStreet,
+    drawnPeople, drawnTrucks, loadSyntheticTown, zoomBy, frameVillage, showView,
+  };
   startOver();
   requestAnimationFrame(function (time) {
     loop.last = time;
+    loop.fpsSince = time;
     frame(time);
   });
 }
