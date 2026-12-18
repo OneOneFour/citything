@@ -1064,8 +1064,12 @@ export function changeQuality(town, business, quality) {
     }
     line.qualityChangeLoss = { day: town.day, clock: town.clock, from: oldQuality, to: quality, parts: thrown.parts };
     for (const part of thrown.parts) {
-      const words = [roundForText(part.units), qualityLabel(part.quality), GOODS[part.good].label.toLowerCase()];
-      thrownTexts.push(words.filter(Boolean).join(' '));
+      let unit = GOODS[part.good].unit + 's';
+      if (part.units === 1) {
+        unit = GOODS[part.good].unit;
+      }
+      const what = [qualityLabel(part.quality), GOODS[part.good].label.toLowerCase()].filter(Boolean).join(' ');
+      thrownTexts.push(`${roundForText(part.units)} ${unit} of ${what}`);
     }
   }
   business.quality = quality;
