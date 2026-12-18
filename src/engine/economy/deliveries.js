@@ -25,14 +25,15 @@
 
 import { SETTINGS, isExporter, isMaterial, isStorable, isUtilityGood, materialOf, productOf, recipeOf, storageCap }
   from '../core/config.js';
-import { isUtility, linesMaking, productionLines } from '../core/queries.js';
+import { isUtility, linesMaking, productionLines, staffOf } from '../core/queries.js';
 import { pay, sell, trade } from '../core/ledger.js';
 import { exportPrice, importPrice } from './market.js';
-import { addUnits, dropEmpty, goodsHeld, setUnits, stockKey, unitsHeld } from './inventory.js';
+import { addUnits, dropEmpty, goodTotal, goodsHeld, setUnits, stockKey, unitsHeld } from './inventory.js';
 import { capInputStock, currentStock, dayTarget } from './production.js';
 import { closeStall, endStall, makingToday, settleMaking } from './making.js';
 import { OUTSIDE_PLACE } from '../world/routes.js';
-import { coverAfterCalm, coverAfterShortage, coverUnits, drawCoverDays, unitsToReachCover } from './cover.js';
+import { hashText } from '../core/util.js';
+import { coverAfterCalmDay, coverAfterShortage, coverUnits, drawCoverDays, unitsToReachCover } from './cover.js';
 
 // minutes in a game day
 const MINUTES_A_DAY = 1440;
@@ -89,27 +90,72 @@ export function deliveriesOf(town) {
  */
 export function coverDaysOf(line) {
   if (line.coverDays === undefined || line.coverDays === null) {
-    line.coverBase = drawCoverDays(SETTINGS.deliveries.cover, 'cover|' + line.id);
-    line.coverDays = line.coverBase;
+    line.coverDays = drawCoverDays(SETTINGS.deliveries.cover, 'cover|' + line.id);
   }
   return line.coverDays;
 }
 
 /**
- * Moves a line's input cover after its day: up riseAfterShortage after a day with a stall or a short delivery (at most
- * cover.most), otherwise down a day's share of fallPerWeek, never below the days it drew (cover.fallsTo "drawn").
+ * Moves a line's input cover after its day (it runs once a day, at the rollover): up riseAfterShortage after a day
+ * with a stall or a short delivery (never past cover.most), otherwise eased back a day's share of fallPerWeek (never
+ * below cover.from).
  *
  * @param {ProductionLine} line - the production line
- * @param {boolean} trouble - whether today had a stall or a short delivery
+ * @param {boolean} shortage - whether today had a stall or a short delivery
  * @returns {void}
  */
-function coverAfterDay(line, trouble) {
+function coverAfterDay(line, shortage) {
   const cover = SETTINGS.deliveries.cover;
   const days = coverDaysOf(line);
-  if (trouble) {
+  if (shortage) {
     line.coverDays = coverAfterShortage(days, cover);
   } else {
-    line.coverDays = coverAfterCalm(days, line.coverBase, cover, 1);
+    line.coverDays = coverAfterCalmDay(days, cover);
+  }
+}
+
+/**
+ * A starting town's line begins part stocked with its inputs, the way households' pantries start part full (a town
+ * that has been going a while has stock in hand; without it every line would wait on day 1 for its first vans, the
+ * outside world's leaving the road out hours after the order). For each storable input of its recipe (each material
+ * ingredient at its quality, and oil), a share of its input cover between deliveries.start.shareFrom and .shareTo
+ * (fixed by the line's id, so lines don't all run low together) × the use of a day's work by its staff (each making
+ * 1 ÷ labour units a day, never past maxOutput), in whole units, never past its storage cap. The stock is given, not
+ * bought, as pantries are.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the line (with its staff)
+ * @returns {void}
+ */
+export function stockNewLine(town, line) {
+  const recipe = recipeOf(line);
+  const start = SETTINGS.deliveries.start;
+  const fraction = (hashText('input stock|' + line.id) % 1000) / 1000;
+  const share = start.shareFrom + fraction * (start.shareTo - start.shareFrom);
+  const staff = staffOf(town, line).length;
+  if (!staff || !(recipe.labour > 0)) {
+    return;
+  }
+  const unitsADay = Math.min(line.profile.maxOutput, staff / recipe.labour);
+  const days = share * coverDaysOf(line);
+  const inputs = [];
+  for (const ingredient of recipe.ingredients) {
+    if (isMaterial(ingredient.good)) {
+      inputs.push({ good: ingredient.good, quality: ingredient.quality, perUnit: ingredient.amount });
+    }
+  }
+  for (const good in recipe.inputs) {
+    if (!isMaterial(good) && !isUtilityGood(good) && isStorable(good)) {
+      inputs.push({ good, quality: null, perUnit: recipe.inputs[good] });
+    }
+  }
+  for (const input of inputs) {
+    const units = Math.round(days * unitsADay * input.perUnit);
+    const room = storageCap(line.profile, input.good) - goodTotal(line.inputStock, input.good);
+    const given = Math.max(0, Math.min(units, room));
+    if (given > 0) {
+      addUnits(line.inputStock, input.good, input.quality, given);
+    }
   }
 }
 

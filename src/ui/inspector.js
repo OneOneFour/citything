@@ -14,7 +14,7 @@ import {
   HOME_TYPES, residentOf, unitName, unitOf, unitRent,
   sellsFromStock, cooksToOrder, serviceCapacity, lineVisitors, tripOf, plansOf, pantryCap,
   stockByQualityAt, listByQuality, goodsHeld, goodTotal, inventoryTotal, deliveriesFor, coverDaysOf,
-  stalledMinutes, deliveriesOf, daysText, STOCKPILED_GOODS, stockpileRuleOf,
+  stalledMinutes, deliveriesOf, daysText, STOCKPILED_GOODS, stockpileRuleOf, outsideMarketIndex, outsideNeglectChance,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -1648,10 +1648,8 @@ function lineDeliveries(line) {
       const days = goodTotal(line.inputStock, good) / plannedUse[good];
       onHand.push(`${goodIcon(good)} ${shortNumber(days)} days of ${GOODS[good].label.toLowerCase()} on hand`);
     }
-    let coverNote = '';
-    if (cover > (line.coverBase || cover) + 0.05) {
-      coverNote = ` (it started at ${shortNumber(line.coverBase)}: up after a stall or a short delivery, easing back while deliveries come in full)`;
-    }
+    const coverRule = SETTINGS.deliveries.cover;
+    const coverNote = ` (up ${shortNumber(coverRule.riseAfterShortage)} after a day with a stall or a short delivery, easing back towards ${shortNumber(coverRule.from)} on calm days)`;
     parts.push(`<p class="facts">Aims to keep <b>${shortNumber(cover)} days</b> of inputs${coverNote}, up to its storage cap. ${onHand.join(' · ')}</p>`);
     const stalls = [...(line.stallsT || [])];
     if (line.stalledSince !== null && line.stalledSince !== undefined && line.plannedDay === town.day) {
@@ -2385,7 +2383,9 @@ function basicNeedBars(household, basics) {
         where = `${link(home.id)} ${unitName(home, unit).toLowerCase()}`;
       }
       let note = `${where}, ${qualityName(unit.quality)}, ${priceText(unitRent(home, unit))}`;
-      if (home.tenure === 'own') {
+      if (home.gone) {
+        note = `sleeping rough where ${home.name} stood: takes a home when one is free, leaves when the money runs out`;
+      } else if (home.tenure === 'own') {
         note = `own house, ${qualityName(unit.quality)}`;
       }
       html += needBar(goodIconWithMark(need.goods[0] || 'shelter', unit.quality), need.label, basicLevel(entry), note);
@@ -2476,9 +2476,9 @@ function membersBlock(household) {
 }
 
 /**
- * How much of each stockpiled good a person likes to keep at home (their stockpiling preference, step 2c-4a), and why it
- * last rose: "likes to keep 2.5 days of food at home (up on day 12: Market Hall was sold out)". When they do the run,
- * it sets how far they top the stock up.
+ * How much of each stockpiled good a person likes to keep at home (their stockpiling preference, step 2c-4a), and when
+ * it last rose: "likes to keep 2.5 days of food at home (last up on day 12, after a sell-out or going short)". When
+ * they do the run, it sets how far they top the stock up.
  *
  * @param {Person} person - the person
  * @returns {string} the HTML
@@ -2488,8 +2488,8 @@ function stockpileText(person) {
   for (const good in person.stockpiles || {}) {
     const preference = person.stockpiles[good];
     let why = '';
-    if (preference.raisedDay != null && preference.why) {
-      why = ` (up on day ${preference.raisedDay}: ${preference.why})`;
+    if (preference.raisedDay !== null && preference.raisedDay !== undefined) {
+      why = ` (last up on day ${preference.raisedDay}, after a sell-out or going short; easing back on calm days)`;
     }
     parts.push(`likes to keep <b>${daysText(preference.days)}</b> of ${stockpileRuleOf(good).phrase} at home${why}`);
   }
@@ -2872,7 +2872,7 @@ function renderHome(home) {
   if (!home.gone) {
     demolishButton = `<p class="debug"><button data-dbg="demolish" data-id="${home.id}">Debug: demolish (residents rehouse at once)</button></p>`;
   }
-  const below = home.units.filter(unit => qualityIndex(unit.quality) < qualityIndex(home.quality));
+  const below = home.units.filter(unit => qualityIndex(unit.quality) < qualityIndex(home.built));
   let belowText = '';
   if (below.length) {
     belowText = ` <small class="bad-text">▾ ${flatsText(below.length)} below</small>`;
@@ -2925,15 +2925,17 @@ function renderHome(home) {
   }
   const [tone, text] = homeStatus(home);
   let landlordName = nameOf(home.landlord);
+  let outsideLandlordLine = '';
   if (home.landlord === 'world') {
     landlordName = '🌍 outside';
+    outsideLandlordLine = outsideLandlordStatus(home);
   }
   return tabbedCard('home', header, [
     {
       key: 'overview',
       label: 'Overview',
       render: function () {
-        return keyNumbers + statusLine(tone, `${occupancyText} ${text}`) + decisionList(home);
+        return keyNumbers + outsideLandlordLine + statusLine(tone, `${occupancyText} ${text}`) + decisionList(home);
       },
     },
     {
@@ -2952,6 +2954,41 @@ function renderHome(home) {
       },
     },
   ]);
+}
+
+/**
+ * How the outside world's market looks, in a word, by its average price index: weak (below 0.97), strong (above 1.03)
+ * or steady.
+ *
+ * @param {number} index - the average outside price index (1 is normal)
+ * @returns {string} 'weak', 'strong' or 'steady'
+ */
+function outsideMarketWord(index) {
+  if (index < 0.97) {
+    return 'weak';
+  }
+  if (index > 1.03) {
+    return 'strong';
+  }
+  return 'steady';
+}
+
+/**
+ * An outside-owned building's landlord this month, in plain words: keeping it up, or letting it go, with this month's
+ * chance and how the outside market looks. "Landlord from out of town: letting it go this month (the outside market is
+ * weak: a 23% chance a month)".
+ *
+ * @param {Home} home - a building whose landlord is the outside world
+ * @returns {string} the HTML (a status line)
+ */
+function outsideLandlordStatus(home) {
+  const town = app.town;
+  const market = outsideMarketWord(outsideMarketIndex(town));
+  const chance = percentText(outsideNeglectChance(town));
+  if (home.neglected) {
+    return statusLine('bad', `Landlord from out of town: letting it go this month, paying no upkeep (the outside market is ${market}: a ${chance} chance a month).`);
+  }
+  return statusLine('good', `Landlord from out of town: keeping it up this month (a ${chance} chance a month it lets it go; the outside market is ${market}).`);
 }
 
 /**

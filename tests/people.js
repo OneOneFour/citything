@@ -360,7 +360,7 @@ function checkEarlyShift() {
 /**
  * Each person's stockpiling preference: drawn between the rule's from and to (and not all the same); the run's target is
  * the shopper's preference × today's cooking, never past the cap; a rise is half a day, once a day, never past the
- * top; a week without one lets it drift down; a grocery that sells out raises its shoppers' preferences; and through
+ * top; a calm day eases it back; a grocery that sells out raises its shoppers' preferences; and through
  * a run every preference stays in range.
  *
  * @returns {void}
@@ -386,26 +386,28 @@ function checkStockpiling() {
   preference.days = 4;
   check(C.stockpileTarget(town, household, shopper, 'groceries', 10) === C.pantryCap(town, household), 'the target went past the pantry cap');
 
-  // a rise: half a day, once a day, never past the top; a quiet week brings it down
+  // a rise: half a day, once a day, never past the top; a day it rose isn't calm, a calm day eases it back a seventh
+  // of fallPerWeek
   preference.days = 2;
   preference.raisedDay = null;
-  check(C.raiseStockpile(town, shopper, 'groceries', 'test') && Math.abs(preference.days - 2.5) < 1e-9, 'a sell-out did not raise the preference by half a day');
-  check(!C.raiseStockpile(town, shopper, 'groceries', 'test again') && Math.abs(preference.days - 2.5) < 1e-9, 'the preference rose twice in a day');
-  C.driftStockpiles(town, shopper);
-  check(Math.abs(preference.days - 2.5) < 1e-9, 'the preference drifted down in the week it rose');
-  preference.raisedDay = town.day - 7;
-  C.driftStockpiles(town, shopper);
-  check(Math.abs(preference.days - 2.4) < 1e-9, `a quiet week should take it to 2.4 days, not ${preference.days}`);
+  check(C.raiseStockpile(town, shopper, 'groceries') && Math.abs(preference.days - 2.5) < 1e-9, 'a sell-out did not raise the preference by half a day');
+  check(!C.raiseStockpile(town, shopper, 'groceries') && Math.abs(preference.days - 2.5) < 1e-9, 'the preference rose twice in a day');
+  C.easeStockpilesAfterCalmDay(town, household);
+  check(Math.abs(preference.days - 2.5) < 1e-9, 'the preference eased back on the day it rose');
+  preference.raisedDay = town.day - 1;
+  C.easeStockpilesAfterCalmDay(town, household);
+  check(Math.abs(preference.days - (2.5 - rule.fallPerWeek / 7)) < 1e-9, `a calm day should take a seventh of ${rule.fallPerWeek} off, it keeps ${preference.days}`);
   preference.days = rule.most;
   preference.raisedDay = null;
-  C.raiseStockpile(town, shopper, 'groceries', 'test');
+  C.raiseStockpile(town, shopper, 'groceries');
   check(preference.days === rule.most, 'the preference went past the top');
+  check(Object.keys(preference).sort().join(',') === 'days,raisedDay', `a preference keeps ${Object.keys(preference).join(', ')}, not just its days and the day it rose`);
 
-  // the shared days-of-cover rule, on its own
+  // the shared days-of-cover rule, on its own (the same keys as a line's input cover)
+  check(Object.keys(rule).sort().join(',') === Object.keys(C.SETTINGS.deliveries.cover).filter(key => key !== 'keepCash').sort().join(','), 'stockpiling and input cover have different keys');
   check(C.coverAfterShortage(3.8, rule) === rule.most, 'a rise went past the top');
-  check(Math.abs(C.coverAfterCalm(2, 3, rule, 7) - 1.9) < 1e-9, 'a week without a shortage should take 0.1 day off');
-  check(C.coverAfterCalm(1.05, 3, rule, 7) === rule.from, 'a fall went below the bottom of the range');
-  check(C.coverAfterCalm(1.05, 1.02, { ...rule, fallsTo: 'drawn' }, 7) === 1.02, 'a fall went below the days first drawn');
+  check(Math.abs(C.coverAfterCalmDay(2, rule) - (2 - rule.fallPerWeek / 7)) < 1e-9, 'a calm day should take a seventh of fallPerWeek off');
+  check(C.coverAfterCalmDay(rule.from + 0.001, rule) === rule.from, 'a fall went below the bottom of the range');
   check(C.unitsToReachCover(6, 2, 0) === 4 && C.unitsToReachCover(2.5, 1, 1.2) === 2 && C.unitsToReachCover(1, 5, 0) === 0, 'top-ups towards the cover are wrong');
 
   // a grocery with nothing on its shelves all day: the shoppers who find it sold out keep more at home
@@ -423,7 +425,7 @@ function checkStockpiling() {
   C.advanceMinutes(town, 20 * 60 - C.minuteOfDay(town.clock));
   const raised = C.people(town).filter(function (person) {
     const groceries = person.stockpiles.groceries;
-    return groceries.raisedDay === raisedBefore && /sold out/.test(groceries.why || '');
+    return groceries.raisedDay === raisedBefore;
   });
   check(raised.length > 0, 'nobody who found the grocery sold out keeps more at home now');
   for (const person of raised) {

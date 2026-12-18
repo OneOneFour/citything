@@ -260,8 +260,8 @@ export function planDueHouseholds(town, clock) {
 }
 
 /**
- * Who does a household's runs today (its shopper, for activities whose who is "shopper"): an adult without work today,
- * otherwise the worker whose shift ends first.
+ * Who does a household's runs today (its shopper, for activities whose who is "shopper"), by the rule behaviour.jsonc
+ * days.shopper names (SHOPPER_RULES).
  *
  * @param {Town} town - the simulation state
  * @param {Array<Person>} members - the household's people
@@ -269,6 +269,20 @@ export function planDueHouseholds(town, clock) {
  * @returns {Person} the shopper
  */
 function groceryShopper(town, members, now) {
+  const rule = SHOPPER_RULES[BEHAVIOUR.days.shopper];
+  return rule(town, members, now);
+}
+
+/**
+ * The shopper rule "adultWithoutWorkElseFirstToFinish": an adult without work today, otherwise the worker whose shift
+ * ends first.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Array<Person>} members - the household's people
+ * @param {number} now - the moment
+ * @returns {Person} the shopper
+ */
+function adultWithoutWorkElseFirstToFinish(town, members, now) {
   let best = null;
   let bestEnd = Infinity;
   for (const person of members) {
@@ -284,6 +298,11 @@ function groceryShopper(town, members, now) {
   }
   return best;
 }
+
+// the shopper rules behaviour.jsonc days.shopper can name
+const SHOPPER_RULES = {
+  adultWithoutWorkElseFirstToFinish: adultWithoutWorkElseFirstToFinish,
+};
 
 /**
  * Whether a person is busy: walking somewhere, or in the middle of a stay that ends by itself (a meal, shopping). A
@@ -630,8 +649,8 @@ function giveUpImpossible(town, person, household, errands, at, now) {
 }
 
 /**
- * Gives up an errand there's no time for (errands.js giveUpErrand: the household plans again without it), and has
- * anyone else in the household given a new errand think again.
+ * What happens to an errand that fits nowhere in its person's day, by the rule behaviour.jsonc days.fitsNowhere names
+ * (FITS_NOWHERE_RULES).
  *
  * @param {Town} town - the simulation state
  * @param {Person} person - whose errand it is
@@ -640,6 +659,22 @@ function giveUpImpossible(town, person, household, errands, at, now) {
  * @returns {void}
  */
 function giveUp(town, person, household, errand) {
+  const rule = FITS_NOWHERE_RULES[BEHAVIOUR.days.fitsNowhere];
+  rule(town, person, household, errand);
+}
+
+/**
+ * The fits-nowhere rule "dropAndReplan": the errand is dropped, nothing is bought there ("no time to get there"), and
+ * the household plans again without it (errands.js giveUpErrand); anyone else in the household given a new errand
+ * thinks again. One already paid for is kept: they still go, whenever they can.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Person} person - whose errand it is
+ * @param {Household} household - their household
+ * @param {Errand} errand - the errand
+ * @returns {void}
+ */
+function dropAndReplan(town, person, household, errand) {
   if (errand.status !== 'todo' && errand.status !== 'bought') {
     return;
   }
@@ -653,6 +688,28 @@ function giveUp(town, person, household, errand) {
     }
   }
 }
+
+// the rules behaviour.jsonc days.fitsNowhere can name
+const FITS_NOWHERE_RULES = {
+  dropAndReplan: dropAndReplan,
+};
+
+/**
+ * Checks behaviour.jsonc names a shopper rule and a fits-nowhere rule this code knows, with a clear error if not.
+ *
+ * @returns {void}
+ */
+function checkNamedRules() {
+  const days = BEHAVIOUR.days;
+  if (!SHOPPER_RULES[days.shopper]) {
+    throw new Error(`behaviour.jsonc days.shopper: "${days.shopper}" isn't a shopper rule; use one of ${Object.keys(SHOPPER_RULES).join(', ')}`);
+  }
+  if (!FITS_NOWHERE_RULES[days.fitsNowhere]) {
+    throw new Error(`behaviour.jsonc days.fitsNowhere: "${days.fitsNowhere}" isn't a rule for an errand that fits nowhere; use one of ${Object.keys(FITS_NOWHERE_RULES).join(', ')}`);
+  }
+}
+
+checkNamedRules();
 
 /**
  * Whether an errand can still be done after a shift ends (from work; a lunch missed in the break takes its activity's

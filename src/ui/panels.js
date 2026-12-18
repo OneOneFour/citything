@@ -7,7 +7,7 @@ import {
   RECIPES, ROLES, SETTINGS, SHOP_GOODS, STOCKPILED_GOODS, TRAITS, TRAIT_KEYS, UNLOCKING, WORLD, amountInWords, countsInWords,
   exportPrice, goodsCountedBy, importPrice, isLocalOnly, isUtility, isUtilityGood, lineAdds, linesMaking, needPhrase,
   minutesPerTile, vanMinutesPerTile, propertiesLabel, qualityLabel, qualityRecipe, recipeQualities, selfOpeningQualities,
-  timeOfDayText, traitInWords, typicalWage, worldQualities, stockpileRuleOf, buildCost,
+  timeOfDayText, traitInWords, typicalWage, worldQualities, stockpileRuleOf, buildCost, outsideNeglectChance,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -797,7 +797,7 @@ function householdRows() {
     const unit = GOODS[good].unit;
     const preference = rule.preference;
     rows.push([`${GOODS[good].label} at home`, `kept in the pantry up to its cap (${unit}s a household, everything kept at home together: ${pantryCaps}); ${rule.usedFor} uses them up each night`, `the shopper goes when what’s left after today would be under ${rule.restockBelowDays} day’s ${rule.usedFor}, and tops it up to their own stockpiling preference as far as the cash allows; new households start ${percentPrecise(rule.start.shareFrom)}–${percentPrecise(rule.start.shareTo)} full`]);
-    rows.push([`Stockpiling ${rule.phrase}`, `each person likes to keep ${preference.from}–${preference.to} days of ${rule.usedFor} at home beyond today (drawn evenly when they arrive)`, `the shopper’s own number × today’s ${rule.usedFor} is the run’s target; +${preference.riseAfterShortage} day (once a day at most, never past ${preference.most}) when they find the shop sold out or anyone at home goes without ${rule.phrase}; −${preference.fallPerWeek} day at their weekly tendency after a week without a rise`]);
+    rows.push([`Stockpiling ${rule.phrase}`, `each person likes to keep ${preference.from}–${preference.to} days of ${rule.usedFor} at home beyond today (drawn evenly when they arrive)`, `the shopper’s own number × today’s ${rule.usedFor} is the run’s target; +${preference.riseAfterShortage} day (once a day at most, never past ${preference.most}) when they find the shop sold out or anyone at home goes without ${rule.phrase}; easing back ${preference.fallPerWeek} a week (a seventh of it each calm day), never below ${preference.from}`]);
   }
   const roadOut = BEHAVIOUR.roadOut;
   rows.push(['Shopping out of town', 'a walk to the road out at the map’s edge', `the planner counts the walk there and back × the household’s hourly income (daily income ÷ ${roadOut.hoursOfIncome}) × ${roadOut.timeCostShare}, shared over a full pantry, as a cost on each unit; nobody pays it`]);
@@ -899,8 +899,9 @@ function homeRows() {
     ['Power and water a day', unitKindsText(unitKind => `power ${byQualityText(unitKind.power, String)}; water ${byQualityText(unitKind.water, String)}`), 'by the unit\'s quality now; its household pays the bills'],
     ['Built quality', 'set for the whole building where it is placed: the most any of its units can be', `build cost of a whole building: ${buildCosts.join('; ')}`],
     ['Upkeep', `${unitKindsText(unitKind => byQualityText(unitKind.upkeep, priceText))}, a unit a day`, 'a cash cost by the quality it was built to, paid by the owner (to outside) unit by unit, occupied or not; rent = upkeep × (1 + markup)'],
-    ['Unpaid upkeep', `a unit's condition falls ${percentPrecise(homes.decayPerDay)} a day (times its unpaid share); one quality down below ${HOMES.qualityDrops.map(percentPrecise).join(' and again below ')}`, `an owner short of cash pays occupied units first, then the rest in order, and only the unpaid ones decay; outside owners pay ${percentPrecise(homes.outsideOwner.upkeepShare)} of every unit's upkeep`],
-    ['Repair', `every unit back to 100% at once: ${unitKindsText(unitKind => money(unitKind.repairCost))} a unit from 0%; pro rata`, `considered when a unit is below ${percentPrecise(repair.considerBelow)}; done when the regained quality pays it back within ${repair.paybackDays} days; outside owners only patch up units below ${percentPrecise(homes.outsideOwner.repairBelow)}`],
+    ['Unpaid upkeep', `a unit's condition falls ${percentPrecise(homes.decayPerDay)} a day (times its unpaid share); one quality down below ${HOMES.qualityDrops.map(percentPrecise).join(' and again below ')}`, `an owner short of cash pays occupied units first, then the rest in order, and only the unpaid ones decay`],
+    ['Landlords from out of town', `each month (every ${homes.outsideOwner.monthDays} days, on a day of its own) a building draws whether its landlord lets it go that month: a ${percentPrecise(homes.outsideOwner.neglectBase)} chance ÷ the outside world’s average price index (now ${percentPrecise(outsideNeglectChance(app.town))})`, 'a month it’s let go, no upkeep is paid and every flat decays; otherwise all upkeep is paid, and repairs follow the same payback rule as a local landlord’s'],
+    ['Repair', `every unit back to 100% at once: ${unitKindsText(unitKind => money(unitKind.repairCost))} a unit from 0%; pro rata`, `considered when a unit is below ${percentPrecise(repair.considerBelow)}; done when the regained quality pays it back within ${repair.paybackDays} days (a landlord from out of town only in a month it keeps the building up)`],
   ];
 }
 
@@ -926,11 +927,11 @@ function clockRows() {
     ['Traffic', `moves every ${trafficStep}`, 'people ask for a trip when they decide to go; a place that would be full makes them wait where they are; arrivals and ends of stays are reported back'],
     ['Fast economy', `every ${clock.fastEconomyStepMinutes} game minutes`, 'households due to plan their day plan it; everyone whose time to think has come decides what to do next, buying what they set off for there and then; what each business has made so far is settled'],
     ['Slow economy', 'once a day for each household, business and rented home, at its own minute of the day (from its id)', 'prices, wages, hiring and layoffs, closing; jobs, homes, leaving; the town has its own minute for newcomers, new businesses and repairs; nothing is decided on a town’s first day'],
-    ['Tendencies', `about every ${clock.tendenciesEveryDays} days, on a day and minute of their own`, 'the outside culture’s drift (a week’s worth at once); each person’s stockpiling preference drifting back down'],
+    ['Tendencies', `about every ${clock.tendenciesEveryDays} days, on a day and minute of their own`, 'the outside culture’s drift (a week’s worth at once)'],
     ['Events', 'handled at the next fast step, in the order they happened', `only the agents affected review at once: a demolished home’s residents move; a freed flat is offered to households that can’t afford theirs or wanted it; a closed business’s staff look for work and its regulars pick a new place; a new job goes to people out of work (longest looking first); a price ${percentPrecise(SETTINGS.events.priceJumpShare)} or more from what a household chose it at, or a change of quality, makes its regulars reconsider; once per agent per event, and what a review sets off waits for the next step`],
     ['The rollover', `at ${timeOfDayText(clock.rolloverAtHour * 60)}, when every business is shut`, 'bookkeeping only: the day is added up (made, wasted, billed in whole units, averages, history, the money check, needs scored, tonight’s cooking from the pantry) and the next begins (wages, rent and bills, what each line can make); each household plans its shopping later, at the fast step before its first member sets off'],
     ['Making', 'at a steady rate through each line’s opening hours, from the inputs on hand', 'a grocery sells from stock as it fills, so it can run out; a kitchen or coffee bar cooks to order up to its morning plan; a line that runs out of an input stalls until a van brings more'],
-    ['Ordering inputs', 'each morning at the rollover, paid when ordered', `today’s planned use less what it holds, plus a top-up towards its input cover (${shortNumber(deliveries.cover.from)}–${shortNumber(deliveries.cover.to)} days, drawn per line; +${shortNumber(deliveries.cover.riseAfterShortage)} day after a stall or a short delivery, easing back ${shortNumber(deliveries.cover.fallPerWeek)} a week; at most ${shortNumber(deliveries.cover.most)}), within its storage cap, the top-up only from cash above ${money(deliveries.cover.keepCash)}; from the best value every day (the cheapest local maker with room, or the outside world)`],
+    ['Ordering inputs', 'each morning at the rollover, paid when ordered', `today’s planned use less what it holds, plus a top-up towards its input cover (${shortNumber(deliveries.cover.from)}–${shortNumber(deliveries.cover.to)} days, drawn per line; +${shortNumber(deliveries.cover.riseAfterShortage)} day after a stall or a short delivery, easing back ${shortNumber(deliveries.cover.fallPerWeek)} a week (a seventh each calm day) to ${shortNumber(deliveries.cover.from)}; at most ${shortNumber(deliveries.cover.most)}), within its storage cap, the top-up only from cash above ${money(deliveries.cover.keepCash)}; from the best value every day (the cheapest local maker with room, or the outside world)`],
     ['Vans', `${traffic.vanKmPerHour} km/h (real) on the roads, stretched by the same ${traffic.timeAcceleration}× as walking (${shortNumber(vanMinutesPerTile() * 60)} game seconds a tile), free, no load limit`, `the seller’s van leaves once it has the whole order (the outside world’s from the road out ${minutesText(deliveries.importLeadMinutes)} after the order), orders filled in the order placed, each as soon as it can be; whatever a seller can’t fill by closing it sends as it is and pays back the rest; exporters load what the town didn’t buy at closing, paid then, and drive it to the road out; power and water stay on the network`],
     ['Delivery score', `e^(−minutes from the order to the van arriving ÷ ${deliveries.satisfaction.durationScaleMinutes}) × the share that came`, 'shown on the business’s card for information; it changes nothing (a short delivery raises input cover); slow vans never move prices'],
     ['Traffic cap', `at most ${traffic.maxTrafficAgents || 'any number of'} people and vans on the roads at once`, 'past it, anyone due to set off waits where they are, first come first served'],
@@ -971,6 +972,22 @@ function windowWords(window) {
   return `setting off ${between}`;
 }
 
+// the named rules behaviour.jsonc days can choose (days.shopper and days.fitsNowhere), in plain words
+const NAMED_RULE_WORDS = {
+  adultWithoutWorkElseFirstToFinish: 'an adult without work today, else the worker who finishes first',
+  dropAndReplan: 'it is dropped (“no time to get there”) and the household plans again without it',
+};
+
+/**
+ * A named rule from behaviour.jsonc in plain words (its name, if it has no words here).
+ *
+ * @param {string} name - the rule's name, e.g. 'dropAndReplan'
+ * @returns {string} the words
+ */
+function namedRuleWords(name) {
+  return NAMED_RULE_WORDS[name] || name;
+}
+
 /**
  * One row for each of people's activities (behaviour.jsonc activities): who goes and how long they stay, and where it
  * fits in a worker's day, in order, and when someone without work goes.
@@ -983,7 +1000,7 @@ function activityRows() {
     const activity = BEHAVIOUR.activities[key];
     let who = 'each person';
     if (activity.who === 'shopper') {
-      who = 'one adult a household (an adult without work today, else the worker who finishes first)';
+      who = `one adult a household (${namedRuleWords(BEHAVIOUR.days.shopper)})`;
     }
     let what = 'their own';
     if (activity.for.good) {
@@ -999,6 +1016,7 @@ function activityRows() {
     const label = key.charAt(0).toUpperCase() + key.slice(1);
     rows.push([label, `${who}, ${activity.stayMinutes} minutes there, for ${what}`, `a worker goes ${fits}; an adult without work ${windowWords(activity.window)}${missed}`]);
   }
+  rows.push(['Fits nowhere', `an errand that fits nowhere in its person’s day: ${namedRuleWords(BEHAVIOUR.days.fitsNowhere)}`, 'one already paid for is kept: they go whenever they can']);
   return rows;
 }
 

@@ -94,33 +94,42 @@
   "layoffs": {"dailyChance": 0.04, "lossShareOfWage": 0.15, "spareShare": 0.25},
   // A business runs on its capital: what it opened with (its catalogue entry's openingCost) is its cushion. Once its cash
   // is below zero, each day it has a chance of closing: perCapital × (debt ÷ opening capital), at most maxDaily. So a
-  // business $900 in debt that opened with $900 closes with a 1% chance a day, one $4,500 in debt with 5%. A closed
-  // business is gone after goneAfterDays (a closed logging camp can reopen instead; see world.loggingReopen).
-  "closing": {"perCapital": 0.01, "maxDaily": 0.10, "goneAfterDays": 5},
+  // business $900 in debt that opened with $900 closes with a 0.7% chance a day, one $4,500 in debt with 3.5%
+  // (perCapital was 0.01 until step 2c-4e made towns slightly more forgiving). A closed business is gone after
+  // goneAfterDays (a closed logging camp can reopen instead; see world.loggingReopen).
+  "closing": {"perCapital": 0.007, "maxDaily": 0.10, "goneAfterDays": 5},
   "dividends": {"buffer": 1500, "share": 0.15},
 
   // Condition falls by decayPerDay times the share of the day's upkeep that wasn't paid. Owners pay upkeep when they can
-  // afford it; outside owners pay only upkeepShare of it. Any owner repairs (back to 100%) when the quality it regains pays
-  // back the cost in time. A repair from 0% costs each unit's repairCost (its building's file in config/buildings), less
-  // the condition it still has.
+  // afford it. Any owner repairs (back to 100%) when the quality it regains pays back the cost in time. A repair from 0%
+  // costs each unit's repairCost (its building's file in config/buildings), less the condition it still has.
   "homes": {
     "decayPerDay": 0.002,
     "minCondition": 0.05,
     "repair": {"paybackDays": 540, "considerBelow": 0.7, "dailyChance": 0.02, "investorWealthMultiple": 1.2},
-    "outsideOwner": {"upkeepShare": 0.5, "repairBelow": 0.2, "repairGain": 0.2}
+    // OUTSIDE ("world") LANDLORDS follow the same rules as local ones, with the outside world's wealth standing in for
+    // their cash (step 2c-4e). Once every monthDays days, on a day of its own (from the building's id, so they don't
+    // all change together), each outside-owned building draws whether its landlord neglects it that month: chance
+    // neglectBase ÷ the average of the outside world's price indices (food, timber, furniture, energy; 1 is normal),
+    // never above 1. A neglected building gets no upkeep that month, so every flat decays; otherwise the landlord pays
+    // all of it and repairs by the same payback-on-rent rule as a local landlord (repair, above), paid from outside.
+    // neglectBase 0.2: a 20% chance a month at indices of 1, 25% when the outside market is weak (0.8), 16% when it's
+    // strong (1.25).
+    "outsideOwner": {"monthDays": 30, "neglectBase": 0.2}
   },
 
   "migration": {
     "jobFindChance": 0.25,
     "betterJobPremium": 0.1,
-    // Leaving town is a daily chance, not a deadline. After graceDays out of work, a household (not an owner) leaves with
+    // Leaving town is a daily chance, not a deadline (graceDays 30 and dailyChance 0.03 since step 2c-4e, was 20 and
+    // 0.04: towns slightly more forgiving). After graceDays out of work, a household (not an owner) leaves with
     // chance dailyChance × (1 − savings ÷ (cushionDays × its daily cost of living)), but never less than minDailyChance.
     // So a broke household usually goes within a few weeks; one with two months of savings stays much longer. A discontented
     // household (contentment under 50%) is up to discontentBoost more likely to go.
     // REBALANCE PROTOTYPE: shape "linear" (as above) or "power": dailyChance × (savings shortfall)^power, where the
     // shortfall is 1 − savings ÷ (cushionDays of living), so the chance stays near minDailyChance while savings last
     // and rises quickly as they run out.
-    "leaving": {"graceDays": 20, "dailyChance": 0.04, "minDailyChance": 0.0005, "cushionDays": 60, "discontentBoost": 0.5, "shape": "power", "power": 2},
+    "leaving": {"graceDays": 30, "dailyChance": 0.03, "minDailyChance": 0.0005, "cushionDays": 60, "discontentBoost": 0.5, "shape": "power", "power": 2},
     // REBALANCE PROTOTYPE: reservation wages (off by default: anyone out of work takes the best-paid open job, however
     // little it pays). When enabled, a person takes a job only if it pays at least a share of their part of their
     // household's cost of living (rent + utilities + the cheapest full diet, shared over its adults): topShare when
@@ -143,12 +152,13 @@
   // most profitable kind and quality that sells them opens), when every business of a kind and quality keeps selling out on
   // one of its lines (customers turned away above soldOutShare of what it can make) with a full crew (dailyChance), or when
   // a quality of a kind nobody runs looks profitable enough, its lines' expected profits summed (newQualityDailyChance, a
-  // roll for each kind).
+  // roll for each kind). dailyChance 0.015 and newQualityDailyChance 0.0075 since step 2c-4e (were 0.01 and 0.005:
+  // new businesses open a little sooner).
   "entry": {
     "noneDailyChance": 0.25,
-    "dailyChance": 0.01,
+    "dailyChance": 0.015,
     "soldOutShare": 0.15,
-    "newQualityDailyChance": 0.005,
+    "newQualityDailyChance": 0.0075,
     "newQualityMinProfitShareOfWage": 0.25,
     "localInvestorWealthMultiple": 1.2,
     "minHouseholds": 3,
@@ -247,13 +257,19 @@
   "deliveries": {
     // INPUT COVER: each line aims to keep a number of days of its inputs on hand. It follows the days-of-cover rule
     // (economy/cover.js), the same rule as a person's stockpiling preference (behaviour.jsonc stockpiling), with its
-    // own numbers: drawn evenly between from and to when the line is created (from its id, so the town's other random
-    // draws are untouched); after a day with a stall or a short delivery it rises by riseAfterShortage (never past
-    // most); after a day without either it falls a day's share of fallPerWeek, never below the days it drew (fallsTo
-    // "drawn"). The morning order tops input stock up towards that many days of today's planned use, never past the
+    // own numbers and the same keys: drawn evenly between from and to when the line is created (from its id, so the
+    // town's other random draws are untouched); after a day with a stall or a short delivery it rises by
+    // riseAfterShortage (never past most); after a calm day (neither) it eases back by a seventh of fallPerWeek, never
+    // below from. The morning order tops input stock up towards that many days of today's planned use, never past the
     // line's storage cap, and the top-up is only what the business's cash covers once today's own use is paid for,
     // keeping keepCash in hand.
-    "cover": {"from": 1, "to": 3, "riseAfterShortage": 0.5, "most": 7, "fallPerWeek": 0.1, "fallsTo": "drawn", "keepCash": 200},
+    "cover": {"from": 1, "to": 3, "riseAfterShortage": 0.5, "most": 7, "fallPerWeek": 0.1, "keepCash": 200},
+    // A STARTING TOWN'S LINES START PART STOCKED, the way households' pantries start part full (behaviour.jsonc
+    // stockpiling start), so a new town doesn't stall on day 1 waiting for its first vans: each line holds, of each
+    // storable input its recipe uses, between shareFrom and shareTo of its input cover (fixed by the line's id, so they
+    // don't all run low on the same day) × what its staff use in a day's work, never past its storage cap. Given, not
+    // bought, as the pantries' first stock is. Businesses that open later order their first inputs like anyone else.
+    "start": {"shareFrom": 0.5, "shareTo": 1},
     // IMPORTS' LEAD TIME: the outside world's van sets off from the road out this many minutes after the order (at the
     // fast step at or after then), so imports don't beat local deliveries by arriving at once: 360 (6 hours) puts an
     // order placed at 03:00 on the road at 09:00, when a farm's van for a small order has often left already

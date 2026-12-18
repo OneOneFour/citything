@@ -32,6 +32,21 @@ export const WORLD_INDEX_NAMES = [...new Set(Object.values(WORLD.index).map(func
 }))];
 
 /**
+ * How well off the outside world is, as one number: the average of its drifting price indices (WORLD_INDEX_NAMES: 1 is
+ * normal, below 1 a weak outside market, above 1 a strong one). Outside landlords' neglect follows it (homes.js).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {number} the average index
+ */
+export function outsideMarketIndex(town) {
+  let total = 0;
+  for (const key of WORLD_INDEX_NAMES) {
+    total += town.world.idx[key];
+  }
+  return total / WORLD_INDEX_NAMES.length;
+}
+
+/**
  * The qualities of a good the outside world trades on one side.
  *
  * @param {string} side - 'sells' (what the town can import) or 'buys' (what it can export)

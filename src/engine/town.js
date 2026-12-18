@@ -19,6 +19,7 @@ import { resetFlows } from './core/ledger.js';
 import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space.js';
 import { estimateCost, unitCost } from './economy/pricing.js';
 import { drawStockpiles, stockNewPantry } from './economy/households.js';
+import { stockNewLine } from './economy/deliveries.js';
 
 /**
  * Build a new town from one of the starting towns in config/town.jsonc: its map, the outside world, the town's
@@ -170,6 +171,10 @@ export function createTown(seed, townKey) {
   }
   for (const line of productionLines(town)) {
     line.wanted = staffOf(town, line).length;
+  }
+  // the starting town's lines hold some of their inputs already, as its households' pantries do
+  for (const line of productionLines(town)) {
+    stockNewLine(town, line);
   }
 
   // opening prices: every line opens at its estimated cost plus markup (a utility's for its share of the town's demand)

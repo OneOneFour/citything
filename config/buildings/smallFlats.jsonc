@@ -8,8 +8,9 @@
   "units": [
     {
       "count": 4, "bedrooms": 2, "pantry": 15,
-      "power":     {"poor": 6,      "standard": 10,    "good": 14,     "enhanced": 20},
-      "water":     {"poor": 6,      "standard": 10,    "good": 14,     "enhanced": 20},
+      // power and water a day: 1, 2, 3 and 4 units a bedroom at Poor, Standard, Good and Enhanced (step 2c-4e)
+      "power":     {"poor": 2,      "standard": 4,     "good": 6,      "enhanced": 8},
+      "water":     {"poor": 2,      "standard": 4,     "good": 6,      "enhanced": 8},
       "upkeep":    {"poor": 2.0625, "standard": 4.125, "good": 6.1875, "enhanced": 8.25},
       "buildCost": {"poor": 600,    "standard": 1050,  "good": 1650,   "enhanced": 2400},
       "repairCost": 3750

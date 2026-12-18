@@ -1,15 +1,16 @@
-// cover.js: Days of cover (step 2c-4c), the one rule for how much of something an agent keeps on hand. A household
-// keeping groceries at home (its people's stockpiling preference, behaviour.jsonc stockpiling) and a production line
-// keeping its inputs (its input cover, settings.jsonc deliveries.cover) follow the same rule, each with its own numbers:
-//   - a TARGET in days, drawn evenly from a range when the agent is made (from a text key, not the town's random
-//     numbers, so drawing it moves no other draw);
-//   - it RISES by a step after a shortage (never past a top);
-//   - it FALLS slowly while things go well (never below a floor: the bottom of the range, or the days first drawn);
+// cover.js: Days of cover (steps 2c-4c and 2c-4e), the one rule for how much of something an agent keeps on hand. A
+// household keeping groceries at home (each person's stockpiling preference, behaviour.jsonc stockpiling) and a
+// production line keeping its inputs (its input cover, settings.jsonc deliveries.cover) follow exactly the same rule,
+// with the same keys, each with its own numbers:
+//   { from, to, riseAfterShortage, most, fallPerWeek }
+//   - a TARGET in days, drawn evenly between from and to when the agent is made (from a text key, not the town's
+//     random numbers, so drawing it moves no other draw);
+//   - after a shortage it RISES by riseAfterShortage (at most once a day), never past most;
+//   - on each calm day (no shortage that day) it EASES BACK by fallPerWeek ÷ 7, never below from;
 //   - top-ups go towards target × daily use, capped by storage (and, by the owner, by cash).
-// A rule is a plain config object:
-//   { from, to, riseAfterShortage, most, fallPerWeek, fallsTo }   (fallsTo: "from" or "drawn")
-// Only the numbers live here; when a shortage happens, how often things go well enough to fall, and what is used each
-// day belong to the owner (households.js for stockpiles at home, deliveries.js for input cover).
+// An agent keeps only its days (and, where a shortage can come at any time of day, the day it last rose). What counts
+// as a shortage and what is used each day belong to the owner (households.js for stockpiles at home, deliveries.js for
+// input cover).
 
 import { hashText } from '../core/util.js';
 
@@ -49,21 +50,14 @@ export function coverAfterShortage(days, rule) {
 }
 
 /**
- * A target after some days without a shortage: down by the rule's fallPerWeek for each week of them (pro rata), never
- * below its floor (fallsTo "from": the bottom of the range; "drawn": the days the agent first drew).
+ * A target after a calm day (no shortage that day): down by the rule's fallPerWeek ÷ 7, never below its from.
  *
  * @param {number} days - the target now
- * @param {number} drawnDays - the days the agent first drew
- * @param {{from: number, fallPerWeek: number, fallsTo: string}} rule - the rule
- * @param {number} calmDays - how many days without a shortage this covers (1 for a day, 7 for a week)
+ * @param {{from: number, fallPerWeek: number}} rule - the rule
  * @returns {number} the new target in days
  */
-export function coverAfterCalm(days, drawnDays, rule, calmDays) {
-  let floor = rule.from;
-  if (rule.fallsTo === 'drawn') {
-    floor = drawnDays;
-  }
-  return Math.max(floor, days - rule.fallPerWeek * calmDays / 7);
+export function coverAfterCalmDay(days, rule) {
+  return Math.max(rule.from, days - rule.fallPerWeek / 7);
 }
 
 /**

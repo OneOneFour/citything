@@ -43,11 +43,16 @@ function sameValue(first, second) {
 /**
  * The loader: every business file gives exactly the old catalogue entry, in the old order, and every home file gives
  * the old home type's label, footprint, icon, homes, bedrooms and pantry, with each quality's upkeep, build cost,
- * repair cost, power and water what the old formulas worked out.
+ * and repair cost what the old formulas worked out, and power and water 1, 2, 3 and 4 units a bedroom (step 2c-4e).
  *
  * @returns {void}
  */
 function checkLoader() {
+  // the rebalance (step 2c-4e) changed the plants' output caps on purpose: power 600 → 390, water 600 → 400
+  const rebalancedCaps = { power: 390, water: 400 };
+  for (const type in rebalancedCaps) {
+    BEFORE.businesses[type].lines[0].maxOutput = rebalancedCaps[type];
+  }
   check(sameValue(Object.keys(C.BUSINESS_TYPES), Object.keys(BEFORE.businesses)),
     `the business catalogue's order: ${Object.keys(C.BUSINESS_TYPES).join(', ')}`);
   for (const type in BEFORE.businesses) {
@@ -74,9 +79,11 @@ function checkLoader() {
         const build = BEFORE.buildCostPerHome.base[quality] + BEFORE.buildCostPerHome.perBedroom[quality] * bedrooms;
         check(unitSpec.upkeep[quality] === upkeep, `${homeType} ${quality}: upkeep ${unitSpec.upkeep[quality]}, not ${upkeep}`);
         check(unitSpec.buildCost[quality] === build, `${homeType} ${quality}: build cost ${unitSpec.buildCost[quality]}, not ${build}`);
+        // the rebalance (step 2c-4e): 1, 2, 3 and 4 units a bedroom
         const amounts = C.unitSpecAmounts(unitSpec, quality);
-        check(amounts.power === bedrooms * BEFORE.powerPerBedroom[quality], `${homeType} ${quality}: power ${amounts.power}`);
-        check(amounts.water === bedrooms * BEFORE.waterPerBedroom[quality], `${homeType} ${quality}: water ${amounts.water}`);
+        const perBedroom = C.QUALITY_KEYS.indexOf(quality) + 1;
+        check(amounts.power === bedrooms * perBedroom, `${homeType} ${quality}: power ${amounts.power}`);
+        check(amounts.water === bedrooms * perBedroom, `${homeType} ${quality}: water ${amounts.water}`);
       }
     }
     for (const quality of C.QUALITY_KEYS) {
@@ -126,7 +133,7 @@ function householdOwnedBlock(town) {
 /**
  * Per-unit upkeep: a landlord who can afford 5 of a block's 8 units pays those (occupied first, then in unit order),
  * the other 3 decay at the full rate and, kept up for long enough, drop a quality each while the 5 stay; the decision
- * log names the flats; the money paid is exactly 5 units' upkeep. An outside owner pays its share of every unit.
+ * log names the flats; the money paid is exactly 5 units' upkeep. Then an outside landlord (checkOutsideLandlord).
  *
  * @returns {void}
  */
@@ -181,16 +188,101 @@ function checkPartialUpkeep() {
   check(Math.abs(town.conservationError || 0) < 1e-6, 'money does not add up');
   console.log(`riverside s5: ${landlord.name} could pay 5 of ${home.name}'s 8 flats; flats ${expectedPaid.map(index => index + 1).join(', ')} were kept up, flats ${names.join(', ')} dropped to Poor; "${home.decisions[0].text}"`);
 
-  // an outside owner pays its share of every unit's upkeep: every unit decays at (1 − share) of the rate
+  checkOutsideLandlord(town);
+}
+
+/**
+ * An outside landlord (step 2c-4e): its chance of neglecting a building for a month is neglectBase ÷ the outside
+ * world's average price index (20% at 1, 25% at 0.8, 16% at 1.25, never above 1); a building draws only on its own
+ * day of the month; in a month it's kept up every unit's upkeep is paid and nothing decays; in a month it's let go
+ * none is paid and every unit decays at the full rate, and no repair is made; in a kept-up month a run-down building
+ * is repaired by the payback rule, with no money moving in town.
+ *
+ * @param {Town} town - a Riverside town
+ * @returns {void}
+ */
+function checkOutsideLandlord(town) {
+  const decay = C.SETTINGS.homes.decayPerDay;
+  const outsideOwner = C.SETTINGS.homes.outsideOwner;
   const outside = C.rentals(town).find(candidate => candidate.landlord === 'world');
-  const share = C.SETTINGS.homes.outsideOwner.upkeepShare;
-  const before = outside.units.map(unit => unit.condition);
+  const savedIndex = { ...town.world.idx };
+  const chances = [];
+  for (const level of [1, 0.8, 1.25, 0.1]) {
+    for (const key in town.world.idx) {
+      town.world.idx[key] = level;
+    }
+    chances.push(C.outsideNeglectChance(town));
+  }
+  Object.assign(town.world.idx, savedIndex);
+  check(Math.abs(chances[0] - outsideOwner.neglectBase) < 1e-12, `at an index of 1 the chance is ${chances[0]}`);
+  check(Math.abs(chances[1] - outsideOwner.neglectBase / 0.8) < 1e-12, `at 0.8 the chance is ${chances[1]}`);
+  check(Math.abs(chances[2] - outsideOwner.neglectBase / 1.25) < 1e-12, `at 1.25 the chance is ${chances[2]}`);
+  check(chances[3] === 1, `at 0.1 the chance should stop at 1, not ${chances[3]}`);
+
+  // kept up: every unit paid, nothing decays
+  outside.neglected = false;
+  let before = outside.units.map(unit => unit.condition);
+  const dayOfMonth = C.hashText('landlord month|' + outside.id) % outsideOwner.monthDays;
+  if (town.day % outsideOwner.monthDays === dayOfMonth) {
+    town.day++;
+  }
+  C.maintainHomes(town);
+  check(outside.neglected === false, 'the landlord drew again on a day that isn\'t its building\'s day of the month');
+  outside.units.forEach(function (unit, index) {
+    check(unit.upkeepShare === 1, `kept up: ${outside.name} ${C.unitName(outside, unit)} paid ${unit.upkeepShare}`);
+    check(unit.condition === before[index], `kept up: ${outside.name} ${C.unitName(outside, unit)} decayed`);
+  });
+  check(Math.abs(outside.upkeepT - C.buildingUpkeep(outside)) < 1e-9, `kept up: upkeep ${outside.upkeepT}`);
+
+  // let go: nothing paid, every unit decays at the full rate
+  outside.neglected = true;
+  before = outside.units.map(unit => unit.condition);
   C.maintainHomes(town);
   outside.units.forEach(function (unit, index) {
-    check(unit.upkeepShare === share, `${outside.name} ${C.unitName(outside, unit)}: share ${unit.upkeepShare}`);
-    const expected = Math.max(C.SETTINGS.homes.minCondition, before[index] - decay * (1 - share));
-    check(Math.abs(unit.condition - expected) < 1e-12, `${outside.name} ${C.unitName(outside, unit)} decayed to ${unit.condition}`);
+    check(unit.upkeepShare === 0, `let go: ${outside.name} ${C.unitName(outside, unit)} paid ${unit.upkeepShare}`);
+    const expected = Math.max(C.SETTINGS.homes.minCondition, before[index] - decay);
+    check(Math.abs(unit.condition - expected) < 1e-12, `let go: ${outside.name} ${C.unitName(outside, unit)} decayed to ${unit.condition}`);
   });
+
+  // on its day of the month it draws again; over many months about the chance of them are let go
+  let letGo = 0;
+  const months = 400;
+  for (let month = 0; month < months; month++) {
+    town.day = dayOfMonth + outsideOwner.monthDays * (month + 10);
+    C.maintainHomes(town);
+    if (outside.neglected) {
+      letGo++;
+    }
+  }
+  const expectedShare = C.outsideNeglectChance(town);
+  check(Math.abs(letGo / months - expectedShare) < 0.06, `${letGo} of ${months} months let go, expected about ${expectedShare}`);
+
+  // a run-down building: no repair in a month it's let go, repaired by the payback rule in a month it's kept up
+  for (const unit of outside.units) {
+    unit.condition = 0.3;
+  }
+  C.setHomeQuality(outside);
+  const savedChance = C.SETTINGS.homes.repair.dailyChance;
+  C.SETTINGS.homes.repair.dailyChance = 1;
+  outside.neglected = true;
+  C.renovations(town);
+  check(outside.units.every(unit => unit.condition === 0.3), 'a building let go this month was repaired');
+  check(/letting it go/.test(outside.renoWhy), `the reason it wasn't repaired: ${outside.renoWhy}`);
+  outside.neglected = false;
+  C.renovations(town);
+  const paybackReason = outside.renoWhy;
+  check(outside.units.every(unit => unit.condition === 0.3) && /pay back/.test(paybackReason), `kept up, a repair that doesn't pay back was made or not explained: ${paybackReason}`);
+  // with a payback period long enough, the same building is repaired
+  const savedPayback = C.SETTINGS.homes.repair.paybackDays;
+  C.SETTINGS.homes.repair.paybackDays = 1e6;
+  const moneyBefore = C.townMoney(town);
+  C.renovations(town);
+  C.SETTINGS.homes.repair.dailyChance = savedChance;
+  C.SETTINGS.homes.repair.paybackDays = savedPayback;
+  const repaired = outside.units.every(unit => unit.condition === 1);
+  check(repaired, `kept up with a long payback, the building wasn't repaired: ${outside.renoWhy}`);
+  check(Math.abs(C.townMoney(town) - moneyBefore) < 1e-9, 'an outside landlord\'s repair moved money in town');
+  console.log(`riverside s5: ${outside.name}'s landlord from out of town: ${letGo} of ${months} months let go (chance ${(expectedShare * 100).toFixed(0)}%); at 30% condition "${paybackReason}"; with a long payback "${outside.decisions[0].text}"`);
 }
 
 /**

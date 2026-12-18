@@ -99,8 +99,10 @@
       "good":     {"labour": 1, "output": 30, "inputs": {"produce": {"standard": 1, "good": 1},              "power": 2.5, "water": 10}},
       "enhanced": {"labour": 1, "output": 20, "inputs": {"produce": {"standard": 1, "good": 1, "enhanced": 1}, "power": 2.5, "water": 10}}
     }},
-    "power":     {"makes": "power",     "labour": 1, "output": 200, "inputs": {"oil": 4,    "water": 2.5}},
-    "water":     {"makes": "water",     "labour": 1, "output": 150, "inputs": {"power": 15}}
+    // Energy is dear to make (step 2c-4e: about 1.5× what it was, from 200 and 150 units a worker-day): the same oil,
+    // water and power make fewer units.
+    "power":     {"makes": "power",     "labour": 1, "output": 130, "inputs": {"oil": 4,    "water": 2.5}},
+    "water":     {"makes": "water",     "labour": 1, "output": 100, "inputs": {"power": 15}}
   },
 
   // ROLES: the jobs a production line hires for. type = the field of work; education = the education level the job needs

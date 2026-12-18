@@ -295,7 +295,7 @@ export function buyErrand(town, household, errand, clock) {
     }
     const purchase = buyOption(town, household, basket, option, wanted, clock);
     if (errand.run && purchase.soldOut) {
-      raiseStockpile(town, town.byId[errand.person], option.good, `${option.firm.business.name} was sold out`);
+      raiseStockpile(town, town.byId[errand.person], option.good);
     }
     for (const part of purchase.from) {
       const asBought = optionAtQuality(option, part.quality);
@@ -370,7 +370,7 @@ function topUpPantry(town, household, basket, errand, clock, unitsByPlace) {
   const purchase = buyOption(town, household, basket, option, units, clock, maxSpend, false);
   basket.moneyLeft = moneyLeftBefore;
   if (purchase.soldOut) {
-    raiseStockpile(town, town.byId[errand.person], option.good, `${option.firm.business.name} was sold out`);
+    raiseStockpile(town, town.byId[errand.person], option.good);
   }
   for (const part of purchase.from) {
     addUnits(household.pantry, option.good, part.quality, part.units);

@@ -21,13 +21,13 @@
 import { formatPrice } from '../core/util.js';
 import { SETTINGS, qualityGoodLabel, qualityLabel } from '../core/config.js';
 import {
-  decide, freeHomes, households, isOpen, membersOf, occupants, peopleOutOfWork, placeName, staffOf, unitRent,
+  decide, freeHomes, households, isOpen, log, membersOf, occupants, peopleOutOfWork, placeName, staffOf, unitRent,
 } from '../core/queries.js';
 import { hasRoomFor } from './needs.js';
 import { choose } from './choice.js';
 import { affordableHomes, homeCostADay, vacantPlaces } from './homes.js';
 import {
-  cannotAffordHome, leaveTown, lookForWork, moveHome, placeAppeal, placeOf, reservationWage, takeJob,
+  bestHomeForHomeless, cannotAffordHome, lookForWork, moveHome, placeAppeal, placeOf, reservationWage, takeJob,
 } from './households.js';
 
 /**
@@ -211,7 +211,8 @@ function noteReview(pass, event, agentId, decision) {
 /**
  * A home was lost: each household that lived there (and still does) moves at once to the most appealing empty unit
  * elsewhere with room for it that it can afford (or the cheapest to live in, if none is that cheap), without weighing
- * the cost of moving: a forced move. With no unit free at all, it leaves town.
+ * the cost of moving: a forced move. With no unit free at all, it sleeps rough where its home stood (households.js
+ * sleepingRough), taking a home when one comes free and leaving town when its money runs out.
  *
  * @param {Town} town - the simulation state
  * @param {EconomyEvent} event - the homeLost event
@@ -225,15 +226,13 @@ function rehouseResidents(town, event, pass) {
       continue;
     }
     noteReview(pass, event, household.id, 'home');
-    const lost = town.byId[event.home];
-    const elsewhere = freeHomes(town).filter(home => home !== lost && !home.gone);
-    const roomy = vacantPlaces(town, elsewhere).filter(place => hasRoomFor(place.unit, household.makeup));
-    const choices = affordableHomes(town, roomy, household.incomeEMA);
-    if (!choices.length) {
-      leaveTown(town, household, `${event.why} and no home in town had room for them`, 'with nowhere to live');
+    const best = bestHomeForHomeless(town, household);
+    if (!best) {
+      decide(town, household, `Sleeping rough where ${town.byId[event.home].name} stood: ${event.why} and no home in ` +
+        'town had room for them; they will take a home when one comes free, and leave town when their money runs out');
+      log(town, `${household.name} sleeps rough: no home in town has room for them.`, 'bad');
       continue;
     }
-    const best = choices.sort((a, b) => placeAppeal(town, household, b) - placeAppeal(town, household, a))[0];
     const cost = formatPrice(homeCostADay(town, best.home, best.unit));
     moveHome(town, household, best,
       `Moved to ${placeName(best.home, best.unit)} at once: ${event.why}, a forced move ` +

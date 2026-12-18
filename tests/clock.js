@@ -50,6 +50,10 @@ function checkLazyEqualsEveryMinute(townKey, seed) {
     for (const line of today.lines) {
       stockThisMorning.set(line.id, C.currentStock(line));
       if (C.cooksToOrder(line)) continue;
+      // a line short of inputs today (a new business waiting for its first vans) stalls, which ticking doesn't model:
+      // the stall test below covers it
+      const tickedAtClose = Math.min(line.makeTarget, C.wholeUnitsIn(line.workStart + line.workRate * Math.max(0, line.closeAt - line.openAt)));
+      if (C.unitsMadeBy(line, line.closeAt) < tickedAtClose) continue;
       let work = line.workStart;
       for (let clock = today.midnight + C.rolloverMinute(); clock < today.midnight + C.rolloverMinute() + 1440; clock++) {
         if (clock > line.openAt && clock <= line.closeAt) {

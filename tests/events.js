@@ -155,6 +155,19 @@ function checkJobOpened() {
   const town = townAt(9, 'riverside', 15, 11);
   const looking = C.peopleOutOfWork(town).slice();
   check(looking.length > 0, 'the test needs someone out of work');
+  // on to a half hour in which none of them has their own daily review (which could find the job without the event)
+  const step = C.SETTINGS.clock.fastEconomyStepMinutes;
+  for (let tries = 0; tries < 24; tries++) {
+    const from = C.minuteOfDay(town.clock);
+    const reviewsSoon = looking.some(function (person) {
+      const minute = C.slowMinuteOf(person.household);
+      return minute >= from && minute < from + step;
+    });
+    if (!reviewsSoon) {
+      break;
+    }
+    throughFastStep(town);
+  }
   const line = C.productionLines(town).find(candidate => C.isOpen(candidate) && C.productOf(candidate) === 'produce');
   line.wanted = C.staffOf(town, line).length + 1;
   line.wage = 300;
@@ -208,8 +221,8 @@ function firstUnitCost(town, home) {
 }
 
 /**
- * Demolishes a rented block with tenants: at the next fast step each household has moved to another home, or left
- * town if nowhere had room, as a forced move, saying so; the block is gone from the list of homes.
+ * Demolishes a rented block with tenants: at the next fast step each household has moved to another home as a forced
+ * move, or sleeps rough if nowhere had room, saying so; the block is gone from the list of homes.
  *
  * @returns {void}
  */
@@ -225,9 +238,9 @@ function checkHomeLost() {
   let moved = 0;
   let left = 0;
   for (const household of residents) {
-    if (household.gone) {
+    if (C.sleepingRough(town, household)) {
       left++;
-      check(household.decisions[0].text.includes('Left town') && household.decisions[0].text.includes('demolished'), `${household.name} left without saying why`);
+      check(household.decisions[0].text.includes('Sleeping rough') && household.decisions[0].text.includes('demolished'), `${household.name} sleeps rough without saying why`);
       continue;
     }
     check(household.home !== block.id, `${household.name} still lives in the demolished block`);
@@ -237,7 +250,61 @@ function checkHomeLost() {
   }
   check(moved + left === residents.length, 'someone from the demolished block was not rehoused');
   checkOncePerEvent(town, 'home lost');
-  console.log(`millbrook s5: demolishing ${block.name} at 14:00: ${moved} households moved at the next fast step, ${left} left town`);
+  console.log(`millbrook s5: demolishing ${block.name} at 14:00: ${moved} households moved at the next fast step, ${left} sleep rough`);
+}
+
+/**
+ * Sleeping rough (step 2c-4e): with every rented home demolished, households with nowhere to go stay in town sleeping
+ * rough where their home stood: the next day they pay no rent and buy no power or water, get no night's shelter and
+ * keep nothing at home; one takes a home at its daily review once a unit with room is free; one whose money has run
+ * out leaves town, saying why; money adds up.
+ *
+ * @returns {void}
+ */
+function checkSleepingRough() {
+  const town = townAt(5, 'riverside', 10, 14);
+  for (const home of C.rentals(town).slice()) {
+    C.actions.demolish(town, home.id);
+  }
+  throughFastStep(town);
+  const rough = C.households(town).filter(household => C.sleepingRough(town, household));
+  check(rough.length >= 2, `only ${rough.length} households sleep rough after every rented home was demolished`);
+  C.step(town);
+  for (const household of rough) {
+    if (household.gone || !C.sleepingRough(town, household)) {
+      continue;
+    }
+    const shelter = household.needs.shelter;
+    check(shelter && shelter.units === 0, `${household.name} had a night's shelter sleeping rough`);
+    check(!household.needs.power || household.needs.power.units === 0, `${household.name} bought power sleeping rough`);
+    check(C.pantryCap(town, household) === 0 && C.pantryUnits(household) === 0, `${household.name} keeps food at home sleeping rough`);
+  }
+  // a unit with room comes free: a rough sleeper takes it at its daily review
+  const sleeper = rough.find(household => !household.gone && C.sleepingRough(town, household));
+  const owner = C.households(town).find(function (household) {
+    const home = town.byId[household.home];
+    return !household.gone && home && !home.gone && home.tenure === 'own' && C.hasRoomFor(C.unitOf(town, household), sleeper.makeup);
+  });
+  if (owner) {
+    const ownHome = town.byId[owner.home];
+    ownHome.tenure = 'rent';
+    ownHome.landlord = 'world';
+    ownHome.price = 5;
+    C.leaveTown(town, owner, 'a test');
+    C.householdDecisions(town, sleeper);
+    check(sleeper.home === ownHome.id && !C.sleepingRough(town, sleeper), `${sleeper.name} didn't take the free home: ${sleeper.decisions[0].text}`);
+  }
+  // money runs out: the next one leaves town
+  const broke = rough.find(household => !household.gone && C.sleepingRough(town, household));
+  if (broke) {
+    C.withdraw(town, broke, broke.bank || 0);
+    C.pay(town, broke.id, 'world', broke.cash, 'test');
+    C.householdDecisions(town, broke);
+    check(broke.gone && /money has run out/.test(broke.decisions[0].text), `${broke.name} didn't leave when their money ran out: ${broke.decisions[0].text}`);
+  }
+  C.step(town);
+  check(Math.abs(town.conservationError || 0) < 1e-6, 'money does not add up with households sleeping rough');
+  console.log(`riverside s5: with every rented home demolished ${rough.length} households sleep rough; ${owner ? sleeper.name + ' took a home that came free' : 'no home came free'}; ${broke ? broke.name + ' left when their money ran out' : ''}`);
 }
 
 /**
@@ -411,6 +478,7 @@ checkBusinessClosed();
 checkJobOpened();
 checkBusinessOpened();
 checkHomeLost();
+checkSleepingRough();
 checkHomeFreed();
 checkPriceAndQualityJumps();
 checkDeterminism();
