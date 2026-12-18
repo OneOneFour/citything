@@ -13,7 +13,7 @@ Written 18 December 2026. This is the project's one plan. It is meant to be read
 |---|---|---|
 | 1. The round economy | `docs/stages/stage-1-round-economy.md` | built and accepted 18 Dec 2026 |
 | 2. The street day | `docs/stages/stage-2-street-day.md` | built 18 Dec 2026 (branch `stage-2`), waiting for the owner's play-test |
-| 2b. Real days | `docs/stages/stage-2b-real-days.md` | written 18 Dec 2026 after the owner played stage 2; not started |
+| 2b. Real days | `docs/stages/stage-2b-real-days.md` | built 18 Dec 2026 (branch `stage-2b`, from `stage-2`), waiting for the owner's play-test |
 | 3. Build mode and zoning | `docs/stages/stage-3-build-mode-and-zoning.md` | not started |
 | 4. Traffic lab | `docs/stages/stage-4-traffic-lab.md` | not started |
 | 5. Traffic in town | `docs/stages/stage-5-traffic-in-town.md` | not started |
@@ -97,13 +97,13 @@ Two engines on two clocks, joined by two small data flows.
 - This keeps the existing `traffic.timeAcceleration` of 10 (the clock runs 10× faster than the movement in it) and replaces `clock.standardMinutesPerSecond` (3 today) with a new setting, `street.minutesPerSecond: 1`.
 - **Speeds:** ½×, 1×, 3× and Very fast. Up to 3× everything is simulated, traffic included, and the town comes out the same at any of those speeds. At Very fast the streets are not simulated: the economy runs rounds as fast as it can on the latest travel figures, and the page says so. If traffic can't keep up at 3×, the fix is to make 1× slower, not to drop traffic at 3×. (Owner, 18 Dec.)
 
-### 3.2 The economy counts rounds
-- The economy has no real-world time unit. Its unit is the **round**: every household, business and home building is reviewed once per round.
-- Every economic amount is "per round": a wage, a rent, what a household eats, what a line makes.
-- **A round is numerically what the old code called a day.** A recipe's "worker-day" becomes a "worker-round"; wages, rents and needs keep their numbers. Only the *rates of change* (how fast prices and wages adjust, how often businesses open) are retuned, to be several times faster.
-- **A round takes 120 street minutes** (a setting): 12 rounds per street day, one every 2 real minutes at 1×.
-- **A street day shows what one round looks like.** If a household buys groceries 0.5 times a round, each person's street day has a 50% chance of a grocery trip. Twelve rounds pass while that day is watched; the two clocks are not otherwise linked.
-- The page may show a friendly label, but nothing in the simulation depends on a calendar.
+### 3.2 The economy works in real days (stage 2b; this replaced "the economy counts rounds")
+- **One kind of day: the street clock's** (owner, 18 Dec 2026, after playing stage 2). Every economic amount and chance is per day: a wage, a rent, what a person eats, what a line makes.
+- The economy **checks in** 4 times a day, every 6 street hours (a setting, `economy.roundStreetMinutes` 360; the code calls a check-in a round): every household, business and home building is reviewed once, and does a quarter of the day. Decisions happen at every check-in (owner: every 6 hours).
+- Money moves a quarter at a time; goods and services change hands only whole, by a due rule that turns a daily rate into whole units at particular check-ins; services and a gateway's trucks are a day's allowance.
+- Buffers are measured in days of running costs, so a failing business closes within days while a healthy one rides out a bad patch.
+- The street day shows the day's actual visits: a household that bought groceries once yesterday makes one grocery trip today.
+- Stage 1's version (a round was numerically the old day, 12 rounds a street day) is in the history and in `docs/stages/stage-1-round-economy.md`.
 
 ### 3.3 Reviews, messages and the queue
 - **Traffic writes messages; it never changes the economy.** Each finished or failed trip appends one message: who, where to, what for, how many minutes, whether it got through.

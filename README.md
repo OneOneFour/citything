@@ -8,7 +8,7 @@ The project's plan is `docs/plan-game-first.md`, with one task document per stag
 
 Open `city-game-exp.html` in a browser. It is a single self-contained file; the only things it loads from the internet are two Google fonts, and it works without them.
 
-The streets show one typical day on a loop: people walk to work, lunch and the shops, and trucks carry goods between businesses and the road out. Meanwhile the economy counts **rounds** (the page calls them days): in each round every business, home and household is reviewed once. At 1× a street day takes 24 real minutes and a round about two; ½× and 3× run slower and faster, and Very fast runs the economy alone, with the streets paused. Click a walker to follow a person.
+The streets show one typical day on a loop: people walk to work, lunch and the shops, and trucks carry goods between businesses and the road out. The economy works in the same days: every wage, rent and want is per day, and the town takes stock four times a day (every 6 street hours), when every business, home and household is reviewed. At 1× a day takes 24 real minutes; ½× and 3× run slower and faster, and Very fast runs the days with the streets paused. Click a walker to follow a person.
 
 ## What's here
 
@@ -46,7 +46,7 @@ The config files are JSON with `//` comments and trailing commas. Recipes are wh
 
     npm test                              # rule tests, gateways, households, invariants, the money check under each scenario, the map, needs, units, inventory, buildings
     npm run smoke                         # build, open the page in headless Chrome, check cards, walkers and the day counter
-    node tests/report.js riverside 5      # a town's figures every 50 rounds for 500 rounds (prices against the gateway band, the money check)
+    node tests/report.js riverside 5      # a town's figures every 10 days for 125 days (prices against the gateway band, the money check)
     node tests/big-town.js                # the speed measure: synthetic towns of 1,000, 5,000 and 20,000 people, reviews and the street
     npm run fingerprint                   # hashes of each scenario's final town, for refactors
 

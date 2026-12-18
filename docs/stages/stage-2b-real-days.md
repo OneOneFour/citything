@@ -4,7 +4,9 @@ Read `docs/plan-game-first.md` first (section 3 especially), then the hand-off a
 
 **Why (owner, 18 Dec 2026, after playing stage 2).** The street clock shows a day, while the economy's "days" (rounds) fly past twelve times as fast on the same screen. The owner wants one kind of day: the one on the street clock. Wages, rents, what people eat and what businesses make are all per real day. The economy still steps 12 times a day, so the town reacts within the day. Buffers are small enough that a bad business closes in about a week, and good businesses survive a bad patch.
 
-**Goal.** One kind of day everywhere. Every amount is per street day. The economy checks in 12 times a day (every 2 street hours) and does a twelfth of the day at each check-in. Money is split into twelfths; goods and services only ever change hands whole. Opening cash, reserves and closing are measured in days, so a failing business goes within about a week and a healthy one rides out a bad few days.
+**Decisions since this was first written (owner, 18 Dec 2026).** Keep the 24-minute street day. Things should move faster: a small community should grow in the first 30 to 45 minutes of play. Decisions every 6 street hours rather than once a day. Build it on its own branch, so stage 2 can be played in parallel. **As built, the economy checks in 4 times a day (every 6 street hours), and every decision happens at each check-in;** where this document says 12 check-ins or every 2 hours, read 4 and every 6. The rest of the differences are listed under "As built" at the end of the Design section.
+
+**Goal.** One kind of day everywhere. Every amount is per street day. The economy checks in 4 times a day (every 6 street hours) and does a quarter of the day at each check-in. Money is split into twelfths; goods and services only ever change hands whole. Opening cash, reserves and closing are measured in days, so a failing business goes within about a week and a healthy one rides out a bad few days.
 
 **Not in this stage.** No new player tools (stage 3). No change to traffic beyond reading daily rates. No business upgrading its quality.
 
@@ -148,6 +150,22 @@ Worked example, a café costing about $200 a day to run:
 - The four uses of travel.
 - The trip table's shape.
 - Recipes and the catalogue's numbers.
+
+### As built (lead, 18 Dec 2026)
+
+These differ from the design above; each was the simplest way to do what it asked.
+- **Four check-ins a day, every 6 street hours, with trading and every decision at each one** (owner: decisions every 6 hours). `economy.roundStreetMinutes` is 360. A town starts at round 1, which is 06:00 of day 0, so the economy's day is always the street clock's day (`core/time.js`). Very fast moves the clock along with the economy.
+- **No opening hours in the economy.** Wants fall due across the day's check-ins by the due rule, timed per person; they aren't held back for a window. The plan already keeps opening hours for the streets only, and gating purchases by hour would have made wants due in the 00:00 check-in go unmet.
+- **A share of a need** (a cuisine is a share of meals out) is handed some of its base need's units by chance (its rate ÷ the base's), so it only comes due with its base.
+- **The shopping budget** is worked out at each check-in: the must-meet units due now, the cheapest way, plus the check-in's share of a share of the day's spare income, and a check-in's share of the savings share. There is no stored "spent today".
+- **Needs over the day:** each person keeps a rolling day's average of each need's units due and had (`person.needDay`), and needs, wellbeing and levels are scored on a day's worth of that.
+- **Local haulage is billed by the share of a truckload a delivery fills**, not rounded up to whole truckloads: a day's deliveries made a quarter at a time would otherwise pay for four part-empty trucks.
+- **What a business has to draw on** is its cash plus what its inputs in stock cost it (`inputStockValue`): a shop that has just filled its stores isn't broke. It closes when that is gone and its profit average is negative, having been open 2 days. It opens with 2 days of its expected running costs and keeps 5 days of them before paying dividends.
+- **Averages are rates a day** (each check-in's flow ÷ its share of a day, over `pricing.averagingDays` 2), and `node.yIn`/`yOut` and `line.lastRound` are yesterday's totals.
+- **A service's selling out** is recorded per day (`line.soldOutDays`, the check-in by which the allowance ran out) for its card.
+- **The trip table:** visits are written at the household's last check-in of the day from that day's purchases; home and work are kept current at every check-in.
+- **The dinner activity (question 4) is not built:** the question wasn't answered.
+- **Rates keep the stage 1 pace per street day** (question 1, option A, by default): a price can rise up to 20% a day, a wage offer after a job has been open 6 hours, hiring and the other chances about as often per street day as before.
 
 ---
 
