@@ -1,5 +1,5 @@
 {
-  "name": "tiny-town",
+  "name": "city-game-exp",
   "private": true,
   "type": "module",
   "description": "A small town's economy, simulated household by household, on its way to a village city-builder.",

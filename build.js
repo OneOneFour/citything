@@ -1,4 +1,4 @@
-// build.js: Builds tiny-town.html, a single page that works opened straight from disk.
+// build.js: Builds city-game-exp.html, a single page that works opened straight from disk.
 //
 //   npm run build          readable output (the default; easy to debug in the browser)
 //   npm run build:min      minified, for a smaller file
@@ -29,5 +29,5 @@ const app = result.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const shell = fs.readFileSync('src/shell.html', 'utf8');
 if (!shell.includes('/*APP*/')) throw new Error('src/shell.html has no /*APP*/ placeholder');
 const page = shell.replace('/*APP*/', () => app);   // a function, so "$" in the code isn't read as a replacement pattern
-fs.writeFileSync('tiny-town.html', page);
-console.log(`wrote tiny-town.html (${page.length.toLocaleString()} bytes${minify ? ', minified' : ''})`);
+fs.writeFileSync('city-game-exp.html', page);
+console.log(`wrote city-game-exp.html (${page.length.toLocaleString()} bytes${minify ? ', minified' : ''})`);

@@ -1,4 +1,4 @@
-// Page smoke test: opens tiny-town.html in headless Chrome at 1400×900, lets it run for a few seconds, and checks:
+// Page smoke test: opens city-game-exp.html in headless Chrome at 1400×900, lets it run for a few seconds, and checks:
 // the page loads with no JavaScript errors; clicking a building on the map opens its card; every tab of a business, a
 // household and a home card renders without "undefined" or "NaN"; and the round counter advances (the reviews run).
 //   npm run build && node tests/page-smoke.js [seconds=4]
@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const PAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'tiny-town.html');
+const PAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'city-game-exp.html');
 const SECONDS = Number(process.argv[2]) || 4;
 const PORT = 9300 + Math.floor(Math.random() * 500);
 
@@ -147,7 +147,7 @@ async function watchRounds(client) {
   return JSON.parse(read.result.value);
 }
 
-const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiny-town-chrome-'));
+const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'city-game-exp-chrome-'));
 const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', `--remote-debugging-port=${PORT}`,
   `--user-data-dir=${profileDir}`, 'about:blank'], { stdio: 'ignore' });
 
