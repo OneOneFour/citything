@@ -261,6 +261,37 @@ export function addProductionLine(town, business, key, fields) {
 }
 
 /**
+ * A name for a new business: the first of its catalogue entry's names (starting from this one's turn) that no open
+ * business already uses, ignoring case, so a town file's "Market Hall" and a newcomer's "Market hall" can't both
+ * open. When every name is taken, the turn's name gets a number ("Grocery 2", "Grocery 3", ...).
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} entry - the business's catalogue entry (its names)
+ * @param {number} nameCount - how many businesses of this kind have opened, this one included
+ * @returns {string} the name
+ */
+function freeBusinessName(town, entry, nameCount) {
+  const namesInUse = new Set();
+  for (const node of town.nodes) {
+    if (node.kind === 'firm' && node.open && node.name) {
+      namesInUse.add(node.name.toLowerCase());
+    }
+  }
+  for (let offset = 0; offset < entry.names.length; offset++) {
+    const name = entry.names[(nameCount - 1 + offset) % entry.names.length];
+    if (!namesInUse.has(name.toLowerCase())) {
+      return name;
+    }
+  }
+  const baseName = entry.names[(nameCount - 1) % entry.names.length];
+  let number = 2;
+  while (namesInUse.has((baseName + ' ' + number).toLowerCase())) {
+    number++;
+  }
+  return baseName + ' ' + number;
+}
+
+/**
  * Add a new business to the town, of one kind from the business catalogue (economy.jsonc businesses), with one
  * production line for each line of its entry. Its name and icon come from its entry in turn. Every business of an
  * entry is set up the same; each draws only a taste (how much households like it beyond price and quality), unless
@@ -297,7 +328,7 @@ export function newBusiness(town, type, options) {
 
   const business = town.add({
     kind: 'firm', type,
-    name: entry.names[(nameCount - 1) % entry.names.length],
+    name: freeBusinessName(town, entry, nameCount),
     emoji: entry.icons[(nameCount - 1) % entry.icons.length],
     open: true, owner: null, openingCost: entry.openingCost,
     profitEMA: 0, age: 0, openedOnDay: town.day,

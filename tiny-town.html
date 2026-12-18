@@ -5906,6 +5906,26 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     town.index.invalidate();
     return line;
   }
+  function freeBusinessName(town, entry, nameCount) {
+    const namesInUse = /* @__PURE__ */ new Set();
+    for (const node of town.nodes) {
+      if (node.kind === "firm" && node.open && node.name) {
+        namesInUse.add(node.name.toLowerCase());
+      }
+    }
+    for (let offset = 0; offset < entry.names.length; offset++) {
+      const name = entry.names[(nameCount - 1 + offset) % entry.names.length];
+      if (!namesInUse.has(name.toLowerCase())) {
+        return name;
+      }
+    }
+    const baseName = entry.names[(nameCount - 1) % entry.names.length];
+    let number = 2;
+    while (namesInUse.has((baseName + " " + number).toLowerCase())) {
+      number++;
+    }
+    return baseName + " " + number;
+  }
   function newBusiness(town, type, options) {
     const entry = BUSINESS_TYPES[type];
     if (!entry) {
@@ -5930,7 +5950,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const business = town.add({
       kind: "firm",
       type,
-      name: entry.names[(nameCount - 1) % entry.names.length],
+      name: freeBusinessName(town, entry, nameCount),
       emoji: entry.icons[(nameCount - 1) % entry.icons.length],
       open: true,
       owner: null,
