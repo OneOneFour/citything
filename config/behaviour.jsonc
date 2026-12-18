@@ -63,7 +63,15 @@
     "dayOffPlans": {"from": 6, "to": 8},
     // someone with more than this many minutes to spare before their next trip (after the walk home and back) goes home
     // in between
-    "goHomeIfMinutesSpare": 30
+    "goHomeIfMinutesSpare": 30,
+    // who does a household's runs (the activities whose who is "shopper", below), by name:
+    //   "adultWithoutWorkElseFirstToFinish"  an adult without work today, otherwise the worker whose shift ends first
+    "shopper": "adultWithoutWorkElseFirstToFinish",
+    // what happens to an errand that fits nowhere in its person's day (none of its activity's fits work), by name:
+    //   "dropAndReplan"  it is dropped: nothing is bought there (it shows as "no time to get there") and the household
+    //                    plans again without it (cooking at home instead of a meal out, say); one already paid for is
+    //                    kept, and they go whenever they can
+    "fitsNowhere": "dropAndReplan"
   },
 
   // WORK: a worker sets off as early as the walk needs to arrive arriveEarlyMinutes before their line opens, and stays
@@ -88,8 +96,8 @@
   // ACTIVITIES: what people go out to do, each an errand to a place that sells something (the planner decides what's
   // bought; these say when and how people go). Each:
   //   for          what it's for: {"good": "meals"}, or {"stockpiled": true} for every good kept at home (stockpiling)
-  //   who          "self": the person it's bought for goes; "shopper": the household's shopper goes for everyone (an
-  //                adult without work today, else the worker whose shift ends first)
+  //   who          "self": the person it's bought for goes; "shopper": the household's shopper goes for everyone (see
+  //                days.shopper)
   //   stayMinutes  minutes there (served after any queue)
   //   walk, stay   what the walk and the stay count as on the map: "lunch" or "shopping" (the map's colours)
   //   fits         where in a worker's day it may go, in order of preference (the first that works wins):
@@ -102,8 +110,8 @@
   //                  "afterWork"   after the shift (they wait for it)
   //                  "break"       a break from work (see work.breaks); a missed lunch goes at their own time in the
   //                                window if it can
-  //                if it fits nowhere today it isn't bought (it shows as "no time to get there") and the household plans
-  //                again without it (cooking at home instead of a meal out, say)
+  //                if it fits nowhere today, days.fitsNowhere says what happens (for now: it isn't bought, and the
+  //                household plans again without it)
   //   window       for someone without work today: a time of their own in it (one draw a person a day for each
   //                activity, in the order listed here), or as soon as possible if that doesn't work. from and to are
   //                hours of the day, or "fromOpening": true and "hours" for the place's first hours; fit says what

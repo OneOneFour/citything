@@ -971,6 +971,22 @@ function windowWords(window) {
   return `setting off ${between}`;
 }
 
+// the named rules behaviour.jsonc days can choose (days.shopper and days.fitsNowhere), in plain words
+const NAMED_RULE_WORDS = {
+  adultWithoutWorkElseFirstToFinish: 'an adult without work today, else the worker who finishes first',
+  dropAndReplan: 'it is dropped (“no time to get there”) and the household plans again without it',
+};
+
+/**
+ * A named rule from behaviour.jsonc in plain words (its name, if it has no words here).
+ *
+ * @param {string} name - the rule's name, e.g. 'dropAndReplan'
+ * @returns {string} the words
+ */
+function namedRuleWords(name) {
+  return NAMED_RULE_WORDS[name] || name;
+}
+
 /**
  * One row for each of people's activities (behaviour.jsonc activities): who goes and how long they stay, and where it
  * fits in a worker's day, in order, and when someone without work goes.
@@ -983,7 +999,7 @@ function activityRows() {
     const activity = BEHAVIOUR.activities[key];
     let who = 'each person';
     if (activity.who === 'shopper') {
-      who = 'one adult a household (an adult without work today, else the worker who finishes first)';
+      who = `one adult a household (${namedRuleWords(BEHAVIOUR.days.shopper)})`;
     }
     let what = 'their own';
     if (activity.for.good) {
@@ -999,6 +1015,7 @@ function activityRows() {
     const label = key.charAt(0).toUpperCase() + key.slice(1);
     rows.push([label, `${who}, ${activity.stayMinutes} minutes there, for ${what}`, `a worker goes ${fits}; an adult without work ${windowWords(activity.window)}${missed}`]);
   }
+  rows.push(['Fits nowhere', `an errand that fits nowhere in its person’s day: ${namedRuleWords(BEHAVIOUR.days.fitsNowhere)}`, 'one already paid for is kept: they go whenever they can']);
   return rows;
 }
 
