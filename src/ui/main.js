@@ -8,7 +8,7 @@ import { MINUTES_A_DAY, SETTINGS, actions, advanceMinutes, createTown, stockAt }
 import { STANDARD_MINUTES_A_SECOND, app, readColors } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
-  anchorRect, cameraVersion, drawMap, drawnPeople, frameVillage, initMap, isFramed, panToNode, resetMapView,
+  anchorRect, cameraVersion, drawMap, drawnPeople, drawnVans, frameVillage, initMap, isFramed, panToNode, resetMapView,
   updateMap, zoomBy,
 } from './map.js';
 import { drawGraph, graphAnchorRect, graphVersion, initGraph, resetGraph, spawnGraphGood, updateGraph } from './graph.js';
@@ -274,7 +274,7 @@ function start() {
   window.addEventListener('resize', positionCard);
   // for the smoke test and the browser console: the page's state, where a node is on the screen, and the actions
   // (debug ones too, such as actions.changeQuality(app.town, businessId, 'good'))
-  window.tinyTown = { app, anchorRect, selectNode, setSpeed, drawnPeople, advanceMinutes, stockAt, actions };
+  window.tinyTown = { app, anchorRect, selectNode, setSpeed, drawnPeople, drawnVans, advanceMinutes, stockAt, actions };
   startOver();
   requestAnimationFrame(function (time) {
     loop.last = time;

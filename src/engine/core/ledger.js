@@ -213,12 +213,14 @@ export function updateAverages(town, node) {
     node.profitEMA = movingAverage(node.profitEMA, profit, days);
     averageSales(node, days);
   } else if (isOpen(node)) {
-    // money in minus money out, leaving out what goes to or comes from the owner (dividends, investment, debts)
+    // money in minus money out, leaving out what goes to or comes from the owner (dividends, investment, debts); inputs
+    // paid for but not used yet are stock, not a cost, so the change in their value counts too (deliveries.js)
     const profit = sum(node.inT) - sum(node.outT)
       + categoryTotal(node.outByCategory, 'dividends')
       - categoryTotal(node.inByCategory, 'investment')
       - categoryTotal(node.inByCategory, 'debt written off')
-      - categoryTotal(node.inByCategory, 'debts paid');
+      - categoryTotal(node.inByCategory, 'debts paid')
+      + (node.stockValueChangeT || 0);
     node.profitEMA = movingAverage(node.profitEMA, profit, days);
     for (const line of node.lines) {
       averageLineProfit(line, days);
@@ -231,17 +233,20 @@ export function updateAverages(town, node) {
   node.yIn = node.inT;
   node.yOut = node.outT;
   resetFlows(node);
+  node.stockValueChangeT = 0;
   if (node.lines) {
     for (const line of node.lines) {
       line.paidInT = 0;
       line.paidOutT = 0;
+      line.stockValueChangeT = 0;
     }
   }
 }
 
 /**
  * Fold today into a production line's average profit. A line's profit is the money it was paid less the money it paid
- * (its paidInT and paidOutT tallies); what goes to or comes from the owner is the business's, so it never counts. With
+ * (its paidInT and paidOutT tallies), plus the change in the value of the inputs it has paid for and not used
+ * (stockValueChangeT); what goes to or comes from the owner is the business's, so it never counts. With
  * one line, the line's profit IS its business's profit, so the line takes the business's average as it is (worked out
  * from the business's flows, it can differ from the line's own tallies in the last bit, from the order of the sums).
  * With several lines, each line averages its own tallies.
@@ -254,7 +259,7 @@ function averageLineProfit(line, days) {
   if (line.business.lines.length === 1) {
     line.profitEMA = line.business.profitEMA;
   } else {
-    line.profitEMA = movingAverage(line.profitEMA, line.paidInT - line.paidOutT, days);
+    line.profitEMA = movingAverage(line.profitEMA, line.paidInT - line.paidOutT + (line.stockValueChangeT || 0), days);
   }
 }
 

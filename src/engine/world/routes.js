@@ -307,6 +307,16 @@ export function clockMinutesToTravel(metres, kmPerHour) {
 }
 
 /**
+ * How long a van takes to drive one tile (step 2c-4b): a tile's real distance at its real speed
+ * (traffic.vanKmPerHour), on the game clock (clockMinutesToTravel, like walking).
+ *
+ * @returns {number} game minutes a tile
+ */
+export function vanMinutesPerTile() {
+  return clockMinutesToTravel(SETTINGS.traffic.tileMetres, SETTINGS.traffic.vanKmPerHour);
+}
+
+/**
  * The road tile people go in and out of a place by: a building's entrance, or the edge tile where the road leaves the
  * map for the road out.
  *

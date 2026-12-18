@@ -3,11 +3,13 @@
 // doing), and the selected building's connections. The camera pans by dragging, zooms with the wheel, a pinch or a
 // double-click (around the pointer), and only visible tiles are drawn.
 
-import { buildingAt, buildings, households, people, peopleInside, tileAt, walkersAt } from '../engine/index.js';
+import {
+  buildingAt, buildings, deliveriesOf, households, people, peopleInside, tileAt, vansAt, walkersAt,
+} from '../engine/index.js';
 import { app } from './state.js';
 import { EDGE_COLOR, edges, isVisible, mapNode } from './relations.js';
 import { BODY_FONT, QUALITY_STYLE, drawEmoji, drawQualityMark } from './canvas-kit.js';
-import { activityText, qualityMarkOf } from './format.js';
+import { activityText, qualityMarkOf, vanText } from './format.js';
 import { selectNode } from './selection.js';
 
 // pixels per tile: the camera's zoom range
@@ -56,6 +58,9 @@ const view = {
   hoverPerson: null,
   // the walkers drawn in the last frame, with where on the screen: [{person, position, x, y, radius}]
   drawnPeople: [],
+  // the vans drawn in the last frame, with where on the screen: [{van, x, y, radius}]; and the one under the pointer
+  drawnVans: [],
+  hoverVan: null,
   pan: null,
   framed: false,
 };
@@ -612,6 +617,7 @@ export function drawMap() {
   for (const building of buildings(town)) {
     drawBuilding(building, related, occupancy);
   }
+  drawVans();
   drawPeople();
   if (connections) {
     drawConnections(connections);
@@ -667,6 +673,61 @@ function drawPeople() {
   if (view.hoverPoint) {
     view.hoverPerson = personAtScreen(view.hoverPoint.x, view.hoverPoint.y);
   }
+}
+
+/**
+ * Draws every delivery van on the roads (step 2c-4b) as a small vehicle in the supply colour, longer along the way it's
+ * driving, on the right-hand side of the road; remembers where each was drawn (for hovering). Shown when people are.
+ *
+ * @returns {void}
+ */
+function drawVans() {
+  view.drawnVans = [];
+  view.hoverVan = null;
+  if (!peopleShown()) {
+    return;
+  }
+  const town = app.town;
+  const context = view.context;
+  const colors = app.colors;
+  const size = Math.max(3.5, Math.min(10, view.camera.scale * 0.34));
+  context.lineWidth = Math.max(1, size * 0.3);
+  context.strokeStyle = colors['person-edge'];
+  context.fillStyle = colors['c-supplies'];
+  for (const van of vansAt(town, town.clock)) {
+    const x = screenX(van.x - van.headingY * KEEP_RIGHT);
+    const y = screenY(van.y + van.headingX * KEEP_RIGHT);
+    if (x < -size * 2 || y < -size * 2 || x > view.width + size * 2 || y > view.height + size * 2) continue;
+    let width = size * 2.2;
+    let height = size * 1.4;
+    if (van.headingY !== 0) {
+      width = size * 1.4;
+      height = size * 2.2;
+    }
+    context.beginPath();
+    context.roundRect(x - width / 2, y - height / 2, width, height, size * 0.35);
+    context.fill();
+    context.stroke();
+    view.drawnVans.push({ van, x, y, radius: size * 1.1 });
+  }
+  if (view.hoverPoint) {
+    for (const drawn of view.drawnVans) {
+      if (Math.hypot(drawn.x - view.hoverPoint.x, drawn.y - view.hoverPoint.y) <= drawn.radius + 4) {
+        view.hoverVan = drawn;
+      }
+    }
+  }
+}
+
+/**
+ * The vans drawn in the last frame and where on the screen (for the smoke test and the browser console).
+ *
+ * @returns {Array<{id: string, x: number, y: number}>} one entry per van
+ */
+export function drawnVans() {
+  return view.drawnVans.map(function (drawn) {
+    return { id: drawn.van.van, x: drawn.x, y: drawn.y };
+  });
 }
 
 /**
@@ -1420,6 +1481,8 @@ function drawHoverLabel() {
   let text = '';
   if (walker) {
     text = `${walker.person.name} · ${activityText(app.town, walker.position)}`;
+  } else if (view.hoverVan) {
+    text = vanText(app.town, deliveriesOf(app.town).byId[view.hoverVan.van.van]);
   } else if (hover && hover.kind !== 'world' && hover !== app.selected) {
     text = hover.name;
     if (hover.kind === 'firm' && !hover.open) {

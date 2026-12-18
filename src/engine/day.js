@@ -5,7 +5,7 @@
 // done by production lines (each business's lines, in business order); money paid out to owners is the business's.
 
 import { hashText } from './core/util.js';
-import { LOCAL_MATERIALS, SETTINGS, UTILITIES, isExporter, isStorable, materialOf, productOf, recipeOf } from './core/config.js';
+import { LOCAL_MATERIALS, SETTINGS, UTILITIES, isExporter, isStorable, productOf } from './core/config.js';
 import { SHOP_GOODS } from './economy/needs.js';
 import { updateWorld } from './economy/market.js';
 import { updateCulture } from './town.js';
@@ -14,11 +14,14 @@ import {
 } from './core/queries.js';
 import { pay, ship, updateAverages } from './core/ledger.js';
 import {
-  buyRecipe, currentStock, deliverMaterial, exportOutput, keepUnsold, noteExportPays, planCapacity, planProduction,
+  buyRecipe, currentStock, exportOutput, keepUnsold, noteExportPays, planCapacity, planProduction,
   planStockedProduction, reserveMaterial, settleUtilities, settleWholeUnits, billMeter,
   splitMeterBills,
 } from './economy/production.js';
-import { settleMaking, startMaking } from './economy/making.js';
+import { cooksToOrder, settleMaking, sellsFromStock, startMaking } from './economy/making.js';
+import {
+  dispatchVans, finishDeliveries, keepInputs, placeOrders, reviewUsualSources, startDeliveriesDay,
+} from './economy/deliveries.js';
 import { morningPlanMinute, planDueHouseholds, wakeDuePeople } from './economy/people.js';
 import { cookFromPantry, driftStockpile } from './economy/pantry.js';
 import { maintainHomes, renovations } from './economy/homes.js';
@@ -47,9 +50,11 @@ const MINUTES_A_DAY = 1440;
 
 /**
  * Opens a new day, the second half of the rollover: the day's counters start afresh, the outside world's prices move,
- * each line plans what it can make (output cap, staff × speed, inputs × yield) and shops plan how much to make, wages
- * are paid, exporters start, every line starts making through its hours, and each household (in a shuffled order)
- * pays its rent and utilities; each will plan its shopping in the morning, at its own fast step (people.js).
+ * a few lines choose their usual suppliers afresh, each line plans what it can make (output cap, staff × speed,
+ * inputs × yield) and shops plan how much to make, wages are paid, exporters check exporting pays, every line orders
+ * its inputs (paid now; the vans bring them, deliveries.js) and starts making through its hours, and each household
+ * (in a shuffled order) pays its rent and utilities; each will plan its shopping in the morning, at its own fast step
+ * (people.js).
  *
  * @param {Town} town - the simulation state
  * @param {number} midnight - the clock reading of the midnight the day's minutes count from
@@ -68,6 +73,8 @@ export function startDay(town, midnight) {
   const openBusinesses = businesses(town).filter(isOpen);
   const openLines = productionLines(town).filter(isOpen);
   resetDailyCounters([...openLines, ...residences(town)]);
+  startDeliveriesDay(town);
+  reviewUsualSources(town, openLines);
 
   // 1. what each line can make today (output cap, staff × speed, inputs × yield), and its yield
   planToday(town, openLines);
@@ -81,14 +88,18 @@ export function startDay(town, midnight) {
   }
 
   // 3. lines that can export make all they can, if the outside price covers what a unit's inputs cost (otherwise they
-  // make only what the town buys); those that use a local material take delivery of it first
+  // make only what the town orders); every line orders its inputs for the day (paid now, brought by van), then starts
+  // making through its hours
   const exporters = openLines.filter(line => !isUtility(line) && isExporter(line));
-  startExports(town, exporters);
+  for (const line of exporters) {
+    noteExportPays(town, line);
+  }
+  const rolloverClock = midnight + SETTINGS.clock.rolloverAtHour * 60;
+  placeOrders(town, openLines, rolloverClock);
   startMaking(town, openLines, midnight);
 
   // 4. households pay for shelter and utilities; each plans its shopping in the morning, at its own fast step
   const dayHouseholds = [...households(town)].sort(() => town.rng() - 0.5);
-  const rolloverClock = midnight + SETTINGS.clock.rolloverAtHour * 60;
   const plans = [];
   dayHouseholds.forEach(function (household, order) {
     startHouseholdDay(town, household);
@@ -118,7 +129,8 @@ export function startDay(town, midnight) {
  * The fast step: first the events queued since the last one are handled (events.js: only the agents each affects
  * review the decision it touches, in the order they happened); then the households due to plan their day plan it
  * (and their people think what to do), the people whose time to think has come think (buying what they set off for,
- * there and then), then what every line has made up to now is settled.
+ * there and then), then what every line has made up to now is settled, and the vans whose goods are ready set off
+ * (and exporters that have shut load theirs).
  *
  * @param {Town} town - the simulation state
  * @param {number} clock - the step's moment, as a clock reading
@@ -134,6 +146,7 @@ export function fastStep(town, clock) {
   for (const line of town.today.lines) {
     settleMaking(town, line, clock);
   }
+  dispatchVans(town, clock);
 }
 
 /**
@@ -161,6 +174,9 @@ export function finishDay(town) {
   for (const line of openLines) {
     settleMaking(town, line, Infinity);
   }
+  // orders still waiting are settled as at closing, exporters that haven't loaded do, and stalls end
+  const rolloverClock = today.midnight + MINUTES_A_DAY + SETTINGS.clock.rolloverAtHour * 60;
+  finishDeliveries(town, openLines, rolloverClock);
   const openBusinesses = [];
   for (const line of openLines) {
     if (!openBusinesses.includes(line.business)) {
@@ -168,8 +184,8 @@ export function finishDay(town) {
     }
   }
 
-  // 5. lines that sell in town take delivery of the materials they actually used; then their suppliers know what they
-  // sold. Exporters send whatever the town didn't buy to the outside world.
+  // 5. what each line made (its inputs were used up as it made them); a shop's unsold storable output is kept up to its
+  // cap; exporters keep what they didn't export (they loaded their exports at closing).
   const sellsInTown = openLines.filter(line => !isUtility(line) && !isExporter(line));
   const exporters = openLines.filter(line => !isUtility(line) && isExporter(line));
   finishMaking(town, sellsInTown, exporters);
@@ -179,8 +195,10 @@ export function finishDay(town) {
   for (const good of UTILITIES) {
     town.svcDemand[good] += (town.svcDemandT[good] - town.svcDemand[good]) / SETTINGS.utilities.demandSmoothingDays;
   }
-  // what's left of each line's work: a storable good's unfinished unit carries over, a service's part-made unit is lost
+  // what's left of each line's work: a storable good's unfinished unit carries over, a service's part-made unit is lost;
+  // input stock is kept within its caps, and each line's input cover moves
   settleWholeUnits(openLines);
+  keepInputs(town, openLines);
   maintainHomes(town);
 
   // 7. profits to owners; big savings to banks out of town
@@ -207,7 +225,7 @@ const LAST_DAY_FIELDS = [
   'made', 'servedT', 'unmetT', 'wasteT', 'partLostT', 'inputWasteT', 'exportT', 'revT', 'atCap', 'capT', 'capWork',
   'capPlan', 'staffCap', 'speed', 'eff', 'qualityF', 'inputScale', 'ingredientFactors', 'limitBy', 'from', 'inputs',
   'meterT', 'plan', 'onHand', 'cr', 'stockStart', 'targetStock', 'outputStock', 'exportPays',
-  'exportInputs',
+  'exportInputs', 'stallsT', 'stallTurnedAwayT', 'makeTarget', 'openAt', 'closeAt',
 ];
 
 /**
@@ -246,6 +264,7 @@ function resetDailyCounters(sellers) {
     seller.servedT = 0;
     seller.exportT = 0;
     seller.unmetT = 0;
+    seller.stallTurnedAwayT = 0;
     seller.wasteT = 0;
     seller.inputWasteT = {};
     seller.capT = 0;
@@ -289,33 +308,10 @@ function planToday(town, openLines) {
 }
 
 /**
- * Phase 3: each exporting line checks whether exporting pays; those that use a local material make all they can (or
- * nothing, if exporting doesn't pay) and take delivery of the material for it.
- *
- * @param {Town} town - the simulation state
- * @param {Array<ProductionLine>} exporters - open lines (not utilities) that can export
- * @returns {void}
- */
-function startExports(town, exporters) {
-  for (const line of exporters) {
-    noteExportPays(town, line);
-  }
-  for (const line of exporters) {
-    if (materialOf(recipeOf(line))) {
-      if (line.exportPays) {
-        line.made = line.capT;
-      } else {
-        line.made = 0;
-      }
-      deliverMaterial(town, line, line.made);
-    }
-  }
-}
-
-/**
- * Phase 5: what each line that sells in town made (shops made their plan; others made what they sold), with delivery
- * of the material used. What a shop didn't sell is kept as stock if it's storable (up to its cap), otherwise wasted.
- * Then exporters send what the town didn't buy abroad (or, when exporting doesn't pay, keep it).
+ * Phase 5: what each line made today. A shop: a grocery what it made (its stock, filled as it made and emptied as it
+ * sold, kept up to its cap), a kitchen or coffee bar what it cooked to order (it served); other lines that sell in
+ * town made what they sold. Exporters made what they made through the day: those for whom exporting pays loaded what
+ * the town didn't buy at closing (deliveries.js); the others keep it as stock, up to the cap.
  *
  * @param {Town} town - the simulation state
  * @param {Array<ProductionLine>} sellsInTown - open lines (not utilities) that can't export
@@ -324,29 +320,19 @@ function startExports(town, exporters) {
  */
 function finishMaking(town, sellsInTown, exporters) {
   for (const line of sellsInTown) {
-    if (materialOf(recipeOf(line))) {
-      if (SHOP_GOODS.includes(productOf(line))) {
-        line.made = line.plan;
-      } else {
-        line.made = line.servedT;
-      }
-      // what's left: a storable good is kept up to the cap; a service's leftovers are thrown away at closing
-      keepUnsold(line, (line.onHand ?? line.made) - line.servedT);
-      deliverMaterial(town, line, line.made);
+    if (sellsFromStock(line)) {
+      line.made = line.madeSoFar || 0;
+      keepUnsold(line, currentStock(line));
+    } else if (cooksToOrder(line)) {
+      line.made = line.servedT || 0;
+    } else {
+      line.made = line.servedT;
     }
   }
-  for (const line of sellsInTown) {
-    if (!materialOf(recipeOf(line))) line.made = line.servedT;
-  }
   for (const line of exporters) {
-    if (line.exportPays) {
-      exportOutput(town, line, line.capT);
-    } else {
-      // exporting doesn't pay: it sells from its stock first and makes only the rest of what the town bought
-      const stock = currentStock(line);
-      const made = Math.min(line.capT, Math.max(0, Math.ceil((line.servedT || 0) - 1e-9) - stock));
-      line.made = made;
-      keepUnsold(line, stock + made - (line.servedT || 0));
+    line.made = line.madeSoFar || 0;
+    if (!line.exportPays) {
+      keepUnsold(line, currentStock(line) + line.made - (line.servedT || 0));
     }
   }
 }

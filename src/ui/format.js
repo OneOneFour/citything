@@ -525,3 +525,58 @@ export function activityText(town, position) {
   }
   return 'at home';
 }
+
+/**
+ * Where a delivery's van comes from or goes to, in plain words: a business's name, or 'the road out'.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} placeId - a building's id, or 'outside'
+ * @returns {string} e.g. 'Hill Farm', 'the road out'
+ */
+export function vanPlaceName(town, placeId) {
+  if (placeId === 'outside') {
+    return OUTSIDE_PLACE_TEXT;
+  }
+  const place = town.byId[placeId];
+  if (!place) {
+    return 'somewhere';
+  }
+  return place.name;
+}
+
+/**
+ * What a van is carrying and where, in plain words (for hovering over it on the map).
+ *
+ * @param {Town} town - the simulation state
+ * @param {object|null} delivery - its delivery (deliveries.js), if known
+ * @returns {string} e.g. 'Van: 60 baskets of Standard produce, Hill Farm → Grocery'
+ */
+export function vanText(town, delivery) {
+  if (!delivery) {
+    return 'Van';
+  }
+  const load = `${shortNumber(delivery.sent)} ${plural(GOODS[delivery.good].unit)} of ${goodName(delivery.good, delivery.quality)}`;
+  if (delivery.kind === 'export') {
+    return `Van: ${load} from ${vanPlaceName(town, delivery.from)} to the road out (exports)`;
+  }
+  return `Van: ${load}, ${vanPlaceName(town, delivery.from)} → ${vanPlaceName(town, delivery.to)}`;
+}
+
+/**
+ * A stretch of time in plain words: "45 min", "2 h", "1 h 20 min".
+ *
+ * @param {number} minutes - game minutes
+ * @returns {string} the text
+ */
+export function minutesText(minutes) {
+  const whole = Math.max(0, Math.round(minutes));
+  if (whole < 60) {
+    return `${whole} min`;
+  }
+  const hours = Math.floor(whole / 60);
+  const rest = whole % 60;
+  if (rest === 0) {
+    return `${hours} h`;
+  }
+  return `${hours} h ${rest} min`;
+}

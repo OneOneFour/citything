@@ -10,7 +10,7 @@ import { worldQualities, importPrice } from './market.js';
 import { linesMaking } from '../core/queries.js';
 import { sell, trade } from '../core/ledger.js';
 import { appeal, sameKind, usualFirm, usualKey } from './choice.js';
-import { takeSold, unitsOnSale } from './making.js';
+import { noteTurnedAway, takeSold, unitsOnSale } from './making.js';
 import { pantryCap } from './pantry.js';
 import { stockKeyParts } from './inventory.js';
 import { OUTSIDE_PLACE, walkMinutes } from '../world/routes.js';
@@ -1140,7 +1140,7 @@ export function buyFromPlaces(town, household, option, units, maxSpend, clock, c
       soldOut = true;
       if (countTurnedAway !== false) {
         turned = true;
-        place.unmetT += affordable - onSale;
+        noteTurnedAway(place, affordable - onSale, clock);
       }
     }
     const canBuy = Math.min(affordable, onSale);

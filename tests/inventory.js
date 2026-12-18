@@ -201,14 +201,20 @@ function checkQualityChangeThrowsStockAway() {
   C.pay(town, 'world', buyer.id, 1000, 'test');
   const options = C.shopOptions(town, buyer).filter(option => option.firm === line);
   check(options.every(option => option.quality === 'good'), 'a shop option for the old quality is still offered');
+  // its inputs went too, so (since 2c-4b) it makes nothing more until its next delivery: tomorrow's orders bring Good
+  // produce, and from then on it makes Good bags
   C.settleMaking(town, line, midnight + 16 * 60);
-  check(C.unitsHeld(line.outputStock, 'groceries', 'good') > 0, 'no Good bags were made after the change');
   check(C.unitsHeld(line.outputStock, 'groceries', 'standard') === 0, 'Standard bags appeared after the change');
 
+  let madeGood = 0;
   for (let day = 0; day < 5; day++) {
     C.step(town);
     check(Math.abs(town.conservationError) < 1e-6, `money doesn't add up after the change (day ${town.day}: ${town.conservationError})`);
+    if (day > 0 && line.lastDay && line.lastDay.madeQuality === 'good') {
+      madeGood += line.lastDay.made || 0;
+    }
   }
+  check(madeGood > 0, 'no Good bags were made in the days after the change');
   const qualities = C.listByQuality(line.outputStock, 'groceries').map(part => part.quality);
   check(qualities.every(quality => quality === 'good'), `the grocery holds ${qualities.join(', ')} a few days later`);
   console.log(`riverside s5: a grocery going Standard → Good at noon threw away its ${bags} Standard bags and ${produce.toFixed(2)} baskets of produce, with no money moving`);
@@ -225,11 +231,20 @@ function checkEveningChangeAddsUp() {
   for (let day = 0; day < 10; day++) {
     C.step(town);
   }
-  const grocery = C.businesses(town).find(business => business.type === 'grocery' && business.open);
-  const line = grocery.lines[0];
-  C.advanceMinutes(town, 15 * 60);
-  C.settleMaking(town, line, town.clock);
-  const oldBags = C.currentStock(line);
+  // the first day from the 11th on whose evening the grocery still has bags
+  let grocery = null;
+  let line = null;
+  let oldBags = 0;
+  for (let tries = 0; tries < 20 && oldBags <= 0; tries++) {
+    if (tries > 0) {
+      C.step(town);
+    }
+    grocery = C.businesses(town).find(business => business.type === 'grocery' && business.open);
+    line = grocery.lines[0];
+    C.advanceMinutes(town, 15 * 60);
+    C.settleMaking(town, line, town.clock);
+    oldBags = C.currentStock(line);
+  }
   check(oldBags > 0, 'the test needs a grocery with bags left at 18:00');
   C.actions.changeQuality(town, grocery.id, 'good');
   // to just before the rollover: nobody buys after closing
