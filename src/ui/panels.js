@@ -655,7 +655,7 @@ function catalogueRows() {
       if (line.space && line.minutesPerCustomer) {
         room = `${line.space} · ${line.minutesPerCustomer}`;
       }
-      rows.push(`<tr><td>${kindCell}</td><td>${line.label} (${plural(ROLES[line.role].label.toLowerCase())})</td><td>${hours}</td><td>${room}</td><td>${opensCell}</td><td>${line.maxCrew}</td><td>${unitsOf(line.maxOutput, product)}</td><td>${storage}</td><td>${line.stockRounds}</td><td>${priceText(line.baseWage)}</td><td>${markup}</td><td>${costCell}</td></tr>`);
+      rows.push(`<tr><td>${kindCell}</td><td>${line.label} (${plural(ROLES[line.role].label.toLowerCase())})</td><td>${hours}</td><td>${room}</td><td>${opensCell}</td><td>${line.maxCrew}</td><td>${unitsOf(line.maxOutput, product)}</td><td>${storage}</td><td>${priceText(line.baseWage)}</td><td>${markup}</td><td>${costCell}</td></tr>`);
     });
   }
   return rows.join('');
@@ -792,7 +792,7 @@ export function renderSettings() {
   element.innerHTML =
     `<p class="muted">Every number here is read from <code>config/economy.jsonc</code>, <code>config/settings.jsonc</code>, <code>config/needs.jsonc</code>, <code>config/town.jsonc</code> and the building files in <code>config/buildings</code>.</p>`
     + `<h4>Quality levels</h4><div class="wide">${qualitiesTable}</div><p class="muted">Input quality factor in efficiency, by how far an input's quality is from the one the recipe expects:</p><div class="wide">${yieldTable}</div>`
-    + `<h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make in a round. Every business of a kind is set up the same.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Hours</th><th>Room (space · minutes a customer)</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Storage cap</th><th>Stock (rounds)</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${catalogueRows()}</table></div>`
+    + `<h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make in a round. Every business of a kind is set up the same.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Hours</th><th>Room (space · minutes a customer)</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Storage cap (it fills its store of inputs to this)</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${catalogueRows()}</table></div>`
     + `<h4>Recipes</h4><p class="muted">Every recipe is in the <b>Recipe book</b> on the Prices tab, searchable. Each line, labour included, is divided by efficiency.</p>`
     + settingsSection('Needs and wants (config/needs.jsonc), in order', needsRows())
     + settingsTables();

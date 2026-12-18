@@ -254,7 +254,8 @@ function checkExportRule() {
 }
 
 /**
- * Rule (stock): a line buys its inputs for the round's plan and tops its stock up towards stockRounds of that use.
+ * Rule (stock): a line buys its inputs for the round's plan and fills its store: what's left after the round's use is
+ * its building's storage cap.
  *
  * @returns {void}
  */
@@ -269,7 +270,8 @@ function checkStockTarget() {
   const use = shop.plan * C.recipeOf(shop).inputs.produce / shop.eff;
   const held = C.goodTotal(shop.inputStock, 'produce');
   check(held >= use - 1e-6, `the shop should hold at least the round's use of produce (${use.toFixed(1)}), not ${held}`);
-  check(held > use + 1, `the shop should top up past the round's use towards ${shop.profile.stockRounds} rounds' stock`);
+  const cap = C.storageCap(shop.profile, 'produce');
+  check(Math.abs(held - (use + cap)) <= 1, `the shop should hold the round's use plus its store's cap (${(use + cap).toFixed(1)}), not ${held}`);
 }
 
 /**

@@ -216,3 +216,9 @@ At the end, add below this line: what was built, anything left undone, a "Found 
 5. Use the debug world events (timber crash, oil spike) and watch logging and power prices respond within a few rounds.
 6. Pick Millbrook and run Fast for a few hundred rounds: the median wage slides (Found along the way, 1). Is that the problem you want a player to meet, or should it be stopped?
 7. For the numbers without the page: `node tests/report.js riverside 5` (or `millbrook`).
+
+### Change after the hand-off (owner, 18 Dec 2026)
+
+- **Stock fills to each building's storage cap; `stockRounds` is gone.** The owner preferred the building's own size cap to a target in rounds. A line now buys its inputs for the round and fills its store, so what's left of each input after the round is its storage cap (`storage` in its building file). Output is still planned from expected sales (plus `production.planMargin`), never past the cap, since making goods that don't sell would lose money. A starting town's lines begin with full stores. This replaces the "fixed target in rounds" of the plan's section 4; the fingerprint baseline was reset.
+- **The cards were restored for rounds:** see the next commit's message.
+

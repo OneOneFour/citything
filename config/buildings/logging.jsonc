@@ -11,7 +11,7 @@
   "qualities": ["standard"],
   "lines": [
     {
-      "key": "crew", "label": "Felling", "role": "logger", "recipe": "timber", "stockRounds": 2,
+      "key": "crew", "label": "Felling", "role": "logger", "recipe": "timber",
       "maxCrew": 7, "maxOutput": 112, "baseWage": 118, "markup": 0,
       "hours": [7, 15],
       "storage": {"timber": 300}

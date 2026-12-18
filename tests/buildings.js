@@ -25,7 +25,7 @@ function check(condition, message) {
 }
 
 /**
- * The loader: every business line has a recipe, a role, caps and a stock target in rounds; every home type has a
+ * The loader: every business line has a recipe, a role, caps; every home type has a
  * building's upkeep, build cost and repair cost for every quality, and its units' bedrooms, power and water.
  *
  * @returns {void}
@@ -35,7 +35,6 @@ function checkLoader() {
     for (const lineSetup of C.BUSINESS_TYPES[type].lines) {
       check(Boolean(C.RECIPES[lineSetup.recipe]), `${type}: line ${lineSetup.key} names no recipe`);
       check(lineSetup.maxCrew > 0 && lineSetup.maxOutput > 0, `${type}: line ${lineSetup.key} has no caps`);
-      check(Number.isInteger(lineSetup.stockRounds), `${type}: line ${lineSetup.key} has no stockRounds`);
     }
   }
   for (const homeType in C.HOME_TYPES) {

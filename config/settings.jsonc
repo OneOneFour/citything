@@ -90,9 +90,10 @@
   "dividends": {"buffer": 1500, "share": 0.15},
 
   // PRODUCTION. A line plans what to make each round: an exporter for whom exporting pays all it can; one selling a
-  // storable good in town (a grocery) enough to hold its building's stockRounds of expected sales; one selling a
-  // service (meals, coffee, power, water) its expected sales and planMargin more, as far as it can. It buys its inputs
-  // for that plan, and tops its input stock up to stockRounds of its use (never past its storage cap).
+  // storable good in town (a grocery) enough to hold its expected sales and planMargin more (never past its storage
+  // cap); one selling a service (meals, coffee, power, water) its expected sales and planMargin more, as far as it can.
+  // It buys its inputs for that plan and fills its store of each input: what's left after the round's use is its
+  // building's storage cap (config/buildings, "storage").
   "production": {"planMargin": 0.25},
 
   // HOMES. Each home building has one condition, from 0 to 1. Each round its owner pays the building's upkeep if it has

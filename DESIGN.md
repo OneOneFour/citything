@@ -131,9 +131,9 @@ Goods come in whole units; services (power, water, meals, coffee) are never stor
 
 ### Producers (`production.js`, `business.js`)
 
-A business is one of the kinds in the catalogue (`config/buildings`): a list of production lines, each with a role, a recipe, a crew cap, an output cap, its own wage, price and markup, and `stockRounds`, its stock target in rounds. All lines of a business share one quality and one till.
+A business is one of the kinds in the catalogue (`config/buildings`): a list of production lines, each with a role, a recipe, a crew cap, an output cap, its own wage, price and markup, and its storage caps (`storage`: the most of each storable good it keeps). All lines of a business share one quality and one till.
 
-A line's capacity is its staff's work (speed × the share of the day left after a long commute) ÷ the recipe's worker-rounds a unit, at most its output cap. It plans: an exporter for whom exporting pays makes all it can; a line selling a storable good in town (a grocery) makes enough to hold `stockRounds` of expected sales; a line selling a service makes its expected sales and 25% more. It buys its inputs for that plan, topped up to `stockRounds` of its use (never past its storage cap), from the best-value source for each ingredient: a local maker's stock or a gateway. A storable good is made at the review into stock; a service is put on sale and made to order, using its inputs when sold.
+A line's capacity is its staff's work (speed × the share of the day left after a long commute) ÷ the recipe's worker-rounds a unit, at most its output cap. It plans: an exporter for whom exporting pays makes all it can; a line selling a storable good in town (a grocery) makes enough to hold its expected sales and 25% more (never past its storage cap); a line selling a service makes its expected sales and 25% more. It buys its inputs for that plan and fills its store, so what's left of each input after the round is its storage cap, from the best-value source for each ingredient: a local maker's stock or a gateway. A storable good is made at the review into stock; a service is put on sale and made to order, using its inputs when sold.
 
 **The price rule:** cost plus markup; up 1.5% a round while sold out; down when under 60% busy with a rival; never below cost (an exporter never below the export price nor above the import price). **The wage rule:** raise the offer 10% every 2 rounds a job stays open (never above what a worker brings in); cut 10% at most every 6 rounds while the line loses money, never below the starting offer (25% under the town's median wage for the role's education). Hiring, layoffs and pausing a line follow `settings.jsonc`. A business closes only through debt, by a chance each round that grows with the debt.
 
@@ -169,7 +169,7 @@ Numbers first, in plain words, on tabbed cards (a business: Overview, Workers an
 
 ## Part 3: Limitations and open questions
 
-- **Many numbers are judgement calls.** The rates were made about five times faster when days became rounds; the gateway numbers, truck sizes, stock targets and the normal commute are first guesses.
+- **Many numbers are judgement calls.** The rates were made about five times faster when days became rounds; the gateway numbers, truck sizes, storage caps and the normal commute are first guesses.
 - **Labour has no quality.** Education does nothing for a worker yet.
 - **Caps are fixed.** A line's crew and output caps come from its catalogue entry; a bigger town means more small businesses, not bigger ones.
 - **Whole units weigh on the small.** A small line pays for its building's rounded-up power and water, and can't afford part of a worker, so a line whose customers can't pay for one whole worker stays stuck with an open job.

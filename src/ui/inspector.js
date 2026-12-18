@@ -653,7 +653,7 @@ function lineStock(line) {
     }
     rows.push(`<tr><td>${goodIcon(input)} ${GOODS[input].label}</td><td>${heldText(line.inputStock, input)}</td><td class="num">cap ${shortNumber(storageCap(line.profile, input))}</td></tr>`);
   }
-  const notes = [`Keeps ${roundsText(line.profile.stockRounds)} of its inputs on top of each round's use, never past its caps.`];
+  const notes = ['Each round it buys its inputs for the round and fills its store: what is left after the round is its cap.'];
   const last = lastRoundOf(line);
   const thrown = Object.entries(last.inputWasteT || {}).filter(([, units]) => units > 0.005).map(([input, units]) => `${shortNumber(units)} ${goodIcon(input)}`);
   if (thrown.length) {

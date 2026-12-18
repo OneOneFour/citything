@@ -479,10 +479,10 @@ export function expectedSales(line) {
 /**
  * What a line plans to make this round, in whole units, by the production rule (settings.jsonc production):
  *   - an exporter (not a utility) for whom exporting pays: all it can;
- *   - a line selling a storable good in town (or an exporter for whom it doesn't pay): enough to hold its building's
- *     stockRounds (at least 1) of expected sales, less what it holds;
+ *   - a line selling a storable good in town (or an exporter for whom it doesn't pay): enough to hold its expected
+ *     sales and planMargin more, less what it holds;
  *   - a line selling a service: its expected sales and planMargin more.
- * Never more than it can make. Sets plan.
+ * Never more than it can make, nor (for a storable good) more than its storage cap holds. Sets plan.
  *
  * @param {ProductionLine} line - the production line (its capacity planned)
  * @returns {number} whole units
@@ -494,8 +494,8 @@ export function planOutput(line) {
   if (!isUtility(line) && isExporter(line) && line.exportPays !== false) {
     plan = line.capT;
   } else if (isStorable(good)) {
-    const target = Math.ceil(Math.max(1, line.profile.stockRounds) * expected - 1e-9);
-    plan = target - currentStock(line);
+    const target = Math.ceil(expected * (1 + SETTINGS.production.planMargin) - 1e-9);
+    plan = Math.min(target, storageCap(line.profile, good)) - currentStock(line);
   } else {
     plan = Math.ceil(expected * (1 + SETTINGS.production.planMargin) - 1e-9);
   }
@@ -504,9 +504,9 @@ export function planOutput(line) {
 }
 
 /**
- * What a line wants to hold of each of its storable inputs: for each ingredient of its material and each qualityless
- * storable input, what this round's plan uses plus its building's stockRounds of that use, never more than this
- * round's use plus its storage cap.
+ * What a line wants to hold of each of its storable inputs at the start of the round: for each ingredient of its
+ * material and each qualityless storable input, what this round's plan uses plus its building's storage cap, so it
+ * ends the round with its store full (several ingredients of one good share that good's cap by amount).
  *
  * @param {ProductionLine} line - the production line (its plan and eff set)
  * @returns {Array<{good: string, ingredient: (object|null), use: number, target: number}>} each input
@@ -521,20 +521,16 @@ function inputTargets(line) {
     }
     const cap = storageCap(line.profile, good);
     if (isMaterial(good)) {
-      const ingredients = ingredientsOf(recipe, good);
-      let totalAmount = 0;
-      for (const ingredient of ingredients) {
-        totalAmount += ingredient.amount;
-      }
-      for (const ingredient of ingredients) {
+      const totalAmount = ingredientTotal(recipe, good);
+      for (const ingredient of ingredientsOf(recipe, good)) {
         const use = line.plan * ingredient.amount / eff;
         const share = ingredient.amount / totalAmount;
-        const target = use + Math.min(cap * share, line.profile.stockRounds * use);
+        const target = use + cap * share;
         targets.push({ good, ingredient, use, target });
       }
     } else {
       const use = line.plan * recipe.inputs[good] / eff;
-      targets.push({ good, ingredient: null, use, target: use + Math.min(cap, line.profile.stockRounds * use) });
+      targets.push({ good, ingredient: null, use, target: use + cap });
     }
   }
   return targets;
@@ -1002,9 +998,9 @@ export function trimStocks(town, line) {
 }
 
 /**
- * Gives a starting town's line some stock, so its first round isn't a famine: its building's stockRounds of the
- * inputs its staff would use in a round (never past its storage cap; given, not bought), and for a storable good one
- * round of output on sale.
+ * Gives a starting town's line some stock, so its first round isn't a famine: a full store of each input (its storage
+ * cap) plus what its staff would use in a round (given, not bought), and for a storable good one round of output on
+ * sale, never past its cap.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - a line of a starting town's business
@@ -1013,7 +1009,6 @@ export function trimStocks(town, line) {
 export function stockStartingLine(town, line) {
   planCapacity(town, line);
   const recipe = recipeOf(line);
-  const rounds = Math.max(1, line.profile.stockRounds);
   const use = line.capT;
   for (const good in recipe.inputs) {
     if (isUtilityGood(good) || !isStorable(good)) {
@@ -1022,11 +1017,11 @@ export function stockStartingLine(town, line) {
     const cap = storageCap(line.profile, good);
     if (isMaterial(good)) {
       for (const ingredient of ingredientsOf(recipe, good)) {
-        const units = Math.ceil(Math.min(cap, rounds * use * ingredient.amount + use * ingredient.amount) - 1e-9);
+        const units = Math.ceil(cap * ingredient.amount / ingredientTotal(recipe, good) + use * ingredient.amount - 1e-9);
         addUnits(line.inputStock, good, ingredient.quality, units);
       }
     } else {
-      const units = Math.ceil(Math.min(cap, (rounds + 1) * use * recipe.inputs[good]) - 1e-9);
+      const units = Math.ceil(cap + use * recipe.inputs[good] - 1e-9);
       addUnits(line.inputStock, good, null, units);
     }
   }
@@ -1035,3 +1030,17 @@ export function stockStartingLine(town, line) {
   }
 }
 
+/**
+ * How much of a material one unit of a recipe takes, all its ingredients of that good together.
+ *
+ * @param {object} recipe - a per-unit recipe
+ * @param {string} good - the material
+ * @returns {number} units of the good a unit of output
+ */
+function ingredientTotal(recipe, good) {
+  let total = 0;
+  for (const ingredient of ingredientsOf(recipe, good)) {
+    total += ingredient.amount;
+  }
+  return total;
+}

@@ -11,7 +11,7 @@
   "qualities": ["standard", "good", "enhanced"],
   "lines": [
     {
-      "key": "fields", "label": "Fields", "role": "farmHand", "recipe": "produce", "stockRounds": 2,
+      "key": "fields", "label": "Fields", "role": "farmHand", "recipe": "produce",
       "maxCrew": 6, "maxOutput": 150, "baseWage": 80, "markup": 0.25,
       "hours": [6, 14],
       "storage": {"produce": 600}

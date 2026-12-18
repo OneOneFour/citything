@@ -641,18 +641,10 @@ for (const type in BUSINESS_TYPES) {
   }
 }
 
-// every storable good takes some whole number of a truck's spaces (truckSpace), and every line keeps a whole number of
-// rounds of stock (stockRounds)
+// every storable good takes some whole number of a truck's spaces (truckSpace)
 for (const good in GOODS) {
   if (isStorable(good) && !(Number.isInteger(GOODS[good].truckSpace) && GOODS[good].truckSpace >= 1)) {
     throw new Error(`economy.jsonc goods: ${good} is storable, so it needs a "truckSpace": a whole number of at least 1`);
-  }
-}
-for (const type in BUSINESS_TYPES) {
-  for (const lineSetup of BUSINESS_TYPES[type].lines) {
-    if (!(Number.isInteger(lineSetup.stockRounds) && lineSetup.stockRounds >= 0)) {
-      throw new Error(`Business "${type}", line "${lineSetup.key}": needs "stockRounds", a whole number of rounds, 0 or more`);
-    }
   }
 }
 
