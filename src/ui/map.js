@@ -1015,6 +1015,9 @@ function drawBuilding(building, related, occupancy) {
   context.beginPath();
   context.roundRect(left, top, width, height, radius);
   context.fill();
+  if (isHome && !closed) {
+    drawWear(building, left, top, width, height, radius, alpha);
+  }
   // outline by quality: Standard plain, Poor dashed red, Good green, Enhanced double purple
   const lineWidth = Math.min(2.5, Math.max(1, scale * 0.09));
   context.lineWidth = lineWidth;
@@ -1107,8 +1110,8 @@ function drawBuildingContents(building, block, occupancy, closed, alpha) {
     drawQualityMark(context, building.quality, block.left + block.width - markSize * 0.6, block.top + markSize * 0.55, markSize);
     decayMarkX -= markSize * 1.9;
   }
-  if (isHome && unitsBelow(building).length && shortest >= 18) {
-    drawDecayMark(decayMarkX, block.top + markSize * 0.55, markSize);
+  if (isHome && unitsBelow(building).length && shortest >= 12) {
+    drawDecayMark(decayMarkX - markSize * 0.2, block.top + markSize * 0.75, markSize * 1.4);
   }
   if (isHome) {
     drawOccupancy(building, block, occupancy.get(building.id) || 0);
@@ -1117,19 +1120,63 @@ function drawBuildingContents(building, block, occupancy, closed, alpha) {
 }
 
 /**
- * A home building's units whose quality has dropped below the building's (its best unit's): units whose upkeep went
- * unpaid while others' was paid.
+ * A home building's units whose quality has dropped below the quality the building was built to (their upkeep went
+ * unpaid).
  *
  * @param {Home} home - the home building
  * @returns {Array<HomeUnit>} the units below it
  */
 function unitsBelow(home) {
-  return home.units.filter(unit => qualityIndex(unit.quality) < qualityIndex(home.quality));
+  return home.units.filter(unit => qualityIndex(unit.quality) < qualityIndex(home.built));
 }
 
 /**
- * Draws the mark for a home building with some units decayed below the rest: a small "▾" badge in the Poor colour,
- * top right (left of its quality mark, if it has one).
+ * Makes a home building with decayed flats look worn, so it shows at village zoom: its block tinted in the Poor colour
+ * with diagonal streaks, the stronger the larger the share of its flats below the quality it was built to. It leaves
+ * the block's outline as the current path, as it found it.
+ *
+ * @param {Home} home - the home building
+ * @param {number} left - the block's left edge, in pixels
+ * @param {number} top - the block's top edge, in pixels
+ * @param {number} width - the block's width, in pixels
+ * @param {number} height - the block's height, in pixels
+ * @param {number} radius - its corner radius, in pixels
+ * @param {number} alpha - the building's opacity
+ * @returns {void}
+ */
+function drawWear(home, left, top, width, height, radius, alpha) {
+  const share = unitsBelow(home).length / home.units.length;
+  if (share <= 0) {
+    return;
+  }
+  const context = view.context;
+  const color = app.colors[QUALITY_STYLE.poor.color];
+  context.save();
+  context.beginPath();
+  context.roundRect(left, top, width, height, radius);
+  context.clip();
+  context.fillStyle = color;
+  context.globalAlpha = alpha * (0.1 + 0.25 * share);
+  context.fillRect(left, top, width, height);
+  context.globalAlpha = alpha * (0.2 + 0.4 * share);
+  context.strokeStyle = color;
+  context.lineWidth = Math.max(1, view.camera.scale * 0.06);
+  const gap = Math.max(5, view.camera.scale * 0.4);
+  context.beginPath();
+  for (let offset = -height; offset < width; offset += gap) {
+    context.moveTo(left + offset, top + height);
+    context.lineTo(left + offset + height, top);
+  }
+  context.stroke();
+  context.restore();
+  // leave the block's outline as the current path: the caller strokes it next
+  context.beginPath();
+  context.roundRect(left, top, width, height, radius);
+}
+
+/**
+ * Draws the mark for a home building with flats decayed below the quality it was built to: a "▾" badge filled in the
+ * Poor colour, top right (left of its quality mark, if it has one).
  *
  * @param {number} x - the badge's centre, in pixels
  * @param {number} y - the badge's centre, in pixels
@@ -1144,14 +1191,14 @@ function drawDecayMark(x, y, size) {
   context.textAlign = 'center';
   context.textBaseline = 'middle';
   const width = context.measureText('▾').width + size * 0.5;
-  context.fillStyle = colors.panel;
+  context.fillStyle = color;
   context.beginPath();
   context.roundRect(x - width / 2, y - size * 0.55, width, size * 1.1, size * 0.3);
   context.fill();
-  context.strokeStyle = color;
+  context.strokeStyle = colors.panel;
   context.lineWidth = 1;
   context.stroke();
-  context.fillStyle = color;
+  context.fillStyle = colors.panel;
   context.fillText('▾', x, y + size * 0.05);
 }
 
@@ -1202,7 +1249,7 @@ function showsNameUnder(building) {
 
 /**
  * Draws a home's units as dots along the bottom of its block, one per unit in order (filled = a household lives
- * there; a unit decayed below the building's quality is drawn in the Poor colour), or as "3/6" when the dots won't
+ * there; a unit decayed below the quality it was built to is drawn in the Poor colour), or as "3/6" when the dots won't
  * fit.
  *
  * @param {Home} home - the home

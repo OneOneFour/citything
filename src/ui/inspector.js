@@ -2870,7 +2870,7 @@ function renderHome(home) {
   if (!home.gone) {
     demolishButton = `<p class="debug"><button data-dbg="demolish" data-id="${home.id}">Debug: demolish (residents rehouse at once)</button></p>`;
   }
-  const below = home.units.filter(unit => qualityIndex(unit.quality) < qualityIndex(home.quality));
+  const below = home.units.filter(unit => qualityIndex(unit.quality) < qualityIndex(home.built));
   let belowText = '';
   if (below.length) {
     belowText = ` <small class="bad-text">▾ ${flatsText(below.length)} below</small>`;

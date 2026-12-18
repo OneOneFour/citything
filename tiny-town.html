@@ -11505,6 +11505,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     context.beginPath();
     context.roundRect(left, top, width, height, radius);
     context.fill();
+    if (isHome && !closed) {
+      drawWear(building, left, top, width, height, radius, alpha);
+    }
     const lineWidth = Math.min(2.5, Math.max(1, scale * 0.09));
     context.lineWidth = lineWidth;
     context.strokeStyle = edgeColor;
@@ -11583,8 +11586,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       drawQualityMark(context, building.quality, block.left + block.width - markSize * 0.6, block.top + markSize * 0.55, markSize);
       decayMarkX -= markSize * 1.9;
     }
-    if (isHome && unitsBelow(building).length && shortest >= 18) {
-      drawDecayMark(decayMarkX, block.top + markSize * 0.55, markSize);
+    if (isHome && unitsBelow(building).length && shortest >= 12) {
+      drawDecayMark(decayMarkX - markSize * 0.2, block.top + markSize * 0.75, markSize * 1.4);
     }
     if (isHome) {
       drawOccupancy(building, block, occupancy.get(building.id) || 0);
@@ -11592,7 +11595,35 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     drawInsideBadge(view.inside ? view.inside.get(building.id) || 0 : 0, block, shortest);
   }
   function unitsBelow(home) {
-    return home.units.filter((unit) => qualityIndex(unit.quality) < qualityIndex(home.quality));
+    return home.units.filter((unit) => qualityIndex(unit.quality) < qualityIndex(home.built));
+  }
+  function drawWear(home, left, top, width, height, radius, alpha) {
+    const share = unitsBelow(home).length / home.units.length;
+    if (share <= 0) {
+      return;
+    }
+    const context = view.context;
+    const color = app.colors[QUALITY_STYLE.poor.color];
+    context.save();
+    context.beginPath();
+    context.roundRect(left, top, width, height, radius);
+    context.clip();
+    context.fillStyle = color;
+    context.globalAlpha = alpha * (0.1 + 0.25 * share);
+    context.fillRect(left, top, width, height);
+    context.globalAlpha = alpha * (0.2 + 0.4 * share);
+    context.strokeStyle = color;
+    context.lineWidth = Math.max(1, view.camera.scale * 0.06);
+    const gap = Math.max(5, view.camera.scale * 0.4);
+    context.beginPath();
+    for (let offset = -height; offset < width; offset += gap) {
+      context.moveTo(left + offset, top + height);
+      context.lineTo(left + offset + height, top);
+    }
+    context.stroke();
+    context.restore();
+    context.beginPath();
+    context.roundRect(left, top, width, height, radius);
   }
   function drawDecayMark(x, y, size) {
     const context = view.context;
@@ -11602,14 +11633,14 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     context.textAlign = "center";
     context.textBaseline = "middle";
     const width = context.measureText("▾").width + size * 0.5;
-    context.fillStyle = colors.panel;
+    context.fillStyle = color;
     context.beginPath();
     context.roundRect(x - width / 2, y - size * 0.55, width, size * 1.1, size * 0.3);
     context.fill();
-    context.strokeStyle = color;
+    context.strokeStyle = colors.panel;
     context.lineWidth = 1;
     context.stroke();
-    context.fillStyle = color;
+    context.fillStyle = colors.panel;
     context.fillText("▾", x, y + size * 0.05);
   }
   function drawInsideBadge(count, block, shortest) {
@@ -14065,7 +14096,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (!home.gone) {
       demolishButton = `<p class="debug"><button data-dbg="demolish" data-id="${home.id}">Debug: demolish (residents rehouse at once)</button></p>`;
     }
-    const below = home.units.filter((unit) => qualityIndex(unit.quality) < qualityIndex(home.quality));
+    const below = home.units.filter((unit) => qualityIndex(unit.quality) < qualityIndex(home.built));
     let belowText = "";
     if (below.length) {
       belowText = ` <small class="bad-text">▾ ${flatsText(below.length)} below</small>`;
