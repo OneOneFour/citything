@@ -4,15 +4,13 @@
 // Its map is sized to fit: a street grid (a road across every 5 rows and down every 7 columns) whose blocks of land hold
 // the businesses and blocks of flats, two lots of 3 tiles a block (or one lot of 4 for a wider building), and a band of
 // farms and logging camps along a road below it. One gateway, with trucks enough that trade isn't the limit. The
-// economy is handed a straight-line travel estimate instead of the routes along the roads, because routes.js keeps a
-// whole-map array for each destination, far too big for these towns until stage 2 replaces it with a road graph.
+// economy is handed the same free-flow estimate as any town, from the road graph.
 
-import { BUSINESS_TYPES, HOME_TYPES, SETTINGS } from './core/config.js';
+import { BUSINESS_TYPES, HOME_TYPES } from './core/config.js';
 import { createTown, newBusiness, newHome, newHousehold, openingPrice } from './town.js';
 import { placeBuilding } from './world/space.js';
 import { unitCost } from './economy/pricing.js';
 import { stockStartingLine, updateUtilityPrices } from './economy/production.js';
-import { clockMinutesToTravel } from './world/routes.js';
 
 // how many of each kind of business, per 100 people, and at which quality
 const BUSINESSES_PER_100_PEOPLE = [
@@ -125,52 +123,6 @@ function streetLots(side) {
 }
 
 /**
- * A straight-line travel estimate for the economy: tiles apart (across plus down, between the buildings' lots, or the
- * road out for a gateway) × the minutes a tile takes to walk or drive.
- *
- * @returns {{walk: function, drive: function}} the estimate
- */
-function straightLineEstimate() {
-  /**
-   * Where a place is: its lot's top-left tile, or the road out for a gateway.
-   *
-   * @param {Town} town - the simulation state
-   * @param {string} id - a building's or gateway's id
-   * @returns {{x: number, y: number}} the tile
-   */
-  function tileOf(town, id) {
-    const node = town.byId[id];
-    if (node && node.lot) {
-      return node.lot;
-    }
-    return town.map.outside;
-  }
-
-  /**
-   * Tiles apart, across plus down.
-   *
-   * @param {Town} town - the simulation state
-   * @param {string} from - a place's id
-   * @param {string} to - a place's id
-   * @returns {number} tiles
-   */
-  function tilesApart(town, from, to) {
-    const a = tileOf(town, from);
-    const b = tileOf(town, to);
-    return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-  }
-
-  return {
-    walk(town, from, to) {
-      return tilesApart(town, from, to) * clockMinutesToTravel(SETTINGS.traffic.tileMetres, SETTINGS.traffic.walkKmPerHour);
-    },
-    drive(town, from, to) {
-      return tilesApart(town, from, to) * clockMinutesToTravel(SETTINGS.traffic.tileMetres, SETTINGS.traffic.vanKmPerHour);
-    },
-  };
-}
-
-/**
  * Builds a synthetic town of about some number of people: businesses (owned from outside, with cash to start on),
  * blocks of flats let by outside owners, and households moved in for every job, then more out of work, until it has
  * the people asked for.
@@ -183,7 +135,6 @@ export function createSyntheticTown(seed, people) {
   const plan = townPlan(people);
   const description = townDescription(plan);
   const town = createTown(seed, description);
-  town.travelEstimate = straightLineEstimate();
   const side = description.map.size[0];
   const lots = streetLots(side);
   let nextLot = 0;

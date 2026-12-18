@@ -6,7 +6,8 @@
 //   economy/   counts ROUNDS: every business, home building and household is reviewed once a round, from a queue
 //              (round.js): businesses and production lines, pricing, wages, needs and shopping, homes, the outside
 //              world through gateways, and travel as the economy sees it (travel messages and the trip table)
-//   world/     the map: tiles, lots, buildings, finding a lot, entrances and routes along the roads
+//   world/     the map: tiles, lots, buildings, finding a lot, and the road graph (junctions, links, entrances,
+//              routes and free-flow travel times)
 // town.js builds a town (economy and world together) and hands the economy its free-flow travel estimate; round.js runs
 // the reviews. They are the only files that join the engines. (traffic/ is left out until stage 2 reworks it.)
 
@@ -38,7 +39,7 @@ export * from './economy/home-review.js';
 export * from './economy/town-review.js';
 
 export * from './world/space.js';
-export * from './world/routes.js';
+export * from './world/roadgraph.js';
 
 export * from './town.js';
 export * from './round.js';

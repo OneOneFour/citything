@@ -21,7 +21,7 @@ import { resetFlows } from './core/ledger.js';
 import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space.js';
 import { estimateCost, unitCost } from './economy/pricing.js';
 import { newTripTable } from './economy/trip-table.js';
-import { OUTSIDE_PLACE, clockMinutesToTravel, stepsBetween, placeTile } from './world/routes.js';
+import { travelMinutes } from './world/roadgraph.js';
 
 /**
  * Build a new town from one of the starting towns in config/town.jsonc: its map, the outside world, the town's
@@ -220,7 +220,7 @@ export function gatewaysOf(townConfig) {
 }
 
 /**
- * The free-flow travel estimate town.js hands the economy (economy/travel.js), from the world's routes: the walk or
+ * The free-flow travel estimate town.js hands the economy (economy/travel.js), from the world's road graph: the walk or
  * drive along the roads between two places, in street minutes, or Infinity where no road connects them. A gateway's
  * id stands for the road out. The economy never reads the map itself; it asks this.
  *
@@ -228,40 +228,29 @@ export function gatewaysOf(townConfig) {
  */
 export function freeFlowEstimate() {
   /**
-   * Road steps between two places, entrance to entrance (a gateway is the road out).
+   * Street minutes between two places at a speed, or Infinity where there's no way.
    *
    * @param {Town} town - the simulation state
    * @param {string} fromId - a building's or gateway's id
    * @param {string} toId - a building's or gateway's id
-   * @returns {number} steps along the roads, or Infinity
+   * @param {number} kmPerHour - the real speed
+   * @returns {number} street minutes, or Infinity
    */
-  function steps(town, fromId, toId) {
-    return stepsBetween(town, placeTile(town, routePlace(town, fromId)), placeTile(town, routePlace(town, toId)));
+  function minutes(town, fromId, toId, kmPerHour) {
+    const found = travelMinutes(town, fromId, toId, kmPerHour);
+    if (found === null) {
+      return Infinity;
+    }
+    return found;
   }
   return {
     walk(town, fromId, toId) {
-      const tileMinutes = clockMinutesToTravel(SETTINGS.traffic.tileMetres, SETTINGS.traffic.walkKmPerHour);
-      return steps(town, fromId, toId) * tileMinutes;
+      return minutes(town, fromId, toId, SETTINGS.traffic.walkKmPerHour);
     },
     drive(town, fromId, toId) {
-      const tileMinutes = clockMinutesToTravel(SETTINGS.traffic.tileMetres, SETTINGS.traffic.vanKmPerHour);
-      return steps(town, fromId, toId) * tileMinutes;
+      return minutes(town, fromId, toId, SETTINGS.traffic.vanKmPerHour);
     },
   };
-}
-
-/**
- * The place the world's routes know a place by: a gateway is the road out; anything else is itself.
- *
- * @param {Town} town - the simulation state
- * @param {string} id - a building's or gateway's id
- * @returns {string} the id routes.js understands
- */
-function routePlace(town, id) {
-  if (town.gateways.some(gateway => gateway.id === id)) {
-    return OUTSIDE_PLACE;
-  }
-  return id;
 }
 
 // the town's first guess at its utility demand, as a multiple of what its households use at home (the rest: businesses)

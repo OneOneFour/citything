@@ -45,11 +45,11 @@ function checkFreeFlowFallback() {
   const worker = C.people(town).find(person => person.job);
   const workerHousehold = town.byId[worker.household];
   const shop = C.productionLines(town).find(line => C.productOf(line) === 'groceries');
-  const walk = C.walkMinutes(town, household.home, shop.business.id);
+  const walk = C.travelMinutes(town, household.home, shop.business.id, C.SETTINGS.traffic.walkKmPerHour);
   check(Number.isFinite(walk) && walk > 0, `the walk from home to the grocery should be some minutes, not ${walk}`);
   check(near(C.tripMinutes(town, household, shop.id), walk),
     `with no messages a trip should take the free-flow walk (${walk}), not ${C.tripMinutes(town, household, shop.id)}`);
-  const commuteWalk = C.walkMinutes(town, workerHousehold.home, town.byId[worker.job].business.id);
+  const commuteWalk = C.travelMinutes(town, workerHousehold.home, town.byId[worker.job].business.id, C.SETTINGS.traffic.walkKmPerHour);
   check(near(C.commuteMinutes(town, worker), commuteWalk), 'with no messages a commute should be the free-flow walk');
   const farm = C.productionLines(town).find(line => C.productOf(line) === 'produce');
   check(C.deliveryShare(town, farm.id, shop.id) === 1, 'with no messages every delivery should get through');

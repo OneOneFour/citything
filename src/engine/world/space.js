@@ -17,7 +17,7 @@ import { businesses, cachedQuery, residences } from '../core/queries.js';
  * @property {{x: number, y: number}} centre - the town centre, which new buildings go as near to as they can
  * @property {Array<string|null>} buildingIds - the id of the building covering each tile (null for none), in the same
  *   order as tiles: the lookup grid behind buildingAt()
- * @property {number} roadsVersion - goes up by one whenever a road is laid, so routes (routes.js) know to start afresh
+ * @property {number} roadsVersion - goes up by one whenever a road is laid or removed
  */
 
 /**
@@ -134,23 +134,38 @@ function paintRoad(map, segment, where) {
   const right = Math.max(x1, x2);
   const top = Math.min(y1, y2);
   const bottom = Math.max(y1, y2);
+  const changed = [];
   for (let y = top; y <= bottom; y++) {
     for (let x = left; x <= right; x++) {
       map.tiles[y * map.width + x] = TILES.road;
+      changed.push({ x, y });
     }
   }
-  roadsChanged(map);
+  roadsChanged(map, changed);
 }
 
 /**
- * Notes that a map's roads changed, so every cached route, distance field and entrance (routes.js) is worked out
- * afresh. Anything that lays or removes a road calls it.
+ * Notes that a map's roads changed, so the road graph (roadgraph.js) is rebuilt around the changed tiles the next time
+ * it is asked for, and every cached route and entrance is worked out afresh. Anything that lays or removes a road
+ * calls it.
  *
  * @param {TownMap} map - the town's map
+ * @param {Array<{x: number, y: number}>} [tiles] - the tiles that changed (without them, the whole graph is rebuilt)
  * @returns {void}
  */
-export function roadsChanged(map) {
+export function roadsChanged(map, tiles) {
   map.roadsVersion++;
+  const graph = map.roadGraph;
+  if (!graph) {
+    return;
+  }
+  if (!tiles) {
+    map.roadGraph = null;
+    return;
+  }
+  for (const tile of tiles) {
+    graph.pendingTiles.push({ x: tile.x, y: tile.y });
+  }
 }
 
 /**
