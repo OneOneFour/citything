@@ -146,7 +146,7 @@ export function setPrice(town, seller) {
       why = `Full, with people wanting to move in, so raising the rent`;
     } else {
       const extra = seller.unmetEMA.toFixed(1);
-      why = `Sold out: customers want about ${extra} more a round than it can make, so raising the price`;
+      why = `Sold out: customers want about ${extra} more a day than it can make, so raising the price`;
     }
   } else if (util !== null && util < pricing.underUsedBelow && rivals) {
     next = Math.max(cost.total, seller.price * (1 - pricing.step));

@@ -108,13 +108,13 @@ function setFirstOffer(town, line) {
   const role = ROLES[line.profile.role].label.toLowerCase();
   if (offer == null) {
     line.wage = line.profile.baseWage;
-    decide(town, line, `${line.profile.label}: offers a ${role} its base wage of $${Math.round(line.wage)} a round, ` +
+    decide(town, line, `${line.profile.label}: offers a ${role} its base wage of $${Math.round(line.wage)} a day, ` +
       `since no ${workers} work in town yet`);
     return;
   }
   line.wage = offer;
   const median = Math.round(medianWage(town, education));
-  decide(town, line, `${line.profile.label}: offers a ${role} $${Math.round(offer)} a round, ` +
+  decide(town, line, `${line.profile.label}: offers a ${role} $${Math.round(offer)} a day, ` +
     `${percent(SETTINGS.wages.startBelowMedian)} under the median wage paid in town to ${workers} ($${median})`);
 }
 
@@ -201,14 +201,14 @@ export function setWage(town, line, staff) {
       const nextWage = line.wage * (1 + wages.raiseStep);
       if (nextWage <= affordableWage(town, line)) {
         line.wage = nextWage;
-        decide(town, line, `Raised its offer to $${line.wage.toFixed(0)} a round: nobody took the job in ` +
-          `${wages.raiseAfterVacantRounds} rounds`);
+        decide(town, line, `Raised its offer to $${line.wage.toFixed(0)} a day: nobody took the job in ` +
+          `${wages.raiseAfterVacantRounds} days`);
       }
     }
     if (staff.length > 0 && line.vacantRounds > wages.giveUpAfterRounds) {
       line.wanted = staff.length;
       line.vacantRounds = 0;
-      decide(town, line, `Stopped trying to hire: the job went unfilled for ${wages.giveUpAfterRounds} rounds`);
+      decide(town, line, `Stopped trying to hire: the job went unfilled for ${wages.giveUpAfterRounds} days`);
     }
     return;
   }
@@ -224,8 +224,8 @@ export function setWage(town, line, staff) {
     const oldWage = line.wage;
     line.wage *= 1 - wages.cutShare;
     line.lastCut = town.round;
-    const change = `$${oldWage.toFixed(0)} → $${line.wage.toFixed(0)} a round`;
-    decide(town, line, `Cut the wage ${percent(wages.cutShare)}, ${change}: losing $${Math.round(-line.profitEMA)} a round`);
+    const change = `$${oldWage.toFixed(0)} → $${line.wage.toFixed(0)} a day`;
+    decide(town, line, `Cut the wage ${percent(wages.cutShare)}, ${change}: losing $${Math.round(-line.profitEMA)} a day`);
     for (const person of staff) {
       decide(town, householdOf(town, person), `${person.name}'s pay cut at ${line.name}: ${change}`);
     }
@@ -291,7 +291,7 @@ function considerHiring(town, line, staff) {
     } else if (nearFull) {
       reason = `it sells ${percent(line.servedEMA / line.capEMA)} of what it can make`;
     } else {
-      reason = `making $${Math.round(line.profitEMA)} a round with its staff fully used`;
+      reason = `making $${Math.round(line.profitEMA)} a day with its staff fully used`;
     }
     decide(town, line, `Decided to hire: ${reason}`);
   }
@@ -315,13 +315,13 @@ function reasonToMakeLess(town, line, staff) {
   const fewerCanCover = (staff.length - 1) * perWorker >= townBuys * (1 + SETTINGS.layoffs.spareShare);
   if (!(perWorker && staff.length > 1 && line.wanted <= staff.length && fewerCanCover)) return null;
   if (!isExporter(line)) {
-    return `${staff.length - 1} staff can make the ${Math.round(townBuys)} a round customers buy`;
+    return `${staff.length - 1} staff can make the ${Math.round(townBuys)} a day customers buy`;
   }
   const outsidePays = exportPrice(town, productOf(line), line.quality) ?? 0;
   const inputs = line.exportInputs ?? 0;
   const worth = Math.max(0, outsidePays - inputs) * perWorker;
   if (worth < line.wage) {
-    return `the last worker's ${roundForText(perWorker)} a round would only be exported, worth $${Math.round(worth)} ` +
+    return `the last worker's ${roundForText(perWorker)} a day would only be exported, worth $${Math.round(worth)} ` +
       `after inputs, less than the $${Math.round(line.wage)} wage`;
   }
   return null;
@@ -380,7 +380,7 @@ function considerLayoff(town, line, staff) {
     town.rng() < layoffs.chance
   ) {
     const worker = letLastWorkerGo(town, line, staff);
-    decide(town, line, `Laid off ${worker.name}: losing $${Math.round(-line.profitEMA)} a round`);
+    decide(town, line, `Laid off ${worker.name}: losing $${Math.round(-line.profitEMA)} a day`);
     decide(town, householdOf(town, worker), `${worker.name} was laid off by ${line.name}, which was losing money`);
     log(town, `${line.name} lays off ${worker.name}.`, 'warn');
     if (staff.length === 0) pauseLine(town, line);
@@ -429,7 +429,7 @@ function considerResuming(town, line) {
   if (estimate.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, line.profile)) {
     line.paused = false;
     line.wanted = 1;
-    const sales = `about ${roundForText(estimate.units)} a round would sell at ${formatPrice(estimate.price)}`;
+    const sales = `about ${roundForText(estimate.units)} a day would sell at ${formatPrice(estimate.price)}`;
     decide(town, line, `Reopened the ${line.profile.label.toLowerCase()}: ${sales}`);
   }
 }
@@ -686,7 +686,7 @@ export function expectedSalesText(estimate) {
     const lineEstimate = estimate.lines[lineKey];
     const lineSetup = BUSINESS_TYPES[estimate.type].lines.find(setup => setup.key === lineKey);
     const good = RECIPES[lineSetup.recipe].makes;
-    parts.push(`${lineEstimate.units.toFixed(1)} ${GOODS[good].unit}s a round at ${formatPrice(lineEstimate.price)}`);
+    parts.push(`${lineEstimate.units.toFixed(1)} ${GOODS[good].unit}s a day at ${formatPrice(lineEstimate.price)}`);
   }
   return 'about ' + parts.join(' and ');
 }
@@ -796,7 +796,7 @@ export function openBusiness(town, type, why, quality) {
 
   const capital = business.openingCost;
   const what = `making ${typeMakesLabel(type, business.quality)}`;
-  const plan = `Expected ${expectedSalesText(estimate)}, $${Math.round(estimate.profit)} a round after costs`;
+  const plan = `Expected ${expectedSalesText(estimate)}, $${Math.round(estimate.profit)} a day after costs`;
   const investor = localInvestor(town, capital * SETTINGS.entry.localInvestorWealthMultiple);
   if (investor) {
     spend(town, investor, business.id, capital, 'investment');

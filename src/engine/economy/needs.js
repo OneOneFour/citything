@@ -979,7 +979,7 @@ export function countsInWords(need) {
  */
 export function amountInWords(need) {
   const amount = need.amount;
-  const per = need.per === 'week' ? 'a week' : 'a round';
+  const per = need.per === 'week' ? 'a week' : 'a day';
   if (typeof amount === 'number') {
     return `${amount} ${per}`;
   }

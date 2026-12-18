@@ -71,7 +71,7 @@ export function maybeLeaveForWork(town, household) {
     return false;
   }
   const savingsRounds = Math.round(wealth(household) / livingCost(household));
-  leaveTown(town, household, `out of work for ${household.unempRounds} rounds, with ${savingsRounds} rounds of savings`,
+  leaveTown(town, household, `out of work for ${household.unempRounds} days, with ${savingsRounds} days of savings`,
     'to look for work elsewhere');
   return true;
 }
@@ -138,7 +138,7 @@ export function lookForWork(town, person) {
   }
   const employer = bestPaid(openJobs);
   takeJob(town, person, employer,
-    `${person.name} started at ${employer.name}: the best-paid open job, $${employer.wage.toFixed(0)} a round`);
+    `${person.name} started at ${employer.name}: the best-paid open job, $${employer.wage.toFixed(0)} a day`);
   return true;
 }
 
@@ -205,7 +205,7 @@ export function reconsiderJob(town, person) {
   if (!better.length) return;
   const next = bestPaid(better);
   decide(town, household,
-    `${person.name} left ${employer.name} for ${next.name}: $${next.wage.toFixed(0)} a round instead of ` +
+    `${person.name} left ${employer.name} for ${next.name}: $${next.wage.toFixed(0)} a day instead of ` +
     `$${employer.wage.toFixed(0)}`);
   decide(town, employer, `${person.name} left for better pay at ${next.name}`);
   person.job = next.id;
@@ -351,7 +351,7 @@ export function reconsiderHome(town, household) {
     }
   }
   if (best && placeAppeal(town, household, best) > hereAppeal + SETTINGS.choice.moveCost) {
-    const newPlace = `${qualityLabel(best.home.quality)} at ${formatPrice(unitRent(best.home, best.unit))} a round`;
+    const newPlace = `${qualityLabel(best.home.quality)} at ${formatPrice(unitRent(best.home, best.unit))} a day`;
     const oldPlace = `${qualityLabel(home.quality)} at ${formatPrice(unitRent(home, here.unit))}`;
     moveHome(town, household, best,
       `Moved from ${placeName(home, here.unit)} to ${placeName(best.home, best.unit)}: ${newPlace}, against ${oldPlace}`,
@@ -399,7 +399,7 @@ export function leaveUnaffordableHome(town, household) {
   }
   moveHome(town, household, best,
     `Moved from ${placeName(home, here.unit)} to ${placeName(best.home, best.unit)}: couldn't afford it ` +
-    `(${formatPrice(costHere)} a round with bills), now ${formatPrice(homeCostARound(town, best.home, best.unit))}`,
+    `(${formatPrice(costHere)} a day with bills), now ${formatPrice(homeCostARound(town, best.home, best.unit))}`,
     `${household.name} moved out to ${best.home.name}: couldn't afford it`);
   return true;
 }
@@ -429,7 +429,7 @@ export function rehouseOrLeave(town, household, why) {
   }
   if (best) {
     moveHome(town, household, best,
-      `Moved to ${placeName(best.home, best.unit)}: ${why} (${formatPrice(bestCost)} a round with bills)`,
+      `Moved to ${placeName(best.home, best.unit)}: ${why} (${formatPrice(bestCost)} a day with bills)`,
       `${household.name} moved out: ${why}`);
     return true;
   }
