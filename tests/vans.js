@@ -449,6 +449,46 @@ function checkTrafficCap() {
   console.log(`riverside s5: the default cap (${defaultCap}) never binds; at 4 never more than ${mostOnRoads} on the roads, up to ${waited} waiting their turn, and the same town twice`);
 }
 
+// ----- 0. a starting town's lines start part stocked -------------------------------------------------------------
+
+/**
+ * A starting town's lines hold some of their inputs before the first rollover (deliveries.start): each storable input
+ * between shareFrom and shareTo of the line's input cover × a day's use by its staff, within its storage cap; and on
+ * the first day the grocery never waits for a van.
+ *
+ * @returns {void}
+ */
+function checkStockedStart() {
+  const start = C.SETTINGS.deliveries.start;
+  for (const townKey of ['riverside', 'millbrook']) {
+    const town = C.createTown(5, townKey);
+    let stocked = 0;
+    for (const line of C.productionLines(town)) {
+      const held = C.inventoryTotal(line.inputStock);
+      if (held <= 0) {
+        continue;
+      }
+      stocked++;
+      const recipe = C.recipeOf(line);
+      const unitsADay = Math.min(line.profile.maxOutput, C.staffOf(town, line).length / recipe.labour);
+      for (const good of C.goodsHeld(line.inputStock)) {
+        const perUnit = recipe.inputs[good];
+        const most = Math.round(start.shareTo * C.coverDaysOf(line) * unitsADay * perUnit) + 1;
+        check(C.goodTotal(line.inputStock, good) <= Math.min(most, C.storageCap(line.profile, good)), `${line.id} starts with ${C.goodTotal(line.inputStock, good)} ${good}, more than its share of cover allows`);
+      }
+    }
+    check(stocked >= 4, `only ${stocked} of ${townKey}'s lines start with inputs in stock`);
+  }
+  const town = C.createTown(5, 'riverside');
+  const line = groceryLine(town);
+  check(C.goodTotal(line.inputStock, 'produce') > 0, 'the grocery starts with no produce');
+  C.step(town);
+  C.advanceMinutes(town, 1);
+  check((line.lastDay && (line.lastDay.stallsT || []).length === 0), 'the grocery stalled on its first day');
+  console.log(`riverside s5: the grocery starts with ${C.goodTotal(C.createTown(5, 'riverside').byId[line.id].inputStock, 'produce')} baskets of produce and doesn't stall on day 1`);
+}
+
+checkStockedStart();
 checkPaidAtOrderAndGoodsWithTheVan();
 checkLateVans();
 checkShortSeller();

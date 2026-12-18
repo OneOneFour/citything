@@ -254,6 +254,12 @@
     // line's storage cap, and the top-up is only what the business's cash covers once today's own use is paid for,
     // keeping keepCash in hand.
     "cover": {"from": 1, "to": 3, "riseAfterShortage": 0.5, "most": 7, "fallPerWeek": 0.1, "keepCash": 200},
+    // A STARTING TOWN'S LINES START PART STOCKED, the way households' pantries start part full (behaviour.jsonc
+    // stockpiling start), so a new town doesn't stall on day 1 waiting for its first vans: each line holds, of each
+    // storable input its recipe uses, between shareFrom and shareTo of its input cover (fixed by the line's id, so they
+    // don't all run low on the same day) × what its staff use in a day's work, never past its storage cap. Given, not
+    // bought, as the pantries' first stock is. Businesses that open later order their first inputs like anyone else.
+    "start": {"shareFrom": 0.5, "shareTo": 1},
     // IMPORTS' LEAD TIME: the outside world's van sets off from the road out this many minutes after the order (at the
     // fast step at or after then), so imports don't beat local deliveries by arriving at once: 360 (6 hours) puts an
     // order placed at 03:00 on the road at 09:00, when a farm's van for a small order has often left already

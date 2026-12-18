@@ -155,6 +155,19 @@ function checkJobOpened() {
   const town = townAt(9, 'riverside', 15, 11);
   const looking = C.peopleOutOfWork(town).slice();
   check(looking.length > 0, 'the test needs someone out of work');
+  // on to a half hour in which none of them has their own daily review (which could find the job without the event)
+  const step = C.SETTINGS.clock.fastEconomyStepMinutes;
+  for (let tries = 0; tries < 24; tries++) {
+    const from = C.minuteOfDay(town.clock);
+    const reviewsSoon = looking.some(function (person) {
+      const minute = C.slowMinuteOf(person.household);
+      return minute >= from && minute < from + step;
+    });
+    if (!reviewsSoon) {
+      break;
+    }
+    throughFastStep(town);
+  }
   const line = C.productionLines(town).find(candidate => C.isOpen(candidate) && C.productOf(candidate) === 'produce');
   line.wanted = C.staffOf(town, line).length + 1;
   line.wage = 300;
