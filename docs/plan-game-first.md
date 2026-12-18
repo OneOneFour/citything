@@ -1,0 +1,563 @@
+# city-game-exp: the game-first plan
+
+Written 18 December 2026. This is the project's one plan. It is meant to be read on its own, by a person or an AI coding session with no other context. It says what the project is, what state the code is in, what was found wrong with the earlier direction, what to build, and how to run the work.
+
+**Status.** Nothing in this plan has been built yet. The plan mixes three kinds of statement, and the appendix "Who decided what" lists which is which:
+- **Decided:** the owner chose it on 18 Dec 2026, in their own words or by picking an option.
+- **Design:** the plan author's way of carrying a decision out. The owner has read it but not confirmed it line by line. The larger ones are each a question at the start of the stage that builds them.
+- ***Proposed:*** the plan author's recommendation on something the owner hasn't decided; marked where it appears. (After the owner's answers of 18 Dec, none remain in the plan; the stage documents still have their own questions.)
+
+**Stage documents.** Each stage has its own task list:
+
+| Stage | Document | State |
+|---|---|---|
+| 1. The round economy | `docs/stages/stage-1-round-economy.md` | not started |
+| 2. The street day | `docs/stages/stage-2-street-day.md` | not started |
+| 3. Build mode and zoning | `docs/stages/stage-3-build-mode-and-zoning.md` | not started |
+| 4. Traffic lab | `docs/stages/stage-4-traffic-lab.md` | not started |
+| 5. Traffic in town | `docs/stages/stage-5-traffic-in-town.md` | not started |
+| 6. Construction | `docs/stages/stage-6-construction.md` | not started |
+| 7. Household levels | `docs/stages/stage-7-household-levels.md` | not started |
+| 8–12 | outlined in sections 7 and 8; their documents are written when they come up | — |
+| Side task (optional) | [Restyle the page with rkui](stages/side-task-rkui.md) | not started |
+
+---
+
+## 1. The project in one page
+
+**The name.** The project's working name is `city-game-exp`. It was called "Tiny town" until 18 Dec 2026, and the repository folder, `package.json`, the built page (`tiny-town.html`) and the page's title still say so. Stage 1 renames them (the folder is the owner's to rename). "Tiny" also stays as the name of the smallest starting town.
+
+**What it is.** `city-game-exp` is a browser city-builder in plain JavaScript. The long-term aim is a SimCity-style game where the player builds a city of thousands of people, and where a real economic model (households, businesses, prices, wages) gives more interesting road, zoning and policy decisions than a standard city-builder. It should be fun to dig into why the town is doing what it's doing.
+
+**What exists today** (git tag `before-game-first-2026-12-18`, commit `d45c09c`):
+- A tile map (10 m tiles) of land, road, water and forest, drawn with Canvas 2D. Buildings sit on lots. Every starting town is 128×128 today; the size is set per town in `config/town.jsonc` and the code reads it from the map.
+- People live in households of one or two adults, and walk the roads on a clock that counts game minutes. They go to work, lunch, coffee and the shops.
+- An economy of households and businesses. A business is a set of production lines with recipes, staff, a wage and a price, at one of four quality levels (Poor, Standard, Good, Enhanced). Money is conserved and checked.
+- An "outside world" that buys and sells goods at drifting prices.
+- Three starting towns laid out by hand: Tiny, Riverside (about 45 people) and Millbrook (about 100).
+- About 25,700 lines of ES modules under `src/`, bundled by esbuild into one file, `tiny-town.html`.
+
+**Where things are.**
+
+| Path | What |
+|---|---|
+| `src/engine/core/` | config loading, entities, the money ledger, queries, utilities |
+| `src/engine/economy/` | households, people, needs, shopping, production, pricing, homes, deliveries (about 12,000 lines) |
+| `src/engine/world/` | the map, lots, routes |
+| `src/engine/traffic/` | trips and positions of walkers and vans (about 1,100 lines) |
+| `src/engine/town.js`, `day.js`, `clock.js` | set-up and scheduling |
+| `src/ui/` | map, inspector cards, panels, controls |
+| `config/*.jsonc`, `config/buildings/*.jsonc` | every number: goods, recipes, needs, behaviour, one file per building type |
+| `tests/` | Node test suites, a headless-Chrome smoke test, a behaviour fingerprint, a balance report |
+| `DESIGN.md` | Part 1: the original full-game design ideas. Part 2: how the simulation works at the tag (stage 1 rewrites it). |
+
+**Commands.** `npm run build` · `npm test` · `npm run smoke` · `npm run fingerprint`.
+
+**Older documents.** The earlier roadmap, the Phase 2 design, a log of the 16–18 Dec session and a hand-off note were deleted when this plan was written. They are in the tag: `git show before-game-first-2026-12-18:ROADMAP.md` (also `docs/phase-2-people.md`, `docs/session-2026-12-16-to-18.md`, `docs/remaining-tasks.md`, `docs/next-session-prompt.md`). The earlier decisions that still stand are in the appendix of this plan.
+
+**Returning to the old code.** `git checkout before-game-first-2026-12-18`.
+
+---
+
+## 2. What the review found
+
+On 18 Dec 2026 the owner asked for a review, worried that recent work had gone too far towards economic realism and unattended stability, and away from a game. The review found:
+
+1. **The timescale choice caused most of the complexity.**
+   - `DESIGN.md` Part 1 describes a two-tier simulation: a fast layer shows a *representative* day, and reports averages to a slow economy.
+   - The earlier roadmap chose the opposite: consecutive days, with the economy keeping its daily tuning.
+   - To keep a minute-level world and a daily economy exactly consistent, a lot of machinery was built: each sale settling at the moment a person decides to go, pantries at home, days-of-cover rules for stock, input orders carried by specific vans, reviews triggered by events, production worked out through opening hours.
+   - The result is slow to play. A day takes 8 real minutes at standard speed, and prices move 0.3% a day on 30-day averages, so a visible economic change takes 4–13 real hours at watchable speed.
+2. **There is no traffic simulation yet.** `src/engine/traffic/movement.js` works out each walker's position along a precomputed route. Nobody affects anybody else on the road. There are no lanes, junctions, cars or congestion.
+3. **The effort is lopsided.** The economy's behaviour code is about 12,000 lines; traffic and routes together are about 1,400. At commit `63c66b2` (an earlier state with a simple day step) the whole engine was 7,709 lines and already had production lines, the business catalogue, needs defined in JSON, and the map.
+4. **The player has three verbs:** open a business, build homes, trigger a price shock. The player can't lay roads, zone land or set a budget.
+5. **Local prices can't move far.** Every tradable good can be imported or exported in any amount at the outside price ± 10%. Exporters' unlimited sales also end up setting wages.
+6. **The balance target was wrong for a game.** Tests required every town to be alive and steady after 720 days with nobody playing, over many random seeds. A town that needs no player is not a game, and the checks used a lot of compute.
+
+---
+
+## 3. The target shape
+
+Two engines on two clocks, joined by two small data flows.
+
+```
+            trip table  (who goes where, how often; what is shipped where)
+  ECONOMY  ───────────────────────────────────────────────►  TRAFFIC
+  counts rounds                                              street clock: one typical day, looping
+  households, businesses,                                    lanes, junctions, vehicles,
+  prices, wages, homes, town budget  ◄─────────────────────  walkers, trucks
+            travel messages  (this trip took 14 minutes; this delivery didn't get through)
+```
+
+### 3.1 The street clock
+- The streets show one typical day, on a loop. People commute, eat lunch and shop; trucks deliver.
+- It is not a day of a calendar. It exists to be watched and to measure how well the town's roads work.
+- **Pace at 1×:** one street minute per real second, so a street day takes 24 real minutes. Movement is about 6× real speed: a car at 30 km/h covers about 5 tiles a second, a walker about 0.6.
+- This keeps the existing `traffic.timeAcceleration` of 10 (the clock runs 10× faster than the movement in it) and replaces `clock.standardMinutesPerSecond` (3 today) with a new setting, `street.minutesPerSecond: 1`.
+- **Speeds:** ½×, 1×, 3× and Very fast. Up to 3× everything is simulated, traffic included, and the town comes out the same at any of those speeds. At Very fast the streets are not simulated: the economy runs rounds as fast as it can on the latest travel figures, and the page says so. If traffic can't keep up at 3×, the fix is to make 1× slower, not to drop traffic at 3×. (Owner, 18 Dec.)
+
+### 3.2 The economy counts rounds
+- The economy has no real-world time unit. Its unit is the **round**: every household, business and home building is reviewed once per round.
+- Every economic amount is "per round": a wage, a rent, what a household eats, what a line makes.
+- **A round is numerically what the old code called a day.** A recipe's "worker-day" becomes a "worker-round"; wages, rents and needs keep their numbers. Only the *rates of change* (how fast prices and wages adjust, how often businesses open) are retuned, to be several times faster.
+- **A round takes 120 street minutes** (a setting): 12 rounds per street day, one every 2 real minutes at 1×.
+- **A street day shows what one round looks like.** If a household buys groceries 0.5 times a round, each person's street day has a 50% chance of a grocery trip. Twelve rounds pass while that day is watched; the two clocks are not otherwise linked.
+- The page may show a friendly label, but nothing in the simulation depends on a calendar.
+
+### 3.3 Reviews, messages and the queue
+- **Traffic writes messages; it never changes the economy.** Each finished or failed trip appends one message: who, where to, what for, how many minutes, whether it got through.
+- **Each agent has a review.** A review is one function: read my messages since last time, fold them into a few smoothed numbers, then do my business for the round.
+  - *A household's review:* collect each working member's wage from their employer; pay rent and bills; draw this round's wants; plan and buy; score needs and wellbeing; decide about jobs, home and leaving.
+  - *A business's review:* close the books on the last round; set price and wage; hire or lay off; buy inputs; make this round's output; pay dividends; maybe close.
+  - *A home building's review:* upkeep, condition, repair, rent.
+  - *The town's review:* newcomers, new businesses, outside prices, and (from stage 3) the treasury.
+- **Reviews run from a queue, spread evenly over the round's 120 street minutes,** however many agents there are: about one every 3 minutes in a town of 45 agents, 10 a minute in a town of 1,200. The round ends when its 120 minutes are up. The order within a round is a repeatable shuffle (by agent id and round number), so no agent is always first at the shops.
+- **The result never depends on the street clock.** Running a round's queue in one go (as tests do) gives exactly the same town as spreading it over 120 street minutes.
+- **Trips never move money.** A person walking to the grocery illustrates the household's purchases; the purchase happens in the household's review.
+
+How it scales, and its limits:
+- Cost per real second grows in line with population and has no spikes.
+- At very large sizes the round can be allowed to take longer than 120 street minutes, which caps the cost.
+- The whole economy can later move to one Web Worker, because it only reads messages and writes the trip table.
+- Reviews on several threads at once are not planned: a purchase changes both buyer and seller, which would break money conservation and repeatability.
+- Urgent messages do not jump the queue in the first version.
+- **Scale (owner, 18 Dec):** in practice a city will be around 5,000 people, but the design should be able to reach about 100,000, and one that struggles at 5,000 or won't scale much beyond it is a non-starter. So:
+  - No review may cost more as the town grows: a review never scans every agent, and looks things up through indexes kept up to date.
+  - Scale is measured early and at every stage that could break it, with a synthetic town well past the target (stages 1, 2, 4 and 5 each have a figure to meet and a larger one to report). If a figure is missed, the stage stops and the problem goes to the owner.
+  - Worked numbers: 100,000 people is about 65,000 reviews a round, which at 3× is about 1,600 a second; at 0.3 ms a review that is half of one processor core, in a Web Worker.
+  - The engines use no browser features, so they can run in a Worker and could one day be moved out of JavaScript if the browser proves too slow (the owner expects that may happen).
+
+### 3.4 What the economy does with travel
+Exactly four things:
+1. **Choosing.** A job's, shop's or home's appeal falls with travel minutes × the value of time. A place that can't be reached at all is not an option.
+2. **Contentment.** Long trips lower a person's contentment a little, as they do today.
+3. **Lateness.** A worker's time at work shrinks by the commute beyond a normal one, which lowers their line's output. A worker who can't reach work adds nothing that round.
+4. **Freight.** Deliveries that didn't get through arrive short, and the buyer pays only for what arrives.
+
+- Until the traffic engine is joined to the town (stage 5), travel minutes are free-flow route times, and "can't be reached" means there is no route at all (a building cut off from the road).
+- The owner confirmed this on 18 Dec. It replaces the rule of 17 Dec ("traffic only decides how and when; rushes never move prices or wages"): a jam now raises costs, and through them prices and wages.
+- Freight is not priced by distance or time (section 6, local haulage).
+
+### 3.5 The trip table
+- Per person: home, workplace and opening hours, and their household's usual places with visits per round by purpose.
+- Per pair of businesses, and per gateway (section 6): units shipped per round, turned into truck trips per street day by a truck's load.
+
+### 3.6 The map can grow
+The owner wants cities to be able to outgrow 128×128 tiles (1.28 km square), and chose chunks (18 Dec): land comes in 128×128 pieces, and a town gains more as it grows. How it gains one (bought from the town fund, or earned as a milestone) is decided at stage 11. The six rules below are the plan author's way of making sure nothing built earlier blocks it.
+
+- **Where the code is today.** Map size is per town in `config/town.jsonc` (`"size": [128, 128]`) and the code reads `map.width` and `map.height`; the number 128 appears nowhere in `src/`. A bigger or non-square starting map is already only a config change.
+- **A bigger map from the start** is the same thing as more chunks owned on day one, so one design covers both.
+- **Rules for all new code, from stage 1 on,** so that neither route is closed off:
+  1. Never write 128 and never assume the map is square. Read the size from the map.
+  2. A tile is named by its `x` and `y`, which never change when land is added. Anything kept between rounds or saved stores `x` and `y`, never an array index (an index such as `y * map.width + x` changes when the width does).
+  3. A gateway is where a road crosses the edge of the town's land, not the edge of an array. When land is added beyond it, the gateway moves out with the road.
+  4. Nothing is sized as "one whole-map array per building". Today `src/engine/world/routes.js` keeps a distance field over the whole map for each destination: 16,384 numbers each at 128×128, 262,144 each at 512×512. Routing over the lane graph replaces it in stage 5; new code doesn't copy the pattern.
+  5. The traffic network builder can rebuild just the tiles that changed (build mode needs this too), and names lanes and junctions from tile `x` and `y`.
+  6. Drawing covers only the tiles in view (already true in `src/ui/map.js`).
+- **Not before stage 11:** adding chunks, terrain for new land, and the performance work for a large map. Stage 3 includes one test on a larger non-square map (256×128) to keep rule 1 honest.
+
+---
+
+## 4. Where the line is drawn in the economy
+
+The rule:
+
+> **Keep a piece of state only if the player can see it on the map or in one row of a card, and has a lever that moves it. Everything else is a rate, worked out fresh in each review.**
+> **Each agent makes one decision per topic per round, and each decision can be said in one sentence.**
+
+| Area | Keep | Simplify to | Remove |
+|---|---|---|---|
+| **People** | Named people with traits, a job, wellbeing, and a visible day on the map; long trips lowering contentment | Needs per person from `config/needs.jsonc`, added up into the household's basket for the round. One smoothed travel time per household per place. | Per-person stockpiling preference, "next time to think", waits |
+| **Households** | One purse; the planner's order (cover must-meet needs the cheapest way, then upgrade); whole units, with a fractional want as a chance each round; leaving town rare while savings last and steep as they run out | The planner runs once per round | Pantries, re-plans, "no time" errands, the shopper rule |
+| **Businesses** | Catalogue, production lines, recipes, quality levels, one till, closing through debt; a new job's first offer and the floor on pay cuts anchored to the town's median wage | One wage rule (raise while a job stays open, cut while losing money). One price rule (cost-plus, up when sold out, down when under-used). | Reservation-wage curves, pay-rise, poaching and counter-offer rules, switched-off prototypes |
+| **Stock** | One stock figure per good and quality per business, shown on the card | A fixed target in rounds, written in the building's file. Inputs bought and not yet used count as stock, not cost, in a round's profit. | The days-of-cover rule and its drawn, drifting preferences |
+| **Deliveries** | Trucks on the map | Per-round flows; what arrives = what was ordered × the share of deliveries that got through; the buyer pays for what arrives, plus local haulage at a flat price per truckload | Per-order vans, pay-at-order tracking, import lead time, the delivery score |
+| **Opening hours, space, service rate** | As data in the building files | Hours set when people travel. A line's output per round is its capacity. | Production worked out through the day, "check before leaving", queues and waits at shops |
+| **Homes** | Bedrooms; choosing on rent + bills; quality | One condition per building; an owner with the cash repairs below a threshold; an outside owner spends on a building only what that building has earned | Condition per flat, outside landlords' neglect draws, the payback rule, households sleeping rough |
+| **Scheduler** | Repeatability, money conservation | Street clock + the review queue | The four clocks, the 03:00 rollover, event-triggered reviews |
+| **`config/behaviour.jsonc`** | Activities (purpose, time window, minutes there) | Read by traffic's trip generation only | Stockpiling, waits, "fits", breaks, named choices |
+
+The economy should fall from about 12,000 lines to 4,000–5,000.
+
+---
+
+## 5. Traffic: its own engine, one graph per mode
+
+The owner has a separate Python project, an agent-based traffic simulation. Its ideas are carried over, not its code; they are restated here.
+
+- **Its own units and its own network.** Metres and seconds. The traffic engine never reads the economy, and reads the tile map only through a builder.
+- **A network builder turns the tile map into the traffic network.** When free-form roads come, only the builder changes.
+- **One graph per mode,** each built from the same roads:
+  - *Drive.* The nodes are lanes. The edges are the permitted movements through junctions. A junction's inside is itself made of short curved lanes, so crossing a junction is just driving.
+  - *Walk.* Pavements on each side of a road, plus crossings at junctions.
+  - *Later.* Transit, cycling.
+- **A trip is a chain of legs,** each on one graph.
+- **Conflicts come from geometry, once, when the network is built.** Two movements through a junction conflict if they merge into the same lane or their paths cross.
+- **Two gates to enter a junction:** the junction's control (priority, all-way stop, signal) grants the turn, and no conflicting movement is occupied.
+- **Vehicles follow the car ahead** with the Intelligent Driver Model.
+- **Every stopped vehicle stores its reason** ("waiting at the stop sign, 2nd in the queue"). Clicking a car shows it.
+- **Walkers are simple:** a steady speed along the walk graph, waiting at crossings. They don't interact with each other.
+- **Road types on tiles** (a 10 m tile fits two 3 m lanes and two 2 m pavements): street, one-way street, avenue (two tiles wide), highway.
+- **The player's levers:** road type, and each junction's control.
+- **Built stand-alone first,** as a "Traffic lab" tab on the same page (like the Economy graph tab; mainly for debugging), then joined to the town. The tab stays afterwards as the debug view of the town's own network.
+- **Scale.** Car-following for a few thousand vehicles is fine in JS. Past that, roads off screen can fall back to a queue per road segment.
+
+---
+
+## 6. The outside world: gateways
+
+- **Each road that crosses the edge of the town's land is a gateway** (one per road, however wide) with its own price table, haulage per good, and a number of trucks per round.
+- **Households can't buy at a gateway** (owner, 18 Dec; before, they could walk to the road out). They buy only from shops in town, so a town with no grocery goes hungry until one opens. A grocery can import its stock.
+- **Local haulage is a service, bought per truckload at one flat price** wherever the goods come from (owner, 18 Dec: like power and water, not priced by distance). For now the buyer buys it from the outside world. A local haulage business that sells it can come later. This replaces the earlier decision that businesses own their vans.
+- **Haulage makes the band wide.** Example: Standard produce at $3.50 outside with $1.20 haulage is imported at $4.70 and exported at $2.30, and local prices float between on local supply and demand. Before, the band was $3.15–$3.85.
+- **Trade is limited by trucks,** so an exporter can't sell any amount, and wages stop being set by exporters alone. A better road out becomes an economic decision.
+- **Drifting outside prices stay.** The shock buttons become world events that happen by themselves and appear in the news (with a debug trigger).
+- **The town's own pull on outside prices is removed** (the `depth` table in `config/economy.jsonc`; owner, 18 Dec). Truck limits and haulage do that job.
+- **Neighbouring towns later** cost no simulation: each is only a different price table on a gateway.
+
+---
+
+## 7. What makes it a game
+
+### 7.1 The loop
+- Lay roads → paint zones → the simulation builds → problems show on the map → answer with roads, zones, junctions, tax and services → growth brings the next problem.
+- **Towns don't balance themselves.** A town left alone should stall or decline for a reason the player can read. The real game starts from an empty map with one road out. Riverside and Millbrook stay as test towns.
+- **Every problem has a place on the map and a lever.** Map overlays: traffic, household level, wellbeing, out of work, rent, shop prices; land value later.
+- **Cards say why, with numbers:** "Closed: lost $40 a round for 9 rounds; timber deliveries got through 60% of the time."
+- **A news strip and alerts** point at causes: "Exports are waiting: the road out is full."
+- **A town can be saved and loaded** (from stage 3, when the player first builds something worth keeping): the whole town as one JSON file, kept in the browser and downloadable.
+- **Legacy screens** (owner, 18 Dec). *Go:* the shocks tool, "How it works", the price board, and Tiny from the town picker. *Stay:* the Economy graph tab and the recipe book. *Moves:* "All the numbers" goes into a debug panel.
+
+### 7.2 Build mode: draft, then build
+The player builds the way they do in a theme-park or house-building game: try things freely, see what they would cost, then commit. There is no "click, pay a fixed price, it appears".
+
+- **Draft.** Entering build mode pauses the town. The player lays out roads, zones, demolitions, and later junction controls and civic buildings, as ghosts on the map. They can move and delete them, undo and redo, or discard the lot.
+- **The bill.** While drafting, a panel lists every item with its estimated cost, the change in upkeep per round, what it would cut off or demolish, and the fund afterwards.
+- **Commit.** Pressing Build turns the draft into work to be done. Nothing is paid before that.
+- **Building takes time and materials** (stage 6). A committed item is a construction job. It needs labour and goods (timber, stone), bought at the town's prices as the work is done, so the cost of a road moves with the economy. A local builder does the work if there is one with time; otherwise an outside contractor does, at a premium. Sites are visible while they are built, and a job stops if the fund runs out.
+- Until stage 6, a committed draft is built at once at fixed prices. That is temporary.
+- *Not planned yet:* things assembled from chosen parts (a road's lanes, trees and lights), and a free-money sandbox mode. Both fit on top of this later.
+
+### 7.3 Household levels
+A way to follow citizens' progress, like the wealth or building levels of other city-builders, but earned through the economy.
+
+- **Each household has a level,** shown as a badge on its home. People stay individuals: each has their own tastes, wants and day, and can be followed.
+- **The level sets how many extra wants each member has and how elaborate they are:** plain food at level 1, then meals out, coffee, particular cuisines and so on. Which wants a person takes up at a level comes from their own tastes.
+- **It rises** after nearly everything the household wants at its current level (start at 90%) has been met for 10 rounds running.
+- **It falls** when must-meet needs have gone unmet in about 5 recent rounds. The count goes up on a short round and down on a good one, so one good round doesn't wipe it out and one bad round doesn't cause a fall. Levels go down as well as up.
+- **A newly gained want starts weak and grows with use** (the existing rule that trying a want strengthens it: 40% at first), so a level-up raises demand gradually.
+- **The town's services cap it** (from stage 8): for example level 3 needs a school, level 4 a clinic and a park.
+- Income, prices and travel matter only through whether wants get met. It is not a wealth or education score.
+- **Why it makes a game:** a household that levels up wants things the town may not sell, so it spends more and is less content until the town provides. Development creates the next demand.
+- This replaces each want's `unlock` (days in town and income) in `config/needs.jsonc`.
+- **Businesses upgrading is the other half.** On 17 Dec 2026 the owner noted that a business changing its quality by its own choice and people gaining wants should become one mechanism. Levels are the people's half. A business choosing its own quality is under Later, to be designed against levels.
+
+### 7.4 The town hall, departments and levers
+The player gains finer control as the town grows, through buildings.
+
+- **The town hall** is a building the player places. **Departments** are wings added to it (for example finance, planning, public works). Each has city jobs, paid from the fund at wages the player sets.
+- **A lever works only while its department is built and its jobs are filled.** If the posts empty (the wage is too low), the lever locks at its last setting.
+- An example ladder, to be settled when stage 8 starts:
+
+| Building | Unlocks |
+|---|---|
+| No town hall (the county runs things) | Roads and streets, zones, one property tax rate |
+| Town hall | The budget panel; wages for city jobs |
+| Finance department | A tax rate per zone; then bonds and the capital fund |
+| Planning department | Limits per zone (home types, building size); then rules such as rent or quality standards |
+| Public works department | Avenues and signals; then highways and signal timing |
+| School, police, fire, health (each with levels) | Capacity (service is town-wide, as decided earlier), and the cap on household levels |
+
+- **Before the town hall exists,** stage 3 gives the player a treasury panel and stage 5 gives every road type and junction control. When stage 8 is designed, the ladder decides which of those move behind a department. Nothing is taken away before then.
+- **Other buildings sit behind milestones** (stage 10), in the manner of SimCity 4's reward buildings: population, education (once there is a school), what the town specialises in, and features of the town; household levels can count too. Quest-like goals can come later.
+
+### 7.5 The player's role after each stage
+
+| After stage | What the player can do |
+|---|---|
+| 1 | Nothing new. The page loads and cards can be read; the old "open a business" and "build homes" tools remain as debug tools. |
+| 2 | Watch a typical day; follow a person (who has a card of their own) or a truck; see the economy change round by round. |
+| 3 | Be the mayor: start from an empty map, draft and build roads and zones, demolish, set the property tax, read overlays and the "what the town wants" panel. Can go broke. Can save a town and come back to it. |
+| 4 | Experiment with junctions in the Traffic lab tab (not yet in the town). |
+| 5 | Choose road types and junction controls in build mode; find and fix jams; watch households take up cars. |
+| 6 | Plan projects against real costs and time: a big build raises local prices and takes rounds to finish; choose when to build and how much at once. |
+| 7 | Read citizens' progress by household level, and raise it by making sure what they want can be bought nearby. |
+| 8 | Place a town hall, add departments, staff them, and gain finer levers; place and upgrade services; borrow. |
+| 9 | Shape land value with roads and zoning; tax it. |
+| 10 | Earn milestone buildings; steer what the town specialises in. |
+| 11 | Grow the city onto more land, to thousands of people. |
+| 12 | Decide where parking goes; see fuel prices change how people travel. |
+
+---
+
+## 8. Stages
+
+- Stage 4 touches only new files, apart from adding one tab to the page, and can be done any time after stage 1.
+- Stage 12 needs only stage 5.
+- Stage 6 needs stage 3. Stage 7 needs stages 1 and 3. Neither needs the traffic stages, so both can be done before stages 4 and 5 if the owner prefers.
+- There is one optional side task outside the stages: restyling the page with the owner's component library, rkui (`docs/stages/side-task-rkui.md`). Nothing depends on it. It is a side experiment to try in parallel, in its own git worktree, any time after stage 1.
+
+| Stage | What | Done when |
+|---|---|---|
+| **1. The round economy** | Reviews and the queue, run headless. The economy cut down as in section 4. Gateways with wide bands and truck limits as plain numbers. The page still loads, without moving people. | Riverside runs 500 rounds headless in a few seconds; money is conserved; local prices sit inside the band; `src/engine/economy/` is under about 5,000 lines. |
+| **2. The street day** | The street clock, the queue spread over it, the trip table, people's typical day with today's simple walkers, trucks for per-round flows, travel messages. A card for a person; an evening and night tint. | A day can be watched; a shop opening or a price change shows up within a few minutes of play at 1×. |
+| **3. Build mode and zoning** | Build mode with draft and commit (section 7.2). Roads, bulldozer, zones, the empty-map start, a simple treasury, overlays, a "what the town wants" panel. Save and load. Legacy screens removed. | From an empty map the player can grow a village of about 100 people, and can go broke by overbuilding roads. |
+| **4. Traffic lab** | The lane engine of section 5 in a Traffic lab tab, with test networks, the drive and walk graphs, and the builder from tiles. | A grid with stop signs and signals runs an hour of movement time without a deadlock; clicking a car gives its reason; the speed figures are met. |
+| **5. Traffic in town** | The lab's engine replaces the simple walkers. Trucks, then cars (which vanish at their destination and need no fuel for now). Measured travel messages. Road types and junction controls in build mode. A traffic overlay. | A jam at the road out lowers exports, and the player can fix it with a road change. A 5,000-person town holds 3×. |
+| **6. Construction** | Committed drafts and private buildings become construction jobs that take labour, materials and rounds (section 7.2). A builder business; an outside contractor. | A large road project visibly takes rounds, raises the local price of its materials, and stops when the fund is empty. |
+| **7. Household levels** | Levels as in section 7.3, replacing wants' unlock rules. Badges, an overlay, a chart. | Households in a well-supplied town climb; cutting off their shops makes them fall; the card says what a household is missing. |
+| **8. Town hall and services** | Section 7.4: the town hall, departments and city jobs gating levers; a capital fund and bonds with a credit rating; school, police, fire and health with levels, capping household levels (appendix). To settle when its document is written: what going bankrupt does (appendix, "Ideas from `DESIGN.md` Part 1"), and a ledger of what each street costs and pays. | A budget that balances or doesn't, for visible reasons; a lever locks when its department is unstaffed. |
+| **9. Land value and rents** | Land value from access (travel minutes to jobs and shops), corrected by what builders pay when the town sells them lots (appendix); an overlay; feeds property tax and rents. | Building a road changes land value nearby, and the card shows why. |
+| **10. Milestones** | Buildings unlocked by population, household levels and what the town exports. | At least three milestone buildings can be earned in a bot-played town. |
+| **11. Thousands and a bigger map** | Profile a 5,000-person town and a 20,000-person one; move the economy to a Web Worker; a queue-per-segment fallback for off-screen traffic if needed. Land beyond the first 128×128 tiles, as chunks (section 3.6): how a town gains one, terrain for new land, gateways moving out. | 5,000 people at 3× without dropped frames, with a measured path to much more; a town can grow onto a second chunk without anything already built changing. |
+| **12. Fuel and parking** | Gasoline as a good (stored, in whole units; not a service) sold by a gas station, an ordinary business that makes it from oil, so an oil price event reaches drivers. Parking that takes land: a car trip ends at a space, and somewhere with none loses its drivers. | An oil shock raises the cost of driving and moves some trips to walking; a shop with no parking nearby loses car customers, and the card says so. |
+| **Later** | *Roads and travel:* free-form roads; lane changing; transit; neighbouring towns. *Businesses:* choosing their own quality, designed against household levels (owner, 18 Dec: later); growing into a bigger building; owner-run businesses (the owner as first employee; a reserve and a growth fund before dividends); a local haulage business; separate markets per product property. *People:* children and seniors (owner, 18 Dec: after the game works); ageing, births and deaths; education and job roles; real fires, crime and illness; luxury and durable wants. *Game:* roads and buildings assembled from parts; a free sandbox mode; politics; quests. *Scale:* towards 100,000 people; a core outside JavaScript. | |
+
+---
+
+## 9. How to run a stage
+
+**One session per stage, with a play-test between stages.**
+
+1. **Start a fresh session** in the repository and give it this prompt:
+   > Read `docs/plan-game-first.md` and `docs/stages/stage-N-….md`. Ask me the questions listed at the top of the stage document, then carry out its tasks in order. Stop at "Done when" and tell me how to play-test it.
+2. **Branch.** Stage 1 starts branch `game-first` from the tip of `phase2-people`, which is the tagged code plus this plan and nothing else. (Don't branch from the tag itself: the plan was committed after it.) Each later stage works on a branch `stage-N` from `game-first` and is merged back when the owner accepts it. Commit locally after each task; never push.
+3. **The session leads; subagents implement.** The lead session does the tasks marked *lead* itself and may hand tasks marked *parallel* to subagents, each in its own git worktree, with a brief that names the files it may touch. Tasks not marked parallel are done one at a time, in order. Subagents never merge: the lead reviews each one's work (for page changes, its screenshots in light and dark), merges it, and re-runs the checks. `main` is not moved until the owner asks.
+4. **Checks.** Section 10 says what tests are for and which kinds to write. In short:
+   - After every task: `npm test` (rule tests, lever tests and the invariants).
+   - At the end of a stage: `npm run smoke`, the stage's play-through checks and "Done when", and one run of at most 4 seeds to catch a crash or a money error.
+   - No many-seed balance sweeps, and no tuning for a town that stays steady with nobody playing.
+5. **Scope.** A stage builds what its document lists. An idea outside it goes into the stage's "Found along the way" list for the owner; it is not built.
+6. **Questions.** If a mechanic isn't settled by this plan or the stage document, ask the owner, with 2–4 options, the recommendation first, and worked numbers.
+7. **Finish.** Update the stage's state in the table at the top of this plan, update `DESIGN.md` Part 2 for what changed, and write a short "How to play-test" note at the end of the stage document. The owner plays the build before the next stage starts, and from stage 3 on answers the three play-test questions in section 10.
+
+**House rules for the code** (the owner's standing preferences):
+- Plain JS. `function` declarations, full names (single letters only for loop counters, comparators and x/y/w/h), one statement per line, JSDoc on every function, no clever idioms.
+- Config is JSONC with `//` comments, plain numbers, no formulas. Agents' behaviour is generic code driven by config, with the simplest mechanism and little per-agent state.
+- Recipes are whole-number batches (3 logs → 1 chair, never 0.2 → 1), and a better good takes more of the lesser ones.
+- Three engines with narrow interfaces. The economy never reads the map or the traffic engine. The world (tiles, lots, zones, building sites) reads neither. Traffic reads the world through its network builder. Files above them (`town.js`, `street.js`, `build.js`) carry data between them.
+- A town's state is plain data (numbers, strings, arrays, plain objects), so it can be saved as JSON. Caches that can be rebuilt are kept apart from it.
+- The engines use no browser features (no DOM, no canvas, no timers). The page reads them through a narrow read-only interface. This is what lets them run in tests, in a Web Worker, and one day outside JavaScript.
+- No review scans every agent in town; keep indexes (who works where, who lives where, who sells what) up to date instead.
+- The map can grow: follow the six rules in section 3.6 (no fixed 128, tiles named by `x` and `y`, nothing sized per building × whole map).
+- The UI shows numbers first, in plain words, with no gendered pronouns for simulated people.
+
+---
+
+## 10. Testing: does each rule do what it says
+
+**What changed.** Up to the tag, the main check was a balance report (`tests/balance.js`): every starting town had to be alive and steady after 720 days with nobody playing, averaged over 8 to 24 random seeds and compared with a saved table, and rules were tuned until it held. That is gone. A test now asks one of two questions: *does this rule do what its sentence says?* and *can the player cause this and fix it?*
+
+**The kinds of test to write.**
+
+| Kind | What it checks | Example |
+|---|---|---|
+| **Rule test** | One rule, in the smallest town that triggers it (often two households and one shop, built by hand in the test). Run one or a few rounds; check the outcome and the reason recorded for the card. | A household whose food need goes unmet for 5 rounds drops a level, and its card says so. |
+| **Lever test** | A player's lever moves what it claims to, in the right direction, and putting it back undoes it. | Raising the property tax raises the fund's income next round by exactly what owners paid. Narrowing the road out lowers exports; widening it restores them. |
+| **Explanation test** | A reason shown to the player is true. | When a card says "Closed: lost $40 a round for 9 rounds", the ledger shows those losses. |
+| **Invariant** | Things that must hold in every round of every test run. | Money is conserved. Goods are whole units. No `NaN`, no `undefined`, no negative stock. The same seed and the same player actions give the same town. Running reviews in chunks equals running whole rounds. In traffic: no two vehicles overlap; every trip finishes or is reported failed. |
+| **Play-through check** | A scripted player (`tests/bot.js`, from stage 3) does what a real one would, and the check is about the player's story. Always written as a pair: doing it makes the thing happen, and not doing it doesn't. One seed. Run at the end of a stage, not in `npm test`. | This build order grows a village; the same map with no player stays empty; building far more road than the tax pays for goes broke. |
+| **Page smoke test** | The page loads, each flow can be clicked through, nothing shows `undefined` or `NaN`. | Enter build mode, draft a road, read the bill, commit, see it built. |
+
+- **Every rule in a stage's Design section gets at least one rule test,** and every lever at least one lever test. A stage's task list names the important ones; the list isn't the limit.
+- **A test names the rule it checks** in plain words, so a failure reads as "this rule is broken", not "a number moved".
+
+**What is not tested, and not tuned for.**
+- That a town survives, or stays steady, with nobody playing. A town left alone is expected to stall or decline, for a reason the player can read.
+- That population, wages, prices or closures land inside a band, on one seed or as an average over many.
+- Agreement with a saved table of balance numbers. `tests/balance.js` and its saved tables are deleted in stage 1.
+
+**Tools that are not tests.**
+- **The fingerprint** (`npm run fingerprint`) hashes a town's whole state. Its only use is to show that a refactor changed no behaviour. After a rule change it is expected to differ; reset the baseline in the same commit and say why. A matching fingerprint is never evidence that a rule is right.
+- **The report** (`tests/report.js`, from stage 1) prints a town's figures for a person to read. It never passes or fails.
+- **The speed measure** (`tests/big-town.js`) builds a large synthetic town to time the code. Its town isn't meant to be healthy.
+
+**Changing numbers.**
+- Starting numbers in the stage documents are first guesses.
+- Change one when a rule test, a lever test or a play-through shows the rule can't do its job with that number, or when the owner asks after playing. Write the change and the reason in the stage's hand-off.
+- A play-through check that fails is reported to the owner with what stopped it. Rules aren't adjusted quietly until it passes.
+
+**The owner's play-test is the test of whether it's a game.** From stage 3 on, after playing a stage's build, the owner answers three questions, and the answers go in the stage's hand-off:
+1. Was there a decision worth making every few minutes?
+2. When something went wrong, could the cause be found from the map and the cards?
+3. Did what the player did change how the town turned out?
+
+---
+
+## Appendix: earlier decisions that still stand
+
+These were decided before this plan and are not changed by it.
+
+**Technology and look**
+- Plain JavaScript, no TypeScript. Canvas 2D, no library. One built file: the whole game, the Traffic lab tab included, is a single HTML page that opens from disk (owner, 18 Dec). The owner expects the simulation may one day leave JavaScript if the browser gets too slow.
+- A map of 10 m tiles: land, road, water, forest, lots. (Was fixed at 128×128; now see section 3.6.) Clean flat tiles; buildings as rounded blocks with an icon.
+- A floating card next to the clicked building; a top bar; a tool palette at the side.
+
+**Economy**
+- A catalogue of businesses, each a list of production lines (role, recipe, crew cap, output cap, wage, price), with one quality and one till per business. One data file per building type in `config/buildings/`.
+- All needs and wants are data in `config/needs.jsonc`. Needs belong to people; the household is the purse.
+- Goods carry tags; a production line can add properties to what it makes (a bistro's cuisine).
+- Goods come in whole units. Services (power, water, meals, coffee) are never stored. Recipes are whole-number batches.
+- A want a person has just gained starts at 40% of its strength and grows as they use it.
+- A business is meant to change quality by its own choice one day, as its way to upgrade, and loses its stock when it does. Today only a debug action does it (Later).
+- A business closes only through debt.
+- Homes have bedrooms; three home types (house, small flats, block of flats), each buildable at any quality. A household chooses a home on rent + bills within half its income.
+- Power and water are private businesses. A lot touching a road is connected; there are no pipes or wires.
+
+**Building and zoning** (stage 3)
+- The player paints zones and the simulation builds. Zones: residential, commercial, industrial, agricultural (farms and logging).
+- The starting map is empty with one road to the outside.
+- Footprints are per building type; farms and logging camps are 12×12.
+
+**Government** (stages 3 and 8)
+- The player is a county-style town authority. No politics at first.
+- Property tax only, on building value (and land value once it exists).
+- A general fund, a capital fund and bonds, with a credit rating that sets the bond interest.
+- School, police, fire and health are buildings the player places, staffed at wages the player sets. Service is free, limited by staff, and town-wide. Unmet service lowers residents' wellbeing and businesses' efficiency, and lowers land value once that exists.
+- Unbuilt land belongs to the town, which sells lots to builders; the proceeds go to the capital fund (see Land value).
+- **Questions the earlier roadmap said to put to the owner before building government.** None has been asked. They belong at the top of stage 8's document when it is written:
+  1. How much unmet police, fire and health cost (wellbeing and efficiency per unmet share).
+  2. Children and seniors: answered on 18 Dec (later, after the game works).
+  3. How the player sets the budget: the panel, and what the town shows when it can't pay.
+  4. Property tax: valuation and who pays were answered on 18 Dec (a plain value per building, no wear; the owner pays, occupied or not; landlords add it to rent). The default rate is still open (stage 3).
+  5. Bonds: term, interest from the rating, repayment, and what a falling rating looks like in numbers.
+  6. Whether town staff are ordinary production lines hiring from the same labour market (the earlier recommendation was yes).
+  7. How services are counted against the economy's clock (now: per round).
+
+**Construction** (stage 6)
+- Building takes time and materials. A local construction company does the work if one exists and has room; otherwise an outside contractor does, at a premium.
+
+**Land value and rents** (stage 9, with a first step in stage 3)
+- Land value is access rent corrected by the market. It starts from what a location saves in travel to work, shops and services, using measured trip times; capitalised into a price per tile; moved slowly; with the cause shown per tile.
+- The market correction: the town sells its lots to builders, by second-price auction among developers (or at assessed value if auctions prove too complex or too opaque for the player), and each sale corrects nearby values. The owner's aim was land value "set by what people pay".
+- **For now (owner, 18 Dec):** from stage 3 to stage 9 a builder takes a zoned lot without paying for it. Lot sales by auction arrive with stage 9.
+- Rent = (upkeep + property tax + a return on building and land value) × markup. Empty homes lower the markup and a waiting list raises it, within limits. Property tax joins the rent base in stage 3, so a tax rise reaches renters; the return on value joins in stage 9.
+- More homes must lower rents: empty homes act on landlords' markup, not on land value.
+
+**Vehicles** (stages 5 and 12)
+- People walk or own a car. Cars are bought from the outside market when the time saved beats the cost.
+- In stage 5 a car needs no fuel and vanishes at its destination (owner, 18 Dec).
+- Stage 12 brings what was decided earlier: cars burn gasoline bought at a gas station, an ordinary business that buys oil; and parking takes land. Gasoline is a good, not a service (owner, 18 Dec).
+- Freight: the earlier decision (businesses own their vans and the seller sends them) is replaced by local haulage as a flat-priced service (section 6).
+
+**People** (later)
+- Fixed roles: child, adult or senior for life; the mix changes only through migration. Newcomers arrive as whole households drawn from a mix (single, couple, family, senior couple); at about 100 people, roughly 65 adults, 20 children and 15 seniors.
+- School covers a child's day; with no school place, one parent stays home. Seniors live off savings and leave when they run out.
+- They come later, after the game works (owner, 18 Dec). Until then everyone is an adult and the school is a service like police and health.
+- A small business's owner is its first employee, always, paid a wage. Spare cash above a reserve and a growth fund for a bigger building is paid out as dividends. Outside owners use the same rule, so their dividends leave town.
+
+**The page**
+- The graph view is kept as a second tab, and the recipe book stays (confirmed 18 Dec). Tiny leaves the town picker (changed 18 Dec; before, it "stays playable").
+- Cards are tabbed: a business has Overview, Workers and Visitors, Production, Finances, Store; a household has Overview, People, Needs and wants, Money; a home has Overview, Residents, Costs.
+- A strong map mark for run-down homes; the Find tool and the colour key.
+- Numbers first on cards; how a mechanism works goes in a separate place for people who want it (today the "How it works" and "All the numbers" tabs).
+
+---
+
+## Appendix: who decided what (18 Dec 2026)
+
+**Decided by the owner,** in their own words or by choosing an option. Where a decision replaces an earlier one, it says so.
+
+*Direction*
+- The diagnosis: recent work went too far towards economic realism and towns that stay stable unattended; cities should need the player; the game should be fun and readable before it is rigorous.
+- Two tiers: a traffic simulation in the spirit of the owner's Python project (its principles, not its code) joined to an economic model. Traffic gets its own graph, separate from the economy's, and each travel mode can have its own graph; roads gain lanes, pavements and traffic lights; agent-level traffic is the eventual aim.
+- Households are the economic unit, with named people who move around. Production lines stay.
+- The working name `city-game-exp`.
+
+*Time and scale*
+- The streets show a typical day that is decoupled from the economy's time. The economy counts abstract rounds with no real-world time unit, fed by a queue of messages from the fast traffic layer.
+- Street pace: about 6× real, a 24-minute street day at 1×.
+- A round keeps the old day's amounts, and prices, wages, hiring and openings adjust about 5× faster than before.
+- Speeds: traffic is simulated up to the standard fast speed (2 to 3×); only a very fast setting stops simulating it; if traffic can't keep up at 2 to 3×, make the standard pace slower. *Replaces* "the same town at any speed" for the very fast setting only.
+- Scale: around 5,000 people in practice, able to reach about 100,000; a design that struggles at 5,000 or won't go much beyond is a non-starter. The simulation may one day leave JavaScript.
+- A map that can outgrow 128×128, by 128×128 chunks; how a town gains a chunk is decided at stage 11.
+
+*The economy*
+- Removed, with none kept: pantries, the cover rule, per-order vans, condition per flat, outside landlords' neglect draws, the payback rule, sleeping rough, shop queues and waits, reservation wages, raises, poaching and counter-offers, event-triggered reviews, the four clocks.
+- Also removed: production worked out through opening hours, the import lead time, the cap on movers on the road, the named "shopper" and "fits nowhere" choices.
+- Kept: long trips lowering contentment.
+- Whole units everywhere.
+- A jam may move costs and prices: travel affects choosing, contentment, lateness and freight. *Replaces* the 17 Dec rule that traffic never moves prices or wages.
+- Local haulage is a service bought per truckload at a flat price, from the outside world for now, with a local haulage business possible later; not priced by distance. *Replaces* "businesses own their vans".
+- An outside landlord spends on a building only what that building has earned.
+- Households can't buy at a gateway. *Replaces* "households can walk to the edge of the map to buy imports".
+- Outside prices stay, with gateways, haulage and truck limits; the town's own pull on outside prices is removed.
+
+*The game*
+- Build mode is draft, then commit; building takes time and materials.
+- Household levels: owned by the household, people keep their own wants and can be followed; driven by needs met and capped by town services; can fall as well as rise; not tied directly to wealth or education.
+- Levers unlock through buildings: a town hall, department buildings, and city jobs that must be filled. Other buildings sit behind milestones tied to education, population, specialisation and features of the city, in the manner of SimCity 4, with quests possibly later.
+- Businesses upgrading their own quality: later, designed against household levels.
+- Children and seniors: later, after the game works.
+- Lots are free to builders until stage 9, then sold by auction as decided before.
+- Property tax on a plain value per building, with no wear; the owner pays, occupied or not; landlords add it to rent.
+- Cars in stage 5 need no fuel and vanish at their destination; gasoline (a good, not a service) and parking must come at some point (stage 12).
+- Saving: the whole town as one JSON file.
+
+*The page*
+- Go: the shocks tool, "How it works", the price board, Tiny in the town picker. Stay: the Economy graph tab and the recipe book. "All the numbers" moves to a debug panel.
+- The traffic lab is a tab on the same page, like the Economy graph tab, mainly for debugging. One built file.
+- The rkui restyle is an optional side experiment, to try in parallel later.
+
+*How to work*
+- One session per stage with a play-test between; the old code tagged in git; the old roadmaps deleted; tests that check rules do what they should, not that a town is stable.
+
+**Design by the plan author, not yet confirmed line by line.** Each is a question at the start of the stage shown, or can be raised by the owner at any time.
+
+| Design choice | Where | Confirmed at |
+|---|---|---|
+| A round takes 120 street minutes (12 per street day) | 3.2 | follows from the owner's pace and speed answers; a setting |
+| The queue in a restrained form: one thread, no queue-jumping, wages collected at the household's own review | 3.3 | stage 1, question 3 |
+| The replacements for removed rules: one wage rule, one price rule, a fixed stock target, one condition per building | 4 | stage 1, question 3 |
+| Gateway numbers; trucks per round; the price of a truckload of local haulage; power and water not using trucks | 6 | stage 1, question 1 |
+| Road types (street, one-way, avenue, highway), three junction controls, the Intelligent Driver Model | 5 | stage 4, question 4 |
+| Homes built by developers; the "build homes" and "open a business" tools become debug tools | 7.5 | stage 3, questions 1 and 5 |
+| How an empty town starts (exporters first, and a grocery early, since households can't buy at the gateway) | stage 3 | stage 3, question 2 |
+| Until stage 6, a committed draft is built at once at fixed prices | 7.2 | told to the owner 18 Dec; stage 3 |
+| When a household buys a car | stage 5 | stage 5, question 1 |
+| A new good, stone, with a quarry and a builder business | stage 6 | stage 6, question 2 |
+| Five levels; rise after 10 met rounds, fall at a count of 5 short rounds | 7.3 | stage 7, question 1 |
+| The example ladder of departments and levers | 7.4 | when stage 8's document is written |
+| The six map rules and the plain-data rule (they follow from the chunk and saving decisions) | 3.6, 9 | the owner can change them at any stage |
+| The order of the stages | 8 | the owner can reorder; section 8 says which stages depend on which |
+
+Nothing in the plan is waiting as *Proposed* any more.
+
+---
+
+## Appendix: ideas from `DESIGN.md` Part 1 and where they stand
+
+`DESIGN.md` Part 1 is the original pool of ideas for a full game, written before any code. This table says what the plan does with each, so nothing is dropped without saying so. "Not planned" means no stage builds it; it is not a decision against it.
+
+| Idea in Part 1 | Where it stands |
+|---|---|
+| A city that can fail for reasons the player can trace; failure from the player's own decisions; the fix is a redesign; pressure comes from the city's own growth | The core of section 7.1. Growth pressure comes from traffic (stage 5), construction prices (6) and households levelling up (7). |
+| Transparency: show the state and the rule that produced it | Cards with reasons and numbers (7.1); every stopped vehicle stores its reason (5). |
+| Representative days, not consecutive ones; each quantity on one clock; the fast layer reports averages upward | Sections 3.1 to 3.4. This is the idea the plan returns to. |
+| A cheap stand-in for traffic when fast-forwarding | The Very fast speed runs the economy on the latest travel figures, with no traffic (3.1). |
+| Agents reconsider only when an alternative beats the current choice by a switching cost | Kept: the `reconsider…` rules in the household's review (stage 1). |
+| One agent standing for several households, to save compute | Not planned. An option for stage 11 if 5,000 people is too slow. |
+| Long lags between cause and effect | Changed knowingly: the plan makes rates about 5× faster so a player sees an effect within minutes of play. |
+| Export base; tradable versus local-serving | Gateways (6); exporters start an empty town (stage 3). |
+| New industries more likely where related ones exist | Not planned. Stage 10's milestones use what a town exports. |
+| Fund accounting: general fund, capital fund, bonds, a credit rating | Stage 8. Utility funds and restricted grants: not planned. |
+| A fiscal ledger: what each district pays in tax against what its infrastructure costs | To settle in stage 8's document; a natural overlay once roads have upkeep and buildings pay tax. |
+| Failure as losing control (an outside emergency manager), not game over | To settle in stage 8's document. Until then, a town in the red can't commit a draft (stage 3, question 4). |
+| A roguelike frame: a run is one city's century; knowledge carries over | Not planned. |
+| No scripted eras; slow continuous drift in world demand | Kept: outside prices drift and world events come from stated chances (6). |
+| Shocks that probe fragility the player built (floods), visible preparation (levees), buying information about hidden risks | Not planned, beyond world price events. |
+| A news ticker with humour that still carries real information; advisors with agendas | A news strip and alerts (7.1). Advisors: not planned. |
+| Other actors with power: owners who vote, lenders, developers who block | Developers and outside investors act from stage 3. Voting and blocking are "politics", under Later. |
+| Demolition displaces people and should cost | Stage 3: demolition is paid for and residents must rehouse or leave. |
+| *The Color of Law* mechanisms | Left out, as before. |
+| No pipe-laying; utilities as decisions about capacity and ownership | Kept in part: a lot on a road is connected; power and water are private businesses. Public ownership, internet, water quality and water rights: not planned. |
+| Mode choice as a logit model; walking and waiting time weighing double | Stage 5 uses a simpler rule (its question 4). |
+| Parking as a land use | Stage 12. Until then cars vanish at their destination. |
+| Transit | Under Later. |
+| Real-world traffic levers: lane assignment, turn bans, signal timing, ramp meters | Road type and junction control in stage 5; signal timing with the public works department (7.4); the rest not planned. |
+
+**Limits listed in `DESIGN.md` Part 3 that the plan does not fix** (so they are known, not forgotten):
+- Labour has no quality; education does nothing for a worker. The school of stage 8 caps household levels and feeds wellbeing, no more.
+- A business can't grow: its crew and output caps are fixed, so a bigger town means more small businesses, not bigger ones. This will matter at thousands of people and should be looked at when stage 11's document is written.
+- A small line that can't afford one whole worker stays stuck with an open job.
+- Households have no time budget: cooking takes no time and eating out saves none.

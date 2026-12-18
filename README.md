@@ -14,7 +14,7 @@ Time runs on a clock of game minutes, shown in the top bar with the day. At the 
 |---|---|
 | `tiny-town.html` | The page, ready to open (built; don't edit it by hand) |
 | `DESIGN.md` | Design notes: the ideas for a full game, the prototype's model, and its limitations |
-| `ROADMAP.md` | The plan from economy sim to village city-builder, with the decisions made so far |
+| `docs/plan-game-first.md` | The plan: what to build next and how, with one task document per stage in `docs/stages/` |
 | `config/economy.jsonc` | Qualities, goods (with the tags needs count), recipes, roles, the business catalogue (each kind of business as a list of production lines, with its footprint on the map), homes, home types (house, small flats, block of flats) and the outside world |
 | `config/needs.jsonc` | The household mix (singles and couples), what households need and want (each need: what counts towards it, how much, its weight, curve, level and unlock, and whether it feeds basic wellbeing or contentment), people's traits and households' attitudes. A new need or want is a new entry, no code |
 | `config/settings.jsonc` | How people and businesses behave: every other number, including the clock and people's days (`traffic`: when the economy runs, walking speed, lunch, coffee and shopping times) |
