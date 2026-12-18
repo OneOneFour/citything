@@ -49,7 +49,23 @@
     "belowCostStep": 0.02,
     "soldOutAbove": 0.05,
     "underUsedBelow": 0.6,
-    "averagingDays": 30
+    "averagingDays": 30,
+    "averagingRounds": 8
+  },
+
+  // TRAVEL (economy/travel.js): what the economy does with travel minutes. Each travel message moves a smoothed figure
+  // smoothingShare of the way to its reading. A trip feels worse past walkFreeMinutes: e^(−(minutes − walkFreeMinutes) ÷
+  // walkScaleMinutes); a place's appeal loses appealWeight × (1 − that), and contentmentShare of a person's contentment
+  // is how their household's trips feel. A commute longer than normalCommuteMinutes eats into a working day of
+  // workMinutes, and the worker's output falls by that share (lateness). Minutes are street minutes.
+  "travel": {
+    "smoothingShare": 0.3,
+    "walkFreeMinutes": 30,
+    "walkScaleMinutes": 120,
+    "appealWeight": 2,
+    "contentmentShare": 0.2,
+    "normalCommuteMinutes": 180,
+    "workMinutes": 480
   },
 
   // Wages move in steps. A new business offers startBelowLowest under the lowest wage paid in town (when people are out of

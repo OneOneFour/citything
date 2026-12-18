@@ -20,6 +20,8 @@ import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space
 import { estimateCost, unitCost } from './economy/pricing.js';
 import { drawStockpiles, stockNewPantry } from './economy/households.js';
 import { stockNewLine } from './economy/deliveries.js';
+import { newTripTable } from './economy/trip-table.js';
+import { OUTSIDE_PLACE, clockMinutesToTravel, stepsBetween, placeTile } from './world/routes.js';
 
 /**
  * Build a new town from one of the starting towns in config/town.jsonc: its map, the outside world, the town's
@@ -59,6 +61,9 @@ export function createTown(seed, townKey) {
     town.svcDemandT[utility] = 0;
   }
   town.index = new TownIndex();
+  town.travelInbox = {};
+  town.tripTable = newTripTable();
+  town.travelEstimate = freeFlowEstimate();
 
   /**
    * Add a node to the town, made from a plain description ({kind, ...}), giving it an id (unless it has one) and the
@@ -90,6 +95,7 @@ export function createTown(seed, townKey) {
   const homesByName = {};
   const where = 'town.jsonc, ' + (townKey || STARTING_TOWNS.default);
   town.map = createMap(townConfig.map, where);
+  town.gateways = gatewaysOf(townConfig);
   for (const firmConfig of townConfig.firms) {
     const { ref, type, owner, lot, ...rest } = firmConfig;
     const business = newBusiness(town, type, rest);
@@ -193,6 +199,70 @@ export function createTown(seed, townKey) {
   }
   log(town, townConfig.welcome || 'Welcome to town.');
   return town;
+}
+
+/**
+ * A town's gateways: one for each road that crosses the edge of the town's land (its "gateways" in town.jsonc), each
+ * with its name and how many truckloads it moves a round (its own trucksPerRound, or the default in economy.jsonc
+ * world.gateways). With none listed, the map's road out is the one gateway.
+ *
+ * @param {object} townConfig - the town's entry in town.jsonc
+ * @returns {Array<{id: string, name: string, trucksPerRound: number, spacesUsed: number}>} the gateways
+ */
+export function gatewaysOf(townConfig) {
+  const defaults = WORLD.gateways || { trucksPerRound: 8 };
+  const listed = townConfig.gateways || [{ name: 'Road out' }];
+  return listed.map(function (entry, index) {
+    return {
+      id: 'gate' + (index + 1), name: entry.name, trucksPerRound: entry.trucksPerRound ?? defaults.trucksPerRound,
+      spacesUsed: 0,
+    };
+  });
+}
+
+/**
+ * The free-flow travel estimate town.js hands the economy (economy/travel.js), from the world's routes: the walk or
+ * drive along the roads between two places, in street minutes, or Infinity where no road connects them. A gateway's
+ * id stands for the road out. The economy never reads the map itself; it asks this.
+ *
+ * @returns {{walk: function(Town, string, string): number, drive: function(Town, string, string): number}} the estimate
+ */
+export function freeFlowEstimate() {
+  /**
+   * Road steps between two places, entrance to entrance (a gateway is the road out).
+   *
+   * @param {Town} town - the simulation state
+   * @param {string} fromId - a building's or gateway's id
+   * @param {string} toId - a building's or gateway's id
+   * @returns {number} steps along the roads, or Infinity
+   */
+  function steps(town, fromId, toId) {
+    return stepsBetween(town, placeTile(town, routePlace(town, fromId)), placeTile(town, routePlace(town, toId)));
+  }
+  return {
+    walk(town, fromId, toId) {
+      const tileMinutes = clockMinutesToTravel(SETTINGS.traffic.tileMetres, SETTINGS.traffic.walkKmPerHour);
+      return steps(town, fromId, toId) * tileMinutes;
+    },
+    drive(town, fromId, toId) {
+      const tileMinutes = clockMinutesToTravel(SETTINGS.traffic.tileMetres, SETTINGS.traffic.vanKmPerHour);
+      return steps(town, fromId, toId) * tileMinutes;
+    },
+  };
+}
+
+/**
+ * The place the world's routes know a place by: a gateway is the road out; anything else is itself.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} id - a building's or gateway's id
+ * @returns {string} the id routes.js understands
+ */
+function routePlace(town, id) {
+  if (town.gateways.some(gateway => gateway.id === id)) {
+    return OUTSIDE_PLACE;
+  }
+  return id;
 }
 
 // the town's first guess at its utility demand, as a multiple of what its households use at home (the rest: businesses)
