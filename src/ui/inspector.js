@@ -13,7 +13,7 @@ import {
   staffOf, staffSpeed, storageCap, sum, timeOfDayText, upkeepPerHome, vacancies, wealth, isStorable, madeSoFarAt, stockAt,
   sellsFromStock, cooksToOrder, serviceCapacity, lineVisitors, tripOf, plansOf, pantryCap,
   stockByQualityAt, listByQuality, goodsHeld, goodTotal, inventoryTotal, deliveriesFor, coverDaysOf,
-  supplierScore, hasReplaced, stalledMinutes, deliveriesOf, daysText,
+  usualSourceOf, stalledMinutes, deliveriesOf, daysText,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -1553,36 +1553,42 @@ function deliveryLoad(delivery, units) {
  * What a delivery on its way to a line is doing now, in plain words.
  *
  * @param {object} delivery - the delivery
- * @returns {string} e.g. 'van left 13:00, there in a few minutes' or 'waiting for Hill Farm to make them (needed by
- *   13:46)'
+ * @returns {string} e.g. 'the van from Hill Farm left at 13:00, there in a few minutes' or 'waiting for Hill Farm to
+ *   have them (ordered at 03:00)'
  */
 function comingText(delivery) {
   const town = app.town;
   const from = vanPlaceName(town, delivery.from);
   if (delivery.status === 'waiting') {
-    return `waiting for ${from} to have them · needed by ${dayTimeText(delivery.neededBy)}`;
+    return `waiting for ${from} to have them · ordered at ${dayTimeText(delivery.placedAt)}`;
   }
   return `the van from ${from} left at ${dayTimeText(delivery.setOffAt)}, there in a few minutes`;
 }
 
 /**
- * How a delivery that came went, in plain words: on time, or how late, and anything not sent.
+ * How a delivery that came went, in plain words: how long it took from the order and its score, anything not sent,
+ * and any switch of supplier it led to.
  *
  * @param {object} delivery - the delivery
- * @returns {string} e.g. 'on time', '2 h after it was needed', 'nothing came: paid back'
+ * @returns {string} e.g. 'took 10 h 1 min from the order · score 81%', 'nothing came: paid back'
  */
 function receivedText(delivery) {
-  if (delivery.status === 'cancelled') {
-    return `<span class="bad">nothing came: ${vanPlaceName(app.town, delivery.from)} ran short and paid it back</span>`;
-  }
+  const town = app.town;
   const parts = [];
-  if ((delivery.late || 0) >= 1) {
-    parts.push(`<span class="bad">${minutesText(delivery.late)} after it was needed</span>`);
+  if (delivery.status === 'cancelled') {
+    parts.push(`<span class="bad">nothing came: ${vanPlaceName(town, delivery.from)} ran short and paid it back</span>`);
   } else {
-    parts.push('in time');
+    parts.push(`took ${minutesText(delivery.duration || 0)} from the order · score ${percentText(delivery.score ?? 1)}`);
+    if (delivery.refunded > 0) {
+      parts.push(`<span class="bad">${shortNumber(delivery.refunded)} short, paid back</span>`);
+    }
   }
-  if (delivery.refunded > 0) {
-    parts.push(`<span class="bad">${shortNumber(delivery.refunded)} short, paid back</span>`);
+  if (delivery.switchedTo) {
+    let name = 'the outside world';
+    if (delivery.switchedTo !== 'world') {
+      name = nameOf(delivery.switchedTo);
+    }
+    parts.push(`<b>so it will buy this from ${name} from now on</b>`);
   }
   return parts.join(' · ');
 }
@@ -1646,7 +1652,7 @@ function lineDeliveries(line) {
     }
     let coverNote = '';
     if (cover > (line.coverBase || cover) + 0.05) {
-      coverNote = ` (it started at ${shortNumber(line.coverBase)}: up after stalls or late vans, easing back while deliveries come on time)`;
+      coverNote = ` (it started at ${shortNumber(line.coverBase)}: up after a stall or a short delivery, easing back while deliveries come in full)`;
     }
     parts.push(`<p class="facts">Aims to keep <b>${shortNumber(cover)} days</b> of inputs${coverNote}, up to its storage cap. ${onHand.join(' · ')}</p>`);
     const stalls = [...(line.stallsT || [])];
@@ -1675,22 +1681,19 @@ function lineDeliveries(line) {
     } else {
       parts.push('<p class="facts muted">No deliveries today: what it holds covers today.</p>');
     }
-    const scores = line.supplierScores || {};
-    const scoreParts = [];
-    for (const sellerId of Object.keys(scores)) {
+    const usualParts = [];
+    for (const key of Object.keys(line.usualSources || {})) {
+      const [good, quality] = key.split('|');
+      const sellerId = usualSourceOf(line, good, quality || null);
       let name = 'the outside world';
       if (sellerId !== 'world') {
         name = nameOf(sellerId);
       }
-      const score = supplierScore(line, sellerId);
-      let text = `${name} <b>${percentText(score)}</b>`;
-      if (hasReplaced(line, sellerId)) {
-        text += ' <span class="bad">(replaced: buying elsewhere for now)</span>';
-      }
-      scoreParts.push(text);
+      usualParts.push(`${goodName(good, quality || null)} from <b>${name}</b>`);
     }
-    if (scoreParts.length) {
-      parts.push(`<p class="facts" title="Each delivery scores by how long after it was needed it came and the share of the order that came; under ${percentText(SETTINGS.deliveries.satisfaction.switchBelow)} a supplier has a ${percentText(SETTINGS.deliveries.satisfaction.switchChance)} chance a day of being replaced by the next best">Delivery satisfaction: ${scoreParts.join(' · ')}</p>`);
+    if (usualParts.length) {
+      const satisfaction = SETTINGS.deliveries.satisfaction;
+      parts.push(`<p class="facts" title="Each delivery scores e^(−minutes from the order to the van arriving ÷ ${satisfaction.durationScaleMinutes}) × the share that came; after a poor one there's a chance of switching to the next best source, and each day a ${percentText(satisfaction.reviewChance)} chance of choosing afresh by best value">Usually buys ${usualParts.join(' · ')}</p>`);
     }
   }
   if (mine.sent.length) {

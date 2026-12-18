@@ -198,7 +198,8 @@ function checkMakingThroughTheDay(townKey, seed) {
       `${line.id}: made ${C.unitsMadeBy(line, line.closeAt)} by closing, not the ${line.makeTarget} it meant to`);
     check(C.unitsMadeBy(line, line.openAt) <= Math.floor(line.workStart + 1e-9), `${line.id}: made something before it opened`);
     const middle = (line.openAt + line.closeAt) / 2;
-    const halfWork = line.workStart + (C.workDoneBy(line, line.closeAt) - line.workStart) / 2;
+    // steady: its rate × the hours open, until it has done all it means to today (a shop stops at its target)
+    const halfWork = Math.min(line.workCap, line.workStart + line.workRate * (middle - line.openAt));
     check(Math.abs(C.workDoneBy(line, middle) - halfWork) < 1e-9, `${line.id}: its work isn't steady through its hours`);
   }
   console.log(`${townKey} s${seed}: every line's making rises steadily through its hours to its day's target`);

@@ -483,32 +483,35 @@ function fillIngredients(entries, speed, units, factor, commit) {
 }
 
 /**
- * A buyer's ranked sources without the suppliers it has replaced for bad deliveries (step 2c-4b, deliveries.js:
- * buyer.replacedSources, by supplier line id or 'world'). If that would leave none, all of them.
+ * A buyer's ranked sources for one ingredient with its usual source for that good at the ingredient's own quality
+ * first (step 2c-4b, deliveries.js: buyer.usualSources, by 'good|quality', a supplier line id or 'world'); the rest
+ * keep their order.
  *
  * @param {ProductionLine} buyer - the production line buying
+ * @param {string} good - the material
+ * @param {string} quality - the quality the ingredient expects
  * @param {Array<object>} sources - its ranked sources (materialSources)
- * @returns {Array<object>} the sources it still uses, in the same order
+ * @returns {Array<object>} the same sources, its usual one first
  */
-function sourcesStillUsed(buyer, sources) {
-  const replaced = buyer.replacedSources;
-  if (!replaced) {
+function usualSourceFirst(buyer, good, quality, sources) {
+  const usual = (buyer.usualSources || {})[good + '|' + (quality || '')];
+  if (!usual) {
     return sources;
   }
-  const kept = sources.filter(function (source) {
-    if (source.held !== undefined) {
-      return true;
-    }
-    let key = 'world';
+  /**
+   * Whether a source is the buyer's usual one for this ingredient.
+   *
+   * @param {object} source - a ranked source
+   * @returns {boolean} true if it is
+   */
+  function isUsual(source) {
+    let id = 'world';
     if (source.supplier) {
-      key = source.supplier.id;
+      id = source.supplier.id;
     }
-    return !replaced[key];
-  });
-  if (kept.length) {
-    return kept;
+    return id === usual && source.quality === quality;
   }
-  return sources;
+  return [...sources.filter(isUsual), ...sources.filter(source => !isUsual(source))];
 }
 
 /**
@@ -575,7 +578,7 @@ export function reserveMaterial(town, good) {
     const entries = ingredientSources(town, recipe, good, speed, labour, other);
     for (const entry of entries) {
       entry.sources = [...stockSources(town, buyer, good, entry.ingredient.quality, labour, other, speed),
-        ...sourcesStillUsed(buyer, entry.sources)];
+        ...usualSourceFirst(buyer, good, entry.ingredient.quality, entry.sources)];
     }
 
     // the factor depends on which sources fill each ingredient, and how much each needs depends on the factor: settle it

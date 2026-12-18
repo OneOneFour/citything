@@ -1,13 +1,17 @@
 // Deliveries by van (step 2c-4b): an order is paid when it's placed; the goods reach the buyer only with the van; a
-// late van with enough stock causes no stall, one with too little stock causes a stall exactly as long as the wait;
+// slow van with enough stock causes no stall, one with too little stock causes a stall exactly as long as the wait;
 // a seller that runs short sends what it has and pays back the rest; the input cover rises after a stall and eases
-// back; delivery satisfaction falls with lateness and shortfall, and a bad supplier gets replaced; imports come in and
-// exports go out by the road out; and the traffic cap makes set-offs wait, the same way every run.
+// back; the delivery score falls with a delivery's duration and shortfall, a poor one can switch the buyer's usual
+// source, and usual sources are chosen afresh by best value now and then; imports come in and exports go out by the
+// road out; and the traffic cap makes set-offs wait, the same way every run.
 //   node tests/vans.js
 import * as C from '../src/engine-node.js';
 
 let failures = 0;
 let checks = 0;
+// the settings some checks change for a moment, as configured
+const SWITCH_FACTOR = C.SETTINGS.deliveries.satisfaction.switchFactor;
+const REVIEW_CHANCE = C.SETTINGS.deliveries.satisfaction.reviewChance;
 
 /**
  * Records a failed check (and prints the first few) if a condition is false.
@@ -133,7 +137,7 @@ function checkPaidAtOrderAndGoodsWithTheVan() {
   console.log(`riverside s5: ${orders.length} orders paid when placed at the rollover; ${local.id} (${local.sent} ${local.good} from ${local.seller}) reached ${buyer.id}'s stock only when its van arrived at ${C.timeOfDayText(local.arriveAt)}`);
 }
 
-// ----- 2. a late van: enough stock means no stall; too little means a stall of exactly the wait ----------------
+// ----- 2. a slow van: enough stock means no stall; too little means a stall of exactly the wait ----------------
 
 /**
  * Sets a grocery's input stock just before a rollover (so its orders see it), then runs the day: with plenty of stock
@@ -160,8 +164,8 @@ function checkLateVans() {
   }
   console.log(`riverside s5: with three days of stock the grocery didn't stall, though its farm's van came at ${farmOrder ? C.timeOfDayText(farmOrder.arriveAt) : 'no time'}`);
 
-  // too little: a few baskets, so it runs out before its farm's van comes (and it has replaced the outside world, whose
-  // vans come at once, so only the farm supplies it today)
+  // too little: a few baskets, so it runs out before its farm's van comes (its usual source is the farm, and it has no
+  // spare cash for a top-up, so only the farm supplies it today: the outside world's vans would come at once)
   const lean = townAfter(5, 8);
   advanceTo(lean, C.rolloverMinute() - 1);
   line = groceryLine(lean);
@@ -170,9 +174,12 @@ function checkLateVans() {
   }
   const standardKey = C.stockKey('produce', line.quality);
   C.setUnits(line.inputStock, 'produce', line.quality, 6);
-  line.supplierScores.world = 0;
-  line.replacedSources = { world: true };
+  const farm = C.linesMaking(lean, 'produce').find(supplier => supplier.quality === line.quality);
+  line.usualSources = { [standardKey]: farm.id };
+  C.SETTINGS.deliveries.satisfaction.reviewChance = 0;
+  C.pay(lean, line.id, 'world', Math.max(0, line.cash - C.SETTINGS.deliveries.cover.keepCash), 'test');
   C.advanceMinutes(lean, 1);
+  C.SETTINGS.deliveries.satisfaction.reviewChance = REVIEW_CHANCE;
   const coverBefore = C.coverDaysOf(line);
   const order = todaysOrders(lean).find(delivery => delivery.buyer === line.id && delivery.seller !== 'world' && delivery.quality === line.quality);
   check(Boolean(order), 'the lean grocery has no order from a local farm today');
@@ -192,7 +199,8 @@ function checkLateVans() {
     check(Math.abs(stall.from - ranOutAt) < 1e-6, `the stall began at ${stall.from.toFixed(3)}, six baskets run out at ${ranOutAt.toFixed(3)}`);
     check(stall.to === Math.min(order.arriveAt, line.closeAt), `the stall ended at ${stall.to}, the van came at ${order.arriveAt}`);
     check(stall.delivery === order.id, `the stall names ${stall.delivery}, not ${order.id}`);
-    check(order.late > 0, `the farm's van wasn't counted late (late ${order.late})`);
+    check(order.duration === order.arriveAt - order.placedAt, `${order.id}'s duration isn't from the order to the van arriving`);
+    check(Math.abs(order.score - C.deliveryScore(order.duration, order.sent / order.units)) < 1e-12, `${order.id}'s score doesn't follow its duration`);
     // the work it did: up to running out, then from the van to closing (as far as the van's load goes)
     const afterTheVan = Math.min(line.workRate * (line.closeAt - stall.to), order.sent / perWork);
     const expectedWork = line.workStart + 6 / perWork + afterTheVan;
@@ -265,63 +273,70 @@ function checkShortSeller() {
   }
   check(sent === seller.makeTarget, `${seller.id} sent ${sent} of the ${seller.makeTarget} it made`);
   check(refunded === ordered - seller.makeTarget, `${seller.id} paid back ${refunded}, not ${ordered - seller.makeTarget}`);
+  for (const delivery of mine.filter(each => each.refunded > 0)) {
+    const share = delivery.sent / delivery.units;
+    check(delivery.score < 1 && Math.abs(delivery.score - C.deliveryScore(delivery.duration, share)) < 1e-12, `${delivery.id}, short, scored ${delivery.score}`);
+    check(town.byId[delivery.buyer].deliveryTroubleT === true, `${delivery.buyer}'s day isn't marked as troubled after a short delivery`);
+  }
   C.advanceMinutes(town, 1);
   check(Math.abs(town.conservationError) < 1e-6, `money doesn't add up on the short day (${town.conservationError})`);
-  const buyer = town.byId[mine[0].buyer];
-  check(C.supplierScore(buyer, seller.id) < 1, `${buyer.id}'s delivery satisfaction with ${seller.id} didn't fall after a short delivery`);
   console.log(`riverside s9: ${seller.business.name} could make ${couldMake} of the ${ordered} ordered: it sent ${sent} and paid back ${refunded}; money adds up`);
 }
 
-// ----- 4. delivery satisfaction and replacing a supplier -------------------------------------------------------
+// ----- 4. the delivery score, switching after a poor delivery, and choosing afresh -----------------------------
 
 /**
- * A delivery's score falls with lateness and with the share missing; a supplier whose figure is under switchBelow is
- * soon replaced (switchChance a day), the line's next orders and reservations leave it out, and its figure creeps back
- * until the line will use it again.
+ * A delivery's score falls with its duration (order to arrival) and with the share missing. With the switch made
+ * certain for a day, a poor local delivery moves the buyer's usual source for that input to the next best other
+ * source, says so on the delivery and in the log, and the next morning's order goes there first; nothing about the old
+ * supplier is kept. With reviewChance made certain, a line forgets its usual sources and takes the best value again.
  *
  * @returns {void}
  */
-function checkSatisfactionAndSwitching() {
+function checkScoreAndSwitching() {
   const satisfaction = C.SETTINGS.deliveries.satisfaction;
-  check(C.deliveryScore(0, 1) === 1, 'an on-time, full delivery doesn\'t score 1');
-  check(Math.abs(C.deliveryScore(satisfaction.lateScaleMinutes, 1) - Math.exp(-1)) < 1e-12, 'a delivery lateScaleMinutes late doesn\'t score e^−1');
-  check(C.deliveryScore(60, 1) < C.deliveryScore(30, 1), 'a later delivery doesn\'t score lower');
-  check(Math.abs(C.deliveryScore(0, 0.5) - 0.5) < 1e-12, 'half an order on time doesn\'t score 0.5');
-  check(C.deliveryScore(60, 0.5) < C.deliveryScore(60, 1), 'a short delivery doesn\'t score lower');
+  check(C.deliveryScore(0, 1) === 1, 'an instant, full delivery doesn\'t score 1');
+  check(Math.abs(C.deliveryScore(satisfaction.durationScaleMinutes, 1) - Math.exp(-1)) < 1e-12, 'a delivery taking durationScaleMinutes doesn\'t score e^−1');
+  check(C.deliveryScore(600, 1) < C.deliveryScore(300, 1), 'a longer delivery doesn\'t score lower');
+  check(Math.abs(C.deliveryScore(0, 0.5) - 0.5) < 1e-12, 'half an order at once doesn\'t score 0.5');
+  check(C.deliveryScore(300, 0.5) < C.deliveryScore(300, 1), 'a short delivery doesn\'t score lower');
 
   const town = townAfter(5, 6);
   const line = groceryLine(town);
-  const usual = todaysOrders(town).find(delivery => delivery.buyer === line.id && delivery.seller !== 'world');
-  check(Boolean(usual), 'the grocery has no local supplier today');
-  if (!usual) {
+  const local = todaysOrders(town).find(delivery => delivery.buyer === line.id && delivery.seller !== 'world');
+  check(Boolean(local), 'the grocery has no local supplier today');
+  if (!local) {
     return;
   }
-  const supplierId = usual.seller;
-  line.supplierScores[supplierId] = 0.2;
-  let replacedOn = null;
-  for (let day = 0; day < 30 && replacedOn === null; day++) {
-    C.step(town);
-    if (C.hasReplaced(line, supplierId)) {
-      replacedOn = town.day;
-    } else {
-      line.supplierScores[supplierId] = 0.2;
-    }
+  const key = C.stockKey(local.good, local.quality);
+  check(C.usualSourceOf(line, local.good, local.quality) === local.seller, `the grocery's usual source for ${key} isn't ${local.seller}, whom it ordered from first`);
+  // a switch is certain after any delivery that isn't perfect
+  satisfaction.switchFactor = 1e9;
+  satisfaction.reviewChance = 0;
+  advanceTo(town, C.rolloverMinute() - 1);
+  check(local.status === 'arrived' && local.score < 1, `${local.id} didn't arrive with a score under 1`);
+  check(Boolean(local.switchedTo) && local.switchedTo !== local.seller, `${local.id} didn't switch the grocery away from ${local.seller}`);
+  check(C.usualSourceOf(line, local.good, local.quality) === local.switchedTo, `the grocery's usual source is ${C.usualSourceOf(line, local.good, local.quality)}, not ${local.switchedTo}`);
+  check(line.business.decisions.some(entry => entry.text.startsWith('Will buy its')), 'the switch wasn\'t logged');
+  check(line.supplierScores === undefined && line.replacedSources === undefined, 'the line keeps figures about its suppliers');
+  satisfaction.switchFactor = SWITCH_FACTOR;
+  const newUsual = local.switchedTo;
+  C.advanceMinutes(town, 1);
+  const next = todaysOrders(town).filter(delivery => delivery.buyer === line.id && delivery.good === local.good && delivery.quality === local.quality);
+  if (next.length) {
+    check(next[0].seller === newUsual, `the next morning's first order went to ${next[0].seller}, not the new usual source ${newUsual}`);
   }
-  check(replacedOn !== null, `${supplierId} was never replaced at 20% delivery satisfaction`);
-  const fromIt = todaysOrders(town).filter(delivery => delivery.buyer === line.id && delivery.seller === supplierId);
-  check(fromIt.length === 0, `the grocery still ordered from ${supplierId} the day it replaced it`);
-  check((line.from || []).every(reservation => reservation.id !== supplierId), `the grocery's reservations still use ${supplierId}`);
-  check(line.business.decisions.some(entry => entry.text.startsWith('Stopped buying from')), 'replacing a supplier wasn\'t logged');
-  // it creeps back and is used again once at switchBelow
-  let backOn = null;
-  for (let day = 0; day < 60 && backOn === null; day++) {
-    C.step(town);
-    if (!C.hasReplaced(line, supplierId)) {
-      backOn = town.day;
-    }
+  // choosing afresh: the usual sources are forgotten and the best value is taken again
+  satisfaction.reviewChance = 1;
+  C.step(town);
+  satisfaction.reviewChance = REVIEW_CHANCE;
+  const fresh = todaysOrders(town).filter(delivery => delivery.buyer === line.id && delivery.good === local.good && delivery.quality === local.quality);
+  if (fresh.length) {
+    const cheapest = Math.min(...fresh.map(delivery => delivery.price));
+    check(fresh[0].price === cheapest, `after choosing afresh the first order wasn't the best value (${fresh[0].price} against ${cheapest})`);
+    check(C.usualSourceOf(line, local.good, local.quality) === fresh[0].seller, 'after choosing afresh the usual source isn\'t whom it ordered from first');
   }
-  check(backOn !== null && C.supplierScore(line, supplierId) >= satisfaction.switchBelow - 1e-9, `${supplierId} never came back after being replaced`);
-  console.log(`riverside s5: deliveries score lower when late or short; at 20% the grocery replaced ${supplierId} on day ${replacedOn} (no orders or reservations from it), and took it back on day ${backOn}`);
+  console.log(`riverside s5: deliveries score lower when slow or short; a poor one switched the grocery from ${local.seller} to ${newUsual} (its next order went there first), and choosing afresh took the best value again`);
 }
 
 // ----- 5. imports and exports go by the road out ----------------------------------------------------------------
@@ -438,7 +453,7 @@ function checkTrafficCap() {
 checkPaidAtOrderAndGoodsWithTheVan();
 checkLateVans();
 checkShortSeller();
-checkSatisfactionAndSwitching();
+checkScoreAndSwitching();
 checkRoadOut();
 checkTrafficCap();
 
@@ -446,4 +461,4 @@ if (failures) {
   console.log(`${failures} of ${checks} van checks failed`);
   process.exit(1);
 }
-console.log(`OK: ${checks} van checks: orders are paid when placed and the goods come with the van; a late van stalls a line only if its stock runs out, for exactly the wait; a short seller pays back the rest; input cover rises after trouble and eases back; bad deliveries get a supplier replaced; imports and exports go by the road out; and the traffic cap makes set-offs wait, the same way every run.`);
+console.log(`OK: ${checks} van checks: orders are paid when placed and the goods come with the van; a slow van stalls a line only if its stock runs out, for exactly the wait; a short seller pays back the rest; input cover rises after trouble and eases back; a poor delivery can switch the usual source and the best value is chosen afresh now and then; imports and exports go by the road out; and the traffic cap makes set-offs wait, the same way every run.`);

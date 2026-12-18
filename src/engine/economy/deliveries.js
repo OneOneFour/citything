@@ -2,24 +2,28 @@
 //   - ORDERING. Each morning at the rollover, every line that uses a material (produce, timber) or another storable
 //     input (oil) orders what today's plan needs, less what it holds, plus a top-up towards its INPUT COVER (a number
 //     of days of inputs it aims to keep on hand: coverDaysOf), never past its storage cap, the top-up only as far as the
-//     cash allows. Each material and quality is ordered from the best-value sources that can still supply it (the
-//     cheapest local makers with room in today's making, then the outside world), leaving out any it has replaced for
-//     bad deliveries. THE ORDER IS PAID WHEN IT'S PLACED, so money always adds up.
-//   - VANS. The outside world's van sets off from the road out at once. A local seller fills its orders in turn (the
-//     one needed soonest first) as it makes the goods, and each van leaves at the first fast step the seller has the
-//     whole order; whatever it can't fill by its closing time it sends as it is, and pays back the rest. Vans are
+//     cash allows. Each material and quality is ordered from its USUAL SOURCE first (line.usualSources: one id per
+//     good and quality, the only thing a line keeps about its suppliers), then the other sources that can still supply
+//     it, best value first (the cheapest local makers with room in today's making, then the outside world); the usual
+//     source is whoever it first ordered from, kept while it can supply. THE ORDER IS PAID WHEN IT'S PLACED, so money
+//     always adds up.
+//   - VANS. The outside world's van sets off from the road out at once. A local seller fills its orders in the order
+//     they were placed as it makes the goods, each van leaving at the first fast step the seller has that whole order
+//     (a small order doesn't wait behind a big one it can't fill yet); whatever it can't fill by its closing time it
+//     sends as it is, and pays back the rest. Vans are
 //     traffic: the economy asks for them through town.tripRequests and hears back VAN ARRIVED (the clock carries both
 //     ways), and the goods go into the buyer's input stock only then (making.js settles the buyer up to that minute
 //     first, so a line that ran out stalls until the van comes).
 //   - EXPORTS. At closing an exporter loads what the town didn't buy, is paid for it there and then, and its van takes
 //     it to the road out (the goods are off its books once loaded; the van only shows them going).
-//   - DELIVERY SATISFACTION. Each delivery scores how late it was (after the buyer needed it) and the share of the order
-//     that came; each buyer line keeps a figure per supplier, and a supplier under switchBelow has a daily chance of
-//     being replaced by the next best source (reviewSuppliers).
+//   - DELIVERY SCORE. Each delivery scores e^(−its duration, order to arrival ÷ a scale) × the share of the order that
+//     came; after a poor one the buyer may switch that input's usual source to the next best (chance (1 − score) × a
+//     factor). Nothing is remembered about the old supplier: the best-value choice can pick it again, and each day a
+//     line has a small chance of choosing its usual sources afresh by best value (reviewUsualSources).
 //   - STOCK IS NOT A COST. Inputs paid for but not yet used (in stock or on a van) are worth what they cost, so a day's
 //     profit, which hiring, layoffs, pay and pricing read, counts the change in their value (stockValueChangeT): a line
 //     building up its cover isn't losing money, and one using up its stock isn't making it.
-// Power and water stay on the network. Late vans never move prices.
+// Power and water stay on the network. Slow vans and stalls never move prices.
 
 import { SETTINGS, isExporter, isMaterial, isStorable, isUtilityGood, materialOf, productOf, recipeOf, storageCap }
   from '../core/config.js';
@@ -29,7 +33,7 @@ import { pay, sell, trade } from '../core/ledger.js';
 import { exportPrice, importPrice } from './market.js';
 import { addUnits, dropEmpty, goodsHeld, setUnits, stockKey, unitsHeld } from './inventory.js';
 import { capInputStock, currentStock, dayTarget } from './production.js';
-import { closeStall, endStall, makingToday, openingHours, settleMaking } from './making.js';
+import { closeStall, endStall, makingToday, settleMaking } from './making.js';
 import { OUTSIDE_PLACE } from '../world/routes.js';
 
 // minutes in a game day
@@ -51,15 +55,15 @@ const MINUTES_A_DAY = 1440;
  * @property {number} units - whole units ordered (paid for when placed)
  * @property {number} price - $ a unit
  * @property {number} placedAt - when it was placed, as a clock reading
- * @property {number} neededBy - when the buyer would run out without it (lateness counts from then)
  * @property {string} status - 'waiting' (for the seller to have the goods), 'onTheWay', 'arrived' or 'cancelled'
  *   (nothing sent, all paid back)
  * @property {number} sent - whole units the van carries
  * @property {number} refunded - whole units paid back (the seller ran short)
  * @property {number|null} setOffAt - when the van set off
  * @property {number|null} arriveAt - when it arrived
- * @property {number|null} late - minutes after it was needed that it arrived (0 if in time)
+ * @property {number|null} duration - minutes from the order being placed to the van arriving
  * @property {number|null} score - how the delivery felt to the buyer, 0 to 1
+ * @property {string|null} switchedTo - after this delivery, the source the buyer switched to for this input, if any
  */
 
 /**
@@ -97,11 +101,11 @@ export function coverDaysOf(line) {
 }
 
 /**
- * Moves a line's input cover after its day: up riseAfterTrouble after a day with a stall or a late or short van (at
- * most cover.most), otherwise down fallPerWeek ÷ 7, never below the days it drew.
+ * Moves a line's input cover after its day: up riseAfterTrouble after a day with a stall or a short delivery (at most
+ * cover.most), otherwise down fallPerWeek ÷ 7, never below the days it drew.
  *
  * @param {ProductionLine} line - the production line
- * @param {boolean} trouble - whether today had a stall, or a late or short van
+ * @param {boolean} trouble - whether today had a stall or a short delivery
  * @returns {void}
  */
 function coverAfterDay(line, trouble) {
@@ -114,73 +118,19 @@ function coverAfterDay(line, trouble) {
   }
 }
 
-// ----- delivery satisfaction and replacing suppliers -----------------------------------------------------------
+// ----- the delivery score and usual sources ---------------------------------------------------------------------
 
 /**
- * The key a buyer keeps a supplier's delivery satisfaction under: its line's id, or 'world' for the road out.
+ * How a delivery felt to the buyer, from 0 to 1: e^(−minutes from the order to the van arriving ÷ durationScaleMinutes)
+ * × the share of the order that came.
  *
- * @param {string} sellerId - the seller's id ('world' for imports)
- * @returns {string} the key
- */
-function supplierKey(sellerId) {
-  return sellerId;
-}
-
-/**
- * A buyer line's delivery satisfaction with a supplier: its running figure, or 1 for one it has never had a delivery
- * from.
- *
- * @param {ProductionLine} line - the buying line
- * @param {string} sellerId - the supplier's line id, or 'world'
- * @returns {number} 0 to 1
- */
-export function supplierScore(line, sellerId) {
-  const scores = line.supplierScores || {};
-  const known = scores[supplierKey(sellerId)];
-  if (known === undefined) {
-    return 1;
-  }
-  return known;
-}
-
-/**
- * How a delivery felt to the buyer, from 0 to 1: e^(−minutes late ÷ lateScaleMinutes) × the share of the order that
- * came.
- *
- * @param {number} late - minutes after it was needed that it arrived (0 if in time)
+ * @param {number} duration - minutes from the order being placed to the van arriving
  * @param {number} share - the share of the order that came, 0 to 1
  * @returns {number} the delivery's score
  */
-export function deliveryScore(late, share) {
+export function deliveryScore(duration, share) {
   const satisfaction = SETTINGS.deliveries.satisfaction;
-  return Math.exp(-Math.max(0, late) / satisfaction.lateScaleMinutes) * Math.max(0, Math.min(1, share));
-}
-
-/**
- * Notes a finished delivery in the buyer's figure for its supplier (moving 1 ÷ smoothingDeliveries of the way) and,
- * if it was late or short, marks the buyer's day as troubled (its input cover rises at the rollover).
- *
- * @param {ProductionLine} buyer - the buying line
- * @param {Delivery} delivery - the delivery (late and the units sent set)
- * @returns {void}
- */
-function noteDelivery(buyer, delivery) {
-  const smoothing = SETTINGS.deliveries.satisfaction.smoothingDeliveries;
-  let share = 0;
-  if (delivery.units > 0) {
-    share = delivery.sent / delivery.units;
-  }
-  const score = deliveryScore(delivery.late || 0, share);
-  delivery.score = score;
-  if (!buyer.supplierScores) {
-    buyer.supplierScores = {};
-  }
-  const key = supplierKey(delivery.seller);
-  const before = supplierScore(buyer, delivery.seller);
-  buyer.supplierScores[key] = before + (score - before) / smoothing;
-  if ((delivery.late || 0) > 0 || share < 1) {
-    buyer.deliveryTroubleT = true;
-  }
+  return Math.exp(-Math.max(0, duration) / satisfaction.durationScaleMinutes) * Math.max(0, Math.min(1, share));
 }
 
 /**
@@ -202,57 +152,76 @@ function supplierName(town, sellerId) {
 }
 
 /**
- * Each morning, before sources are chosen: a replaced supplier's figure creeps back up (recoverPerDay), and once it's
- * back to switchBelow the line will buy from it again; and each supplier a line still uses whose figure is under
- * switchBelow is replaced with chance switchChance (the line then buys from the next best source). Logged on the
- * business.
+ * Scores a finished delivery (its duration and the share that came), marks the buyer's day as troubled if it was short
+ * (its input cover rises at the rollover), and gives the buyer an impulse to change: with chance (1 − score) ×
+ * switchFactor its usual source for this good and quality becomes the next best other source (the outside world
+ * included), for its future orders. Logged on the business.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} buyer - the buying line
+ * @param {Delivery} delivery - the delivery (its arrival and the units sent set)
+ * @returns {void}
+ */
+function noteDelivery(town, buyer, delivery) {
+  let share = 0;
+  if (delivery.units > 0) {
+    share = delivery.sent / delivery.units;
+  }
+  delivery.duration = Math.max(0, delivery.arriveAt - delivery.placedAt);
+  delivery.score = deliveryScore(delivery.duration, share);
+  if (share < 1) {
+    buyer.deliveryTroubleT = true;
+  }
+  const switchChance = (1 - delivery.score) * SETTINGS.deliveries.satisfaction.switchFactor;
+  if (switchChance <= 0 || town.rng() >= switchChance) {
+    return;
+  }
+  const others = rankedSources(town, delivery.good, delivery.quality).filter(source => source.id !== delivery.seller);
+  if (!others.length) {
+    return;
+  }
+  if (!buyer.usualSources) {
+    buyer.usualSources = {};
+  }
+  buyer.usualSources[stockKey(delivery.good, delivery.quality)] = others[0].id;
+  delivery.switchedTo = others[0].id;
+  const hours = Math.round(delivery.duration / 6) / 10;
+  decide(town, buyer, `Will buy its ${delivery.good} from ${supplierName(town, others[0].id)} instead of ${supplierName(town, delivery.seller)}: the last van took ${hours} h and brought ${Math.round(share * 100)}% of the order`);
+}
+
+/**
+ * Each morning, before sources are chosen: each line that has usual sources has reviewChance of choosing them afresh
+ * by best value (it forgets them; whoever it first orders from today becomes its usual source again).
  *
  * @param {Town} town - the simulation state
  * @param {Array<ProductionLine>} lines - the open production lines, in order
  * @returns {void}
  */
-export function reviewSuppliers(town, lines) {
-  const satisfaction = SETTINGS.deliveries.satisfaction;
+export function reviewUsualSources(town, lines) {
+  const chance = SETTINGS.deliveries.satisfaction.reviewChance;
   for (const line of lines) {
-    if (!line.supplierScores) {
+    if (!line.usualSources || !Object.keys(line.usualSources).length) {
       continue;
     }
-    if (!line.replacedSources) {
-      line.replacedSources = {};
-    }
-    for (const key of Object.keys(line.replacedSources)) {
-      const recovered = Math.min(1, supplierScore(line, key) + satisfaction.recoverPerDay);
-      line.supplierScores[key] = recovered;
-      if (recovered >= satisfaction.switchBelow - 1e-9) {
-        delete line.replacedSources[key];
-        decide(town, line, `Will buy from ${supplierName(town, key)} again: it's had time to sort out its deliveries`);
-      }
-    }
-    for (const key of Object.keys(line.supplierScores)) {
-      if (line.replacedSources[key]) {
-        continue;
-      }
-      const score = line.supplierScores[key];
-      if (score >= satisfaction.switchBelow || town.rng() >= satisfaction.switchChance) {
-        continue;
-      }
-      line.replacedSources[key] = true;
-      const percent = Math.round(score * 100);
-      decide(town, line,
-        `Stopped buying from ${supplierName(town, key)}: its vans came late or short (delivery satisfaction ${percent}%)`);
+    if (town.rng() < chance) {
+      line.usualSources = {};
     }
   }
 }
 
 /**
- * Whether a line has replaced a supplier for bad deliveries (reviewSuppliers).
+ * A line's usual source for a good of one quality, if it has one.
  *
  * @param {ProductionLine} line - the buying line
- * @param {string} sellerId - the supplier's line id, or 'world'
- * @returns {boolean} true if it no longer buys from it
+ * @param {string} good - e.g. 'produce'
+ * @param {string|null} quality - e.g. 'standard'
+ * @returns {string|null} the supplier's line id, 'world', or null
  */
-export function hasReplaced(line, sellerId) {
-  return Boolean(line.replacedSources && line.replacedSources[supplierKey(sellerId)]);
+export function usualSourceOf(line, good, quality) {
+  if (!line.usualSources) {
+    return null;
+  }
+  return line.usualSources[stockKey(good, quality)] || null;
 }
 
 // ----- placing the morning's orders -------------------------------------------------------------------------------
@@ -320,21 +289,19 @@ function plannedUse(line) {
 }
 
 /**
- * The sources a line can order a good of one quality from now, cheapest first: local lines making it at that quality
- * with room left in today's making (orderRoom), then (in price order) the outside world if it sells that quality,
- * leaving out any the line has replaced (unless that leaves none).
+ * Every source of a good of one quality, cheapest first: open local lines making it at that quality, and the outside
+ * world if it sells that quality.
  *
  * @param {Town} town - the simulation state
- * @param {ProductionLine} buyer - the buying line
  * @param {string} good - e.g. 'produce'
  * @param {string|null} quality - e.g. 'standard'
  * @returns {Array<{id: string, supplier: ProductionLine|null, price: number}>} the sources
  */
-function orderSources(town, buyer, good, quality) {
+function rankedSources(town, good, quality) {
   const all = [];
   if (isMaterial(good)) {
     for (const supplier of linesMaking(town, good)) {
-      if (supplier.quality !== quality || !(supplier.price > 0) || !(supplier.orderRoom > 0)) {
+      if (supplier.quality !== quality || !(supplier.price > 0)) {
         continue;
       }
       all.push({ id: supplier.id, supplier, price: supplier.price });
@@ -345,31 +312,25 @@ function orderSources(town, buyer, good, quality) {
     all.push({ id: 'world', supplier: null, price: worldPrice });
   }
   all.sort((a, b) => a.price - b.price);
-  const kept = all.filter(source => !hasReplaced(buyer, source.id));
-  if (kept.length) {
-    return kept;
-  }
   return all;
 }
 
 /**
- * When a line would run out of an input without today's delivery: at today's planned pace through its opening hours,
- * from what it holds now; if what it holds covers the whole day, not until it opens tomorrow.
+ * The sources a line can order a good of one quality from now: its usual source first (if it can supply), then the
+ * rest cheapest first; local lines only with room left in today's making (orderRoom).
  *
- * @param {ProductionLine} line - the buying line
- * @param {number} held - units of the input it holds
- * @param {number} use - units it plans to use today
- * @param {number} midnight - the clock reading of the day's midnight
- * @returns {number} the clock reading
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} buyer - the buying line
+ * @param {string} good - e.g. 'produce'
+ * @param {string|null} quality - e.g. 'standard'
+ * @returns {Array<{id: string, supplier: ProductionLine|null, price: number}>} the sources
  */
-function neededByFor(line, held, use, midnight) {
-  const hours = openingHours(line);
-  const openAt = midnight + hours.open;
-  const closeAt = midnight + hours.close;
-  if (held >= use - 1e-9) {
-    return openAt + MINUTES_A_DAY;
-  }
-  return openAt + (held / use) * (closeAt - openAt);
+function orderSources(town, buyer, good, quality) {
+  const open = rankedSources(town, good, quality).filter(source => !source.supplier || source.supplier.orderRoom > 0);
+  const usual = usualSourceOf(buyer, good, quality);
+  const first = open.filter(source => source.id === usual);
+  const rest = open.filter(source => source.id !== usual);
+  return [...first, ...rest];
 }
 
 /**
@@ -382,10 +343,9 @@ function neededByFor(line, held, use, midnight) {
  * @param {string|null} quality - e.g. 'standard'
  * @param {number} units - whole units
  * @param {number} clock - now
- * @param {number} neededBy - when the buyer would run out without it
  * @returns {Delivery} the order
  */
-function placeOrder(town, buyer, source, good, quality, units, clock, neededBy) {
+function placeOrder(town, buyer, source, good, quality, units, clock) {
   const deliveries = deliveriesOf(town);
   const id = 'v' + deliveries.nextId;
   deliveries.nextId++;
@@ -401,8 +361,8 @@ function placeOrder(town, buyer, source, good, quality, units, clock, neededBy) 
   }
   const delivery = {
     id, kind: 'supply', day: town.day, buyer: buyer.id, seller, from, to: buyer.business.id, good, quality, units,
-    price: source.price, placedAt: clock, neededBy, status: 'waiting', sent: 0, refunded: 0, setOffAt: null,
-    arriveAt: null, late: null, score: null,
+    price: source.price, placedAt: clock, status: 'waiting', sent: 0, refunded: 0, setOffAt: null, arriveAt: null,
+    duration: null, score: null, switchedTo: null,
   };
   if (!buyer.inputPrices) {
     buyer.inputPrices = {};
@@ -417,8 +377,9 @@ function placeOrder(town, buyer, source, good, quality, units, clock, neededBy) 
 }
 
 /**
- * Orders a good of one quality from its sources in turn, cheapest first, as far as each has room: first the units
- * today needs (whatever they cost), then a top-up as far as a budget allows; one order to each source used.
+ * Orders a good of one quality from its sources in turn (its usual source first, then cheapest first), as far as each
+ * has room: first the units today needs (whatever they cost), then a top-up as far as a budget allows; one order to
+ * each source used. The first source it orders from becomes (or stays) its usual source for this good and quality.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} buyer - the buying line
@@ -428,10 +389,9 @@ function placeOrder(town, buyer, source, good, quality, units, clock, neededBy) 
  * @param {number} topUpUnits - whole units more for its cover
  * @param {number} budget - the most to spend on the top-up ($)
  * @param {number} clock - now
- * @param {number} neededBy - when the buyer would run out without it
  * @returns {number} what the top-up cost ($)
  */
-function orderFromSources(town, buyer, good, quality, needUnits, topUpUnits, budget, clock, neededBy) {
+function orderFromSources(town, buyer, good, quality, needUnits, topUpUnits, budget, clock) {
   let need = needUnits;
   let topUp = topUpUnits;
   let money = budget;
@@ -450,7 +410,13 @@ function orderFromSources(town, buyer, good, quality, needUnits, topUpUnits, bud
     if (take <= 0) {
       continue;
     }
-    placeOrder(town, buyer, source, good, quality, take, clock, neededBy);
+    placeOrder(town, buyer, source, good, quality, take, clock);
+    if (need === needUnits && topUp === topUpUnits) {
+      if (!buyer.usualSources) {
+        buyer.usualSources = {};
+      }
+      buyer.usualSources[stockKey(good, quality)] = source.id;
+    }
     need -= forNeed;
     topUp -= Math.max(0, forTopUp);
     money -= Math.max(0, forTopUp) * source.price;
@@ -467,11 +433,10 @@ function orderFromSources(town, buyer, good, quality, needUnits, topUpUnits, bud
  *
  * @param {Town} town - the simulation state
  * @param {Array<ProductionLine>} lines - the open production lines, in order
- * @param {number} midnight - the clock reading of the day's midnight
  * @param {number} clock - now (the rollover)
  * @returns {void}
  */
-export function placeOrders(town, lines, midnight, clock) {
+export function placeOrders(town, lines, clock) {
   const heldAtStart = inputsHeld(town);
   for (const line of lines) {
     if (isMaterial(productOf(line))) {
@@ -505,17 +470,16 @@ export function placeOrders(town, lines, midnight, clock) {
       }
       const needUnits = Math.max(0, Math.ceil(entry.use - held - 1e-9));
       const wantUnits = Math.max(needUnits, Math.floor(entry.use + target - held + 1e-9));
-      const neededBy = neededByFor(line, held, entry.use, midnight);
       const cheapest = orderSources(town, line, entry.good, entry.quality)[0];
       if (cheapest) {
         needCost += needUnits * cheapest.price;
       }
-      wanted.push({ entry, needUnits, topUpUnits: wantUnits - needUnits, neededBy });
+      wanted.push({ entry, needUnits, topUpUnits: wantUnits - needUnits });
     }
     let budget = Math.max(0, line.cash - needCost - SETTINGS.deliveries.cover.keepCash);
     for (const want of wanted) {
       const topUpCost = orderFromSources(town, line, want.entry.good, want.entry.quality, want.needUnits,
-        want.topUpUnits, budget, clock, want.neededBy);
+        want.topUpUnits, budget, clock);
       budget = Math.max(0, budget - topUpCost);
     }
   }
@@ -579,8 +543,7 @@ function unitsForVans(town, seller) {
 }
 
 /**
- * The orders waiting for their sellers to have the goods, by seller, each seller's in the order it fills them: the
- * one needed soonest first, then in the order placed.
+ * The orders waiting for their sellers to have the goods, by seller, each seller's in the order they were placed.
  *
  * @param {Town} town - the simulation state
  * @returns {Map<string, Array<Delivery>>} seller line id → its waiting orders
@@ -599,7 +562,7 @@ function waitingBySeller(town) {
     list.push(delivery);
   }
   for (const list of bySeller.values()) {
-    list.sort((a, b) => a.neededBy - b.neededBy || orderNumber(a) - orderNumber(b));
+    list.sort((a, b) => orderNumber(a) - orderNumber(b));
   }
   return bySeller;
 }
@@ -641,7 +604,8 @@ export function dispatchVans(town, clock) {
         continue;
       }
       if (!finished) {
-        break;
+        // not yet: a later, smaller order it can fill now still goes
+        continue;
       }
       // short: what it has goes, the rest is paid back
       const sent = Math.max(0, Math.floor(available + 1e-9));
@@ -677,10 +641,9 @@ function cancel(town, delivery, clock) {
   delivery.status = 'cancelled';
   delivery.sent = 0;
   delivery.arriveAt = clock;
-  delivery.late = Math.max(0, clock - delivery.neededBy);
   const buyer = town.byId[delivery.buyer];
   if (buyer) {
-    noteDelivery(buyer, delivery);
+    noteDelivery(town, buyer, delivery);
   }
 }
 
@@ -721,8 +684,8 @@ export function shipExports(town, line, clock) {
   deliveries.nextId++;
   const delivery = {
     id, kind: 'export', day: town.day, buyer: 'world', seller: line.id, from: line.business.id, to: OUTSIDE_PLACE, good,
-    quality: line.quality, units: toWorld, price, placedAt: clock, neededBy: clock, status: 'waiting', sent: 0,
-    refunded: 0, setOffAt: null, arriveAt: null, late: null, score: null,
+    quality: line.quality, units: toWorld, price, placedAt: clock, status: 'waiting', sent: 0, refunded: 0,
+    setOffAt: null, arriveAt: null, duration: null, score: null, switchedTo: null,
   };
   deliveries.orders.push(delivery);
   deliveries.byId[id] = delivery;
@@ -732,7 +695,7 @@ export function shipExports(town, line, clock) {
 /**
  * What the traffic reports about vans: each VAN ARRIVED. An export is gone; an order's goods go into the buyer's input
  * stock, after its making is settled up to that minute (so it worked only with what it had until now), any stall it
- * ended goes on its record, and the delivery is scored (late after the buyer needed it; the share that came).
+ * ended goes on its record, and the delivery is scored (its duration and the share that came).
  *
  * @param {Town} town - the simulation state
  * @param {Array<TrafficEvent>} events - the traffic's events (those that aren't about vans are left alone)
@@ -753,7 +716,6 @@ export function onVanEvents(town, events, now) {
     if (delivery.kind !== 'supply') {
       continue;
     }
-    delivery.late = Math.max(0, event.minute - delivery.neededBy);
     const buyer = town.byId[delivery.buyer];
     if (!buyer) {
       continue;
@@ -761,7 +723,7 @@ export function onVanEvents(town, events, now) {
     settleMaking(town, buyer, event.minute);
     addUnits(buyer.inputStock, delivery.good, delivery.quality, delivery.sent);
     endStall(buyer, event.minute, delivery.id);
-    noteDelivery(buyer, delivery);
+    noteDelivery(town, buyer, delivery);
   }
 }
 
@@ -791,7 +753,7 @@ export function finishDeliveries(town, lines, clock) {
  * At the rollover, once the day's inputs are used (oil too): each line's input stock is kept within its storage caps
  * (the rest thrown away), the change in the value of the inputs it has paid for and not used (stockValueChangeT, on
  * the line and its business, for the day's profit), and each line that orders moves its input cover (up after a day
- * with a stall, or a late or short van; otherwise down a little).
+ * with a stall or a short delivery; otherwise down a little).
  *
  * @param {Town} town - the simulation state
  * @param {Array<ProductionLine>} lines - the lines that made and sold today (still open)
