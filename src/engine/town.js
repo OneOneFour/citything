@@ -29,11 +29,17 @@ import { OUTSIDE_PLACE, clockMinutesToTravel, stepsBetween, placeTile } from './
  * who owns what, and everyone's opening prices.
  *
  * @param {number} [seed] - the seed for the town's random numbers (7 if not given)
- * @param {string} [townKey] - which starting town to build (the file's default if not given)
+ * @param {string|object} [townKey] - which starting town to build (the file's default if not given), or a town's
+ *   description in the same form, built in code (src/engine/synthetic-town.js)
  * @returns {Town} the new simulation state
  */
 export function createTown(seed, townKey) {
-  const townConfig = STARTING_TOWNS.towns[townKey || STARTING_TOWNS.default];
+  let townConfig = STARTING_TOWNS.towns[townKey || STARTING_TOWNS.default];
+  let where = 'town.jsonc, ' + (townKey || STARTING_TOWNS.default);
+  if (townKey && typeof townKey === 'object') {
+    townConfig = townKey;
+    where = 'a town built in code';
+  }
   const townSeed = seed || 7;
   const rng = makeRng(townSeed);
 
@@ -86,7 +92,6 @@ export function createTown(seed, townKey) {
 
   const firmsByRef = {};
   const homesByName = {};
-  const where = 'town.jsonc, ' + (townKey || STARTING_TOWNS.default);
   town.map = createMap(townConfig.map, where);
   town.gateways = gatewaysOf(townConfig);
   for (const firmConfig of townConfig.firms) {

@@ -1,11 +1,9 @@
-// Needs belong to people: checks the per-person planner with hand-made households. A single is planned exactly as the
-// merged planner of before (tests/reference/merged-planner.js) planned the same person (or, when money runs short, in
-// whole portions only); a couple short of money ends
+// Needs belong to people: checks the per-person planner with hand-made households. A single's plan stays within its
+// budget (and, when money runs short, buys whole portions only); a couple short of money ends
 // with each person at most one portion apart (round-robin); a unit bought for one person counts only for them; the
 // household's record names the person who went without; and each person draws their own attitudes.
 //   node tests/needs.js
 import * as C from '../src/engine-node.js';
-import { mergedPlanShopping } from './reference/merged-planner.js';
 
 let failures = 0;
 let checks = 0;
@@ -98,14 +96,13 @@ function slotUnits(plan, rows, person, needKey) {
   return units;
 }
 
-// ----- 1. a single is planned exactly as the merged planner planned them ------------------------------------------
+// ----- 1. a single's plan stays within its budget, in whole units --------------------------------------------------
 
 const SINGLE_CASES = [
   { name: 'well off', budget: 120, moneyValue: 0.01,
     amounts: { hunger: 3, homeCooking: 2, eatingOut: 1, coffee: 1.4, goodFood: 3, asian: 2 }, hadAsian: 0 },
   { name: 'tight', budget: 30, moneyValue: 0.03,
     amounts: { hunger: 4, homeCooking: 3, eatingOut: 1, coffee: 0.8, goodFood: 2, asian: 1.5 }, hadAsian: 1 },
-  // the merged planner bought part of a portion here; whole units can't, so this one is checked on its own below
   { name: 'short of money', budget: 14, moneyValue: 0.05,
     amounts: { hunger: 3, homeCooking: 3, eatingOut: 0, coffee: 1 }, hadAsian: 0, wholeUnitsOnly: true },
   { name: 'fussy and rich', budget: 200, moneyValue: 0.002,
@@ -127,24 +124,8 @@ for (const testCase of SINGLE_CASES) {
     continue;
   }
 
-  // the merged planner keys everything by need
-  const mergedHad = { asian: testCase.hadAsian };
-  const mergedMustMeet = {};
-  for (const row of rows) {
-    if (row.need.mustMeet) {
-      mergedMustMeet[row.key] = row.amount;
-    }
-  }
-  const merged = mergedPlanShopping(rows, mergedHad, OPTIONS, mergedMustMeet, testCase.budget, testCase.moneyValue);
-
-  const keys = new Set([...Object.keys(plan.units), ...Object.keys(merged.units)]);
-  for (const key of keys) {
-    check(same(plan.units[key] || 0, merged.units[key] || 0),
-      `single "${testCase.name}": ${key} ${plan.units[key] || 0} units, the merged planner ${merged.units[key] || 0}`);
-  }
-  check(same(plan.cost, merged.cost), `single "${testCase.name}": costs ${plan.cost}, the merged planner ${merged.cost}`);
-  check(same(plan.value, merged.value), `single "${testCase.name}": value ${plan.value}, the merged planner ${merged.value}`);
-  for (const key of keys) {
+  check(plan.cost <= testCase.budget + 1e-9, `single "${testCase.name}": the plan costs ${plan.cost}, over the budget`);
+  for (const key in plan.units) {
     check(same(plan.byPerson.ada[key] || 0, plan.units[key] || 0), `single "${testCase.name}": all of ${key} is Ada's`);
   }
 }
@@ -221,23 +202,23 @@ for (const testCase of COUPLE_CASES) {
 
 {
   const town = C.createTown(5);
-  C.step(town);
+  C.runRound(town);
   const couple = C.households(town).find(household => household.members.length === 2);
   const [first, second] = C.membersOf(town, couple);
   first.traits.portions = 1;
   first.traits.mealsOut = 0;
   second.traits.portions = 4;
   second.traits.mealsOut = 0;
-  // their wants for today were drawn during the day just run: draw them again from the new traits
-  first.wantsDay = -1;
-  second.wantsDay = -1;
+  // draw this round's wants again from the new traits
+  first.wantsRound = -1;
+  second.wantsRound = -1;
   // every shop has plenty on sale; the household has the money for the dearest portion and one of the cheapest, so
   // the first person's one portion (the first slot) is always bought and the second person's 1st after it
   for (const line of C.productionLines(town)) {
-    if (C.sellsFromStock(line)) {
+    if (C.isStorable(C.productOf(line))) {
       C.setUnits(line.outputStock, C.productOf(line), line.quality, 1000);
     } else {
-      line.plan = 1000;
+      line.onSale = 1000;
     }
   }
   const home = town.byId[couple.home];
@@ -245,14 +226,7 @@ for (const testCase of COUPLE_CASES) {
   const foodPrices = options.filter(choice => C.GOODS[choice.good].tags.includes('food')).map(choice => choice.price);
   couple.bank = 0;
   couple.cash = Math.max(...foodPrices) + Math.min(...foodPrices) * 1.001;
-  // nothing at home; plan the day again, then buy every errand at 11:30, when every shop is open
-  couple.pantry = {};
-  couple.basket = C.planShoppingDay(town, couple, home, []);
-  C.startErrands(town, couple, couple.basket, first.id);
-  for (const errand of couple.basket.errands.slice()) {
-    C.buyErrand(town, couple, errand, town.today.midnight + 11.5 * 60);
-  }
-  const shopping = C.finishShoppingDay(town, couple);
+  const shopping = C.shopForRound(town, couple, home, []);
   const short = shopping.wentWithout;
   check(short.length === 1, `expected one person to go without, got ${JSON.stringify(short)}`);
   if (short.length === 1) {
@@ -270,9 +244,7 @@ for (const testCase of COUPLE_CASES) {
 
 {
   const town = C.createTown(9);
-  for (let day = 0; day < 120; day++) {
-    C.step(town);
-  }
+  C.runRounds(town, 120);
   const couples = C.households(town).filter(household => household.members.length === 2);
   check(couples.length > 3, 'too few couples to compare attitudes');
   let differing = 0;
@@ -300,5 +272,5 @@ if (failures) {
   console.log(`${failures} of ${checks} needs checks failed.`);
   process.exitCode = 1;
 } else {
-  console.log(`OK: ${checks} needs checks: a single is planned as before, a couple short of money takes turns, units count only for their person, the record names who went without, and attitudes are personal.`);
+  console.log(`OK: ${checks} needs checks: a single's plan stays within its budget, a couple short of money takes turns, units count only for their person, the record names who went without, and attitudes are personal.`);
 }

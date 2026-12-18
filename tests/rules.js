@@ -1,0 +1,316 @@
+// Rule tests: each rule of the reviews (docs/stages/stage-1-round-economy.md, "What each review does") does what its
+// sentence says, checked in a small set-up in a starting town with everything else held still.
+//   node tests/rules.js
+import * as C from '../src/engine-node.js';
+
+let failures = 0;
+let checks = 0;
+
+/**
+ * Records a failed check (and prints it) if a condition is false.
+ *
+ * @param {boolean} condition - what should be true
+ * @param {string} message - what went wrong, if it isn't
+ * @returns {void}
+ */
+function check(condition, message) {
+  checks++;
+  if (!condition) {
+    failures++;
+    console.log('FAIL: ' + message);
+  }
+}
+
+/**
+ * Whether two numbers are the same to within a millionth.
+ *
+ * @param {number} a - one number
+ * @param {number} b - the other
+ * @returns {boolean} true if they are that close
+ */
+function same(a, b) {
+  return Math.abs(a - b) < 1e-6;
+}
+
+/**
+ * A starting town run for a few rounds, so every line has prices, costs and averages.
+ *
+ * @returns {Town} the town
+ */
+function settledTown() {
+  const town = C.createTown(5, 'riverside');
+  C.runRounds(town, 12);
+  return town;
+}
+
+/**
+ * The first open line making a good.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - e.g. 'meals'
+ * @returns {ProductionLine} the line
+ */
+function lineMaking(town, good) {
+  return C.linesMaking(town, good)[0];
+}
+
+/**
+ * Rule (wages): a line raises its offer while a job stays open (every raiseAfterVacantRounds), and cuts its wage while
+ * it loses money (never below the starting offer, at most once every cutEveryRounds); a line making money doesn't cut.
+ *
+ * @returns {void}
+ */
+function checkWageRule() {
+  const town = settledTown();
+  const wages = C.SETTINGS.wages;
+  const line = lineMaking(town, 'meals');
+  const staff = C.staffOf(town, line);
+  line.wanted = staff.length + 1;
+  line.cost = null;
+  line.vacantRounds = wages.raiseAfterVacantRounds - 1;
+  const before = line.wage;
+  C.setWage(town, line, staff);
+  check(same(line.wage, before * (1 + wages.raiseStep)), `an open job should raise the offer ${wages.raiseStep * 100}%: ${before} → ${line.wage}`);
+
+  const cutter = lineMaking(town, 'groceries');
+  const cutterStaff = C.staffOf(town, cutter);
+  cutter.wanted = cutterStaff.length;
+  cutter.business.days = 50;
+  cutter.lastCut = -1000;
+  cutter.wage = (C.typicalWage(town) || 80) * 1.5;
+  cutter.profitEMA = 50;
+  const steady = cutter.wage;
+  C.setWage(town, cutter, cutterStaff);
+  check(cutter.wage === steady, 'a line making money should not cut its wage');
+  cutter.profitEMA = -50;
+  C.setWage(town, cutter, cutterStaff);
+  check(same(cutter.wage, steady * (1 - wages.cutShare)), `a line losing money should cut its wage ${wages.cutShare * 100}%`);
+  const afterCut = cutter.wage;
+  C.setWage(town, cutter, cutterStaff);
+  check(cutter.wage === afterCut, `a line should cut at most once every ${wages.cutEveryRounds} rounds`);
+  console.log(`wages: an open job raised ${line.name}'s offer $${before.toFixed(0)} → $${line.wage.toFixed(0)}; losing money cut ${cutter.name}'s $${steady.toFixed(0)} → $${afterCut.toFixed(0)}`);
+}
+
+/**
+ * Rule (prices): cost plus markup, up when sold out, down when under-used (with a rival), never below cost.
+ *
+ * @returns {void}
+ */
+function checkPriceRule() {
+  const town = settledTown();
+  const step = C.SETTINGS.pricing.step;
+  const line = lineMaking(town, 'meals');
+  C.setPrice(town, line);
+  const cost = line.cost.total;
+  line.price = cost * 2;
+  line.capEMA = 10;
+  line.servedEMA = 10;
+  line.unmetEMA = 5;
+  C.setPrice(town, line);
+  check(same(line.price, cost * 2 * (1 + step)), `sold out, the price should go up ${step * 100}%: ${cost * 2} → ${line.price}`);
+  line.price = cost * 2;
+  line.unmetEMA = 0;
+  line.servedEMA = 1;
+  C.setPrice(town, line);
+  check(same(line.price, cost * 2 * (1 - step)), `under-used with rivals, the price should go down ${step * 100}%: ${line.price}`);
+  line.price = cost * 1.001;
+  C.setPrice(town, line);
+  check(line.price >= line.cost.total - 1e-9, 'the price should never go below cost');
+}
+
+/**
+ * Rule (closing): a business in debt can close (by a chance that grows with the debt); one with cash can't.
+ *
+ * @returns {void}
+ */
+function checkClosingRule() {
+  const town = settledTown();
+  const businesses = C.businesses(town).filter(business => business.open && business.type !== 'power');
+  const inDebt = businesses[0];
+  const withCash = businesses[1];
+  inDebt.cash = -inDebt.openingCost * 5;
+  withCash.cash = 100;
+  check(C.closingChance(inDebt) > 0, 'a business in debt should have a chance of closing');
+  check(C.closingChance(withCash) === 0, 'a business with cash should have no chance of closing');
+  town.rng = function () {
+    return 0;
+  };
+  C.considerClosing(town, withCash);
+  C.considerClosing(town, inDebt);
+  check(!inDebt.open, 'a business in debt, on its chance, should close');
+  check(withCash.open, 'a business with cash should never close');
+  check(inDebt.decisions[0].text.startsWith('Closed:'), 'closing should say why');
+}
+
+/**
+ * Rule (shopping): a sold-out seller sends the buyer to the next place of the same kind, and counts them as turned
+ * away.
+ *
+ * @returns {void}
+ */
+function checkSoldOutSendsToNext() {
+  const town = settledTown();
+  const first = lineMaking(town, 'groceries');
+  const second = C.actions.open(town, 'grocery', first.quality).lines[0];
+  second.price = first.price;
+  C.setUnits(first.outputStock, 'groceries', first.quality, 0);
+  C.setUnits(second.outputStock, 'groceries', second.quality, 50);
+  const household = C.households(town)[0];
+  household.cash = 1000;
+  const option = { key: 'test', good: 'groceries', quality: first.quality, addsKey: '', firm: first, price: first.price, q: 1 };
+  const unmetBefore = first.unmetT || 0;
+  const purchase = C.buyFromPlaces(town, household, option, 4, 1000);
+  check(purchase.bought === 4 && purchase.from.length === 1 && purchase.from[0].id === second.id,
+    `a sold-out usual place should send the buyer to the next: bought ${purchase.bought} from ${purchase.from.map(place => place.id).join(', ')}`);
+  check(same((first.unmetT || 0) - unmetBefore, 4), 'the sold-out place should count 4 customers turned away');
+  check(purchase.turned, 'the purchase should say the usual place turned them away');
+}
+
+/**
+ * Rule (homes): an owner who can pay the upkeep keeps the condition; one who can't lets it fall by decayPerRound; an
+ * outside owner spends only what the building has earned; an owner with the cash repairs below the threshold.
+ *
+ * @returns {void}
+ */
+function checkHomeRules() {
+  const town = settledTown();
+  const settings = C.SETTINGS.homes;
+  const local = C.residences(town).find(home => home.landlord !== 'world' && town.byId[home.landlord]);
+  const owner = town.byId[local.landlord];
+  owner.cash = 100000;
+  local.condition = 0.9;
+  C.reviewHome(town, local);
+  check(local.condition === 0.9, 'a home whose owner can pay its upkeep should keep its condition');
+  owner.cash = 0;
+  owner.bank = 0;
+  C.reviewHome(town, local);
+  check(same(local.condition, 0.9 - settings.decayPerRound), 'a home whose owner can\'t pay its upkeep should lose condition');
+
+  const outside = C.rentals(town).find(home => home.landlord === 'world');
+  outside.condition = 0.9;
+  outside.balance = 0;
+  C.reviewHome(town, outside);
+  check(same(outside.condition, 0.9 - settings.decayPerRound), 'an outside owner should spend nothing a building hasn\'t earned');
+  outside.balance = 1000;
+  const upkeep = C.buildingUpkeep(outside);
+  const conditionNow = outside.condition;
+  C.reviewHome(town, outside);
+  check(outside.condition === conditionNow && same(outside.balance, 1000 - upkeep), 'an outside owner should pay upkeep out of what the building earned');
+
+  owner.cash = 1e6;
+  local.condition = settings.repairBelow - 0.1;
+  C.reviewHome(town, local);
+  check(local.condition === 1, 'an owner with the cash should repair a home below the threshold');
+}
+
+/**
+ * Rule (newcomers): a newcomer arrives only when there is both an open job and a free home.
+ *
+ * @returns {void}
+ */
+function checkNewcomerRule() {
+  const town = settledTown();
+  town.rng = function () {
+    return 0;
+  };
+  const line = lineMaking(town, 'meals');
+  // no open job: nobody comes
+  for (const open of C.vacancies(town)) {
+    open.wanted = C.staffCount(town, open);
+  }
+  check(C.freeHomes(town).length > 0, 'the town should have a free home for this test');
+  check(C.arrivals(town) === null, 'with no open job, nobody should arrive');
+  // an open job and a free home: someone comes
+  line.wanted = C.staffCount(town, line) + 1;
+  const newcomer = C.arrivals(town);
+  check(Boolean(newcomer), 'with an open job and a free home, a newcomer should arrive');
+  check(newcomer && C.membersOf(town, newcomer)[0].job === line.id, 'the newcomer should take the open job');
+  // an open job but no free home: nobody comes
+  for (const home of C.freeHomes(town)) {
+    home.tenure = 'own';
+  }
+  line.wanted = C.staffCount(town, line) + 1;
+  check(C.arrivals(town) === null, 'with no free home, nobody should arrive');
+}
+
+/**
+ * Rule (exports): an exporter sends what the town left unsold abroad, as far as the gateway's trucks have room, when
+ * exporting pays; with the gateway full, the rest stays in stock.
+ *
+ * @returns {void}
+ */
+function checkExportRule() {
+  const town = settledTown();
+  C.startRound(town);
+  const farm = lineMaking(town, 'produce');
+  farm.cost = null;
+  C.setUnits(farm.outputStock, 'produce', farm.quality, 100);
+  const shipped = C.exportLeftover(town, farm);
+  check(shipped.length === 1 && shipped[0].units === 100 && C.currentStock(farm) === 0, 'an exporter should export its unsold stock');
+  town.gateways[0].spacesUsed = town.gateways[0].trucksPerRound * C.WORLD.truckSpaces;
+  C.setUnits(farm.outputStock, 'produce', farm.quality, 100);
+  const none = C.exportLeftover(town, farm);
+  check(none.length === 0 && C.currentStock(farm) === 100, 'with the gateway full, the stock should stay');
+}
+
+/**
+ * Rule (stock): a line buys its inputs for the round's plan and tops its stock up towards stockRounds of that use.
+ *
+ * @returns {void}
+ */
+function checkStockTarget() {
+  const town = settledTown();
+  C.startRound(town);
+  const shop = lineMaking(town, 'groceries');
+  shop.inputStock = {};
+  C.planCapacity(town, shop);
+  shop.plan = Math.min(shop.capT, 20);
+  C.buyInputs(town, shop);
+  const use = shop.plan * C.recipeOf(shop).inputs.produce / shop.eff;
+  const held = C.goodTotal(shop.inputStock, 'produce');
+  check(held >= use - 1e-6, `the shop should hold at least the round's use of produce (${use.toFixed(1)}), not ${held}`);
+  check(held > use + 1, `the shop should top up past the round's use towards ${shop.profile.stockRounds} rounds' stock`);
+}
+
+/**
+ * Rule (travel): lateness: a worker who can't reach work adds nothing; a place nobody can reach is not an option.
+ *
+ * @returns {void}
+ */
+function checkTravelRules() {
+  const town = settledTown();
+  const line = C.productionLines(town).find(each => each.open && C.staffCount(town, each) === 1);
+  const worker = C.staffOf(town, line)[0];
+  const before = C.staffWork(town, line).work;
+  worker.commuteMinutes = C.SETTINGS.travel.normalCommuteMinutes + C.SETTINGS.travel.workMinutes;
+  check(before > 0 && C.staffWork(town, line).work === 0, 'a worker whose commute takes the whole working day should add nothing');
+
+  const cafe = lineMaking(town, 'meals');
+  const household = C.households(town)[0];
+  const real = town.travelEstimate;
+  town.travelEstimate = {
+    walk(t, from, to) {
+      return from === cafe.business.id || to === cafe.business.id ? Infinity : real.walk(t, from, to);
+    },
+    drive: real.drive,
+  };
+  check(!C.isReachableFrom(town, household, cafe), 'a cut-off place should not be reachable');
+  const choice = C.choose(town, household, 'meals', cafe.quality, null, cafe.addsKey);
+  check(choice !== cafe, 'a cut-off place should not be chosen');
+}
+
+checkWageRule();
+checkPriceRule();
+checkClosingRule();
+checkSoldOutSendsToNext();
+checkHomeRules();
+checkNewcomerRule();
+checkExportRule();
+checkStockTarget();
+checkTravelRules();
+
+if (failures) {
+  console.log(`${failures} of ${checks} rule checks failed`);
+  process.exit(1);
+}
+console.log(`OK: ${checks} rule checks: the wage rule raises while a job stays open and cuts while losing money; the price rule goes up when sold out and down when under-used, never below cost; only a business in debt can close; a sold-out seller sends the buyer on and counts them; upkeep, outside owners and repairs follow the home rules; newcomers need an open job and a free home; exporters export what's left as far as the trucks allow; inputs are topped up to the stock target; lateness and unreachable places work.`);

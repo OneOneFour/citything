@@ -1,19 +1,18 @@
-// inventory.js: Goods kept by good and quality, up to a cap (step 2c-3b). Every store of goods in town is one of
-// these: a production line's output stock (line.outputStock: what it made and hasn't sold yet), its input stock
-// (line.inputStock: materials and oil bought and not used yet) and a household's pantry (household.pantry: groceries
-// at home). The same code adds to them, takes from them, adds them up, keeps them within a cap and lists them by
-// quality for the cards; only when to fill them and what to use them for belong to their owners.
+// inventory.js: Goods kept by good and quality, up to a cap. Every store of goods in town is one of these: a production
+// line's output stock (line.outputStock: what it made and hasn't sold yet) and its input stock (line.inputStock:
+// materials and oil bought and not used yet). The same code adds to them, takes from them, adds them up, keeps them
+// within a cap and lists them by quality for the cards; only when to fill them and what to use them for belong to their
+// owners.
 //
 // An inventory is a plain object of units by key, the key naming a good and its quality:
 //   { 'groceries|standard': 6, 'groceries|poor': 2, 'oil|': 1.4 }   ('oil|': a good without a quality)
-// Output stock and pantries hold whole units. Input stock can hold part of a unit: a line buys whole units and uses
-// what its recipe needs, so a crate bought and half used leaves half a crate for tomorrow.
+// Output stock holds whole units. Input stock can hold part of a unit: a line buys whole units and uses what its recipe
+// needs, so a crate bought and half used leaves half a crate for the next round.
 //
 // The order keys were first added in is kept (taking a good's last unit leaves its key at 0 until dropEmpty clears
 // it), since trimming a business's input stock throws away the qualities first kept most recently first.
 //
-// Caps come in two kinds: one per good (a business's storage caps: trimGoodToCap) or one for everything (a home's
-// pantry: trimToTotalCap).
+// A cap is one per good (a business's storage caps: trimGoodToCap).
 
 import { qualityIndex } from '../core/config.js';
 
@@ -135,73 +134,6 @@ export function removeUnits(inventory, good, quality, units) {
 }
 
 /**
- * Works out which units of a good would be taken for a request, without taking them: the quality asked for first;
- * then, if the caller allows it, the other qualities, best first. Units already spoken for (another inventory of the
- * same keys, such as a household's groceries set aside for tonight) aren't free to take.
- *
- * @param {Object<string, number>|null|undefined} inventory - the inventory
- * @param {string} good - e.g. 'groceries'
- * @param {string|null} quality - the quality asked for
- * @param {number} units - how many units are wanted
- * @param {{otherQualities?: boolean, spokenFor?: Object<string, number>}} [options] - otherQualities: fall back to
- *   other qualities of the good (default false); spokenFor: units that aren't free
- * @returns {Array<{quality: string|null, units: number}>} what would be taken, by quality (may come to fewer units)
- */
-export function pickUnits(inventory, good, quality, units, options) {
-  const held = inventory || {};
-  const otherQualities = Boolean(options && options.otherQualities);
-  const spokenFor = (options && options.spokenFor) || {};
-  let keys;
-  if (otherQualities) {
-    keys = Object.keys(held).filter(key => stockKeyParts(key).good === good);
-    keys.sort(function (a, b) {
-      const qualityA = stockKeyParts(a).quality;
-      const qualityB = stockKeyParts(b).quality;
-      const askedForFirst = Number(qualityB === quality) - Number(qualityA === quality);
-      if (askedForFirst) {
-        return askedForFirst;
-      }
-      return qualityIndex(qualityB) - qualityIndex(qualityA);
-    });
-  } else {
-    keys = [stockKey(good, quality)];
-  }
-  const picked = [];
-  let wanted = units;
-  for (const key of keys) {
-    if (wanted <= 0) {
-      break;
-    }
-    const free = (held[key] || 0) - (spokenFor[key] || 0);
-    const take = Math.min(free, wanted);
-    if (take > 0) {
-      picked.push({ quality: stockKeyParts(key).quality, units: take });
-      wanted -= take;
-    }
-  }
-  return picked;
-}
-
-/**
- * Takes units of a good out of an inventory: the quality asked for first, then (if the caller allows it) the other
- * qualities, best first (see pickUnits).
- *
- * @param {Object<string, number>} inventory - the inventory
- * @param {string} good - e.g. 'groceries'
- * @param {string|null} quality - the quality asked for
- * @param {number} units - how many units are wanted
- * @param {{otherQualities?: boolean, spokenFor?: Object<string, number>}} [options] - as for pickUnits
- * @returns {Array<{quality: string|null, units: number}>} what was taken, by quality (may come to fewer units)
- */
-export function takeUnits(inventory, good, quality, units, options) {
-  const picked = pickUnits(inventory, good, quality, units, options);
-  for (const part of picked) {
-    removeUnits(inventory, good, part.quality, part.units);
-  }
-  return picked;
-}
-
-/**
  * The keys to throw away from first, in an order: 'worstFirst' (the worst quality first; keys of the same quality in
  * the order they were first kept) or 'newestFirst' (the keys first kept most recently first).
  *
@@ -264,24 +196,6 @@ export function trimGoodToCap(inventory, good, cap, order) {
     return 0;
   }
   return throwAway(inventory, throwOrder(keys, order), over, {});
-}
-
-/**
- * Keeps a whole inventory (every good and quality together) within one cap, such as a home's pantry: anything above
- * it is thrown away, in the order given, leaving any units that must be kept.
- *
- * @param {Object<string, number>} inventory - the inventory
- * @param {number} cap - the most units it may hold
- * @param {string} order - which to throw away first: 'worstFirst' or 'newestFirst'
- * @param {Object<string, number>} [keep] - units that mustn't be thrown away, by key (e.g. what's set aside)
- * @returns {number} the units thrown away (0 when within the cap)
- */
-export function trimToTotalCap(inventory, cap, order, keep) {
-  const over = inventoryTotal(inventory) - cap;
-  if (over <= 1e-9) {
-    return 0;
-  }
-  return throwAway(inventory, throwOrder(Object.keys(inventory), order), over, keep || {});
 }
 
 /**
