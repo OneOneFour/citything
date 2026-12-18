@@ -89,3 +89,81 @@ Read `docs/plan-game-first.md` first (section 3 especially), then the hand-off n
 ## Hand-off
 
 At the end, add below this line: what was built, anything left undone, a "Found along the way" list, and how to play-test.
+
+### Owner's answers (18 Dec 2026)
+
+1. **Wording:** on the page a round reads as a **day** ("$72 a day", "Day 37"); "round" is too technical, fine internally. The owner accepts the small euphemism that many of the town's days pass during one watched street day. The day counter's tooltip says so.
+2. **The street day doesn't vary:** one typical day.
+3. **Trucks:** one per truckload shipped a round, at least one per pair that traded; no cap.
+
+Stage 1 was accepted at the same time, and `stage-2` was branched from `game-first` at `ceff472`.
+
+### What was built
+
+- **The road graph** (`src/engine/world/roadgraph.js`, task 1) replaces `routes.js`. It has junctions and links named from tile x and y, entrances, shortest routes over the junctions, and free-flow minutes. When roads change, it rebuilds only around the changed tiles.
+  - `town.js` and the synthetic town both hand the economy their free-flow estimate from it.
+  - `tests/roadgraph.js` checks it, including against a tile-by-tile search for every pair of Riverside's places.
+  - The fingerprint baseline is unchanged.
+- **The street clock** (`src/engine/street.js`, task 2) runs `advanceStreet` and `runEconomyOnly` (Very fast).
+  - It is the only file that joins the engines: traffic hands it the messages its arrivals write, and it posts each to the right inbox.
+  - New settings: `street.minutesPerSecond` 1 and `street.startHour` 6.
+  - `tests/street.js` checks it.
+- **Each person's street day** (`traffic/demand.js`, task 3), checked by `tests/demand.js`.
+- **Movers** (`traffic/trips.js` and `movement.js` cut down, task 4) and **trucks** (`traffic/trucks.js`, task 5), checked by `tests/movers.js`. Bookings, capacity, queues, waits, van orders and the cap on movers are gone.
+- **Two travel rules changed** so that the street's messages can't pull the economy away from a headless run:
+  - Only a trip that set off from the household's home moves its figures. A walk from work to lunch, or the walk home, says nothing about the minutes from home.
+  - Moving home forgets the old home's figures.
+- **The page** (task 6, done by a subagent and reviewed): the frame loop drives `advanceStreet`, with speeds ½×, 1×, 3× and Very fast (where the streets pause).
+  - The map shows walkers coloured by activity, trucks, counts of people inside buildings, and an evening and night tint.
+  - The top bar shows the street time, "Day N" and the speed buttons.
+  - There is a **person card** (click a walker): what they're doing now, today's stops, their own wants and a Follow toggle.
+  - A household's card has a "Today" tab with each person's stops; a business's card shows who is inside now.
+  - The Economy graph tab's dots come back, one per truck trip.
+  - The debug tool can load a synthetic town (1,000 / 5,000 / 20,000) and shows a frame-rate readout.
+  - Every amount on the page reads "a day"; the economy's own player-facing text (decisions, news) was reworded the same way.
+- **Smoke test and documents** (task 7):
+  - `tests/page-smoke.js` checks that people move at 1×, a person's card lists stops, and the day counter advances while the street clock runs.
+  - `tests/big-town.js` measures the street.
+  - `DESIGN.md` Part 2 and `README.md` are updated.
+
+### Done when: the figures
+
+- `npm test` (16 suites) and `npm run smoke` pass. The smoke test saw 7 walkers at 06:03, all of them moved at 1×; 24 card tabs render clean; Day 1 → Day 2.
+- **Pace:** at 1× the page moves on one street minute a real second, so a street day takes 24 real minutes and a round (120 street minutes) 2. At 3× those are 8 minutes and 40 seconds.
+- **A visible change within 10 minutes:** 10 real minutes at 1× is 5 rounds. Headless, on six seeds, Riverside's news reported 2–7 items in that time: hires, layoffs, and on two seeds a new grocery opening.
+- **Headless = street:**
+  - Riverside run through `advanceStreet` (people and trucks writing messages) has the same fingerprint as headless `runRound` after every round, for 60 rounds on seeds 5 and 9 (`tests/street.js`).
+  - The fingerprint baseline (Riverside and Tiny, three seeds, 200 rounds) is unchanged by the whole stage.
+- **Money:** checked through the street, Riverside and Millbrook on seeds 1–4 for 60 rounds each, with a worst money error of 1.2e-10. Headless, Riverside seeds 1–4 for 300 rounds had a worst error of 1.2e-10.
+- **Scale figure (the gate): met.**
+  - Headless (`tests/big-town.js`), 5,000 people: a street minute takes 4.7 ms on average and 14 ms at the 99th percentile. The slowest was 63 ms, the very first minute with cold route caches; once warm, the slowest are round ends at about 18–27 ms. The limit is 80 ms. A frame's positions take about 9 ms at noon if worked out twice; the page works them out once.
+  - On the page (headless Chrome, one run each, indicative only), the 5,000-person town held 60 frames a second at 1× and 3×, with about 3 ms of work a frame.
+  - 20,000 people: a street minute takes 33 ms on average (746 ms at worst, the first minute). On the page it held 60 frames a second at 1×, with 8.7 ms of work a frame.
+  - Please check the readout in a real browser; headless numbers aren't the real thing.
+- **Stage 1's gate:** with the road graph in place of the straight-line estimate, a review at 20,000 people now costs 1.34× one at 1,000 in a clean run (it was 1.23× with stage 1's code on the same machine). Running all three sizes in one process gives 1.50, at the limit.
+
+### Found along the way (not built)
+
+1. **A count of 24 people inside a grocery ("Corner shop") at 23:30** showed in one of the subagent's dark-mode screenshots. It is more than the town's homes could account for. I couldn't make it happen again: no stray count in 300 seeds run headless, or in six runs of the same page script. If you see a business with people inside at night, please note the seed (Debug tool) and what you'd done.
+2. **Lunch is often dropped in Riverside.** At the street's pace (a walk is 10× slower than the clock) the logging camp is a 2½-hour walk from the diner, so its workers can't fit lunch in the 11:30–14:00 window. Also, a household buying 2 meals a person gets only one lunch trip, because there is no dinner activity. Options: add a "dinner" activity for meals beyond the first; let a lunch that doesn't fit move to after work; or leave it.
+3. **Coffee for workers comes after work.** The spec puts every visit but lunch after work, so a worker's coffee is drunk after their shift, if the café is still open (it closes at 15:00); otherwise it's dropped. Coffee before work may read better.
+4. **Trucks are few in Riverside** (about 11 deliveries a street day, and only one on the first), so trucks are rare on the map early on.
+5. **Cached routes are dropped whole whenever roads change,** not only those that used the changed tiles as the design said. A new road can be a shortcut for a route that never touched it. Roads change rarely, so it costs little.
+6. **The 5,000-person synthetic town's economy is sick** (about 4,000 of 4,900 people out of work). That's fine for timing but not representative.
+7. **Loading the 20,000-person town freezes the page for about 6 s** while it builds (stage 1, item 6).
+8. On the first street day the clock starts at 06:00 with everyone's day already planned, so a few early commuters start mid-walk.
+9. News text says "Dev & Edie invests" for a couple (older wording).
+10. Truck trips carry no quality, so the graph tab's truck dots have no quality mark.
+
+### How to play-test
+
+1. `npm run build`, then open `city-game-exp.html`. Riverside loads at 06:00 on the streets, Day 1. Workers are already on their way. At 1× a street minute passes each second.
+2. **Watch a morning:** dots walk to work (blue), to lunch (orange), to the shops (purple) and home (red). Trucks (small blocks) drive between businesses and the road out, and drive back hollow. Numbers on buildings are the people inside.
+3. **Follow a person:** click a walker. Their card says what they're doing and today's stops. Press Follow and the map keeps them centred; drag the map to stop. The Wants tab shows how well each of their wants was met yesterday.
+4. **Cards:** a household's Today tab lists each person's stops; a business's Workers + Visitors tab starts with who is inside now.
+5. **Watch the economy change:** keep 1× running for ten minutes and read the news strip (top left of the map) and a business's Finances tab. Prices, hires and openings should move round by round ("Day" in the top bar ticks every 2 minutes).
+6. **Speeds:** ½×, 1×, 3×; at Very fast the streets pause and days fly by. Return to 1× and people are back on their day.
+7. **Evening:** let the clock pass 18:00 (or use 3×): the map dims towards night and everyone goes home.
+8. **Scale:** Debug tool → load a 5,000-person synthetic town, and read the frame rate at 1× and 3×; try 20,000 at 1×.
+9. **The Economy graph tab:** dots now move along the edges, one per truck trip.
+10. Without the page: `node tests/big-town.js` for the speed figures; `node tests/street.js` for headless = street.
