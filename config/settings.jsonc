@@ -94,9 +94,10 @@
   "layoffs": {"dailyChance": 0.04, "lossShareOfWage": 0.15, "spareShare": 0.25},
   // A business runs on its capital: what it opened with (its catalogue entry's openingCost) is its cushion. Once its cash
   // is below zero, each day it has a chance of closing: perCapital × (debt ÷ opening capital), at most maxDaily. So a
-  // business $900 in debt that opened with $900 closes with a 1% chance a day, one $4,500 in debt with 5%. A closed
-  // business is gone after goneAfterDays (a closed logging camp can reopen instead; see world.loggingReopen).
-  "closing": {"perCapital": 0.01, "maxDaily": 0.10, "goneAfterDays": 5},
+  // business $900 in debt that opened with $900 closes with a 0.7% chance a day, one $4,500 in debt with 3.5%
+  // (perCapital was 0.01 until step 2c-4e made towns slightly more forgiving). A closed business is gone after
+  // goneAfterDays (a closed logging camp can reopen instead; see world.loggingReopen).
+  "closing": {"perCapital": 0.007, "maxDaily": 0.10, "goneAfterDays": 5},
   "dividends": {"buffer": 1500, "share": 0.15},
 
   // Condition falls by decayPerDay times the share of the day's upkeep that wasn't paid. Owners pay upkeep when they can
@@ -120,14 +121,15 @@
   "migration": {
     "jobFindChance": 0.25,
     "betterJobPremium": 0.1,
-    // Leaving town is a daily chance, not a deadline. After graceDays out of work, a household (not an owner) leaves with
+    // Leaving town is a daily chance, not a deadline (graceDays 30 and dailyChance 0.03 since step 2c-4e, was 20 and
+    // 0.04: towns slightly more forgiving). After graceDays out of work, a household (not an owner) leaves with
     // chance dailyChance × (1 − savings ÷ (cushionDays × its daily cost of living)), but never less than minDailyChance.
     // So a broke household usually goes within a few weeks; one with two months of savings stays much longer. A discontented
     // household (contentment under 50%) is up to discontentBoost more likely to go.
     // REBALANCE PROTOTYPE: shape "linear" (as above) or "power": dailyChance × (savings shortfall)^power, where the
     // shortfall is 1 − savings ÷ (cushionDays of living), so the chance stays near minDailyChance while savings last
     // and rises quickly as they run out.
-    "leaving": {"graceDays": 20, "dailyChance": 0.04, "minDailyChance": 0.0005, "cushionDays": 60, "discontentBoost": 0.5, "shape": "power", "power": 2},
+    "leaving": {"graceDays": 30, "dailyChance": 0.03, "minDailyChance": 0.0005, "cushionDays": 60, "discontentBoost": 0.5, "shape": "power", "power": 2},
     // REBALANCE PROTOTYPE: reservation wages (off by default: anyone out of work takes the best-paid open job, however
     // little it pays). When enabled, a person takes a job only if it pays at least a share of their part of their
     // household's cost of living (rent + utilities + the cheapest full diet, shared over its adults): topShare when
@@ -150,12 +152,13 @@
   // most profitable kind and quality that sells them opens), when every business of a kind and quality keeps selling out on
   // one of its lines (customers turned away above soldOutShare of what it can make) with a full crew (dailyChance), or when
   // a quality of a kind nobody runs looks profitable enough, its lines' expected profits summed (newQualityDailyChance, a
-  // roll for each kind).
+  // roll for each kind). dailyChance 0.015 and newQualityDailyChance 0.0075 since step 2c-4e (were 0.01 and 0.005:
+  // new businesses open a little sooner).
   "entry": {
     "noneDailyChance": 0.25,
-    "dailyChance": 0.01,
+    "dailyChance": 0.015,
     "soldOutShare": 0.15,
-    "newQualityDailyChance": 0.005,
+    "newQualityDailyChance": 0.0075,
     "newQualityMinProfitShareOfWage": 0.25,
     "localInvestorWealthMultiple": 1.2,
     "minHouseholds": 3,
