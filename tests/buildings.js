@@ -43,11 +43,16 @@ function sameValue(first, second) {
 /**
  * The loader: every business file gives exactly the old catalogue entry, in the old order, and every home file gives
  * the old home type's label, footprint, icon, homes, bedrooms and pantry, with each quality's upkeep, build cost,
- * repair cost, power and water what the old formulas worked out.
+ * and repair cost what the old formulas worked out, and power and water 1, 2, 3 and 4 units a bedroom (step 2c-4e).
  *
  * @returns {void}
  */
 function checkLoader() {
+  // the rebalance (step 2c-4e) changed the plants' output caps on purpose: power 600 → 390, water 600 → 400
+  const rebalancedCaps = { power: 390, water: 400 };
+  for (const type in rebalancedCaps) {
+    BEFORE.businesses[type].lines[0].maxOutput = rebalancedCaps[type];
+  }
   check(sameValue(Object.keys(C.BUSINESS_TYPES), Object.keys(BEFORE.businesses)),
     `the business catalogue's order: ${Object.keys(C.BUSINESS_TYPES).join(', ')}`);
   for (const type in BEFORE.businesses) {
@@ -74,9 +79,11 @@ function checkLoader() {
         const build = BEFORE.buildCostPerHome.base[quality] + BEFORE.buildCostPerHome.perBedroom[quality] * bedrooms;
         check(unitSpec.upkeep[quality] === upkeep, `${homeType} ${quality}: upkeep ${unitSpec.upkeep[quality]}, not ${upkeep}`);
         check(unitSpec.buildCost[quality] === build, `${homeType} ${quality}: build cost ${unitSpec.buildCost[quality]}, not ${build}`);
+        // the rebalance (step 2c-4e): 1, 2, 3 and 4 units a bedroom
         const amounts = C.unitSpecAmounts(unitSpec, quality);
-        check(amounts.power === bedrooms * BEFORE.powerPerBedroom[quality], `${homeType} ${quality}: power ${amounts.power}`);
-        check(amounts.water === bedrooms * BEFORE.waterPerBedroom[quality], `${homeType} ${quality}: water ${amounts.water}`);
+        const perBedroom = C.QUALITY_KEYS.indexOf(quality) + 1;
+        check(amounts.power === bedrooms * perBedroom, `${homeType} ${quality}: power ${amounts.power}`);
+        check(amounts.water === bedrooms * perBedroom, `${homeType} ${quality}: water ${amounts.water}`);
       }
     }
     for (const quality of C.QUALITY_KEYS) {
