@@ -1,7 +1,11 @@
 // The speed measure: builds synthetic towns of about 1,000, 5,000 and 20,000 people (src/engine/synthetic-town.js),
 // lets each settle for a few rounds, then times whole rounds and reports the average time a review takes (and how
-// long a round takes, and the slowest kind of review). The stage's gate: under 0.3 ms a review at 5,000 people, and no
-// more than 1.5 times as long at 20,000 as at 1,000. It is a measuring tool, not a test of a healthy town.
+// long a round takes, and the slowest kind of review). Stage 1's gate: under 0.3 ms a review at 5,000 people, and no
+// more than 1.5 times as long at 20,000 as at 1,000.
+// Then the street (stage 2): a whole street day run through advanceStreet one street minute at a time (traffic, the
+// reviews spread over each round, and the travel messages), timing each minute, and the positions the page works out
+// for a frame. Stage 2's gate: one street minute under 80 ms at 5,000 people (at 3× that is 4 ms of each 16.7 ms
+// frame). It is a measuring tool, not a test of a healthy town.
 //   node tests/big-town.js [rounds=10] [sizes=1000,5000,20000]
 import * as C from '../src/engine-node.js';
 import { createSyntheticTown } from '../src/engine/synthetic-town.js';
@@ -59,6 +63,54 @@ for (const size of SIZES) {
   const buildTime = performance.now() - built;
   results[size] = measure(`Synthetic ${size} (built in ${(buildTime / 1000).toFixed(1)} s)`, town);
 }
+/**
+ * Times a whole street day through advanceStreet, minute by minute, and the positions worked out for one frame.
+ *
+ * @param {string} label - what to call it
+ * @param {Town} town - the simulation state (already settled)
+ * @returns {{mean: number, worst: number}} milliseconds a street minute: the average and the slowest
+ */
+function measureStreet(label, town) {
+  const times = [];
+  for (let minute = 0; minute < C.MINUTES_PER_DAY; minute++) {
+    const before = performance.now();
+    C.advanceStreet(town, 1);
+    times.push(performance.now() - before);
+  }
+  times.sort((a, b) => a - b);
+  let total = 0;
+  for (const time of times) {
+    total += time;
+  }
+  const mean = total / times.length;
+  const worst = times[times.length - 1];
+  const percentile99 = times[Math.floor(times.length * 0.99)];
+  // a busy time of the next day, for the frame's positions
+  C.advanceStreet(town, 12 * 60 - C.minuteOfDay(town.street.minute));
+  const everyone = C.people(town);
+  const before = performance.now();
+  const time = town.street.minute + 0.5;
+  const walkers = C.walkersAt(town, time, everyone).length;
+  C.peopleInside(town, time, everyone);
+  const trucks = C.trucksAt(town, time).length;
+  const positions = performance.now() - before;
+  console.log(`${label} on the street: a street minute ${mean.toFixed(2)} ms on average, ${percentile99.toFixed(1)} ms ` +
+    `at the 99th percentile, ${worst.toFixed(1)} ms at worst; a frame's positions ${positions.toFixed(1)} ms ` +
+    `(${walkers} walking and ${trucks} trucks at noon)`);
+  return { mean, worst };
+}
+
+const street = {};
+for (const size of SIZES) {
+  const town = createSyntheticTown(5, size);
+  C.runRounds(town, SETTLE_ROUNDS);
+  street[size] = measureStreet(`Synthetic ${size}`, town);
+}
+if (street[5000]) {
+  const verdict = street[5000].worst < 80 ? 'met' : 'MISSED';
+  console.log(`street gate: the slowest street minute at 5,000 people ${street[5000].worst.toFixed(1)} ms (under 80: ${verdict})`);
+}
+
 if (results[5000] && results[1000] && results[20000]) {
   const at5000 = results[5000].perReview;
   const ratio = results[20000].perReview / results[1000].perReview;
