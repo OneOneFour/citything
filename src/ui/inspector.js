@@ -573,7 +573,7 @@ function staffBlock(line) {
         commuteText += `, ${percentText(1 - onTime)} of the day lost`;
       }
     }
-    return `<li><span class="face" title="wellbeing ${percentText(worker.wb)}">${face(worker.wb)}</span><span class="nm">${link(worker.household)}${newTag}</span><span class="muted">${worker.name} · speed ${percentText(staffSpeed(worker.wb))} · ${commuteText}</span></li>`;
+    return `<li><span class="face" title="wellbeing ${percentText(worker.wb)}">${face(worker.wb)}</span><span class="nm">${link(worker.id)}${newTag}</span><span class="muted">of ${nameOf(worker.household)} · speed ${percentText(staffSpeed(worker.wb))} · ${commuteText}</span></li>`;
   }).join('');
   const hiringRows = [];
   for (let i = staff.length; i < wanted; i++) {
