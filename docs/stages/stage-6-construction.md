@@ -54,12 +54,13 @@ Plain whole numbers, as recipes are (a batch of tiles, never a fraction of a uni
   - `onSite`: materials delivered and not yet used;
   - `state`: waiting, building, paused (the client can't pay), finished, cancelled.
 - A committed draft becomes one job per connected piece (a stretch of road is one job that finishes tile by tile, in order from the existing road network, so each finished tile is usable).
-- **Each round, in the town's review,** for each job in the order committed:
+- **Each round, in the town's review,** for each job in the order committed (the town's review comes after every business's in a round, so local builders' work for the round is already on sale):
   1. Order the materials still missing, like a business buying inputs: best-value source, a local stock or a gateway. They arrive × the delivery share, pay local haulage per truckload like any delivery, and appear in the trip table's freight to the site.
   2. Buy building work: from local builders' output on sale this round, then from the outside contractor, up to `construction.mostWorkPerRound` per job (start at 4, so a house takes at least 3 rounds).
-  3. Advance: work done this round uses materials in proportion. Each finished road tile, and the building when everything is done, is applied to the town.
+  3. Advance: work done this round uses materials in proportion. Each finished road tile, and the building when everything is done, is applied to the town through the same `apply` functions as stage 3's commit, so the road graph (and after stage 5 the traffic network) rebuilds the same way.
   4. The client pays for what was bought this round. If it can't, the job pauses and an alert says so.
 - A zone is still painted at once and free.
+- Jobs are part of the town's saved state, as plain data; raise the save format number.
 - **The money check covers jobs:** money goes from the client to sellers and builders; materials on site have no money value.
 
 ### Build mode and the page

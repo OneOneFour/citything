@@ -28,7 +28,7 @@ Don't ask these again; build them.
 
 1. **Who builds homes on residential zones?** Today the player picks a home type and an investor pays. Recommendation: developers build by themselves when homes are short (every home full and jobs open), the home type chosen by lot size, paid by a local investor with enough savings or otherwise an outside one (who then takes the rent out of town). The player's "build homes" tool moves to the debug panel.
 2. **How does an empty town start?** There are no customers, so shops won't open, and no jobs, so nobody comes. Recommendation: exporters go first. A farm or logging camp opens on agricultural land when exporting through the gateway would pay; an industrial exporter the same. Their jobs draw the first households to residential lots. Because households can't buy at the gateway, a grocery must be able to open as soon as the first jobs exist (it imports its stock), so the recommendation is that a grocery counts the households about to arrive as customers. Other shops follow by the existing entry rules. Worked example: timber exports at $9 a log, a logging worker makes 16 logs a round, so a camp can pay up to about $140 a round and opens if that beats the wage newcomers accept.
-3. **What does the player pay for, and what is the tax rate?** Recommendation: roads only in this stage (a price per tile to build, a smaller one per tile per round to maintain), from one town fund fed by property tax. Zoning is free. Demolishing a building costs its value, paid to its owner. The tax rate starts at 0.1% of value a round (a Standard house valued at $1,400 pays $1.40 a round) and the player can change it.
+3. **What does the player pay for, and what is the tax rate?** Recommendation: roads only in this stage (a price per tile to build, a smaller one per tile per round to maintain), from one town fund fed by property tax. Zoning is free. Demolishing a building costs its value, paid to its owner. The tax rate starts at 0.1% of value a round (a Standard house valued at $1,400 pays $1.40 a round) and the player can change it. Road building and road upkeep are paid to the outside world. An outside-owned building's tax comes out of that building's own balance, which may go below zero.
 4. **Starting money and going broke.** Recommendation: start with a fixed sum; while the fund is below zero a draft can't be committed. Confirm, or choose something harsher (unpaid upkeep closing roads).
 5. **The player's "open a business" tool.** Recommendation: move it to the debug panel; zoning is the real way.
 6. **Does the town keep running while drafting?** The plan says build mode pauses the town. Confirm, or allow drafting while it runs.
@@ -49,7 +49,7 @@ Don't ask these again; build them.
   - upkeep per round before and after;
   - consequences found by checking the draft against the town: buildings cut off from the road, buildings and households demolished, zoned tiles with no road access;
   - the fund now and after.
-- **Commit** ("Build") is allowed when no item has a problem and the fund covers the bill. In this stage it applies every item at once and pays the fixed prices. It is one function, `commitDraft(town, draft)`, so stage 6 can replace it.
+- **Commit** ("Build") is allowed when no item has a problem and the fund covers the bill. In this stage it applies every item at once and pays the fixed prices to the outside world. It is one function, `commitDraft(town, draft)`, so stage 6 can replace it.
 - The draft is not part of the economy and never changes the town until committed. A test must show that entering build mode, drafting and discarding leaves the town's fingerprint unchanged.
 
 ### Zones (`src/engine/world/zones.js`, new)
@@ -59,13 +59,13 @@ Don't ask these again; build them.
 - The hand-made test towns (Riverside, Millbrook) get zones painted under their existing buildings plus some spare zoned land, in `config/town.jsonc`.
 
 ### Roads and demolition (`src/engine/world/space.js`)
-- `buildRoad(town, x, y)` and `removeRoad`: change the tile and call the existing `roadsChanged` so routes are recomputed.
+- `buildRoad(town, x, y)` and `removeRoad`: change the tile and call `roadsChanged`, which rebuilds the road graph around the changed tiles (stage 2).
 - A building whose lot no longer touches a road is cut off. It is unreachable in the sense of stage 1's "Travel": nobody can shop or work there and nothing is delivered, from the next review on, with or without the street running. It shows an alert, and its card says why.
 - `demolish(town, buildingId)`: residents rehouse or leave at their next review; a business closes.
 
 ### The treasury (`src/engine/economy/treasury.js`, new)
 - The town is an entity with cash, so the money check covers it.
-- **Property tax:** each round, at its owner's review, every building pays `taxRate × value`. Each building file gets a plain `value` per quality (homes: today's `buildCost`; businesses: today's `openingCost`), with no wear. The owner pays whether the building is occupied or empty. The player sets `taxRate`. A landlord's rent base becomes upkeep + property tax.
+- **Property tax:** each round, at the building's own review (a home building's, or a business's), its owner pays `taxRate × value`. Each building file gets a plain `value` per quality, with no wear. It is a key of its own, started at today's `buildCost` for homes and `openingCost` for businesses; stage 6 changes what building costs and leaves `value` alone. The owner pays whether the building is occupied or empty. An outside-owned home building pays from that building's own balance (stage 1), which may go below zero: the tax is always paid, and the building gets no repairs until rent brings its balance back up. The player sets `taxRate`. A landlord's rent base becomes upkeep + property tax.
 - **Road upkeep:** per road tile per round, paid in the town's review to the outside world.
 - A treasury panel: the fund, income and spending per round, the tax-rate control.
 
@@ -88,6 +88,8 @@ Don't ask these again; build them.
 - `saveTown(town)` returns one JSON string: the town's whole state, the random generator's state, and a format number. `loadTown(text)` gives the town back.
 - The town's state must be plain data. Anything that can be rebuilt (route caches, the lot index) is left out and rebuilt on load. This stage's first job is to list what in `town` isn't plain data today and fix it.
 - An open draft is not saved.
+- The street minute is saved. Where each person is on the street is not: on load each person is put where their day's list says they are at that minute.
+- Any later stage that adds to the town's state raises the format number (plan, section 9).
 - A save from an older format is refused with a plain message; old saves are not converted.
 - The page keeps one automatic save in the browser's storage (every 10 rounds, and on leaving build mode), and offers "Download" and "Load from file".
 
@@ -103,7 +105,7 @@ Don't ask these again; build them.
 1. **(lead) Zones in the world.** `zones.js`, `findLot` by zone, `zone` in building files, zones in `config/town.jsonc`, `tests/zones.js`.
 2. **(lead) Roads and demolition in the world,** with cut-off buildings; tests. One test runs on a 256×128 map, to show nothing assumes 128 or a square (plan, section 3.6).
 3. **(lead) The draft.** `world/draft.js` (kinds, problems, consequences, apply) and `src/engine/build.js` (estimates, `commitDraft`); `tests/draft.js` (a discarded draft changes nothing; a committed one equals applying its items; a draft that cuts off a building reports it).
-4. **Treasury.** `treasury.js`, the property tax in owners' reviews, road costs; tests (money conserved with tax; a commit is refused when the fund can't cover it; a tax rise raises a landlord's rent at its next review; lever test: raising the tax rate raises the fund's income next round by exactly what owners paid, and lowering it back undoes that).
+4. **Treasury.** `treasury.js`, the property tax in buildings' reviews, road costs; tests (money conserved with tax; a commit is refused when the fund can't cover it; a tax rise raises a landlord's rent at its next review; lever test: raising the tax rate raises the fund's income next round by exactly what owners paid, and lowering it back undoes that).
 5. **Building by itself and the empty start,** as the owner decided; the "wanted" records; `tests/bot.js` with the village script.
 6. **(lead) Save and load.** `save.js`; `tests/save.js`: a town saved at round 40, loaded and run to round 90 has the same fingerprint as one run straight to round 90; a loaded town passes the money check; a save with a wrong format number is refused.
 7. **(parallel) Legacy screens:** remove, keep and move as listed under "The page", and add the Town panel.

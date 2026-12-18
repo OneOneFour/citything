@@ -1,6 +1,6 @@
 # city-game-exp: the game-first plan
 
-Written 18 December 2026. This is the project's one plan. It is meant to be read on its own, by a person or an AI coding session with no other context. It says what the project is, what state the code is in, what was found wrong with the earlier direction, what to build, and how to run the work.
+Written 18 December 2026. This is the project's one plan. It is meant to be read on its own, by a person or an AI coding session with no other context. It says what the project is, what state the code is in, what was found wrong with the earlier direction, what to build, how to run the work, and (section 11) what happens to each file of the existing code.
 
 **Status.** Nothing in this plan has been built yet. The plan mixes three kinds of statement, and the appendix "Who decided what" lists which is which:
 - **Decided:** the owner chose it on 18 Dec 2026, in their own words or by picking an option.
@@ -111,7 +111,8 @@ Two engines on two clocks, joined by two small data flows.
   - *A business's review:* close the books on the last round; set price and wage; hire or lay off; buy inputs; make this round's output; pay dividends; maybe close.
   - *A home building's review:* upkeep, condition, repair, rent.
   - *The town's review:* newcomers, new businesses, outside prices, and (from stage 3) the treasury.
-- **Reviews run from a queue, spread evenly over the round's 120 street minutes,** however many agents there are: about one every 3 minutes in a town of 45 agents, 10 a minute in a town of 1,200. The round ends when its 120 minutes are up. The order within a round is a repeatable shuffle (by agent id and round number), so no agent is always first at the shops.
+- **Reviews run from a queue, spread evenly over the round's 120 street minutes,** however many agents there are: about one every 3 minutes in a town of 45 agents, 10 a minute in a town of 1,200. The round ends when its 120 minutes are up.
+- **The queue has four parts, always in this order:** businesses, home buildings, households, the town. Businesses go in supply-chain order (one that makes what others use goes before them). Households go in a repeatable shuffle (by id and round number), so none is always first at the shops. A business's output is on sale from its review until its next one, and in this order every household shops exactly once in that time. One shuffle of everything would let a shop meet no customers in one round and two rounds' worth in the next.
 - **The result never depends on the street clock.** Running a round's queue in one go (as tests do) gives exactly the same town as spreading it over 120 street minutes.
 - **Trips never move money.** A person walking to the grocery illustrates the household's purchases; the purchase happens in the household's review.
 
@@ -141,6 +142,7 @@ Exactly four things:
 ### 3.5 The trip table
 - Per person: home, workplace and opening hours, and their household's usual places with visits per round by purpose.
 - Per pair of businesses, and per gateway (section 6): units shipped per round, turned into truck trips per street day by a truck's load.
+- Each agent's review writes its own rows, so the table is always up to date and nothing rebuilds it whole.
 
 ### 3.6 The map can grow
 The owner wants cities to be able to outgrow 128×128 tiles (1.28 km square), and chose chunks (18 Dec): land comes in 128×128 pieces, and a town gains more as it grows. How it gains one (bought from the town fund, or earned as a milestone) is decided at stage 11. The six rules below are the plan author's way of making sure nothing built earlier blocks it.
@@ -151,7 +153,7 @@ The owner wants cities to be able to outgrow 128×128 tiles (1.28 km square), an
   1. Never write 128 and never assume the map is square. Read the size from the map.
   2. A tile is named by its `x` and `y`, which never change when land is added. Anything kept between rounds or saved stores `x` and `y`, never an array index (an index such as `y * map.width + x` changes when the width does).
   3. A gateway is where a road crosses the edge of the town's land, not the edge of an array. When land is added beyond it, the gateway moves out with the road.
-  4. Nothing is sized as "one whole-map array per building". Today `src/engine/world/routes.js` keeps a distance field over the whole map for each destination: 16,384 numbers each at 128×128, 262,144 each at 512×512. Routing over the lane graph replaces it in stage 5; new code doesn't copy the pattern.
+  4. Nothing is sized as "one whole-map array per building". Today `src/engine/world/routes.js` keeps a distance field over the whole map for each destination: 16,384 numbers each at 128×128, 262,144 each at 512×512. That is fine for the small towns of stage 1 and far too big for 5,000 people or a larger map. So stage 2 replaces it with a road graph (`world/roadgraph.js`: junctions and the stretches of road between them), which gives routes, free-flow times and whether a place can be reached. Stage 4 builds the traffic network from that same road graph, so the tiles are read in one place. New code doesn't copy the old pattern.
   5. The traffic network builder can rebuild just the tiles that changed (build mode needs this too), and names lanes and junctions from tile `x` and `y`.
   6. Drawing covers only the tiles in view (already true in `src/ui/map.js`).
 - **Not before stage 11:** adding chunks, terrain for new land, and the performance work for a large map. Stage 3 includes one test on a larger non-square map (256×128) to keep rule 1 honest.
@@ -292,7 +294,7 @@ The player gains finer control as the town grows, through buildings.
 
 ## 8. Stages
 
-- Stage 4 touches only new files, apart from adding one tab to the page, and can be done any time after stage 1.
+- Stage 4 touches only new files, apart from adding one tab to the page, and can be done any time after stage 2 (its tile builder reads the road graph that stage 2 adds).
 - Stage 12 needs only stage 5.
 - Stage 6 needs stage 3. Stage 7 needs stages 1 and 3. Neither needs the traffic stages, so both can be done before stages 4 and 5 if the owner prefers.
 - There is one optional side task outside the stages: restyling the page with the owner's component library, rkui (`docs/stages/side-task-rkui.md`). Nothing depends on it. It is a side experiment to try in parallel, in its own git worktree, any time after stage 1.
@@ -300,7 +302,7 @@ The player gains finer control as the town grows, through buildings.
 | Stage | What | Done when |
 |---|---|---|
 | **1. The round economy** | Reviews and the queue, run headless. The economy cut down as in section 4. Gateways with wide bands and truck limits as plain numbers. The page still loads, without moving people. | Riverside runs 500 rounds headless in a few seconds; money is conserved; local prices sit inside the band; `src/engine/economy/` is under about 5,000 lines. |
-| **2. The street day** | The street clock, the queue spread over it, the trip table, people's typical day with today's simple walkers, trucks for per-round flows, travel messages. A card for a person; an evening and night tint. | A day can be watched; a shop opening or a price change shows up within a few minutes of play at 1×. |
+| **2. The street day** | The street clock, the queue spread over it, the trip table, people's typical day with today's simple walkers, trucks for per-round flows, travel messages. A road graph in place of the whole-map route fields. A card for a person; an evening and night tint. | A day can be watched; a shop opening or a price change shows up within a few minutes of play at 1×. |
 | **3. Build mode and zoning** | Build mode with draft and commit (section 7.2). Roads, bulldozer, zones, the empty-map start, a simple treasury, overlays, a "what the town wants" panel. Save and load. Legacy screens removed. | From an empty map the player can grow a village of about 100 people, and can go broke by overbuilding roads. |
 | **4. Traffic lab** | The lane engine of section 5 in a Traffic lab tab, with test networks, the drive and walk graphs, and the builder from tiles. | A grid with stop signs and signals runs an hour of movement time without a deadlock; clicking a car gives its reason; the speed figures are met. |
 | **5. Traffic in town** | The lab's engine replaces the simple walkers. Trucks, then cars (which vanish at their destination and need no fuel for now). Measured travel messages. Road types and junction controls in build mode. A traffic overlay. | A jam at the road out lowers exports, and the player can fix it with a road change. A 5,000-person town holds 3×. |
@@ -329,7 +331,7 @@ The player gains finer control as the town grows, through buildings.
    - No many-seed balance sweeps, and no tuning for a town that stays steady with nobody playing.
 5. **Scope.** A stage builds what its document lists. An idea outside it goes into the stage's "Found along the way" list for the owner; it is not built.
 6. **Questions.** If a mechanic isn't settled by this plan or the stage document, ask the owner, with 2–4 options, the recommendation first, and worked numbers.
-7. **Finish.** Update the stage's state in the table at the top of this plan, update `DESIGN.md` Part 2 for what changed, and write a short "How to play-test" note at the end of the stage document. The owner plays the build before the next stage starts, and from stage 3 on answers the three play-test questions in section 10.
+7. **Finish.** Update the stage's state in the table at the top of this plan, update `DESIGN.md` Part 2 for what changed, and write a short "How to play-test" note at the end of the stage document. From stage 3 on, if the stage added to or changed what a town's state holds, raise the save format number. The owner plays the build before the next stage starts, and from stage 3 on answers the three play-test questions in section 10.
 
 **House rules for the code** (the owner's standing preferences):
 - Plain JS. `function` declarations, full names (single letters only for loop counters, comparators and x/y/w/h), one statement per line, JSDoc on every function, no clever idioms.
@@ -370,7 +372,7 @@ The player gains finer control as the town grows, through buildings.
 **Tools that are not tests.**
 - **The fingerprint** (`npm run fingerprint`) hashes a town's whole state. Its only use is to show that a refactor changed no behaviour. After a rule change it is expected to differ; reset the baseline in the same commit and say why. A matching fingerprint is never evidence that a rule is right.
 - **The report** (`tests/report.js`, from stage 1) prints a town's figures for a person to read. It never passes or fails.
-- **The speed measure** (`tests/big-town.js`) builds a large synthetic town to time the code. Its town isn't meant to be healthy.
+- **The speed measure** (`tests/big-town.js`, with its town builder in `src/engine/synthetic-town.js`) builds a large synthetic town to time the code. Its town isn't meant to be healthy.
 
 **Changing numbers.**
 - Starting numbers in the stage documents are first guesses.
@@ -381,6 +383,67 @@ The player gains finer control as the town grows, through buildings.
 1. Was there a decision worth making every few minutes?
 2. When something went wrong, could the cause be found from the map and the cards?
 3. Did what the player did change how the town turned out?
+
+---
+
+## 11. Carrying on from the existing code
+
+**The approach.** This is not a rewrite. Work continues on the code at the tag, about 26,500 lines under `src/`. Each stage changes that code in place and leaves a working build. Most of the foundation is kept as it is; the economy's scheduling and its minute-level machinery are what get replaced.
+
+- **Stage 1 is the only large cut.** It builds the four review files beside the old code out of existing functions (the stage document names each function to reuse and each to drop), switches the town over to them in one task, and deletes the old files in the same stage. Nothing old is left running beside the new.
+- **Later stages add to a working game.** Stage 2 cuts down two traffic files that stage 5 then replaces, and swaps the whole-map route fields for a road graph; the rest is new files plus additions to the page.
+- **An older commit is a reference, not a base.** Commit `63c66b2` (the end of the earlier Phase 1) has a simple day step, with `shopping.js` at 853 lines and `households.js` at 328. Read it for the simple shape of a function (`git show 63c66b2:src/engine/economy/shopping.js`); don't check it out or copy files from it, because the catalogue, needs and building files have moved on since.
+
+**What each existing file becomes.** Line counts are at the tag.
+
+| File | Lines | What happens | Stage |
+|---|---|---|---|
+| `src/engine/core/config.js` | 862 | Kept. Loses the settings that are deleted; gains the new ones. | 1 |
+| `src/engine/core/entities.js` | 271 | Kept. A household loses its pantry, a home its per-flat condition; the town becomes an entity with cash for the treasury. | 1, 3 |
+| `src/engine/core/ledger.js` | 320 | Kept. `pay()` stays the only place money moves. The 30-day averages become averages over 8 rounds. | 1 |
+| `src/engine/core/queries.js` | 577 | Kept. Helpers that rescan every node are replaced by indexes kept up to date (the scale rule in section 9). | 1 |
+| `src/engine/core/util.js` | 179 | Kept. | |
+| `src/engine/town.js` | 718 | Kept: `createTown`, `newPerson`, `updateCulture`. Sets up rounds in place of the clock, and hands the economy its free-flow travel estimate. | 1 |
+| `src/engine/clock.js`, `day.js` | 810 | Deleted. Replaced by `round.js` (stage 1) and `street.js` (stage 2). | 1 |
+| `src/engine/index.js` | 48 | Kept. It re-exports everything, so update it whenever a file is added or deleted. | every |
+| `economy/business.js` | 1,119 | Hiring, layoffs, closing, opening and pausing are reused in `business-review.js`; raises, poaching and counter-offers go. | 1 |
+| `economy/households.js` | 1,255 | Job search, moving, leaving and arrivals are reused in `household-review.js` and `town-review.js`; pantry and errand code goes. | 1 |
+| `economy/shopping.js` | 1,155 | The planner is reused, running once per round. | 1 |
+| `economy/production.js` | 1,056 | Recipes, inputs and utilities are reused; making now happens once per round. | 1 |
+| `economy/needs.js` | 1,034 | Kept. Stage 7 changes how a person's wants are chosen. | 1, 7 |
+| `economy/pricing.js` | 406 | Kept and reused. | 1 |
+| `economy/choice.js`, `inventory.js` | 524 | Kept. | |
+| `economy/homes.js` | 577 | Rewritten around one condition per building (about 200 lines). | 1 |
+| `economy/market.js` | 159 | Rewritten for gateways. | 1 |
+| `economy/history.js` | 206 | Kept: the money check and the charts' history. The price board's history goes with the price board. | 1, 3 |
+| `economy/actions.js` | 290 | Kept. The shocks become world events with a debug trigger; "open a business" and "build homes" become debug actions. The scenario tests use these actions. | 1, 3 |
+| `economy/people.js` | 1,226 | Deleted: it is each person's decisions through the day. If the trip table needs `shiftOf` (a person's shift from their line's hours), move that one function. | 1 |
+| `economy/errands.js`, `events.js`, `making.js`, `deliveries.js`, `cover.js` | 2,420 | Deleted. | 1 |
+| `traffic/trips.js`, `movement.js` | 1,074 | Left unused in stage 1, cut down to simple movers in stage 2, replaced by the lane engine in stage 5. | 1, 2, 5 |
+| `world/space.js` | 471 | Kept. Gains zones, road building and demolition. | 3 |
+| `world/routes.js` | 351 | Used as it is in stage 1, for the economy's free-flow travel estimate. In stage 2 a road graph (`world/roadgraph.js`) takes over routes and travel times and the whole-map distance fields are deleted; finding a building's entrance moves into the new file. | 1, 2 |
+| `src/config-files.js`, `engine-node.js`, `node-config.js` | 104 | Kept. New config files (`traffic.jsonc`, `construction.jsonc`) are added to the loader. Tests import the engine through `engine-node.js`. | 4, 6 |
+| `src/ui/main.js` | 289 | Kept. The frame loop drives reviews (stage 1), then `advanceStreet` (stage 2). | 1, 2 |
+| `src/ui/map.js` | 1,615 | Kept. Movers come out in stage 1 and back in stage 2; ghosts and overlays in stage 3; lanes and vehicles in stage 5; building sites in stage 6; level badges in stage 7. | 1 to 7 |
+| `src/ui/inspector.js` | 3,126 | Kept, much shorter after stage 1 removes the rows for deleted state. Each later stage adds its rows. | 1 to 7 |
+| `src/ui/panels.js` | 1,172 | Kept in part: the charts, the news and the recipe book stay; the price board goes; "All the numbers" moves to the debug panel. | 3 |
+| `src/ui/controls.js` | 607 | Kept. Speed buttons change in stage 2; the tool palette becomes build mode in stage 3. | 2, 3 |
+| `src/ui/graph.js`, `relations.js` | 786 | Kept (the owner is keeping the Economy graph tab). Fed from each round's flows instead of van shipments. | 1 |
+| `src/ui/tabs.js`, `src/shell.html` | 727 | Kept. Tabs change in stage 3; the Traffic lab tab is added in stage 4. | 3, 4 |
+| `src/ui/card.js`, `format.js`, `canvas-kit.js`, `state.js`, `selection.js` | 1,027 | Kept. | |
+| `tests/` | 4,510 | See stage 1, task 8: which suites are deleted, adapted and added. The town builder inside `tests/big-town.js` moves to `src/engine/synthetic-town.js`. | 1 |
+| `config/` | | See "Config changes" in stage 1; later stages add to it. | 1 on |
+
+**How a new session gets to know the code.**
+1. Run `npm test` and `npm run smoke` before changing anything, so the starting point is known to be green.
+2. Read `src/engine/index.js` (everything the engine exports) and the top comment of each file the stage's tasks name; every file starts with a one-paragraph description.
+3. For how a mechanism works today, read its section of `DESIGN.md` Part 2. It describes the code at the tag, including the parts this plan removes.
+
+**Rules for changing existing code.**
+- Move a working function in preference to rewriting it. When a function is rewritten, say why in the commit.
+- Before deleting a file, search for what imports it (`src/engine/index.js` re-exports everything, and the page reads many engine functions directly).
+- Delete old code in the stage that replaces it. Don't leave a switched-off copy.
+- When behaviour is meant to stay the same, prove it with the fingerprint (section 10). When it is meant to change, say so and reset the baseline.
 
 ---
 
@@ -507,7 +570,9 @@ These were decided before this plan and are not changed by it.
 | Design choice | Where | Confirmed at |
 |---|---|---|
 | A round takes 120 street minutes (12 per street day) | 3.2 | follows from the owner's pace and speed answers; a setting |
-| The queue in a restrained form: one thread, no queue-jumping, wages collected at the household's own review | 3.3 | stage 1, question 3 |
+| The queue in a restrained form: one thread, no queue-jumping, wages collected at the household's own review; four parts in a fixed order (businesses, home buildings, households, the town) | 3.3 | stage 1, question 3 |
+| A road graph in the world engine from stage 2, in place of the whole-map route fields; the traffic network is built from it | 3.6 | follows from the scale decision; the owner can change it at stage 2 |
+| Vehicles and walkers are saved with the town, so a loaded town carries on exactly | stage 5 | stage 5, question 3 |
 | The replacements for removed rules: one wage rule, one price rule, a fixed stock target, one condition per building | 4 | stage 1, question 3 |
 | Gateway numbers; trucks per round; the price of a truckload of local haulage; power and water not using trucks | 6 | stage 1, question 1 |
 | Road types (street, one-way, avenue, highway), three junction controls, the Intelligent Driver Model | 5 | stage 4, question 4 |

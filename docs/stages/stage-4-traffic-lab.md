@@ -1,6 +1,6 @@
 # Stage 4: the traffic lab
 
-Read `docs/plan-game-first.md` first (section 5 especially). This document is the task list for stage 4. It can be done before, after or alongside stage 3, because it touches only new files apart from adding one tab to the page.
+Read `docs/plan-game-first.md` first (section 5 especially). This document is the task list for stage 4. It needs stage 2, whose road graph its tile builder reads. It can be done before, after or alongside stage 3, because it touches only new files apart from adding one tab to the page.
 
 **Goal.** Build the real traffic engine on its own, with its own tab on the page for testing and debugging, before it is joined to the town in stage 5: lanes, junctions, car-following, junction controls, walkers on pavements, and a reason stored for every stopped vehicle.
 
@@ -15,7 +15,7 @@ Read `docs/plan-game-first.md` first (section 5 especially). This document is th
 1. **Driving side.** Recommendation: drive on the right (the Python project the ideas come from does).
 2. **Turning across oncoming traffic at a signal.** The simple version gives turns their own protected phase, so no driver judges a gap. Gap-judging ("permissive") turns are more realistic and harder. Recommendation: protected only, for now.
 3. **Do walkers stop cars?** Recommendation: yes at signals (a walk phase) and at stop signs (a car waits for a walker on the crossing); nowhere else in this stage.
-4. **The list of parts.** The owner asked for lanes, pavements and traffic lights; the rest is the plan author's choice. Confirm: four road types (street, one-way street, avenue two tiles wide, highway); three junction controls (priority, all-way stop, signal); the Intelligent Driver Model for following; no lane changing in this stage.
+4. **The list of parts.** The owner asked for lanes, pavements and traffic lights; the rest is the plan author's choice. Confirm: four road types (street, one-way street, avenue two tiles wide, highway); three junction controls (priority, all-way stop, signal); the Intelligent Driver Model for following; no lane changing in this stage. A road two tiles wide needs a pairing rule (two side-by-side avenue tiles are one road, not a row of junctions), which stage 5 adds to the road graph and the tile builder when road types reach the town. The cheaper alternative keeps every road one tile wide and gives the avenue narrower lanes. Recommendation: two tiles, so a wide road costs land.
 
 ---
 
@@ -35,7 +35,7 @@ All distances are metres, all times seconds. The engine steps in fixed steps of 
 - The network is never changed while running. A road edit builds a new network, and vehicles are re-placed by lane id and distance where the lane survives.
 
 ### Builders
-- **`builder-tiles.js`:** from a grid of road tiles (each with a road type) to a network. A run of road tiles with no branch is one link. A tile with three or four road neighbours is a junction. A dead end is a turnaround. A road tile on the grid's edge is a **terminal**: vehicles appear and disappear there. Lanes and junctions are named from their tiles' `x` and `y`, and the builder can rebuild only a rectangle of changed tiles, leaving the rest of the network and the vehicles on it alone (plan, section 3.6; build mode and a growing map both need it).
+- **`builder-tiles.js`:** from the world's road graph (stage 2: junctions, and links as runs of road tiles) to a network. It doesn't read tiles itself, so what counts as a junction is decided in one place. Each link of the road graph becomes one traffic link with its lanes and pavements. Each junction becomes a junction with its connections. A dead end is a turnaround. A junction where a road leaves the town's land is a **terminal**: vehicles appear and disappear there. In this stage every road it builds from tiles is a street, one tile wide; the other road types exist only in `builder-test.js` until stage 5 puts road types on tiles. Lanes and junctions are named from their tiles' `x` and `y`, and the builder can rebuild only a rectangle of changed tiles, leaving the rest of the network and the vehicles on it alone (plan, section 3.6; build mode and a growing map both need it).
 - **`builder-test.js`:** small hand-made networks: one all-way stop; a T-junction with priority; a signalled cross; a 4×4 grid; an avenue meeting a street.
 - Road types: `street` (one lane each way, 30 km/h), `oneWay`, `avenue` (two lanes each way, two tiles wide, 50 km/h), `highway` (two lanes each way, no pavements, 80 km/h). In this stage vehicles stay in the lane their route needs from the start of a link; there is no lane changing.
 

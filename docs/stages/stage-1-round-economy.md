@@ -27,7 +27,7 @@ Don't ask these again; build them. The plan's appendix "Who decided what" has th
 
 1. **Gateway numbers.** Approve or change the starting numbers in "Gateways" below: haulage per unit at the gateway, truck loads, trucks per round, and the price of a truckload of local haulage ($2.40).
 2. **Attitudes drifting over time** (`updateCulture` in `src/engine/town.js`, run about every 7 days today). Recommendation: keep it unchanged, every 7 rounds.
-3. **The remaining design choices in the plan's appendix "Who decided what"** that this stage builds: the queue in its restrained form (one thread, no queue-jumping, wages collected at the household's own review), and the replacements for the removed rules (one wage rule, one price rule, a fixed stock target, one condition per building). Read them to the owner and confirm each, or note the change.
+3. **The remaining design choices in the plan's appendix "Who decided what"** that this stage builds: the queue in its restrained form (one thread, no queue-jumping, wages collected at the household's own review, four parts in a fixed order), and the replacements for the removed rules (one wage rule, one price rule, a fixed stock target, one condition per building). Read them to the owner and confirm each, or note the change.
 
 ---
 
@@ -36,7 +36,13 @@ Don't ask these again; build them. The plan's appendix "Who decided what" has th
 ### The round and the queue (`src/engine/round.js`, new)
 - `town.round` counts rounds from 0. It replaces `town.day` and `town.clock`.
 - The agents to review are: every household, every open business, every home building, and the town itself.
-- At the start of a round the queue is built: all agent ids, sorted by a hash of (id, round number, town seed). The town's own review is always last.
+- At the start of a round the queue is built in four parts, always in this order:
+  1. open businesses, in supply-chain order: a business goes after every business that makes something it uses. The order comes from the recipes, worked out once (a good made from nothing local is step 0, a good made from it is step 1, and so on; two goods that need each other are ordered by name). Businesses on the same step are sorted by a hash of (id, round number, town seed);
+  2. home buildings, by id;
+  3. households, sorted by a hash of (id, round number, town seed), so none is always first at the shops;
+  4. the town.
+- Why parts and not one shuffle: a business's output is on sale from its review until its next one. In parts, every household shops exactly once in that time, and a business buying from another finds this round's output. In one shuffle a shop could meet no households in one round and all of them twice in the next.
+- An agent that has gone by the time its turn comes (a household that left, a business that closed) is skipped.
 - Headless, a new round starts as soon as the queue empties. On the page (stage 2) a round always lasts `economy.roundStreetMinutes`, however few agents there are.
 - `runReviews(town, count)` runs the next `count` reviews, starting a new round when the queue is empty. `runRound(town)` runs to the end of the current round. Both must give the same town for the same total.
 - An agent created mid-round (a newcomer, a new business) joins the queue from the next round.
@@ -54,7 +60,7 @@ Each is one function in its own file under `src/engine/economy/`. The steps are 
 7. Decide: look for work or a better job; move home; leave town.
 
 **Business** (`business-review.js`):
-1. Close the books on the round just ended: units sold, customers turned away, profit; update the moving averages. Unsold services are lost; unsold goods stay in stock. Inputs bought and not yet used count as stock at cost, not as a cost of the round (without this a business that stocks up looks loss-making and lays off staff).
+1. Close the books on the round just ended: units sold, customers turned away, profit; update the moving averages. Unsold services are lost; unsold goods stay in stock. Inputs bought and not yet used count as stock at cost, not as a cost of the round (without this a business that stocks up looks loss-making and lays off staff). A line that can export then sells what the town left unsold to a gateway at the export price, while that price covers a unit's inputs (today's rule, in `exportOutput`): as many truckloads as the gateway has left this round, the exporter paying local haulage. The rest stays in stock.
 2. Set each line's price and wage (one rule each; see the plan's section 4).
 3. Hire or lay off; pause or resume a line.
 4. Buy inputs for the coming round: each line's planned use, plus a top-up to its `stockRounds` target, from the best-value source (a local seller's stock, or a gateway). What arrives = ordered × the delivery share from "Travel"; the buyer pays now for what arrives, plus local haulage (one flat price per truckload, bought from the outside world), and units that didn't get through stay with the seller.
@@ -72,19 +78,19 @@ Each is one function in its own file under `src/engine/economy/`. The steps are 
 2. Newcomers arrive for open jobs with a free home.
 3. New businesses open by the existing entry rules.
 4. Record history. Run the money check.
-5. Rebuild the trip table (see below).
 
 ### Travel (`src/engine/economy/travel.js`, new)
 - A **travel message** is `{kind, who, from, to, purpose, minutes, gotThrough}`, where `kind` is `'trip'` or `'delivery'`. Messages are appended to `town.travelInbox[agentId]`.
-- A review folds its inbox into smoothed figures kept on the agent, then empties it.
-- The economy reads travel only through this file: `tripMinutes(town, household, placeId)`, `commuteMinutes(town, person)`, `deliveryShare(town, sellerId, buyerId)`, `deliveryMinutes(town, sellerId, buyerId)`.
-- With no messages yet, each falls back to a free-flow estimate. The estimate is a function handed to the economy by `town.js` (which may import `world/routes.js`); the economy must not import the world or traffic engines.
+- A review folds its inbox into smoothed figures kept on the agent, then empties it. Each message moves its figure by `figure + share × (reading − figure)` (a new setting, `travel.smoothingShare`, start at 0.3). A reading equal to the figure therefore leaves it exactly unchanged; stage 2's fingerprint test relies on that.
+- The economy reads travel only through this file: `tripMinutes(town, household, placeId)`, `commuteMinutes(town, person)`, `deliveryShare(town, sellerId, buyerId)`, `deliveryMinutes(town, sellerId, buyerId)`. The last is for cards only: haulage is a flat price, so no rule reads delivery minutes.
+- With no messages yet, each falls back to a free-flow estimate. The estimate is a function handed to the economy by `town.js` (which may import `world/routes.js`, and hands over its `walkMinutes`); the economy must not import the world or traffic engines. The synthetic towns of the speed measure hand over a straight-line estimate instead, because the route code keeps a whole-map array per destination and that is too big for them until stage 2 replaces it (plan, section 3.6, rule 4).
 - In this stage no messages are written, so every figure is the free-flow one and every delivery share is 1.
 - **Unreachable.** If the free-flow estimate finds no route, the place is unreachable: it is not an option for shopping, a worker there adds nothing, and its delivery share is 0. This needs no messages, so it works headless; stage 3's cut-off buildings rely on it.
 
 ### The trip table (`src/engine/economy/trip-table.js`, new)
 - `town.tripTable.people[personId] = {home, work: {place, line, hours}, visits: [{place, purpose, perRound}]}`.
-- `town.tripTable.freight = [{from, to, good, unitsPerRound}]`, from the last few rounds' purchases between businesses and gateways.
+- `town.tripTable.freight[businessId] = [{from, to, good, unitsPerRound}]`: that business's deliveries in and its exports out, averaged over its last few rounds.
+- Each review writes its own rows: a household's review writes its members' rows after its decisions (step 7), and a business's review writes its freight rows after buying inputs (step 4). `leaveTown` and `closeBusiness` remove theirs. Nothing rebuilds the whole table, which keeps to the rule that no review scans every agent.
 - Data only in this stage; stage 2 reads it.
 
 ### Gateways (`src/engine/economy/market.js`, rewritten)
@@ -101,7 +107,7 @@ Each is one function in its own file under `src/engine/economy/`. The steps are 
 
 - A gateway moves at most `trucksPerRound` truckloads a round, imports and exports together (start at 8). Orders past that are not filled this round.
 - Power and water still come through the network from outside at the outside price plus a fixed premium; they don't use trucks.
-- **Local haulage** is a new service good (unit: truckload; never stored), sold by the outside world at `world.localHaulagePrice` (start at $2.40). Every delivery between two businesses, or between a business and a gateway, buys `ceil(units ÷ truck load)` truckloads of it, whatever the distance. A local business may sell it one day (plan, Later).
+- **Local haulage** is a new service good (unit: truckload; never stored), sold by the outside world at `world.localHaulagePrice` (start at $2.40). Every delivery between two businesses, or between a business and a gateway, buys `ceil(units ÷ truck load)` truckloads of it, whatever the distance. A truck load is a property of the good (the table above), the same inside town as through a gateway. A local business may sell it one day (plan, Later).
 - Only businesses trade through a gateway.
 - Remove `world.haulage` (the flat 10%), and `world.depth` with `tradePull`.
 
@@ -118,7 +124,7 @@ Each is one function in its own file under `src/engine/economy/`. The steps are 
 
 Do them in order. Tasks 3–6 can't run a whole town until task 7 joins them, so test each with small hand-built towns.
 
-1. **(lead) Branch and skeleton.** Create `game-first` from `phase2-people`. Add `src/engine/round.js` with the queue and four empty review functions. Add `tests/round.js`: the queue's order is repeatable; `runReviews` in chunks equals `runRound`.
+1. **(lead) Branch and skeleton.** Read the plan's section 11 (what happens to each existing file). Create `game-first` from `phase2-people`. Run `npm test` and `npm run smoke` first and note the result, so the starting point is known. Add `src/engine/round.js` with the queue and four empty review functions. Add `tests/round.js`: the queue's order is repeatable; `runReviews` in chunks equals `runRound`.
 2. **(lead) Travel and trip-table shapes.** Add `economy/travel.js` and `economy/trip-table.js` with the functions above and tests for folding messages and the free-flow fallback.
 3. **Household review.** Build `household-review.js` from the reusable parts of `households.js`, `shopping.js` and `needs.js`.
    - Reuse: `drawPersonWants`, `personAmounts`, `scoreMetNeed`, `wellbeingParts` (`needs.js`); `shopOptions`, `shoppingBudget`, `planShopping`, `buyOption` (`shopping.js`); `lookForWork`, `takeJob`, `moveHome`, `leaveTown`, `reconsiderShops`, `reconsiderJob`, `reconsiderHome` (`households.js`); `choose`, `appeal` (`choice.js`).
@@ -127,12 +133,13 @@ Do them in order. Tasks 3–6 can't run a whole town until task 7 joins them, so
 4. **Business review.** Build `business-review.js` from `business.js`, `production.js` and `pricing.js`.
    - Reuse: `setPrice`, `unitCost`, `expectedProfit` (`pricing.js`); `considerHiring`, `considerLayoff`, `considerClosing`, `pauseLine`, `considerResuming`, `closeBusiness`, `openBusiness` (`business.js`); `fillIngredients`, `buyRecipe`, `settleUtilities`, `exportOutput` (`production.js`); all of `inventory.js`.
    - Drop: `considerRaise`, `staffHardToReplace`, `livingWageFloor`, poaching, `making.js` (production through hours), `deliveries.js`, `cover.js`.
+   - Carry over before deleting: `deliveries.js` holds the rule that a starting town's lines begin part stocked with their inputs. Keep it, in rounds: each line of a starting town begins with its `stockRounds` of inputs and one round of output on sale, so round 0 isn't a famine.
 5. **Home review.** Rewrite `homes.js` around one condition per building (about 200 lines). Drop per-unit condition, `drawOutsideLandlordMonth`, `repairValue`'s payback rule.
 6. **Town review and gateways.** Build `town-review.js` from `arrivals` (`households.js`), `openNewBusinesses` (`business.js`), `updateWorld` (`market.js`) and `recordHistory`. Rewrite `market.js` for gateways.
-7. **(lead) Switch over.** Point `createTown` and `src/engine/index.js` at the new files. Delete `clock.js`, `day.js`, `economy/people.js`, `errands.js`, `events.js`, `making.js`, `deliveries.js`, `cover.js`. Leave `traffic/movement.js`, `traffic/trips.js` and `world/routes.js` in the tree but not exported; stage 2 reworks them. Apply the config changes. Run Riverside and Millbrook for 500 rounds and fix what breaks. Make sure no review scans every agent in town: where today's helpers rescan all nodes (`households()`, `staffOf()`, `vacancies()`, `occupants()`, `freeHomes()` and the like), keep an index up to date instead.
+7. **(lead) Switch over.** Point `createTown` and `src/engine/index.js` at the new files. Delete `clock.js`, `day.js`, `economy/people.js`, `errands.js`, `events.js`, `making.js`, `deliveries.js`, `cover.js`. Leave `traffic/movement.js` and `traffic/trips.js` in the tree but not exported; stage 2 reworks them. `world/routes.js` stays in use for the free-flow estimate, through `town.js` only: `choice.js` and `shopping.js` import its `walkMinutes` themselves today and must stop. Apply the config changes. Run Riverside and Millbrook for 500 rounds and fix what breaks. Make sure no review scans every agent in town: where today's helpers rescan all nodes (`households()`, `staffOf()`, `vacancies()`, `occupants()`, `freeHomes()` and the like), keep an index up to date instead.
 8. **(parallel) Tests,** written as the plan's section 10 describes: each checks that a rule does what it says, never that a town stays steady.
    - Delete `tests/traffic.js`, `clock.js`, `people.js`, `events.js`, `vans.js`, `balance.js` and the `balance-*.txt` files, and remove the `balance` script from `package.json`. `tests/needs.js` and `tests/buildings.js` each compare today's code with a saved older version in `tests/reference/` (proof that a past refactor changed nothing); remove those comparisons, keep their other checks, then delete `tests/reference/`.
-   - Adapt `scenarios.js` (it stays the money check under each scenario; shorten its 720-day runs to 200 rounds), `space.js`, `needs.js`, `units.js`, `inventory.js`, `buildings.js`. Adapt `big-town.js` to rounds and keep it as the speed measure; stage 2 uses it. It must be able to build synthetic towns of 1,000, 5,000 and 20,000 people.
+   - Adapt `scenarios.js` (it stays the money check under each scenario; shorten its 720-day runs to 200 rounds), `space.js`, `needs.js`, `units.js`, `inventory.js`, `buildings.js`. Adapt `big-town.js` to rounds and keep it as the speed measure. Move the part that builds its town into `src/engine/synthetic-town.js`, so stage 2 can load the same town on the page. It must build towns of 1,000, 5,000 and 20,000 people, each on a map of its own sized to fit (today it fills Riverside's 128×128 map, which can't hold 20,000 people).
    - Add `tests/gateways.js` (band prices, truck limit) and `tests/households.js` (one wage per member per round across a job change; rent never becomes debt).
    - Add `tests/rules.js`: one rule test for each rule in "What each review does" above, each in a small hand-built town. At least: the wage rule raises an offer while a job stays open and cuts it while the line loses money; the price rule goes up when sold out and down when under-used; a business in debt can close and one with cash can't; a sold-out seller sends the buyer to the next option and counts them as turned away; a home whose owner can't pay upkeep loses condition and one whose owner can doesn't; a newcomer arrives only when there is both an open job and a free home.
    - Add `tests/invariants.js`, run over 200 rounds of each starting town on one seed: money conserved every round, whole units, no `NaN` or negative stock, the same seed gives the same town.
