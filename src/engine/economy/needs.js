@@ -1,6 +1,6 @@
 // needs.js: What people and homes need and want, read from config/needs.jsonc: the mix of households (singles and
 // couples), each need (what counts towards it, how much, how it's valued, what it feeds, and whether it is each
-// person's or the home's), people's traits and attitudes (each person's own), and the rules that turn them into today's
+// person's or the home's), people's traits and attitudes (each person's own), and the rules that turn them into this round's
 // wants.
 //
 // A household is the economic unit (one purse, one home, one decision-maker), but needs belong to people: each person
@@ -17,10 +17,10 @@
 //
 // Words used below:
 //   need      one entry of NEEDS: its config entry plus key, buying ('home', 'utility' or 'shop') and goods (counted)
-//   want      one entry (row) of todaysWants(): {key, need, person, rowKey, on, strength, amount, rate}, one personal
+//   want      one entry (row) of this roundsWants(): {key, need, person, rowKey, on, strength, amount, rate}, one personal
 //             need as it is for one person (key: the need's key; person: the person's id; rowKey: both, unique);
-//             amount is per the need's period and rate a day. drawTodaysWants() turns the rates into today's wants in
-//             whole units (a need's amount is a rate: coffee 1.3 a day is 1 cup and a 30% chance of a 2nd).
+//             amount is per the need's period and rate a round. drawTodaysWants() turns the rates into this round's wants in
+//             whole units (a need's amount is a rate: coffee 1.3 a round is 1 cup and a 30% chance of a 2nd).
 
 import {
   BUSINESS_TYPES, GOODS, HOME_TYPES, NEEDS_CONFIG, QUALITY_KEYS, RECIPES, isLocalOnly, isUtilityGood, lineAdds,
@@ -536,7 +536,7 @@ export function periodDays(need) {
  * @param {object} unitSpec - the unit's entry in its home file (config/buildings)
  * @param {string} quality - the unit's quality now
  * @param {string} name - what the need takes from it, e.g. 'power'
- * @returns {number} the amount a day
+ * @returns {number} the amount a round
  */
 function unitAmount(unitSpec, quality, name) {
   return unitSpec[name][quality];
@@ -548,7 +548,7 @@ function unitAmount(unitSpec, quality, name) {
  *
  * @param {object} unitSpec - the unit's entry in its home file (config/buildings)
  * @param {string} quality - the quality, e.g. 'standard'
- * @returns {Object<string, number>} the amount a day, by need key (only those needs)
+ * @returns {Object<string, number>} the amount a round, by need key (only those needs)
  */
 export function unitSpecAmounts(unitSpec, quality) {
   const amounts = {};
@@ -567,7 +567,7 @@ export function unitSpecAmounts(unitSpec, quality) {
  *
  * @param {Home} home - a home building
  * @param {HomeUnit} unit - one of its units
- * @returns {Object<string, number>} the amount a day, by need key (only those needs)
+ * @returns {Object<string, number>} the amount a round, by need key (only those needs)
  */
 export function homeAmounts(home, unit) {
   return unitSpecAmounts(unitSpecOf(home, unit), unit.quality);
@@ -670,10 +670,10 @@ export function homeNeedAmounts(home, unit) {
 
 /**
  * The rates of a household's wants: for each of its people in turn, each need bought in the planner, with its amount for
- * that person per its period (and as a rate a day). What they actually want today is drawn from these
+ * that person per its period (and as a rate a round). What they actually want this round is drawn from these
  * (drawTodaysWants). Needs without an unlock are always on; the rest unlock and grow, person by person:
- *   a need becomes POSSIBLE for a person once the household has lived here afterDays, earns at least minIncome a day
- *   (30-day average), and the always-on needs on the levels below are met: units had ÷ wanted ≥ levelsMetAt, smoothed
+ *   a need becomes POSSIBLE for a person once the household has lived here afterRounds, earns at least minIncome a round
+ *   (8-round average), and the always-on needs on the levels below are met: units had ÷ wanted ≥ levelsMetAt, smoothed
  *   and averaged over its people (level 0 by basic wellbeing). It then stays possible for that person (this records
  *   the unlock day on the person).
  *   Its STRENGTH starts at exposure.start (people in starting households: 1) and grows by exposure.perUnit for each
@@ -685,7 +685,7 @@ export function homeNeedAmounts(home, unit) {
  * @returns {Array<{key: string, need: object, person: string, rowKey: string, on: boolean, strength: number,
  *   amount: number, rate: number}>} one row per person and need bought in the planner, person by person and in need
  *   order: the need's key and definition, the person's id, the row's own key (person and need), whether it's
- *   unlocked, its strength, its amount per its period (0 when off) and that as a rate a day
+ *   unlocked, its strength, its amount per its period (0 when off) and that as a rate a round
  */
 export function todaysWants(town, household) {
   const levelFill = Object.entries(household.levelFill || {});
@@ -726,7 +726,7 @@ export function todaysWants(town, household) {
 }
 
 /**
- * The key of one person's row for one need (in todaysWants and everything keyed by row).
+ * The key of one person's row for one need (in this roundsWants and everything keyed by row).
  *
  * @param {string} personId - the person's id
  * @param {string} needKey - the need's key
@@ -754,24 +754,24 @@ export function wholeFromRate(rate, rng) {
 }
 
 /**
- * Draws one person's wants for today, in whole units, from their rates a day (needs.jsonc amounts are rates: a weekly
+ * Draws one person's wants for this round, in whole units, from their rates a round (needs.jsonc amounts are rates: a weekly
  * amount is spread over its 7 days). Each need is drawn once, in need order, except that a need worked out from others
  * waits for them: a share (each cuisine) is drawn after its base need (meals out), and if the shares drawn come to more
  * than the base drawn, the extra is dropped at random, a unit at a time; one need less another (home cooking) is
  * worked out from their draws.
  *
- * @param {Object<string, number>} rates - the person's rate a day for each need bought in the planner, by need key
+ * @param {Object<string, number>} rates - the person's rate a round for each need bought in the planner, by need key
  * @param {function(): number} rng - random numbers in [0, 1)
- * @returns {Object<string, number>} today's whole amount of each, by need key
+ * @returns {Object<string, number>} this round's whole amount of each, by need key
  */
 function drawPersonWants(rates, rng) {
   const drawn = {};
 
   /**
-   * Draws (or works out) one need's amount today, once, with those it depends on first.
+   * Draws (or works out) one need's amount this round, once, with those it depends on first.
    *
    * @param {string} key - the need's key
-   * @returns {number} today's whole amount
+   * @returns {number} this round's whole amount
    */
   function draw(key) {
     if (key in drawn) {
@@ -823,15 +823,15 @@ function drawPersonWants(rates, rng) {
 }
 
 /**
- * What a household's people want today, in whole units: each person's wants drawn from their rates (the rows of
- * todaysWants), once a day per person, in member order, from the town's random numbers. The draw is kept on the
- * person (wantsToday, wantsDay), so asking again the same day gives the same wants and draws nothing more. Every row
- * is then a day's want: a weekly want missed today doesn't carry over.
+ * What a household's people want this round, in whole units: each person's wants drawn from their rates (the rows of
+ * this roundsWants), once a round per person, in member order, from the town's random numbers. The draw is kept on the
+ * person (wantsToday, wantsRound), so asking again the same round gives the same wants and draws nothing more. Every row
+ * is then a round's want: a weekly want missed this round doesn't carry over.
  *
  * @param {Town} town - the simulation state
  * @param {object} household - the household
- * @param {Array<object>} rates - its rows from todaysWants()
- * @returns {Array<object>} the same rows with amount = today's whole amount (rate and the rest kept)
+ * @param {Array<object>} rates - its rows from this roundsWants()
+ * @returns {Array<object>} the same rows with amount = this round's whole amount (rate and the rest kept)
  */
 export function drawTodaysWants(town, household, rates) {
   for (const personId of household.members) {
@@ -859,13 +859,13 @@ export function drawTodaysWants(town, household, rates) {
 }
 
 /**
- * A need's points today and the most they could be: weight × amount × curve(got ÷ amount), and weight × amount, where
- * amount is today's (a day's draw, so a weekly need's too). Needs without a weight score nothing.
+ * A need's points this round and the most they could be: weight × amount × curve(got ÷ amount), and weight × amount, where
+ * amount is this round's (a round's draw, so a weekly need's too). Needs without a weight score nothing.
  *
  * @param {object} need - one of NEEDS
- * @param {number} amount - today's amount
+ * @param {number} amount - this round's amount
  * @param {number} got - quality-weighted units counted towards it
- * @returns {{points: number, max: number}} today's points and the most they could be
+ * @returns {{points: number, max: number}} this round's points and the most they could be
  */
 export function needPoints(need, amount, got) {
   if (typeof need.weight !== 'number') {
@@ -884,7 +884,7 @@ export function needPoints(need, amount, got) {
  * quality-weighted worth against the amount.
  *
  * @param {object} need - one of NEEDS (met at home or by a utility)
- * @param {number} amount - its amount today
+ * @param {number} amount - its amount this round
  * @param {{units: number, level: number}} met - what was had: units, and their worth (units × quality)
  * @returns {object} the same fields as a scored want (key, label, level, per, feeds, buying, on, strength, unlocked,
  *   amount, got, n, quality, points, max, why)
@@ -912,7 +912,7 @@ export function basicLevel(scored) {
 }
 
 /**
- * Basic wellbeing and contentment from a day's scored needs: basic = the average fill of the needs that feed it;
+ * Basic wellbeing and contentment from a round's scored needs: basic = the average fill of the needs that feed it;
  * contentment = the points of the needs that feed it ÷ the most they could be (1 if they could be none).
  *
  * @param {Array<object>} scored - every need, scored, in order
@@ -972,7 +972,7 @@ export function countsInWords(need) {
 }
 
 /**
- * How much of a need a person (or a home) wants, in plain words, e.g. "their liking for coffee × 2 a day".
+ * How much of a need a person (or a home) wants, in plain words, e.g. "their liking for coffee × 2 a round".
  *
  * @param {object} need - one of NEEDS
  * @returns {string} the amount's rule, with its period

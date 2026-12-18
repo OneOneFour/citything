@@ -28,7 +28,7 @@ export const HOME_TYPES = CONFIG.buildings.homes;
 export const QUALITIES = ECONOMY.qualities;
 
 // --- recipes
-// A recipe in the config is a batch: 'labour' worker-days and 'inputs' make 'output' units (1 if not given), e.g. one
+// A recipe in the config is a batch: 'labour' worker-rounds and 'inputs' make 'output' units (1 if not given), e.g. one
 // worker's day. The simulation works per unit, so each batch is divided through; the batch itself is kept
 // (recipe.batch) for display.
 // An input with a quality lists an amount per quality, e.g. "produce": {"standard": 6, "good": 4}; each is an
@@ -706,14 +706,14 @@ export function isExporter(node) {
   return node.kind === 'firm' && Boolean(node.recipeKey) && canExport(productOf(node), node.quality);
 }
 
-// --- a worker's speed is simply their wellbeing: at 86% wellbeing they get 86% of a worker-day's work done
+// --- a worker's speed is simply their wellbeing: at 86% wellbeing they get 86% of a worker-round's work done
 export const STARTING_WELLBEING = 0.85;                   // a starting household's wellbeing
 
 /**
  * How fast a worker works: simply their wellbeing.
  *
  * @param {number} wellbeing - the worker's wellbeing, 0 to 1
- * @returns {number} the share of a worker-day's work they get done in a day
+ * @returns {number} the share of a worker-round's work they get done in a round
  */
 export function staffSpeed(wellbeing) {
   return wellbeing;
@@ -721,7 +721,7 @@ export function staffSpeed(wellbeing) {
 
 // --- EFFICIENCY = staff wellbeing (their speed) × the input quality factor (inputYield). Every input of the recipe,
 // labour included, is divided by it. There are no economies of scale for now.
-// --- CAPS: each production line has a crew cap (the most staff it hires) and an output cap (the most it makes a day),
+// --- CAPS: each production line has a crew cap (the most staff it hires) and an output cap (the most it makes a round),
 // both set in the business catalogue.
 
 /**

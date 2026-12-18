@@ -18,7 +18,7 @@ import { expectedWage } from './business.js';
 
 /**
  * Unit cost, worked out the same way for every seller: labour per unit (worker-rounds ÷ efficiency, at the wage), and
- * every other input per unit at today's prices ÷ its efficiency; for a home, a unit's share of its building's upkeep a
+ * every other input per unit at this round's prices ÷ its efficiency; for a home, a unit's share of its building's upkeep a
  * round. Also records the seller's worker-rounds per unit (wdpu).
  *
  * @param {Town} town - the simulation state

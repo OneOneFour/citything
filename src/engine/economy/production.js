@@ -122,7 +122,7 @@ export function labourCostAtFullEfficiency(line, recipe) {
 
 /**
  * The cost of a recipe's inputs other than local materials (utilities and qualityless imports), per unit of output at
- * 100% efficiency, at today's prices.
+ * 100% efficiency, at this round's prices.
  *
  * @param {Town} town - the simulation state
  * @param {object} recipe - the recipe

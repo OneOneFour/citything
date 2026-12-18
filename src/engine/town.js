@@ -66,7 +66,7 @@ export function createTown(seed, townKey) {
 
   /**
    * Add a node to the town, made from a plain description ({kind, ...}), giving it an id (unless it has one) and the
-   * fields every node has: cash, today's flows, their averages and a decision log.
+   * fields every node has: cash, this round's flows, their averages and a decision log.
    *
    * @param {object} description - the node's fields, including kind ('person', 'household', 'firm', 'residence' or
    *   'world')
@@ -268,7 +268,7 @@ function routePlace(town, id) {
 const STARTING_UTILITY_DEMAND_PER_HOUSEHOLD_USE = 1.6;
 
 /**
- * The starting town's first guess at how much of each utility it uses a day, before it has used any: what its
+ * The starting town's first guess at how much of each utility it uses a round, before it has used any: what its
  * households' homes use (bedrooms × the amount for each home's quality), and as much again × 0.6 for its businesses.
  * Sets town.svcDemand; from the first day on it follows what is actually bought.
  *
@@ -565,7 +565,7 @@ export function newCulture() {
  * The outside culture's slow random walk over some days at once (it is one of the tendencies, run about weekly by
  * the clock): each item drifts randomly and is pulled back towards its base. The drift and pull in needs.jsonc are a
  * day's, so a step of several days drifts by √days as much (a random walk's spread) and is pulled back by what that
- * many days' pulls add up to; one day's step is exactly a day's drift and pull.
+ * many rounds' pulls add up to; one round's step is exactly a round's drift and pull.
  *
  * @param {Town} town - the simulation state
  * @param {number} [days] - how many days the step covers (1 if not given)
@@ -698,10 +698,10 @@ export function householdName(members) {
 
 /**
  * Add a new person to the town, in a household, with their own attitudes (drawn beforehand: see newHousehold). They
- * draw their traits (needs.jsonc: how many portions they eat a day, how many of them they eat out, how much they value
+ * draw their traits (needs.jsonc: how many portions they eat a round, how many of them they eat out, how much they value
  * money) in order; a trait drawn with a chance uses their own attitudes. Each person keeps their own needs' state:
  * what they've unlocked (unlocked: the day, by need key), how strongly they want each (strength), what they want
- * today (wantsToday, drawn once a day: see drawTodaysWants in needs.js, on day wantsDay), and their wellbeing and
+ * this round (wantsToday, drawn once a round: see drawTodaysWants in needs.js, in round wantsRound), and their wellbeing and
  * contentment. They also draw how many days of each stockpiled good they like to keep at home (stockpiles, step 2c-4a:
  * see households.js, stockpiles at home), which sets a run's target when they do the shopping.
  *

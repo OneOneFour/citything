@@ -7,7 +7,7 @@
 // wellbeing.
 //
 // A business runs one or more PRODUCTION LINES (ProductionLine): each makes one product by one recipe, with its own staff, wage,
-// price, capacity and daily tallies. The business holds what the lines share: one till (cash), one owner, one quality,
+// price, capacity and tallies for the round. The business holds what the lines share: one till (cash), one owner, one quality,
 // open or closed together, its place on the map and its decision log. A line is not a node of the town (it isn't in
 // town.nodes), but it is in town.byId under its own id ('n12:kitchen'), so jobs, payments and sales can name it; its
 // shared fields read and write the business's (FORWARDED_TO_BUSINESS).
@@ -145,12 +145,12 @@ export class Business extends Entity {
 /**
  * A production line inside a business: one recipe (its recipeKey, adds: the properties it adds to what it makes, such
  * as a cuisine, with addsKey naming them, and profile: its set-up from the business catalogue), its own staff
- * (people whose job is its id), wage, price, capacity and today's tallies. Lines of one business hire, set wages
+ * (people whose job is its id), wage, price, capacity and this round's tallies. Lines of one business hire, set wages
  * and set prices separately, but share the business's till, owner, quality and open/closed state
  * (FORWARDED_TO_BUSINESS). A line that let its last worker go while losing money is paused: it doesn't hire
  * until one worker would pay for themselves again.
  *
- * Its own money tallies (paidInT and paidOutT: what it was paid and what it paid today) give its profit. Dividends,
+ * Its own money tallies (paidInT and paidOutT: what it was paid and what it paid this round) give its profit. Dividends,
  * investment and debts go to and from the business, never a line, so they never touch a line's tallies.
  */
 export class ProductionLine extends Tracked {

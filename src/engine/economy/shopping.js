@@ -1,5 +1,5 @@
 // shopping.js: What households buy day to day (food, coffee: every need met in shops, see needs.js): the options on
-// sale, the budget, the value-per-dollar planner, shopping, and today's points need by need. A household plans and pays
+// sale, the budget, the value-per-dollar planner, shopping, and this round's points need by need. A household plans and pays
 // as one, but every unit it buys is for one of its people and counts only towards that person's needs.
 
 import { SETTINGS, satisfaction } from '../core/config.js';
@@ -16,17 +16,17 @@ import { isOpen } from '../core/queries.js';
 //   a bag of groceries   food + homeCooked             a meal   food + eatenOut, plus its kitchen's cuisine
 //   a cup of coffee      coffee                        (from a café's coffee bar, a production line of its own)
 // Each NEED in needs.jsonc counts units with its tag, of its good or with its property, each scaled by the quality's
-// satisfaction q (config qualities), e.g. "3 portions a day", "1 meal out a day", "a coffee a day", "Asian food 2 a
+// satisfaction q (config qualities), e.g. "3 portions a round", "1 meal out a round", "a coffee a round", "Asian food 2 a
 // week". A need's value = weight × amount × curve(fill), where fill = (quality-weighted units got) ÷ amount, capped at
 // 1, and curve(x) = (1 − e^(−c·x)) ÷ (1 − e^(−c)) flattens as the need fills (c = its curve; c ≈ 0 is a straight
 // line). So the first of two portions is worth more than the second, and Poor Asian (q 0.6) beats no Asian.
-// A need's amount is a rate, and what each person wants today is drawn from it in whole units (drawTodaysWants in
-// needs.js): coffee 1.3 a day is 1 cup and a 30% chance of a 2nd, Asian food 2 a week a 2 ÷ 7 chance of a meal today.
+// A need's amount is a rate, and what each person wants this round is drawn from it in whole units (drawTodaysWants in
+// needs.js): coffee 1.3 a round is 1 cup and a 30% chance of a 2nd, Asian food 2 a week a 2 ÷ 7 chance of a meal this round.
 // The planner plans, and the round is scored, on the round's draw; a weekly want missed this round doesn't carry over.
 //
 // Words used below:
 //   want, row     one entry of drawTodaysWants() (needs.js): {key, need, person, rowKey, on, strength, amount, rate},
-//                 one person's need today (amount: today's whole units; rate: a day)
+//                 one person's need this round (amount: this round's whole units; rate: a round)
 //   choice        an option bought for one person: what a unit of it adds goes to that person's rows only
 //   option        one way to buy something this round, from shopOptions(): a good at a quality, with the properties
 //                 its maker added, from one place in town
@@ -38,7 +38,7 @@ import { isOpen } from '../core/queries.js';
  * The must-meet need an option fills a slot of: the first must-meet need (in order) it counts towards.
  *
  * @param {object} option - an option, from shopOptions()
- * @param {Array<object>} wants - today's wants, from todaysWants() (in need order for each person)
+ * @param {Array<object>} wants - this round's wants, from this roundsWants() (in need order for each person)
  * @returns {string|null} the need's key, or null for an extra
  */
 export function slotNeedOf(option, wants) {
@@ -97,8 +97,8 @@ export function shopOptions(town, household, estimating) {
  * @param {Town} town - the simulation state
  * @param {object} household - the household
  * @param {object} home - the household's home (its unit's rent counts if it's rented)
- * @param {Array<object>} wants - today's wants, from todaysWants()
- * @param {Array<object>} options - today's options, from shopOptions()
+ * @param {Array<object>} wants - this round's wants, from this roundsWants()
+ * @param {Array<object>} options - this round's options, from shopOptions()
  * @param {Array<{good: string, amount: number}>} utilities - the utilities it buys each round, and how much of each
  * @returns {{total: number, basic: number, basicByPerson: Object<string, number>, fromIncome: number,
  *   fromSavings: number, fixed: number}} the budget and its parts; basic = the must-meet wants met the cheapest way
@@ -159,9 +159,9 @@ export function shoppingBudget(town, household, home, wants, options, utilities)
 // rows, so a change is costed row by row, by working out only the rows it touches, without making it.)
 
 /**
- * Plans what a household buys today, for each of its people, by the greedy rule above.
+ * Plans what a household buys this round, for each of its people, by the greedy rule above.
  *
- * @param {Array<object>} wants - today's wants (rows, one per person and need), from todaysWants()
+ * @param {Array<object>} wants - this round's wants (rows, one per person and need), from this roundsWants()
  * @param {Object<string, number>} had - quality-weighted units already counted towards each row, by row key
  * @param {Array<object>} options - the options to choose from, from shopOptions()
  * @param {Object<string, number>} mustMeetLeft - units still to buy of each must-meet row, by row key
@@ -541,7 +541,7 @@ export function planShopping(wants, had, options, mustMeetLeft, budget, moneyVal
 
 /**
  * The least value an extra dollar must buy for this household to pay it: its moneyValue trait (its people's average,
- * at $100 a day of income: one purse, one value of money), scaled by 100 ÷ its income, so a richer household upgrades
+ * at $100 a round of income: one purse, one value of money), scaled by 100 ÷ its income, so a richer household upgrades
  * more readily and a poorer one less.
  *
  * @param {object} household - the household
@@ -552,9 +552,9 @@ export function moneyValueToday(household) {
 }
 
 /**
- * The units of each must-meet row a household has still to buy at the start of the day: all of today's amount.
+ * The units of each must-meet row a household has still to buy at the start of the round: all of this round's amount.
  *
- * @param {Array<object>} wants - today's wants, from todaysWants()
+ * @param {Array<object>} wants - this round's wants, from this roundsWants()
  * @returns {Object<string, number>} units, by row key (must-meet rows only)
  */
 export function mustMeetAmounts(wants) {
@@ -634,12 +634,12 @@ export function handOutToItems(basket, option, units, items) {
 }
 
 /**
- * Who went without part of a must-meet need today, and why: one entry for each person short of one (with less than
+ * Who went without part of a must-meet need this round, and why: one entry for each person short of one (with less than
  * 95% of it, the same line as the ✗ in the household panel), in the order the rows come.
  *
- * @param {Array<object>} wants - today's rows, from todaysWants()
+ * @param {Array<object>} wants - this round's rows, from this roundsWants()
  * @param {Object<string, number>} mustMeetGot - units bought towards each must-meet row, by row key
- * @param {Array<object>} scored - today's scored rows, from scoreWants() (their why)
+ * @param {Array<object>} scored - this round's scored rows, from scoreWants() (their why)
  * @returns {Array<{person: string, need: string, got: number, amount: number, why: string}>} the person's id, the
  *   need's key, the units they got and wanted, and why: 'money ran short', 'sold out' or 'nobody sells it'
  */
@@ -669,17 +669,17 @@ export function wentWithoutOf(wants, mustMeetGot, scored) {
 }
 
 /**
- * Today's points, row by row (each person's needs), for wellbeing and the household panel: got, amount, ✓/✗ and the
+ * This round's points, row by row (each person's needs), for wellbeing and the household panel: got, amount, ✓/✗ and the
  * one-line why not.
  *
  * @param {Town} town - the simulation state
- * @param {Array<object>} wants - today's rows, from todaysWants()
+ * @param {Array<object>} wants - this round's rows, from this roundsWants()
  * @param {Object<string, number>} had - quality-weighted units counted towards each row, by row key
  * @param {Object<string, number>} counted - units counted towards each row whatever their quality, by row key
- * @param {Array<object>} options - today's options, from shopOptions()
+ * @param {Array<object>} options - this round's options, from shopOptions()
  * @param {Object<string, boolean>} turnedAway - option keys whose usual place turned them away this round
  * @returns {Array<object>} one entry per row, in order: key (the need's), person (the person's id), rowKey, label,
- *   level, per, feeds, buying, on, strength, unlocked, amount (today's draw), rate (a day), got, n, quality, points,
+ *   level, per, feeds, buying, on, strength, unlocked, amount (this round's draw), rate (a round), got, n, quality, points,
  *   max and why
  */
 export function scoreWants(town, wants, had, counted, options, turnedAway) {

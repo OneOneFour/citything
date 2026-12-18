@@ -5045,7 +5045,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     const capital = business.openingCost;
     const what = `making ${typeMakesLabel(type, business.quality)}`;
-    const plan = `Expected ${expectedSalesText(estimate)}, $${Math.round(estimate.profit)} a day after costs`;
+    const plan = `Expected ${expectedSalesText(estimate)}, $${Math.round(estimate.profit)} a round after costs`;
     const investor = localInvestor(town, capital * SETTINGS.entry.localInvestorWealthMultiple);
     if (investor) {
       spend(town, investor, business.id, capital, "investment");

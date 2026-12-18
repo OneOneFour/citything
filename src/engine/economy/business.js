@@ -29,7 +29,7 @@ import { wealth } from '../core/queries.js';
  * The typical (median) wage a worker in town earns, or null if nobody works here (worked out once a round).
  *
  * @param {Town} town - the simulation state
- * @returns {number|null} the median daily wage over every worker (each person with a job), in $, or null if nobody
+ * @returns {number|null} the median wage a round over every worker (each person with a job), in $, or null if nobody
  *   works here
  */
 export function typicalWage(town) {
@@ -51,7 +51,7 @@ export function typicalWage(town) {
  *
  * @param {Town} town - the simulation state
  * @param {number} education - the education level (0 = no qualifications)
- * @returns {number|null} the median daily wage over those workers, in $, or null if there are none
+ * @returns {number|null} the median wage a round over those workers, in $, or null if there are none
  */
 export function medianWage(town, education) {
   return roundCached(town, 'medianWage|' + education, function () {
@@ -124,7 +124,7 @@ function setFirstOffer(town, line) {
  *
  * @param {Town} town - the simulation state
  * @param {object} profile - the line's set-up from the business catalogue; its baseWage is the fallback
- * @returns {number} the expected daily wage, in $
+ * @returns {number} the expected wage a round, in $
  */
 export function expectedWage(town, profile) {
   return typicalWage(town) ?? profile.baseWage;
@@ -143,7 +143,7 @@ export function roundForText(x) {
 
 /**
  * The most a production line will pay each worker: (1 − keepShare) of what each brings in, so it keeps a margin for bad
- * days. What they bring in = what it expects to sell a day × its margin before wages, shared over the staff it wants.
+ * days. What they bring in = what it expects to sell a round × its margin before wages, shared over the staff it wants.
  * An exporter can sell everything they make (at the export price). A line selling in town sells only what its
  * customers want (served + sold out); a new one goes by the demand it expected when it opened until it has
  * averagingRounds of its own figures.
@@ -305,7 +305,7 @@ function considerHiring(town, line, staff) {
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line deciding
- * @param {Array<Person>} staff - its staff today
+ * @param {Array<Person>} staff - its staff this round
  * @returns {string|null} the reason, for its decision log, or null if it should keep everyone
  */
 function reasonToMakeLess(town, line, staff) {
@@ -328,12 +328,12 @@ function reasonToMakeLess(town, line, staff) {
 }
 
 /**
- * Let the most recently listed worker go: they lose the job, the line wants one fewer, and they leave today's staff
- * list, so the rest of today's decisions (and the status line) count only the staff who are left.
+ * Let the most recently listed worker go: they lose the job, the line wants one fewer, and they leave this round's staff
+ * list, so the rest of this round's decisions (and the status line) count only the staff who are left.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line employing them
- * @param {Array<Person>} staff - today's staff list for this line; edited in place
+ * @param {Array<Person>} staff - this round's staff list for this line; edited in place
  * @returns {Person} the worker who was let go
  */
 function letLastWorkerGo(town, line, staff) {
@@ -350,7 +350,7 @@ function letLastWorkerGo(town, line, staff) {
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line deciding
- * @param {Array<Person>} staff - its staff today; the worker let go is removed from the end
+ * @param {Array<Person>} staff - its staff this round; the worker let go is removed from the end
  * @returns {void}
  */
 function considerMakingLess(town, line, staff) {
@@ -581,7 +581,7 @@ export function openNewBusinesses(town) {
     openWhereNoneSold(town, good);
   }
   for (const type of SELF_OPENING_TYPES) {
-    // a kind that would sell a needed good nobody sells is left to openWhereNoneSold today
+    // a kind that would sell a needed good nobody sells is left to openWhereNoneSold this round
     if (typeProducts(type).some(good => unsold.includes(good))) continue;
     const existing = businesses(town).filter(business => business.open && business.type === type);
     openWhereSoldOut(town, type, existing);
@@ -697,7 +697,7 @@ export function expectedSalesText(estimate) {
  *
  * @param {Town} town - the simulation state
  * @param {string} type - the kind of business (its catalogue entry's fills names the need)
- * @returns {string|null} the reason, or null if it fills no need or nobody wants it today
+ * @returns {string|null} the reason, or null if it fills no need or nobody wants it this round
  */
 export function wantReason(town, type) {
   const wantKey = BUSINESS_TYPES[type].fills;
@@ -796,7 +796,7 @@ export function openBusiness(town, type, why, quality) {
 
   const capital = business.openingCost;
   const what = `making ${typeMakesLabel(type, business.quality)}`;
-  const plan = `Expected ${expectedSalesText(estimate)}, $${Math.round(estimate.profit)} a day after costs`;
+  const plan = `Expected ${expectedSalesText(estimate)}, $${Math.round(estimate.profit)} a round after costs`;
   const investor = localInvestor(town, capital * SETTINGS.entry.localInvestorWealthMultiple);
   if (investor) {
     spend(town, investor, business.id, capital, 'investment');
