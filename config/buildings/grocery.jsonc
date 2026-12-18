@@ -12,7 +12,7 @@
   "qualities": ["poor", "standard"],
   "lines": [
     {
-      "key": "shop", "label": "Shop floor", "role": "shopAssistant", "recipe": "groceries",
+      "key": "shop", "label": "Shop floor", "role": "shopAssistant", "recipe": "groceries", "stockRounds": 2,
       "maxCrew": 3, "maxOutput": 90, "baseWage": 72, "markup": 0.25,
       "space": 8, "minutesPerCustomer": 3, "hours": [8, 20],
       "storage": {"groceries": 300, "produce": 300}

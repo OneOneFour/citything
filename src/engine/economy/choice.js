@@ -1,47 +1,9 @@
 // choice.js: Choosing a place: appeal (price, quality, taste, how trips there feel), and each household's usual shop
 // or restaurant.
 
-import { BEHAVIOUR, SETTINGS, satisfaction } from '../core/config.js';
-import { isOpen, linesMaking } from '../core/queries.js';
-import { walkMinutes } from '../world/routes.js';
-import { noteChosenPrice } from './events.js';
-
-/**
- * How a trip felt, from 0 to 1 (settings.jsonc travel): e^(−minutes waiting ÷ waitScaleMinutes) × e^(−minutes walking
- * beyond walkFreeMinutes ÷ walkScaleMinutes). A long wait or a long walk makes it very low.
- *
- * @param {number} waited - minutes spent waiting: for room where they were, and in the queue on arrival
- * @param {number} walked - minutes spent walking
- * @returns {number} the trip's satisfaction, 0 to 1
- */
-export function tripSatisfaction(waited, walked) {
-  const travel = BEHAVIOUR.travel;
-  const waitFactor = Math.exp(-Math.max(0, waited) / travel.waitScaleMinutes);
-  const walkFactor = Math.exp(-Math.max(0, walked - travel.walkFreeMinutes) / travel.walkScaleMinutes);
-  return waitFactor * walkFactor;
-}
-
-/**
- * How trips to a place feel to a household: its own running figure for places it has been to (household.tripScore,
- * by business id), otherwise what the walk from home alone would give.
- *
- * @param {Town} town - the simulation state
- * @param {Household} household - the household
- * @param {ProductionLine} line - the place (a business's production line)
- * @returns {number} 0 to 1
- */
-export function placeTripScore(town, household, line) {
-  const placeId = line.business.id;
-  const known = household.tripScore ? household.tripScore[placeId] : undefined;
-  if (known !== undefined) {
-    return known;
-  }
-  const walk = walkMinutes(town, household.home, placeId);
-  if (!Number.isFinite(walk)) {
-    return 0;
-  }
-  return tripSatisfaction(0, walk);
-}
+import { SETTINGS, satisfaction } from '../core/config.js';
+import { isOpen, linesOfKind } from '../core/queries.js';
+import { tripFeel, tripMinutes } from './travel.js';
 
 /**
  * A household's lasting personal taste for a place, drawn the first time it is asked for and kept. It is a Gumbel
@@ -51,13 +13,17 @@ export function placeTripScore(town, household, line) {
  * @param {Town} town - the simulation state
  * @param {Household} household - whose taste
  * @param {Entity|ProductionLine} node - the place: a home, or a business's production line
+ * @param {boolean} [noDraw] - true to draw nothing (another agent estimating): a taste not yet drawn counts as 0
  * @returns {number} the taste, added to the place's appeal for this household
  */
-export function tasteOf(town, household, node) {
+export function tasteOf(town, household, node, noDraw) {
   let placeId = node.id;
   if (node.business) placeId = node.business.id;
   household.tastes = household.tastes || {};
   if (household.tastes[placeId] === undefined) {
+    if (noDraw) {
+      return 0;
+    }
     const gumbel = -Math.log(-Math.log(town.rng() + 1e-9) + 1e-9);
     household.tastes[placeId] = gumbel * SETTINGS.choice.personalTasteSpread;
   }
@@ -72,11 +38,12 @@ export function tasteOf(town, household, node) {
  * @param {Household} household - who is choosing
  * @param {Entity|ProductionLine} node - the place: a home, or a business's production line
  * @param {number} sat - how much of the need one unit meets there (its quality's satisfaction)
- * @param {number} [awayFrac] - the share of recent days the place was sold out when the household came to buy
- * @param {number} [cost] - what it costs, if not its price (a home: rent + bills, see homeCostADay)
+ * @param {number} [awayFrac] - the share of recent rounds the place was sold out when the household came to buy
+ * @param {number} [cost] - what it costs, if not its price (a home: rent + bills, see homeCostARound)
+ * @param {boolean} [noDraw] - true to draw no new taste (another agent estimating)
  * @returns {number} the appeal; higher is better
  */
-export function appeal(town, household, node, sat, awayFrac, cost) {
+export function appeal(town, household, node, sat, awayFrac, cost, noDraw) {
   const choice = SETTINGS.choice;
   let price = node.price;
   if (cost != null) {
@@ -85,11 +52,11 @@ export function appeal(town, household, node, sat, awayFrac, cost) {
   const priceTerm = -choice.priceWeight * Math.log(price);
   const satisfactionTerm = choice.satisfactionWeight * sat;
   const placeTaste = node.taste || 0;
-  const personalTaste = tasteOf(town, household, node);
+  const personalTaste = tasteOf(town, household, node, noDraw);
   const busyTerm = choice.busyWeight * (awayFrac || 0);
   let travelTerm = 0;
   if (node.business && household.home) {
-    travelTerm = BEHAVIOUR.travel.appealWeight * (1 - placeTripScore(town, household, node));
+    travelTerm = SETTINGS.travel.appealWeight * (1 - tripFeel(town, household, node.business.id));
   }
   return priceTerm + satisfactionTerm + placeTaste + personalTaste - busyTerm - travelTerm;
 }
@@ -133,11 +100,12 @@ export function sameKind(line, quality, addsKey) {
  * @param {string|null} quality - e.g. 'good'; null for goods without a quality
  * @param {ProductionLine|null} current - the household's current place, if any
  * @param {string} addsKey - the properties, as their propertiesKey, e.g. 'cuisine=french'; '' for none
+ * @param {boolean} [noDraw] - true to draw no new taste (another agent estimating)
  * @returns {ProductionLine|null} the chosen line, or null if none is open
  */
-export function choose(town, household, good, quality, current, addsKey) {
+export function choose(town, household, good, quality, current, addsKey, noDraw) {
   const key = usualKey(good, quality, addsKey);
-  const options = linesMaking(town, good).filter(line => sameKind(line, quality, addsKey));
+  const options = linesOfKind(town, good, quality, addsKey).filter(line => isReachableFrom(town, household, line));
   if (!options.length) {
     return null;
   }
@@ -151,7 +119,7 @@ export function choose(town, household, good, quality, current, addsKey) {
       awayShare = household.away[key] || 0;
       switchBonus = SETTINGS.choice.switchCost;
     }
-    const lineAppeal = appeal(town, household, line, satisfaction(quality), awayShare) + switchBonus;
+    const lineAppeal = appeal(town, household, line, satisfaction(quality), awayShare, undefined, noDraw) + switchBonus;
     if (lineAppeal > bestAppeal) {
       bestAppeal = lineAppeal;
       best = line;
@@ -180,10 +148,21 @@ export function usualFirm(town, household, good, quality, addsKey) {
   const place = choose(town, household, good, quality, null, addsKey);
   if (place) {
     household.usual[key] = place.id;
-    noteChosenPrice(household, key, place);
   } else {
     household.usual[key] = null;
   }
   household.away[key] = 0;
   return place;
+}
+
+/**
+ * Whether a household can get to a place at all (a place with no route to it is not an option).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @param {ProductionLine} line - the place
+ * @returns {boolean} true if it can be reached
+ */
+export function isReachableFrom(town, household, line) {
+  return Number.isFinite(tripMinutes(town, household, line.business.id));
 }

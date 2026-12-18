@@ -10,16 +10,16 @@ import {
   ATTITUDES, ATTITUDE_KEYS, CULTURE, HOUSEHOLD_KINDS, HOUSEHOLD_MIX, NEEDS, NEED_KEYS, TRAITS, TRAIT_KEYS, UNLOCKING,
   combinedTraits, homeNeedAmounts,
 } from './economy/needs.js';
-import { ProductionLine, TownIndex, makeEntity } from './core/entities.js';
+import { ProductionLine, makeEntity } from './core/entities.js';
+import { TownIndex } from './core/town-index.js';
 import { WORLD_INDEX_NAMES, exportPrice, importPrice } from './economy/market.js';
+import { stockStartingLine, updateUtilityPrices } from './economy/production.js';
 import {
   households, isUtility, linesMaking, log, membersOf, people, productionLines, residences, staffOf, unitOf, vacantUnits,
 } from './core/queries.js';
 import { resetFlows } from './core/ledger.js';
 import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space.js';
 import { estimateCost, unitCost } from './economy/pricing.js';
-import { drawStockpiles, stockNewPantry } from './economy/households.js';
-import { stockNewLine } from './economy/deliveries.js';
 import { newTripTable } from './economy/trip-table.js';
 import { OUTSIDE_PLACE, clockMinutesToTravel, stepsBetween, placeTile } from './world/routes.js';
 
@@ -37,30 +37,23 @@ export function createTown(seed, townKey) {
   const townSeed = seed || 7;
   const rng = makeRng(townSeed);
 
-  const world = { idx: {}, mean: {}, depth: {}, netImports: {} };
+  const world = { idx: {}, mean: {} };
   for (const key of WORLD_INDEX_NAMES) {
     world.idx[key] = 1;
     world.mean[key] = 1;
   }
-  // each run draws how deep each outside market is
-  for (const good in WORLD.depth) {
-    const [low, high] = WORLD.depth[good];
-    world.depth[good] = low + (high - low) * rng();
-    world.netImports[good] = 0;
-  }
 
   const town = {
-    town: townConfig, round: 0, queue: null, gateways: [], day: 0, clock: 0, minuteDone: -1, trafficMinute: -1, seed: townSeed, trafficState: null, tripRequests: [], wakes: new Map(), thinkSoon: [], events: [], eventReviews: [], nodes: [], byId: {}, rng, log: [], culture: newCulture(), transfers: [], goods: [],
-    history: [], nextId: 1, world, worldHist: [], worldToday: { in: {}, out: {} }, priceHist: [], nameUse: {},
-    avail: {}, svcPrice: {}, svcSellers: {}, svcDemand: {}, svcDemandT: {},
+    town: townConfig, round: 0, queue: null, seed: townSeed, gateways: [], nodes: [], byId: {}, rng, log: [],
+    culture: newCulture(), transfers: [], goods: [], lastRoundTransfers: [], lastRoundGoods: [],
+    worldThisRound: { in: {}, out: {} }, utilityBoughtThisRound: {}, history: [], nextId: 1, world, worldHist: [],
+    priceHist: [], nameUse: {}, svcPrice: {}, svcDemand: {},
   };
   for (const utility of UTILITIES) {
-    town.avail[utility] = 1;
     town.svcPrice[utility] = importPrice(town, utility) ?? 2;
-    town.svcSellers[utility] = [];
-    town.svcDemandT[utility] = 0;
   }
   town.index = new TownIndex();
+  town.index.byId = town.byId;
   town.travelInbox = {};
   town.tripTable = newTripTable();
   town.travelEstimate = freeFlowEstimate();
@@ -86,7 +79,7 @@ export function createTown(seed, townKey) {
     node.decisions = [];
     town.nodes.push(node);
     town.byId[node.id] = node;
-    town.index.invalidate();
+    town.index.register(node);
     return node;
   };
   town.add({ id: 'world', kind: 'world', name: 'Outside world', emoji: '🌍', x: 0.93, y: 0.5, cash: Infinity });
@@ -139,7 +132,7 @@ export function createTown(seed, townKey) {
   });
   // the starting town is settled: everyone's needs are full strength
   for (const household of startingHouseholds) {
-    household.since = -UNLOCKING.startingDaysInTown;
+    household.since = -UNLOCKING.startingRoundsInTown;
     for (const person of membersOf(town, household)) {
       for (const key of NEED_KEYS) {
         person.strength[key] = 1;
@@ -178,9 +171,9 @@ export function createTown(seed, townKey) {
   for (const line of productionLines(town)) {
     line.wanted = staffOf(town, line).length;
   }
-  // the starting town's lines hold some of their inputs already, as its households' pantries do
+  // the starting town's lines hold some stock already, so its first round isn't a famine
   for (const line of productionLines(town)) {
-    stockNewLine(town, line);
+    stockStartingLine(town, line);
   }
 
   // opening prices: every line opens at its estimated cost plus markup (a utility's for its share of the town's demand)
@@ -197,6 +190,7 @@ export function createTown(seed, townKey) {
     home.priceLogged = price;
     home.price = price;
   }
+  updateUtilityPrices(town);
   log(town, townConfig.welcome || 'Welcome to town.');
   return town;
 }
@@ -331,7 +325,7 @@ export function addProductionLine(town, business, key, fields) {
   Object.assign(line, fields);
   business.lines.push(line);
   town.byId[line.id] = line;
-  town.index.invalidate();
+  town.index.register(line);
   return line;
 }
 
@@ -406,15 +400,14 @@ export function newBusiness(town, type, options) {
     name: freeBusinessName(town, entry, nameCount),
     emoji: entry.icons[(nameCount - 1) % entry.icons.length],
     open: true, owner: null, openingCost: entry.openingCost,
-    profitEMA: 0, age: 0, openedOnDay: town.day,
+    profitEMA: 0, age: 0, openedOnRound: town.round,
     ...businessOptions, quality, taste,
   });
   for (const lineSetup of entry.lines) {
     addProductionLine(town, business, lineSetup.key, {
       recipeKey: lineSetup.recipe, adds: lineAdds(lineSetup), addsKey: propertiesKey(lineAdds(lineSetup)),
       wanted: 0, price: null, wage: lineSetup.baseWage,
-      profitEMA: 0, revEMA: 0, vacantDays: 0, servedEMA: 0, capEMA: 0, unmetEMA: 0, made: 0,
-      from: [],
+      profitEMA: 0, revEMA: 0, vacantRounds: 0, servedEMA: 0, capEMA: 0, unmetEMA: 0, made: 0, onSale: 0,
       ...lineOptions, profile: lineSetup, speed: 1, eff: 1, qualityF: 1, inputScale: 1,
       priceLogged: lineOptions.price ?? null,
     });
@@ -462,19 +455,17 @@ export function homeQuality(built, condition) {
 }
 
 /**
- * Set each of a home building's units' quality from what the building was built to and the unit's condition (after
- * either changes), and the building's quality: the best of its units'.
+ * Set a home building's quality from what it was built to and its condition (after either changes), and each of its
+ * units' quality to match.
  *
  * @param {Home} home - the home building
  * @returns {void}
  */
 export function setHomeQuality(home) {
-  let best = 0;
+  home.quality = homeQuality(home.built, home.condition);
   for (const unit of home.units) {
-    unit.quality = homeQuality(home.built, unit.condition);
-    best = Math.max(best, qualityIndex(unit.quality));
+    unit.quality = home.quality;
   }
-  home.quality = QUALITY_KEYS[best];
 }
 
 /**
@@ -500,17 +491,14 @@ export function newHome(town, details) {
   const units = [];
   homeType.units.forEach(function (unitKind, kindIndex) {
     for (let copy = 0; copy < unitKind.count; copy++) {
-      units.push({
-        index: units.length, kind: kindIndex, bedrooms: unitKind.bedrooms, pantry: unitKind.pantry,
-        condition: startingCondition, quality: null, upkeepShare: 1,
-      });
+      units.push({ index: units.length, kind: kindIndex, bedrooms: unitKind.bedrooms, quality: null });
     }
   });
   const flat = details.tenure === 'rent';
   const cap = units.length;
   const home = town.add({
     kind: 'residence', built: 'standard', emoji: homeType.icon,
-    ...fields, cap, units, landlord: null, price: null, priceLogged: null,
+    ...fields, cap, units, condition: startingCondition, balance: 0, landlord: null, price: null, priceLogged: null,
     profile: { homes: cap, markup: flat ? HOMES.markupFlat : HOMES.markupHouse },
     profitEMA: 0, servedEMA: 0, capEMA: cap, unmetEMA: 0, revEMA: 0,
   });
@@ -600,7 +588,7 @@ export function updateCulture(town, days) {
 export function residentMeans(town, inLogits) {
   const residents = people(town);
   // the starting town draws from the outside culture
-  if (!residents.length || town.day === 0) return null;
+  if (!residents.length || town.round === 0) return null;
   const means = {};
   for (const key of ATTITUDE_KEYS) {
     let total = 0;
@@ -725,13 +713,10 @@ export function newPerson(town, household, job, attitudes) {
   }
   const person = town.add({
     kind: 'person', name: town.newName(), household: household.id, job, traits, att: attitudes,
-    unlocked: {}, strength: {}, wantsToday: null, wantsDay: -1, wb: STARTING_WELLBEING, contentment: 1,
-    travel: 1, at: null, trip: null, tripSeq: 0, nextThink: null, agenda: null,
-    stockpiles: {},
+    unlocked: {}, strength: {}, wantsToday: null, wantsRound: -1, wb: STARTING_WELLBEING, contentment: 1,
   });
-  person.stockpiles = drawStockpiles(town, person.id);
   if (job) {
-    person.jobSince = town.day;
+    person.jobSince = town.round;
   }
   return person;
 }
@@ -767,9 +752,9 @@ export function newHousehold(town, home, job, cash, makeup, unit) {
     unitIndex = empty[0].index;
   }
   const household = town.add({
-    kind: 'household', makeup: householdMakeup, name: '', cash, home, unit: unitIndex, members: [], usual: {}, away: {}, usedMost: {}, needs: {},
-    pantry: {}, tripScore: {},
-    wb: STARTING_WELLBEING, unempDays: 0, traits: {}, since: town.day, levelFill: {}, contentment: 1,
+    kind: 'household', makeup: householdMakeup, name: '', cash, home, unit: unitIndex, members: [], usual: {}, away: {},
+    usedMost: {}, needs: {}, wb: STARTING_WELLBEING, unempRounds: 0, traits: {}, since: town.round, levelFill: {},
+    contentment: 1,
     incomeEMA: job ? town.byId[job].wage : 0,
   });
   const members = [];
@@ -783,6 +768,5 @@ export function newHousehold(town, home, job, cash, makeup, unit) {
   household.members = members.map(person => person.id);
   household.name = householdName(members);
   household.traits = combinedTraits(members);
-  stockNewPantry(town, household);
   return household;
 }

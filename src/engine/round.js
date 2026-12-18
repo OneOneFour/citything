@@ -257,6 +257,7 @@ export function startRound(town) {
   town.transfers = [];
   town.goods = [];
   town.worldThisRound = { in: {}, out: {} };
+  town.utilityBoughtThisRound = {};
   for (const gateway of town.gateways) {
     gateway.spacesUsed = 0;
   }

@@ -5,15 +5,16 @@
   "label": "Small flats",
   "footprint": [2, 2],
   "icon": "🏘️",
+  // the whole building's upkeep a round, what it costs to build, and a full repair from 0% condition
+  "upkeep":    {"poor": 8.25, "standard": 16.5, "good": 24.75, "enhanced": 33},
+  "buildCost": {"poor": 2400, "standard": 4200, "good": 6600,  "enhanced": 9600},
+  "repairCost": {"poor": 15000, "standard": 15000, "good": 15000, "enhanced": 15000},
   "units": [
     {
-      "count": 4, "bedrooms": 2, "pantry": 15,
-      // power and water a day: 1, 2, 3 and 4 units a bedroom at Poor, Standard, Good and Enhanced (step 2c-4e)
+      "count": 4, "bedrooms": 2,
+      // power and water a round: 1, 2, 3 and 4 units a bedroom at Poor, Standard, Good and Enhanced
       "power":     {"poor": 2,      "standard": 4,     "good": 6,      "enhanced": 8},
-      "water":     {"poor": 2,      "standard": 4,     "good": 6,      "enhanced": 8},
-      "upkeep":    {"poor": 2.0625, "standard": 4.125, "good": 6.1875, "enhanced": 8.25},
-      "buildCost": {"poor": 600,    "standard": 1050,  "good": 1650,   "enhanced": 2400},
-      "repairCost": 3750
+      "water":     {"poor": 2,      "standard": 4,     "good": 6,      "enhanced": 8}
     }
   ]
 }

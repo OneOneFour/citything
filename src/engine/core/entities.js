@@ -12,45 +12,44 @@
 // town.nodes), but it is in town.byId under its own id ('n12:kitchen'), so jobs, payments and sales can name it; its
 // shared fields read and write the business's (FORWARDED_TO_BUSINESS).
 //
-// TRACKED fields are the ones the town's queries depend on (who works where, who lives where, which businesses are open,
-// how many staff each line wants, what it pays, who owns what). Setting one to a new value tells the town's index, which
-// drops its cached query results (queries.js). So queries are computed once per change instead of once per call, and
-// code can simply assign `person.job = line.id`.
+// TRACKED fields are the ones the town's indexes depend on (who works where, who lives where, which businesses are open,
+// how many staff each line wants, who owns what). Setting one to a new value tells the town's index (town-index.js),
+// which updates only what that change touches, so code can simply assign `person.job = line.id`.
 
 /**
  * The whole simulation state for one town, made by createTown() (town.js). Every sim function takes it first.
  *
  * @typedef {object} Town
- * @property {number} day - days since the start: the economy's day (step() counts it)
- * @property {number} clock - game minutes since the start (minute 0 is midnight before the first day; clock.js)
- * @property {number} seed - the seed the town was made with (traffic draws its own random numbers from it)
- * @property {object|null} trafficState - the traffic engine's trips, queues and what's due (traffic/trips.js)
- * @property {Array<object>} tripRequests - trips people have asked for, not yet passed to the traffic (people.js)
- * @property {Map<number, Array<string>>} wakes - who thinks at each fast step (people.js)
+ * @property {number} round - rounds since the start, from 0 (round.js)
+ * @property {object|null} queue - this round's review queue: {round, ids, next} (round.js)
+ * @property {number} seed - the seed the town was made with
+ * @property {Array<object>} gateways - the roads out to the outside world: {id, name, trucksPerRound, spacesUsed}
+ * @property {Object<string, Array<object>>} travelInbox - travel messages waiting for each agent's review (travel.js)
+ * @property {object} tripTable - who goes where and what is shipped where (trip-table.js)
  * @property {function(): number} rng - the town's random numbers in [0, 1); every random draw goes through it
  * @property {Array<Entity>} nodes - every person, household, business, home and the outside world, in the order they
  *   were added
  * @property {Object<string, Entity>} byId - the same nodes by id ('world' is the outside world)
  * @property {TownIndex} index - cached query results (queries.js)
  * @property {function(object): Entity} add - adds a node made from a plain description ({kind, ...})
- * @property {object} world - outside market state: price indices (idx), their levels (mean), depth, netImports
+ * @property {object} world - outside market state: price indices (idx) and their levels (mean)
  * @property {object} culture - the outside culture newcomers' attitudes are drawn from
- * @property {Object<string, number>} avail - share of each utility's demand the town can get today (1 = all)
- * @property {Object<string, number>} svcPrice - today's blended price of each utility (local and imported)
+ * @property {Object<string, number>} svcPrice - each utility's price for planning: the cheapest local seller's, or the
+ *   network's
  * @property {Array<object>} log - the town's event log, newest first
- * @property {Array<object>} transfers - today's payments; goods - today's shipments (for drawing)
- * @property {Array<object>} history - one row a day for the charts
+ * @property {Array<object>} transfers - this round's payments; goods - this round's shipments (for drawing)
+ * @property {Array<object>} history - one row a round for the charts
  * @property {TownMap} map - the map: its tiles, the road to the outside, and which building stands where (space.js)
  */
 
 /** Fields of a node the town's cached queries depend on; setting one to a new value drops the cache. */
-export const TRACKED_FIELDS = ['home', 'unit', 'gone', 'open', 'owner', 'landlord'];
+export const TRACKED_FIELDS = ['home', 'unit', 'gone', 'open', 'owner', 'landlord', 'quality', 'tenure'];
 
 /** Fields of a person the town's cached queries depend on (who works where), on top of TRACKED_FIELDS. */
 export const PERSON_TRACKED_FIELDS = ['job'];
 
-/** Fields of a production line the town's cached queries depend on (vacancies, wages). */
-export const LINE_TRACKED_FIELDS = ['wanted', 'wage'];
+/** Fields of a production line the town's indexes depend on (open jobs). */
+export const LINE_TRACKED_FIELDS = ['wanted'];
 
 /**
  * What nodes and production lines share: a link to the town's query cache, and tracked fields (see defineTrackedFields)
@@ -65,16 +64,17 @@ export class Tracked {
   }
 
   /**
-   * Set a tracked field. A new value drops the town's cached query results.
+   * Set a tracked field. A new value tells the town's index, which updates what depends on it (town-index.js).
    *
    * @param {string} field - a tracked field's name
    * @param {*} value - the new value
    */
   _set(field, value) {
     const storedAs = '_' + field;
-    if (this[storedAs] === value) return;
+    const oldValue = this[storedAs];
+    if (oldValue === value) return;
     this[storedAs] = value;
-    if (this._index) this._index.invalidate();
+    if (this._index) this._index.changed(this, field, oldValue);
   }
 }
 
@@ -106,20 +106,20 @@ defineTrackedFields(Entity.prototype, TRACKED_FIELDS);
 
 /**
  * A household: one or two adults (members: their ids, in order) sharing a budget and a home; it pays for its home's
- * needs and its people's needs (needs.jsonc) each day, as one purse. Its income is the sum of its members' wages. Its
- * traits are its members' combined (combinedTraits in needs.js: only its value of money is used); needs (what its
- * home and utilities gave it today), shopping (today's shopping, with wentWithout: who went without what) and
- * needsToday (every need, scored, its people's rows added up) are filled in each day. wb and contentment are its
- * people's means; levelFill (how well each level of needs is met, smoothed) gates its people's unlocks. unempDays
- * counts the days nobody in it has had a job. kind 'household'.
+ * needs and its people's needs (needs.jsonc) each round, as one purse, at its review (household-review.js). Its income
+ * is its members' wages (incomeEMA: averaged over recent rounds). Its traits are its members' combined (combinedTraits
+ * in needs.js: only its value of money is used); shopping (this round's, with wentWithout: who went without what) and
+ * needsToday (every need, scored, its people's rows added up) are filled in at each review. wb and contentment are its
+ * people's means; levelFill (how well each level of needs is met, smoothed) gates its people's unlocks. unempRounds
+ * counts the rounds nobody in it has had a job. kind 'household'.
  */
 export class Household extends Entity {}
 
 /**
  * A person: an adult in a household (household: its id), with their own traits and attitudes (att) (needs.jsonc,
- * drawn once) and a job (job: a production line's id, or null while looking for work; jobSince: the day they
- * started). Their needs are their own: unlocked (the day each need became possible), strength (how much of each they
- * want, growing as they try it), wantsToday (today's wants in whole units, drawn once a day), needsToday (every need
+ * drawn once) and a job (job: a production line's id, or null while looking for work; jobSince: the round they
+ * started). Their needs are their own: unlocked (the round each need became possible), strength (how much of each they
+ * want, growing as they try it), wantsToday (this round's wants in whole units), needsToday (every need
  * scored for them, the home's included), and their wellbeing (wb, also their work speed) and contentment. A person
  * holds no cash: their wage goes to their household. kind 'person'.
  */
@@ -195,26 +195,22 @@ for (const field of FORWARDED_TO_BUSINESS) {
 }
 
 /**
- * One unit (flat) of a home building: one household's home. Its kind, bedrooms and pantry come from its building's
- * home file (config/buildings); every unit is built to its building's quality (built), but each keeps its own
- * condition, and so its own quality now (homeQuality(built, condition)), and its own share of the day's upkeep paid.
+ * One unit (flat) of a home building: one household's home. Its kind and bedrooms come from its building's home file
+ * (config/buildings); its quality is its building's.
  *
  * @typedef {object} HomeUnit
  * @property {number} index - its place in the building's units, from 0 (shown as "Flat 1" and on)
  * @property {number} kind - which entry of its home file's units it is
  * @property {number} bedrooms - its bedrooms (from its home file)
- * @property {number} pantry - how many bags of groceries its household can keep (from its home file)
- * @property {number} condition - its condition, from 0 to 1
- * @property {string} quality - its quality now
- * @property {number} upkeepShare - the share of its upkeep its owner paid today, 0 to 1
+ * @property {string} quality - its quality now (its building's)
  */
 
 /**
  * A home building (a block of flats, small flats or one house): rented out or lived in by its owner. Its units
- * (HomeUnit) are the homes it holds, one household each (a household's home and unit say where it lives); its built
- * quality is the building's, its condition and quality now each unit's own, and its quality the best of its units'.
- * An outside-owned building also keeps neglected: whether its landlord from out of town is letting it go this month
- * (homes.js, drawn once a month). kind 'residence'.
+ * (HomeUnit) are the homes it holds, one household each (a household's home and unit say where it lives). It is built
+ * to one quality (built) and keeps one condition, from 0 to 1; its quality now drops below what it was built to as its
+ * condition falls (homes.js). An outside-owned building keeps a balance: the rent it has collected less the upkeep and
+ * repairs paid on it, all its outside owner will spend on it. kind 'residence'.
  */
 export class Home extends Entity {}
 
@@ -237,35 +233,4 @@ export function makeEntity(index, props) {
   const entity = new EntityClass(index);
   Object.assign(entity, props);
   return entity;
-}
-
-/**
- * The town's index: cached results of queries over its nodes (queries.js), dropped whenever a node is added or a
- * tracked field changes.
- */
-export class TownIndex {
-  constructor() {
-    this.cache = new Map();
-  }
-
-  /** Drop every cached result. */
-  invalidate() {
-    this.cache.clear();
-  }
-
-  /**
-   * The cached value for a query, computing it if there's none since the last change.
-   *
-   * @param {string} key - names the query, e.g. 'households'
-   * @param {function(): *} compute - works the value out from scratch
-   * @returns {*} the value
-   */
-  get(key, compute) {
-    let value = this.cache.get(key);
-    if (value === undefined) {
-      value = compute();
-      this.cache.set(key, value);
-    }
-    return value;
-  }
 }

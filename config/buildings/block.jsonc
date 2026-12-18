@@ -6,15 +6,16 @@
   "label": "Block of flats",
   "footprint": [3, 3],
   "icon": "🏢",
+  // the whole building's upkeep a round, what it costs to build, and a full repair from 0% condition
+  "upkeep":    {"poor": 11,   "standard": 22,   "good": 33,   "enhanced": 44},
+  "buildCost": {"poor": 3200, "standard": 5600, "good": 8800, "enhanced": 12800},
+  "repairCost": {"poor": 20000, "standard": 20000, "good": 20000, "enhanced": 20000},
   "units": [
     {
-      "count": 8, "bedrooms": 1, "pantry": 12,
-      // power and water a day: 1, 2, 3 and 4 units a bedroom at Poor, Standard, Good and Enhanced (step 2c-4e)
+      "count": 8, "bedrooms": 1,
+      // power and water a round: 1, 2, 3 and 4 units a bedroom at Poor, Standard, Good and Enhanced
       "power":     {"poor": 1,     "standard": 2,    "good": 3,     "enhanced": 4},
-      "water":     {"poor": 1,     "standard": 2,    "good": 3,     "enhanced": 4},
-      "upkeep":    {"poor": 1.375, "standard": 2.75, "good": 4.125, "enhanced": 5.5},
-      "buildCost": {"poor": 400,   "standard": 700,  "good": 1100,  "enhanced": 1600},
-      "repairCost": 2500
+      "water":     {"poor": 1,     "standard": 2,    "good": 3,     "enhanced": 4}
     }
   ]
 }

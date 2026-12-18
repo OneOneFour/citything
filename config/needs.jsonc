@@ -2,7 +2,7 @@
 // traits) and likes (their attitudes).
 // This is JSON with comments (// and /* */) and trailing commas allowed. A new need or want needs no code: add an entry.
 {
-  // HOUSEHOLDS: one or two adults sharing one budget, one home and one stock of groceries; each adult has their own
+  // HOUSEHOLDS: one or two adults sharing one budget and one home; each adult has their own
   // needs, traits and attitudes, and the household spends its one budget on all of them. Each new household (a
   // newcomer, or each household listed in a starting town) draws its kind from this mix: share = its chance, adults =
   // how many adults it has, bedroomsNeeded = the fewest bedrooms a home must have for it to move in (a couple shares one
@@ -15,8 +15,8 @@
     }
   },
 
-  // NEEDS, in order: the order they're counted and shown. Each day a household first has its home (needs metBy "home"),
-  // then buys its utilities (must-meet needs that count a good marked utility in economy.jsonc: that amount each day,
+  // NEEDS, in order: the order they're counted and shown. Each round a household first has its home (needs metBy "home"),
+  // then buys its utilities (must-meet needs that count a good marked utility in economy.jsonc: that amount each round,
   // from local utilities first, then the outside world), then shops for everything else with one planner, for each of
   // its people.
   //
@@ -37,16 +37,16 @@
   //                    {"trait": "portions"}                         one of the person's traits (below)
   //                    {"attitude": "coffee", "max": 2}              their liking (0 to 1) × the most anyone wants
   //                    {"attitude": "french", "shareOf": "eatingOut"} their liking × another need's amount (a weekly share of
-  //                                                                  a daily need counts 7 days of it); the shares of one
+  //                                                                  a per-round need counts 7 rounds of it); the shares of one
   //                                                                  need are scaled down together if they add up to more
-  //                                                                  than it, and must all be per day or all per week
+  //                                                                  than it, and must all be per round or all per week
   //                    {"need": "hunger", "minus": "eatingOut"}      one need's amount less another's (never below 0)
-  //                    {"fromHome": "power"}                         what the home (the household's unit) uses a day at
+  //                    {"fromHome": "power"}                         what the home (the household's unit) uses a round at
   //                                                                  its quality now, as its building's file in
   //                                                                  config/buildings writes it out under that name
   //                  A trait or an attitude is only for a "person" need, fromHome only for a "home" need, and a need
   //                  worked out from others (shareOf, need/minus) is for the same as they are.
-  //   per            "day" or "week" (a weekly need counts the last 7 days)
+  //   per            "round" or "week" (a week is 7 rounds: a weekly amount is spread over 7 rounds)
   //   level          Maslow-style, 1 = survival … 5 = variety: orders the weights and the unlocks. Level 0 is the basics
   //                  a household doesn't shop for (shelter, utilities): for unlocking, level 0 counts as met by basic
   //                  wellbeing as a whole.
@@ -55,41 +55,41 @@
   //   mustMeet       true: met in full first, as cheaply as possible, before any want (and never skipped to save money)
   //   weight, curve  value = weight × amount × curve(fill), where fill = units × quality ÷ amount (capped at 1) and
   //                  curve(x) = (1 − e^(−curve·x)) ÷ (1 − e^(−curve)), which flattens as it fills (curve 0 = a straight
-  //                  line). Daily points = value ÷ the days in its period. Needed by everything bought in the planner
+  //                  line).  Needed by everything bought in the planner
   //                  and everything that feeds contentment.
-  //   unlock         {"afterDays": 30, "minIncome": 60}: possible only after that many days in town, at that income a day
-  //                  or more (30-day average), and with the always-on needs on the levels below met (see unlocking);
+  //   unlock         {"afterRounds": 30, "minIncome": 60}: possible only after that many rounds in town, at that income a
+  //                  round or more (8-round average), and with the always-on needs on the levels below met (see unlocking);
   //                  then it starts weak and grows as it's tried. Only for needs bought in the planner.
   //   metBy          "home": met by the home the household lives in (choosing a home is a decision of its own)
-  //   budgetFloor    for a must-meet need: the day's budget always covers meeting it in full with the cheapest option
+  //   budgetFloor    for a must-meet need: the round's budget always covers meeting it in full with the cheapest option
   //                  that also counts this ({"tag": "homeCooked"}), or with any option if none of those is on sale
   "needs": {
-    "shelter":     {"label": "Shelter",      "for": "home", "icon": "🏠", "counts": {"good": "shelter"}, "amount": 1, "per": "day",
+    "shelter":     {"label": "Shelter",      "for": "home", "icon": "🏠", "counts": {"good": "shelter"}, "amount": 1, "per": "round",
                     "level": 0, "feeds": "basic", "metBy": "home"},
-    // hunger: the person's portions a day, eaten at home or out
-    "hunger":      {"label": "Hunger",       "for": "person", "icon": "🍲", "unit": "portion", "counts": {"tag": "food"}, "amount": {"trait": "portions"}, "per": "day",
+    // hunger: the person's portions a round, eaten at home or out
+    "hunger":      {"label": "Hunger",       "for": "person", "icon": "🍲", "unit": "portion", "counts": {"tag": "food"}, "amount": {"trait": "portions"}, "per": "round",
                     "level": 1, "feeds": "basic", "mustMeet": true, "weight": 1.0, "curve": 0.3, "budgetFloor": {"tag": "homeCooked"}},
-    // power and water: what the household's unit uses a day at its quality now (better homes use more), written out in
+    // power and water: what the household's unit uses a round at its quality now (better homes use more), written out in
     // its building's file (config/buildings), in the small units of economy.jsonc.
     "power":       {"label": "Power",        "for": "home", "icon": "⚡", "counts": {"tag": "power"},
-                    "amount": {"fromHome": "power"}, "per": "day", "level": 0, "feeds": "basic", "mustMeet": true},
+                    "amount": {"fromHome": "power"}, "per": "round", "level": 0, "feeds": "basic", "mustMeet": true},
     "water":       {"label": "Water",        "for": "home", "icon": "💧", "counts": {"tag": "water"},
-                    "amount": {"fromHome": "water"}, "per": "day", "level": 0, "feeds": "basic", "mustMeet": true},
+                    "amount": {"fromHome": "water"}, "per": "round", "level": 0, "feeds": "basic", "mustMeet": true},
     // the portions they don't eat out, cooked at home
-    "homeCooking": {"label": "Home cooking", "for": "person", "icon": "🧺", "counts": {"tag": "homeCooked"}, "amount": {"need": "hunger", "minus": "eatingOut"}, "per": "day",
+    "homeCooking": {"label": "Home cooking", "for": "person", "icon": "🧺", "counts": {"tag": "homeCooked"}, "amount": {"need": "hunger", "minus": "eatingOut"}, "per": "round",
                     "level": 2, "feeds": "contentment", "weight": 0.3, "curve": 1.5},
-    "eatingOut":   {"label": "Meals out",    "for": "person", "icon": "🍽️", "counts": {"tag": "eatenOut"}, "amount": {"trait": "mealsOut"}, "per": "day",
+    "eatingOut":   {"label": "Meals out",    "for": "person", "icon": "🍽️", "counts": {"tag": "eatenOut"}, "amount": {"trait": "mealsOut"}, "per": "round",
                     "level": 3, "feeds": "contentment", "weight": 0.45, "curve": 1.5},
-    "coffee":      {"label": "Coffee",       "for": "person", "icon": "☕", "counts": {"tag": "coffee"}, "amount": {"attitude": "coffee", "max": 2}, "per": "day",
-                    "level": 4, "feeds": "contentment", "weight": 0.5, "curve": 1.5, "unlock": {"afterDays": 30, "minIncome": 60}},
+    "coffee":      {"label": "Coffee",       "for": "person", "icon": "☕", "counts": {"tag": "coffee"}, "amount": {"attitude": "coffee", "max": 2}, "per": "round",
+                    "level": 4, "feeds": "contentment", "weight": 0.5, "curve": 1.5, "unlock": {"afterRounds": 30, "minIncome": 60}},
     // a share of their portions eaten at Good or better, anywhere
     "goodFood":    {"label": "Good food",    "for": "person", "icon": "⭐", "counts": {"tag": "food", "minQuality": "good"}, "amount": {"attitude": "goodFood", "shareOf": "hunger"}, "per": "week",
-                    "level": 4, "feeds": "contentment", "weight": 0.6, "curve": 1.5, "unlock": {"afterDays": 90, "minIncome": 100}},
+                    "level": 4, "feeds": "contentment", "weight": 0.6, "curve": 1.5, "unlock": {"afterRounds": 90, "minIncome": 100}},
     // the cuisines share out their meals out
     "asian":       {"label": "Asian food",   "phrase": "Asian food",  "for": "person", "icon": "🍜", "counts": {"property": {"cuisine": "asian"}}, "amount": {"attitude": "asian", "shareOf": "eatingOut"}, "per": "week",
-                    "level": 5, "feeds": "contentment", "weight": 0.65, "curve": 1.5, "unlock": {"afterDays": 60, "minIncome": 70}},
+                    "level": 5, "feeds": "contentment", "weight": 0.65, "curve": 1.5, "unlock": {"afterRounds": 60, "minIncome": 70}},
     "french":      {"label": "French food",  "phrase": "French food", "for": "person", "icon": "🥖", "counts": {"property": {"cuisine": "french"}}, "amount": {"attitude": "french", "shareOf": "eatingOut"}, "per": "week",
-                    "level": 5, "feeds": "contentment", "weight": 0.7, "curve": 1.5, "unlock": {"afterDays": 120, "minIncome": 90}}
+                    "level": 5, "feeds": "contentment", "weight": 0.7, "curve": 1.5, "unlock": {"afterRounds": 120, "minIncome": 90}}
   },
 
   // TRAITS: each person draws these once, when they arrive, in this order. Needs whose amount is a trait use the
@@ -100,9 +100,9 @@
   //   "logUniform"   between the two values in range, log-uniform (as many at the low end as at the high)
   // A count's chance uses the person's own attitudes, which are drawn before their traits.
   "traits": {
-    "portions":   {"label": "Portions a day",  "draw": "wholeNumber", "range": [2, 4], "combine": "sum"},
-    "mealsOut":   {"label": "Meals out a day", "draw": "count", "of": "portions", "chance": {"attitude": "eatOut"}, "combine": "sum"},
-    // the least value an extra dollar must buy for them to spend it, at $100 a day of income (scaled by $100 ÷ the
+    "portions":   {"label": "Portions a round",  "draw": "wholeNumber", "range": [2, 4], "combine": "sum"},
+    "mealsOut":   {"label": "Meals out a round", "draw": "count", "of": "portions", "chance": {"attitude": "eatOut"}, "combine": "sum"},
+    // the least value an extra dollar must buy for them to spend it, at $100 a round of income (scaled by $100 ÷ the
     // household's income; see shopping in settings.jsonc). The planner uses the household's average.
     "moneyValue": {"label": "Value of money",  "draw": "logUniform", "range": [0.006, 0.06], "combine": "average"}
   },
@@ -119,7 +119,7 @@
   },
   // Newcomers draw their attitudes from a blend of the outside culture (weight 1 − residentsPull) and the town's own
   // residents (residentsPull), in logit terms (the average logit liking over everyone living in town). The outside
-  // culture random-walks slowly: each day its logit moves by drift × a standard normal, and is pulled back towards its
+  // culture random-walks slowly: each round its logit moves by drift × a standard normal, and is pulled back towards its
   // starting mean by revert of the gap. So the town's attitudes shift only as people come and go.
   "culture": {"residentsPull": 0.5, "drift": 0.006, "revert": 0.0005},
 
@@ -131,7 +131,7 @@
     // grows by perUnit for each Standard-quality unit that person consumes (better quality counts for more), up to the
     // full amount
     "exposure": {"start": 0.4, "perUnit": 0.1},
-    // households in the starting town count as having lived here this many days already, everyone at full strength
-    "startingDaysInTown": 365
+    // households in the starting town count as having lived here this many rounds already, everyone at full strength
+    "startingRoundsInTown": 365
   }
 }

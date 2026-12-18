@@ -9,7 +9,7 @@
   "opensBySelf": true,
   "lines": [
     {
-      "key": "plant", "label": "Plant", "role": "operator", "recipe": "power",
+      "key": "plant", "label": "Plant", "role": "operator", "recipe": "power", "stockRounds": 2,
       "maxCrew": 3, "maxOutput": 390, "baseWage": 100, "markup": 0.25,
       "hours": [9, 17],
       "storage": {"oil": 10}

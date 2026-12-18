@@ -1,11 +1,11 @@
-// actions.js: Player actions (shocks, opening businesses, building flats) and debug actions.
+// actions.js: Debug actions: world events on demand, opening a business, building homes, demolishing, closing a
+// business, bringing in a worker, changing a business's quality. (The player's own tools come with build mode, stage 3.)
 
 import { HOME_TYPES, SETTINGS, buildCost, qualityLabel, typeHasQuality } from '../core/config.js';
 import { drawHouseholdMakeup, newHome, newHousehold } from '../town.js';
-import { hasRoomFor } from './needs.js';
-import { affordableHomes, demolishHome, vacantPlaces } from './homes.js';
-import { valueForMoney } from './households.js';
-import { noteHomeFreed } from './events.js';
+import { affordableHomes, demolishHome, roomyPlaces } from './homes.js';
+import { rehouseOrLeave, valueForMoney } from './households.js';
+import { oilSpike, timberCrash } from './market.js';
 import { decide, freeHomes, isOpen, localInvestor, log, staffOf } from '../core/queries.js';
 import { pay, spend } from '../core/ledger.js';
 import { unitCost } from './pricing.js';
@@ -14,26 +14,24 @@ import { findLot, graphPosition, placeBuilding } from '../world/space.js';
 
 export const actions = {
   /**
-   * Shock: world timber prices collapse (the level they drift around drops, and recovers slowly).
+   * Debug trigger for a world event: world timber prices collapse (the level they drift around drops, and recovers
+   * slowly).
    *
    * @param {Town} town - the simulation state
    * @returns {void}
    */
   crash(town) {
-    town.world.mean.timber *= SETTINGS.shocks.timberCrash;
-    log(town, 'World timber prices collapse. Logging Co.’s accountants reach for the antacids.', 'bad');
+    timberCrash(town);
   },
 
   /**
-   * Shock: world oil prices spike (the energy index's level jumps, up to a cap, and recovers slowly).
+   * Debug trigger for a world event: world oil prices spike (the energy level jumps, up to a cap, and recovers slowly).
    *
    * @param {Town} town - the simulation state
    * @returns {void}
    */
   energy(town) {
-    const shocks = SETTINGS.shocks;
-    town.world.mean.energy = Math.min(shocks.oilSpikeCap, town.world.mean.energy * shocks.oilSpike);
-    log(town, 'World oil prices spike. Power, which runs on imported oil, sees its costs jump.', 'bad');
+    oilSpike(town);
   },
 
   /**
@@ -213,14 +211,12 @@ export const actions = {
     } else {
       log(town, `An outside developer builds ${building.name}: ${homesText}, rent paid out of town.`, 'good');
     }
-    // new homes are free homes: households that want to move get a look at the next fast step
-    noteHomeFreed(town, building, `${building.name} was just built`);
     return building;
   },
 
   /**
-   * Debug: demolishes a home building now; the households living there rehouse at once at the next fast step, as a
-   * forced move (or leave town if no home has room for them).
+   * Debug: demolishes a home building now; each household living there moves at once to the cheapest home with room
+   * it can afford, or leaves town if there is none.
    *
    * @param {Town} town - the simulation state
    * @param {string} id - the home building's id
@@ -231,7 +227,10 @@ export const actions = {
     if (!home || home.kind !== 'residence' || home.gone) {
       return false;
     }
-    demolishHome(town, home, `${home.name} was demolished`);
+    const residents = demolishHome(town, home, `${home.name} was demolished`);
+    for (const household of residents) {
+      rehouseOrLeave(town, household, `${home.name} was demolished`);
+    }
     return true;
   },
 
@@ -270,7 +269,7 @@ export const actions = {
     }
     const business = line.business;
     const makeup = drawHouseholdMakeup(town);
-    const roomy = vacantPlaces(town, freeHomes(town)).filter(place => hasRoomFor(place.unit, makeup));
+    const roomy = roomyPlaces(town, freeHomes(town), { makeup }, null);
     const bestValueFirst = affordableHomes(town, roomy, line.wage).sort(function (a, b) {
       return valueForMoney(town, b) - valueForMoney(town, a);
     });

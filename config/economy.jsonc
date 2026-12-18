@@ -26,29 +26,31 @@
   // a maker's part-made unit of a service is lost. Every other good (but labour and shelter) is storable: leftovers are
   // kept up to the line's storage cap (see businesses), and part of a unit's work carries over. The page draws services
   // as diamonds and goods as circles.
+  // 'truckSpace' (storable goods only): how many of a truck's spaces one unit takes (world.truckSpaces a truck): 120
+  // baskets, 60 bags, 30 logs, 20 barrels or 8 pieces of furniture fill one truck, and a mixed load shares one.
   // Power and water come in small units: since step 2c-1 one unit is a fifth of what it was (every recipe's power and
   // water, the plants' output caps, outside prices and depths were scaled to match), so homes' amounts can be whole
   // numbers (needs.jsonc). The scale, like those amounts, is a first guess and meant to be retuned later.
   "goods": {
     "shelter":   {"icon": "🏠", "label": "Shelter",   "unit": "night",      "hasQuality": true,  "tags": ["shelter"]},
-    "groceries": {"icon": "🧺", "label": "Groceries", "unit": "bag",        "hasQuality": true,  "tags": ["food", "homeCooked"]},
+    "groceries": {"icon": "🧺", "label": "Groceries", "unit": "bag",        "hasQuality": true,  "tags": ["food", "homeCooked"], "truckSpace": 2},
     "meals":     {"icon": "🍲", "label": "Meals",     "unit": "meal",       "hasQuality": true,  "tags": ["food", "eatenOut"], "service": true},
     // sold by cafés' coffee bars (see businesses.cafe), at the café's quality; local only
     "coffee":    {"icon": "☕", "label": "Coffee",    "unit": "cup",        "hasQuality": true,  "tags": ["coffee"], "service": true},
     "power":     {"icon": "⚡", "label": "Power",     "unit": "unit",       "hasQuality": false, "tags": ["power"],     "utility": true, "service": true},
     "water":     {"icon": "💧", "label": "Water",     "unit": "unit",       "hasQuality": false, "tags": ["water"],     "utility": true, "service": true},
-    "labour":    {"icon": "👷", "label": "Labour",    "unit": "worker-day", "hasQuality": false},
-    "produce":   {"icon": "🥕", "label": "Produce",   "unit": "basket",     "hasQuality": true},
-    "timber":    {"icon": "🪵", "label": "Timber",    "unit": "log",        "hasQuality": true},
-    "furniture": {"icon": "🪑", "label": "Furniture", "unit": "piece",      "hasQuality": true},
-    "oil":       {"icon": "🛢️", "label": "Oil",       "unit": "barrel",     "hasQuality": false}
+    "labour":    {"icon": "👷", "label": "Labour",    "unit": "worker-round", "hasQuality": false},
+    "produce":   {"icon": "🥕", "label": "Produce",   "unit": "basket",     "hasQuality": true,  "truckSpace": 1},
+    "timber":    {"icon": "🪵", "label": "Timber",    "unit": "log",        "hasQuality": true,  "truckSpace": 4},
+    "furniture": {"icon": "🪑", "label": "Furniture", "unit": "piece",      "hasQuality": true,  "truckSpace": 15},
+    "oil":       {"icon": "🛢️", "label": "Oil",       "unit": "barrel",     "hasQuality": false, "truckSpace": 6}
   },
 
   // How a property a production line adds (see 'adds' in the business catalogue) is written after its good's name, e.g.
   // "Good meals (French)". "" = not written. A value not listed here is written as it is, with a capital letter.
   "propertyLabels": {"cuisine": {"french": "French", "asian": "Asian"}},
 
-  // Recipes are named by what they make, and written as batches: 'labour' worker-days plus 'inputs' make 'output' units (output defaults to 1).
+  // Recipes are named by what they make, and written as batches: 'labour' worker-rounds plus 'inputs' make 'output' units (output defaults to 1).
   // Most are one worker's day: "1 worker packs 30 bags from 30 baskets, 5 power and 2½ water".
   // An input with a quality lists how much of each quality it takes, e.g.
   // "produce": {"standard": 6, "good": 4}; a plain number means the recipe's own quality. Each quality is an ingredient
@@ -182,13 +184,24 @@
     "markupHouse": 0
   },
 
-  // The outside market trades any amount of every good except the local-only ones (meals and homes). Its price is the base
-  // × a drifting index × the town's own pull on it (see depth). Haulage sits on outside trade only, both ways: the outside
-  // sells to the town at the price + haulage and pays the town the price − haulage. Trade inside the town has no haulage.
-  // importOnly goods are sold to the town but never bought from it (a shop doesn't export). Outside groceries come only at
-  // the qualities listed (Poor and Standard), so eating out stays the way to better food. 
+  // THE OUTSIDE WORLD (economy/market.js), reached through GATEWAYS: each road that crosses the edge of the town's land
+  // is one (a town lists them in town.jsonc; gateways here holds the defaults). Only businesses trade through a gateway;
+  // households buy only from shops in town. prices are the outside prices (Standard and the rest), each × a drifting
+  // index (below). haulage is the cost per unit of bringing a good from the outside to the gateway: the town imports at
+  // the outside price + haulage and exports at the outside price − haulage, so local prices float in a wide band between
+  // (Standard produce: $3.50 outside, $4.70 to import, $2.30 to export). A gateway moves at most trucksPerRound
+  // truckloads a round, imports and exports together (truckSpaces spaces each; goods' truckSpace in goods above);
+  // orders past that aren't filled that round. LOCAL HAULAGE: every delivery between two businesses, or between a
+  // business and a gateway, buys one truckload of haulage for each truckSpaces spaces (rounded up), at
+  // localHaulagePrice, from the outside world, wherever it goes. Power and water come through the network instead (no
+  // trucks), at the outside price × (1 + networkPremium). importOnly goods are sold to the town but never bought from
+  // it (a shop doesn't export). Outside groceries come only at the qualities listed (Poor and Standard).
   "world": {
-    "haulage": 0.1,
+    "gateways": {"trucksPerRound": 8},
+    "truckSpaces": 120,
+    "localHaulagePrice": 2.4,
+    "networkPremium": 0.1,
+    "haulage": {"produce": 1.2, "groceries": 2.5, "timber": 4, "furniture": 45, "oil": 7},
     "localOnly": ["meals", "shelter", "coffee"],
     "importOnly": ["groceries"],
     "prices": {
@@ -197,14 +210,6 @@
       "timber":    {"poor": 10,  "standard": 13,  "good": 18, "enhanced": 24},
       "furniture": {"poor": 160, "standard": 230, "good": 320, "enhanced": 440},
       "oil": 30, "power": 2.2, "water": 1.6
-    },
-    // How deep the outside market is for each good: the town's net imports (units a day, 30-day average, all qualities together)
-    // multiply its price by e^(net imports ÷ depth), so exporting a lot pushes the price down and importing a lot pushes it
-    // up: a town that keeps buying 20 barrels of oil a day at depth 200 pays about 10% more. Each run draws a depth between
-    // the two numbers.
-    "depth": {
-      "produce": [400, 1100], "groceries": [300, 900], "timber": [600, 1800], "furniture": [20, 60],
-      "oil": [100, 300], "power": [1000, 2500], "water": [750, 2000]
     },
     // which drifting price index each good follows. [index, share] follows it only for that share of its price, the rest
     // staying put: power's outside price is about half oil, so an oil spike of +50% lifts it by +25%, not +50%.

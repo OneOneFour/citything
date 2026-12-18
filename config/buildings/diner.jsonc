@@ -11,7 +11,7 @@
   "qualities": ["good", "enhanced"],
   "lines": [
     {
-      "key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal",
+      "key": "kitchen", "label": "Kitchen", "role": "chef", "recipe": "meal", "stockRounds": 2,
       "maxCrew": 6, "maxOutput": 36, "baseWage": 70, "markup": 0.4,
       "space": 12, "minutesPerCustomer": 5, "hours": [11, 22],
       "storage": {"produce": 10}

@@ -10,7 +10,7 @@
   "qualities": ["standard", "good", "enhanced"],
   "lines": [
     {
-      "key": "bench", "label": "Bench", "role": "joiner", "recipe": "furniture",
+      "key": "bench", "label": "Bench", "role": "joiner", "recipe": "furniture", "stockRounds": 2,
       "maxCrew": 7, "maxOutput": 4, "baseWage": 90, "markup": 0,
       "hours": [8, 16],
       "storage": {"timber": 50, "furniture": 20}

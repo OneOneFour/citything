@@ -1,9 +1,27 @@
-// market.js: The outside market (the rest of the world the town trades with): outside prices (drifting indices, haulage, the town's own pull on them) and their daily
-// drift.
+// market.js: The outside world, reached through GATEWAYS: each road that crosses the edge of the town's land is one
+// (town.gateways, from town.jsonc). Only businesses trade through a gateway; households buy only from shops in town.
+//
+// Prices. A good's outside price is its base (economy.jsonc world.prices) × a drifting index. Bringing it to or from the
+// gateway costs its haulage per unit (world.haulage), so the town imports at the outside price + haulage and exports at
+// the outside price − haulage, and local prices float in the wide band between (Standard produce: $3.50 outside, $4.70
+// to import, $2.30 to export). Power and water come through the network instead, at the outside price × (1 ±
+// networkPremium), and use no trucks.
+//
+// Trucks. A gateway moves at most trucksPerRound truckloads a round, imports and exports together; a truck holds
+// world.truckSpaces spaces and each unit of a good takes its truckSpace. Orders past that wait for the next round.
+//
+// Local haulage. Every delivery between two businesses, or between a business and a gateway, buys one truckload of
+// haulage for each truck's worth of spaces (rounded up) at one flat price (world.localHaulagePrice), from the outside
+// world, wherever it goes.
+//
+// The outside prices drift each round, and now and then a world event (a timber crash, an oil spike) moves a level.
 
-import { SETTINGS, WORLD } from '../core/config.js';
+import { GOODS, SETTINGS, WORLD, isUtilityGood, truckSpaceOf } from '../core/config.js';
+import { log } from '../core/queries.js';
+import { pay, trade } from '../core/ledger.js';
+import { deliveryShare } from './travel.js';
 
-// --- the outside world
+// --- outside prices
 
 /**
  * The drifting index a good's outside price follows. In economy.jsonc a good's index is either a name, followed in
@@ -32,21 +50,6 @@ export const WORLD_INDEX_NAMES = [...new Set(Object.values(WORLD.index).map(func
 }))];
 
 /**
- * How well off the outside world is, as one number: the average of its drifting price indices (WORLD_INDEX_NAMES: 1 is
- * normal, below 1 a weak outside market, above 1 a strong one). Outside landlords' neglect follows it (homes.js).
- *
- * @param {Town} town - the simulation state
- * @returns {number} the average index
- */
-export function outsideMarketIndex(town) {
-  let total = 0;
-  for (const key of WORLD_INDEX_NAMES) {
-    total += town.world.idx[key];
-  }
-  return total / WORLD_INDEX_NAMES.length;
-}
-
-/**
  * The qualities of a good the outside world trades on one side.
  *
  * @param {string} side - 'sells' (what the town can import) or 'buys' (what it can export)
@@ -65,7 +68,7 @@ export function worldQualities(side, good) {
 }
 
 /**
- * The outside price of a good before haulage: its base price × its drifting index × the town's own pull on it.
+ * The outside price of a good, before haulage: its base price × its drifting index.
  *
  * @param {Town} town - the simulation state
  * @param {string} side - 'sells' (what the town can import) or 'buys' (what it can export)
@@ -87,30 +90,22 @@ export function worldPrice(town, side, good, quality) {
   if (base == null) {
     return null;
   }
-  return base * worldIndexFactor(town, good) * tradePull(town, good);
+  return base * worldIndexFactor(town, good);
 }
 
 /**
- * The town's own pull on the outside price: net imports push it up, net exports push it down, by how deep that market
- * is, within the limits in settings.
+ * What bringing one unit of a good between the outside and the gateway costs (economy.jsonc world.haulage).
  *
- * @param {Town} town - the simulation state
  * @param {string} good - e.g. 'timber'
- * @returns {number} the factor on the outside price, 1 = no pull
+ * @returns {number} $ a unit
  */
-export function tradePull(town, good) {
-  const depth = town.world.depth && town.world.depth[good];
-  if (!depth) {
-    return 1;
-  }
-  const [lowest, highest] = SETTINGS.world.tradePullLimits;
-  return Math.min(highest, Math.max(lowest, Math.exp((town.world.netImports[good] || 0) / depth)));
+export function haulageOf(good) {
+  return WORLD.haulage[good] || 0;
 }
 
-// haulage on outside trade only, both ways: the town imports at the price + haulage and exports at the price − haulage
-
 /**
- * What the town pays to import a good: the outside price plus haulage.
+ * What the town pays to import a good at a gateway: the outside price plus haulage (power and water: plus the
+ * network's premium).
  *
  * @param {Town} town - the simulation state
  * @param {string} good - e.g. 'groceries'
@@ -122,11 +117,15 @@ export function importPrice(town, good, quality = null) {
   if (price == null) {
     return null;
   }
-  return price * (1 + WORLD.haulage);
+  if (isUtilityGood(good)) {
+    return price * (1 + WORLD.networkPremium);
+  }
+  return price + haulageOf(good);
 }
 
 /**
- * What the town gets for exporting a good: the outside price less haulage.
+ * What the town gets for exporting a good at a gateway: the outside price less haulage (power and water: less the
+ * network's premium), never below 0.
  *
  * @param {Town} town - the simulation state
  * @param {string} good - e.g. 'timber'
@@ -138,12 +137,147 @@ export function exportPrice(town, good, quality = null) {
   if (price == null) {
     return null;
   }
-  return price * (1 - WORLD.haulage);
+  if (isUtilityGood(good)) {
+    return price * (1 - WORLD.networkPremium);
+  }
+  return Math.max(0, price - haulageOf(good));
+}
+
+// --- trucks and haulage
+
+/**
+ * How many truckloads some spaces fill: whole trucks, rounded up.
+ *
+ * @param {number} spaces - truck spaces
+ * @returns {number} truckloads
+ */
+export function truckloadsFor(spaces) {
+  if (spaces <= 1e-9) {
+    return 0;
+  }
+  return Math.ceil(spaces / WORLD.truckSpaces - 1e-9);
 }
 
 /**
- * Moves the outside prices on a day. Each index drifts randomly around a level and is pulled back towards it; shocks
- * move the level, which itself recovers slowly towards 1.
+ * Local haulage per unit of a good, for comparing sources: the flat price of a truckload shared over a full truck.
+ *
+ * @param {string} good - e.g. 'produce'
+ * @returns {number} $ a unit
+ */
+export function localHaulagePerUnit(good) {
+  return WORLD.localHaulagePrice * truckSpaceOf(good) / WORLD.truckSpaces;
+}
+
+/**
+ * Pays for one delivery's local haulage: one truckload of it for each truck's worth of spaces (rounded up), at the
+ * flat price, to the outside world.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} payerId - who pays (the buyer, or an exporter)
+ * @param {number} spaces - the delivery's truck spaces, all its goods together
+ * @returns {number} truckloads bought
+ */
+export function payLocalHaulage(town, payerId, spaces) {
+  const truckloads = truckloadsFor(spaces);
+  if (truckloads > 0) {
+    pay(town, payerId, 'world', truckloads * WORLD.localHaulagePrice, 'haulage');
+  }
+  return truckloads;
+}
+
+/**
+ * How many truck spaces a gateway has left this round.
+ *
+ * @param {object} gateway - one of town.gateways
+ * @returns {number} spaces
+ */
+export function gatewaySpacesLeft(gateway) {
+  return Math.max(0, gateway.trucksPerRound * WORLD.truckSpaces - gateway.spacesUsed);
+}
+
+/**
+ * The gateway a business trades through: the first one that it can reach and that has room for a unit of the good
+ * this round, or null.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} businessId - the business (or one of its lines)
+ * @param {string} good - the good to move
+ * @returns {object|null} the gateway
+ */
+export function gatewayFor(town, businessId, good) {
+  const space = truckSpaceOf(good);
+  for (const gateway of town.gateways) {
+    if (deliveryShare(town, gateway.id, businessId) <= 0) {
+      continue;
+    }
+    if (space === 0 || gatewaySpacesLeft(gateway) >= space) {
+      return gateway;
+    }
+  }
+  return null;
+}
+
+/**
+ * A business imports whole units of a good: power and water through the network (any amount); anything else through
+ * a gateway, as many as its trucks have room for this round, of which the share that gets through arrives (and only
+ * that is paid for). The import price is paid to the outside world now; local haulage is the buyer's to pay for the
+ * delivery as a whole (see payLocalHaulage).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} buyerId - the buying production line (or business)
+ * @param {string} good - e.g. 'oil'
+ * @param {string|null} quality - its quality, or null
+ * @param {number} units - whole units wanted
+ * @returns {{units: number, spaces: number, gateway: (object|null)}} units that arrived, the truck spaces they took and
+ *   the gateway they came through
+ */
+export function importGoods(town, buyerId, good, quality, units) {
+  const price = importPrice(town, good, quality);
+  if (price == null || units <= 0) {
+    return { units: 0, spaces: 0, gateway: null };
+  }
+  if (isUtilityGood(good)) {
+    trade(town, 'world', buyerId, good, units, price, quality);
+    return { units, spaces: 0, gateway: null };
+  }
+  const gateway = gatewayFor(town, buyerId, good);
+  if (!gateway) {
+    return { units: 0, spaces: 0, gateway: null };
+  }
+  const space = truckSpaceOf(good);
+  const fits = Math.floor(gatewaySpacesLeft(gateway) / space + 1e-9);
+  const sent = Math.min(units, fits);
+  gateway.spacesUsed += sent * space;
+  const arrived = Math.floor(sent * deliveryShare(town, gateway.id, buyerId) + 1e-9);
+  trade(town, 'world', buyerId, good, arrived, price, quality);
+  return { units: arrived, spaces: sent * space, gateway };
+}
+
+/**
+ * Room through a gateway to export a good this round, in whole units (power and water go through the network: any
+ * amount).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} sellerId - the exporting production line
+ * @param {string} good - the good
+ * @returns {{units: number, gateway: (object|null)}} the most units that could go, and through which gateway
+ */
+export function exportRoom(town, sellerId, good) {
+  if (isUtilityGood(good)) {
+    return { units: Infinity, gateway: null };
+  }
+  const gateway = gatewayFor(town, sellerId, good);
+  if (!gateway) {
+    return { units: 0, gateway: null };
+  }
+  return { units: Math.floor(gatewaySpacesLeft(gateway) / truckSpaceOf(good) + 1e-9), gateway };
+}
+
+// --- drift and world events
+
+/**
+ * Moves the outside prices for a round. Each index drifts randomly around a level and is pulled back towards it; world
+ * events move the level, which itself recovers slowly towards 1.
  *
  * @param {Town} town - the simulation state (its world price indices change)
  * @returns {void}
@@ -151,9 +285,61 @@ export function exportPrice(town, good, quality = null) {
 export function updateWorld(town) {
   const world = town.world;
   const settings = SETTINGS.world;
-  for (const key in world.idx) {
-    world.mean[key] += (1 - world.mean[key]) / settings.recoverDays;
-    const noise = (town.rng() * 2 - 1) * settings.dailyNoise;
+  for (const key of WORLD_INDEX_NAMES) {
+    world.mean[key] += (1 - world.mean[key]) / settings.recoverRounds;
+    const noise = (town.rng() * 2 - 1) * settings.noise;
     world.idx[key] += settings.revert * (world.mean[key] - world.idx[key]) + noise;
   }
+}
+
+/**
+ * World event: timber prices collapse (the level they drift around drops, and recovers slowly).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {void}
+ */
+export function timberCrash(town) {
+  town.world.mean.timber *= SETTINGS.shocks.timberCrash;
+  log(town, 'World timber prices collapse: logging and furniture exports earn much less.', 'bad');
+}
+
+/**
+ * World event: oil prices spike (the energy level jumps, up to a cap, and recovers slowly).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {void}
+ */
+export function oilSpike(town) {
+  const shocks = SETTINGS.shocks;
+  town.world.mean.energy = Math.min(shocks.oilSpikeCap, town.world.mean.energy * shocks.oilSpike);
+  log(town, 'World oil prices spike: power, which runs on imported oil, costs more to make.', 'bad');
+}
+
+/**
+ * Now and then (world.eventChance a round) a world event happens by itself: a timber crash or an oil spike, as likely
+ * as each other.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {string|null} the event that happened ('timberCrash' or 'oilSpike'), or null
+ */
+export function maybeWorldEvent(town) {
+  if (town.rng() >= SETTINGS.world.eventChance) {
+    return null;
+  }
+  if (town.rng() < 0.5) {
+    timberCrash(town);
+    return 'timberCrash';
+  }
+  oilSpike(town);
+  return 'oilSpike';
+}
+
+/**
+ * Whether goods of this kind are carried by truck (storable goods) rather than through the network or not at all.
+ *
+ * @param {string} good - e.g. 'produce'
+ * @returns {boolean} true if it takes truck space
+ */
+export function goesByTruck(good) {
+  return Boolean(GOODS[good]) && truckSpaceOf(good) > 0;
 }

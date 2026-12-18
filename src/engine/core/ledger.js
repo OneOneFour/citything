@@ -1,21 +1,20 @@
-// ledger.js: Money and goods. pay() is the only place money moves, so money is conserved. Also each node's 30-day
-// averages of its flows.
+// ledger.js: Money and goods. pay() is the only place money moves, so money is conserved. Also each node's averages of
+// its flows over recent rounds.
 //
-// Each node records today's flows twice:
+// Each node records the flows of its current round (from its last review to its next) twice:
 //   inT / outT                   keyed 'category|counterparty' ('wages|n12'), for the inspector's ledger
 //   inByCategory / outByCategory category → counterparty → amount, so the total of one category is quick to find
-// At the end of the day they fold into the 30-day averages (inE / outE) and start again.
+// At its review they fold into its averages (inE / outE, over pricing.averagingRounds) and start again.
 //
 // A production line has no flows of its own: its flows are its business's (entities.js), with the line's id as the
-// counterparty. It keeps two daily tallies instead, paidInT and paidOutT, which give its own profit.
+// counterparty. It keeps two tallies for the round instead, paidInT and paidOutT, which give its own profit.
 
 import { sum } from './util.js';
 import { SETTINGS } from './config.js';
 import { ProductionLine } from './entities.js';
-import { isOpen } from './queries.js';
 
 /**
- * Start a node's flows for a new day.
+ * Start a node's flows for a new round.
  *
  * @param {Entity} node - any node
  */
@@ -27,10 +26,10 @@ export function resetFlows(node) {
 }
 
 /**
- * Record one payment in a node's flows for today, in both forms.
+ * Record one payment in a node's flows for its current round, in both forms.
  *
- * @param {Object<string, number>} flows - today's flows keyed 'category|counterparty'
- * @param {Object<string, Object<string, number>>} byCategory - today's flows by category, then counterparty
+ * @param {Object<string, number>} flows - the round's flows keyed 'category|counterparty'
+ * @param {Object<string, Object<string, number>>} byCategory - the round's flows by category, then counterparty
  * @param {string} category - what the money is for: a good's key, or e.g. 'wages', 'dividends'
  * @param {string} counterparty - the other side's id
  * @param {number} amount - an amount of money, in $
@@ -44,9 +43,9 @@ export function addFlow(flows, byCategory, category, counterparty, amount) {
 }
 
 /**
- * The total of one category of today's flows, e.g. categoryTotal(household.inByCategory, 'dividends').
+ * The total of one category of a round's flows, e.g. categoryTotal(household.inByCategory, 'dividends').
  *
- * @param {Object<string, Object<string, number>>} byCategory - today's flows by category, then counterparty
+ * @param {Object<string, Object<string, number>>} byCategory - the round's flows by category, then counterparty
  * @param {string} category - what the money is for: a good's key, or e.g. 'wages', 'dividends'
  * @returns {number} the total, in $
  */
@@ -61,7 +60,7 @@ export function categoryTotal(byCategory, category) {
 /**
  * The only place money moves. The outside world ('world') has unlimited cash, so only town nodes' cash changes. A
  * production line pays and is paid from its business's till (and the flows are recorded on the business); the amount
- * also goes on the line's own tally of money in or out today.
+ * also goes on the line's own tally of money in or out this round.
  *
  * @param {Town} town - the simulation state
  * @param {string} fromId - the payer's id ('world' for the outside world); may be a production line's
@@ -80,8 +79,8 @@ export function pay(town, fromId, toId, amount, category) {
   if (payee instanceof ProductionLine) payee.paidInT += amount;
   addFlow(payee.inT, payee.inByCategory, category, fromId, amount);
   addFlow(payer.outT, payer.outByCategory, category, toId, amount);
-  if (fromId === 'world') town.worldToday.in[category] = (town.worldToday.in[category] || 0) + amount;
-  if (toId === 'world') town.worldToday.out[category] = (town.worldToday.out[category] || 0) + amount;
+  if (fromId === 'world') town.worldThisRound.in[category] = (town.worldThisRound.in[category] || 0) + amount;
+  if (toId === 'world') town.worldThisRound.out[category] = (town.worldThisRound.out[category] || 0) + amount;
   town.transfers.push({ from: fromId, to: toId, amt: amount, cat: category });
   return amount;
 }
@@ -120,8 +119,8 @@ export function spend(town, household, toId, amount, category) {
  * Goods movements are only recorded (for drawing); they carry no money. quality is null for goods without a quality.
  *
  * @param {Town} town - the simulation state
- * @param {string} fromId - the payer's id ('world' for the outside world)
- * @param {string} toId - the payee's id ('world' for the outside world)
+ * @param {string} fromId - the sender's id ('world' for the outside world)
+ * @param {string} toId - the receiver's id ('world' for the outside world)
  * @param {string} good - a good's key, e.g. 'groceries'
  * @param {number} units - how many units
  * @param {string|null} quality - the units' quality; null for goods without one
@@ -150,7 +149,7 @@ export function trade(town, sellerId, buyerId, good, units, price, quality) {
 }
 
 /**
- * A sale by a town seller: the trade, plus the seller's daily tallies of units served and revenue.
+ * A sale by a town seller: the trade, plus the seller's tallies for the round of units served and revenue.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine|Home} seller - the production line or rented home selling
@@ -163,73 +162,73 @@ export function trade(town, sellerId, buyerId, good, units, price, quality) {
  */
 export function sell(town, seller, buyerId, good, units, price, quality) {
   const paid = trade(town, seller.id, buyerId, good, units, price, quality);
-  seller.servedT += units;
-  seller.revT += units * price;
+  seller.servedT = (seller.servedT || 0) + units;
+  seller.revT = (seller.revT || 0) + units * price;
   return paid;
 }
 
-// A 30-day flow average (in $ a day) below this, with no flow today, is dropped. Only the inspector reads these averages.
+// A flow's average (in $ a round) below this, with no flow this round, is dropped. Only the inspector reads these.
 export const FADED_FLOW = 0.005;
 
 /**
- * One day's step of a moving average over `days` days.
+ * One round's step of a moving average over some rounds.
  *
  * @param {number} average - the average so far
- * @param {number} today - today's value
- * @param {number} days - how many days it averages over
+ * @param {number} value - this round's value
+ * @param {number} rounds - how many rounds it averages over
  * @returns {number} the new average
  */
-export function movingAverage(average, today, days) {
-  return average + (today - average) / days;
+export function movingAverage(average, value, rounds) {
+  return average + (value - average) / rounds;
 }
 
 /**
- * Fold today into the node's 30-day averages: of every flow; for a rented home, of its profit and sales; for an open
- * business, of its profit, and for each of its production lines, of the line's profit and sales (averageLineProfit,
- * averageSales). While a node is younger than the window these are plain averages of the days so far, so nothing
- * starts out at zero. Then today's flows (and each line's money tallies) start again.
+ * Fold the round just ended into a node's averages (over pricing.averagingRounds): of every flow; for a rented home,
+ * of its profit and sales; for an open business, of its profit, and for each of its production lines, of the line's
+ * profit and sales. While a node is younger than the window these are plain averages of the rounds so far, so nothing
+ * starts out at zero. Then the round's flows (and each line's money tallies) start again.
  *
  * @param {Town} town - the simulation state
  * @param {Entity} node - any node
  */
 export function updateAverages(town, node) {
   node.days = (node.days || 0) + 1;
-  const days = Math.min(SETTINGS.pricing.averagingDays, node.days);
+  const rounds = Math.min(SETTINGS.pricing.averagingRounds, node.days);
 
   for (const side of ['in', 'out']) {
     const averages = node[side + 'E'];
-    const today = node[side + 'T'];
-    const keys = new Set([...Object.keys(averages), ...Object.keys(today)]);
+    const thisRound = node[side + 'T'];
+    const keys = new Set([...Object.keys(averages), ...Object.keys(thisRound)]);
     for (const key of keys) {
-      const average = movingAverage(averages[key] || 0, today[key] || 0, days);
-      // a flow that has stopped fades out; once under half a cent a day it's dropped, so the lists don't grow forever
-      if (!(key in today) && Math.abs(average) < FADED_FLOW) delete averages[key];
+      const average = movingAverage(averages[key] || 0, thisRound[key] || 0, rounds);
+      // a flow that has stopped fades out; once under half a cent a round it's dropped, so the lists don't grow forever
+      if (!(key in thisRound) && Math.abs(average) < FADED_FLOW) delete averages[key];
       else averages[key] = average;
     }
   }
 
   if (node.kind === 'residence' && node.tenure === 'rent') {
     const profit = (node.revT || 0) - (node.upkeepT || 0);
-    node.profitEMA = movingAverage(node.profitEMA, profit, days);
-    averageSales(node, days);
-  } else if (isOpen(node)) {
+    node.profitEMA = movingAverage(node.profitEMA, profit, rounds);
+    averageSales(node, rounds);
+  } else if (node.kind === 'firm' && node.open) {
     // money in minus money out, leaving out what goes to or comes from the owner (dividends, investment, debts); inputs
-    // paid for but not used yet are stock, not a cost, so the change in their value counts too (deliveries.js)
+    // paid for but not used yet are stock, not a cost, so the change in their value counts too (production.js)
     const profit = sum(node.inT) - sum(node.outT)
       + categoryTotal(node.outByCategory, 'dividends')
       - categoryTotal(node.inByCategory, 'investment')
       - categoryTotal(node.inByCategory, 'debt written off')
       - categoryTotal(node.inByCategory, 'debts paid')
       + (node.stockValueChangeT || 0);
-    node.profitEMA = movingAverage(node.profitEMA, profit, days);
+    node.profitT = profit;
+    node.profitEMA = movingAverage(node.profitEMA, profit, rounds);
     for (const line of node.lines) {
-      averageLineProfit(line, days);
-      averageSales(line, days);
-      averageMeters(line, days);
+      averageLineProfit(line, rounds);
+      averageSales(line, rounds);
     }
   }
 
-  // yesterday's flows, for the inspector's ledger
+  // the last round's flows, for the inspector's ledger
   node.yIn = node.inT;
   node.yOut = node.outT;
   resetFlows(node);
@@ -244,77 +243,45 @@ export function updateAverages(town, node) {
 }
 
 /**
- * Fold today into a production line's average profit. A line's profit is the money it was paid less the money it paid
- * (its paidInT and paidOutT tallies), plus the change in the value of the inputs it has paid for and not used
- * (stockValueChangeT); what goes to or comes from the owner is the business's, so it never counts. With
- * one line, the line's profit IS its business's profit, so the line takes the business's average as it is (worked out
- * from the business's flows, it can differ from the line's own tallies in the last bit, from the order of the sums).
- * With several lines, each line averages its own tallies.
+ * Fold the round into a production line's average profit: the money it was paid less the money it paid, plus the
+ * change in the value of the inputs it has paid for and not used (stockValueChangeT). With one line, the line's profit
+ * IS its business's profit, so the line takes the business's average as it is.
  *
- * @param {ProductionLine} line - a production line of an open business (whose profitEMA is already up to date for today)
- * @param {number} days - how many days the averages run over today
+ * @param {ProductionLine} line - a production line of an open business (whose profitEMA is already up to date)
+ * @param {number} rounds - how many rounds the averages run over now
  * @returns {void}
  */
-function averageLineProfit(line, days) {
+function averageLineProfit(line, rounds) {
   if (line.business.lines.length === 1) {
+    line.profitT = line.business.profitT;
     line.profitEMA = line.business.profitEMA;
   } else {
-    line.profitEMA = movingAverage(line.profitEMA, line.paidInT - line.paidOutT + (line.stockValueChangeT || 0), days);
+    line.profitT = line.paidInT - line.paidOutT + (line.stockValueChangeT || 0);
+    line.profitEMA = movingAverage(line.profitEMA, line.profitT, rounds);
   }
 }
 
 /**
- * Fold today into a production line's averages of its share of its building's power and water meters: units used and
- * units billed (whole units, rounded up once a day for the building). Billed ÷ used is the rounding in its unit cost.
- *
- * @param {ProductionLine} line - a production line of an open business (meterT: today's share, by utility)
- * @param {number} days - how many days the averages run over today
- * @returns {void}
- */
-function averageMeters(line, days) {
-  if (!line.meterE) {
-    line.meterE = {};
-  }
-  const today = line.meterT || {};
-  const goods = new Set([...Object.keys(line.meterE), ...Object.keys(today)]);
-  for (const good of goods) {
-    const average = line.meterE[good] || { used: 0, billed: 0 };
-    const meter = today[good] || { used: 0, billed: 0 };
-    line.meterE[good] = {
-      used: movingAverage(average.used, meter.used, days),
-      billed: movingAverage(average.billed, meter.billed, days),
-    };
-  }
-}
-
-/**
- * Fold today into a seller's averages of its sales: revenue, units served (and the part exported), capacity, demand it
- * couldn't meet while sold out, waste, and for shops the demand forecast.
+ * Fold the round into a seller's averages of its sales: revenue, units served (and the part exported), what it had
+ * on sale, customers it turned away while sold out, and waste.
  *
  * @param {ProductionLine|Home} seller - a production line of an open business, or a rented home
- * @param {number} days - how many days the averages run over today
+ * @param {number} rounds - how many rounds the averages run over now
  * @returns {void}
  */
-function averageSales(seller, days) {
-  seller.revEMA = movingAverage(seller.revEMA, seller.revT || 0, days);
-  seller.servedEMA = movingAverage(seller.servedEMA, seller.servedT || 0, days);
+function averageSales(seller, rounds) {
+  seller.revEMA = movingAverage(seller.revEMA || 0, seller.revT || 0, rounds);
+  seller.servedEMA = movingAverage(seller.servedEMA || 0, seller.servedT || 0, rounds);
   // the part of servedEMA that went abroad
-  seller.exportEMA = movingAverage(seller.exportEMA || 0, seller.exportT || 0, days);
+  seller.exportEMA = movingAverage(seller.exportEMA || 0, seller.exportT || 0, rounds);
 
   let capacity;
   if (seller.kind === 'residence') capacity = seller.cap;
-  else capacity = isFinite(seller.capT) ? seller.capT : Infinity;
-  seller.capEMA = isFinite(capacity) ? movingAverage(seller.capEMA, capacity, days) : Infinity;
+  else capacity = seller.capT || 0;
+  seller.capEMA = movingAverage(seller.capEMA || 0, capacity, rounds);
 
-  // sold out = customers turned away while making all it could (a shop that planned too little isn't sold out)
-  const soldOutToday = seller.atCap !== false ? (seller.unmetT || 0) : 0;
-  seller.unmetEMA = movingAverage(seller.unmetEMA, soldOutToday, days);
-  seller.wasteEMA = movingAverage(seller.wasteEMA || 0, seller.wasteT || 0, days);
-
-  // shops' demand forecast: a week's average of customers (served or turned away), and its spread
-  if (seller.demEMA != null) {
-    const demand = (seller.servedT || 0) + (seller.unmetT || 0);
-    seller.demEMA = movingAverage(seller.demEMA, demand, 7);
-    seller.demVar = movingAverage(seller.demVar, (demand - seller.demEMA) ** 2, 14);
-  }
+  // sold out = customers turned away while offering all it could make (a line short of the inputs it planned isn't)
+  const soldOut = seller.atCap !== false ? (seller.unmetT || 0) : 0;
+  seller.unmetEMA = movingAverage(seller.unmetEMA || 0, soldOut, rounds);
+  seller.wasteEMA = movingAverage(seller.wasteEMA || 0, seller.wasteT || 0, rounds);
 }

@@ -333,7 +333,7 @@ for (const need of NEEDS) {
   checkCounts(need.counts, where + ', counts');
   if (need.for !== FOR_PERSON && need.for !== FOR_HOME) configError(`${where}: "for" must be "person" or "home"`);
   checkAmount(need);
-  if (need.per !== 'day' && need.per !== 'week') configError(`${where}: per must be "day" or "week"`);
+  if (need.per !== 'round' && need.per !== 'week') configError(`${where}: per must be "round" or "week"`);
   if (need.feeds !== 'basic' && need.feeds !== 'contentment') configError(`${where}: feeds must be "basic" or "contentment"`);
   if (typeof need.level !== 'number') configError(`${where}: needs a level`);
   if (need.metBy != null && need.metBy !== 'home') configError(`${where}: metBy can only be "home"`);
@@ -405,7 +405,7 @@ for (const need of NEEDS) {
 for (const baseKey in SHARES_OF) {
   const shares = SHARES_OF[baseKey];
   if (shares.some(need => need.per !== shares[0].per)) {
-    configError(`the shares of "${baseKey}" (${shares.map(need => need.key).join(', ')}) must all be per day or all per week`);
+    configError(`the shares of "${baseKey}" (${shares.map(need => need.key).join(', ')}) must all be per round or all per week`);
   }
 }
 
@@ -518,7 +518,7 @@ export function curveOf(curve, fill) {
 }
 
 /**
- * How many days a need's amount is counted over.
+ * How many rounds a need's amount is counted over.
  *
  * @param {object} need - one of NEEDS
  * @returns {number} 7 for a weekly need, otherwise 1
@@ -689,7 +689,7 @@ export function homeNeedAmounts(home, unit) {
  */
 export function todaysWants(town, household) {
   const levelFill = Object.entries(household.levelFill || {});
-  const livedHere = town.day - household.since;
+  const livedHere = town.round - household.since;
   const income = household.incomeEMA || 0;
   const list = [];
   for (const personId of household.members) {
@@ -702,8 +702,8 @@ export function todaysWants(town, household) {
         const levelsBelowMet = levelFill.every(function ([level, fill]) {
           return +level >= need.level || fill >= UNLOCKING.levelsMetAt;
         });
-        if (livedHere >= unlock.afterDays && income >= unlock.minIncome && levelsBelowMet) {
-          person.unlocked[need.key] = town.day;
+        if (livedHere >= unlock.afterRounds && income >= unlock.minIncome && levelsBelowMet) {
+          person.unlocked[need.key] = town.round;
         }
       }
 
@@ -836,7 +836,7 @@ function drawPersonWants(rates, rng) {
 export function drawTodaysWants(town, household, rates) {
   for (const personId of household.members) {
     const person = town.byId[personId];
-    if (person.wantsDay === town.day && person.wantsToday) {
+    if (person.wantsRound === town.round && person.wantsToday) {
       continue;
     }
     const personRates = {};
@@ -846,7 +846,7 @@ export function drawTodaysWants(town, household, rates) {
       }
     }
     person.wantsToday = drawPersonWants(personRates, town.rng);
-    person.wantsDay = town.day;
+    person.wantsRound = town.round;
   }
   return rates.map(function (row) {
     const person = town.byId[row.person];
@@ -989,7 +989,7 @@ export function countsInWords(need) {
  */
 export function amountInWords(need) {
   const amount = need.amount;
-  const per = need.per === 'week' ? 'a week' : 'a day';
+  const per = need.per === 'week' ? 'a week' : 'a round';
   if (typeof amount === 'number') {
     return `${amount} ${per}`;
   }
@@ -998,7 +998,7 @@ export function amountInWords(need) {
   }
   if (amount.shareOf != null) {
     const base = NEED_BY_KEY[amount.shareOf];
-    const weekly = need.per === 'week' && base.per === 'day' ? ' × 7' : '';
+    const weekly = need.per === 'week' && base.per === 'round' ? ' × 7' : '';
     const others = SHARES_OF[amount.shareOf].filter(other => other !== need).map(needPhrase);
     const shared = others.length ? ` (scaled down with ${others.join(', ')} if together they come to more)` : '';
     return `their liking for ${ATTITUDES[amount.attitude].label} × their ${needPhrase(base)}${weekly} ${per}${shared}`;

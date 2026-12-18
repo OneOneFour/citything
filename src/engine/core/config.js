@@ -169,7 +169,8 @@ for (const type in BUSINESS_TYPES) {
 }
 
 /**
- * Checks an amount a home's unit gives for every quality (its upkeep or build cost): a number of 0 or more for each.
+ * Checks an amount a home file gives for every quality (its upkeep, build cost or repair cost): a number of 0 or more
+ * for each.
  *
  * @param {*} byQuality - the amounts as written in the file, e.g. {"poor": 1.375, "standard": 2.75, ...}
  * @param {string} where - which unit and field, for the error message
@@ -185,9 +186,8 @@ function checkAmountByQuality(byQuality, where) {
 }
 
 /**
- * Checks one kind of unit in a home file: how many there are (count), its bedrooms, pantry, upkeep and build cost for
- * every quality, and its repair cost. (Its power and water, and anything else the home needs take from it, are checked
- * with the needs, in needs.js.)
+ * Checks one kind of unit in a home file: how many there are (count) and its bedrooms. (Its power and water, and
+ * anything else the home needs take from it, are checked with the needs, in needs.js.)
  *
  * @param {object} unitKind - the entry in the file's units
  * @param {string} where - which file and entry, for the error message
@@ -200,14 +200,6 @@ function checkUnitKind(unitKind, where) {
   if (!Number.isInteger(unitKind.bedrooms) || unitKind.bedrooms < 1 || unitKind.bedrooms > 3) {
     throw new Error(`${where}: bedrooms must be a whole number from 1 to 3`);
   }
-  if (!Number.isInteger(unitKind.pantry) || unitKind.pantry < 0) {
-    throw new Error(`${where}: pantry must be a whole number of bags, 0 or more`);
-  }
-  checkAmountByQuality(unitKind.upkeep, `${where}, upkeep`);
-  checkAmountByQuality(unitKind.buildCost, `${where}, buildCost`);
-  if (typeof unitKind.repairCost !== 'number' || unitKind.repairCost < 0) {
-    throw new Error(`${where}: repairCost must be an amount, 0 or more`);
-  }
 }
 
 // every home type: its footprint and its units, each kind checked; then its layout, one entry per unit in the order
@@ -216,6 +208,9 @@ for (const homeType in HOME_TYPES) {
   const typeEntry = HOME_TYPES[homeType];
   const where = `Home type "${homeType}" (config/buildings/${homeType}.jsonc)`;
   checkFootprint(typeEntry.footprint, where);
+  checkAmountByQuality(typeEntry.upkeep, `${where}, upkeep`);
+  checkAmountByQuality(typeEntry.buildCost, `${where}, buildCost`);
+  checkAmountByQuality(typeEntry.repairCost, `${where}, repairCost`);
   if (!Array.isArray(typeEntry.units) || !typeEntry.units.length) {
     throw new Error(`${where}: needs a list of units, at least one`);
   }
@@ -232,7 +227,7 @@ for (const homeType in HOME_TYPES) {
 
 /**
  * The units of a home type, one entry per unit (flat) in order: each is its kind's entry in the home file (bedrooms,
- * pantry, and power, water, upkeep and build cost by quality).
+ * and power and water by quality).
  *
  * @param {string} homeType - a home type, e.g. 'block'
  * @returns {Array<object>} its units, in order
@@ -378,11 +373,11 @@ export function inputYield(gap) {
 
 // --- utilities
 
-// the utility goods (power, water): every household and business buys them each day
+// the utility goods (power, water): every household and business buys them each round
 export const UTILITIES = Object.keys(GOODS).filter(good => GOODS[good].utility);
 
 /**
- * Whether a good is a utility (power, water): bought by everyone each day, from local utilities first.
+ * Whether a good is a utility (power, water): bought by everyone each round, from local utilities first.
  *
  * @param {string} good - e.g. 'power'
  * @returns {boolean} true for a utility good
@@ -414,98 +409,16 @@ export function isStorable(good) {
   return Boolean(GOODS[good]) && !isService(good) && good !== 'labour' && good !== 'shelter';
 }
 
-// --- stockpiling at home (behaviour.jsonc stockpiling, step 2c-4c)
+// --- people's activities (behaviour.jsonc activities): read by traffic's trip generation; each names a good it is for
 
-// the goods households keep a stock of at home, in the order behaviour.jsonc lists them
-export const STOCKPILED_GOODS = Object.keys(BEHAVIOUR.stockpiling || {});
-
-// catch typos early: each must be a storable good, and its need a need in needs.jsonc
-for (const good of STOCKPILED_GOODS) {
-  if (!isStorable(good)) {
-    throw new Error(`behaviour.jsonc stockpiling: "${good}" isn't a good that can be kept (a storable good in economy.jsonc)`);
-  }
-  const need = BEHAVIOUR.stockpiling[good].need;
-  if (need && !NEEDS_CONFIG.needs[need]) {
-    throw new Error(`behaviour.jsonc stockpiling: "${good}" meets "${need}", which isn't a need in needs.jsonc`);
-  }
-}
-
-/**
- * How households keep a good at home (its entry in behaviour.jsonc stockpiling), if they keep it at all.
- *
- * @param {string} good - e.g. 'groceries'
- * @returns {object|null} the rule, or null for a good nobody keeps at home
- */
-export function stockpileRuleOf(good) {
-  if (!BEHAVIOUR.stockpiling || !BEHAVIOUR.stockpiling[good]) {
-    return null;
-  }
-  return BEHAVIOUR.stockpiling[good];
-}
-
-/**
- * Whether households keep a good at home: bought on a run by the household's shopper, kept in the pantry and used
- * from it (groceries), rather than bought for one person where they use it (a meal, a coffee).
- *
- * @param {string} good - e.g. 'groceries'
- * @returns {boolean} true if it's stockpiled
- */
-export function isStockpiled(good) {
-  return stockpileRuleOf(good) !== null;
-}
-
-// --- people's activities (behaviour.jsonc activities, step 2c-4c)
-
-// where in a worker's day an activity may go (an activity's fits), what must fall in its window (window.fit), and who
-// goes (who)
-const ACTIVITY_FITS = ['lunchBreak', 'onTheWay', 'beforeWork', 'afterWork', 'break'];
-const WINDOW_FITS = ['setOff', 'arrive', 'wholeTrip'];
-const ACTIVITY_WHO = ['self', 'shopper'];
-
-// each good's activity, found the first time it's asked for (activityForGood)
-const ACTIVITY_BY_GOOD = new Map();
-
-// the activities in the order behaviour.jsonc lists them (the order their daily draws are made in); each gets its key
+// the activities in the order behaviour.jsonc lists them; each gets its key
 export const ACTIVITY_KEYS = Object.keys(BEHAVIOUR.activities);
 for (const key of ACTIVITY_KEYS) {
   const activity = BEHAVIOUR.activities[key];
   activity.key = key;
-  const where = `behaviour.jsonc activities "${key}"`;
-  for (const slot of activity.fits) {
-    if (!ACTIVITY_FITS.includes(slot)) {
-      throw new Error(`${where}: "${slot}" isn't a place in the day (one of ${ACTIVITY_FITS.join(', ')})`);
-    }
-  }
-  if (!WINDOW_FITS.includes(activity.window.fit)) {
-    throw new Error(`${where}: window fit "${activity.window.fit}" isn't one of ${WINDOW_FITS.join(', ')}`);
-  }
-  if (!ACTIVITY_WHO.includes(activity.who)) {
-    throw new Error(`${where}: who "${activity.who}" isn't one of ${ACTIVITY_WHO.join(', ')}`);
-  }
   if (activity.for.good && !GOODS[activity.for.good]) {
-    throw new Error(`${where}: "${activity.for.good}" isn't a good in economy.jsonc`);
+    throw new Error(`behaviour.jsonc activities "${key}": "${activity.for.good}" isn't a good in economy.jsonc`);
   }
-}
-
-/**
- * The activity that going out for a good is (behaviour.jsonc activities): the one for that good, or for every
- * stockpiled good.
- *
- * @param {string} good - e.g. 'meals'
- * @returns {object} the activity (with its key)
- */
-export function activityForGood(good) {
-  if (ACTIVITY_BY_GOOD.has(good)) {
-    return ACTIVITY_BY_GOOD.get(good);
-  }
-  for (const key of ACTIVITY_KEYS) {
-    const activity = BEHAVIOUR.activities[key];
-    if (activity.for.good === good || (activity.for.stockpiled && isStockpiled(good))) {
-      ACTIVITY_BY_GOOD.set(good, activity);
-      return activity;
-    }
-  }
-  throw new Error(`No activity in behaviour.jsonc goes out for ${good}`);
 }
 
 // --- recipes and production lines
@@ -527,7 +440,7 @@ export function qualityRecipe(recipeKey, quality) {
 
 /**
  * The per-unit recipe a production line works to: its recipe at its business's quality. (Homes have no recipe: their
- * cost is their upkeep, see unitUpkeep.)
+ * cost is their upkeep, see buildingUpkeep.)
  *
  * @param {ProductionLine} line - a production line
  * @returns {object} the recipe
@@ -537,8 +450,7 @@ export function recipeOf(line) {
 }
 
 /**
- * A unit's entry in its building's home file: its kind (bedrooms, pantry, and power, water, upkeep and build cost by
- * quality, and its repair cost).
+ * A unit's entry in its building's home file: its kind (bedrooms, and power and water by quality).
  *
  * @param {Home} home - a home building
  * @param {HomeUnit} unit - one of its units
@@ -549,46 +461,36 @@ export function unitSpecOf(home, unit) {
 }
 
 /**
- * What one unit of a home building costs its owner a day to keep up: its upkeep in its home file, by the quality the
- * building was built to. A plain cash cost, paid to the outside world.
+ * What a home building costs its owner a round to keep up: its home file's upkeep, by the quality it was built to. A
+ * plain cash cost, paid to the outside world whether or not anyone lives there.
  *
  * @param {Home} home - a home building (a house, small flats or a block)
- * @param {HomeUnit} unit - one of its units
- * @returns {number} the unit's upkeep, in $ a day
+ * @returns {number} its upkeep, in $ a round
  */
-export function unitUpkeep(home, unit) {
-  return unitSpecOf(home, unit).upkeep[home.built];
+export function buildingUpkeep(home) {
+  return HOME_TYPES[home.homeType].upkeep[home.built];
 }
 
 /**
- * The upkeep of a building's units on average (by the quality it was built to): what one unit of its rent stands for.
- * Every unit of today's buildings costs the same, so this is any unit's upkeep.
+ * What a full repair of a home building costs, from 0% condition: its home file's repairCost, by the quality it was
+ * built to.
  *
  * @param {Home} home - a home building
- * @returns {number} its upkeep a day ÷ its units, in $
+ * @returns {number} in $
  */
-export function averageUnitUpkeep(home) {
-  let total = 0;
-  for (const unit of home.units) {
-    total += unitUpkeep(home, unit);
-  }
-  return total / home.units.length;
+export function fullRepairCost(home) {
+  return HOME_TYPES[home.homeType].repairCost[home.built];
 }
 
 /**
- * What it costs to build a whole building of a home type at a quality: each of its units' build cost (its home file),
- * added up.
+ * What it costs to build a whole building of a home type at a quality: its home file's buildCost.
  *
  * @param {string} quality - the quality it is built to, e.g. 'standard'
  * @param {string} homeType - a home type, e.g. 'smallFlats'
  * @returns {number} the cost of the building, in $
  */
 export function buildCost(quality, homeType) {
-  let total = 0;
-  for (const unitSpec of homeTypeUnits(homeType)) {
-    total += unitSpec.buildCost[quality];
-  }
-  return total;
+  return HOME_TYPES[homeType].buildCost[quality];
 }
 
 /**
@@ -748,6 +650,32 @@ for (const type in BUSINESS_TYPES) {
       }
     }
   }
+}
+
+// every storable good takes some whole number of a truck's spaces (truckSpace), and every line keeps a whole number of
+// rounds of stock (stockRounds)
+for (const good in GOODS) {
+  if (isStorable(good) && !(Number.isInteger(GOODS[good].truckSpace) && GOODS[good].truckSpace >= 1)) {
+    throw new Error(`economy.jsonc goods: ${good} is storable, so it needs a "truckSpace": a whole number of at least 1`);
+  }
+}
+for (const type in BUSINESS_TYPES) {
+  for (const lineSetup of BUSINESS_TYPES[type].lines) {
+    if (!(Number.isInteger(lineSetup.stockRounds) && lineSetup.stockRounds >= 0)) {
+      throw new Error(`Business "${type}", line "${lineSetup.key}": needs "stockRounds", a whole number of rounds, 0 or more`);
+    }
+  }
+}
+
+/**
+ * How many of a truck's spaces one unit of a good takes (economy.jsonc goods' truckSpace); 0 for a good that isn't
+ * carried (a service, labour, shelter).
+ *
+ * @param {string} good - e.g. 'timber'
+ * @returns {number} spaces a unit
+ */
+export function truckSpaceOf(good) {
+  return GOODS[good].truckSpace || 0;
 }
 
 /**

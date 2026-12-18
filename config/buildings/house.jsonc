@@ -5,15 +5,16 @@
   "label": "House",
   "footprint": [1, 1],
   "icon": "🏠",
+  // the whole building's upkeep a round, what it costs to build, and a full repair from 0% condition
+  "upkeep":    {"poor": 2.75, "standard": 5.5,  "good": 8.25, "enhanced": 11},
+  "buildCost": {"poor": 800,  "standard": 1400, "good": 2200, "enhanced": 3200},
+  "repairCost": {"poor": 5000, "standard": 5000, "good": 5000, "enhanced": 5000},
   "units": [
     {
-      "count": 1, "bedrooms": 3, "pantry": 20,
-      // power and water a day: 1, 2, 3 and 4 units a bedroom at Poor, Standard, Good and Enhanced (step 2c-4e)
+      "count": 1, "bedrooms": 3,
+      // power and water a round: 1, 2, 3 and 4 units a bedroom at Poor, Standard, Good and Enhanced
       "power":     {"poor": 3,    "standard": 6,    "good": 9,    "enhanced": 12},
-      "water":     {"poor": 3,    "standard": 6,    "good": 9,    "enhanced": 12},
-      "upkeep":    {"poor": 2.75, "standard": 5.5,  "good": 8.25, "enhanced": 11},
-      "buildCost": {"poor": 800,  "standard": 1400, "good": 2200, "enhanced": 3200},
-      "repairCost": 5000
+      "water":     {"poor": 3,    "standard": 6,    "good": 9,    "enhanced": 12}
     }
   ]
 }

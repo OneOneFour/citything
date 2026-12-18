@@ -1,29 +1,38 @@
 // How people and businesses behave: every number the simulation uses that isn't a recipe, a set-up or the starting town.
 // This is JSON with comments (// and /* */) and trailing commas allowed.
+//
+// The economy counts ROUNDS (src/engine/round.js): every household, business and home building is reviewed once a
+// round. Every amount is per round (a wage, a rent, what a household eats, what a line makes); a round keeps the
+// numbers the old code had for a day. Rates of change (how fast prices and wages move, how often businesses open) were
+// made about five times faster when days became rounds (stage 1, 18 Dec 2026); they are first guesses, not targets.
 {
-  // SHOPPING: what households buy day to day (food, coffee; see config/needs.jsonc for what they want). A day's budget =
-  // what it takes to meet the must-meet needs in full the cheapest way (each need's budgetFloor) + budgetShareOfSpare of
-  // the income left after rent, utilities and that + budgetShareOfSavings of savings above savingsReserve, never more
-  // than the cash in hand. Money left over is worth something: a household pays for more only if each extra dollar buys
-  // at least its moneyValue trait of satisfaction (a portion's worth = 1), scaled by $100 ÷ its daily income (never less
-  // than incomeFloor). Goods the outside world sells (groceries) can also be bought out of town, at the outside price: a
-  // walk to the road out (see behaviour.jsonc roadOut for the time it costs). Groceries already at home (the pantry,
-  // behaviour.jsonc stockpiling) count first.
+  // THE ROUND. On the page a round lasts this many street minutes, however few agents there are (stage 2); headless, a
+  // new round starts as soon as the last one's queue is done.
+  "economy": {"roundStreetMinutes": 120},
+
+  // SHOPPING: what households buy each round (food, coffee; see config/needs.jsonc for what they want), only from
+  // shops in town. A round's budget = what it takes to meet the must-meet needs in full the cheapest way (each need's
+  // budgetFloor) + budgetShareOfSpare of the income left after rent, utilities and that + budgetShareOfSavings of
+  // savings above savingsReserve, never more than the cash in hand. Money left over is worth something: a household
+  // pays for more only if each extra dollar buys at least its moneyValue trait of satisfaction (a portion's worth = 1),
+  // scaled by $100 ÷ its income a round (never less than incomeFloor).
   "shopping": {
     "incomeFloor": 30,
     "budgetShareOfSpare": 0.5,
     "budgetShareOfSavings": 0.005,
     "savingsReserve": 150
   },
+  // A household banks bankShare of its cash above bankAbove each round (out of town), and draws savings back to keep
+  // cashInHand.
   "savings": {"bankAbove": 1500, "bankShare": 0.02, "cashInHand": 150},
   // Wellbeing (a worker's speed) = (1 − contentmentShare) × basic wellbeing (the needs that feed "basic" in needs.jsonc:
-  // shelter, food portions × quality, power, water) + contentmentShare × contentment (how well the needs that
-  // feed "contentment" are met), smoothed over smoothingDays.
-  "wellbeing": {"smoothingDays": 10, "contentmentShare": 0.15},
+  // shelter, food portions × quality, power, water) + contentmentShare × contentment (how well the needs that feed
+  // "contentment" are met), smoothed over smoothingRounds.
+  "wellbeing": {"smoothingRounds": 10, "contentmentShare": 0.15},
 
   // appeal = −priceWeight·log(price) + satisfactionWeight·satisfaction + tastes − busyWeight·(how often it was sold out
-  // when they came to buy) − travel.appealWeight·(1 − how trips there feel; see behaviour.jsonc travel). A place must
-  // beat the current one by the switching cost.
+  // when they came to buy) − travel.appealWeight·(1 − how trips there feel; see travel). A place must beat the current
+  // one by the switching cost. Each round a household reconsiders where it shops, works and lives with reconsiderShare.
   "choice": {
     "priceWeight": 3,
     "satisfactionWeight": 3,
@@ -33,31 +42,120 @@
     "switchCost": 0.15,
     "moveCost": 0.6,
     "reconsiderShare": 0.03,
-    // Homes are chosen on their cost a day = rent + the power and water the home uses at today's prices (homeCostADay),
-    // not rent alone, and only among homes costing at most this share of the household's income (a newcomer: its new
+    // Homes are chosen on their cost a round = rent + the power and water the home uses at today's prices
+    // (homeCostARound), only among homes costing at most this share of the household's income (a newcomer: its new
     // job's wage). If none is that cheap, the cheapest to live in.
     "homeCostShareMax": 0.5
   },
 
-  // Target = unit cost × (1 + markup). Above target only while sold out: customers want more than soldOutAbove of capacity
-  // beyond what it can supply. Below it when under underUsedBelow of capacity with someone to lose customers to (a same-quality rival; for food, any
-  // other food); never below cost.
-  // At most step a day, except belowCostStep a day while the price is under cost (so a new or newly dearer business
-  // doesn't lose money for months). Averages are over averagingDays (a plain average while a business is younger than that).
+  // THE PRICE RULE (one sentence: cost plus markup, up when sold out, down when under-used). Target = unit cost × (1 +
+  // markup). Above target only while sold out: customers want more than soldOutAbove of capacity beyond what it can
+  // supply. Below it when under underUsedBelow of capacity with someone to lose customers to (a same-quality rival; for
+  // food, any other food); never below cost. At most step a round, except belowCostStep a round while the price is
+  // under cost. Averages are over averagingRounds (a plain average while a business is younger than that).
   "pricing": {
-    "step": 0.003,
-    "belowCostStep": 0.02,
+    "step": 0.015,
+    "belowCostStep": 0.1,
     "soldOutAbove": 0.05,
     "underUsedBelow": 0.6,
-    "averagingDays": 30,
     "averagingRounds": 8
   },
+
+  // THE WAGE RULE (one sentence: raise while a job stays open, cut while losing money). A new line offers
+  // startBelowMedian under the median wage paid in town to workers with its role's education (its baseWage while nobody
+  // at that level works here). Every raiseAfterVacantRounds nobody takes a job, it raises its offer by raiseStep, but
+  // never above (1 − keepShare) of what each worker brings in. A job unfilled for giveUpAfterRounds is withdrawn from a
+  // line that has some staff. A line that's losing money cuts its wage by cutShare at most once every cutEveryRounds,
+  // never below the starting offer.
+  "wages": {
+    "startBelowMedian": 0.25, "raiseStep": 0.1, "raiseAfterVacantRounds": 2, "cutShare": 0.1, "cutEveryRounds": 6,
+    "giveUpAfterRounds": 12, "keepShare": 0.15
+  },
+
+  // A business hires (chance a round, one job at a time) when its staff are the limit, it isn't losing money, it could
+  // afford one more worker at its wage, and the extra output would sell: in town, only while it keeps selling out; if
+  // it can export, while it makes more than profitShareOfWage of a wage a round at minUse of capacity. A utility also
+  // hires ahead of demand once it sells more than utilityFullAbove of what it can make.
+  "hiring": {"chance": 0.25, "profitShareOfWage": 0.25, "minUse": 0.85, "minCash": 600, "utilityFullAbove": 0.9},
+
+  // Lay off one worker (chance a round) when losing more than lossShareOfWage of a wage a round, or to make less: when
+  // the last worker's output isn't worth their wage (one fewer could still make everything the town buys, with
+  // spareShare to spare, and anything extra would only be exported at a price that, less inputs, doesn't cover the
+  // wage).
+  "layoffs": {"chance": 0.2, "lossShareOfWage": 0.15, "spareShare": 0.25},
+  // A business runs on its capital: what it opened with (its catalogue entry's openingCost) is its cushion. Once its cash
+  // is below zero, each round it has a chance of closing: perCapital × (debt ÷ opening capital), at most maxChance. A
+  // closed business is gone after goneAfterRounds (a closed logging camp can reopen instead; see world.loggingReopen).
+  "closing": {"perCapital": 0.007, "maxChance": 0.10, "goneAfterRounds": 5},
+  "dividends": {"buffer": 1500, "share": 0.15},
+
+  // PRODUCTION. A line plans what to make each round: an exporter for whom exporting pays all it can; one selling a
+  // storable good in town (a grocery) enough to hold its building's stockRounds of expected sales; one selling a
+  // service (meals, coffee, power, water) its expected sales and planMargin more, as far as it can. It buys its inputs
+  // for that plan, and tops its input stock up to stockRounds of its use (never past its storage cap).
+  "production": {"planMargin": 0.25},
+
+  // HOMES. Each home building has one condition, from 0 to 1. Each round its owner pays the building's upkeep if it has
+  // the cash; unpaid upkeep lowers the condition by decayPerRound. Below each threshold in economy.jsonc homes.qualityDrops
+  // the building drops a quality level. An owner who can afford it (repairWealthMultiple × the cost) repairs a building
+  // back to 100% once its condition is below repairBelow; a repair from 0% costs the building's repairCost, less the
+  // condition it still has. An outside owner spends on a building only what that building has earned (its balance:
+  // rent collected less upkeep and repairs paid).
+  "homes": {"decayPerRound": 0.002, "minCondition": 0.05, "repairBelow": 0.7, "repairWealthMultiple": 1.2},
+
+  "migration": {
+    "jobFindChance": 0.25,
+    "betterJobPremium": 0.1,
+    // Leaving town is a chance each round, not a deadline. After graceRounds out of work, a household (not an owner)
+    // leaves with chance chance × (savings shortfall)^power, where the shortfall is 1 − savings ÷ (cushionRounds of
+    // living), but never less than minChance: so the chance stays near minChance while savings last and rises quickly as
+    // they run out. A discontented household (contentment under 50%) is up to discontentBoost more likely to go.
+    "leaving": {"graceRounds": 8, "chance": 0.03, "minChance": 0.0005, "cushionRounds": 60, "discontentBoost": 0.5, "power": 2},
+    // when a home is free, each open job has this chance a round of drawing a newcomer in (at most one a round)
+    "arriveChance": 0.08,
+    "arriveCash": 250,
+    // nights a round of unmet demand each rental sees when jobs are free but every home is full
+    "fullHomesUnmet": 0.1
+  },
+
+  // Kinds of business with opensBySelf in the catalogue open by themselves, only if someone could work there: more people
+  // out of work plus room for newcomers than jobs already open. Then: when nobody in town sells meals (noneChance: the
+  // most profitable kind and quality that sells them opens), when every business of a kind and quality keeps selling out
+  // on one of its lines (customers turned away above soldOutShare of what it can make) with a full crew (chance), or when
+  // a quality of a kind nobody runs looks profitable enough, its lines' expected profits summed (newQualityChance, a
+  // roll for each product; the most profitable opens).
+  "entry": {
+    "noneChance": 0.25,
+    "chance": 0.08,
+    "soldOutShare": 0.15,
+    "newQualityChance": 0.04,
+    "newQualityMinProfitShareOfWage": 0.25,
+    "localInvestorWealthMultiple": 1.2,
+    "minHouseholds": 3
+  },
+
+  // THE OUTSIDE WORLD's prices drift: each round each index moves randomly (noise) and is pulled back towards its level
+  // (revert), and the level recovers towards 1 over recoverRounds. WORLD EVENTS: each round there is eventChance of one
+  // (a timber crash or an oil spike, as likely as each other; see shocks), announced in the news.
+  "world": {
+    "recoverRounds": 300,
+    "revert": 0.02,
+    "noise": 0.015,
+    "eventChance": 0.004,
+    "loggingReopen": {"afterClosedRounds": 60, "timberIndexAbove": 0.85, "chance": 0.02, "investment": 2000, "workers": 2}
+  },
+
+  // the world events (and their debug triggers): a crash multiplies the timber price level, a spike the oil (energy) level
+  "shocks": {"timberCrash": 0.35, "oilSpike": 2.5, "oilSpikeCap": 3},
+  // Build homes (a debug action): the player picks a home type (a home file in config/buildings) and a quality, costing
+  // its build cost. A local investor pays (and becomes the landlord) if they have this multiple of the cost.
+  "housingAction": {"investorWealthMultiple": 1.2},
 
   // TRAVEL (economy/travel.js): what the economy does with travel minutes. Each travel message moves a smoothed figure
   // smoothingShare of the way to its reading. A trip feels worse past walkFreeMinutes: e^(−(minutes − walkFreeMinutes) ÷
   // walkScaleMinutes); a place's appeal loses appealWeight × (1 − that), and contentmentShare of a person's contentment
   // is how their household's trips feel. A commute longer than normalCommuteMinutes eats into a working day of
-  // workMinutes, and the worker's output falls by that share (lateness). Minutes are street minutes.
+  // workMinutes, and the worker's output falls by that share (lateness). Minutes are street minutes (traffic, below).
   "travel": {
     "smoothingShare": 0.3,
     "walkFreeMinutes": 30,
@@ -68,243 +166,14 @@
     "workMinutes": 480
   },
 
-  // Wages move in steps. A new business offers startBelowLowest under the lowest wage paid in town (when people are out of
-  // work it fills at that, so wages drift down). Every raiseAfterVacantDays nobody takes a job, it raises its offer by
-  // raiseStep, but never above (1 − keepShare) of what each worker brings in (what it expects to sell × its margin before
-  // wages, shared over its staff). A job unfilled for giveUpAfterDays is withdrawn from a line that has some staff; a line
-  // with none never gives up. A line that's losing money, or pays more than each worker brings in, cuts its wage by cutShare at most once every cutEveryDays (never below the starting
-  // offer); every worker then checks the open jobs at once, and leaves for one that pays more. A line with no staff
-  // offers poachPremium over the town's median wage only when it has to poach (nobody out of work, no free home). Employers
-  // counter-offer a worker leaving for better pay when they could pay all the staff they employ or want that much and
-  // still make money. Each line's baseWage (its business file in config/buildings) is only the starting town's wage and a
-  // first guess for estimates before anyone in town has a job.
-  "wages": {
-    "startBelowLowest": 0.25, "raiseStep": 0.1, "raiseAfterVacantDays": 5, "cutShare": 0.1, "cutEveryDays": 30, "giveUpAfterDays": 60, "poachPremium": 0.12, "keepShare": 0.15,
-    // REBALANCE PROTOTYPES (each off by default):
-    // startAnchor: what a new line's first offer, and the floor on pay cuts, is measured from. "lowest" (as above:
-    // startBelowLowest under the lowest wage in town, which can ratchet down) or "median" (startBelowMedian under the
-    // median wage of workers at the same education, which moves much more slowly).
-    "startAnchor": "median",
-    "startBelowMedian": 0.25,
-    // livingWageFloor: no first offer or pay cut goes below this share of a typical adult's cost of living (the median,
-    // over households, of rent + utilities + the cheapest full diet, shared over its adults). 0 = no such floor.
-    "livingWageFloor": 0,
-    // raises: a line with all the staff it wants, making more than profitShareOfWage of a wage a day per worker, whose
-    // staff would be hard to replace (nobody out of work would take the job at its wage, and no newcomer could move in
-    // for it), raises its wage by step, at most once every everyDays, never above what it can afford or upToMedian ×
-    // the median wage.
-    "raises": {"enabled": true, "step": 0.05, "everyDays": 30, "profitShareOfWage": 0.25, "upToMedian": 1.0}
-  },
-
-  // A business hires when its staff are the limit, it isn't losing money, it could afford one more worker at its wage (see
-  // wages), and the extra output would sell: in town, only
-  // while it keeps selling out; if it can export, while it makes more than profitShareOfWage of a wage a day at minUse of capacity.
-  // Utilities also hire ahead of demand once they sell more than utilityFullAbove of what they can make, and while the town
-  // is short of what they make (nobody else can supply it) they hire with shortageDailyChance instead of dailyChance.
-  "hiring": {"dailyChance": 0.05, "profitShareOfWage": 0.25, "minUse": 0.85, "minCash": 600, "utilityFullAbove": 0.9, "shortageDailyChance": 0.3},
-
-  // Lay off one worker when losing more than lossShareOfWage of a wage a day (but not a utility while the town is short of
-  // what it makes), or to make less: when the last worker's output isn't worth their wage (one fewer could still make
-  // everything the town buys, with spareShare to spare, and anything extra would only be exported at a price that, less
-  // inputs, doesn't cover the wage); dailyChance a day, one at a time.
-  "layoffs": {"dailyChance": 0.04, "lossShareOfWage": 0.15, "spareShare": 0.25},
-  // A business runs on its capital: what it opened with (its catalogue entry's openingCost) is its cushion. Once its cash
-  // is below zero, each day it has a chance of closing: perCapital × (debt ÷ opening capital), at most maxDaily. So a
-  // business $900 in debt that opened with $900 closes with a 0.7% chance a day, one $4,500 in debt with 3.5%
-  // (perCapital was 0.01 until step 2c-4e made towns slightly more forgiving). A closed business is gone after
-  // goneAfterDays (a closed logging camp can reopen instead; see world.loggingReopen).
-  "closing": {"perCapital": 0.007, "maxDaily": 0.10, "goneAfterDays": 5},
-  "dividends": {"buffer": 1500, "share": 0.15},
-
-  // Condition falls by decayPerDay times the share of the day's upkeep that wasn't paid. Owners pay upkeep when they can
-  // afford it. Any owner repairs (back to 100%) when the quality it regains pays back the cost in time. A repair from 0%
-  // costs each unit's repairCost (its building's file in config/buildings), less the condition it still has.
-  "homes": {
-    "decayPerDay": 0.002,
-    "minCondition": 0.05,
-    "repair": {"paybackDays": 540, "considerBelow": 0.7, "dailyChance": 0.02, "investorWealthMultiple": 1.2},
-    // OUTSIDE ("world") LANDLORDS follow the same rules as local ones, with the outside world's wealth standing in for
-    // their cash (step 2c-4e). Once every monthDays days, on a day of its own (from the building's id, so they don't
-    // all change together), each outside-owned building draws whether its landlord neglects it that month: chance
-    // neglectBase ÷ the average of the outside world's price indices (food, timber, furniture, energy; 1 is normal),
-    // never above 1. A neglected building gets no upkeep that month, so every flat decays; otherwise the landlord pays
-    // all of it and repairs by the same payback-on-rent rule as a local landlord (repair, above), paid from outside.
-    // neglectBase 0.2: a 20% chance a month at indices of 1, 25% when the outside market is weak (0.8), 16% when it's
-    // strong (1.25).
-    "outsideOwner": {"monthDays": 30, "neglectBase": 0.2}
-  },
-
-  "migration": {
-    "jobFindChance": 0.25,
-    "betterJobPremium": 0.1,
-    // Leaving town is a daily chance, not a deadline (graceDays 30 and dailyChance 0.03 since step 2c-4e, was 20 and
-    // 0.04: towns slightly more forgiving). After graceDays out of work, a household (not an owner) leaves with
-    // chance dailyChance × (1 − savings ÷ (cushionDays × its daily cost of living)), but never less than minDailyChance.
-    // So a broke household usually goes within a few weeks; one with two months of savings stays much longer. A discontented
-    // household (contentment under 50%) is up to discontentBoost more likely to go.
-    // REBALANCE PROTOTYPE: shape "linear" (as above) or "power": dailyChance × (savings shortfall)^power, where the
-    // shortfall is 1 − savings ÷ (cushionDays of living), so the chance stays near minDailyChance while savings last
-    // and rises quickly as they run out.
-    "leaving": {"graceDays": 30, "dailyChance": 0.03, "minDailyChance": 0.0005, "cushionDays": 60, "discontentBoost": 0.5, "shape": "power", "power": 2},
-    // REBALANCE PROTOTYPE: reservation wages (off by default: anyone out of work takes the best-paid open job, however
-    // little it pays). When enabled, a person takes a job only if it pays at least a share of their part of their
-    // household's cost of living (rent + utilities + the cheapest full diet, shared over its adults): topShare when
-    // the household's savings cover leaving.cushionDays of living and they have just started looking, falling in a
-    // straight line to floorShare as savings run out or as their days out of work reach patienceDays. A worker whose
-    // wage falls below floorShare of their part quits (they'd rather leave town than work for that), unless their household
-    // has no savings left (then they keep any work). A broke person who has looked for longer than patienceDays grows
-    // desperate: their floor falls to nothing over desperateDays, so in the end they take anything. A household moves
-    // in only for a job paying newcomerShare of a typical adult's cost of living.
-    "reservation": {"enabled": true, "floorShare": 0.8, "topShare": 1.5, "patienceDays": 60, "desperateDays": 60, "newcomerShare": 1.0},
-    // when a home is free, each open job has this chance a day of drawing a newcomer in (at most one a day)
-    "arriveChance": 0.08,
-    "arriveCash": 250,
-    // nights a day of unmet demand each rental sees when jobs are free but every home is full
-    "fullHomesUnmet": 0.1
-  },
-
-  // Kinds of business with opensBySelf in the catalogue open by themselves, only if someone could work there: more people
-  // out of work plus room for newcomers than jobs already open. Then: when nobody in town sells meals (noneDailyChance: the
-  // most profitable kind and quality that sells them opens), when every business of a kind and quality keeps selling out on
-  // one of its lines (customers turned away above soldOutShare of what it can make) with a full crew (dailyChance), or when
-  // a quality of a kind nobody runs looks profitable enough, its lines' expected profits summed (newQualityDailyChance, a
-  // roll for each kind). dailyChance 0.015 and newQualityDailyChance 0.0075 since step 2c-4e (were 0.01 and 0.005:
-  // new businesses open a little sooner).
-  "entry": {
-    "noneDailyChance": 0.25,
-    "dailyChance": 0.015,
-    "soldOutShare": 0.15,
-    "newQualityDailyChance": 0.0075,
-    "newQualityMinProfitShareOfWage": 0.25,
-    "localInvestorWealthMultiple": 1.2,
-    "minHouseholds": 3,
-    // REBALANCE PROTOTYPE: which missing kind opens when several look profitable enough: "best" (the most profitable)
-    // or "any" (any that clears the bar, each as likely, so a modest one such as a Poor noodle bar gets a turn)
-    "newQualityPick": "best"
-  },
-
-  "world": {
-    // the town's pull on outside prices (see depth in economy.jsonc) is averaged over tradeDays and kept within tradePullLimits
-    "tradeDays": 30,
-    "tradePullLimits": [0.5, 2],
-    "recoverDays": 300,
-    "revert": 0.02,
-    "dailyNoise": 0.015,
-    "loggingReopen": {"afterClosedDays": 60, "timberIndexAbove": 0.85, "dailyChance": 0.02, "investment": 2000, "workers": 2}
-  },
-
-  // STOCK. A line making a storable good (groceries, produce, timber, furniture) keeps what it doesn't sell, up to its
-  // storage cap (economy.jsonc). A shop selling a storable good to households (a grocery) makes each morning up to a
-  // target stock: its forecast (a week's average of customers, served or turned away) plus a margin for the day's ups
-  // and downs, chosen to cover demand on cover of days (leftovers aren't lost, so it aims high), at most its storage
-  // cap. Lines that export keep no stock of their own output: the outside world buys whatever the town doesn't.
-  "stock": {"cover": 0.95},
-
-  // Power and water: local utilities sell first when they're cheaper than the outside world; the world supplies
-  // the rest. Utilities plan from demand smoothed over this many days.
-  "utilities": {"demandSmoothingDays": 3},
-  // the player's shock buttons: meant to hurt. A crash multiplies the timber price level, a spike the oil (energy) level
-  "shocks": {"timberCrash": 0.35, "oilSpike": 2.5, "oilSpikeCap": 3},
-  // Build homes: the player picks a home type (a home file in config/buildings) and a quality, costing its units' build
-  // costs added up. A local investor pays (and becomes the landlord) if they have this multiple of the cost.
-  "housingAction": {"investorWealthMultiple": 1.2},
-
-  // THE CLOCK (step 2c-2). Time runs in game minutes, and one scheduler runs everything in game-time order (ties in a
-  // fixed order), so the result is the same at any speed, frame rate or chunking. Four clocks, all tunable:
-  //   traffic        every trafficStepMinutes: people set off (checking there's room first), arrive and finish their
-  //                  stays, and the economy hears of it (people then think what to do next)
-  //   fast economy   every fastEconomyStepMinutes: households due to plan their day plan it, everyone whose time to
-  //                  think has come decides (buying what they set off for, there and then), and lines settle what
-  //                  they've made so far
-  //   slow economy   once a day for each household, business and rented home, at its own minute of the day (from its
-  //                  id): prices, wages, hiring and layoffs, closing; jobs, homes, leaving; plus the town's own minute
-  //                  for newcomers, new businesses and repairs
-  //   tendencies     about every tendenciesEveryDays, on a day and minute of its own: the outside culture's drift
-  // and once a day, at rolloverAtHour (03:00, a quiet hour: every line is shut), the ROLLOVER: bookkeeping only. It
-  // closes the day (what lines made and wasted, inputs and power and water billed in whole units, dividends and
-  // savings, people's needs scored, tonight's cooking from the pantry, the 30-day averages, history and the money
-  // check) and opens the next (wages, rent and utilities, what each line can make). Each household plans its shopping
-  // later, in the morning, at a fast step of its own (see behaviour.jsonc days).
-  "clock": {
-    // how fast the clock runs at 1×, in game minutes per real second (3 = a day in 8 real minutes, 4 = 6 minutes, 12 = 2
-    // minutes); the other speed buttons are multiples of it.
-    "standardMinutesPerSecond": 3,
-    "rolloverAtHour": 3,
-    "trafficStepMinutes": 1,
-    "fastEconomyStepMinutes": 30,
-    "tendenciesEveryDays": 7,
-    // the time of day a new town starts at on the page (after its first rollover)
-    "pageStartsAtHour": 5.5
-  },
-
-  // MOVEMENT: the world's facts about getting about (people's days, their waits and how trips feel are in
-  // behaviour.jsonc). Walking is on roads only, at walkKmPerHour, tileMetres a tile, stretched by timeAcceleration
-  // (3.5 km/h over 10 m tiles, 10×, is about 1.7 game minutes a tile). Vans (step 2c-4b, see deliveries) drive the same
-  // roads at vanKmPerHour. maxTrafficAgents is the most people and vans on the roads at once (0 = no limit): past it,
-  // anyone due to set off waits where they are until there's room, first come first served (in the order they were
-  // due), and that can hold up a delivery or make someone late. 1,000 never binds in the starting towns (Riverside has
-  // under 30 on the roads at its busiest).
+  // MOVEMENT: the world's facts about getting about. Distances and speeds are real (a walk is 3.5 km/h, a tile 10 m),
+  // but the street day runs timeAcceleration times faster than the movement in it, so a 10 m tile is about 1.7 street
+  // minutes of walking. Vans and trucks drive the same roads at vanKmPerHour. The free-flow travel estimate (town.js)
+  // uses these until traffic measures trips (stage 5).
   "traffic": {
-    // Distances and speeds are real (a walk is 3.5 km/h, a tile 10 m), but the day runs timeAcceleration times faster
-    // than the movement in it, so the day/night cycle passes at a playable pace while people can still be followed
-    // (user, 2026-12-18: the time units needed converting, not the look). A trip takes its real time × timeAcceleration
-    // on the clock: a 10 m tile is about 10.3 real seconds of walking, about 1.7 game minutes, so a trip across the
-    // village can take an hour or more. Vehicles go through the same conversion at their own real speeds. (Until
-    // 2026-12-18 this was written as walking at 0.35 km/h; it moves exactly the same.)
     "walkKmPerHour": 3.5,
     "timeAcceleration": 10,
     "tileMetres": 10,
-    // a van's real speed, through the same conversion as walking: a 10 m tile takes 1.2 real seconds, 0.2 game
-    // minutes, so a van is about 8.6× as fast as a walker and crosses the village in under an hour on the clock
-    "vanKmPerHour": 30,
-    "maxTrafficAgents": 1000
-  },
-
-  // DELIVERIES BY VAN (step 2c-4b). A line that uses a material (produce, timber) or another storable input (oil) orders
-  // it each morning at the rollover: what today's plan needs, less what it has, plus a top-up towards its input cover
-  // (below), from the best value every day (the cheapest local maker with room, or the outside world). The order is
-  // paid when it's placed. The seller's van leaves once the seller has the whole order (a farm makes through its hours,
-  // so its van may leave at 13:00; the outside world's vans leave the road out importLeadMinutes after the order),
-  // drives the roads at traffic.vanKmPerHour, free and with no load limit, and the goods can be used only once it
-  // arrives: a line whose input stock runs out before then stalls until it comes. A seller fills its orders in the order they were placed,
-  // each as soon as it has all of it; whatever it can't fill by its closing time it sends as it is, and pays back the
-  // rest. Exporters load what the town didn't buy at closing (paid then) and their van takes it to the road out. Power
-  // and water stay on the network.
-  "deliveries": {
-    // INPUT COVER: each line aims to keep a number of days of its inputs on hand. It follows the days-of-cover rule
-    // (economy/cover.js), the same rule as a person's stockpiling preference (behaviour.jsonc stockpiling), with its
-    // own numbers and the same keys: drawn evenly between from and to when the line is created (from its id, so the
-    // town's other random draws are untouched); after a day with a stall or a short delivery it rises by
-    // riseAfterShortage (never past most); after a calm day (neither) it eases back by a seventh of fallPerWeek, never
-    // below from. The morning order tops input stock up towards that many days of today's planned use, never past the
-    // line's storage cap, and the top-up is only what the business's cash covers once today's own use is paid for,
-    // keeping keepCash in hand.
-    "cover": {"from": 1, "to": 3, "riseAfterShortage": 0.5, "most": 7, "fallPerWeek": 0.1, "keepCash": 200},
-    // A STARTING TOWN'S LINES START PART STOCKED, the way households' pantries start part full (behaviour.jsonc
-    // stockpiling start), so a new town doesn't stall on day 1 waiting for its first vans: each line holds, of each
-    // storable input its recipe uses, between shareFrom and shareTo of its input cover (fixed by the line's id, so they
-    // don't all run low on the same day) × what its staff use in a day's work, never past its storage cap. Given, not
-    // bought, as the pantries' first stock is. Businesses that open later order their first inputs like anyone else.
-    "start": {"shareFrom": 0.5, "shareTo": 1},
-    // IMPORTS' LEAD TIME: the outside world's van sets off from the road out this many minutes after the order (at the
-    // fast step at or after then), so imports don't beat local deliveries by arriving at once: 360 (6 hours) puts an
-    // order placed at 03:00 on the road at 09:00, when a farm's van for a small order has often left already
-    "importLeadMinutes": 360,
-    // THE DELIVERY SCORE, for the card only (it changes nothing): e^(−minutes from the order to the van arriving ÷
-    // durationScaleMinutes) × the share of the order that came. At 2880 (two days) a local delivery of 4 to 11 hours
-    // scores 0.79 to 0.92 and an import 6 hours and a few minutes after the order about 0.88. Slow vans and stalls never
-    // move prices: a customer turned away while a line waits for a van isn't counted as demand it couldn't meet.
-    "satisfaction": {"durationScaleMinutes": 2880}
-  },
-
-  // EVENT-TRIGGERED REVIEWS (step 2c-4a): when something happens that matters to a few agents, only they review the
-  // decision it touches, at the next fast step, instead of waiting for their daily minute (which stays as a
-  // backstop). A home lost: its residents rehouse at once (a forced move). A rented home with a place free: households
-  // that can't afford where they live, or that wanted it while it was full, get a look. A business closing: its staff
-  // look for work at once and its regulars pick a new place. A job or business opening (a line hiring, or someone
-  // leaving a job): out-of-work people get a look, those who have looked longest first. A place's daily price that has
-  // moved by priceJumpShare or more (up or down) since a household chose it, or a change of quality: its regulars
-  // reconsider. Events are handled in the order they happened, each agent at most once per event, and anything a
-  // review sets off waits for the next fast step (no cascades). Prices and wages are never moved by events.
-  "events": {"priceJumpShare": 0.2}
+    "vanKmPerHour": 30
+  }
 }

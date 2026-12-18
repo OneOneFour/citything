@@ -1,25 +1,49 @@
-// queries.js: Queries over the town (people, households, businesses and their production lines, staff, vacancies, free
-// homes), the event log, and input prices.
+// queries.js: Questions about the town: its people, households, businesses and their production lines, staff, open
+// jobs, homes and who lives where, money, the event log, and input prices.
 //
-// Every query is cached in the town's index until a node is added or a tracked field changes (entities.js), so asking
-// again is free. Results that callers may sort or edit (staff, vacancies, free homes) are handed out as copies. The
-// others are shared, so callers must not change them in place.
+// Who works where, who lives where, which lines have open jobs and which homes have room are indexes kept up to date as
+// the town changes (town-index.js), so asking is cheap and no review scans every agent. Lists that change only when
+// the town's membership changes (households, businesses, homes, who sells what) are cached until it does; they are
+// shared, so callers must not change them in place. Results callers may sort or edit (staff, open jobs, free homes)
+// are handed out as copies. Figures for the whole town that are worth working out once a round (the median wage) are
+// cached for the round (roundCached).
 
-import { GOODS, QUALITY_KEYS, averageUnitUpkeep, isUtilityGood, productOf, satisfaction, unitUpkeep } from './config.js';
+import { GOODS, HOME_TYPES, QUALITY_KEYS, isUtilityGood, productOf } from './config.js';
+import { unitKey } from './town-index.js';
 import { exportPrice, importPrice } from '../economy/market.js';
 
 export const NO_NODES = Object.freeze([]);
 
 /**
- * A query result from the town's cache, computed on first use after any change.
+ * A list from the town's cache, worked out on first use after any change to the town's membership.
  *
  * @param {Town} town - the simulation state
- * @param {string} key - names the cached query
- * @param {function(): *} compute - works the result out from scratch
- * @returns {*} the cached or freshly computed result
+ * @param {string} key - names the cached list
+ * @param {function(): *} compute - works the list out from scratch
+ * @returns {*} the cached or freshly computed list
  */
 export function cachedQuery(town, key, compute) {
   return town.index.get(key, compute);
+}
+
+/**
+ * A figure for the whole town worked out at most once a round (the first time it's asked for in the round), so a
+ * review can use it without scanning the town itself.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} key - names the figure
+ * @param {function(): *} compute - works it out from scratch
+ * @returns {*} the figure
+ */
+export function roundCached(town, key, compute) {
+  if (!town.roundCache || town.roundCache.round !== town.round) {
+    town.roundCache = { round: town.round, values: new Map() };
+  }
+  const values = town.roundCache.values;
+  if (!values.has(key)) {
+    values.set(key, compute());
+  }
+  return values.get(key);
 }
 
 /**
@@ -102,11 +126,11 @@ export function hasWork(town, household) {
 }
 
 /**
- * A household's wages today: the sum of its members' wages.
+ * A household's wages a round: the sum of its members' wages.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - a household
- * @returns {number} the daily wages of everyone in it with a job, in $
+ * @returns {number} the wages of everyone in it with a job, in $ a round
  */
 export function householdWages(town, household) {
   let total = 0;
@@ -170,8 +194,7 @@ export function rentals(town) {
 }
 
 /**
- * Everyone who sells something: the lines of open businesses, and rented homes, in the order of the town's nodes (a
- * business's lines in its line order, where the business is).
+ * Everyone who sells something: the lines of open businesses, and rented homes, in the order of the town's nodes.
  *
  * @param {Town} town - the simulation state
  * @returns {Array<ProductionLine|Home>} open businesses' lines and rented homes (shared; don't edit)
@@ -183,7 +206,7 @@ export function sellers(town) {
       if (node.kind === 'firm' && isOpen(node)) {
         for (const line of node.lines) all.push(line);
       }
-      if (node.kind === 'residence' && node.tenure === 'rent') all.push(node);
+      if (node.kind === 'residence' && node.tenure === 'rent' && !node.gone) all.push(node);
     }
     return all;
   });
@@ -218,26 +241,63 @@ export function isUtility(line) {
  */
 export function linesMaking(town, good) {
   const byProduct = cachedQuery(town, 'byProduct', function () {
-    const openLines = productionLines(town).filter(line => line.open);
+    const openLines = productionLines(town).filter(line => isOpen(line));
     return groupBy(openLines, line => productOf(line));
   });
   return byProduct.get(good) || NO_NODES;
 }
 
-// --- jobs and homes
-
 /**
- * People grouped by the production line they work at, in the order they arrived.
+ * The open production lines making one kind of a good: one quality, with one set of properties added by its maker.
  *
  * @param {Town} town - the simulation state
- * @returns {Map<string, Array<Person>>} staff by line id
+ * @param {string} good - e.g. 'meals'
+ * @param {string|null} quality - e.g. 'good'
+ * @param {string} addsKey - the properties, as their propertiesKey ('' for none)
+ * @returns {Array<ProductionLine>} the lines (shared; don't edit)
  */
-export function staffByLine(town) {
-  return cachedQuery(town, 'staff', function () {
-    const employed = people(town).filter(person => person.job);
-    return groupBy(employed, person => person.job);
+export function linesOfKind(town, good, quality, addsKey) {
+  const byKind = cachedQuery(town, 'byKind', function () {
+    const openLines = productionLines(town).filter(line => isOpen(line));
+    return groupBy(openLines, line => productOf(line) + '|' + line.quality + '|' + (line.addsKey || ''));
   });
+  return byKind.get(good + '|' + quality + '|' + (addsKey || '')) || NO_NODES;
 }
+
+/**
+ * The kinds of a good on sale in town: each quality and set of properties some open line makes, in the order the lines
+ * come.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - e.g. 'meals'
+ * @returns {Array<{quality: (string|null), adds: Object<string, string>, addsKey: string}>} the kinds (shared)
+ */
+export function kindsOnSale(town, good) {
+  const kinds = cachedQuery(town, 'kindsOnSale', function () {
+    const byGood = new Map();
+    for (const line of productionLines(town)) {
+      if (!isOpen(line)) {
+        continue;
+      }
+      const product = productOf(line);
+      if (!byGood.has(product)) {
+        byGood.set(product, new Map());
+      }
+      const kindKey = line.quality + '|' + (line.addsKey || '');
+      if (!byGood.get(product).has(kindKey)) {
+        byGood.get(product).set(kindKey, { quality: line.quality, adds: line.adds, addsKey: line.addsKey || '' });
+      }
+    }
+    return byGood;
+  });
+  const ofGood = kinds.get(good);
+  if (!ofGood) {
+    return NO_NODES;
+  }
+  return [...ofGood.values()];
+}
+
+// --- jobs and homes
 
 /**
  * How many staff a production line has.
@@ -247,13 +307,13 @@ export function staffByLine(town) {
  * @returns {number} how many staff it has
  */
 export function staffCount(town, line) {
-  const staff = staffByLine(town).get(line.id);
+  const staff = town.index.staffByLine.get(line.id);
   return staff ? staff.length : 0;
 }
 
 /**
- * A production line's staff (people), in the order they arrived; or, given a business, the staff of all its lines (line
- * by line). A copy, so callers may edit the list.
+ * A production line's staff (people), in the order they joined; or, given a business, the staff of all its lines
+ * (line by line). A copy, so callers may edit the list.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine|Business} lineOrBusiness - a production line, or a business
@@ -267,8 +327,22 @@ export function staffOf(town, lineOrBusiness) {
     }
     return everyone;
   }
-  const staff = staffByLine(town).get(lineOrBusiness.id);
+  const staff = town.index.staffByLine.get(lineOrBusiness.id);
   return staff ? staff.slice() : [];
+}
+
+/**
+ * Makes sure the index of who lives where is right (it rebuilds itself if a move ever put two households in one unit
+ * for a moment).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {void}
+ */
+function homesIndex(town) {
+  if (town.index.homesDirty) {
+    town.index.rebuildHomesIfNeeded(households(town), residences(town));
+  }
+  return town.index;
 }
 
 /**
@@ -279,27 +353,7 @@ export function staffOf(town, lineOrBusiness) {
  * @returns {number} how many households live there
  */
 export function occupants(town, home) {
-  const byHome = cachedQuery(town, 'occupants', function () {
-    return groupBy(households(town), household => household.home);
-  });
-  const living = byHome.get(home.id);
-  return living ? living.length : 0;
-}
-
-/**
- * Who lives in each unit of each home: a Map from '<home id>#<unit index>' to the household.
- *
- * @param {Town} town - the simulation state
- * @returns {Map<string, Household>} the household in each occupied unit (shared; don't edit)
- */
-function householdsByUnit(town) {
-  return cachedQuery(town, 'householdsByUnit', function () {
-    const byUnit = new Map();
-    for (const household of households(town)) {
-      byUnit.set(household.home + '#' + household.unit, household);
-    }
-    return byUnit;
-  });
+  return homesIndex(town).occupantCount.get(home.id) || 0;
 }
 
 /**
@@ -311,7 +365,25 @@ function householdsByUnit(town) {
  * @returns {Household|null} the household living there, or null if it is empty
  */
 export function residentOf(town, home, unit) {
-  return householdsByUnit(town).get(home.id + '#' + unit.index) || null;
+  return homesIndex(town).residentByUnit.get(unitKey(home.id, unit.index)) || null;
+}
+
+/**
+ * The households living in a home building, in unit order.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Home} home - a home building
+ * @returns {Array<Household>} its residents
+ */
+export function residentsOf(town, home) {
+  const living = [];
+  for (const unit of home.units) {
+    const household = residentOf(town, home, unit);
+    if (household) {
+      living.push(household);
+    }
+  }
+  return living;
 }
 
 /**
@@ -341,19 +413,30 @@ export function unitOf(town, household) {
 }
 
 /**
- * A unit's rent a night: its building's rent (the price the pricing rule sets, for a unit of average upkeep at the
- * building's quality) × its own upkeep ÷ the building's average (a bigger flat pays more) × its quality's satisfaction
- * ÷ the building's quality's (a flat that has dropped below the best in its building pays less). In a building whose
- * units are all alike, every unit pays the building's rent.
+ * A home building's bedrooms per unit, on average.
+ *
+ * @param {Home} home - a home building
+ * @returns {number} its bedrooms ÷ its units
+ */
+export function averageBedrooms(home) {
+  let total = 0;
+  for (const unit of home.units) {
+    total += unit.bedrooms;
+  }
+  return total / home.units.length;
+}
+
+/**
+ * A unit's rent a round: its building's rent (the price the pricing rule sets, for a unit of the building's average
+ * size) × its bedrooms ÷ the building's average, so a bigger flat pays more. In a building whose units are all alike,
+ * every unit pays the building's rent.
  *
  * @param {Home} home - a rented home building
  * @param {HomeUnit} unit - one of its units
- * @returns {number} the unit's rent a night, in $
+ * @returns {number} the unit's rent a round, in $
  */
 export function unitRent(home, unit) {
-  const sizeFactor = unitUpkeep(home, unit) / averageUnitUpkeep(home);
-  const qualityFactor = satisfaction(unit.quality) / satisfaction(home.quality);
-  return home.price * sizeFactor * qualityFactor;
+  return home.price * unit.bedrooms / averageBedrooms(home);
 }
 
 /**
@@ -385,17 +468,27 @@ export function placeName(home, unit) {
 }
 
 /**
- * Production lines of open businesses that want more staff than they have, in business order. A copy, since callers
- * sort it.
+ * Production lines of open businesses that want more staff than they have. A copy, since callers sort it.
  *
  * @param {Town} town - the simulation state
  * @returns {Array<ProductionLine>} lines wanting more staff than they have, as a copy
  */
 export function vacancies(town) {
-  const hiring = cachedQuery(town, 'vacancies', function () {
-    return productionLines(town).filter(line => isOpen(line) && line.wanted > staffCount(town, line));
-  });
-  return hiring.slice();
+  return [...town.index.vacantLines];
+}
+
+/**
+ * How many jobs are open in town: each line's staff wanted less staff it has, added up.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {number} open jobs
+ */
+export function openJobCount(town) {
+  let total = 0;
+  for (const line of town.index.vacantLines) {
+    total += line.wanted - staffCount(town, line);
+  }
+  return total;
 }
 
 /**
@@ -405,34 +498,51 @@ export function vacancies(town) {
  * @returns {Array<Home>} rented homes with room, as a copy
  */
 export function freeHomes(town) {
-  const free = cachedQuery(town, 'freeHomes', function () {
-    return rentals(town).filter(home => occupants(town, home) < home.cap);
-  });
-  return free.slice();
+  return [...homesIndex(town).freeRentals];
 }
 
 /**
- * The people in town without a job (looking for work).
+ * How many more households the town's rented homes have room for.
  *
  * @param {Town} town - the simulation state
- * @returns {Array<Person>} people with no job (shared; don't edit)
+ * @returns {number} empty rented units
+ */
+export function roomForNewcomers(town) {
+  let total = 0;
+  for (const home of homesIndex(town).freeRentals) {
+    total += home.cap - occupants(town, home);
+  }
+  return total;
+}
+
+/**
+ * The people in town without a job (looking for work), in the order they lost or never had one.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {Array<Person>} people with no job (a new list)
  */
 export function peopleOutOfWork(town) {
-  return cachedQuery(town, 'peopleOutOfWork', function () {
-    return people(town).filter(person => !person.job);
-  });
+  return [...town.index.outOfWork];
 }
 
 /**
- * The households in town where nobody has a job: out of work, for leaving town and the unemployment numbers.
+ * How many people in town are without a job.
  *
  * @param {Town} town - the simulation state
- * @returns {Array<Household>} households with nobody working (shared; don't edit)
+ * @returns {number} people with no job
+ */
+export function outOfWorkCount(town) {
+  return town.index.outOfWork.size;
+}
+
+/**
+ * The households in town where nobody has a job (for the town's history: it scans every household).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {Array<Household>} households with nobody working (a new list)
  */
 export function householdsOutOfWork(town) {
-  return cachedQuery(town, 'householdsOutOfWork', function () {
-    return households(town).filter(household => !hasWork(town, household));
-  });
+  return households(town).filter(household => !hasWork(town, household));
 }
 
 /**
@@ -469,20 +579,25 @@ export function wealth(household) {
 }
 
 /**
- * The richest household with at least this much money, if any.
+ * The richest household with at least this much money, if any (the richest is worked out once a round).
  *
  * @param {Town} town - the simulation state
  * @param {number} amount - an amount of money, in $
  * @returns {Household|undefined} the richest household with at least that much, if any
  */
 export function localInvestor(town, amount) {
-  const candidates = households(town).filter(household => wealth(household) >= amount);
-  candidates.sort((a, b) => wealth(b) - wealth(a));
-  return candidates[0];
+  let richest;
+  for (const household of households(town)) {
+    if (wealth(household) >= amount && (!richest || wealth(household) > wealth(richest))) {
+      richest = household;
+    }
+  }
+  return richest;
 }
 
 /**
- * All the money held in town. The outside world and anyone who has left don't count.
+ * All the money held in town. The outside world and anyone who has left don't count. (It scans every node: the town's
+ * own review uses it once a round, for the money check.)
  *
  * @param {Town} town - the simulation state
  * @returns {number} the total, in $
@@ -505,7 +620,7 @@ export function townMoney(town) {
  * @param {string} tone - 'good', 'bad', 'warn' or 'note' (default)
  */
 export function log(town, message, tone) {
-  town.log.unshift({ day: town.day, msg: message, tone: tone || 'note' });
+  town.log.unshift({ round: town.round, msg: message, tone: tone || 'note' });
   if (town.log.length > 80) town.log.pop();
 }
 
@@ -518,31 +633,19 @@ export function log(town, message, tone) {
  * @param {string} text - the decision and its reason
  */
 export function decide(town, node, text) {
-  node.decisions.unshift({ day: town.day, text: text });
+  node.decisions.unshift({ round: town.round, text: text });
   if (node.decisions.length > 20) node.decisions.pop();
 }
 
 // --- inputs without a quality
 
 /**
- * How much of an ordered input without a quality actually arrives today (utilities can fall short).
+ * What a unit of an input without a quality costs, for planning: for a utility, its price for planning (town.svcPrice:
+ * the cheapest local seller's or the network's); otherwise the import price.
  *
  * @param {Town} town - the simulation state
- * @param {string} good - a good's key, e.g. 'groceries'
- * @returns {number} the share that arrives, from 0 to 1
- */
-export function availabilityOf(town, good) {
-  if (isUtilityGood(good)) return town.avail[good];
-  return 1;
-}
-
-/**
- * What a unit of an input without a quality costs today: for utilities, the blend of local and imported supply;
- * otherwise the outside price.
- *
- * @param {Town} town - the simulation state
- * @param {string} good - a good's key, e.g. 'groceries'
- * @returns {number} the price per unit today, in $
+ * @param {string} good - a good's key, e.g. 'oil'
+ * @returns {number} the price per unit, in $
  */
 export function inputPrice(town, good) {
   if (isUtilityGood(good)) return town.svcPrice[good];
@@ -551,7 +654,7 @@ export function inputPrice(town, good) {
 
 /**
  * Every price list for a good, quality by quality: who sells it in town (cheapest first; a business by its line), and
- * what the outside world charges and pays. Qualities that nobody trades are left out.
+ * what the outside world charges and pays at the gateway. Qualities that nobody trades are left out.
  *
  * @param {Town} town - the simulation state
  * @param {string} good - a good's key, e.g. 'groceries'
@@ -561,8 +664,8 @@ export function priceLadder(town, good) {
   const qualities = GOODS[good].hasQuality ? QUALITY_KEYS : [null];
   const ladder = [];
   for (const quality of qualities) {
-    const sellersOfThis = sellers(town)
-      .filter(node => productOf(node) === good && node.quality === quality)
+    const sellersOfThis = linesMaking(town, good)
+      .filter(node => node.quality === quality)
       .map(node => ({ id: node.id, price: node.price }))
       .sort((a, b) => a.price - b.price);
     const row = {
@@ -574,4 +677,14 @@ export function priceLadder(town, good) {
     if (row.sellers.length || row.world != null || row.worldBuys != null) ladder.push(row);
   }
   return ladder;
+}
+
+/**
+ * How many households a home type holds (its units), from its home file.
+ *
+ * @param {string} homeType - e.g. 'block'
+ * @returns {number} its units
+ */
+export function homeTypeCapacity(homeType) {
+  return HOME_TYPES[homeType].homes;
 }

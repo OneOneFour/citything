@@ -1,25 +1,25 @@
-// history.js: The money check, history for the charts, the price board's history, and the needs report.
+// history.js: The money check, history for the charts, the price board's history, and the needs report, once a round.
 
 import { sum } from '../core/util.js';
-import { GOODS, QUALITY_KEYS, SETTINGS, WORLD, productOf } from '../core/config.js';
+import { GOODS, QUALITY_KEYS, WORLD, productOf } from '../core/config.js';
 import { exportPrice, importPrice } from './market.js';
 import { logistic, residentMeans } from '../town.js';
-import { households, householdsOutOfWork, people, peopleOutOfWork, sellers, townMoney } from '../core/queries.js';
+import { households, householdsOutOfWork, outOfWorkCount, people, sellers, townMoney } from '../core/queries.js';
 import { ATTITUDE_KEYS, NEED_BY_KEY, TRAIT_KEYS } from './needs.js';
 
 // --- the money check and the history used by the charts
 
 /**
- * The end of the day's bookkeeping: checks that money inside the town was neither made nor lost (only what came in
- * from or went out to the outside world changed the total), and adds today's row to the charts' history.
+ * The end of the round's bookkeeping: checks that money inside the town was neither made nor lost (only what came in
+ * from or went out to the outside world changed the total), and adds the round's row to the charts' history.
  *
  * @param {Town} town - the simulation state
- * @param {number} moneyBefore - the money held inside the town at the start of the day, from townMoney()
+ * @param {number} moneyBefore - the money held inside the town at the start of the round, from townMoney()
  * @returns {void}
  */
 export function recordHistory(town, moneyBefore) {
   const moneyAfter = townMoney(town);
-  town.conservationError = (moneyAfter - moneyBefore) - (sum(town.worldToday.in) - sum(town.worldToday.out));
+  town.conservationError = (moneyAfter - moneyBefore) - (sum(town.worldThisRound.in) - sum(town.worldThisRound.out));
 
   const allHouseholds = households(town);
   let receipts = 0;
@@ -31,7 +31,7 @@ export function recordHistory(town, moneyBefore) {
 
   let exports = 0;
   for (const good of Object.keys(WORLD.buys)) {
-    exports = exports + (town.worldToday.in[good] || 0);
+    exports = exports + (town.worldThisRound.in[good] || 0);
   }
 
   let totalWellbeing = 0;
@@ -40,14 +40,14 @@ export function recordHistory(town, moneyBefore) {
   }
 
   town.history.push({
-    day: town.day,
+    round: town.round,
     money: moneyAfter,
     pop: allHouseholds.length,
     people: people(town).length,
-    unemp: peopleOutOfWork(town).length,
+    unemp: outOfWorkCount(town),
     unempHouseholds: householdsOutOfWork(town).length,
-    wIn: sum(town.worldToday.in),
-    wOut: sum(town.worldToday.out),
+    wIn: sum(town.worldThisRound.in),
+    wOut: sum(town.worldThisRound.out),
     exports,
     receipts,
     wb: totalWellbeing / Math.max(1, allHouseholds.length),
@@ -65,15 +65,14 @@ export function recordHistory(town, moneyBefore) {
 }
 
 /**
- * The price board's history: for every good and quality, the cheapest seller in town, the outside world's prices,
- * and net imports today in units (negative = the town exported more than it imported). Also moves each good's
- * running average of net imports, which pulls its outside price.
+ * The price board's history: for every good and quality, the cheapest seller in town, the outside world's prices at
+ * the gateway, and net imports this round in units (negative = the town exported more than it imported).
  *
  * @param {Town} town - the simulation state
  * @returns {void}
  */
 export function recordPrices(town) {
-  // net imports today, by 'good|quality'
+  // net imports this round, by 'good|quality'
   const netImports = {};
   for (const shipment of town.goods) {
     if (shipment.good === 'labour') {
@@ -96,7 +95,7 @@ export function recordPrices(town) {
     }
   }
 
-  const row = { day: town.day };
+  const row = { round: town.round };
   for (const good in GOODS) {
     if (good === 'labour') {
       continue;
@@ -118,17 +117,6 @@ export function recordPrices(town) {
   town.priceHist.push(row);
   if (town.priceHist.length > 540) {
     town.priceHist.shift();
-  }
-
-  // the town's net imports of each good (all qualities), averaged, which pull its outside price
-  const netImportsByGood = {};
-  for (const key in netImports) {
-    const good = key.split('|')[0];
-    netImportsByGood[good] = (netImportsByGood[good] || 0) + netImports[key];
-  }
-  const averaged = town.world.netImports;
-  for (const good in averaged) {
-    averaged[good] += ((netImportsByGood[good] || 0) - averaged[good]) / SETTINGS.world.tradeDays;
   }
 }
 
@@ -185,8 +173,8 @@ export function wantsReport(town) {
     needs[key] = totals[key][0] / totals[key][1];
   }
 
-  // day 1 so residentMeans averages the residents (on day 0 it gives none: the starting town draws from outside)
-  const residents = residentMeans(Object.assign({}, town, { day: 1 })) || {};
+  // round 1 so residentMeans averages the residents (at round 0 it gives none: the starting town draws from outside)
+  const residents = residentMeans(Object.assign({}, town, { round: 1 })) || {};
   const attitudes = {};
   for (const key of ATTITUDE_KEYS) {
     attitudes[key] = residents[key] ?? NaN;
