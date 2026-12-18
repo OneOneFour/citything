@@ -1,5 +1,5 @@
 import { SETTINGS } from '../engine/index.js';
-// state.js: What the page's modules share: the town being simulated, what is selected, the clock, which tab is showing
+// state.js: What the page's modules share: the town being simulated, what is selected, the speed, which tab is showing
 // and the colours read from the page's CSS tokens. Every module reads app.town rather than keeping its own copy, so
 // starting over swaps the town everywhere at once.
 
@@ -8,10 +8,10 @@ export const app = {
   town: null,
   /** @type {object|null} the selected node: a business, home, household or the outside world */
   selected: null,
-  /** whether the clock is running */
+  /** whether the town is running */
   playing: true,
-  /** how fast the clock runs: a multiple of the standard speed (1, 4, 16 or 60), or 'fast' (whole days, as many as
-   * each frame has time for) */
+  /** how fast the town runs: a multiple of the standard speed, or 'fast' (whole rounds, as many as each frame has time
+   * for) */
   speed: 1,
   /** 'map', 'graph', 'prices', 'numbers' or 'how' */
   view: 'map',
@@ -34,23 +34,23 @@ const COLOR_TOKENS = [
   'person-towork', 'person-working', 'person-lunch', 'person-shopping', 'person-walking', 'person-home', 'person-edge',
 ];
 
-/** Game minutes a real second at the standard speed (3 = a game day in 8 real minutes). */
-// game minutes per real second at 1× (settings: clock.standardMinutesPerSecond)
-export const STANDARD_MINUTES_A_SECOND = SETTINGS.clock.standardMinutesPerSecond;
+// Until stage 2 brings the street clock, a round lasts economy.roundStreetMinutes real seconds at the standard speed
+// (one street minute a real second): 2 minutes a round at 1×, and the speed buttons are multiples of it.
+export const ROUND_SECONDS = SETTINGS.economy.roundStreetMinutes;
 
-/** Roughly how many game days a real second "fast" runs, for deciding how many moving goods to show. */
-const FAST_DAYS_A_SECOND = 30;
+/** Roughly how many rounds a real second "fast" runs, for deciding how many moving goods to show. */
+const FAST_ROUNDS_A_SECOND = 30;
 
 /**
- * How many game days pass in a real second at the chosen speed.
+ * How many rounds pass in a real second at the chosen speed.
  *
- * @returns {number} days a second (1/120 at the standard speed)
+ * @returns {number} rounds a second (1/120 at the standard speed)
  */
-export function daysPerSecond() {
+export function roundsPerSecond() {
   if (app.speed === 'fast') {
-    return FAST_DAYS_A_SECOND;
+    return FAST_ROUNDS_A_SECOND;
   }
-  return STANDARD_MINUTES_A_SECOND * app.speed / 1440;
+  return app.speed / ROUND_SECONDS;
 }
 
 /**

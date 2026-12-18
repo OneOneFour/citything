@@ -2,8 +2,8 @@
 // graph positions, each relationship an edge, goods moving along the edges as icons marked by their quality. Tap a
 // node to select it.
 
-import { GOODS, hasWork, households, lowestCondition, productOf, qualityLabel, staffOf } from '../engine/index.js';
-import { app, daysPerSecond } from './state.js';
+import { GOODS, hasWork, households, productOf, qualityLabel, residentsOf, staffOf } from '../engine/index.js';
+import { app, roundsPerSecond } from './state.js';
 import { EDGE_COLOR, edges, isVisible, mapNode, relatedIds, shipmentShows } from './relations.js';
 import { QUALITY_STYLE, BODY_FONT, drawEmoji, drawGoodBadge } from './canvas-kit.js';
 import { plural, priceText, qualityMarkOf } from './format.js';
@@ -119,7 +119,7 @@ function householdPlace(household) {
   const town = app.town;
   const home = town.byId[household.home];
   const centre = placeOf(home);
-  const mates = households(town).filter(other => other.home === household.home);
+  const mates = residentsOf(town, home);
   const index = mates.indexOf(household);
   const slots = Math.max(home.cap, mates.length);
   let orbit = 24 * graph.sizeFactor;
@@ -212,7 +212,7 @@ export function graphAnchorRect(node) {
  * @returns {void}
  */
 export function spawnGraphGood(shipment) {
-  if (app.reduceMotion || !shipmentShows(shipment, daysPerSecond())) {
+  if (app.reduceMotion || !shipmentShows(shipment, roundsPerSecond())) {
     return;
   }
   const from = mapNode(shipment.from);
@@ -394,9 +394,9 @@ function nodeCaption(node) {
     }
   }
   if (node.kind === 'residence') {
-    sub = `${qualityLabel(node.quality)}, ${Math.round(lowestCondition(node) * 100)}%`;
+    sub = `${qualityLabel(node.quality)}, ${Math.round(node.condition * 100)}%`;
     if (node.tenure !== 'own') {
-      sub += `, ${priceText(node.price)} a night`;
+      sub += `, ${priceText(node.price)} a round`;
     }
     if (node.quality === 'poor') {
       warn = 'run down';
@@ -464,7 +464,7 @@ function drawNode(node, dimmed, small) {
   context.stroke();
   context.setLineDash([]);
   if (node.kind === 'residence') {
-    const condition = lowestCondition(node);
+    const condition = node.condition;
     context.strokeStyle = conditionColor(condition);
     context.lineWidth = 3;
     context.beginPath();

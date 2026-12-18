@@ -1,16 +1,13 @@
 // map.js: The top-down map, drawn with Canvas 2D: flat tiles (land, roads, water, woodland), buildings as rounded
-// blocks filling their lots, people walking the roads (where they are at this very moment, coloured by what they're
-// doing), and the selected building's connections. The camera pans by dragging, zooms with the wheel, a pinch or a
+// blocks filling their lots, and the selected building's connections. (People and trucks on the roads come back with
+// the street day, stage 2.) The camera pans by dragging, zooms with the wheel, a pinch or a
 // double-click (around the pointer), and only visible tiles are drawn.
 
-import {
-  buildingAt, buildings, deliveriesOf, households, people, peopleInside, qualityIndex, residentOf, tileAt, vansAt,
-  walkersAt,
-} from '../engine/index.js';
+import { buildingAt, buildings, households, qualityIndex, residentOf, tileAt } from '../engine/index.js';
 import { app } from './state.js';
 import { EDGE_COLOR, edges, isVisible, mapNode } from './relations.js';
 import { BODY_FONT, QUALITY_STYLE, drawEmoji, drawQualityMark } from './canvas-kit.js';
-import { activityText, qualityMarkOf, vanText } from './format.js';
+import { qualityMarkOf } from './format.js';
 import { selectNode } from './selection.js';
 
 // pixels per tile: the camera's zoom range
@@ -25,21 +22,6 @@ const BUSINESS_NAMES_FROM_SCALE = 14;
 const HOME_NAMES_FROM_SCALE = 24;
 // how long a pan to a building takes, in seconds
 const PAN_SECONDS = 0.35;
-// people are drawn from this zoom (pixels per tile), and not at this speed or faster (nor at "fast")
-const PEOPLE_FROM_SCALE = 7;
-const PEOPLE_HIDDEN_FROM_SPEED = 60;
-// walkers keep to the right-hand side of the road, this far from its middle, in tiles
-const KEEP_RIGHT = 0.2;
-// each activity's colour token, for walkers
-const ACTIVITY_COLOR = {
-  home: 'person-home',
-  toWork: 'person-towork',
-  working: 'person-working',
-  lunch: 'person-lunch',
-  shopping: 'person-shopping',
-  walking: 'person-walking',
-};
-
 const view = {
   canvas: null,
   context: null,
@@ -55,13 +37,6 @@ const view = {
   pinch: null,
   hover: null,
   hoverPoint: null,
-  // the walker under the pointer, if any: {person, position}
-  hoverPerson: null,
-  // the walkers drawn in the last frame, with where on the screen: [{person, position, x, y, radius}]
-  drawnPeople: [],
-  // the vans drawn in the last frame, with where on the screen: [{van, x, y, radius}]; and the one under the pointer
-  drawnVans: [],
-  hoverVan: null,
   pan: null,
   framed: false,
 };
@@ -82,7 +57,6 @@ export function initMap(canvas) {
   canvas.addEventListener('pointerleave', function () {
     view.hover = null;
     view.hoverPoint = null;
-    view.hoverPerson = null;
   });
   canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('dblclick', function (event) {
@@ -297,10 +271,9 @@ function onPointerMove(event) {
   const point = canvasPoint(event);
   if (!view.pointers.has(event.pointerId)) {
     view.hoverPoint = point;
-    view.hoverPerson = personAtScreen(point.x, point.y);
     view.hover = nodeAtScreen(point.x, point.y);
     let cursor = 'grab';
-    if (view.hover || view.hoverPerson) {
+    if (view.hover) {
       cursor = 'pointer';
     }
     view.canvas.style.cursor = cursor;
@@ -335,8 +308,8 @@ function onPointerMove(event) {
 }
 
 /**
- * Ends a drag or pinch; a pointer that barely moved is a click, which selects the walker under it (their household's
- * card, until people have cards of their own), or else the building under it (or clears the selection on empty map).
+ * Ends a drag or pinch; a pointer that barely moved is a click, which selects the building under it (or clears the
+ * selection on empty map).
  *
  * @param {PointerEvent} event - the event
  * @returns {void}
@@ -347,11 +320,6 @@ function onPointerUp(event) {
   const wasClick = drag && !drag.moved && view.pointers.size === 1;
   endPointer(event);
   if (wasClick) {
-    const walker = personAtScreen(point.x, point.y);
-    if (walker) {
-      selectNode(app.town.byId[walker.person.household], { from: 'map' });
-      return;
-    }
     const node = nodeAtScreen(point.x, point.y);
     selectNode(node, { from: 'map' });
   }
@@ -614,152 +582,14 @@ export function drawMap() {
     related = connections.related;
   }
   const occupancy = occupancyByHome();
-  view.inside = peopleInside(town, town.clock, people(town));
   for (const building of buildings(town)) {
     drawBuilding(building, related, occupancy);
   }
-  drawVans();
-  drawPeople();
   if (connections) {
     drawConnections(connections);
   }
   drawOutsideMarker();
   drawHoverLabel();
-}
-
-/**
- * Whether people are drawn: zoomed in enough to see them, and the clock not so fast they'd only flicker.
- *
- * @returns {boolean} true to draw them
- */
-function peopleShown() {
-  if (app.speed === 'fast' || app.speed >= PEOPLE_HIDDEN_FROM_SPEED) {
-    return false;
-  }
-  return view.camera.scale >= PEOPLE_FROM_SCALE;
-}
-
-/**
- * Draws everyone walking right now, as small round figures on the right-hand side of the road, coloured by what
- * they're doing; remembers where they were drawn (for hovering and clicking), and who is under the pointer.
- *
- * @returns {void}
- */
-function drawPeople() {
-  view.drawnPeople = [];
-  if (!peopleShown()) {
-    view.hoverPerson = null;
-    return;
-  }
-  const town = app.town;
-  const context = view.context;
-  const colors = app.colors;
-  const radius = Math.max(2.5, Math.min(7, view.camera.scale * 0.2));
-  context.lineWidth = Math.max(1, radius * 0.4);
-  context.strokeStyle = colors['person-edge'];
-  for (const walker of walkersAt(town, town.clock, people(town))) {
-    const position = walker.position;
-    const x = screenX(position.x - position.headingY * KEEP_RIGHT);
-    const y = screenY(position.y + position.headingX * KEEP_RIGHT);
-    if (x < -radius || y < -radius || x > view.width + radius || y > view.height + radius) continue;
-    context.fillStyle = colors[ACTIVITY_COLOR[position.activity]];
-    context.beginPath();
-    context.arc(x, y, radius, 0, Math.PI * 2);
-    context.fill();
-    context.stroke();
-    view.drawnPeople.push({ person: walker.person, position, x, y, radius });
-  }
-  // people move under a still pointer, so what's under it is looked at again every frame
-  view.hoverPerson = null;
-  if (view.hoverPoint) {
-    view.hoverPerson = personAtScreen(view.hoverPoint.x, view.hoverPoint.y);
-  }
-}
-
-/**
- * Draws every delivery van on the roads (step 2c-4b) as a small vehicle in the supply colour, longer along the way it's
- * driving, on the right-hand side of the road; remembers where each was drawn (for hovering). Shown when people are.
- *
- * @returns {void}
- */
-function drawVans() {
-  view.drawnVans = [];
-  view.hoverVan = null;
-  if (!peopleShown()) {
-    return;
-  }
-  const town = app.town;
-  const context = view.context;
-  const colors = app.colors;
-  const size = Math.max(3.5, Math.min(10, view.camera.scale * 0.34));
-  context.lineWidth = Math.max(1, size * 0.3);
-  context.strokeStyle = colors['person-edge'];
-  context.fillStyle = colors['c-supplies'];
-  for (const van of vansAt(town, town.clock)) {
-    const x = screenX(van.x - van.headingY * KEEP_RIGHT);
-    const y = screenY(van.y + van.headingX * KEEP_RIGHT);
-    if (x < -size * 2 || y < -size * 2 || x > view.width + size * 2 || y > view.height + size * 2) continue;
-    let width = size * 2.2;
-    let height = size * 1.4;
-    if (van.headingY !== 0) {
-      width = size * 1.4;
-      height = size * 2.2;
-    }
-    context.beginPath();
-    context.roundRect(x - width / 2, y - height / 2, width, height, size * 0.35);
-    context.fill();
-    context.stroke();
-    view.drawnVans.push({ van, x, y, radius: size * 1.1 });
-  }
-  if (view.hoverPoint) {
-    for (const drawn of view.drawnVans) {
-      if (Math.hypot(drawn.x - view.hoverPoint.x, drawn.y - view.hoverPoint.y) <= drawn.radius + 4) {
-        view.hoverVan = drawn;
-      }
-    }
-  }
-}
-
-/**
- * The vans drawn in the last frame and where on the screen (for the smoke test and the browser console).
- *
- * @returns {Array<{id: string, x: number, y: number}>} one entry per van
- */
-export function drawnVans() {
-  return view.drawnVans.map(function (drawn) {
-    return { id: drawn.van.van, x: drawn.x, y: drawn.y };
-  });
-}
-
-/**
- * The walker drawn nearest a point on the screen, if one is close enough to point at.
- *
- * @param {number} pointX - in CSS pixels from the canvas's left
- * @param {number} pointY - in CSS pixels from the canvas's top
- * @returns {{person: Person, position: PersonPosition, x: number, y: number, radius: number}|null} the walker, or null
- */
-function personAtScreen(pointX, pointY) {
-  let nearest = null;
-  let nearestDistance = Infinity;
-  for (const drawn of view.drawnPeople) {
-    const distance = Math.hypot(drawn.x - pointX, drawn.y - pointY);
-    if (distance <= drawn.radius + 4 && distance < nearestDistance) {
-      nearest = drawn;
-      nearestDistance = distance;
-    }
-  }
-  return nearest;
-}
-
-/**
- * The walkers drawn in the last frame and where on the screen (for the smoke test and the browser console).
- *
- * @returns {Array<{id: string, name: string, activity: string, x: number, y: number}>} one entry per walker
- */
-export function drawnPeople() {
-  return view.drawnPeople.map(function (drawn) {
-    return { id: drawn.person.id, name: drawn.person.name, activity: drawn.position.activity, x: drawn.x, y: drawn.y };
-  });
 }
 
 /**
@@ -1116,12 +946,11 @@ function drawBuildingContents(building, block, occupancy, closed, alpha) {
   if (isHome) {
     drawOccupancy(building, block, occupancy.get(building.id) || 0);
   }
-  drawInsideBadge(view.inside ? view.inside.get(building.id) || 0 : 0, block, shortest);
 }
 
 /**
- * A home building's units whose quality has dropped below the quality the building was built to (their upkeep went
- * unpaid).
+ * A home building's units whose quality has dropped below the quality the building was built to (its upkeep went
+ * unpaid: the building has one condition, so either all of them or none).
  *
  * @param {Home} home - the home building
  * @returns {Array<HomeUnit>} the units below it
@@ -1131,8 +960,8 @@ function unitsBelow(home) {
 }
 
 /**
- * Makes a home building with decayed flats look worn, so it shows at village zoom: its block tinted in the Poor colour
- * with diagonal streaks, the stronger the larger the share of its flats below the quality it was built to. It leaves
+ * Makes a run-down home building look worn, so it shows at village zoom: its block tinted in the Poor colour with
+ * diagonal streaks, once its quality has dropped below the quality it was built to. It leaves
  * the block's outline as the current path, as it found it.
  *
  * @param {Home} home - the home building
@@ -1175,7 +1004,7 @@ function drawWear(home, left, top, width, height, radius, alpha) {
 }
 
 /**
- * Draws the mark for a home building with flats decayed below the quality it was built to: a "▾" badge filled in the
+ * Draws the mark for a home building decayed below the quality it was built to: a "▾" badge filled in the
  * Poor colour, top right (left of its quality mark, if it has one).
  *
  * @param {number} x - the badge's centre, in pixels
@@ -1200,36 +1029,6 @@ function drawDecayMark(x, y, size) {
   context.stroke();
   context.fillStyle = colors.panel;
   context.fillText('▾', x, y + size * 0.05);
-}
-
-/**
- * A small count, top left of a building, of the people inside it right now (at home, at work, eating or shopping).
- * Shown only when zoomed in far enough and someone is in.
- *
- * @param {number} count - people inside
- * @param {{left: number, top: number, width: number, height: number}} block - the building's block on screen
- * @param {number} shortest - the block's shorter side, in pixels
- * @returns {void}
- */
-function drawInsideBadge(count, block, shortest) {
-  if (count <= 0 || shortest < 22) {
-    return;
-  }
-  const context = view.context;
-  const colors = app.colors;
-  const text = String(count);
-  context.font = `700 10px ${BODY_FONT}`;
-  const width = Math.max(14, context.measureText(text).width + 8);
-  const left = block.left + 3;
-  const top = block.top + 3;
-  context.fillStyle = colors.ink;
-  context.beginPath();
-  context.roundRect(left, top, width, 14, 7);
-  context.fill();
-  context.fillStyle = colors.panel;
-  context.textAlign = 'center';
-  context.textBaseline = 'middle';
-  context.fillText(text, left + width / 2, top + 7.5);
 }
 
 /**
@@ -1569,24 +1368,18 @@ function drawOutsideMarker() {
 }
 
 /**
- * Shows the name and doing of the walker under the pointer, or else the name of the building under it (not the
- * selected one: its card names it).
+ * Shows the name of the building under the pointer (not the selected one: its card names it).
  *
  * @returns {void}
  */
 function drawHoverLabel() {
   const hover = view.hover;
   const point = view.hoverPoint;
-  const walker = view.hoverPerson;
   if (!point || view.drag) {
     return;
   }
   let text = '';
-  if (walker) {
-    text = `${walker.person.name} · ${activityText(app.town, walker.position)}`;
-  } else if (view.hoverVan) {
-    text = vanText(app.town, deliveriesOf(app.town).byId[view.hoverVan.van.van]);
-  } else if (hover && hover.kind !== 'world' && hover !== app.selected) {
+  if (hover && hover.kind !== 'world' && hover !== app.selected) {
     text = hover.name;
     if (hover.kind === 'firm' && !hover.open) {
       text += ' · closed';

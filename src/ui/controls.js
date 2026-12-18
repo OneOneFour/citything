@@ -1,10 +1,10 @@
-// controls.js: The top bar (play and pause, speed, the time and day, the town's key numbers), the tabs, and the tool palette
+// controls.js: The top bar (play and pause, speed, the round, the town's key numbers), the tabs, and the tool palette
 // docked beside the map: open a business, build homes, shocks, find anything, the town picker and debug actions. Each
 // tool opens a small panel (a flyout) next to the palette.
 
 import {
   BUSINESS_TYPES, HOME_TYPES, NEED_BY_KEY, QUALITY_KEYS, STARTING_TOWNS, actions, buildCost, businesses,
-  unitSpecAmounts, households, people, peopleOutOfWork, timeOfDayText, townMoney, typeQualities,
+  unitSpecAmounts, households, outOfWorkCount, people, reviewsLeftInRound, townMoney, typeQualities,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { money, percentText, priceText, qualityName } from './format.js';
@@ -87,7 +87,7 @@ function initClock() {
 }
 
 /**
- * Sets the clock's speed and shows which speed button is pressed.
+ * Sets the speed and shows which speed button is pressed.
  *
  * @param {string|number} speed - '1', '4', '16', '60' (multiples of the standard speed) or 'fast'
  * @returns {void}
@@ -104,36 +104,41 @@ export function setSpeed(speed) {
 }
 
 /**
- * Shows the time of day and the day in the top bar (every frame, as the clock moves).
+ * Shows the round in the top bar, and how far through its reviews it is (every frame, as the reviews run).
  *
  * @returns {void}
  */
 export function renderClock() {
   const town = app.town;
-  const time = timeOfDayText(town.clock);
-  const timeElement = element('#s-time');
-  if (timeElement.textContent !== time) {
-    timeElement.textContent = time;
+  const round = `Round ${town.round}`;
+  const roundElement = element('#s-round');
+  if (roundElement.textContent !== round) {
+    roundElement.textContent = round;
   }
-  const day = String(town.day);
-  const dayElement = element('#s-day');
-  if (dayElement.textContent !== day) {
-    dayElement.textContent = day;
+  let done = 100;
+  if (town.queue && town.queue.ids.length) {
+    done = Math.round(100 * (1 - reviewsLeftInRound(town) / town.queue.ids.length));
+  }
+  const progress = `${done}% done`;
+  const progressElement = element('#s-progress');
+  if (progressElement.textContent !== progress) {
+    progressElement.textContent = progress;
   }
 }
 
 /**
- * Shows the town's key numbers in the top bar: the time and day, households, people, people out of work, money in
- * town, net from outside a day, average wellbeing (30-day averages), and a warning if the money check ever failed.
+ * Shows the town's key numbers in the top bar: the round, households, people, people out of work, money in town, net
+ * from outside a round and average wellbeing (averages over the last 8 rounds), and a warning if the money check
+ * failed.
  *
  * @returns {void}
  */
 export function renderStats() {
   const town = app.town;
   const all = households(town);
-  const recent = town.history.slice(-30);
+  const recent = town.history.slice(-8);
   /**
-   * A 30-day average of one of the history's columns.
+   * An average over recent rounds of one of the history's columns.
    *
    * @param {string} key - the column
    * @returns {number} the average
@@ -148,7 +153,7 @@ export function renderStats() {
   renderClock();
   element('#s-pop').textContent = all.length;
   element('#s-people').textContent = people(town).length;
-  element('#s-unemp').textContent = peopleOutOfWork(town).length;
+  element('#s-unemp').textContent = outOfWorkCount(town);
   element('#s-money').textContent = money(townMoney(town));
   const net = average('wIn') - average('wOut');
   let sign = '+';
@@ -379,7 +384,7 @@ function unitKindsText(homeType) {
 }
 
 /**
- * Sets up "Build homes": a home type and a quality, priced as the building's build cost (its units' added up).
+ * Sets up "Build homes": a home type and a quality, priced as the building's build cost.
  *
  * @returns {void}
  */
@@ -408,8 +413,7 @@ function initBuildTool() {
 }
 
 /**
- * Fills the build quality menu, each with what the chosen home type costs at that quality (its units' build costs,
- * added up).
+ * Fills the build quality menu, each with what the chosen home type costs at that quality.
  *
  * @returns {void}
  */
@@ -432,8 +436,8 @@ function fillBuildQualities() {
 }
 
 /**
- * Says what each kind of unit of the chosen type and quality would cost to build and to run: its build cost, its upkeep
- * a day (paid by the landlord) and the power and water its tenants would use a day (its home file).
+ * Says what the chosen type and quality would cost to build and to run: the building's build cost and upkeep a round
+ * (paid by the landlord), and the power and water each kind of unit's tenants would use a round (its home file).
  *
  * @returns {void}
  */
@@ -441,15 +445,16 @@ function describeBuild() {
   const typeKey = element('#build-type').value;
   const quality = element('#build-quality').value;
   const homeType = HOME_TYPES[typeKey];
-  const sentences = homeType.units.map(function (unitKind) {
+  const sentences = [`The building: ${money(homeType.buildCost[quality])} to build and ${priceText(homeType.upkeep[quality])} a round upkeep.`];
+  for (const unitKind of homeType.units) {
     const uses = unitSpecAmounts(unitKind, quality);
     const useText = Object.keys(uses).map(key => `${NEED_BY_KEY[key].icon || ''} ${uses[key]}`).join(' and ');
-    let who = 'Each home';
-    if (homeType.units.length > 1) {
+    let who = 'Its home';
+    if (homeType.homes > 1) {
       who = `Each ${unitKind.bedrooms}-bedroom flat`;
     }
-    return `${who}: ${money(unitKind.buildCost[quality])} to build, ${priceText(unitKind.upkeep[quality])} a day upkeep, and ${useText} units a day of bills for its tenants.`;
-  });
+    sentences.push(`${who}: ${useText} units a round of bills for its tenants.`);
+  }
   element('#build-note').textContent = sentences.join(' ');
 }
 
