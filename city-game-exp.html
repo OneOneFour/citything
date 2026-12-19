@@ -5943,6 +5943,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function openMoreExporters(town, type, existing) {
     const entry = SETTINGS.entry;
+    if (existing.length && existing.every((business) => business.lines.every((line) => isUtility(line)))) {
+      openMoreUtilities(town, type, existing);
+      return;
+    }
     const exporters = existing.filter((business) => business.lines.some(isExporter));
     const qualities = new Set(exporters.map((business) => business.quality));
     for (const quality of qualities) {
@@ -5959,6 +5963,21 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         const why = `because the existing ones are fully staffed and exporting still pays: ${expectedSalesText(estimate)}`;
         wantAndMaybeOpen(town, type, quality, why, entry.chancePerDay, estimate);
       }
+    }
+  }
+  function openMoreUtilities(town, type, existing) {
+    const lineSetup = BUSINESS_TYPES[type].lines[0];
+    const good = RECIPES[lineSetup.recipe].makes;
+    let capacity = 0;
+    for (const business of existing) {
+      for (const line of business.lines) {
+        capacity += line.profile.maxOutput;
+      }
+    }
+    const used = town.svcDemand[good] || 0;
+    if (used > SETTINGS.hiring.utilityFullAbove * capacity) {
+      const why = `because the town uses about ${Math.round(used)} ${GOODS[good].unit}s of ${GOODS[good].label.toLowerCase()} a day and its plants can make ${Math.round(capacity)}`;
+      wantAndMaybeOpen(town, type, null, why, SETTINGS.entry.chancePerDay);
     }
   }
   function openMissingKind(town, good) {
