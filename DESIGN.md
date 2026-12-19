@@ -175,7 +175,7 @@ Who works where, who lives where, which lines have open jobs, which homes have r
 
 ### Interface principles
 
-Numbers first, in plain words, on tabbed cards (a business: Overview, Workers and Visitors, Production, Finances, Store; a household: Overview, People, Needs and wants, Money; a home: Overview, Residents, Costs; and from stage 2 a person, opened by clicking a walker), with every decision logged with its reason. Every amount reads per day, and "yesterday" is the last whole day's totals. The Economy graph tab and the recipe book stay; "How it works" and "All the numbers" explain the mechanisms for those who want them.
+Numbers first, in plain words, on tabbed cards (a business: Overview, Workers and Visitors, Production, Finances, Store; a household: Overview, People, Needs and wants, Money; a home: Overview, Residents, Costs; and from stage 2 a person, opened by clicking a walker), with every decision logged with its reason. Every amount reads per day, and "yesterday" is the last whole day's totals. The tabs are the map, the Economy graph, the recipe book and Town (the charts of recent days, the news, and each good's cheapest price in town beside its import and export price at the road out). The debug tool holds "All the numbers" (every setting, read from `config/`) and the tools a player doesn't have: opening a business, building homes, and triggering a world event (timber crash, oil spike), which otherwise happen by themselves and appear in the news.
 
 ---
 
