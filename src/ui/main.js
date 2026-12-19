@@ -11,7 +11,7 @@
 // times a second.
 
 import {
-  STARTING_TOWNS, SETTINGS, actions, advanceStreet, createTown, households, loadTown, reviewsLeftInRound,
+  STARTING_TOWNS, SETTINGS, actions, advanceStreet, buildRoad, createTown, households, loadTown, reviewsLeftInRound,
   paintZone, roundFinished, runEconomyOnly, runReviews, runRound, saveTown, streetDayOf, streetOf, trucksToday, zoneAt,
 } from '../engine/index.js';
 import { createSyntheticTown } from '../engine/synthetic-town.js';
@@ -537,14 +537,15 @@ function start() {
   // (debug ones too, such as actions.changeQuality(app.town, businessId, 'good'))
   // (the street: skipStreet(minutes) moves it on at once; drawnPeople() lists the walkers drawn in the last frame)
   // (build mode: currentDraft(), currentBill(), undo(), redo(); tileClientPoint(x, y) is where a tile is on the screen;
-  // zoneAt(app.town.map, x, y) reads a tile's zone; paintZone(app.town.map, x, y, w, h, zone) paints a rectangle at once)
+  // zoneAt(app.town.map, x, y) reads a tile's zone; paintZone(app.town.map, x, y, w, h, zone) paints a rectangle at once;
+  // buildRoad(app.town, x, y) lays one road tile at once, free, without build mode)
   // (new games and saving: newGame(key) starts one at once; chooseOverlay(kind); cutOffBuildings(); saveTown and
   // loadTown; autosaveNow() and autosaveSettled() write the automatic save and wait for it; continued is the town
   // continued from it on page load)
   window.tinyTown = {
     app, anchorRect, selectNode, setSpeed, runReviews, runRound, roundFinished, reviewsLeftInRound, actions, skipStreet,
     drawnPeople, drawnTrucks, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft, currentBill, undo, redo,
-    tileClientPoint, zoneAt, paintZone: paintZoneFromConsole, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
+    tileClientPoint, zoneAt, paintZone: paintZoneFromConsole, buildRoad, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
     autosaveSettled, continued,
   };
   openFirstTown().then(function () {

@@ -15,7 +15,10 @@
 // the empty town: a short road drafted with the mouse next to the road out shows the right count and cost on the bill
 // (no "undefined" or "NaN"), undo and redo change the draft, Build lays the road and takes the bill from the fund, the
 // street clock stands still while build mode is open and runs again after; the zone tool paints a dragged rectangle
-// (read back with zoneAt); and the treasury panel shows its numbers.
+// (read back with zoneAt); and the treasury panel shows its numbers. Stage 3b: on Riverside, each business card's
+// Overview starts with its why line, "What the town wants" shows "What's holding the town back", and after a moment
+// at Very fast every row of the price table has a trend line; on the empty town, land zoned far from any road is
+// counted in the zone tool's warning, which clears once a road reaches it.
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
 
@@ -479,6 +482,85 @@ async function checkZoneTool(client, place) {
   return JSON.parse(read.result.value);
 }
 
+// Zoned land with no road near enough (stage 3b): with the zone tool open, paints a 3 × 4 block residential 17 tiles
+// north of the road out (houses and flats reach 3 tiles from a road, so none of it can be built on) and reads the zone
+// tool's warning; then lays a road up beside it from the road out, which should clear the warning.
+async function checkNoRoadWarning(client, place) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const town = page.app.town;
+      const roadY = town.map.outside.y;
+      const x = ${place.x};
+      document.querySelector('.tool[aria-controls="fly-zones"]').click();
+      await wait(200);
+      page.paintZone(town.map, x + 1, roadY - 20, 3, 4, 'residential');
+      await wait(400);
+      const warning = document.querySelector('#zone-no-road');
+      const before = { shown: !warning.hidden, text: warning.textContent };
+      for (let y = roadY - 1; y >= roadY - 20; y--) page.buildRoad(town, x, y);
+      await wait(600);
+      const after = { shown: !warning.hidden, text: warning.textContent };
+      document.querySelector('.tool[aria-controls="fly-zones"]').click();
+      return JSON.stringify({ before, after });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
+// The first number in a text, or null.
+function firstNumber(text) {
+  const match = /(\d+)/.exec(text || '');
+  return match ? Number(match[1]) : null;
+}
+
+// Saying why and the price trends (stage 3b), on a test town: each open business's Overview starts with its why line
+// (no "undefined" or "NaN"); then Very fast for a moment until the town has kept a few days of prices, and every row
+// of the Town tab's price table has a trend line.
+async function checkWhyAndTrends(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      page.showView('map');
+      const town = page.app.town;
+      const firms = town.nodes.filter(node => node.kind === 'firm' && node.open && !node.gone).slice(0, 6);
+      const why = [];
+      for (const firm of firms) {
+        page.app.inspectorTabs.business = 'overview';
+        page.selectNode(firm);
+        await wait(250);
+        const panel = document.querySelector('#card .card-panel');
+        const first = panel && panel.firstElementChild;
+        const text = first ? first.textContent : '';
+        why.push({ name: firm.name, first: Boolean(first && first.classList.contains('why-line')), text,
+                   bad: /undefined|NaN/.test(text) || text.trim().length < 5 });
+      }
+      page.selectNode(null);
+      const buttons = [...document.querySelectorAll('.speeds button')];
+      buttons[buttons.length - 1].click();
+      for (let tries = 0; tries < 40 && (page.app.town.priceDays || []).length < 4; tries++) await wait(250);
+      const standard = buttons.find(button => button.dataset.speed === '1');
+      if (standard) standard.click();
+      page.showView('town');
+      await wait(600);
+      const rows = [...document.querySelectorAll('#town-prices tr')].slice(1);
+      const withTrend = rows.filter(row => row.querySelector('td.trend svg.spark')).length;
+      const changes = rows.map(row => row.querySelector('td.change')).filter(Boolean).map(cell => cell.textContent);
+      const text = document.querySelector('#town-prices').textContent;
+      page.showView('map');
+      return JSON.stringify({ why, days: (page.app.town.priceDays || []).length, rows: rows.length, withTrend,
+                              changes: changes.slice(0, 4), bad: /undefined|NaN/.test(text) });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
 // The town builds by itself: farmland and homes zoned beside the road just built on the empty town, then Very fast until
 // the first building goes up (within about 20 real seconds), then back to 1×.
 async function checkGrowth(client, place) {
@@ -580,7 +662,9 @@ async function checkWants(client) {
       await new Promise(resolve => setTimeout(resolve, 400));
       const flyout = document.querySelector('#fly-wants');
       const text = document.querySelector('#wants-body').textContent;
+      const heldBack = document.querySelector('#wants-body .held-back');
       const result = { open: !flyout.hidden, rows: document.querySelectorAll('#wants-body .wants li').length,
+                       heldBack: heldBack ? heldBack.textContent.slice(0, 160) : null,
                        wants: Object.keys(window.tinyTown.app.town.wants || {}), bad: /undefined|NaN/.test(text),
                        length: text.trim().length, sample: text.slice(0, 200) };
       document.querySelector('.tool[aria-controls="fly-wants"]').click();
@@ -808,6 +892,8 @@ try {
     '· towns:', removed.towns.join(', '));
   const views = await checkTabs(client);
   console.log('tabs:', views);
+  const whyAndTrends = await checkWhyAndTrends(client);
+  console.log('why and trends:', JSON.stringify(whyAndTrends));
   const overlays = await checkOverlays(client);
   for (const overlay of overlays) {
     console.log(`overlay: ${overlay.kind}${overlay.bad ? ' BAD: ' + overlay.sample : ''}`);
@@ -840,11 +926,14 @@ try {
   let building = null;
   let zoning = null;
   let growth = null;
+  let noRoad = null;
   if (empty.found) {
     building = await checkBuildMode(client, empty.found);
     console.log('build mode:', JSON.stringify(building));
     zoning = await checkZoneTool(client, empty.found);
     console.log('zone tool:', zoning);
+    noRoad = await checkNoRoadWarning(client, empty.found);
+    console.log('no road near enough:', noRoad);
     growth = await checkGrowth(client, empty.found);
     console.log('growth:', growth);
   }
@@ -891,11 +980,20 @@ try {
     || !views.tools.worldEvents || views.tools.numbersLength < 1000) {
     console.log('The debug tool is missing "Open a business", "Build homes", the world events or "All the numbers".');
     process.exitCode = 1;
+  } else if (!whyAndTrends.why.length || whyAndTrends.why.some(entry => !entry.first || entry.bad)) {
+    console.log('A business card’s Overview did not start with its why line, or the line showed "undefined" or "NaN".');
+    process.exitCode = 1;
+  } else if (whyAndTrends.days < 3 || !whyAndTrends.rows || whyAndTrends.withTrend !== whyAndTrends.rows || whyAndTrends.bad) {
+    console.log('After a few days of prices, not every row of the price table had a trend line (or it showed "undefined" or "NaN").');
+    process.exitCode = 1;
   } else if (overlays.length !== 6 || overlays.some(overlay => overlay.bad)) {
     console.log('An overlay did not show its key, or its key showed "undefined" or "NaN".');
     process.exitCode = 1;
   } else if (!wants.open || wants.bad || wants.length < 20 || (wants.wants.length && wants.rows !== wants.wants.length)) {
     console.log('"What the town wants" did not render one row per want without "undefined" or "NaN".');
+    process.exitCode = 1;
+  } else if (!wants.heldBack || !wants.heldBack.includes('holding the town back')) {
+    console.log('"What the town wants" did not show its "What’s holding the town back" section.');
     process.exitCode = 1;
   } else if (!cutOff.target) {
     console.log('No building touching the road at one tile only was found on screen for the cut-off alert check.');
@@ -943,6 +1041,10 @@ try {
   } else if (!zoning.zones.every(zone => zone === 'commercial') || zoning.outside !== 'none' || !zoning.running || !zoning.closed) {
     console.log('The zone tool did not paint the dragged rectangle commercial (and only it), with the town running.');
     process.exitCode = 1;
+  } else if (!noRoad.before.shown || firstNumber(noRoad.before.text) !== 12 || !noRoad.before.text.includes('no road near enough')
+    || (noRoad.after.shown && !(firstNumber(noRoad.after.text) < 12))) {
+    console.log('Zoning land far from a road did not show "12 zoned tiles have no road near enough", or a road beside it did not clear it.');
+    process.exitCode = 1;
   } else if (!growth || !growth.count) {
     console.log('No building went up on the empty town after a road and zones, even at Very fast.');
     process.exitCode = 1;
@@ -950,7 +1052,7 @@ try {
     console.log('The treasury panel did not open from the top bar with the fund, road upkeep and a 0.1% tax rate.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); the treasury shows a ${treasury.rate}% tax rate.`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their why line, after ${whyAndTrends.days} days every price row has a trend, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); the treasury shows a ${treasury.rate}% tax rate.`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end
