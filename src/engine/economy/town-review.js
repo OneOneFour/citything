@@ -16,10 +16,10 @@ import { maybeWorldEvent, updateWorld } from './market.js';
 import { updateUtilityPrices } from './production.js';
 import { arrivals } from './households.js';
 import { closedBusinessRound, openNewBusinesses } from './business.js';
-import { recordHistory } from './history.js';
+import { recordHistory, recordPriceDay } from './history.js';
 import { reviewTreasury } from './treasury.js';
 import { developHomes, settle, startWants } from './developers.js';
-import { checkInOfDay, checkInsInDays, checkInsPerDay, dayShare } from '../core/time.js';
+import { checkInOfDay, checkInsInDays, checkInsPerDay, dayOfRound, dayShare } from '../core/time.js';
 import { CULTURE } from './needs.js';
 
 /**
@@ -59,6 +59,9 @@ export function reviewTown(town, roadTiles) {
   // 4. the treasury
   reviewTreasury(town, roadTiles || 0);
 
-  // 5. history and the money check
+  // 5. history and the money check; at the day's last check-in, the day's prices for the trends
   recordHistory(town, town.moneyAtRoundStart);
+  if (checkInOfDay(town.round) === checkInsPerDay() - 1) {
+    recordPriceDay(town, dayOfRound(town.round));
+  }
 }

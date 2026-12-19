@@ -1,8 +1,90 @@
-// history.js: The money check and the history for the charts, once a round.
+// history.js: The money check and the history for the charts, once a round; and, once a day, each good's prices for
+// the price trends (stage 3b).
 
 import { sum } from '../core/util.js';
-import { WORLD } from '../core/config.js';
-import { households, householdsOutOfWork, outOfWorkCount, people, townMoney } from '../core/queries.js';
+import { GOODS, QUALITY_KEYS, WORLD, productOf } from '../core/config.js';
+import { households, householdsOutOfWork, outOfWorkCount, people, sellers, townMoney } from '../core/queries.js';
+import { exportPrice, importPrice } from './market.js';
+
+// how many days of prices the trends keep
+export const PRICE_DAYS_KEPT = 30;
+
+/**
+ * The cheapest price any seller in town asks for a good at a quality today.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - e.g. 'groceries'
+ * @param {string|null} quality - e.g. 'standard'; null for goods without a quality
+ * @returns {number|null} the price, or null if nobody in town sells it
+ */
+export function cheapestInTown(town, good, quality) {
+  let cheapest = null;
+  for (const seller of sellers(town)) {
+    if (productOf(seller) !== good || (seller.quality || null) !== quality || !(seller.price > 0)) {
+      continue;
+    }
+    if (cheapest == null || seller.price < cheapest) {
+      cheapest = seller.price;
+    }
+  }
+  return cheapest;
+}
+
+/**
+ * The key a good and quality's prices are kept under in the price history, e.g. 'produce|good' or 'power|'.
+ *
+ * @param {string} good - the good
+ * @param {string|null} quality - its quality, or null
+ * @returns {string} the key
+ */
+export function priceKey(good, quality) {
+  return good + '|' + (quality || '');
+}
+
+/**
+ * Records today's prices for the trends, at the day's last check-in: for every good and quality someone in town sells
+ * or the outside world trades, the cheapest price in town, the import price and the export price (null where there is
+ * none). The last PRICE_DAYS_KEPT days are kept in town.priceDays, oldest first.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} day - today's day number
+ * @returns {void}
+ */
+export function recordPriceDay(town, day) {
+  const prices = {};
+  for (const good of Object.keys(GOODS)) {
+    if (good === 'labour') continue;
+    let qualities = [null];
+    if (GOODS[good].hasQuality) qualities = QUALITY_KEYS;
+    for (const quality of qualities) {
+      const local = cheapestInTown(town, good, quality);
+      const imports = importPrice(town, good, quality) ?? null;
+      const exports = exportPrice(town, good, quality) ?? null;
+      if (local === null && imports === null && exports === null) continue;
+      prices[priceKey(good, quality)] = [local, imports, exports];
+    }
+  }
+  if (!town.priceDays) town.priceDays = [];
+  town.priceDays.push({ day, prices });
+  if (town.priceDays.length > PRICE_DAYS_KEPT) town.priceDays.shift();
+}
+
+/**
+ * A good and quality's prices over the days kept, for its trend line: one entry a day, oldest first, each
+ * {day, local, imports, exports} (null where there was none that day).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - the good
+ * @param {string|null} quality - its quality, or null
+ * @returns {Array<{day: number, local: (number|null), imports: (number|null), exports: (number|null)}>} the days
+ */
+export function priceTrend(town, good, quality) {
+  const key = priceKey(good, quality);
+  return (town.priceDays || []).map(function (entry) {
+    const row = entry.prices[key] || [null, null, null];
+    return { day: entry.day, local: row[0], imports: row[1], exports: row[2] };
+  });
+}
 
 // --- the money check and the history used by the charts
 
