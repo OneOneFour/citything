@@ -2,7 +2,8 @@
 // the page loads with no JavaScript errors; people walk at 1× (the street is moved on to a time when walkers are drawn,
 // and at least one of them is somewhere else a couple of seconds later); clicking a building on the map opens its
 // card; every tab of a business, a household, a person and a home card renders without "undefined" or "NaN"; a
-// person's card lists their stops today; and the day counter advances while the street clock runs.
+// person's card lists their stops today; the top bar's "Day N · hh:mm" goes up by one at midnight on the street clock
+// (and N is the street day + 1); and the word "round" appears nowhere a player can see (the debug tool aside).
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
 
@@ -190,21 +191,52 @@ async function checkPersonStops(client, personId) {
   return JSON.parse(read.result.value);
 }
 
-// Reads the day counter and the street's time, moves the street on by one of the town's days (120 street minutes),
-// and reads them again after a frame: the day should go up by one while the street clock runs.
+// Moves the street to 23:50, reads the top bar's day and time, moves it on 20 minutes past midnight and reads them
+// again after a frame: the day should go up by one, and the day shown should be the street clock's day + 1.
 async function watchDays(client) {
   const read = await client.send('Runtime.evaluate', {
     expression: `(async () => {
       const page = window.tinyTown;
       const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-      const before = page.app.town.round;
-      const shownBefore = document.querySelector('#s-round').textContent;
-      const timeBefore = document.querySelector('#s-time').textContent;
-      page.skipStreet(120);
+      const town = page.app.town;
+      const toLateEvening = (23 * 60 + 50) - (town.street.minute % 1440);
+      page.skipStreet(toLateEvening > 0 ? toLateEvening : toLateEvening + 1440);
       await wait(300);
-      const after = page.app.town.round;
-      return JSON.stringify({ before, after, shownBefore, shownAfter: document.querySelector('#s-round').textContent,
-                              timeBefore, timeAfter: document.querySelector('#s-time').textContent });
+      const shownBefore = document.querySelector('#s-time').textContent;
+      const dayBefore = Math.floor(town.street.minute / 1440);
+      page.skipStreet(20);
+      await wait(300);
+      const shownAfter = document.querySelector('#s-time').textContent;
+      const dayAfter = Math.floor(town.street.minute / 1440);
+      return JSON.stringify({ shownBefore, shownAfter, dayBefore, dayAfter });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
+// Shows every page tab in turn and lists any visible text, tooltip or label (the debug tool aside) that says "round".
+async function findRound(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const found = [];
+      for (const view of ['map', 'graph', 'prices', 'numbers', 'how', 'map']) {
+        page.showView(view);
+        await wait(300);
+        const debug = document.querySelector('#fly-debug');
+        for (const element of document.querySelectorAll('body *')) {
+          if (debug.contains(element) || element.closest('[hidden]') || element.tagName === 'SCRIPT' || element.tagName === 'STYLE') continue;
+          const own = [...element.childNodes].filter(node => node.nodeType === 3).map(node => node.textContent).join(' ');
+          const texts = [own, element.getAttribute('title') || '', element.getAttribute('aria-label') || ''];
+          for (const text of texts) {
+            if (/\\bround/i.test(text) && !found.includes(text.trim().slice(0, 160))) found.push(text.trim().slice(0, 160));
+          }
+        }
+      }
+      return JSON.stringify(found);
     })()`,
     awaitPromise: true,
     returnByValue: true,
@@ -233,7 +265,7 @@ try {
   await client.send('Page.navigate', { url: 'file://' + PAGE });
   await sleep(SECONDS * 1000);
   const read = await client.send('Runtime.evaluate', {
-    expression: `JSON.stringify({ round: document.querySelector('#s-round')?.textContent,
+    expression: `JSON.stringify({ clock: document.querySelector('#s-time')?.textContent,
                                   households: document.querySelector('#s-pop')?.textContent,
                                   people: document.querySelector('#s-people')?.textContent,
                                   title: document.title })`,
@@ -256,6 +288,8 @@ try {
   console.log('person:', stops);
   const days = await watchDays(client);
   console.log('days:', days);
+  const rounds = await findRound(client);
+  console.log('"round" on the page:', rounds.length ? rounds : 'none');
   client.close();
   const badTabs = tabs.filter(tab => tab.bad);
   const kindsChecked = new Set(tabs.map(tab => tab.kind));
@@ -274,11 +308,15 @@ try {
   } else if (!stops.rows.length || !stops.title || !stops.title.includes(stops.name)) {
     console.log('A person’s card did not list their stops today.');
     process.exitCode = 1;
-  } else if (days.after !== days.before + 1 || days.shownAfter !== `Day ${days.after}` || days.timeAfter === days.timeBefore) {
-    console.log('The day counter did not advance by one while the street clock ran.');
+  } else if (days.dayAfter !== days.dayBefore + 1 || !days.shownBefore.startsWith(`Day ${days.dayBefore + 1} · 23:5`)
+    || !days.shownAfter.startsWith(`Day ${days.dayAfter + 1} · 00:`)) {
+    console.log('The top bar’s day did not go up by one at midnight, or did not show the street day + 1.');
+    process.exitCode = 1;
+  } else if (rounds.length) {
+    console.log('The word "round" shows on the page.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, and the day counter advances (${days.shownBefore} → ${days.shownAfter}, ${days.timeBefore} → ${days.timeAfter}).`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), and no "round" on the page.`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

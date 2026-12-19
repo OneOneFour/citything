@@ -2,10 +2,10 @@
 // runs the loop. Each frame the street clock is owed the real time since the last frame × the speed ×
 // street.minutesPerSecond street minutes; advanceStreet runs the whole ones (the movers and the economy's share of
 // reviews), and the fraction left over is kept for drawing, so movers glide between minutes. At 1× a street minute
-// passes each real second: a street day takes 24 real minutes and one of the town's days (a round, 120 street minutes)
-// 2; at 3×, 8 minutes and 40 seconds. At Very fast the economy runs alone (runEconomyOnly) for as long as each frame
-// allows and the streets are paused. The active view draws every frame, and the numbers, card and panels refresh four
-// times a second.
+// passes each real second: a day takes 24 real minutes and the town takes stock (a check-in, 360 street minutes) every
+// 6; at 3×, a day in 8 minutes. At Very fast the clock and the economy run alone (runEconomyOnly, a chunk of street
+// minutes at a time) for as long as each frame allows, and the streets are paused. The active view draws every frame,
+// and the numbers, card and panels refresh four times a second.
 
 import {
   SETTINGS, actions, advanceStreet, createTown, reviewsLeftInRound, roundFinished, runEconomyOnly, runReviews,
@@ -29,10 +29,10 @@ import { isSelectable } from './relations.js';
 
 // how often the numbers, the card and the panels refresh, in seconds
 const REFRESH_SECONDS = 0.25;
-// at Very fast, how long each frame may spend running reviews, in milliseconds (the rest of a 60 Hz frame is for
-// drawing), and how many reviews to run between looks at the clock
+// at Very fast, how long each frame may spend running the town, in milliseconds (the rest of a 60 Hz frame is for
+// drawing), and how many street minutes to run between looks at the time spent
 const VERY_FAST_FRAME_BUDGET_MS = 12;
-const VERY_FAST_CHUNK = 25;
+const VERY_FAST_CHUNK_MINUTES = 60;
 // the frame rate is averaged over this many seconds
 const FPS_SECONDS = 1;
 
@@ -82,8 +82,9 @@ function loadSyntheticTown(size) {
 }
 
 /**
- * Makes a town the one on the page: runs its first round at once (so every card has a day of figures to show), and
- * resets the views, the selection and the following.
+ * Makes a town the one on the page: runs its first check-in at once (06:00 to 12:00 of day 1, headless: so every card
+ * has figures to show and everyone has trips to make today), and resets the views, the selection and the following.
+ * The clock then starts at 12:00.
  *
  * @param {Town} town - the new town
  * @returns {void}
@@ -104,7 +105,7 @@ function useTown(town) {
 
 /**
  * Moves the street on by some whole street minutes at once (for the smoke test and the browser console: to reach a
- * busy time of day, or the next of the town's days).
+ * busy time of day, or the next day).
  *
  * @param {number} minutes - street minutes
  * @returns {void}
@@ -220,7 +221,8 @@ function refreshPanels() {
 
 /**
  * Runs the town for the real time since the last frame at the chosen speed: the street clock's whole minutes owed (at
- * Very fast, the economy's reviews alone for as long as the frame allows), then sets the moment to draw.
+ * Very fast, the clock and the economy alone, an hour at a time, for as long as the frame allows), then sets the
+ * moment to draw.
  *
  * @param {number} seconds - real time since the last frame
  * @returns {void}
@@ -230,7 +232,7 @@ function runTown(seconds) {
   if (app.playing && !streetsRunning()) {
     const started = performance.now();
     while (performance.now() - started < VERY_FAST_FRAME_BUDGET_MS) {
-      runEconomyOnly(town, VERY_FAST_CHUNK);
+      runEconomyOnly(town, VERY_FAST_CHUNK_MINUTES);
     }
     loop.minutesOwed = 0;
   } else if (app.playing) {

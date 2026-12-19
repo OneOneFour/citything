@@ -1,17 +1,18 @@
-// panels.js: The tabs beside the map: the price board and the recipe book (Prices), the chart of recent rounds, the
-// town news and every setting (Numbers), plus the outside market's price levels for the debug tool.
+// panels.js: The tabs beside the map: the price board and the recipe book (Prices), the chart of recent days, the town
+// news and every setting (Numbers), plus the outside market's price levels for the debug tool. The histories have a row
+// a check-in (four a day).
 
 import {
   ATTITUDES, BUSINESS_TYPES, CULTURE, ECONOMY, EXPOSURE, GOODS, NEEDS, NEED_BY_KEY, QUALITIES, QUALITY_KEYS, RECIPES,
   ROLES, SETTINGS, SHOP_GOODS, UNLOCKING, WORLD, WORLD_INDEX_NAMES, amountInWords, countsInWords, exportPrice,
   importPrice, isLocalOnly,
   isUtility, isUtilityGood, lineAdds, linesMaking, needPhrase, propertiesLabel, qualityLabel, qualityRecipe,
-  recipeQualities, selfOpeningQualities, typicalWage, worldQualities,
+  recipeQualities, selfOpeningQualities, typicalWage, worldQualities, checkInsPerDay,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
   goodBadge, goodIcon, hourText, link, money, percentPrecise, percentText, perUnit, plural, priceText, qualityChip,
-  qualityName, quantity, shortNumber, unitsOf,
+  qualityName, quantity, shortNumber, unitsOf, whenText,
 } from './format.js';
 import { selectById } from './selection.js';
 
@@ -199,7 +200,7 @@ function bookCard(card) {
       wage = firstUser.setup.baseWage;
     }
   }
-  // shown as the batch written in the config (e.g. one worker's round → 30 bags); the cost is per unit
+  // shown as the batch written in the config (e.g. one worker's day → 30 bags); the cost is per unit
   const batch = card.recipe.batch || { output: 1, labour: card.recipe.labour, inputs: card.recipe.inputs };
   const unitsPerBatch = batch.output;
   let cost = card.recipe.labour * wage;
@@ -419,14 +420,14 @@ export function initRecipeBook() {
 }
 
 // ----- The price board: every good, quality by quality ------------------------------------------------------------------
-// Cheapest in town, the gateway's prices, net trade (← imports, → exports, averaged over recent rounds) and a sparkline.
+// Cheapest in town, the gateway's prices, net trade a day (← imports, → exports, over the last week) and a sparkline.
 
 const BOARD_GOODS = ['meals', 'groceries', 'shelter', 'produce', 'timber', 'furniture', 'power', 'water', 'oil'];
 
 /**
  * Net trade as an arrow: "← 3" for imports, "3 →" for exports, a dash for none.
  *
- * @param {number} value - net imports a round (negative for exports)
+ * @param {number} value - net imports a day (negative for exports)
  * @returns {string} the HTML
  */
 function tradeArrow(value) {
@@ -440,27 +441,28 @@ function tradeArrow(value) {
 }
 
 /**
- * Draws the price board, then each row's sparkline of recent rounds (town solid, outside dashed).
+ * Draws the price board, then each row's sparkline of recent days (town solid, outside dashed).
  *
  * @returns {void}
  */
 export function renderPriceBoard() {
   const history = app.town.priceHist;
   const latest = history[history.length - 1] || {};
-  const recent = history.slice(-30);
+  // the last week of check-ins
+  const recent = history.slice(-7 * checkInsPerDay());
   const dash = '<span class="muted">—</span>';
   /**
-   * A good and quality's net imports a round, over recent rounds.
+   * A good and quality's net imports a day, over the last week (each row is a check-in's).
    *
    * @param {string} key - 'good|quality'
-   * @returns {number} net imports (negative for exports)
+   * @returns {number} net imports a day (negative for exports)
    */
   function netImports(key) {
     let total = 0;
     for (const row of recent) {
       total += (row[key] || {}).net || 0;
     }
-    return total / Math.max(1, recent.length);
+    return total / Math.max(1, recent.length) * checkInsPerDay();
   }
   let html = '';
   for (const good of BOARD_GOODS) {
@@ -518,10 +520,11 @@ export function renderPriceBoard() {
 }
 
 /**
- * One sparkline: 18 months of the town's cheapest price (solid) and the outside price (dashed), on a shared scale.
+ * One sparkline: the price board's whole history of the town's cheapest price (solid) and the outside price (dashed),
+ * on a shared scale.
  *
  * @param {HTMLCanvasElement} canvas - the sparkline's canvas (its data-k names the good and quality)
- * @param {Array<object>} history - the price board's history, a row a round
+ * @param {Array<object>} history - the price board's history, a row a check-in
  * @returns {void}
  */
 function drawSparkline(canvas, history) {
@@ -588,7 +591,7 @@ function drawSparkline(canvas, history) {
 
 /**
  * The outside world's drifting price indices (1 is normal) and the levels they drift around, and each gateway's trucks
- * used this round, as tables.
+ * used today, as tables.
  *
  * @returns {string} the HTML
  */
@@ -622,8 +625,8 @@ function settingsSection(title, rows) {
 }
 
 /**
- * The catalogue as table rows: one per production line, with the business's name, when it opens by itself and its
- * opening cost on its first line.
+ * The catalogue as table rows: one per production line, with the business's name and when it opens by itself on its
+ * first line.
  *
  * @returns {string} the HTML rows
  */
@@ -643,11 +646,9 @@ function catalogueRows() {
       const first = index === 0;
       let kindCell = '';
       let opensCell = '';
-      let costCell = '';
       if (first) {
         kindCell = `${entry.icons[0]} ${entry.label}`;
         opensCell = opens;
-        costCell = money(entry.openingCost);
       }
       const hours = `${hourText(line.hours[0])}–${hourText(line.hours[1])}`;
       const storage = Object.entries(line.storage || {}).map(([good, cap]) => `${goodIcon(good)} ${shortNumber(cap)}`).join(' ') || '—';
@@ -655,7 +656,7 @@ function catalogueRows() {
       if (line.space && line.minutesPerCustomer) {
         room = `${line.space} · ${line.minutesPerCustomer}`;
       }
-      rows.push(`<tr><td>${kindCell}</td><td>${line.label} (${plural(ROLES[line.role].label.toLowerCase())})</td><td>${hours}</td><td>${room}</td><td>${opensCell}</td><td>${line.maxCrew}</td><td>${unitsOf(line.maxOutput, product)}</td><td>${storage}</td><td>${priceText(line.baseWage)}</td><td>${markup}</td><td>${costCell}</td></tr>`);
+      rows.push(`<tr><td>${kindCell}</td><td>${line.label} (${plural(ROLES[line.role].label.toLowerCase())})</td><td>${hours}</td><td>${room}</td><td>${opensCell}</td><td>${line.maxCrew}</td><td>${unitsOf(line.maxOutput, product)}</td><td>${storage}</td><td>${priceText(line.baseWage)}</td><td>${markup}</td></tr>`);
     });
   }
   return rows.join('');
@@ -710,14 +711,14 @@ function needsRows() {
       notes.push('must-meet: bought in full first, as cheaply as possible');
     }
     if (need.unlock) {
-      notes.push(`unlocks after ${need.unlock.afterRounds} days in town, at ${money(need.unlock.minIncome)}+ a day, with the levels below met`);
+      notes.push(`unlocks after ${need.unlock.afterDays} days in town, at ${money(need.unlock.minIncome)}+ a day, with the levels below met`);
     } else if (need.buying === 'shop' && !need.mustMeet) {
       notes.push('always on');
     }
     return [`${need.icon || ''} ${need.label}`, value, notes.join('; ')];
   });
   rows.push(['Value', 'weight × amount × curve(fill), fill = units × quality ÷ amount (at most 1)', 'the curve flattens as a need fills, so the first units count most']);
-  rows.push(['Trying it', `a new want starts at ${percentPrecise(EXPOSURE.start)} of its amount and grows ${percentPrecise(EXPOSURE.perUnit)} per Standard unit that person tries, up to full`, `starting households are settled: full strength, and count as ${UNLOCKING.startingRoundsInTown} days in town`]);
+  rows.push(['Trying it', `a new want starts at ${percentPrecise(EXPOSURE.start)} of its amount and grows ${percentPrecise(EXPOSURE.perUnit)} per Standard unit that person tries, up to full`, `starting households are settled: full strength, and count as ${UNLOCKING.startingDaysInTown} days in town`]);
   rows.push(['Levels below met', `the always-on needs on each level below are had at least ${percentPrecise(UNLOCKING.levelsMetAt)} (smoothed)`, 'level 0 counts as met by basic wellbeing as a whole']);
   const contentmentNeeds = NEEDS.filter(need => need.feeds === 'contentment').map(needPhrase).join(', ');
   rows.push(['Contentment', `points from ${contentmentNeeds} ÷ the most they could be`, `a discontented household is up to ${percentPrecise(SETTINGS.migration.leaving.discontentBoost)} more likely to leave when out of work`]);
@@ -755,6 +756,22 @@ function configValueText(value) {
   return JSON.stringify(value).replace(/[<>&]/g, '').replace(/,"/g, ', "').replace(/":/g, '": ');
 }
 
+// settings whose key in the file uses the code's word for a check-in ("round"), and how the page names them
+const SETTING_LABELS = {
+  roundStreetMinutes: 'street minutes between check-ins',
+};
+
+/**
+ * A setting's name for the table: its key as written in the file, or its plain name where the key uses a word the page
+ * doesn't (SETTING_LABELS).
+ *
+ * @param {string} key - the key in config/settings.jsonc
+ * @returns {string} the name shown
+ */
+function settingLabel(key) {
+  return SETTING_LABELS[key] || key;
+}
+
 /**
  * Every block of config/settings.jsonc as a table: each setting with its value, as written in the file.
  *
@@ -763,7 +780,7 @@ function configValueText(value) {
 function settingsTables() {
   let html = '';
   for (const block of Object.keys(SETTINGS)) {
-    const rows = Object.entries(SETTINGS[block]).map(([key, value]) => [key, configValueText(value), '']);
+    const rows = Object.entries(SETTINGS[block]).map(([key, value]) => [settingLabel(key), configValueText(value), '']);
     html += settingsSection(`settings.jsonc: ${block}`, rows);
   }
   const worldRows = ['gateways', 'truckSpaces', 'localHaulagePrice', 'networkPremium', 'haulage', 'prices']
@@ -792,16 +809,17 @@ export function renderSettings() {
   element.innerHTML =
     `<p class="muted">Every number here is read from <code>config/economy.jsonc</code>, <code>config/settings.jsonc</code>, <code>config/needs.jsonc</code>, <code>config/town.jsonc</code> and the building files in <code>config/buildings</code>.</p>`
     + `<h4>Quality levels</h4><div class="wide">${qualitiesTable}</div><p class="muted">Input quality factor in efficiency, by how far an input's quality is from the one the recipe expects:</p><div class="wide">${yieldTable}</div>`
-    + `<h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make in a day. Every business of a kind is set up the same.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Hours</th><th>Room (space · minutes a customer)</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Storage cap (it fills its store of inputs to this)</th><th>Base wage</th><th>Markup</th><th>Cost to open</th></tr>${catalogueRows()}</table></div>`
+    + `<h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make in a day. Every business of a kind is set up the same. A new one opens with ${SETTINGS.closing.openingStakeDays} days of the running costs it expects, and keeps ${SETTINGS.dividends.reserveDays} days of running costs in reserve before paying its owner.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Hours</th><th>Room (space · minutes a customer)</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Storage cap (it fills its store of inputs to this)</th><th>Base wage a day</th><th>Markup</th></tr>${catalogueRows()}</table></div>`
     + `<h4>Recipes</h4><p class="muted">Every recipe is in the <b>Recipe book</b> on the Prices tab, searchable. Each line, labour included, is divided by efficiency.</p>`
     + settingsSection('Needs and wants (config/needs.jsonc), in order', needsRows())
     + settingsTables();
 }
 
-// ----- The chart of recent rounds and the town news ----------------------------------------------------------------------------
+// ----- The chart of recent days and the town news ------------------------------------------------------------------------------
 
 /**
- * Draws recent rounds: money in town (top) and households (bottom), each on its own scale.
+ * Draws recent days (the history has a row a check-in): money in town (top) and households (bottom), each on its own
+ * scale.
  *
  * @returns {void}
  */
@@ -871,13 +889,13 @@ export function renderChart() {
  */
 export function renderLog() {
   const log = app.town.log;
-  const items = log.slice(0, 14).map(entry => `<li class="t-${entry.tone}"><span class="d">Day ${entry.round}</span> ${entry.msg}</li>`).join('');
+  const items = log.slice(0, 14).map(entry => `<li class="t-${entry.tone}"><span class="d">${whenText(entry.round)}</span> ${entry.msg}</li>`).join('');
   setHtml(document.querySelector('#log'), items);
   const strip = document.querySelector('#news-strip');
   if (strip) {
     let latest = '';
     if (log[0]) {
-      latest = `<span class="dot t-${log[0].tone}" aria-hidden="true"></span><span class="d">Day ${log[0].round}</span> ${log[0].msg}`;
+      latest = `<span class="dot t-${log[0].tone}" aria-hidden="true"></span><span class="d">${whenText(log[0].round)}</span> ${log[0].msg}`;
     }
     setHtml(strip, latest);
   }

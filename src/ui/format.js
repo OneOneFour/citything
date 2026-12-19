@@ -1,7 +1,7 @@
 // format.js: Shared formatting for the page: money, prices, percentages, quantities, goods with their quality marks,
 // links to nodes, and the small HTML pieces every view uses (number tiles, status lines, need bars).
 
-import { GOODS, QUALITIES, isService, qualityLabel } from '../engine/index.js';
+import { GOODS, QUALITIES, checkInOfDay, checkInsPerDay, dayOfRound, isService, qualityLabel } from '../engine/index.js';
 import { app } from './state.js';
 
 /**
@@ -481,4 +481,94 @@ export function hourText(hours) {
   const whole = Math.floor(minutes / 60);
   const rest = minutes - whole * 60;
   return String(whole).padStart(2, '0') + ':' + String(rest).padStart(2, '0');
+}
+
+/**
+ * How many street hours a check-in lasts (the town takes stock every 6 hours).
+ *
+ * @returns {number} hours
+ */
+export function hoursPerCheckIn() {
+  return 24 / checkInsPerDay();
+}
+
+/**
+ * A count of check-ins as a stretch of time in plain words: "6 hours", "1 day 6 hours", "4 days".
+ *
+ * @param {number} checkIns - check-ins (each lasts hoursPerCheckIn hours)
+ * @returns {string} the text
+ */
+export function checkInsText(checkIns) {
+  const hours = Math.max(0, Math.round(checkIns * hoursPerCheckIn()));
+  return hoursText(hours);
+}
+
+/**
+ * Street hours in plain words: "6 hours", "1 day", "1 day 6 hours", and from 3 days whole days: "4 days".
+ *
+ * @param {number} hours - street hours
+ * @returns {string} the text
+ */
+export function hoursText(hours) {
+  const whole = Math.max(0, Math.round(hours));
+  if (whole < 24) {
+    if (whole === 1) {
+      return '1 hour';
+    }
+    return `${whole} hours`;
+  }
+  const days = Math.floor(whole / 24);
+  if (days >= 3) {
+    return daysText(whole / 24);
+  }
+  const rest = whole % 24;
+  if (rest === 0) {
+    return daysText(days);
+  }
+  return `${daysText(days)} ${rest} hours`;
+}
+
+/**
+ * A number of days in words, rounded to whole days: "1 day", "3 days".
+ *
+ * @param {number} days - days
+ * @returns {string} the text
+ */
+export function daysText(days) {
+  const whole = Math.max(0, Math.round(days));
+  if (whole === 1) {
+    return '1 day';
+  }
+  return `${whole} days`;
+}
+
+/**
+ * When a check-in was, for a decision or a news item: "Day 3 morning" (the page counts days from 1; a day's four
+ * check-ins are its night, morning, afternoon and evening).
+ *
+ * @param {number} round - the check-in's number (town.round when it happened)
+ * @returns {string} the text
+ */
+export function whenText(round) {
+  const startHour = checkInOfDay(round) * hoursPerCheckIn();
+  const middle = startHour + hoursPerCheckIn() / 2;
+  let part = 'evening';
+  if (middle < 6) {
+    part = 'night';
+  } else if (middle < 12) {
+    part = 'morning';
+  } else if (middle < 18) {
+    part = 'afternoon';
+  }
+  return `Day ${dayOfRound(round) + 1} ${part}`;
+}
+
+/**
+ * The day number the page shows for a check-in: its day counted from 1.
+ *
+ * @param {number} round - the check-in's number
+ * @returns {number} the day, from 1
+ */
+export function dayNumber(round) {
+  return dayOfRound(round) + 1;
 }

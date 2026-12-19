@@ -1,16 +1,18 @@
-// controls.js: The top bar (play and pause, the speeds, the street's time of day, the town's day and how far through
-// it the town is, the town's key numbers), the tabs, and the tool palette docked beside the map: open a business,
-// build homes, shocks, find anything, the town picker and the debug tool (debug actions, the frame rate, and a big
-// synthetic town to measure it on). Each tool opens a small panel (a flyout) next to the palette. On the page the
-// economy's rounds are called days.
+// controls.js: The top bar (play and pause, the speeds, the street clock's day and time, the town's key numbers), the
+// tabs, and the tool palette docked beside the map: open a business, build homes, shocks, find anything, the town
+// picker and the debug tool (debug actions, the frame rate, the economy's check-in counter, and a big synthetic town to
+// measure it on). Each tool opens a small panel (a flyout) next to the palette. There is one kind of day, the street
+// clock's; the economy takes stock (a check-in, a "round" in the code) four times in it, which only the debug tool
+// shows.
 
 import {
-  BUSINESS_TYPES, HOME_TYPES, NEED_BY_KEY, QUALITY_KEYS, STARTING_TOWNS, actions, buildCost, businesses,
-  unitSpecAmounts, households, outOfWorkCount, people, roundProgress, townMoney, typeQualities,
+  BUSINESS_TYPES, HOME_TYPES, NEED_BY_KEY, QUALITY_KEYS, SETTINGS, STARTING_TOWNS, actions, buildCost, businesses,
+  unitSpecAmounts, checkInOfDay, checkInsPerDay, households, outOfWorkCount, people, reviewsLeftInRound,
+  streetDayOf, streetOf, townMoney, typeQualities,
 } from '../engine/index.js';
 import { VERY_FAST, app, streetsRunning } from './state.js';
 import { clockText } from './street-view.js';
-import { money, percentText, priceText, qualityName } from './format.js';
+import { hourText, hoursPerCheckIn, money, percentText, priceText, qualityName } from './format.js';
 import { isVisible } from './relations.js';
 import { outsideMarketHtml, setHtml } from './panels.js';
 import { selectNode } from './selection.js';
@@ -124,38 +126,37 @@ function setText(selector, text) {
 }
 
 /**
- * Shows the street's time of day, the town's day (a round, on the page) and how far through it the town is, every
- * frame; at Very fast, that the streets are paused.
+ * Shows the street clock's day and time ("Day 3 · 14:20"; the page counts days from 1) every frame; at Very fast, that
+ * the streets are paused.
  *
  * @returns {void}
  */
 export function renderClock() {
   const town = app.town;
   const running = streetsRunning();
-  setText('#s-time', clockText(app.streetTime));
+  const day = streetDayOf(streetOf(town).minute) + 1;
+  setText('#s-time', `Day ${day} · ${clockText(app.streetTime)}`);
   let timeNote = 'on the streets';
   if (!running) {
     timeNote = 'streets paused';
   }
   setText('#s-time-note', timeNote);
-  setText('#s-round', `Day ${town.round}`);
-  setText('#s-progress', `${Math.round(100 * roundProgress(town))}% done`);
   element('#street-paused').hidden = running;
 }
 
 /**
- * Shows the town's key numbers in the top bar: the round, households, people, people out of work, money in town, net
- * from outside a round and average wellbeing (averages over the last 8 rounds), and a warning if the money check
- * failed.
+ * Shows the town's key numbers in the top bar: households, people, people out of work, money in town, net from
+ * outside a day (over the last two days of check-ins) and average wellbeing, and a warning if the money check failed.
  *
  * @returns {void}
  */
 export function renderStats() {
   const town = app.town;
   const all = households(town);
-  const recent = town.history.slice(-8);
+  // the history has a row a check-in: the last two days' worth
+  const recent = town.history.slice(-2 * checkInsPerDay());
   /**
-   * An average over recent rounds of one of the history's columns.
+   * An average over recent check-ins of one of the history's columns.
    *
    * @param {string} key - the column
    * @returns {number} the average
@@ -172,7 +173,8 @@ export function renderStats() {
   element('#s-people').textContent = people(town).length;
   element('#s-unemp').textContent = outOfWorkCount(town);
   element('#s-money').textContent = money(townMoney(town));
-  const net = average('wIn') - average('wOut');
+  // a row's money in and out is a check-in's: a day is checkInsPerDay of them
+  const net = (average('wIn') - average('wOut')) * checkInsPerDay();
   let sign = '+';
   if (net < 0) {
     sign = '−';
@@ -380,7 +382,8 @@ function fillQualities() {
   if (entry.footprint) {
     size = ` · takes ${entry.footprint[0]}×${entry.footprint[1]} tiles`;
   }
-  element('#open-note').textContent = `Opens with ${money(entry.openingCost)} from a local investor or an outside company${size}. It goes on the free lot nearest the village centre.`;
+  const stakeDays = SETTINGS.closing.openingStakeDays;
+  element('#open-note').textContent = `Opens with ${stakeDays} days of what it expects to cost to run, from a local investor or an outside company${size}. It goes on the free lot nearest the village centre.`;
 }
 
 /**
@@ -453,8 +456,8 @@ function fillBuildQualities() {
 }
 
 /**
- * Says what the chosen type and quality would cost to build and to run: the building's build cost and upkeep a round
- * (paid by the landlord), and the power and water each kind of unit's tenants would use a round (its home file).
+ * Says what the chosen type and quality would cost to build and to run: the building's build cost and upkeep a day
+ * (paid by the landlord), and the power and water each kind of unit's tenants would use a day (its home file).
  *
  * @returns {void}
  */
@@ -625,6 +628,12 @@ export function renderDebugTool() {
     speedText = 'Very fast';
   }
   setText('#debug-fps', `${Math.round(app.fps)} frames a second · ${app.frameWorkMs.toFixed(1)} ms of work a frame · ${people(app.town).length.toLocaleString('en')} people · ${speedText}`);
+  // the economy's check-in counter (town.round), which the rest of the page never shows
+  const town = app.town;
+  const ofDay = checkInOfDay(town.round);
+  const from = hourText(ofDay * hoursPerCheckIn());
+  const to = hourText((ofDay + 1) * hoursPerCheckIn());
+  setText('#debug-checkin', `Check-in ${town.round} since the town began (town.round) · check-in ${ofDay + 1} of ${checkInsPerDay()} today, ${from}–${to} · ${reviewsLeftInRound(town)} reviews still to run in it`);
   const selected = app.selected;
   const isBusiness = Boolean(selected && selected.kind === 'firm' && selected.open);
   let target = 'Select an open business on the map to use these.';

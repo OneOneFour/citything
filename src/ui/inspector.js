@@ -5,13 +5,16 @@
 // details. A view with only one natural section (a closed business, the outside world) has no tabs. The floating card
 // (card.js) shows them.
 //
-// The economy counts rounds, and the page calls them days: each business, home and household is reviewed once a day,
-// so the views show the last day's figures (a line's lastRound, a household's last shopping) and what is on sale or in
-// stock now. Where people are comes from the street day (street-view.js), at the moment the map is drawing.
+// There is one kind of day, the street clock's, and every amount is per day. The economy takes stock four times a day
+// (a check-in: a "round" in the code), so the views show averages a day (the ...EMA figures), yesterday's totals (a
+// line's lastRound, a node's yIn and yOut) and what is on sale or in stock now; a figure for one check-in only is
+// labelled with its hours. Waits counted in check-ins are shown in hours and days. Where people are comes from the
+// street day (street-view.js), at the moment the map is drawing.
 
 import {
   BUSINESS_TYPES, GOODS, HOMES, HOME_TYPES, NEED_BY_KEY, ROLES, SETTINGS, SHOP_GOODS, WORLD, actions, affordableWage,
-  amountInWords, basicLevel, buildingUpkeep, closingChance, commuteMinutes, countsInWords, educationLabel,
+  amountInWords, basicLevel, buildingUpkeep, checkInOfDay, checkInsIn, checkInsInDays, checkInsPerDay, commuteMinutes,
+  countsInWords, dayOfRound, educationLabel, moneyToDrawOn, runningCostPerDay,
   expectedSales, exportPrice, freeHomes, hasWork, homeAmounts, homeCostARound, householdWages, households,
   isExporter, isStorable, isUtilityGood, leaveChance, linesMaking, listByQuality, livingCost, maxWorkersOf,
   membersOf, outOfWorkCount, productOf, qualityIndex, recipeOf, repairCost, residentOf, residentsOf, staffOf,
@@ -20,17 +23,17 @@ import {
 } from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
 import {
-  face, facts, goodBadge, goodIcon, goodIconWithMark, goodName, link, minutesText, money, nameOf, needBar,
-  percentPrecise, percentText, plural, priceText, qualityChip, qualityName, shareColor, shortNumber, signedMoney,
-  statusLine, tiles, unitsOf,
+  checkInsText, daysText, face, facts, goodBadge, goodIcon, goodIconWithMark, goodName, hourText, hoursPerCheckIn,
+  hoursText, link, minutesText, money, nameOf, needBar, percentPrecise, percentText, plural, priceText, qualityChip,
+  qualityName, shareColor, shortNumber, signedMoney, statusLine, tiles, unitsOf, whenText,
 } from './format.js';
 import { isVisible } from './relations.js';
 import { selectById } from './selection.js';
 import { bindTabs, tabbedCard } from './tabs.js';
 import { clockText, doingText, insidePlaceNow, placeName, positionOfPerson, stayText } from './street-view.js';
 
-// a worker is "new" for this many rounds after starting
-const NEW_ROUNDS = 5;
+// a worker is "new" for this many days after starting
+const NEW_FOR_DAYS = 1;
 
 // whether the "Earlier" decisions are open, kept across redraws
 let earlierOpen = false;
@@ -73,15 +76,15 @@ function decisionList(node, show = 3) {
    * @returns {string} the HTML
    */
   function item(row) {
-    let rounds = `${row.first}–${row.round}`;
+    let when = `${whenText(row.first)} – ${whenText(row.round)}`;
     if (row.first === row.round) {
-      rounds = String(row.round);
+      when = whenText(row.round);
     }
     let text = row.text.replace(/: (charging|raising|lowering)[^:]*cost plus (its )?markup$/i, '');
     if (row.price && row.count > 1) {
       text = `Price $${row.from} → $${row.price} a ${row.unit} (${row.count} changes)`;
     }
-    return `<li><span class="d">Day ${rounds}</span> ${text}</li>`;
+    return `<li><span class="d">${when}</span> ${text}</li>`;
   }
   const top = rows.slice(0, show);
   const rest = rows.slice(show);
@@ -97,55 +100,42 @@ function decisionList(node, show = 3) {
 }
 
 /**
- * A node's payments in the last whole round (or the round so far, before one has finished), from the town's record of
- * payments: money in and out by category and other party.
+ * A node's payments yesterday (its last whole day), from its day's totals (node.yIn and node.yOut, kept by the ledger):
+ * money in and out by category and other party. A business's lines' payments are its own.
  *
- * @param {object} node - any node (a business's lines' payments count as its own)
- * @returns {{moneyIn: Array<object>, moneyOut: Array<object>}} each payment as {category, other, amount}, merged by
- *   category and other party
+ * @param {object} node - any node with a ledger
+ * @returns {{moneyIn: Array<object>, moneyOut: Array<object>}|null} each payment as {category, other, amount}, or null
+ *   before the node has a whole day of figures
  */
-function lastRoundPayments(node) {
-  const town = app.town;
-  let transfers = town.lastRoundTransfers;
-  if (!transfers || !transfers.length) {
-    transfers = town.transfers || [];
+function yesterdayPayments(node) {
+  if (!node.yIn || !node.yOut) {
+    return null;
   }
-  const ids = new Set([node.id]);
+  const own = new Set([node.id]);
   for (const line of node.lines || []) {
-    ids.add(line.id);
-  }
-  const moneyIn = new Map();
-  const moneyOut = new Map();
-  for (const transfer of transfers) {
-    const fromHere = ids.has(transfer.from);
-    const toHere = ids.has(transfer.to);
-    if (fromHere && toHere) {
-      continue;
-    }
-    if (toHere) {
-      const key = transfer.cat + '|' + transfer.from;
-      moneyIn.set(key, (moneyIn.get(key) || 0) + transfer.amt);
-    } else if (fromHere) {
-      const key = transfer.cat + '|' + transfer.to;
-      moneyOut.set(key, (moneyOut.get(key) || 0) + transfer.amt);
-    }
+    own.add(line.id);
   }
   /**
-   * The merged payments as a list.
+   * A day's totals as a list, leaving out payments between the node and its own lines.
    *
-   * @param {Map<string, number>} merged - $ by 'category|other'
+   * @param {Object<string, number>} totals - $ by 'category|other'
    * @returns {Array<{category: string, other: string, amount: number}>} the payments, biggest first
    */
-  function listOf(merged) {
+  function listOf(totals) {
     const list = [];
-    for (const [key, amount] of merged) {
-      const [category, other] = key.split('|');
-      list.push({ category, other, amount });
+    for (const key in totals) {
+      const split = key.lastIndexOf('|');
+      const category = key.slice(0, split);
+      const other = key.slice(split + 1);
+      if (own.has(other)) {
+        continue;
+      }
+      list.push({ category, other, amount: totals[key] });
     }
     list.sort((a, b) => b.amount - a.amount);
     return list;
   }
-  return { moneyIn: listOf(moneyIn), moneyOut: listOf(moneyOut) };
+  return { moneyIn: listOf(node.yIn), moneyOut: listOf(node.yOut) };
 }
 
 /**
@@ -205,13 +195,16 @@ function groupByCategory(payments) {
 }
 
 /**
- * A ledger of a node's last round: its payments in and out, one row per category, and the net.
+ * A ledger of a node's yesterday: its payments in and out, one row per category, and the net.
  *
- * @param {object} node - any node
+ * @param {object} node - any node with a ledger
  * @returns {string} the HTML
  */
-function roundLedger(node) {
-  const payments = lastRoundPayments(node);
+function dayLedger(node) {
+  const payments = yesterdayPayments(node);
+  if (!payments) {
+    return `<p class="facts">${NO_WHOLE_DAY}</p>`;
+  }
   const rows = [];
   for (const group of groupByCategory(payments.moneyIn)) {
     rows.push(`<tr><td>${group.category}</td><td>${group.parties}</td><td class="num"><span style="color:var(--good)">+${money(group.amount)}</span></td></tr>`);
@@ -279,17 +272,47 @@ function ringGauge(value, label, title, color) {
   return `<div class="gauge" title="${title}"><svg viewBox="0 0 54 54" aria-hidden="true"><circle cx="27" cy="27" r="${radius}" fill="none" stroke="var(--line)" stroke-width="5"/><circle cx="27" cy="27" r="${radius}" fill="none" stroke="${color}" stroke-width="5" stroke-dasharray="${filled * circumference} ${circumference}" transform="rotate(-90 27 27)" stroke-linecap="round"/></svg><b>${percentText(value)}</b><small>${label}</small></div>`;
 }
 
+// what a card says where yesterday's figures would go, before the town's first midnight
+const NO_WHOLE_DAY = 'No whole day yet: yesterday’s figures appear after midnight.';
+
 /**
- * A number of rounds in words: "1 round", "3 rounds".
+ * The hours of a check-in, as times: "06:00–12:00" (midnight at the end is "24:00").
  *
- * @param {number} count - rounds
+ * @param {number} round - the check-in's number
  * @returns {string} the text
  */
-function roundsText(count) {
-  if (count === 1) {
-    return '1 day';
+function checkInHours(round) {
+  const start = checkInOfDay(round) * hoursPerCheckIn();
+  return `${hourText(start)}–${hourText(start + hoursPerCheckIn())}`;
+}
+
+/**
+ * The time a check-in of the day ends, for "sold out by …": "12:00", or "midnight" for the day's last.
+ *
+ * @param {number} checkIn - which check-in of the day (0 is the one starting at midnight)
+ * @returns {string} the text
+ */
+function checkInEndText(checkIn) {
+  const hour = (checkIn + 1) * hoursPerCheckIn();
+  if (hour >= 24) {
+    return 'midnight';
   }
-  return `${count} days`;
+  return hourText(hour);
+}
+
+/**
+ * Whether a node has had its review in the check-in now running (the queue has passed it).
+ *
+ * @param {object} node - a business, home or household
+ * @returns {boolean} true once reviewed in this check-in
+ */
+function reviewedThisCheckIn(node) {
+  const queue = app.town.queue;
+  if (!queue) {
+    return false;
+  }
+  const index = queue.ids.indexOf(node.id);
+  return index >= 0 && index < queue.next;
 }
 
 /**
@@ -312,18 +335,19 @@ function heldText(store, good) {
 
 // ----- Businesses ------------------------------------------------------------------------------------------------------
 // A business view: a header (name, kind, quality, owner, age), then five tabs. Overview: its status, each line's
-// status and the decision log. Workers + Visitors: each line's staff and its customers last round. Production: each
-// line's recipe, efficiency, capacity and what it made and sold. Finances: its money and each line's price and cost.
-// Store: what each line holds of its output and inputs.
+// status and the decision log. Workers + Visitors: each line's staff and its customers yesterday. Production: each
+// line's recipe and what it made and sold yesterday, and its capacity today. Finances: its money, its reserve and how
+// long its money lasts while losing, and each line's price and cost. Store: what each line holds of its output and
+// inputs.
 
 /**
- * A business's lines as they were over the last round (line.lastRound, kept at its review) over the line itself, so a
- * view of "the last round" reads the round that has just closed. A line with no closed round yet is itself.
+ * A production line as it was yesterday (line.lastRound: the last whole day's totals, and its other figures as they
+ * stood at the day's end) over the line itself. A line with no whole day yet is itself.
  *
  * @param {ProductionLine} line - the production line
- * @returns {ProductionLine} a read-only view of it as of its last round
+ * @returns {ProductionLine} a read-only view of it as of yesterday
  */
-function lastRoundOf(line) {
+function yesterdayOf(line) {
   if (!line.lastRound) {
     return line;
   }
@@ -331,8 +355,8 @@ function lastRoundOf(line) {
 }
 
 /**
- * The business's status sentence: closed and why, or what it makes or loses a round, and, in debt, its chance of
- * closing.
+ * The business's status sentence: closed and why, or what it makes or loses a day, and, while losing, how long its
+ * money lasts.
  *
  * @param {Business} business - the business
  * @returns {Array<string>} [tone, text]: tone is 'good' or 'bad'
@@ -343,20 +367,15 @@ function businessStatus(business) {
     const closed = business.decisions.find(decision => /^Closed/.test(decision.text)) || {};
     let when = '';
     if (closed.round != null) {
-      when = `Day ${closed.round}: `;
+      when = `${whenText(closed.round)}: `;
     }
     return ['bad', `${when}${closed.text || 'Closed'}.`];
   }
   let tone = 'good';
-  let text = `Making ${money(business.profitEMA || 0)} a day`;
+  let text = `Making ${money(business.profitEMA || 0)} a day (recent average)`;
   if (business.profitEMA < 0) {
     tone = 'bad';
-    text = `Losing ${money(-business.profitEMA)} a day`;
-  }
-  text += ' (recent average)';
-  if (business.cash < 0) {
-    tone = 'bad';
-    text += `; ${money(-business.cash)} in debt, so a ${percentPrecise(closingChance(business))} chance a day of closing`;
+    text = lossText(business);
   }
   const idle = business.lines.filter(line => !staffOf(town, line).length);
   if (idle.length === business.lines.length) {
@@ -364,6 +383,32 @@ function businessStatus(business) {
     text += '. No staff, so it makes nothing';
   }
   return [tone, text + '.'];
+}
+
+/**
+ * How long a losing business's money lasts, in plain numbers: "Losing $40 a day: $120 left to draw on, about 3 days",
+ * or, with nothing left, when it closes (business.js shouldClose: its money is gone and it has lost money on average
+ * over the last closing.lossDays, having been open that long).
+ *
+ * @param {Business} business - an open business losing money on average
+ * @returns {string} the text (no full stop)
+ */
+function lossText(business) {
+  const loss = -business.profitEMA;
+  const drawOn = moneyToDrawOn(business);
+  const losing = `Losing ${money(loss)} a day (recent average)`;
+  if (drawOn > 0) {
+    let lasts = `about ${daysText(drawOn / loss)}`;
+    if (drawOn / loss < 1) {
+      lasts = `about ${hoursText(24 * drawOn / loss)}`;
+    }
+    return `${losing}: ${money(drawOn)} left to draw on, ${lasts}`;
+  }
+  const lossDays = SETTINGS.closing.lossDays;
+  if ((business.age || 0) >= checkInsInDays(lossDays)) {
+    return `${losing}, with no money left to draw on: it closes the next time it takes stock unless it starts making money`;
+  }
+  return `${losing}, with no money left to draw on: it closes once it has been open ${daysText(lossDays)} unless it starts making money`;
 }
 
 /**
@@ -407,8 +452,8 @@ function lineStatus(line) {
     const open = line.wanted - staffCount;
     if (someoneFree) {
       let unfilled = '';
-      if (line.vacantRounds >= wages.raiseAfterVacantRounds) {
-        unfilled = ` (unfilled ${roundsText(line.vacantRounds)}; the offer rises ${percentPrecise(wages.raiseStep)} every ${roundsText(wages.raiseAfterVacantRounds)} nobody takes it)`;
+      if ((line.vacantRounds || 0) >= checkInsIn(wages.raiseAfterVacantHours)) {
+        unfilled = ` (unfilled for ${checkInsText(line.vacantRounds)}; the offer rises ${percentPrecise(wages.raiseStep)} every ${hoursText(wages.raiseAfterVacantHours)} nobody takes it)`;
       }
       action = `Hiring ${open} at ${money(line.wage)} a day${unfilled}.`;
     } else {
@@ -491,10 +536,13 @@ function businessOverview(business) {
   ]);
   const statuses = business.lines.map(function (line) {
     const [lineTone, lineText] = lineStatus(line);
-    const last = lastRoundOf(line);
+    const last = yesterdayOf(line);
     const good = productOf(line);
-    const sold = `${unitsOf(last.servedT || 0, good)} sold yesterday at ${priceText(line.price)}`;
-    return `<section class="lineblock">${lineHeading(line)}${facts([sold])}${statusLine(lineTone, lineText)}</section>`;
+    let sold = `Sells at ${priceText(line.price)}; no whole day yet`;
+    if (line.lastRound) {
+      sold = `${unitsOf(last.servedT || 0, good)} sold yesterday; now ${priceText(line.price)} each`;
+    }
+    return `<section class="lineblock">${lineHeading(line)}${facts([sold, ...soldOutLines(line)])}${statusLine(lineTone, lineText)}</section>`;
   }).join('');
   const decisions = decisionList(business, 4) || '<p class="facts">None yet.</p>';
   return keyNumbers + statusLine(tone, text) + statuses + '<h3>Recent decisions</h3>' + decisions + debugButtons(business);
@@ -520,23 +568,23 @@ function debugButtons(business) {
 }
 
 /**
- * The town's payments and shipments of its last whole round (or of the round so far, before one has finished), for a
- * line's ledger and store.
+ * The town's shipments in its last whole check-in (or in the check-in so far, before one has finished), with that
+ * check-in's number, for a line's deliveries.
  *
- * @returns {{transfers: Array<object>, goods: Array<object>}} the round's record
+ * @returns {{goods: Array<object>, round: number}} the shipments and the check-in they were in
  */
-function lastRoundRecord() {
+function lastCheckInGoods() {
   const town = app.town;
-  if (town.lastRoundTransfers && town.lastRoundTransfers.length) {
-    return { transfers: town.lastRoundTransfers, goods: town.lastRoundGoods || [] };
+  if (town.lastRoundGoods && town.lastRoundGoods.length) {
+    return { goods: town.lastRoundGoods, round: town.round - 1 };
   }
-  return { transfers: town.transfers || [], goods: town.goods || [] };
+  return { goods: town.goods || [], round: town.round };
 }
 
 /**
  * A line's workers: a slot for each job up to its crew cap (filled = staff, outline = an open job, faded = a job it
- * isn't hiring for); a row per worker (their name, linked to their household's card, a face for their wellbeing, their
- * speed and commute, "new" for the first rounds); open jobs; and what each worker makes a round.
+ * isn't hiring for); a row per worker (their name, linked to their card, a face for their wellbeing, their household,
+ * speed and commute, "new" for their first day); open jobs; and what each worker makes a day.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
@@ -561,7 +609,7 @@ function staffBlock(line) {
   }
   const rows = staff.map(function (worker) {
     let newTag = '';
-    if (worker.jobSince != null && town.round - worker.jobSince <= NEW_ROUNDS) {
+    if (worker.jobSince != null && town.round - worker.jobSince <= NEW_FOR_DAYS * checkInsPerDay()) {
       newTag = ' <span class="new">new</span>';
     }
     const onTime = lateness(town, worker);
@@ -601,7 +649,7 @@ function staffBlock(line) {
 }
 
 /**
- * A line's customers: last round's sales and customers turned away, and the households that count it as their usual
+ * A line's customers: yesterday's sales and customers turned away, and the households that count it as their usual
  * place.
  *
  * @param {ProductionLine} line - the production line
@@ -610,13 +658,16 @@ function staffBlock(line) {
 function lineVisitors(line) {
   const town = app.town;
   const good = productOf(line);
-  const last = lastRoundOf(line);
+  const last = yesterdayOf(line);
   const regulars = households(town).filter(household => Object.values(household.usual || {}).includes(line.id));
   let awayText = '';
   if ((last.unmetT || 0) > 0.05) {
     awayText = ` · <span class="bad">${shortNumber(last.unmetT)} turned away</span>`;
   }
-  const lines = [`Customers yesterday: <b>${unitsOf(last.servedT || 0, good)}</b> sold${awayText}`];
+  let lines = [NO_WHOLE_DAY];
+  if (line.lastRound) {
+    lines = [`Customers yesterday: <b>${unitsOf(last.servedT || 0, good)}</b> sold${awayText}`];
+  }
   if (SHOP_GOODS.includes(good)) {
     let names = regulars.slice(0, 8).map(household => link(household.id)).join(', ');
     if (regulars.length > 8) {
@@ -660,7 +711,7 @@ function efficiencyGauge(efficiency) {
  * What makes up a line's efficiency, drawn: its staff's speed (their faces) × the quality of the material it uses
  * against the quality its recipe expects (the worst ingredient counts).
  *
- * @param {ProductionLine} line - the line as of a round (lastRoundOf, or itself)
+ * @param {ProductionLine} line - the line as of yesterday (yesterdayOf, or itself)
  * @returns {string} the HTML
  */
 function efficiencyBreakdown(line) {
@@ -710,20 +761,19 @@ function efficiencyBreakdown(line) {
 }
 
 /**
- * A line's recipe over its last round, drawn: a box for each input (what it used, filled to the share of the round's
- * planned use it had; a material gets one box per ingredient; power and water show the building's meter) → the
- * efficiency gauge → the output box (made, or for a service sold, last round); then what makes up efficiency.
+ * A line's recipe yesterday, drawn: a box for each input (what it used for yesterday's output, filled to the share of
+ * its plan's needs it had at the day's last check-in; a material gets one box per ingredient) → the efficiency gauge →
+ * the output box (made, or for a service sold, yesterday); then what makes up efficiency.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
  */
 function recipeFlow(line) {
-  const last = lastRoundOf(line);
+  const last = yesterdayOf(line);
   const recipe = recipeOf(line);
   const product = productOf(line);
   const made = last.made || 0;
   const efficiency = Math.max(1e-9, last.eff ?? 1);
-  const meter = line.business.lastMeter || {};
   const inputs = [];
   for (const good of Object.keys(recipe.inputs)) {
     if (isMaterial(good)) {
@@ -755,22 +805,16 @@ function recipeFlow(line) {
     if (GOODS[good].unit === 'unit') {
       unitWord = '';
     }
-    let title = `${unitsOf(perUnitAmount, good)} of ${label} a ${GOODS[product].unit} × ${shortNumber(made)} · it had ${percentText(share)} of the day's planned use`;
-    let shown = used;
+    let title = `${unitsOf(perUnitAmount, good)} of ${label} a ${GOODS[product].unit} × ${shortNumber(made)} · it had ${percentText(share)} of what its plan needed`;
     if (isUtilityGood(good)) {
       share = 1;
-      const reading = meter[good];
-      if (reading && reading.billed > 1e-9) {
-        shown = reading.used;
-        title = `${shortNumber(reading.used)} of ${label} used by the building, ${shortNumber(reading.billed)} billed: the meter rounds up to whole units once a day`;
-        unitWord = `billed ${shortNumber(reading.billed)}`;
-      }
+      title = `${unitsOf(perUnitAmount, good)} of ${label} a ${GOODS[product].unit} × ${shortNumber(made)} · the building's meter bills whole units, carrying any part of a unit to the next bill`;
     }
     const short = share < 0.995;
     if (short) {
       shortages.push(`${goodIconWithMark(good, quality)} ${percentText(share)}`);
     }
-    return `<div class="ib${short ? ' short' : ''}" title="${title}"><span class="ibf" style="width:${share * 100}%"></span>${goodBadge(good, quality)}<b>${shortNumber(shown)}</b><small>${unitWord}</small></div>`;
+    return `<div class="ib${short ? ' short' : ''}" title="${title}"><span class="ibf" style="width:${share * 100}%"></span>${goodBadge(good, quality)}<b>${shortNumber(used)}</b><small>${unitWord}</small></div>`;
   }).join('');
   let qualityChipHtml = '';
   if (line.quality) {
@@ -778,7 +822,7 @@ function recipeFlow(line) {
   }
   let shortText = '';
   if (shortages.length) {
-    shortText = `<p class="shortwhy">⚠️ Short of inputs: it had ${shortages.join(' · ')} of what the day's plan needed</p>`;
+    shortText = `<p class="shortwhy">⚠️ Short of inputs: it had ${shortages.join(' · ')} of what its plan needed</p>`;
   }
   let madeWord = 'made yesterday';
   if (!isStorable(product)) {
@@ -790,11 +834,11 @@ function recipeFlow(line) {
 }
 
 /**
- * The capacity bar for this round: what the line put on sale (made into stock, or offered to order), what it could make
- * and its output cap; underneath, the chain from its staff to what it could make (staff at 100% × speed × time at
- * work after commutes × input quality), and its plan.
+ * The capacity bar for today: what the line has made so far today (a service: sold, made to order), what it can make
+ * in a day and its output cap; underneath, the chain from its staff to what it can make in a day (staff at 100% ×
+ * speed × time at work after commutes × input quality), and how it plans.
  *
- * @param {ProductionLine} line - the production line (just reviewed)
+ * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
  */
 function capacityBar(line) {
@@ -803,13 +847,20 @@ function capacityBar(line) {
   const product = productOf(line);
   const staff = staffOf(town, line);
   const outputCap = line.profile.maxOutput;
-  let put = line.offered || 0;
-  let putWord = 'offered, made to order';
+  const today = dayOfRound(town.round);
+  // a new day's first check-in hasn't reached this business yet: the day's tallies still hold yesterday's
+  const newDayNotYetReviewed = checkInOfDay(town.round) === 0 && !reviewedThisCheckIn(line.business);
+  let done = 0;
+  let doneWord = 'sold so far today (made to order)';
   if (isStorable(product)) {
-    put = line.made || 0;
-    putWord = 'made into stock';
+    doneWord = 'made so far today';
+    if (!newDayNotYetReviewed) {
+      done = ((line.dayTally && line.dayTally.made) || 0) + (line.made || 0);
+    }
+  } else if (line.serviceDay === today) {
+    done = line.servedToday || 0;
   }
-  const couldMake = Math.min(outputCap, line.capT || 0);
+  const couldMake = line.capDay || 0;
   /**
    * A width on the bar for some units, as a percentage of the output cap.
    *
@@ -828,7 +879,7 @@ function capacityBar(line) {
       speeds += staffSpeed(person.wb);
     }
     const onTime = speeds > 0 ? work.work / speeds : 1;
-    const chips = [`<span class="ef" title="Its staff at 100%">👷 <b>${shortNumber(atFull)}</b></span>`];
+    const chips = [`<span class="ef" title="Its staff at 100%, a day">👷 <b>${shortNumber(atFull)}</b></span>`];
     chips.push(`<span class="ef" title="Staff speed (their wellbeing)">⚙️ <b>${percentText(line.speed ?? 1)}</b></span>`);
     if (onTime < 0.995) {
       chips.push(`<span class="ef short" title="The share of the working day left after long commutes">🚶 <b>${percentText(onTime)}</b></span>`);
@@ -840,23 +891,68 @@ function capacityBar(line) {
     if (line.limitBy === 'outputCap') {
       result += ' <span class="muted">(its output cap)</span>';
     }
-    chain = `<div class="effk chain">${chips.join('<span class="x">×</span>')}<span class="x">=</span>${result}<span class="muted">could make</span></div>`;
+    chain = `<div class="effk chain">${chips.join('<span class="x">×</span>')}<span class="x">=</span>${result}<span class="muted">can make in a day</span></div>`;
   }
   let staffWord = plural(roleName(line));
   if (staff.length === 1) {
     staffWord = roleName(line);
   }
-  let planText = `Plans ${shortNumber(line.plan || 0)} today for expected sales of ${shortNumber(expectedSales(line))}`;
+  const margin = percentPrecise(SETTINGS.production.planMargin);
+  const every = hoursText(hoursPerCheckIn());
+  let planText = `Expects to sell ${shortNumber(expectedSales(line))} a day`;
   if (isExporter(line) && !isUtility(line) && line.exportPays !== false) {
-    planText = `Makes all it can today: exporting pays (the gateway takes what the town doesn't buy)`;
+    planText = `Makes all it can, its share of a day’s output every ${every}: exporting pays (the gateway takes what the town doesn't buy)`;
   } else if (isStorable(product)) {
-    planText += ` and ${percentPrecise(SETTINGS.production.planMargin)} more, less the ${shortNumber(Math.max(0, (line.onSaleStart || 0) - (line.made || 0)))} it held, never past its store's ${shortNumber(storageCap(line.profile, product))}`;
+    planText += `; keeps that and ${margin} more in store, never past its store’s ${shortNumber(storageCap(line.profile, product))}, making up to its share of a day’s output every ${every}`;
   } else {
-    planText += ` and ${percentPrecise(SETTINGS.production.planMargin)} more; ${shortNumber(unitsOnSale(line))} still on sale (what isn't sold by its next review is lost)`;
+    planText += `; ${shortNumber(unitsOnSale(line))} more on sale now. What it can make in a day sells first come first served, and once it’s gone it is sold out until midnight`;
   }
-  return `<h4 class="lh">Today</h4><div class="cap"><div class="capbar" aria-hidden="true"><span class="now" style="width:${widthOf(couldMake)}%"></span><span class="made" style="width:${widthOf(put)}%"></span></div>
-    <div class="capkey"><span><i class="sw made"></i><b>${shortNumber(put)}</b> ${putWord}</span><span><i class="sw now"></i><b>${shortNumber(couldMake)}</b> could make <small>(${staff.length} ${staffWord})</small></span><span><i class="sw max"></i><b>${shortNumber(outputCap)}</b> output cap</span></div>
-    ${chain}</div>${facts([planText])}`;
+  return `<h4 class="lh">Today</h4><div class="cap"><div class="capbar" aria-hidden="true"><span class="now" style="width:${widthOf(couldMake)}%"></span><span class="made" style="width:${widthOf(done)}%"></span></div>
+    <div class="capkey"><span><i class="sw made"></i><b>${shortNumber(done)}</b> ${doneWord}</span><span><i class="sw now"></i><b>${shortNumber(couldMake)}</b> can make in a day <small>(${staff.length} ${staffWord})</small></span><span><i class="sw max"></i><b>${shortNumber(outputCap)}</b> output cap a day</span></div>
+    ${chain}</div>${facts([planText, ...soldOutLines(line)])}`;
+}
+
+/**
+ * For a service (meals, coffee, power, water), when it sold out: today, and on how many of the last few days, with the
+ * customers it turned away yesterday ("Sold out by 18:00 on 3 of the last 5 days: 12 customers turned away
+ * yesterday").
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {Array<string>} the lines (none for a storable good, or a service that hasn't had a day yet)
+ */
+function soldOutLines(line) {
+  const town = app.town;
+  if (isStorable(productOf(line))) {
+    return [];
+  }
+  const lines = [];
+  if (line.soldOutCheckIn != null && line.serviceDay === dayOfRound(town.round)) {
+    lines.push(`<span class="bad">Sold out today by ${checkInEndText(line.soldOutCheckIn)}</span>: all ${shortNumber(line.capDay || 0)} it can make in a day are sold`);
+  }
+  const days = line.soldOutDays || [];
+  if (!days.length) {
+    return lines;
+  }
+  const soldOut = days.filter(checkIn => checkIn != null);
+  let away = '';
+  if (line.lastRound && (line.lastRound.unmetT || 0) > 0.05) {
+    away = `: turned away customers wanting ${unitsOf(line.lastRound.unmetT, productOf(line))} yesterday`;
+  }
+  let lastDays = `the last ${days.length} days`;
+  if (days.length === 1) {
+    lastDays = 'its one whole day so far';
+  }
+  if (!soldOut.length) {
+    lines.push(`Never sold out on ${lastDays}`);
+  } else {
+    const latest = Math.max(...soldOut);
+    let howOften = `on ${soldOut.length} of ${lastDays}`;
+    if (days.length === 1) {
+      howOften = 'on its one whole day so far';
+    }
+    lines.push(`Sold out by ${checkInEndText(latest)} ${howOften}${away}`);
+  }
+  return lines;
 }
 
 /**
@@ -870,27 +966,34 @@ function personIcon(served) {
 }
 
 /**
- * Supply and demand over the last round, drawn: units on sale (crossed out if unsold and lost, or thrown away) against
- * customers (filled if served, hollow if turned away), with what went abroad.
+ * Supply and demand yesterday, drawn: what it had to sell over the day (crossed out if unsold and lost, or thrown
+ * away) against customers (filled if served, hollow if turned away), with what went abroad.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
  */
 function supplyDemand(line) {
-  const last = lastRoundOf(line);
+  const last = yesterdayOf(line);
   if (!line.lastRound) {
     return '';
   }
   const product = productOf(line);
-  const onSale = last.onSaleStart || 0;
   const exported = last.exportT || 0;
   const soldInTown = Math.max(0, (last.servedT || 0) - exported);
   const away = last.unmetT || 0;
+  // what it had to sell over the day: a good, what it sold, threw away and still held at midnight; a service, what it
+  // sold and the rest of the day's allowance, lost at midnight
   let lost = last.wasteT || 0;
   let lostWord = 'thrown away over its store’s cap';
+  let heldAtMidnight = 0;
+  for (const part of listByQuality(last.outputStock || {}, product)) {
+    heldAtMidnight += part.units;
+  }
+  let onSale = (last.servedT || 0) + lost + heldAtMidnight;
   if (!isStorable(product)) {
     lost = last.unsoldT || 0;
     lostWord = 'unsold and lost';
+    onSale = (last.servedT || 0) + lost;
   }
   const biggest = Math.max(onSale, soldInTown + away + exported);
   const perIcon = [1, 2, 5, 10, 20, 50, 100].find(size => biggest / size <= 12) || 200;
@@ -919,7 +1022,7 @@ function supplyDemand(line) {
     people.push(personIcon(false));
   }
   const none = '<span class="muted">—</span>';
-  const supplyNotes = [`<b>${shortNumber(onSale)}</b> on sale`];
+  const supplyNotes = [`<b>${shortNumber(onSale)}</b> on sale over the day`];
   if (lost > 0.05) {
     supplyNotes.push(`<span class="bad">${shortNumber(lost)} ${lostWord}</span>`);
   }
@@ -950,23 +1053,23 @@ function lineWorkers(line) {
 }
 
 /**
- * One line's part of the Production tab: its last round's recipe drawn (inputs → efficiency → output), this round's
- * capacity and plan, and last round's supply and demand.
+ * One line's part of the Production tab: yesterday's recipe drawn (inputs → efficiency → output), today's capacity,
+ * plan and selling out, and yesterday's supply and demand.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
  */
 function lineProduction(line) {
-  let lastRound = '';
+  let yesterday = `<h4 class="lh">Yesterday</h4><p class="facts">${NO_WHOLE_DAY}</p>`;
   if (line.lastRound) {
-    lastRound = `<h4 class="lh">Yesterday</h4>${recipeFlow(line)}`;
+    yesterday = `<h4 class="lh">Yesterday</h4>${recipeFlow(line)}`;
   }
-  return lastRound + capacityBar(line) + supplyDemand(line);
+  return yesterday + capacityBar(line) + supplyDemand(line);
 }
 
 /**
- * A line's price, with its trend over the last rounds (and what exporting would bring, for an exporter), and what the
- * price is doing and why.
+ * A line's price, with its trend over the last few days (and what exporting would bring, for an exporter), and what
+ * the price is doing and why.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
@@ -978,13 +1081,14 @@ function priceLine(line) {
   if (history.length > 1) {
     before = history[0];
   }
-  const rounds = Math.max(1, history.length - 1);
+  // the history has the price at each check-in
+  const over = checkInsText(Math.max(1, history.length - 1));
   const change = line.price / before - 1;
-  let arrow = `<span class="muted" title="steady over ${rounds} days">→</span>`;
+  let arrow = `<span class="muted" title="steady over ${over}">→</span>`;
   if (change >= 0.01) {
-    arrow = `<span class="up" title="+${percentText(change)} over ${rounds} days">⇧</span>`;
+    arrow = `<span class="up" title="+${percentText(change)} over ${over}">⇧</span>`;
   } else if (change <= -0.01) {
-    arrow = `<span class="dn" title="−${percentText(-change)} over ${rounds} days">⇩</span>`;
+    arrow = `<span class="dn" title="−${percentText(-change)} over ${over}">⇩</span>`;
   }
   let exportText = '';
   if (isExporter(line)) {
@@ -1008,98 +1112,31 @@ function priceLine(line) {
 }
 
 /**
- * A line's ledger for the town's last round, from the round's payments and shipments that name it: what it bought
- * (units and $, in town or from outside), wages, haulage, what it sold (in town or exported), and net.
+ * A line's ledger for yesterday, from its day's totals (line.lastRound): what it sold (in town or exported) and took
+ * in, what it cost (the inputs it used, wages, bills and haulage: takings less profit), and its profit. The business's
+ * ledger above has the payments by category.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
  */
 function lineLedger(line) {
-  const town = app.town;
-  const record = lastRoundRecord();
+  if (!line.lastRound) {
+    return `<h4 class="lh">Yesterday</h4><p class="facts">${NO_WHOLE_DAY}</p>`;
+  }
+  const last = line.lastRound;
   const product = productOf(line);
-  const moneyIn = {};
-  const moneyOut = {};
-  const unitsIn = {};
-  const unitsOut = { town: 0, world: 0 };
-  /**
-   * Adds an amount to one side of a row, by whether the other party is the outside world.
-   *
-   * @param {object} table - moneyIn, moneyOut or unitsIn
-   * @param {string} key - the row
-   * @param {string} otherId - the other party's id
-   * @param {number} amount - $ or units
-   * @returns {void}
-   */
-  function add(table, key, otherId, amount) {
-    if (!table[key]) {
-      table[key] = { town: 0, world: 0 };
-    }
-    table[key][otherId === 'world' ? 'world' : 'town'] += amount;
-  }
-  for (const transfer of record.transfers) {
-    if (transfer.from === line.id) {
-      add(moneyOut, transfer.cat, transfer.to, transfer.amt);
-    }
-    if (transfer.to === line.id) {
-      add(moneyIn, transfer.cat, transfer.from, transfer.amt);
-    }
-  }
-  for (const shipment of record.goods) {
-    if (shipment.good === 'labour') {
-      continue;
-    }
-    if (shipment.to === line.id) {
-      add(unitsIn, shipment.good, shipment.from, shipment.units);
-    }
-    if (shipment.from === line.id && shipment.good === product) {
-      unitsOut[shipment.to === 'world' ? 'world' : 'town'] += shipment.units;
-    }
-  }
-  /**
-   * Both sides of a row added together.
-   *
-   * @param {{town: number, world: number}|undefined} entry - the row
-   * @returns {number} the total
-   */
-  function total(entry) {
-    return entry ? entry.town + entry.world : 0;
+  const sold = last.servedT || 0;
+  const exported = last.exportT || 0;
+  const takings = last.revT || 0;
+  const profit = last.profitT || 0;
+  let split = '';
+  if (exported > 0.05) {
+    split = ` <small class="muted">${shortNumber(sold - exported)} in town, ${shortNumber(exported)} exported</small>`;
   }
   const rows = [];
-  let spent = 0;
-  for (const good of Object.keys(recipeOf(line).inputs)) {
-    const paid = total(moneyOut[good]);
-    if (paid < 0.005) {
-      continue;
-    }
-    spent += paid;
-    const units = unitsIn[good] || { town: 0, world: 0 };
-    const where = [];
-    if (units.town > 0.005) {
-      where.push(`${shortNumber(units.town)} in town`);
-    }
-    if (units.world > 0.005) {
-      where.push(`${shortNumber(units.world)} from outside`);
-    }
-    rows.push(`<tr><td>${rows.length ? '' : 'bought'}</td><td>${goodIconWithMark(good, null)} ${unitsOf(total(units), good)} <small class="muted">${where.join(', ')}</small></td><td class="num">−${money(paid)}</td></tr>`);
-  }
-  const wages = total(moneyOut.wages);
-  if (wages > 0) {
-    rows.push(`<tr><td>wages</td><td>👷 ${staffOf(town, line).length}</td><td class="num">−${money(wages)}</td></tr>`);
-  }
-  const haulage = total(moneyOut.haulage);
-  if (haulage > 0) {
-    spent += haulage;
-    rows.push(`<tr><td>haulage</td><td>🚚 ${shortNumber(haulage / WORLD.localHaulagePrice)} truckloads</td><td class="num">−${money(haulage)}</td></tr>`);
-  }
-  const sales = moneyIn[product] || { town: 0, world: 0 };
-  let split = '';
-  if (unitsOut.world > 0.05) {
-    split = ` <small class="muted">${shortNumber(unitsOut.town)} in town, ${shortNumber(unitsOut.world)} exported</small>`;
-  }
-  rows.push(`<tr><td>sold</td><td>${goodIconWithMark(product, line.quality)} ${unitsOf(unitsOut.town + unitsOut.world, product)}${split}</td><td class="num">+${money(total(sales))}</td></tr>`);
-  const net = total(sales) - wages - spent;
-  rows.push(`<tr class="net"><td>net</td><td></td><td class="num">${signedMoney(net)}</td></tr>`);
+  rows.push(`<tr><td>sold</td><td>${goodIconWithMark(product, line.quality)} ${unitsOf(sold, product)}${split}</td><td class="num">+${money(takings)}</td></tr>`);
+  rows.push(`<tr><td>costs</td><td><small class="muted">inputs used, wages, bills, haulage</small></td><td class="num">−${money(takings - profit)}</td></tr>`);
+  rows.push(`<tr class="net"><td>profit</td><td></td><td class="num">${signedMoney(profit)}</td></tr>`);
   let note = '';
   if (line.business.lines.length > 1) {
     note = facts([`This line's profit: ${signedMoney(line.profitEMA || 0)} a day (recent average)`]);
@@ -1108,7 +1145,7 @@ function lineLedger(line) {
 }
 
 /**
- * One line's part of the Finances tab: its price and why, and its ledger for the last round.
+ * One line's part of the Finances tab: its price and why, and its ledger for yesterday.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
@@ -1160,7 +1197,8 @@ function storeRows(label, title, good, store, cap) {
 
 /**
  * A line's stores: what it holds now of its output and each input against its building's storage caps (a bar each, by
- * quality); then last round's goods: delivered, made, sold and thrown away; and what a change of quality threw away.
+ * quality); then yesterday's goods: made, sold and thrown away; the deliveries of the last check-in (with its hours);
+ * and what a change of quality threw away.
  *
  * @param {ProductionLine} line - the production line
  * @returns {string} the HTML
@@ -1176,7 +1214,7 @@ function lineStock(line) {
     if (isUtilityGood(good) || !isStorable(good)) {
       continue;
     }
-    kept.push(storeRows(`${goodBadge(good, null)} ${GOODS[good].label} <small class="muted">(input)</small>`, 'An input: it fills its store each day, so what’s left after the day is its cap', good, line.inputStock, storageCap(line.profile, good)));
+    kept.push(storeRows(`${goodBadge(good, null)} ${GOODS[good].label} <small class="muted">(input)</small>`, 'An input: it fills its store every time it takes stock, so what’s left after making things is about its cap', good, line.inputStock, storageCap(line.profile, good)));
   }
   let keptHtml = '';
   if (kept.length) {
@@ -1187,16 +1225,16 @@ function lineStock(line) {
     notes.push(`Keeps no ${GOODS[product].label.toLowerCase()}: a service, made to order (${shortNumber(unitsOnSale(line))} still on sale today).`);
   }
   if (kept.length > (isStorable(product) ? 1 : 0)) {
-    notes.push('Each day it buys its inputs for the day and fills its store, so what’s left after the day is its building’s storage cap.');
+    notes.push(`Every ${hoursText(hoursPerCheckIn())} it buys the inputs for what it plans to make and fills its store, so what’s left after making things is about its building’s storage cap.`);
   }
   if (line.qualityChangeLoss) {
     const loss = line.qualityChangeLoss;
     const parts = loss.parts.map(part => `${shortNumber(part.units)} ${goodName(part.good, part.quality)}`);
-    notes.push(`Day ${loss.round}: changed from ${qualityName(loss.from)} to ${qualityName(loss.to)} and threw away ${parts.join(', ') || 'nothing'}.`);
+    notes.push(`${whenText(loss.round)}: changed from ${qualityName(loss.from)} to ${qualityName(loss.to)} and threw away ${parts.join(', ') || 'nothing'}.`);
   }
 
-  // last round's goods
-  const record = lastRoundRecord();
+  // the last check-in's deliveries
+  const record = lastCheckInGoods();
   const delivered = new Map();
   for (const shipment of record.goods) {
     if (shipment.to !== line.id || shipment.good === 'labour' || isUtilityGood(shipment.good)) {
@@ -1207,12 +1245,13 @@ function lineStock(line) {
     entry[shipment.from === 'world' ? 'world' : 'town'] += shipment.units;
     delivered.set(key, entry);
   }
-  const rows = [];
+  const deliveryRows = [];
   for (const entry of delivered.values()) {
     const where = entry.world > 0.005 && entry.town > 0.005 ? 'in town and from outside' : (entry.world > 0.005 ? 'from outside' : 'in town');
-    rows.push(`<tr><td>${rows.length ? '' : 'delivered'}</td><td>${goodBadge(entry.good, entry.quality)} ${goodName(entry.good, entry.quality)} <small class="muted">${where}</small></td><td class="num">${unitsOf(entry.town + entry.world, entry.good)}</td></tr>`);
+    deliveryRows.push(`<tr><td>${deliveryRows.length ? '' : 'delivered'}</td><td>${goodBadge(entry.good, entry.quality)} ${goodName(entry.good, entry.quality)} <small class="muted">${where}</small></td><td class="num">${unitsOf(entry.town + entry.world, entry.good)}</td></tr>`);
   }
-  const last = lastRoundOf(line);
+  const rows = [];
+  const last = yesterdayOf(line);
   if (line.lastRound) {
     const madeWord = isStorable(product) ? 'made' : 'made to order';
     rows.push(`<tr><td>${madeWord}</td><td>${goodBadge(product, line.quality)} ${goodName(product, line.quality)}</td><td class="num">${unitsOf(last.made || 0, product)}</td></tr>`);
@@ -1226,28 +1265,57 @@ function lineStock(line) {
       }
     }
   }
-  let lastHtml = '';
+  let lastHtml = `<h4 class="lh">Yesterday</h4><p class="facts">${NO_WHOLE_DAY}</p>`;
   if (rows.length) {
     lastHtml = `<h4 class="lh">Yesterday</h4><table class="ledger stock">${rows.join('')}</table>`;
   }
-  return `<h4 class="lh">In store now</h4>${keptHtml}${facts(notes)}${lastHtml}`;
+  let deliveriesHtml = '';
+  if (deliveryRows.length) {
+    deliveriesHtml = `<h4 class="lh">Deliveries <small class="muted">${checkInHours(record.round)}</small></h4><table class="ledger stock">${deliveryRows.join('')}</table>`;
+  }
+  return `<h4 class="lh">In store now</h4>${keptHtml}${facts(notes)}${lastHtml}${deliveriesHtml}`;
 }
 
 /**
- * A business's money: cash, profit and dividends, and the ledger of its last round.
+ * A business's money: cash, profit yesterday and a day on average; what it opened with, the reserve it keeps before
+ * paying dividends, and, while losing money, how long its money lasts; then the ledger of yesterday.
  *
  * @param {Business} business - the business
  * @returns {string} the HTML
  */
 function moneyBlock(business) {
+  const town = app.town;
+  let profitYesterday = null;
+  for (const line of business.lines) {
+    if (line.lastRound) {
+      profitYesterday = (profitYesterday || 0) + (line.lastRound.profitT || 0);
+    }
+  }
+  let yesterdayTile = ['—', 'profit yesterday'];
+  if (profitYesterday != null) {
+    yesterdayTile = [signedMoney(profitYesterday), 'profit yesterday'];
+  }
+  let cashTone = '';
+  if (business.cash < 0) {
+    cashTone = 'bad';
+  }
   const keyNumbers = tiles([
-    [money(business.cash), 'cash'],
-    [signedMoney(business.profitT || 0), 'profit yesterday'],
-    [signedMoney(business.profitEMA || 0), 'recent average'],
+    [money(business.cash), 'cash', cashTone],
+    yesterdayTile,
+    [signedMoney(business.profitEMA || 0), 'profit a day (average)'],
+    [money(business.reserve || 0), 'reserve kept'],
   ]);
   const owner = business.owner === 'world' ? 'an outside company' : nameOf(business.owner);
-  const note = facts([`Pays ${percentPrecise(SETTINGS.dividends.share)} of its cash above ${money(SETTINGS.dividends.buffer)} to its owner (${owner}) each day. Inputs bought and not used yet count as stock, not cost.`]);
-  return keyNumbers + note + '<h4 class="lh">Yesterday</h4>' + roundLedger(business);
+  const dividends = SETTINGS.dividends;
+  const runningCost = runningCostPerDay(town, business);
+  const lines = [];
+  if (business.profitEMA < 0) {
+    lines.push(`<span class="bad">${lossText(business)}.</span> It has ${money(business.cash)} in cash and ${money(business.inputStockValue || 0)} of inputs held (at what they cost).`);
+  }
+  lines.push(`Costs about ${money(runningCost)} a day to run. It opened with ${money(business.openingCost || 0)} (${SETTINGS.closing.openingStakeDays} days of the running costs it expected).`);
+  lines.push(`Keeps ${money(business.reserve || 0)} (${dividends.reserveDays} days of running costs) before paying its owner (${owner}) ${percentPrecise(dividends.sharePerDay)} a day of the cash above that.`);
+  lines.push(`It closes when its money (cash and inputs held) is gone and it has lost money on average over the last ${daysText(SETTINGS.closing.lossDays)}. Inputs bought and not used yet count as stock, not cost.`);
+  return keyNumbers + facts(lines) + '<h4 class="lh">Yesterday</h4>' + dayLedger(business);
 }
 
 /**
@@ -1271,7 +1339,7 @@ function renderBusiness(business) {
   }
   let openText = 'closed';
   if (business.open) {
-    openText = `open ${roundsText(Math.max(0, town.round - openedRound))}`;
+    openText = `open ${checkInsText(Math.max(0, town.round - openedRound))}`;
   }
   let header = `<h2><span class="em">${business.emoji}</span>${business.name} ${qualityChip(business.quality)}</h2>`;
   header += `<p class="sub">${entry.label} · owned by ${owner} · ${openText} · opened with ${money(business.openingCost)}</p>`;
@@ -1430,7 +1498,8 @@ function nowText(person) {
 // ----- People ----------------------------------------------------------------------------------------------------------
 
 /**
- * A person's own wants in their household's last day: each want, how much, and whether it was met.
+ * A person's own wants over the last day (person.needsToday: units due and had, from averages over a day): each want,
+ * how much, and whether it was met.
  *
  * @param {Person} person - the person
  * @returns {string} the HTML
@@ -1438,17 +1507,28 @@ function nowText(person) {
 function personWants(person) {
   const town = app.town;
   const household = town.byId[person.household];
-  const shopping = household && household.shopping;
-  if (!shopping || !shopping.wants) {
-    return '<p class="facts">Nothing yet: their household hasn’t been reviewed.</p>';
+  if (!person.needsToday) {
+    return '<p class="facts">Nothing yet: their household hasn’t taken stock.</p>';
   }
-  const own = shopping.wants.filter(want => want.person === person.id && want.on && (want.amount > 1e-6 || want.rate > 1e-6));
-  let rows = own.map(wantRow).join('');
+  let rows = ownWants(person).map(wantRow).join('');
   if (!rows) {
-    rows = '<tr><td colspan="4" class="muted">No wants of their own yesterday.</td></tr>';
+    rows = '<tr><td colspan="4" class="muted">No wants of their own over the last day.</td></tr>';
   }
-  const shared = facts([`Home, power and water are shared with everyone living there: see ${link(household.id)}.`]);
-  return `<h3>Wants <small class="muted">yesterday · contentment ${percentText(person.contentmentToday ?? 1)}</small></h3><table class="ledger wants">${rows}</table>${shared}`;
+  let shared = '';
+  if (household) {
+    shared = facts([`Home, power and water are shared with everyone living there: see ${link(household.id)}.`]);
+  }
+  return `<h3>Wants <small class="muted">over the last day · contentment ${percentText(person.contentmentToday ?? 1)}</small></h3><table class="ledger wants">${rows}</table>${shared}`;
+}
+
+/**
+ * A person's own wants (bought in shops, possible for them now, with something wanted), scored over the last day.
+ *
+ * @param {Person} person - the person
+ * @returns {Array<object>} rows of person.needsToday
+ */
+function ownWants(person) {
+  return (person.needsToday || []).filter(want => want.buying === 'shop' && want.on && (want.amount > 1e-6 || want.rate > 1e-6));
 }
 
 /**
@@ -1467,7 +1547,7 @@ function renderPerson(person) {
     followLabel = 'Following';
   }
   const follow = `<button class="follow" data-follow="${person.id}" aria-pressed="${following}" title="Keep the map centred on ${person.name}; panning the map stops it">${followLabel}</button>`;
-  let work = `looking for work (${roundsText(person.roundsLooking || 0)})`;
+  let work = `looking for work (for ${checkInsText(person.roundsLooking || 0)})`;
   let wageTile = ['—', 'out of work'];
   let commuteTile = ['—', 'commute'];
   if (person.job) {
@@ -1542,13 +1622,17 @@ const SPEND_KINDS = [
 ];
 
 /**
- * Where a household's money went in its last round: one bar, a segment per kind of spending (and what's left over).
+ * Where a household's money went yesterday: one bar, a segment per kind of spending (and what's left over).
  *
  * @param {Household} household - the household
  * @returns {string} the HTML
  */
 function moneyBar(household) {
-  const payments = lastRoundPayments(household);
+  const heading = '<h3>Where the money went <small class="muted">yesterday</small></h3>';
+  const payments = yesterdayPayments(household);
+  if (!payments) {
+    return `${heading}<p class="facts">${NO_WHOLE_DAY} Income averages ${money(household.incomeEMA || 0)} a day.</p>`;
+  }
   /**
    * Adds up payments whose category passes a test.
    *
@@ -1583,22 +1667,26 @@ function moneyBar(household) {
   if (spent > earn + 0.5) {
     earnsText += ` · spent ${money(spent - earn)} more than it earned`;
   }
-  return `<h3>Where the money went <small class="muted">yesterday</small></h3>
+  return `${heading}
     <div class="mbar">${bar}</div>
     <div class="capkey">${key}</div>
     <p class="facts">${earnsText}</p>`;
 }
 
 /**
- * An amount of a want: the whole units wanted this round for a drawn want; otherwise per round or per week.
+ * An amount of a want: for a person's want, the units that fell due over the last day ("2 due", or "none due");
+ * otherwise a day's or a week's.
  *
- * @param {object} want - the want, with per ('round' or 'week') and, if drawn for the round, its rate
+ * @param {object} want - the want, with per ('day' or 'week') and, for a person's want, its rate a day
  * @param {number} value - the amount
  * @returns {string} the text
  */
 function wantAmount(want, value) {
   if (want.rate != null) {
-    return `${shortNumber(value)} that day`;
+    if (value < 0.005) {
+      return 'none due';
+    }
+    return `${shortNumber(value)} due`;
   }
   if (want.per === 'week') {
     return `${shortNumber(value)} a week`;
@@ -1626,7 +1714,7 @@ function wantMark(want) {
  * One table row for a want of one person: its name (hover: how its amount is worked out), amount, ✓/✗ and why not,
  * with its quality, since when and how strong it is.
  *
- * @param {object} want - a scored row from the round's shopping
+ * @param {object} want - a row of person.needsToday (scored over the last day)
  * @returns {string} the HTML
  */
 function wantRow(want) {
@@ -1639,7 +1727,7 @@ function wantRow(want) {
     notes.push(`${percentText(want.quality)} quality`);
   }
   if (need.unlock && want.unlocked != null && want.unlocked > 0) {
-    notes.push(`since day ${want.unlocked}`);
+    notes.push(`since ${whenText(want.unlocked)}`);
   }
   if (need.unlock && want.strength < 0.999) {
     notes.push(`${percentText(want.strength)} strength (grows as they try it)`);
@@ -1648,18 +1736,17 @@ function wantRow(want) {
   let mark = '–';
   if (want.amount > 1e-6) {
     [markClass, mark] = wantMark(want);
-  } else {
-    notes.push('not that day');
   }
+  // the rate a day, where the last day's units due were well off it (units fall due whole, a few at a time)
   let rate = '';
-  if (want.rate != null && Math.abs(want.rate - want.amount) > 1e-6) {
-    rate = ` <small class="muted" title="Wanted on average; each day's amount is drawn from it in whole units">(${shortNumber(want.rate)} a day on average)</small>`;
+  if (want.rate != null && Math.abs(want.rate - want.amount) > Math.max(0.3, 0.25 * want.rate)) {
+    rate = ` <small class="muted" title="Wanted on average; it falls due in whole units, a few at a time through the day">(${shortNumber(want.rate)} a day on average)</small>`;
   }
   return `<tr><td title="${countsInWords(need)} · ${amountInWords(need)}">${need.icon || ''} ${want.label}</td><td>${wantAmount(want, want.amount)}${rate}</td><td class="${markClass}">${mark}</td><td class="muted">${notes.join(' · ')}</td></tr>`;
 }
 
 /**
- * The table rows for the home's needs (shelter, power, water: one amount for everyone living there).
+ * The table rows for the home's needs over the last day (shelter, power, water: one amount for everyone living there).
  *
  * @param {Household} household - the household
  * @returns {string} the HTML
@@ -1686,40 +1773,43 @@ function homeNeedRows(household) {
 }
 
 /**
- * What the household's people wanted in its last round, person by person, then the home's needs, then the wants not
+ * What the household's people wanted over the last day, person by person, then the home's needs, then the wants not
  * yet possible and what they wait for.
  *
  * @param {Household} household - the household
- * @returns {string} the HTML, or '' before its first review
+ * @returns {string} the HTML, or '' before it has taken stock
  */
 function wantsBlock(household) {
   const town = app.town;
-  const shopping = household.shopping;
-  if (!shopping || !shopping.wants) {
+  if (!household.needsToday) {
     return '';
   }
+  const members = membersOf(town, household);
   let rows = '';
-  for (const person of membersOf(town, household)) {
-    const own = shopping.wants.filter(want => want.person === person.id && want.on && (want.amount > 1e-6 || want.rate > 1e-6));
+  for (const person of members) {
     rows += `<tr><td colspan="4"><b>${link(person.id)}</b> <small class="muted">contentment ${percentText(person.contentmentToday ?? 1)}</small></td></tr>`;
-    rows += own.map(wantRow).join('');
+    rows += ownWants(person).map(wantRow).join('');
   }
   rows += '<tr><td colspan="4"><b>Home</b> <small class="muted">shared by everyone living there</small></td></tr>';
   rows += homeNeedRows(household);
 
   const laterKeys = [];
-  for (const want of shopping.wants) {
-    if (!want.on && NEED_BY_KEY[want.key].unlock && !laterKeys.includes(want.key)) {
-      laterKeys.push(want.key);
+  for (const person of members) {
+    for (const want of person.needsToday || []) {
+      if (want.buying === 'shop' && !want.on && NEED_BY_KEY[want.key].unlock && !laterKeys.includes(want.key)) {
+        laterKeys.push(want.key);
+      }
     }
   }
+  // days lived here (since is a check-in's number)
+  const daysHere = (town.round - household.since) / checkInsPerDay();
   const later = laterKeys.map(function (key) {
     const need = NEED_BY_KEY[key];
     const unlock = need.unlock;
-    const rounds = unlock.afterRounds - (town.round - household.since);
+    const daysLeft = unlock.afterDays - daysHere;
     const waits = [];
-    if (rounds > 0) {
-      waits.push(`after ${roundsText(rounds)} more here`);
+    if (daysLeft > 0) {
+      waits.push(`after ${hoursText(daysLeft * 24)} more here`);
     }
     if ((household.incomeEMA || 0) < unlock.minIncome) {
       waits.push(`once earning ${money(unlock.minIncome)} a day`);
@@ -1730,11 +1820,12 @@ function wantsBlock(household) {
   if (later.length) {
     laterText = `<p class="facts">Not yet: ${later.join(' · ')}</p>`;
   }
-  return `<h3>Wants <small class="muted">yesterday · contentment ${percentText(household.contentmentToday ?? 1)}</small></h3><table class="ledger wants">${rows}</table>${laterText}`;
+  return `<h3>Needs and wants <small class="muted">over the last day · contentment ${percentText(household.contentmentToday ?? 1)}</small></h3><table class="ledger wants">${rows}</table>${laterText}`;
 }
 
 /**
- * Who went without what in the last round, and why, in one sentence.
+ * Who went without part of a must-meet want at the household's latest check-in, and why, in one sentence with the
+ * check-in's hours.
  *
  * @param {Household} household - the household
  * @returns {string} the text, or '' if nobody did
@@ -1748,9 +1839,29 @@ function wentWithoutText(household) {
   const parts = shopping.wentWithout.map(function (entry) {
     const person = town.byId[entry.person];
     const need = NEED_BY_KEY[entry.need];
-    return `${person ? person.name : 'someone'} had ${shortNumber(entry.got)} of ${shortNumber(entry.amount)} ${need.unit ? plural(need.unit) : need.label.toLowerCase()} (${entry.why})`;
+    return `${person ? person.name : 'someone'} had ${shortNumber(entry.got)} of ${shortNumber(entry.amount)} ${need.unit ? plural(need.unit) : need.label.toLowerCase()} due (${entry.why})`;
   });
-  return `Went without yesterday: ${parts.join('; ')}.`;
+  return `Went without, ${latestCheckInHours(household)}: ${parts.join('; ')}.`;
+}
+
+/**
+ * The hours of the check-in a household last shopped in, in words: "06:00–12:00 today", "18:00–24:00 yesterday".
+ *
+ * @param {Household} household - the household
+ * @returns {string} the text
+ */
+function latestCheckInHours(household) {
+  const town = app.town;
+  const first = town.byId[household.members[0]];
+  let round = town.round;
+  if (first && first.wantsRound != null) {
+    round = first.wantsRound;
+  }
+  let day = 'today';
+  if (dayOfRound(round) < dayOfRound(town.round)) {
+    day = 'yesterday';
+  }
+  return `${checkInHours(round)} ${day}`;
 }
 
 /**
@@ -1758,7 +1869,7 @@ function wentWithoutText(household) {
  * something basic.
  *
  * @param {Household} household - the household
- * @param {Array<object>} basics - its basic needs' scores from its last round
+ * @param {Array<object>} basics - its basic needs' scores over the last day
  * @returns {Array<string>} [tone, text]
  */
 function householdStatus(household, basics) {
@@ -1781,13 +1892,17 @@ function householdStatus(household, basics) {
     if (openJobs.length) {
       look = `Looking for work: ${link(openJobs[0].business.id)} is hiring at ${priceText(openJobs[0].wage)}.`;
     }
-    const grace = SETTINGS.migration.leaving.graceRounds - (household.unempRounds || 0);
-    const rounds = Math.round(wealth(household) / livingCost(household));
-    let leaving = `A ${percentPrecise(leaveChance(household))} chance a day of leaving town`;
+    // check-ins out of work before it may leave (households.js maybeLeaveForWork)
+    const grace = checkInsIn(SETTINGS.migration.leaving.graceHours) + 1 - (household.unempRounds || 0);
+    // livingCost is a day's
+    const savingsDays = wealth(household) / livingCost(household);
+    // leaveChance is a check-in's chance: over a day's check-ins
+    const chancePerDay = 1 - Math.pow(1 - leaveChance(household), checkInsPerDay());
+    let leaving = `A ${percentPrecise(chancePerDay)} chance a day of leaving town`;
     if (grace > 0) {
-      leaving = `Starts thinking of leaving town in ${roundsText(grace)}`;
+      leaving = `Starts thinking of leaving town in ${checkInsText(grace)}`;
     }
-    return ['bad', `${look} ${leaving} (savings cover ${roundsText(rounds)}).`];
+    return ['bad', `${look} ${leaving} (savings cover ${daysText(savingsDays)} of living costs).`];
   }
   if (household.wb >= 0.8) {
     return ['good', 'Doing well.'];
@@ -1799,26 +1914,27 @@ function householdStatus(household, basics) {
     }
     const sorted = basics.slice().sort((a, b) => basicLevel(a) - basicLevel(b));
     const lowest = sorted[0];
-    return [tone, `Short on ${NEED_BY_KEY[lowest.key].label.toLowerCase()} (${percentText(basicLevel(lowest))} met yesterday).`];
+    return [tone, `Short on ${NEED_BY_KEY[lowest.key].label.toLowerCase()} (${percentText(basicLevel(lowest))} met over the last day).`];
   }
   return ['good', ''];
 }
 
 /**
- * The bars for a household's basic needs: its home, what it eats (and where it bought it), and its bills.
+ * The bars for a household's basic needs over the last day: its home, what it eats (and where it last bought it), and
+ * its bills.
  *
  * @param {Household} household - the household
- * @param {Array<object>} basics - its basic needs' scores from its last round
+ * @param {Array<object>} basics - its basic needs' scores over the last day
  * @returns {string} the HTML
  */
 function basicNeedBars(household, basics) {
   const town = app.town;
   const home = town.byId[household.home];
-  const needs = household.needs || {};
   const shopping = household.shopping || {};
   let html = '';
   for (const entry of basics) {
     const need = NEED_BY_KEY[entry.key];
+    const hadText = `${shortNumber(entry.n)} of ${shortNumber(entry.amount)} in the last day`;
     if (need.buying === 'home') {
       const unit = unitOf(town, household);
       let where = link(home.id);
@@ -1845,12 +1961,14 @@ function basicNeedBars(household, basics) {
       const parts = Object.values(merged).filter(purchase => purchase.units > 0.05).map(function (purchase) {
         return `${shortNumber(purchase.units)} ${goodIconWithMark(purchase.good, purchase.quality)} ${partyLink(purchase.id)}`;
       });
-      const budget = (shopping.budget || {}).total || 0;
-      html += needBar(need.icon || '', need.label, basicLevel(entry), `${parts.join(' + ') || 'nothing'} · ${priceText(budget)} budget · ${shortNumber(entry.amount)} a day`);
+      let lastBought = '';
+      if (parts.length) {
+        lastBought = ` · last bought ${parts.join(' + ')}`;
+      }
+      html += needBar(need.icon || '', need.label, basicLevel(entry), `${hadText}${lastBought}`);
     } else if (need.buying === 'utility') {
-      const met = needs[entry.key] || { units: 0 };
-      let note = `${shortNumber(met.units)} of ${shortNumber(entry.amount)} units`;
-      if (met.units < entry.amount - 1e-6) {
+      let note = `${hadText} units`;
+      if (entry.n < entry.amount - 0.05) {
         note += ': couldn’t afford it all';
       }
       html += needBar(need.icon || goodIcon(need.goods[0]), need.label, basicLevel(entry), note);
@@ -1869,7 +1987,7 @@ function basicNeedBars(household, basics) {
 function membersBlock(household) {
   const town = app.town;
   const rows = membersOf(town, household).map(function (person) {
-    let work = `looking for work (${roundsText(person.roundsLooking || 0)})`;
+    let work = `looking for work (for ${checkInsText(person.roundsLooking || 0)})`;
     if (person.job) {
       const line = town.byId[person.job];
       const commute = commuteMinutes(town, person);
@@ -1925,7 +2043,7 @@ function renderHousehold(household) {
   if (members.length === 2) {
     who = 'A couple';
   }
-  let work = `nobody working for ${roundsText(household.unempRounds || 0)}`;
+  let work = `nobody working for ${checkInsText(household.unempRounds || 0)}`;
   if (workers.length === members.length) {
     work = 'all working';
   } else if (workers.length) {
@@ -2001,14 +2119,14 @@ function renderHousehold(household) {
       key: 'wants',
       label: 'Needs & wants',
       render: function () {
-        return wantsBlock(household) || '<p class="facts">Nothing yet: it hasn’t been reviewed.</p>';
+        return wantsBlock(household) || '<p class="facts">Nothing yet: it hasn’t taken stock.</p>';
       },
     },
     {
       key: 'money',
       label: 'Money',
       render: function () {
-        return moneyBar(household) + '<h4 class="lh">Yesterday</h4>' + roundLedger(household);
+        return moneyBar(household) + '<h4 class="lh">Yesterday</h4>' + dayLedger(household);
       },
     },
   ]);
@@ -2042,11 +2160,11 @@ function homeStatus(home) {
   let tone = 'good';
   if (home.upkeepPaid === false) {
     tone = 'bad';
-    parts.push('Its upkeep wasn’t paid yesterday, so it is wearing down');
+    parts.push('Its upkeep went unpaid the last time it took stock, so it is wearing down');
     const next = HOMES.qualityDrops.filter(threshold => home.condition >= threshold - 1e-12).sort((a, b) => b - a)[0];
     if (next != null && qualityIndex(home.quality) > 0) {
-      const rounds = Math.ceil((home.condition - next) / SETTINGS.homes.decayPerRound);
-      parts.push(`it drops a quality in about ${roundsText(Math.max(1, rounds))} at this rate`);
+      const days = (home.condition - next) / SETTINGS.homes.decayPerDay;
+      parts.push(`it drops a quality in about ${hoursText(Math.max(hoursPerCheckIn(), days * 24))} at this rate`);
     }
   } else if (home.upkeepPaid) {
     parts.push('Upkeep paid');
@@ -2086,7 +2204,7 @@ function unitsBlock(home) {
 
 /**
  * What a home costs to keep and to live in: its upkeep and repair, and each kind of unit's rent, power and water and
- * cost a round with bills.
+ * cost a day with bills.
  *
  * @param {Home} home - the home building
  * @returns {string} the HTML
@@ -2119,7 +2237,7 @@ function homeCostBlock(home) {
     lines.push(`${who}: ${rent}uses ${useText} a day; ${priceText(homeCostARound(town, home, unit))} a day with bills`);
   }
   if (home.tenure === 'rent') {
-    lines.push(`Rent collected ${money(home.revEMA || 0)} a day − upkeep ${money(home.upkeepT || 0)} = ${signedMoney(home.profitEMA || 0)} (recent average)`);
+    lines.push(`Rent collected ${money(home.revEMA || 0)} a day − upkeep ${money(buildingUpkeep(home))} a day: ${signedMoney(home.profitEMA || 0)} a day to its owner (recent averages)`);
     if (home.priceWhy) {
       lines.push(`Rent: ${home.priceWhy.toLowerCase()}`);
     }
@@ -2217,14 +2335,38 @@ function renderHome(home) {
 // ----- The outside world -----------------------------------------------------------------------------------------------
 
 /**
- * The view of the outside world: what the town traded with it in the last round, through its gateways.
+ * The view of the outside world: what the town traded with it yesterday, through its gateways (from every node's
+ * totals for yesterday with the outside world).
  *
  * @param {Outside} world - the outside world
  * @returns {string} the HTML
  */
 function renderWorldNode(world) {
   const town = app.town;
-  const payments = lastRoundPayments(world);
+  // from the outside world's side: what town nodes paid it (its money in) and what it paid them (its money out)
+  const moneyIn = [];
+  const moneyOut = [];
+  let anyDay = false;
+  for (const node of town.nodes) {
+    if (node === world) {
+      continue;
+    }
+    const payments = yesterdayPayments(node);
+    if (!payments) {
+      continue;
+    }
+    anyDay = true;
+    for (const payment of payments.moneyOut) {
+      if (payment.other === world.id) {
+        moneyIn.push(payment);
+      }
+    }
+    for (const payment of payments.moneyIn) {
+      if (payment.other === world.id) {
+        moneyOut.push(payment);
+      }
+    }
+  }
   /**
    * Adds up payments whose category passes a test.
    *
@@ -2241,19 +2383,22 @@ function renderWorldNode(world) {
     }
     return amount;
   }
-  const exports = total(payments.moneyOut, category => Boolean(GOODS[category]) && !isUtilityGood(category));
-  const imports = total(payments.moneyIn, category => Boolean(GOODS[category]) && !isUtilityGood(category));
-  const network = total(payments.moneyIn, category => isUtilityGood(category));
-  const haulage = total(payments.moneyIn, category => category === 'haulage');
-  const leaks = total(payments.moneyIn, category => ['dividends', 'shelter', 'savings', 'upkeep', 'repairs'].includes(category));
+  const exports = total(moneyOut, category => Boolean(GOODS[category]) && !isUtilityGood(category));
+  const imports = total(moneyIn, category => Boolean(GOODS[category]) && !isUtilityGood(category));
+  const network = total(moneyIn, category => isUtilityGood(category));
+  const haulage = total(moneyIn, category => category === 'haulage');
+  const leaks = total(moneyIn, category => ['dividends', 'shelter', 'savings', 'upkeep', 'repairs'].includes(category));
   let html = '<h2><span class="em">🌍</span>Outside world</h2><p class="sub">Trades with the town’s businesses through its gateways; households buy only in town</p>';
+  const gateways = town.gateways.map(gateway => `${gateway.name}: ${shortNumber(gateway.spacesUsed / WORLD.truckSpaces)} of ${gateway.trucksPerDay} truckloads used today`);
+  if (!anyDay) {
+    return html + facts([NO_WHOLE_DAY, ...gateways, 'Prices and net trade for every good are on the Prices tab.']);
+  }
   html += tiles([
     [money(exports), 'town exported yesterday'],
     [money(imports), 'town imported'],
     [money(network), 'power and water from the network'],
     [money(haulage), 'local haulage'],
   ]);
-  const gateways = town.gateways.map(gateway => `${gateway.name}: ${shortNumber(gateway.spacesUsed / WORLD.truckSpaces)} of ${gateway.trucksPerDay} truckloads used today`);
   html += facts([
     ...gateways,
     `Out of town yesterday: profits, rent, upkeep and savings ${money(leaks)}.`,

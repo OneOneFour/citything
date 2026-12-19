@@ -429,13 +429,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   <div class="clock">
     <button id="play" class="primary" aria-pressed="false"><span class="pi" aria-hidden="true">⏸</span><span class="pl">Pause</span></button>
     <div class="speeds" role="group" aria-label="Speed">
-      <button data-speed="0.5" aria-pressed="false" title="Half speed: one of the town's days in 4 real minutes; the streets' 24 hours in 48">½×</button>
-      <button data-speed="1" aria-pressed="true" title="Standard speed: one of the town's days in 2 real minutes; the streets' 24 hours in 24">1×</button>
-      <button data-speed="3" aria-pressed="false" title="One of the town's days in 40 seconds; the streets' 24 hours in 8 minutes">3×</button>
-      <button data-speed="veryFast" aria-pressed="false" title="As many of the town's days a second as it can manage; the streets pause">Very fast</button>
+      <button data-speed="0.5" aria-pressed="false" title="Half speed: a day in 48 real minutes; the town takes stock every 12 minutes">½×</button>
+      <button data-speed="1" aria-pressed="true" title="Standard speed: a day in 24 real minutes; the town takes stock every 6 minutes (every 6 hours on the clock)">1×</button>
+      <button data-speed="3" aria-pressed="false" title="Three times the standard speed: a day in 8 real minutes; the town takes stock every 2 minutes">3×</button>
+      <button data-speed="veryFast" aria-pressed="false" title="As many days a second as it can manage: the clock and the town race on, and nobody walks the streets">Very fast</button>
     </div>
-    <div class="time" title="The time of day on the streets: they show one typical day, on a loop."><b id="s-time">06:00</b><span id="s-time-note">on the streets</span></div>
-    <div class="time" title="The town's days: every household and business takes stock once a day. The streets show one typical day on a loop, and 12 of the town's days pass during it."><b id="s-round">Day 0</b><span id="s-progress">0% done</span></div>
+    <div class="time" title="The day and the time on the clock. There is one kind of day: every amount in the town (a wage, a rent, a meal) is per day. Every 6 hours every business, home and household takes stock: four times a day."><b id="s-time">Day 1 · 06:00</b><span id="s-time-note">on the streets</span></div>
   </div>
   <div class="stats" aria-label="The town today">
     <div class="stat"><b id="s-pop">0</b><span>Households</span></div>
@@ -501,6 +500,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       <h3>Debug</h3>
       <h4>Frame rate</h4>
       <p class="facts"><b id="debug-fps">–</b></p>
+      <p class="facts" id="debug-checkin"></p>
       <label>Synthetic town, for measuring a big one <select id="synthetic-size">
         <option value="1000">About 1,000 people</option>
         <option value="5000" selected>About 5,000 people</option>
@@ -519,7 +519,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       <div id="view-map" class="view-map" role="tabpanel" aria-labelledby="tab-map">
         <canvas id="map" tabindex="0" aria-label="Town map. Drag or use the arrow keys to pan; scroll, pinch or press + and − to zoom; 0 fits the village. Click a building to open its card. The Find tool lists everything."></canvas>
         <p id="news-strip" class="news-strip"></p>
-        <p id="street-paused" class="street-paused" hidden>Streets paused at Very fast: the town’s days run as fast as they can, and nobody walks.</p>
+        <p id="street-paused" class="street-paused" hidden>Streets paused at Very fast: the days run as fast as they can, and nobody walks.</p>
         <div class="map-zoom">
           <button id="zoom-in" aria-label="Zoom in">+</button>
           <button id="zoom-out" aria-label="Zoom out">−</button>
@@ -545,7 +545,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
 
   <section id="view-prices" class="page" role="tabpanel" aria-labelledby="tab-prices" hidden><div class="page-inner">
     <h2>Prices</h2>
-    <p class="facts">For each quality: the cheapest price in town; what the <b>outside sells</b> at (the town’s import price: outside price + haulage) and <b>pays</b> (the town’s export price: outside price − haulage); net <b>trade</b> per day (← imports, → exports); and 18 months of prices (solid = town, dashed = outside). A local business always prices between the two outside prices, so the town buys locally first. Meals and homes are local only: never traded with the outside world. Groceries can be imported but not exported.</p>
+    <p class="facts">For each quality: the cheapest price in town; what the <b>outside sells</b> at (the town’s import price: outside price + haulage) and <b>pays</b> (the town’s export price: outside price − haulage); net <b>trade</b> per day (← imports, → exports, over the last week); and prices over recent days (solid = town, dashed = outside). A local business always prices between the two outside prices, so the town buys locally first. Meals and homes are local only: never traded with the outside world. Groceries can be imported but not exported.</p>
     <div id="world"></div>
     <h2>Recipe book</h2>
     <p class="facts">Every recipe a business can be set up with: what a batch takes at 100% efficiency (usually one worker’s day), who in town uses it now, and what a unit costs at today’s prices. Search by business, product, input or quality; tap an icon to search for that good. ◆ service (used when bought) · <span class="key-dot">●</span> goods (can be stored).</p>
@@ -565,10 +565,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
 
   <section id="view-how" class="page how" role="tabpanel" aria-labelledby="tab-how" hidden><div class="page-inner">
     <h2>How the model works</h2>
-    <p><b>Days.</b> The economy counts days. In each day every open business, every home building, every household and then the town itself takes stock once, in that order: businesses in supply-chain order (a farm before the grocery it supplies), households in a shuffle that changes every day. Every amount is per day: a wage, a rent, what a household eats, what a line makes. At the standard speed one of the town's days takes 2 real minutes.</p>
-    <p><b>The streets.</b> The map shows one typical day on a loop, on its own clock: people walk to work, to lunch and to the shops and home again, and trucks carry goods between businesses and the roads out. At the standard speed the streets' 24 hours take 24 real minutes, so 12 of the town's days pass during one loop. Each trip is planned at the start of the streets' day from where the household works and shops. At Very fast the town's days run as fast as they can and the streets pause.</p>
-    <p><b>A household's review.</b> It collects each working member's wage, pays a day's rent (or moves somewhere cheaper, or leaves: there is no debt for rent), draws the day's wants in whole units, buys power and water, then shops for everyone with one rule: every portion first at the cheapest, then the upgrade worth most per dollar while it beats the value of money. It scores everyone's needs and wellbeing, and decides about work, home and leaving town.</p>
-    <p><b>A business's review.</b> It closes the books on the day just ended (bills, exports of what the town left unsold, unsold services lost), sets each line's price (cost plus markup, up when sold out, down when under-used) and wage (raised while a job stays open, cut while losing money), hires or lays off, buys its inputs for the day from the best-value source, and makes the day's output, which is on sale until its next review. Deep in debt, it may close.</p>
+    <p><b>Days.</b> There is one kind of day: the one on the clock. Every amount is per day: a wage, a rent, what a household eats, what a line makes. At the standard speed a day takes 24 real minutes.</p>
+    <p><b>Taking stock.</b> Every 6 hours on the clock, four times a day, every open business, every home building, every household and then the town itself takes stock once, spread over those 6 hours: businesses in supply-chain order (a farm before the grocery it supplies), households in a shuffle that changes every time. Each does a quarter of the day: a quarter of each wage and rent is paid, a line makes a quarter of its day’s output, and people buy what falls due in those hours, in whole units (two meals a day fall due in two of the day’s four 6-hour stretches). A service (a café, a restaurant, power, water) sells from a day’s allowance: once it has sold all it can make in a day it is sold out until midnight. A card’s “yesterday” figures are the last whole day’s totals; most other figures are averages a day.</p>
+    <p><b>The streets.</b> The map shows the same clock: people walk to work, to lunch and to the shops and home again, and trucks carry goods between businesses and the roads out. Each day’s trips are planned at midnight from what each household bought the day before. At Very fast the days run as fast as they can and nobody walks.</p>
+    <p><b>A household taking stock.</b> It collects a quarter of each working member’s daily wage, pays a quarter of the day’s rent (or moves somewhere cheaper, or leaves: there is no debt for rent), works out what falls due now, buys power and water, then shops for everyone with one rule: every portion first at the cheapest, then the upgrade worth most per dollar while it beats the value of money. Its needs are judged over the last day, and it decides about work, home and leaving town.</p>
+    <p><b>A business taking stock.</b> It closes the books on the last 6 hours (bills, exports of what the town left unsold), sets each line’s price (cost plus markup, up when sold out, down when under-used) and wage (raised while a job stays open, cut while losing money), hires or lays off, buys its inputs from the best-value source, and makes its share of the day’s output. It opens with a couple of days of running costs and keeps a few days’ worth in reserve before paying its owner. When its money is gone (cash and the inputs it holds) and it has been losing money for days, it closes.</p>
     <p><b>Homes.</b> Each home building has one condition. Its owner pays the upkeep if it can; unpaid upkeep wears the building down, and below thresholds it drops a quality level. An owner with the money repairs it. An owner from out of town spends on a building only what that building has earned.</p>
     <p><b>The outside world.</b> Only businesses trade with the outside, through gateways where a road leaves town. Hauling goods to and from the gateway costs money, so the town imports dear and exports cheap, and local prices float in between. A gateway moves a limited number of truckloads a day, imports and exports together: a full road out holds exports back.</p>
     <p><b>Travel.</b> For now the economy uses the walk along the roads: a place far away is less appealing, long trips lower contentment a little, a long commute makes a worker late, and a place with no road to it can't be reached at all.</p>
