@@ -1,0 +1,142 @@
+// Save and load: a town saved at round 40, loaded and run to round 90 is the same as one run straight to round 90
+// (fingerprints), also part-way through a round and on the street clock; a loaded town passes the money check; a
+// save from another format, or a file that isn't a save, is refused with a plain message.
+//   node tests/save.js
+import * as C from '../src/engine-node.js';
+
+let failures = 0;
+
+/**
+ * Records a failed check (and prints it) if a condition is false.
+ *
+ * @param {boolean} condition - what should be true
+ * @param {string} message - what went wrong, if it isn't
+ * @returns {void}
+ */
+function check(condition, message) {
+  if (!condition) {
+    failures++;
+    console.log('FAIL: ' + message);
+  }
+}
+
+/**
+ * An empty town with a street, some zones and a commit, so the save covers zones, the fund and a built road.
+ *
+ * @param {number} seed - the town's seed
+ * @returns {Town} the town
+ */
+function builtEmptyTown(seed) {
+  const town = C.createTown(seed, 'empty');
+  const draft = C.newDraft();
+  for (let x = 40; x < 64; x++) draft.items.push({ kind: 'addRoad', x, y: 60 });
+  C.commitDraft(town, draft);
+  C.paintZone(town.map, 41, 52, 10, 8, 'residential');
+  C.paintZone(town.map, 52, 52, 11, 8, 'commercial');
+  C.paintZone(town.map, 51, 61, 13, 13, 'agricultural');
+  return town;
+}
+
+/**
+ * Rule: saved at round 40, loaded and run to round 90 gives the same town as running straight to round 90, and the
+ * loaded town passes the money check every round.
+ *
+ * @param {string} label - which town, for messages
+ * @param {function(): Town} makeTown - builds the town afresh
+ * @returns {void}
+ */
+function checkCarriesOn(label, makeTown) {
+  const straight = makeTown();
+  C.runRounds(straight, 90);
+  const first = makeTown();
+  C.runRounds(first, 40);
+  const loaded = C.loadTown(C.saveTown(first));
+  check(C.fingerprintOf(loaded) === C.fingerprintOf(first), `${label}: a loaded town is the town that was saved`);
+  let worst = 0;
+  for (let round = 0; round < 50; round++) {
+    C.runRound(loaded);
+    worst = Math.max(worst, Math.abs(loaded.conservationError));
+  }
+  check(C.fingerprintOf(loaded) === C.fingerprintOf(straight), `${label}: saved at 40 and run to 90 differs from straight to 90`);
+  check(worst < 1e-6, `${label}: money not conserved after loading (worst error ${worst})`);
+}
+
+/**
+ * Rule: a save made part-way through a round (some of its reviews run) carries on exactly.
+ *
+ * @returns {void}
+ */
+function checkMidRound() {
+  const straight = C.createTown(9, 'riverside');
+  C.runRounds(straight, 30);
+  const first = C.createTown(9, 'riverside');
+  C.runRounds(first, 20);
+  C.startRound(first);
+  C.runReviews(first, 17);
+  const loaded = C.loadTown(C.saveTown(first));
+  C.runRound(loaded);
+  C.runRounds(loaded, 9);
+  check(C.fingerprintOf(loaded) === C.fingerprintOf(straight), 'a save made part-way through a round carries on exactly');
+}
+
+/**
+ * Rule: on the street clock, the minute is saved and everyone carries on with their day: a town saved at minute 1000
+ * and run on for 1000 minutes is the town run straight for 2000.
+ *
+ * @returns {void}
+ */
+function checkStreet() {
+  const straight = C.createTown(5, 'riverside');
+  C.advanceStreet(straight, 2000);
+  const first = C.createTown(5, 'riverside');
+  C.advanceStreet(first, 1000);
+  const loaded = C.loadTown(C.saveTown(first));
+  check(C.streetOf(loaded).minute === C.streetOf(first).minute, 'the street minute is saved');
+  C.advanceStreet(loaded, 1000);
+  check(C.fingerprintOf(loaded) === C.fingerprintOf(straight), 'on the street clock, a loaded town carries on exactly');
+  check(C.stopsToday(loaded, C.people(loaded)[0].id).length === C.stopsToday(straight, C.people(straight)[0].id).length,
+    'people have the same day after loading');
+}
+
+/**
+ * Rule: a save of another format, or a file that isn't a save, is refused with a plain message.
+ *
+ * @returns {void}
+ */
+function checkRefusals() {
+  const saved = JSON.parse(C.saveTown(C.createTown(5, 'riverside')));
+  saved.format = C.SAVE_FORMAT + 1;
+  let message = '';
+  try {
+    C.loadTown(JSON.stringify(saved));
+  } catch (error) {
+    message = error.message;
+  }
+  check(/another version/.test(message), `a save of another format is refused plainly (got "${message}")`);
+  message = '';
+  try {
+    C.loadTown('{"hello": 1}');
+  } catch (error) {
+    message = error.message;
+  }
+  check(/isn't a saved town/.test(message), `a file that isn't a save is refused plainly (got "${message}")`);
+  message = '';
+  try {
+    C.loadTown('not json at all');
+  } catch (error) {
+    message = error.message;
+  }
+  check(/isn't a saved town/.test(message), `unreadable text is refused plainly (got "${message}")`);
+}
+
+checkCarriesOn('riverside', () => C.createTown(5, 'riverside'));
+checkCarriesOn('a built empty town', () => builtEmptyTown(5));
+checkMidRound();
+checkStreet();
+checkRefusals();
+
+if (failures) {
+  console.log(`${failures} save checks failed`);
+  process.exit(1);
+}
+console.log('OK: a town saved and loaded carries on exactly (between rounds, part-way through one, and on the street clock), passes the money check, and a save of another format is refused.');

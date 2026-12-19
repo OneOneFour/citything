@@ -8,19 +8,40 @@
  * @returns {function(): number} a function returning the next random number in [0, 1) each time it is called
  */
 export function makeRng(seed) {
-  let state = (seed >>> 0) || 1;
+  return rngFrom(rngState(seed));
+}
 
+/**
+ * The starting state of the random number generator for a seed: plain data, so it can be saved with the town.
+ *
+ * @param {number} seed - any number (0 counts as 1)
+ * @returns {{state: number}} the state
+ */
+export function rngState(seed) {
+  return { state: (seed >>> 0) || 1 };
+}
+
+/**
+ * A random number generator (xorshift32) that keeps its state in a plain object, so saving the object saves the
+ * generator: the same state gives the same numbers from then on.
+ *
+ * @param {{state: number}} holder - where the state is kept (rngState)
+ * @returns {function(): number} the next random number in [0, 1), each call
+ */
+export function rngFrom(holder) {
   /**
    * Advances the generator one step.
    *
    * @returns {number} the next random number in [0, 1)
    */
   function nextRandom() {
+    let state = holder.state;
     state ^= state << 13;
     state >>>= 0;
     state ^= state >> 17;
     state ^= state << 5;
     state >>>= 0;
+    holder.state = state;
     return state / 4294967296;
   }
 

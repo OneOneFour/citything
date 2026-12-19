@@ -1,7 +1,7 @@
 // town.js: Building a town: createTown from config/town.jsonc, and constructors for businesses (with their production
 // lines), homes and households (singles and couples, and their people, each with their own traits and attitudes).
 
-import { makeRng } from './core/util.js';
+import { rngFrom, rngState } from './core/util.js';
 import {
   BUSINESS_TYPES, HOMES, HOME_TYPES, QUALITY_KEYS, SETTINGS, STARTING_TOWNS, STARTING_WELLBEING, UTILITIES, WORLD, canExport,
   lineAdds, productOf, propertiesKey, qualityIndex, typeHasQuality,
@@ -44,7 +44,6 @@ export function createTown(seed, townKey) {
     where = 'a town built in code';
   }
   const townSeed = seed || 7;
-  const rng = makeRng(townSeed);
 
   const world = { idx: {}, mean: {} };
   for (const key of WORLD_INDEX_NAMES) {
@@ -53,7 +52,7 @@ export function createTown(seed, townKey) {
   }
 
   const town = {
-    town: townConfig, round: firstRound(), queue: null, seed: townSeed, gateways: [], nodes: [], byId: {}, rng, log: [],
+    town: townConfig, round: firstRound(), queue: null, seed: townSeed, gateways: [], nodes: [], byId: {}, log: [],
     culture: newCulture(), transfers: [], goods: [], lastRoundTransfers: [], lastRoundGoods: [],
     worldThisRound: { in: {}, out: {} }, utilityBoughtThisRound: {}, history: [], nextId: 1, world, worldHist: [],
     nameUse: {}, svcPrice: {}, svcDemand: {},
@@ -61,36 +60,13 @@ export function createTown(seed, townKey) {
   for (const utility of UTILITIES) {
     town.svcPrice[utility] = importPrice(town, utility) ?? 2;
   }
+  town.randomState = rngState(townSeed);
+  town.namesGiven = 0;
   town.index = new TownIndex();
   town.index.byId = town.byId;
   town.travelInbox = {};
   town.tripTable = newTripTable();
-  town.travelEstimate = freeFlowEstimate();
-
-  /**
-   * Add a node to the town, made from a plain description ({kind, ...}), giving it an id (unless it has one) and the
-   * fields every node has: cash, this round's flows, their averages and a decision log.
-   *
-   * @param {object} description - the node's fields, including kind ('person', 'household', 'firm', 'residence' or
-   *   'world')
-   * @returns {Entity} the new node
-   */
-  town.add = function (description) {
-    const node = makeEntity(town.index, description);
-    if (!node.id) {
-      node.id = 'n' + town.nextId;
-      town.nextId++;
-    }
-    node.cash = node.cash ?? 0;
-    resetFlows(node);
-    node.inE = {};
-    node.outE = {};
-    node.decisions = [];
-    town.nodes.push(node);
-    town.byId[node.id] = node;
-    town.index.register(node);
-    return node;
-  };
+  attachTownFunctions(town);
   town.add({ id: 'world', kind: 'world', name: 'Outside world', emoji: '🌍', x: 0.93, y: 0.5, cash: Infinity });
   addTownFund(town);
 
@@ -114,23 +90,6 @@ export function createTown(seed, townKey) {
     placeStartingBuilding(town, home, lot, `${where}, home "${homeConfig.name}"`);
     homesByName[homeConfig.name] = home;
   }
-
-  const names = townConfig.householdNames;
-  let namesGiven = 0;
-  /**
-   * The next person's name: the town's list of names in turn, and once it runs out, round again as "Name 2" and so
-   * on.
-   *
-   * @returns {string} the name
-   */
-  town.newName = function () {
-    let name = names[namesGiven % names.length];
-    if (namesGiven >= names.length) {
-      name += ' ' + (Math.floor(namesGiven / names.length) + 1);
-    }
-    namesGiven++;
-    return name;
-  };
 
   // each listed household is a single or a couple (drawn from the mix); a job in the town file names a business, and
   // the household's first adult works at its first production line (a second adult starts out looking for work)
@@ -207,6 +166,60 @@ export function createTown(seed, townKey) {
   }
   log(town, townConfig.welcome || 'Welcome to town.');
   return town;
+}
+
+/**
+ * Gives a town the parts of it that aren't data (a new town, or one just loaded from a save): its random numbers (from
+ * town.randomState), its function for adding nodes, its next newcomer's name (from town.namesGiven) and the free-flow
+ * travel estimate it hands the economy. None of them is saved; all are rebuilt from the town's plain data.
+ *
+ * @param {Town} town - the simulation state (with randomState, namesGiven, byId, nodes, index and town set)
+ * @returns {void}
+ */
+export function attachTownFunctions(town) {
+  town.rng = rngFrom(town.randomState);
+  town.travelEstimate = freeFlowEstimate();
+
+  /**
+   * Add a node to the town, made from a plain description ({kind, ...}), giving it an id (unless it has one) and the
+   * fields every node has: cash, this round's flows, their averages and a decision log.
+   *
+   * @param {object} description - the node's fields, including kind ('person', 'household', 'firm', 'residence',
+   *   'world' or 'town')
+   * @returns {Entity} the new node
+   */
+  town.add = function (description) {
+    const node = makeEntity(town.index, description);
+    if (!node.id) {
+      node.id = 'n' + town.nextId;
+      town.nextId++;
+    }
+    node.cash = node.cash ?? 0;
+    resetFlows(node);
+    node.inE = {};
+    node.outE = {};
+    node.decisions = [];
+    town.nodes.push(node);
+    town.byId[node.id] = node;
+    town.index.register(node);
+    return node;
+  };
+
+  /**
+   * The next person's name: the town's list of names in turn, and once it runs out, round again as "Name 2" and so
+   * on.
+   *
+   * @returns {string} the name
+   */
+  town.newName = function () {
+    const names = town.town.householdNames;
+    let name = names[town.namesGiven % names.length];
+    if (town.namesGiven >= names.length) {
+      name += ' ' + (Math.floor(town.namesGiven / names.length) + 1);
+    }
+    town.namesGiven++;
+    return name;
+  };
 }
 
 /**
