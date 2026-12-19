@@ -1,4 +1,4 @@
-// A logging camp: fells timber in the forest. It never opens by itself.
+// A logging camp: fells timber in the forest. It opens by itself on agricultural land when exporting timber would pay.
 // The fields are explained in economy.jsonc, next to the list of buildings.
 {
   "label": "Logging camp",
@@ -10,7 +10,7 @@
   "value": {"poor": 3600, "standard": 6000, "good": 9000, "enhanced": 13200},
   "names": ["Logging Co.", "Pine Ridge Timber", "North Woods"],
   "icons": ["🌲", "🪵", "🌳"],
-  "opensBySelf": false,
+  "opensBySelf": true,
   "qualities": ["standard"],
   "lines": [
     {

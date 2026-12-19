@@ -17,7 +17,8 @@ import {
 } from '../core/queries.js';
 import { averagingCheckIns, pay, spend } from '../core/ledger.js';
 import { chanceThisCheckIn, checkInsIn, checkInsInDays, checkInsPerDay } from '../core/time.js';
-import { NEEDED_LOCAL_GOODS, NEED_BY_KEY, needPhrase } from './needs.js';
+import { NEED_BY_KEY, SHOP_NEEDS, countsInWords, goodsCountedBy, needPhrase } from './needs.js';
+import { developerRoom, recordWant } from './developers.js';
 import { bestQuality, expectedLineProfit, expectedProfit } from './pricing.js';
 import { clearLot, findLot, graphPosition, placeBuilding } from '../world/space.js';
 import { goodsHeld, listByQuality } from './inventory.js';
@@ -623,10 +624,19 @@ function settleLeftoverCash(town, business) {
 
 // --- new businesses
 //
-// Kinds of business marked opensBySelf in the catalogue open by themselves: when nobody in town sells meals (which
-// can't be imported), when every business of a kind and quality keeps selling out at full crew, and, occasionally,
-// when a quality of a kind nobody in town runs looks profitable: judged by expectedProfit (summed over the kind's
-// lines), i.e. by asking the buyers' own rules what they'd buy.
+// Kinds of business marked opensBySelf in the catalogue open by themselves, on a free lot of their own zone, only if
+// someone could work there. The entry rules are the town's DEMAND for each kind (owner, 19 Dec 2026), gauged from the
+// needs, goods and services people want and can't get:
+//   - a must-meet need nobody in town sells anything for (food): the kind selling its cheapest form opens (a grocery:
+//     groceries are the budget floor of hunger), once households are here or on their way (the open jobs will draw
+//     them), so an early town wants a grocery;
+//   - every business of a kind and quality keeps selling out at full crew: another opens;
+//   - a kind and quality nobody runs would make a profit (households' own rules say what they'd buy; exporters sell
+//     all they make at the gateway): it opens;
+//   - every exporter of a kind and quality is fully staffed and exporting still pays: another opens.
+// Each rule records what it wants in town.wants (developers.js) before its chance of opening is rolled, so the "What
+// the town wants" panel shows it even on a check-in when nothing opens, and says when no zoned land is what's stopping
+// it.
 
 // the kinds of business that open by themselves
 export const SELF_OPENING_TYPES = Object.keys(BUSINESS_TYPES).filter(type => BUSINESS_TYPES[type].opensBySelf);
@@ -634,62 +644,100 @@ export const SELF_OPENING_TYPES = Object.keys(BUSINESS_TYPES).filter(type => BUS
 // every product a self-opening kind makes: the town tries a missing kind of each now and then (openMissingKind)
 export const SELF_OPENED_GOODS = [...new Set(SELF_OPENING_TYPES.flatMap(type => typeProducts(type)))];
 
+// the needs households must meet that are bought in shops (food): nobody selling one is the strongest demand there is
+const MUST_MEET_SHOP_NEEDS = SHOP_NEEDS.filter(need => need.mustMeet);
+
 /**
- * Opens new businesses where the town needs them: a needed local-only good nobody sells, a kind whose businesses all
- * keep selling out, or a kind nobody runs that looks profitable. Only if someone could work there.
+ * Opens new businesses where the town wants them (see the top of this section). Only if someone could work there:
+ * people out of work, empty homes and the homes developers could build on free residential land, beyond the jobs
+ * already open.
  *
  * @param {Town} town - the simulation state
  * @returns {void}
  */
 export function openNewBusinesses(town) {
-  // only if someone could work there: people out of work plus room for newcomers, beyond the jobs already open
-  const free = outOfWorkCount(town) + roomForNewcomers(town);
+  const free = outOfWorkCount(town) + roomForNewcomers(town) + developerRoom(town);
   if (free <= openJobCount(town)) return;
 
-  // the goods households need that can't be imported (meals) and nobody sells yet (as it was before any opened in this
-  // pass)
-  const unsold = NEEDED_LOCAL_GOODS.filter(good => !linesMaking(town, good).length);
-  for (const good of unsold) {
-    openWhereNoneSold(town, good);
+  // must-meet needs nobody sells anything for (as it was before any opened in this pass)
+  const unsoldNeeds = MUST_MEET_SHOP_NEEDS.filter(need => !need.goods.some(good => linesMaking(town, good).length));
+  const unsoldGoods = unsoldNeeds.flatMap(need => need.goods);
+  for (const need of unsoldNeeds) {
+    openWhereNeedUnsold(town, need);
   }
   for (const type of SELF_OPENING_TYPES) {
-    // a kind that would sell a needed good nobody sells is left to openWhereNoneSold this round
-    if (typeProducts(type).some(good => unsold.includes(good))) continue;
+    // a kind that would sell an unsold need's goods is left to openWhereNeedUnsold this round
+    if (typeProducts(type).some(good => unsoldGoods.includes(good))) continue;
     const existing = businesses(town).filter(business => business.open && business.type === type);
     openWhereSoldOut(town, type, existing);
+    openMoreExporters(town, type, existing);
   }
   for (const good of SELF_OPENED_GOODS) {
-    if (unsold.includes(good)) continue;
+    if (unsoldGoods.includes(good)) continue;
     openMissingKind(town, good);
   }
 }
 
 /**
- * A good households need that can't be imported (meals), and nobody in town sells: soon (noneChance a round), the
- * most profitable kind and quality of business that sells it opens.
+ * Records that the town wants a kind of business, and opens one now and then: if a free lot of its zone has a road
+ * beside it, with chancePerDay (a check-in's share of it). Without a lot, the want is recorded as stopped by no zoned
+ * land.
  *
  * @param {Town} town - the simulation state
- * @param {string} good - the good nobody sells, e.g. 'meals'
+ * @param {string} type - the kind of business
+ * @param {string|null} quality - the quality it would make
+ * @param {string} why - why it's wanted ("because ..."), for the panel, the news and its decision log
+ * @param {number} chancePerDay - the chance a day that one opens while it's wanted
+ * @returns {Business|null} the new business, if one opened
+ */
+function wantAndMaybeOpen(town, type, quality, why, chancePerDay) {
+  const typeEntry = BUSINESS_TYPES[type];
+  const hasLot = findLot(town, typeEntry.footprint, typeEntry.zone) !== null;
+  recordWant(town, type, why, hasLot ? null : typeEntry.zone);
+  if (!hasLot || town.rng() >= chanceThisCheckIn(chancePerDay)) {
+    return null;
+  }
+  return openBusiness(town, type, why, quality);
+}
+
+/**
+ * A must-meet need nobody in town sells anything for (food): once households are here or on their way (each open job
+ * will draw one) and number at least entry.minHouseholds, the kind that sells its cheapest form (the goods of the
+ * need's budgetFloor: groceries for food) is wanted, at its most profitable quality (noneChancePerDay). If no kind sells
+ * that form, any kind selling the need's goods.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} need - the need nobody sells, one of NEEDS
  * @returns {void}
  */
-function openWhereNoneSold(town, good) {
+function openWhereNeedUnsold(town, need) {
   const entry = SETTINGS.entry;
-  if (households(town).length <= entry.minHouseholds || town.rng() >= chanceThisCheckIn(entry.noneChancePerDay)) return;
+  const comingOrHere = households(town).length + openJobCount(town);
+  if (comingOrHere < entry.minHouseholds) return;
+  let goods = need.goods;
+  if (need.budgetFloor) {
+    const cheapest = goodsCountedBy(need.budgetFloor);
+    if (SELF_OPENING_TYPES.some(type => typeProducts(type).some(good => cheapest.includes(good)))) {
+      goods = cheapest;
+    }
+  }
   const estimates = [];
   for (const type of SELF_OPENING_TYPES) {
-    if (!typeProducts(type).includes(good)) continue;
+    if (!typeProducts(type).some(good => goods.includes(good))) continue;
     for (const quality of selfOpeningQualities(type)) {
       estimates.push(expectedProfit(town, type, quality));
     }
   }
   if (!estimates.length) return;
   const best = estimates.sort((a, b) => b.profit - a.profit)[0];
-  openBusiness(town, best.type, `because no one in town sells ${GOODS[good].label.toLowerCase()}`, best.quality);
+  const householdsText = comingOrHere === 1 ? '1 household is' : `${comingOrHere} households are`;
+  const why = `because nobody in town sells ${countsInWords(need)}, and ${householdsText} here or on the way`;
+  wantAndMaybeOpen(town, best.type, best.quality, why, entry.noneChancePerDay);
 }
 
 /**
  * Businesses that sell only in town: when, for one of its lines, every business of a kind and quality keeps selling
- * out on that line with a full crew, another business of that kind opens.
+ * out on that line with a full crew, another business of that kind is wanted (chancePerDay).
  *
  * @param {Town} town - the simulation state
  * @param {string} type - the kind of business, e.g. 'cafe'
@@ -709,16 +757,42 @@ function openWhereSoldOut(town, type, existing) {
       const fullCrews = lines.every(line => line.wanted >= maxWorkersOf(line));
       return turnedAway > entry.soldOutShare * Math.max(capacity, 1) && fullCrews;
     });
-    if (soldOut && town.rng() < chanceThisCheckIn(entry.chancePerDay)) {
-      openBusiness(town, type, 'because the existing ones keep selling out', quality);
+    if (soldOut) {
+      wantAndMaybeOpen(town, type, quality, 'because the existing ones keep selling out', entry.chancePerDay);
     }
   }
 }
 
 /**
- * Kinds of business nobody in town runs, at the qualities they open at by themselves, among those that make one product.
- * Now and then (newQualityChance a round, once per product, so a bigger catalogue doesn't mean more tries), the most
- * profitable of them opens, if it would earn enough compared with the wage.
+ * Exporters: when every business of a kind and quality that exports is fully staffed and a new one would still make
+ * enough (expectedProfit at today's gateway prices, compared with the wage), another is wanted (chancePerDay).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} type - the kind of business, e.g. 'logging'
+ * @param {Array<Business>} existing - the open businesses of that kind
+ * @returns {void}
+ */
+function openMoreExporters(town, type, existing) {
+  const entry = SETTINGS.entry;
+  const exporters = existing.filter(business => business.lines.some(isExporter));
+  const qualities = new Set(exporters.map(business => business.quality));
+  for (const quality of qualities) {
+    const sameKind = exporters.filter(business => business.quality === quality);
+    const fullCrews = sameKind.every(business => business.lines.every(line => line.wanted >= maxWorkersOf(line)));
+    if (!fullCrews) continue;
+    const estimate = expectedProfit(town, type, quality);
+    const firstLine = BUSINESS_TYPES[type].lines[0];
+    if (estimate.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, firstLine)) {
+      const why = `because the existing ones are fully staffed and exporting still pays: ${expectedSalesText(estimate)}`;
+      wantAndMaybeOpen(town, type, quality, why, entry.chancePerDay);
+    }
+  }
+}
+
+/**
+ * Kinds of business nobody in town runs, at the qualities they open at by themselves, among those that make one
+ * product: the most profitable of them is wanted if it would earn enough compared with the wage, and opens now and then
+ * (newQualityChancePerDay, once per product, so a bigger catalogue doesn't mean more tries).
  *
  * @param {Town} town - the simulation state
  * @param {string} good - the product, e.g. 'meals' (a café counts for both meals and coffee)
@@ -734,14 +808,14 @@ function openMissingKind(town, good) {
       if (!running) missing.push({ type, quality });
     }
   }
-  if (!missing.length || town.rng() >= chanceThisCheckIn(entry.newQualityChancePerDay)) return;
+  if (!missing.length) return;
   const estimates = missing.map(kind => expectedProfit(town, kind.type, kind.quality));
   const best = estimates.sort((a, b) => b.profit - a.profit)[0];
   const firstLine = BUSINESS_TYPES[best.type].lines[0];
   if (best.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, firstLine)) {
     const why = wantReason(town, best.type) ||
       `because no one in town makes ${typeMakesLabel(best.type, best.quality)}: ${expectedSalesText(best)} would sell`;
-    openBusiness(town, best.type, why, best.quality);
+    wantAndMaybeOpen(town, best.type, best.quality, why, entry.newQualityChancePerDay);
   }
 }
 
@@ -845,7 +919,7 @@ export function openBusiness(town, type, why, quality) {
   const footprint = BUSINESS_TYPES[type].footprint;
   const spot = findLot(town, footprint, BUSINESS_TYPES[type].zone);
   if (!spot) {
-    log(town, `There’s no room left for another ${BUSINESS_TYPES[type].label.toLowerCase()}.`, 'warn');
+    recordWant(town, type, why, BUSINESS_TYPES[type].zone);
     return null;
   }
   let estimate;

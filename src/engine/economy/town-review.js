@@ -1,7 +1,8 @@
 // town-review.js: The town's own review, last at each check-in (a round: round.js). In order:
 //   1. the outside prices drift, and now and then a world event happens (market.js); once a day the outside culture
 //      newcomers draw their tastes from drifts too;
-//   2. newcomers arrive for open jobs with a free home (households.js);
+//   2. developers build homes when homes are short, then newcomers arrive for open jobs with a free home
+//      (developers.js, households.js);
 //   3. new businesses open by the entry rules, and closed ones disappear or reopen (business.js);
 //   4. the treasury: road upkeep is paid and the fund's day is folded (treasury.js);
 //   5. the round's history is recorded and the money check run (history.js).
@@ -17,6 +18,7 @@ import { arrivals } from './households.js';
 import { closedBusinessRound, openNewBusinesses } from './business.js';
 import { recordHistory } from './history.js';
 import { reviewTreasury } from './treasury.js';
+import { developHomes, startWants } from './developers.js';
 import { checkInOfDay, checkInsInDays, checkInsPerDay, dayShare } from '../core/time.js';
 import { CULTURE } from './needs.js';
 
@@ -42,7 +44,9 @@ export function reviewTown(town, roadTiles) {
     town.svcDemand[good] = movingAverage(town.svcDemand[good] || 0, boughtADay, window);
   }
 
-  // 2. newcomers
+  // 2. homes and newcomers (what the town wants is recorded afresh at each check-in, from here and the entry rules)
+  startWants(town);
+  developHomes(town);
   arrivals(town);
 
   // 3. businesses opening and closed ones going

@@ -1,0 +1,200 @@
+// The bot: a scripted player for the play-through checks (plan, section 10). A script is a list of steps, each on a
+// day: roads to draft and commit (straight segments, tile by tile, through build mode's draft and bill), zones to paint
+// (a live tool) and a tax rate to set. The checks come in pairs, on one seed, at the end of a stage (not in npm test):
+//   1. the village script grows a village on the empty map; the same map with no player stays empty;
+//   2. the village script with a zero tax rate runs the fund below zero;
+//   3. overbuilding road (far more than the tax pays for) runs the fund below zero, and the treasury's figures say why:
+//      road upkeep a day is more than the tax a day.
+// If the village doesn't grow, report what stopped it (the "What the town wants" records and the town's figures) to
+// the owner; rules aren't tuned until it passes.
+//   node tests/bot.js [seed=5] [days=80]
+import * as C from '../src/engine-node.js';
+
+const SEED = Number(process.argv[2]) || 5;
+const DAYS = Number(process.argv[3]) || 80;
+
+let failures = 0;
+
+/**
+ * Records a failed check (and prints it) if a condition is false.
+ *
+ * @param {boolean} condition - what should be true
+ * @param {string} message - what went wrong, if it isn't
+ * @returns {void}
+ */
+function check(condition, message) {
+  if (!condition) {
+    failures++;
+    console.log('FAIL: ' + message);
+  }
+}
+
+// The village script: a main street west from where the road out ends, three cross streets with homes, shops on the
+// main street, workshops by the road out and farmland to the west; then, as the town wants more land for exporters
+// (its "What the town wants" panel says "no zoned land"), farm lanes south with more farmland and more industrial land;
+// then more homes and shops to the north and south.
+const VILLAGE = [
+  {
+    day: 0,
+    roads: [[40, 60, 63, 60], [44, 44, 44, 76], [52, 44, 52, 76], [60, 44, 60, 76]],
+    zones: [
+      ['residential', [45, 45, 7, 15]], ['residential', [53, 45, 7, 15]],
+      ['commercial', [45, 61, 7, 6]], ['commercial', [53, 61, 7, 6]],
+      ['industrial', [61, 61, 12, 15]],
+      ['agricultural', [30, 61, 14, 14]], ['agricultural', [30, 44, 14, 14]],
+    ],
+  },
+  {
+    day: 20,
+    roads: [[44, 77, 44, 104], [60, 77, 60, 104]],
+    zones: [
+      ['agricultural', [31, 77, 13, 26]], ['agricultural', [45, 77, 13, 26]], ['agricultural', [61, 77, 13, 13]],
+      ['industrial', [61, 45, 14, 15]],
+    ],
+  },
+  {
+    day: 40,
+    roads: [[44, 30, 44, 43], [52, 30, 52, 43]],
+    zones: [
+      ['residential', [45, 30, 7, 14]], ['residential', [53, 30, 7, 6]], ['commercial', [45, 67, 7, 9]],
+      ['commercial', [53, 67, 7, 9]],
+    ],
+  },
+];
+
+// Overbuilding: nearly the whole starting fund spent on a grid of streets at once (184 tiles), with only a little land
+// zoned: far more road than the tax from what gets built can keep up.
+const OVERBUILD = [
+  {
+    day: 0,
+    roads: [[30, 60, 63, 60], [40, 30, 40, 90], [56, 30, 56, 90], [41, 90, 55, 90], [41, 30, 55, 30]],
+    zones: [['residential', [41, 61, 6, 6]], ['agricultural', [57, 61, 12, 14]]],
+  },
+];
+
+/**
+ * The draft items for a straight road segment: an addRoad for each tile of it that isn't a road already.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number[]} segment - [x1, y1, x2, y2], across or down
+ * @returns {Array<object>} draft items
+ */
+function roadItems(town, segment) {
+  const [x1, y1, x2, y2] = segment;
+  const items = [];
+  for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) {
+    for (let x = Math.min(x1, x2); x <= Math.max(x1, x2); x++) {
+      if (C.tileAt(town, x, y) !== 'road') items.push({ kind: 'addRoad', x, y });
+    }
+  }
+  return items;
+}
+
+/**
+ * Plays a script on a new empty town for a number of days: on each step's day, its roads are drafted and committed
+ * (through the bill), its zones painted and its tax rate set. Returns the town and a line a day of its figures.
+ *
+ * @param {Array<object>} script - the steps
+ * @param {object} [options] - taxRate: a tax rate a day set at the start (the default rate if not given)
+ * @returns {{town: Town, days: Array<object>, refused: Array<string>}} the town, each day's figures, and why any commit
+ *   was refused
+ */
+function play(script, options) {
+  const town = C.createTown(SEED, 'empty');
+  if (options && options.taxRate !== undefined) C.setTaxRate(town, options.taxRate);
+  const days = [];
+  const refused = [];
+  for (let day = 0; day < DAYS; day++) {
+    for (const step of script.filter(each => each.day === day)) {
+      const draft = C.newDraft();
+      const drafted = new Set();
+      for (const segment of step.roads || []) {
+        for (const item of roadItems(town, segment)) {
+          // where two segments cross, the tile is drafted once
+          if (drafted.has(item.x + ',' + item.y)) continue;
+          drafted.add(item.x + ',' + item.y);
+          draft.items.push(item);
+        }
+      }
+      if (draft.items.length) {
+        const result = C.commitDraft(town, draft);
+        if (!result.ok) refused.push(`day ${day}: ${result.why}`);
+      }
+      for (const [zone, rect] of step.zones || []) {
+        C.paintZone(town.map, rect[0], rect[1], rect[2], rect[3], zone);
+      }
+      if (step.taxRate !== undefined) C.setTaxRate(town, step.taxRate);
+    }
+    C.runRounds(town, C.checkInsPerDay());
+    const money = C.treasuryYesterday(town);
+    days.push({
+      day: day + 1, households: C.households(town).length, people: C.people(town).length,
+      businesses: C.businesses(town).filter(business => business.open).length, fund: C.townFund(town).cash,
+      tax: money.income['property tax'] || 0, upkeep: money.spending['road upkeep'] || 0,
+    });
+  }
+  return { town, days, refused };
+}
+
+/**
+ * One line of a day's figures.
+ *
+ * @param {object} figures - a day's figures from play
+ * @returns {string} the line
+ */
+function figuresText(figures) {
+  return `day ${figures.day}: ${figures.households} households, ${figures.people} people, ${figures.businesses} businesses, ` +
+    `fund $${Math.round(figures.fund)}, tax $${figures.tax.toFixed(0)} and road upkeep $${figures.upkeep.toFixed(0)} a day`;
+}
+
+/**
+ * What the town wants at the end of a run, one line each, for the report.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {Array<string>} lines
+ */
+function wantsText(town) {
+  return Object.keys(town.wants || {}).map(function (key) {
+    const want = town.wants[key];
+    const stuck = want.noLand ? ` (no free ${want.noLand} land)` : '';
+    return `  ${key}: ${want.why}${stuck}`;
+  });
+}
+
+// 1. the village grows; with no player, nothing happens
+const village = play(VILLAGE);
+console.log(`The village script, seed ${SEED}:`);
+for (const figures of village.days.filter(each => each.day % 10 === 0)) console.log('  ' + figuresText(figures));
+const last = village.days[village.days.length - 1];
+const most = Math.max(...village.days.map(each => each.people));
+console.log(`  most people at once: ${most} (about 100 is the aim, not a pass mark)`);
+console.log('  what the town wants at the end:');
+for (const line of wantsText(village.town)) console.log('  ' + line);
+check(village.refused.length === 0, `the village's commits went through (${village.refused.join('; ')})`);
+check(last.households >= 15, `the village grew: ${last.households} households at the end`);
+
+const nobody = play([]);
+const nobodyLast = nobody.days[nobody.days.length - 1];
+console.log(`With no player: ${figuresText(nobodyLast)}`);
+check(nobodyLast.households === 0 && nobodyLast.businesses === 0, 'with no player the empty map stays empty');
+
+// 2. the same village with no tax
+const untaxed = play(VILLAGE, { taxRate: 0 });
+const belowZero = untaxed.days.find(each => each.fund < 0);
+console.log(`The village with a zero tax rate: ${belowZero ? 'the fund went below zero on day ' + belowZero.day : 'the fund never went below zero'}; ${figuresText(untaxed.days[untaxed.days.length - 1])}`);
+check(Boolean(belowZero), 'with roads and zones but a zero tax rate, the fund runs out');
+
+// 3. overbuilding road
+const over = play(OVERBUILD);
+const broke = over.days.find(each => each.fund < 0);
+console.log(`Overbuilding road: ${broke ? 'the fund went below zero on day ' + broke.day : 'the fund never went below zero'}; ${figuresText(over.days[over.days.length - 1])}`);
+check(Boolean(broke), 'building far more road than the tax pays for runs the fund below zero');
+if (broke) {
+  check(broke.upkeep > broke.tax, `the treasury shows why: road upkeep $${broke.upkeep.toFixed(0)} a day against tax $${broke.tax.toFixed(0)}`);
+}
+
+if (failures) {
+  console.log(`${failures} play-through checks failed`);
+  process.exit(1);
+}
+console.log('OK: the village script grows a village and the empty map with no player stays empty; with no tax, or with far too much road, the fund runs out, and the treasury says why.');

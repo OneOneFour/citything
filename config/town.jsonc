@@ -8,6 +8,28 @@
  // view (0 to 1 across and down).
  "default": "riverside",
  "towns": {
+  "empty": {
+   "label": "New town (an empty map with a road out)",
+   "welcome": "An empty valley with one road out. Lay roads, zone land, and the town will come.",
+   // The real game's start (stage 3): no buildings, no people, a fund of settings.jsonc treasury.startingFund. One road
+   // runs in from the east edge, the road out; there is a lake to the north-west, a river to the east and woods to the
+   // south-east. Nothing is zoned.
+   "map": {
+    "size": [128, 128],
+    "centre": [64, 60],
+    "water": [[18, 16, 22, 14], [104, 0, 3, 128]],
+    "forest": [[78, 78, 24, 30], [8, 84, 26, 30], [110, 10, 18, 30]],
+    "roads": [
+     [64, 60, 127, 60]   // the road out, east over the river
+    ],
+    "outside": [127, 60]
+   },
+   "firms": [],
+   "homes": [],
+   "householdNames": ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo",
+                      "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"],
+   "households": []
+  },
   "riverside": {
    "label": "Riverside (26 households, a mixed economy)",
    "welcome": "Welcome to Riverside: twenty-six households, a sawmill, a joinery, two farms and room to grow.",

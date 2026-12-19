@@ -1,0 +1,123 @@
+// Building by itself (stage 3): developers build homes only when homes are short; a must-meet need nobody sells (food)
+// makes the town want a grocery as soon as households are here or on their way; every want is recorded for the "What
+// the town wants" panel, with "no zoned land" when that is what stops it; and an exporter opens on the empty map when
+// exporting pays.
+//   node tests/entry.js
+import * as C from '../src/engine-node.js';
+
+let failures = 0;
+
+/**
+ * Records a failed check (and prints it) if a condition is false.
+ *
+ * @param {boolean} condition - what should be true
+ * @param {string} message - what went wrong, if it isn't
+ * @returns {void}
+ */
+function check(condition, message) {
+  if (!condition) {
+    failures++;
+    console.log('FAIL: ' + message);
+  }
+}
+
+/**
+ * An empty town with a street running west from the road out, and a block of each zone beside it.
+ *
+ * @param {number} seed - the town's seed
+ * @param {Array<string>} zones - which zones to paint
+ * @returns {Town} the town
+ */
+function streetTown(seed, zones) {
+  const town = C.createTown(seed, 'empty');
+  for (let x = 40; x < 64; x++) C.buildRoad(town, x, 60);
+  const blocks = {
+    residential: [41, 52, 10, 8], commercial: [52, 52, 11, 8], industrial: [41, 61, 10, 12], agricultural: [51, 61, 13, 13],
+  };
+  for (const zone of zones) {
+    const rect = blocks[zone];
+    C.paintZone(town.map, rect[0], rect[1], rect[2], rect[3], zone);
+  }
+  return town;
+}
+
+/**
+ * Rule (developers): while a job is open and every rented home is full, one home building goes up on residential land
+ * (the biggest type that fits); with a free home, or no open job, none does; with no residential land, the want is
+ * recorded as stopped by no zoned land.
+ *
+ * @returns {void}
+ */
+function checkDevelopers() {
+  const town = streetTown(5, ['residential', 'industrial']);
+  const workshop = C.openBusiness(town, 'workshop', 'for the test', 'standard');
+  workshop.lines[0].wanted = 2;
+  C.startWants(town);
+  const builtNow = C.developHomes(town);
+  check(builtNow.length === 1 && C.residences(town).length === 1, `with a job open and no home, one home building went up (got ${C.residences(town).length})`);
+  check(C.roomForNewcomers(town) > 0, 'and it has room for newcomers');
+  const built = C.residences(town)[0];
+  check(built && C.HOME_TYPES[built.homeType].homes === Math.max(...Object.values(C.HOME_TYPES).map(type => type.homes)),
+    'the biggest home type that fits was built');
+  check(built && C.wholeLotInZone(town.map, built.lot.x, built.lot.y, built.lot.w, built.lot.h, 'residential'), 'on residential land');
+  check(C.developHomes(town).length === 0, 'with a free home, developers build nothing more');
+
+  const noLand = streetTown(5, ['industrial']);
+  const other = C.openBusiness(noLand, 'workshop', 'for the test', 'standard');
+  other.lines[0].wanted = 2;
+  C.startWants(noLand);
+  C.developHomes(noLand);
+  check(noLand.wants.homes && noLand.wants.homes.noLand === 'residential', 'with no residential land, homes are wanted but stopped by no zoned land');
+  check(noLand.log.some(entry => /no free residential land/.test(entry.msg || entry.text || '')), 'the news says so');
+}
+
+/**
+ * Rule (nobody sells food): with households here or on their way and nobody selling groceries or meals, the town wants
+ * a grocery (the cheapest way to eat); with no commercial land, that want is recorded as stopped by no zoned land.
+ *
+ * @returns {void}
+ */
+function checkFoodWanted() {
+  const town = streetTown(9, ['residential', 'commercial', 'industrial']);
+  const workshop = C.openBusiness(town, 'workshop', 'for the test', 'standard');
+  workshop.lines[0].wanted = 1;
+  C.startWants(town);
+  C.openNewBusinesses(town);
+  check(town.wants.grocery && /nobody in town sells/.test(town.wants.grocery.why), `the town wants a grocery (wants: ${Object.keys(town.wants).join(', ')})`);
+  check(town.wants.grocery && town.wants.grocery.noLand === null, 'with commercial land, nothing stops it');
+
+  const noShops = streetTown(9, ['residential', 'industrial']);
+  const other = C.openBusiness(noShops, 'workshop', 'for the test', 'standard');
+  other.lines[0].wanted = 1;
+  C.startWants(noShops);
+  C.openNewBusinesses(noShops);
+  check(noShops.wants.grocery && noShops.wants.grocery.noLand === 'commercial', 'with no commercial land, the grocery is stopped by no zoned land');
+  check(!C.businesses(noShops).some(business => business.type === 'grocery'), 'and none opens');
+}
+
+/**
+ * Rule (exporters): on the empty map with a road, agricultural and residential land, nobody here yet, an exporter (a
+ * farm or logging camp) opens within a few days when exporting pays; with no agricultural or industrial land, nothing
+ * opens at all.
+ *
+ * @returns {void}
+ */
+function checkExportersFirst() {
+  const town = streetTown(5, ['residential', 'agricultural']);
+  C.runRounds(town, 4 * C.checkInsPerDay());
+  const opened = C.businesses(town).filter(business => business.type === 'farm' || business.type === 'logging');
+  check(opened.length > 0, 'an exporter opened on agricultural land within four days');
+  const bare = streetTown(5, ['residential']);
+  C.runRounds(bare, 4 * C.checkInsPerDay());
+  check(C.businesses(bare).length === 0, 'with only residential land, nothing opens');
+}
+
+checkDevelopers();
+checkFoodWanted();
+checkExportersFirst();
+
+if (failures) {
+  console.log(`${failures} entry checks failed`);
+  process.exit(1);
+}
+console.log('OK: developers build homes only when homes are short; nobody selling food makes the town want a grocery; wants say when no zoned land stops them; exporters open first on the empty map.');

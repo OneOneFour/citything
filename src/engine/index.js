@@ -42,6 +42,7 @@ export * from './economy/business-review.js';
 export * from './economy/home-review.js';
 export * from './economy/town-review.js';
 export * from './economy/treasury.js';
+export * from './economy/developers.js';
 
 export * from './world/space.js';
 export * from './world/zones.js';

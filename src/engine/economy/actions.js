@@ -1,16 +1,15 @@
 // actions.js: Debug actions: world events on demand, opening a business, building homes, demolishing, closing a
 // business, bringing in a worker, changing a business's quality. (The player's own tools come with build mode, stage 3.)
 
-import { HOME_TYPES, SETTINGS, buildCost, qualityLabel, typeHasQuality } from '../core/config.js';
-import { drawHouseholdMakeup, newHome, newHousehold } from '../town.js';
+import { HOME_TYPES, SETTINGS, typeHasQuality } from '../core/config.js';
+import { drawHouseholdMakeup, newHousehold } from '../town.js';
 import { affordableHomes, demolishHome, roomyPlaces } from './homes.js';
 import { rehouseOrLeave, valueForMoney } from './households.js';
 import { oilSpike, timberCrash } from './market.js';
-import { decide, freeHomes, isOpen, localInvestor, log, staffOf } from '../core/queries.js';
-import { pay, spend } from '../core/ledger.js';
-import { unitCost } from './pricing.js';
+import { decide, freeHomes, isOpen, log, staffOf } from '../core/queries.js';
+import { pay } from '../core/ledger.js';
 import { changeQuality, closeBusiness, openBusiness } from './business.js';
-import { findLot, graphPosition, placeBuilding } from '../world/space.js';
+import { buildHomeBuilding } from './developers.js';
 
 export const actions = {
   /**
@@ -170,46 +169,10 @@ export const actions = {
    * @returns {Home|undefined} the new building, or undefined if there's no land left
    */
   housing(town, quality = 'standard', homeType = 'smallFlats') {
-    const typeEntry = HOME_TYPES[homeType];
-    if (!typeEntry) {
-      throw new Error(`"${homeType}" isn't a home type (a home file in config/buildings)`);
-    }
-    const spot = findLot(town, typeEntry.footprint);
-    if (!spot) {
-      log(town, `There’s no room left for new ${typeEntry.label.toLowerCase()}.`, 'warn');
-      return;
-    }
-    town.homeBuildings = (town.homeBuildings || 0) + 1;
-    const cost = buildCost(quality, homeType);
-    const investor = localInvestor(town, cost * SETTINGS.housingAction.investorWealthMultiple);
-    const place = graphPosition(town, spot.x, spot.y, typeEntry.footprint);
-    const building = newHome(town, {
-      name: 'New ' + typeEntry.label.toLowerCase() + ' ' + town.homeBuildings,
-      homeType,
-      x: place.x,
-      y: place.y,
-      tenure: 'rent',
-      built: quality,
-      condition: 1,
-    });
-    placeBuilding(town, building, spot.x, spot.y);
-    if (investor) {
-      building.landlord = investor.id;
-    } else {
-      building.landlord = 'world';
-    }
-    const rent = unitCost(town, building).total * (1 + building.profile.markup);
-    building.priceLogged = rent;
-    building.price = rent;
-    let homesText = `${typeEntry.homes} ${qualityLabel(quality)} homes`;
-    if (typeEntry.homes === 1) {
-      homesText = `one ${qualityLabel(quality)} home`;
-    }
-    if (investor) {
-      spend(town, investor, 'world', cost, 'construction');
-      log(town, `${investor.name} builds ${building.name}: ${homesText} for $${cost}, with a local landlord.`, 'good');
-    } else {
-      log(town, `An outside developer builds ${building.name}: ${homesText}, rent paid out of town.`, 'good');
+    const building = buildHomeBuilding(town, homeType, quality, null, SETTINGS.housingAction.investorWealthMultiple);
+    if (!building) {
+      log(town, `There’s no room left for new ${HOME_TYPES[homeType].label.toLowerCase()}.`, 'warn');
+      return undefined;
     }
     return building;
   },

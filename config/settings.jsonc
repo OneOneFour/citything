@@ -172,12 +172,19 @@
     "fullHomesUnmet": 0.1
   },
 
-  // Kinds of business with opensBySelf in the catalogue open by themselves, only if someone could work there: more people
-  // out of work plus room for newcomers than jobs already open. Then: when nobody in town sells meals
-  // (noneChancePerDay: the most profitable kind and quality that sells them opens), when every business of a kind and
-  // quality keeps selling out on one of its lines (customers turned away above soldOutShare of what it can make) with a
-  // full crew (chancePerDay), or when a quality of a kind nobody runs looks profitable enough, its lines' expected
-  // profits summed (newQualityChancePerDay, a roll for each product; the most profitable opens).
+  // Kinds of business with opensBySelf in the catalogue open by themselves (economy/business.js), on a free lot of their
+  // own zone, and only if someone could work there: people out of work, empty homes and the homes developers could
+  // build, beyond the jobs already open. What the town wants (each want shown in the "What the town wants" panel):
+  //   - a must-meet need nobody sells anything for (food), once at least minHouseholds households are here or on their
+  //     way (one for each open job): the kind selling its cheapest form opens (a grocery), noneChancePerDay;
+  //   - every business of a kind and quality keeps selling out on one of its lines (customers turned away above
+  //     soldOutShare of what it can make) with a full crew: another opens, chancePerDay;
+  //   - every exporter of a kind and quality is fully staffed and exporting still pays enough (below): another opens,
+  //     chancePerDay;
+  //   - a quality of a kind nobody runs would make more than newQualityMinProfitShareOfWage × its wage a day, its lines'
+  //     expected profits summed: the most profitable opens, newQualityChancePerDay (a roll for each product).
+  // localInvestorWealthMultiple: a household with this multiple of the opening stake invests, otherwise an outside
+  // company does.
   "entry": {
     "noneChancePerDay": 0.97,
     "chancePerDay": 0.63,
@@ -185,7 +192,7 @@
     "newQualityChancePerDay": 0.39,
     "newQualityMinProfitShareOfWage": 0.25,
     "localInvestorWealthMultiple": 1.2,
-    "minHouseholds": 3
+    "minHouseholds": 1
   },
 
   // THE OUTSIDE WORLD's prices drift: each index moves randomly (noisePerDay: how far it wanders in a day) and is
@@ -202,6 +209,11 @@
 
   // the world events (and their debug triggers): a crash multiplies the timber price level, a spike the oil (energy) level
   "shocks": {"timberCrash": 0.35, "oilSpike": 2.5, "oilSpikeCap": 3},
+  // DEVELOPERS (economy/developers.js): while a job is open and every rented home is full, developers build the
+  // biggest home type a free residential lot fits, at most mostPerCheckIn buildings a check-in, built to quality, to
+  // let. A local household with investorWealthMultiple × the building's value pays and is the landlord; otherwise an
+  // outside developer pays and the rent leaves town.
+  "developers": {"mostPerCheckIn": 1, "quality": "standard", "investorWealthMultiple": 1.2},
   // Build homes (a debug action): the player picks a home type (a home file in config/buildings) and a quality, costing
   // its build cost. A local investor pays (and becomes the landlord) if they have this multiple of the cost.
   "housingAction": {"investorWealthMultiple": 1.2},

@@ -203,8 +203,6 @@ export const SHOP_GOODS = goodsOf(SHOP_NEEDS);
 // for another, so each has rivals
 export const STAPLE_GOODS = goodsOf(SHOP_NEEDS.filter(need => need.mustMeet));
 
-// staple goods that can't be imported (meals): when nobody in town sells one, someone soon steps in
-export const NEEDED_LOCAL_GOODS = STAPLE_GOODS.filter(isLocalOnly);
 
 /**
  * The goods a household can buy towards a need, for display: each good's label in lower case, joined with "or".
