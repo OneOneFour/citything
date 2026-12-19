@@ -267,6 +267,33 @@ function checkOverchargingWarning() {
 }
 
 /**
+ * Rule (hiring, stage 3e): a power plant on a grid with a transformer (it can trade outside) that keeps turning the town
+ * away can afford another worker at the town's price: what it can afford is valued at what the town pays it, not at
+ * the export price.
+ *
+ * @returns {void}
+ */
+function checkUtilityAffordsAtTownPrice() {
+  const town = settledTown();
+  const plant = lineMaking(town, 'power');
+  check(C.tradesOutside(town, plant), 'set-up: Riverside\'s power plant can trade through a transformer');
+  C.setPrice(town, plant);
+  plant.price = plant.cost.total * 2;
+  plant.days = 50;
+  plant.servedEMA = plant.capDay;
+  plant.exportEMA = 0;
+  plant.askedEMA = plant.capDay * 2;
+  const workers = C.staffOf(town, plant).length + 1;
+  const afford = C.affordableWage(town, plant, workers);
+  const perWorker = (plant.eff || plant.speed || 1) / C.recipeOf(plant).labour;
+  const canMake = Math.min(plant.profile.maxOutput, workers * perWorker);
+  const sells = Math.min(canMake, C.townDemand(plant));
+  const nonLabour = plant.cost.total - (plant.cost.parts.labour || 0);
+  const expected = (plant.price - nonLabour) * sells / workers * (1 - C.SETTINGS.wages.keepShare);
+  check(same(afford, expected), `a utility should value another worker at the town's price: $${afford.toFixed(2)}, expected $${expected.toFixed(2)}`);
+}
+
+/**
  * Rule (closing): a business closes when its money is gone (cash and the inputs it holds) and it has lost money on
  * average over the last closing.lossDays, having been open that long; with money in hand, or making money, or too new,
  * it doesn't. Its card says why, in numbers that match its figures.
@@ -452,6 +479,10 @@ function checkExportRule() {
   const farm = lineMaking(town, 'produce');
   farm.cost = null;
   C.setUnits(farm.outputStock, 'produce', farm.quality, 100);
+  // the gateway has room today, whatever the town has shipped so far
+  for (const gateway of town.gateways) {
+    gateway.spacesUsed = 0;
+  }
   const shipped = C.exportLeftover(town, farm);
   check(shipped.length === 1 && shipped[0].units === 100 && C.currentStock(farm) === 0, 'an exporter should export its unsold stock');
   town.gateways[0].spacesUsed = town.gateways[0].trucksPerDay * C.WORLD.truckSpaces;
@@ -547,6 +578,7 @@ checkPriceRule();
 checkPlansForEveryoneWhoAsked();
 checkSpeedRule();
 checkOverchargingWarning();
+checkUtilityAffordsAtTownPrice();
 checkPartUnitsCarryOver();
 checkClosingRule();
 checkSoldOutSendsToNext();
@@ -561,4 +593,4 @@ if (failures) {
   console.log(`${failures} of ${checks} rule checks failed`);
   process.exit(1);
 }
-console.log(`OK: ${checks} rule checks: part-made units carry over; the wage rule raises while a job stays open, cuts while losing money only while someone is out of work, and never goes under the outside wage; the price rule goes up when sold out and down when under-used, never below cost; a line plans for everyone who asked, without counting as sold out; staff work at 50–125% speed by wellbeing, and speed divides labour only; a private utility over 2× its cost is warned about; only a business in debt can close; a sold-out seller sends the buyer on and counts them; upkeep, outside owners and repairs follow the home rules; newcomers need an open job and a free home; exporters export what's left as far as the trucks allow; inputs are topped up to the stock target; lateness and unreachable places work.`);
+console.log(`OK: ${checks} rule checks: part-made units carry over; the wage rule raises while a job stays open, cuts while losing money only while someone is out of work, and never goes under the outside wage; the price rule goes up when sold out and down when under-used, never below cost; a line plans for everyone who asked, without counting as sold out; staff work at 50–125% speed by wellbeing, and speed divides labour only; a private utility over 2× its cost is warned about; a sold-out utility values another worker at the town's price; only a business in debt can close; a sold-out seller sends the buyer on and counts them; upkeep, outside owners and repairs follow the home rules; newcomers need an open job and a free home; exporters export what's left as far as the trucks allow; inputs are topped up to the stock target; lateness and unreachable places work.`);

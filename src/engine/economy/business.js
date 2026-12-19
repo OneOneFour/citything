@@ -188,6 +188,8 @@ export function roundForText(x) {
 /**
  * The most a production line will pay each worker: (1 − keepShare) of what each brings in, so it keeps a margin for bad
  * days. What they bring in = what it expects to sell a round × its margin before wages, shared over the staff it wants.
+ * An exporter expects to sell all it makes at the export price; anything else (power and water included) what its
+ * customers in town want, at its own price.
  * An exporter can sell everything they make (at the export price). A line selling in town sells only what its
  * customers want (served + sold out); a new one goes by the demand it expected when it opened until it has
  * averagingDays of its own figures.
@@ -207,7 +209,10 @@ export function affordableWage(town, line, workerCount) {
   const canMake = Math.min(line.profile.maxOutput, workers * perWorker);
   let sells;
   let price = line.price;
-  if (isExporter(line) && tradesOutside(town, line)) {
+  // an exporter sells all it makes at the gateway; a power plant or water works sells to the town first, at the town's
+  // price (stage 3e: valued at the export price, a sold-out plant on a grid with a transformer could never afford to
+  // hire, with 195 a day turned away)
+  if (isExporter(line) && !isUtility(line) && tradesOutside(town, line)) {
     sells = canMake;
     price = Math.min(line.price, exportPrice(town, productOf(line), line.quality) ?? line.price);
   } else {
