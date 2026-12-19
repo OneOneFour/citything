@@ -6,7 +6,7 @@
 // frame (noteBuildings). Buildings that already stand when a town is created or loaded count as finished. The card
 // says when the page saw a building go up ("Built today at 14:20").
 
-import { buildings } from '../engine/index.js';
+import { buildings, transformers } from '../engine/index.js';
 import { app } from './state.js';
 import { clockText } from './street-view.js';
 
@@ -35,7 +35,8 @@ export function noteBuildings() {
   if (!town) {
     return;
   }
-  const list = buildings(town);
+  // the town's transformers (stage 3c) are built by the player and go up like any other building
+  const list = buildings(town).concat(transformers(town));
   if (sightings.town !== town) {
     sightings.town = town;
     sightings.firstSeen = new Map();

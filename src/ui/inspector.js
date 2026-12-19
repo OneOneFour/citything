@@ -1,9 +1,9 @@
 // inspector.js: The inspector's views, as HTML: a business (its money, then one block per production line, and who is
 // inside now), a household (its people and their stops today), a person (where they are going and why, their stops
-// today and their wants), a home and the outside world. Every view has the same shape: name → one subtitle line →
-// tabs (tabs.js), the first an Overview of key numbers → one status sentence → recent decisions, the others the
-// details. A view with only one natural section (a closed business, the outside world) has no tabs. The floating card
-// (card.js) shows them.
+// today and their wants), a home, a transformer (stage 3c) and the outside world. Every view has the same shape: name →
+// one subtitle line → tabs (tabs.js), the first an Overview of key numbers → one status sentence → recent decisions,
+// the others the details. A view with only one natural section (a closed business, a transformer, the outside world)
+// has no tabs. The floating card (card.js) shows them.
 //
 // There is one kind of day, the street clock's, and every amount is per day. The economy takes stock four times a day
 // (a check-in: a "round" in the code), so the views show averages a day (the ...EMA figures), yesterday's totals (a
@@ -20,7 +20,7 @@ import {
   membersOf, outOfWorkCount, productOf, qualityIndex, recipeOf, repairCost, residentOf, residentsOf, staffOf,
   staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth, isMaterial,
   isUtility, lateness, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
-  businessWhy,
+  businessWhy, gridCapacity, gridOf, supplyADay, transformerCapacity, transformers,
 } from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
 import {
@@ -34,6 +34,7 @@ import { bindTabs, tabbedCard } from './tabs.js';
 import { sparklineSvg } from './sparkline.js';
 import { builtText } from './construction.js';
 import { clockText, doingText, insidePlaceNow, placeName, positionOfPerson, stayText } from './street-view.js';
+import { businessProblems, homeProblems, householdProblems, ownerIds, transformerIdleText } from './problems.js';
 
 // a worker is "new" for this many days after starting
 const NEW_FOR_DAYS = 1;
@@ -54,6 +55,23 @@ function cutOffWarning(building) {
     return '';
   }
   return statusLine('bad', 'Cut off: no road leads from here to the road out, so nobody can get here and nothing is delivered.');
+}
+
+/**
+ * The lines that say why a building wears a badge on the map (problems.js), each with its badge's icon, in red (amber
+ * for out of work).
+ *
+ * @param {Array<{key: string, icon: string, text: string}>} problems - the building's or household's problems
+ * @returns {string} the HTML, or '' with none
+ */
+function problemLines(problems) {
+  return problems.map(function (problem) {
+    let tone = 'bad';
+    if (problem.key === 'work') {
+      tone = 'warn';
+    }
+    return statusLine(tone, `${problem.icon} ${problem.text}`);
+  }).join('');
 }
 
 /**
@@ -614,7 +632,7 @@ function businessOverview(business) {
   if (businessWhy(town, business).startsWith('Cut off')) {
     cutOff = '';
   }
-  return businessWhyLine(business) + keyNumbers + cutOff + statusLine(tone, text) + statuses + '<h3>Recent decisions</h3>' + decisions + debugButtons(business);
+  return businessWhyLine(business) + keyNumbers + cutOff + problemLines(businessProblems(town, business)) + statusLine(tone, text) + statuses + '<h3>Recent decisions</h3>' + decisions + debugButtons(business);
 }
 
 /**
@@ -2178,7 +2196,7 @@ function renderHousehold(household) {
       label: 'Overview',
       render: function () {
         const decisions = decisionList(household, 6) || '<p class="facts">None yet.</p>';
-        return keyNumbers + statusLine(tone, text) + facts([wentWithoutText(household)]) + basicNeedBars(household, basics) + '<h3>Recent decisions</h3>' + decisions;
+        return keyNumbers + problemLines(householdProblems(town, household)) + statusLine(tone, text) + facts([wentWithoutText(household)]) + basicNeedBars(household, basics) + '<h3>Recent decisions</h3>' + decisions;
       },
     },
     {
@@ -2394,7 +2412,7 @@ function renderHome(home) {
       key: 'overview',
       label: 'Overview',
       render: function () {
-        return keyNumbers + cutOffWarning(home) + statusLine(tone, `${occupancyText} ${text}`.trim()) + (decisionList(home) || '<p class="facts">No decisions yet.</p>');
+        return keyNumbers + cutOffWarning(home) + problemLines(homeProblems(town, home, ownerIds(town))) + statusLine(tone, `${occupancyText} ${text}`.trim()) + (decisionList(home) || '<p class="facts">No decisions yet.</p>');
       },
     },
     {
@@ -2412,6 +2430,134 @@ function renderHome(home) {
       },
     },
   ]);
+}
+
+// ----- Transformers ----------------------------------------------------------------------------------------------------
+// A transformer is the town's link to the outside power grid (stage 3c, engine economy/grid.js): the town owns it, it
+// brings power in (and lets the town's surplus out) up to its capacity a day, and later ones need operators, town jobs
+// paid from the fund.
+
+/**
+ * A transformer's status sentence: what it brings now and why, when that's less than its capacity.
+ *
+ * @param {object} transformer - the transformer node
+ * @returns {Array<string>} [tone, text]
+ */
+function transformerStatus(transformer) {
+  const town = app.town;
+  const bringing = transformerCapacity(town, transformer);
+  if (bringing <= 0) {
+    return ['bad', transformerIdleText(town, transformer)];
+  }
+  if (bringing < transformer.capacity - 1e-9) {
+    const staffed = staffOf(town, transformer.lines[0]).length;
+    return ['warn', `Brings ${shortNumber(bringing)} of its ${transformer.capacity} power a day: ${staffed} of its ${transformer.jobs} operators are at work, and it brings that share of its capacity.`];
+  }
+  let staffText = 'no staff needed';
+  if (transformer.jobs === 1) {
+    staffText = 'its operator at work';
+  } else if (transformer.jobs) {
+    staffText = `all ${transformer.jobs} of its operators at work`;
+  }
+  return ['good', `Brings up to ${transformer.capacity} power a day from outside; ${staffText}.`];
+}
+
+/**
+ * A transformer's operators: who they are (each a link) and their wage, or the open jobs.
+ *
+ * @param {object} transformer - the transformer node
+ * @returns {string} the HTML, or '' for one that needs no staff
+ */
+function operatorsBlock(transformer) {
+  if (!transformer.jobs || !transformer.lines.length) {
+    return '';
+  }
+  const town = app.town;
+  const line = transformer.lines[0];
+  const staff = staffOf(town, line);
+  const lines = [];
+  if (staff.length) {
+    lines.push(`At work: ${staff.map(person => link(person.id)).join(', ')}.`);
+  }
+  const open = transformer.jobs - staff.length;
+  if (open > 0) {
+    lines.push(`${open} job${open === 1 ? '' : 's'} open at ${money(line.wage)} a day.`);
+  }
+  lines.push(`Operators are town jobs: their wage, ${money(line.wage)} a day each, is paid from the town fund.`);
+  return `<h3>Operators <small class="muted">${staff.length} of ${transformer.jobs}</small></h3>` + facts(lines);
+}
+
+/**
+ * The town's grid today, as a transformer's card shows it: how much of the transformers' capacity is used today
+ * (imports and exports together), and the town's share of power.
+ *
+ * @returns {string} the HTML
+ */
+function townGridFacts() {
+  const town = app.town;
+  const grid = gridOf(town);
+  const capacity = gridCapacity(town);
+  const standing = transformers(town).length;
+  let count = `its ${standing} transformers`;
+  if (standing === 1) {
+    count = 'its 1 transformer';
+  }
+  const share = grid.share.power || 0;
+  const asked = grid.askedYesterday.power || 0;
+  let shareText = `Today the town can supply about ${percentText(share)} of the power asked for (worked out at midnight from the ${shortNumber(asked)} asked yesterday).`;
+  const supply = supplyADay(town, 'power');
+  if (share < 1 && asked > 0 && supply / asked > share + 0.005) {
+    // a transformer or plant added since midnight counts from the next midnight
+    shareText += ` With what it can supply now (${shortNumber(supply)} a day), that would be ${percentText(Math.min(1, supply / asked))} from midnight.`;
+  }
+  return facts([
+    `${shortNumber(grid.usedToday)} of ${shortNumber(capacity)} power used today through ${count}, imports and exports together. The allowance starts again at midnight.`,
+    shareText,
+  ]);
+}
+
+/**
+ * The view of a transformer: its tier, its capacity and what it brings now, its operators, its upkeep, and the town's
+ * grid today.
+ *
+ * @param {object} transformer - the transformer node
+ * @returns {string} the HTML
+ */
+function renderTransformer(transformer) {
+  const town = app.town;
+  const bringing = transformerCapacity(town, transformer);
+  let tierText = 'the town’s first';
+  if (transformer.tier !== 1) {
+    tierText = `the town’s number ${transformer.tier}`;
+  }
+  let header = `<h2><span class="em">${transformer.emoji}</span>${transformer.name}</h2>`;
+  header += `<p class="sub">The link to the outside power grid · ${tierText} · owned by the town</p>`;
+  header += builtLine(transformer);
+  let bringingTone = 'good';
+  if (bringing <= 0) {
+    bringingTone = 'bad';
+  } else if (bringing < transformer.capacity - 1e-9) {
+    bringingTone = 'warn';
+  }
+  let operatorsTile = ['none', 'staff needed'];
+  if (transformer.jobs) {
+    const staffed = staffOf(town, transformer.lines[0]).length;
+    let tone = '';
+    if (staffed < transformer.jobs) {
+      tone = 'bad';
+    }
+    operatorsTile = [`${staffed}/${transformer.jobs}`, 'operators', tone];
+  }
+  const keyNumbers = tiles([
+    [shortNumber(bringing), 'brings a day', bringingTone],
+    [String(transformer.capacity), 'capacity a day'],
+    operatorsTile,
+    [priceText(transformer.upkeep), 'upkeep a day'],
+  ]);
+  const [tone, text] = transformerStatus(transformer);
+  const upkeep = `Upkeep ${priceText(transformer.upkeep)} a day, paid from the town fund to the outside world. Taking it down costs nothing, and takes its capacity away.`;
+  const decisions = decisionList(transformer) || '<p class="facts">None yet.</p>';
+  return header + keyNumbers + statusLine(tone, text) + operatorsBlock(transformer) + '<h3>The grid today</h3>' + townGridFacts() + facts([upkeep]) + '<h3>Recent decisions</h3>' + decisions;
 }
 
 // ----- The outside world -----------------------------------------------------------------------------------------------
@@ -2492,7 +2638,7 @@ function renderWorldNode(world) {
 /**
  * The view for any node.
  *
- * @param {object} node - a business, household, person, home or the outside world
+ * @param {object} node - a business, household, person, home, transformer or the outside world
  * @returns {string} the HTML
  */
 export function inspectorHtml(node) {
@@ -2507,6 +2653,9 @@ export function inspectorHtml(node) {
   }
   if (node.kind === 'residence') {
     return renderHome(node);
+  }
+  if (node.kind === 'civic') {
+    return renderTransformer(node);
   }
   return renderWorldNode(node);
 }

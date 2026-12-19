@@ -769,7 +769,8 @@ function initFindTool() {
 }
 
 /**
- * Fills the "Find" list: businesses, homes, households and the outside world, in groups.
+ * Fills the "Find" list: businesses, homes, the town's own buildings (transformers), households and the outside world,
+ * in groups.
  *
  * @returns {void}
  */
@@ -778,6 +779,7 @@ export function syncFind() {
   const groups = [
     { label: 'Businesses', test: node => node.kind === 'firm' },
     { label: 'Homes', test: node => node.kind === 'residence' },
+    { label: 'The town’s buildings', test: node => node.kind === 'civic' },
     { label: 'Households', test: node => node.kind === 'household' },
     { label: 'Outside', test: node => node.kind === 'world' },
   ];

@@ -1,13 +1,16 @@
-// build-mode.js: Build mode on the page (stage 3): the player drafts roads, road removals and demolitions as ghosts on
-// the map, sees the bill, and presses Build. Opening the Build tool pauses the town (main.js runs nothing while
-// app.buildMode is set) and leaving it lets the town run on. The draft is plain data (engine world/draft.js): a list of
-// items, {kind: 'addRoad' | 'removeRoad', x, y} or {kind: 'demolish', buildingId}. The bill and each item's problem
-// come from the engine's estimateDraft, worked out again after every change; Build calls commitDraft.
+// build-mode.js: Build mode on the page (stage 3): the player drafts roads, road removals, transformers and
+// demolitions as ghosts on the map, sees the bill, and presses Build. Opening the Build tool pauses the town (main.js
+// runs nothing while app.buildMode is set) and leaving it lets the town run on. The draft is plain data (engine
+// world/draft.js): a list of items, {kind: 'addRoad' | 'removeRoad' | 'transformer', x, y} or {kind: 'demolish',
+// buildingId}. The bill and each item's problem come from the engine's estimateDraft, worked out again after every
+// change; Build calls commitDraft.
 //
 // The tools, each a map tool (map.js setMapTool) while chosen:
 //   road         click a tile, or drag a straight line, to lay new road (existing road on the way is skipped); click
 //                a drafted new road to take it out of the draft
 //   remove road  the same, to take up existing road; over a drafted new road it takes that out of the draft
+//   transformer  click a tile to draft a transformer with the top-left tile of its lot there (stage 3c: the town's link
+//                to the outside power grid; each one dearer than the last); click a drafted one to take it out
 //   bulldozer    click a building to mark it for demolition; click it again to unmark it
 //   move         drag a drafted road tile (new or to be taken up) to another tile
 //   eraser       drag a rectangle: every drafted item inside it leaves the draft
@@ -16,11 +19,14 @@
 // The draft stays while build mode is closed and the town runs on, and is checked afresh against the town when build
 // mode opens again; a new game starts a new draft. Zoning is not here: it is a live tool (zone-tool.js).
 
-import { buildingAt, buildingValue, commitDraft, estimateDraft, newDraft, tileAt } from '../engine/index.js';
+import {
+  CIVIC_TYPES, buildingAt, commitDraft, estimateDraft, estimateItem, lotProblem, newDraft, tileAt, transformerTier,
+  transformers,
+} from '../engine/index.js';
 import { app } from './state.js';
 import { closeFlyout, onFlyout } from './controls.js';
 import { setMapTool } from './map.js';
-import { money, priceText } from './format.js';
+import { money, plural, priceText } from './format.js';
 import { setHtml } from './panels.js';
 
 // how many names a consequence lists before "and N more"
@@ -32,7 +38,8 @@ const PROBLEMS_SHOWN = 4;
 const TOOL_HINTS = {
   road: 'Click a tile, or drag a straight line, to draft new road. Click a drafted road to take it out again.',
   removeRoad: 'Click or drag along existing road to draft taking it up. Buildings that lose their only way out are listed below.',
-  bulldoze: 'Click a building to mark it for demolition (it costs what the building is worth, paid to its owner). Click it again to unmark it.',
+  transformer: 'Click a tile to draft a transformer: its 2×2 lot runs right and down from there and needs a road beside it. It brings power in from outside, and lets the town’s surplus out. Click a drafted one to take it out.',
+  bulldoze: 'Click a building to mark it for demolition (it costs what the building is worth, paid to its owner; the town’s own transformers cost nothing to take down). Click it again to unmark it.',
   move: 'Drag a drafted road tile to another tile.',
   erase: 'Drag a rectangle: every drafted item inside it leaves the draft.',
 };
@@ -44,7 +51,7 @@ const build = {
   undoStack: [],
   /** items lists undone, newest last, for redo */
   redoStack: [],
-  /** the chosen tool: 'road', 'removeRoad', 'bulldoze', 'move' or 'erase' */
+  /** the chosen tool: 'road', 'removeRoad', 'transformer', 'bulldoze', 'move' or 'erase' */
   tool: 'road',
   /** the bill for the draft as it is (estimateDraft), or null before build mode first opens */
   bill: null,
@@ -165,7 +172,7 @@ export function currentBill() {
 /**
  * Chooses a build tool and shows its hint.
  *
- * @param {string} tool - 'road', 'removeRoad', 'bulldoze', 'move' or 'erase'
+ * @param {string} tool - 'road', 'removeRoad', 'transformer', 'bulldoze', 'move' or 'erase'
  * @returns {void}
  */
 function chooseTool(tool) {
@@ -320,10 +327,43 @@ function commit() {
 function roadItemAt(items, x, y, kind) {
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index];
-    if (item.kind === 'demolish' || item.x !== x || item.y !== y) {
+    if ((item.kind !== 'addRoad' && item.kind !== 'removeRoad') || item.x !== x || item.y !== y) {
       continue;
     }
     if (!kind || item.kind === kind) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The lot a drafted transformer would stand on.
+ *
+ * @param {{x: number, y: number}} item - the transformer item (its top-left tile)
+ * @returns {{x: number, y: number, w: number, h: number}} the lot, in tiles
+ */
+function transformerLot(item) {
+  const [w, h] = CIVIC_TYPES.transformer.footprint;
+  return { x: item.x, y: item.y, w, h };
+}
+
+/**
+ * The index of the last drafted transformer whose lot covers a tile, or −1.
+ *
+ * @param {Array<object>} items - the draft's items
+ * @param {number} x - the tile's column
+ * @param {number} y - the tile's row
+ * @returns {number} the item's index, or −1
+ */
+function transformerItemAt(items, x, y) {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index];
+    if (item.kind !== 'transformer') {
+      continue;
+    }
+    const lot = transformerLot(item);
+    if (x >= lot.x && y >= lot.y && x < lot.x + lot.w && y < lot.y + lot.h) {
       return index;
     }
   }
@@ -478,6 +518,24 @@ function draftRemovals(tiles) {
 }
 
 /**
+ * The transformer tool's click: takes out a drafted transformer whose lot covers the tile, or drafts a new one with
+ * the top-left tile of its lot there (shown in red with the reason if it can't go there).
+ *
+ * @param {{x: number, y: number}} tile - the tile clicked
+ * @returns {void}
+ */
+function toggleTransformer(tile) {
+  const items = copyItems(build.draft.items);
+  const drafted = transformerItemAt(items, tile.x, tile.y);
+  if (drafted >= 0) {
+    items.splice(drafted, 1);
+  } else {
+    items.push({ kind: 'transformer', x: tile.x, y: tile.y });
+  }
+  changeDraft(items);
+}
+
+/**
  * The bulldozer's click: marks a building for demolition, or unmarks one already marked.
  *
  * @param {string} buildingId - the building's id
@@ -495,8 +553,8 @@ function toggleDemolition(buildingId) {
 }
 
 /**
- * The eraser's release: every drafted item inside a rectangle leaves the draft (a demolition if any tile of its
- * building is inside).
+ * The eraser's release: every drafted item inside a rectangle leaves the draft (a demolition or a transformer if any
+ * tile of its lot is inside).
  *
  * @param {{x: number, y: number, w: number, h: number}} rectangle - in tiles
  * @returns {void}
@@ -513,10 +571,15 @@ function eraseInside(rectangle) {
     return x >= rectangle.x && y >= rectangle.y && x < rectangle.x + rectangle.w && y < rectangle.y + rectangle.h;
   }
   const kept = build.draft.items.filter(function (item) {
-    if (item.kind !== 'demolish') {
+    if (item.kind !== 'demolish' && item.kind !== 'transformer') {
       return !inside(item.x, item.y);
     }
-    const lot = lotOfBuilding(item.buildingId);
+    let lot = null;
+    if (item.kind === 'transformer') {
+      lot = transformerLot(item);
+    } else {
+      lot = lotOfBuilding(item.buildingId);
+    }
     if (!lot) {
       return true;
     }
@@ -541,7 +604,7 @@ function moveItem(index, tile) {
   if (!item || (item.x === tile.x && item.y === tile.y)) {
     return;
   }
-  if (roadItemAt(build.draft.items, tile.x, tile.y) >= 0) {
+  if (roadItemAt(build.draft.items, tile.x, tile.y) >= 0 || transformerItemAt(build.draft.items, tile.x, tile.y) >= 0) {
     // something is drafted there already
     return;
   }
@@ -608,6 +671,10 @@ const buildMapTool = {
       draftRoads(lineTiles(press.start, press.current));
     } else if (build.tool === 'removeRoad') {
       draftRemovals(lineTiles(press.start, press.current));
+    } else if (build.tool === 'transformer') {
+      if (press.start.x === tile.x && press.start.y === tile.y) {
+        toggleTransformer(tile);
+      }
     } else if (build.tool === 'bulldoze') {
       const building = buildingAt(app.town, tile.x, tile.y);
       if (press.buildingId && building && building.id === press.buildingId) {
@@ -634,7 +701,8 @@ const buildMapTool = {
 
 /**
  * What the pointer's label says over a tile in build mode: a drafted item's problem, or what it is and costs; with the
- * bulldozer over a building, what demolishing it would cost. Empty for the map's usual label.
+ * bulldozer over a building, what demolishing it would cost; with the transformer tool over empty land, what one there
+ * would cost and bring. Empty for the map's usual label.
  *
  * @param {{x: number, y: number}} tile - the tile
  * @returns {string} the text, or ''
@@ -653,8 +721,19 @@ function buildHoverText(tile) {
     }
     return 'Road to be taken up (drafted)';
   }
+  const transformerIndex = transformerItemAt(items, tile.x, tile.y);
+  if (transformerIndex >= 0) {
+    if (problems[transformerIndex]) {
+      return `Can't build a transformer here: ${problems[transformerIndex]}`;
+    }
+    const tier = draftedTiers()[transformerIndex];
+    return `Transformer (drafted): ${money(tier.cost)}, ${tierText(tier)}`;
+  }
   const building = buildingAt(app.town, tile.x, tile.y);
   if (!building || building.gone) {
+    if (build.tool === 'transformer') {
+      return transformerHereText(tile);
+    }
     return '';
   }
   const demolition = demolitionOf(items, building.id);
@@ -662,17 +741,91 @@ function buildHoverText(tile) {
     if (problems[demolition]) {
       return `Can't demolish ${building.name}: ${problems[demolition]}`;
     }
-    return `${building.name}: to be demolished for ${money(buildingValue(building))}`;
+    return `${building.name}: to be demolished for ${money(demolitionCost(building))}`;
   }
   if (build.tool === 'bulldoze') {
-    return `${building.name}: demolishing it costs ${money(buildingValue(building))}`;
+    if (building.kind === 'civic') {
+      return `${building.name}: the town owns it, so taking it down costs nothing`;
+    }
+    return `${building.name}: demolishing it costs ${money(demolitionCost(building))}`;
   }
   return '';
 }
 
 /**
- * What the map draws in build mode: the zone tints, every drafted item (red where it has a problem), and the line,
- * moved tile or eraser rectangle being dragged.
+ * What demolishing a building costs now (engine estimateItem: its value, paid to its owner; nothing for one the town
+ * owns).
+ *
+ * @param {object} building - a business, home or civic building
+ * @returns {number} $
+ */
+function demolitionCost(building) {
+  return estimateItem(app.town, { kind: 'demolish', buildingId: building.id }).cost;
+}
+
+/**
+ * The tier each drafted transformer would be built at, in the draft's order (as estimateDraft prices them: the
+ * town's transformers standing, then each one earlier in the draft that can be built); null for other items and for
+ * transformers that can't be built.
+ *
+ * @returns {Array<object|null>} one entry per item: {cost, capacity, jobs, upkeep} or null
+ */
+function draftedTiers() {
+  const problems = itemProblems();
+  let before = transformers(app.town).length;
+  return build.draft.items.map(function (item, index) {
+    if (item.kind !== 'transformer' || problems[index]) {
+      return null;
+    }
+    const tier = transformerTier(before);
+    before++;
+    return tier;
+  });
+}
+
+/**
+ * What a transformer tier brings, in plain words: "brings up to 100 power a day; no staff needed", or "brings up to
+ * 300 power a day; needs 1 operator (a town job paid from the fund)".
+ *
+ * @param {{capacity: number, jobs: number}} tier - the tier
+ * @returns {string} the text
+ */
+function tierText(tier) {
+  if (!tier.jobs) {
+    return `brings up to ${tier.capacity} power a day; no staff needed`;
+  }
+  let operators = `${tier.jobs} operators (town jobs paid from the fund)`;
+  if (tier.jobs === 1) {
+    operators = '1 operator (a town job paid from the fund)';
+  }
+  return `brings up to ${tier.capacity} power a day; needs ${operators}`;
+}
+
+/**
+ * The transformer tool's label over an empty tile: what a transformer there would cost and bring, or why it can't go
+ * there (on the town's map as it is, before the draft).
+ *
+ * @param {{x: number, y: number}} tile - the tile under the pointer
+ * @returns {string} the text
+ */
+function transformerHereText(tile) {
+  const problem = lotProblem(app.town, tile.x, tile.y, CIVIC_TYPES.transformer.footprint);
+  if (problem) {
+    return `Can't build a transformer here: ${problem}`;
+  }
+  let drafted = 0;
+  for (const tier of draftedTiers()) {
+    if (tier) {
+      drafted++;
+    }
+  }
+  const tier = transformerTier(transformers(app.town).length + drafted);
+  return `Transformer here: ${money(tier.cost)}, ${tierText(tier)}`;
+}
+
+/**
+ * What the map draws in build mode: the zone tints, every drafted item (red where it has a problem: roads, transformers
+ * and demolitions), and the line, moved tile or eraser rectangle being dragged.
  *
  * @returns {object} the scene (map.js setMapTool)
  */
@@ -682,11 +835,16 @@ function buildScene() {
   const press = build.press;
   const roads = [];
   const demolitions = [];
+  const ghosts = [];
   items.forEach(function (item, index) {
     if (press && build.tool === 'move' && press.movingIndex === index) {
       return;
     }
     const problem = problems[index] || null;
+    if (item.kind === 'transformer') {
+      ghosts.push({ lot: transformerLot(item), icon: CIVIC_TYPES.transformer.icon, problem });
+      return;
+    }
     if (item.kind === 'demolish') {
       const lot = lotOfBuilding(item.buildingId);
       if (lot) {
@@ -713,7 +871,7 @@ function buildScene() {
   } else if (press && build.tool === 'erase') {
     rectangle = Object.assign(rectangleBetween(press.start, press.current), { zone: 'none' });
   }
-  return { zoneTints: true, roads, demolitions, rectangle };
+  return { zoneTints: true, roads, demolitions, transformers: ghosts, rectangle };
 }
 
 // ----- The bill panel ---------------------------------------------------------------------------------------------------
@@ -767,11 +925,72 @@ function namesText(names) {
  * @returns {string} the HTML
  */
 function billRow(row) {
+  if (row.kind === 'transformer') {
+    let label = row.label;
+    if (row.count > 1) {
+      label = `${plural(row.label)} × ${row.count}`;
+    }
+    return `<tr><td>${label}</td><td class="num">${money(row.cost)}</td></tr>`;
+  }
   let word = 'tile';
   if (row.kind === 'demolish') {
     word = 'building';
   }
   return `<tr><td>${row.label}, ${countText(row.count, word)}</td><td class="num">${money(row.cost)}</td></tr>`;
+}
+
+/**
+ * A count in words as an ordinal: "1st", "2nd", "3rd", "4th", "11th", "22nd".
+ *
+ * @param {number} count - a whole number from 1
+ * @returns {string} the text
+ */
+function ordinal(count) {
+  const lastTwo = count % 100;
+  if (lastTwo >= 11 && lastTwo <= 13) {
+    return `${count}th`;
+  }
+  const last = count % 10;
+  if (last === 1) {
+    return `${count}st`;
+  }
+  if (last === 2) {
+    return `${count}nd`;
+  }
+  if (last === 3) {
+    return `${count}rd`;
+  }
+  return `${count}th`;
+}
+
+/**
+ * What the drafted transformers would bring, one line each, and their upkeep: "The town's 1st transformer, $500:
+ * brings up to 100 power a day; no staff needed."
+ *
+ * @returns {string} the HTML, or '' with no transformer that can be built in the draft
+ */
+function transformersHtml() {
+  const standing = transformers(app.town);
+  const lines = [];
+  let upkeepAdded = 0;
+  for (const tier of draftedTiers()) {
+    if (!tier) {
+      continue;
+    }
+    const number = standing.length + lines.length + 1;
+    lines.push(`<li>The town’s ${ordinal(number)} transformer, ${money(tier.cost)}: ${tierText(tier)}.</li>`);
+    upkeepAdded += tier.upkeep;
+  }
+  if (!lines.length) {
+    return '';
+  }
+  let upkeepNow = 0;
+  for (const transformer of standing) {
+    upkeepNow += transformer.upkeep;
+  }
+  let html = `<ul class="bill-list">${lines.join('')}</ul>`;
+  html += `<p class="facts">Transformers’ upkeep, from the fund: <b>${dailyText(upkeepNow)} a day</b> now → <b>${dailyText(upkeepNow + upkeepAdded)} a day</b> after. Power through them comes in, or goes out, up to their capacity a day.</p>`;
+  return html;
 }
 
 /**
@@ -834,6 +1053,8 @@ function problemsHtml(bill) {
     let what = 'New road';
     if (item.kind === 'removeRoad') {
       what = 'Taking up road';
+    } else if (item.kind === 'transformer') {
+      what = 'Transformer';
     } else if (item.kind === 'demolish') {
       const building = app.town.byId[item.buildingId];
       let name = 'a building';
@@ -898,6 +1119,7 @@ function renderBuildPanel() {
     html += '<tr><td class="none" colspan="2">Nothing in the draft can be built yet</td></tr>';
   }
   html += `<tr class="tot"><td>Total</td><td class="num">${money(bill.total)}</td></tr></table>`;
+  html += transformersHtml();
   html += `<p class="facts">Road upkeep: <b>${dailyText(bill.upkeepBefore)} a day</b> now → <b>${dailyText(bill.upkeepAfter)} a day</b> after</p>`;
   let fundAfterClass = '';
   if (bill.fundAfter < 0) {

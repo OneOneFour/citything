@@ -10,9 +10,12 @@
 // zone tints showing (the zone tool or the zones overlay), zoned land no lot could use for want of a road near enough
 // (zone-reach.js) is hatched red under the buildings. A building the page has just seen go up shows as a building site
 // for its first few street hours (construction.js), the finished building easing in over it.
+// The town's transformers (stage 3c, civic buildings the town owns) are drawn and clicked like any other building. A
+// building with a problem (problems.js: no power, no water, out of work, struggling) wears a small badge for each on
+// its top edge, drawn over the night tint so it reads at any hour.
 
 import {
-  ZONE_NAMES, buildingAt, buildings, households, minuteOfDay, qualityIndex, residentOf, tileAt, trucksAt,
+  ZONE_NAMES, buildingAt, buildings, households, minuteOfDay, qualityIndex, residentOf, tileAt, transformers, trucksAt,
 } from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
 import { EDGE_COLOR, edges, isVisible } from './relations.js';
@@ -23,6 +26,7 @@ import { doingText, placeName, positionOfPerson, positionsNow } from './street-v
 import { overlayMark, overlayShowsZones, unmeasuredAlpha } from './overlays.js';
 import { noRoadFlags } from './zone-reach.js';
 import { builtShare, constructionProgress, noteBuildings } from './construction.js';
+import { buildingProblems, ownerIds, problemKind } from './problems.js';
 
 // pixels per tile: the camera's zoom range
 const MIN_SCALE = 3;
@@ -40,6 +44,11 @@ const PAN_SECONDS = 0.35;
 const PEOPLE_FROM_SCALE = 4;
 // a building shows the count of people inside once its block is at least this many pixels across
 const INSIDE_BADGE_FROM_PIXELS = 34;
+// a problem badge's size on the screen, in pixels: it grows with the zoom between these, so it reads at village zoom
+// and doesn't swamp a house close up; a block smaller than BADGES_FROM_PIXELS shows none
+const BADGE_MIN_PIXELS = 16;
+const BADGE_MAX_PIXELS = 20;
+const BADGES_FROM_PIXELS = 6;
 // an overlay's number is drawn on a building once its block is at least this many pixels across
 const OVERLAY_LABEL_FROM_PIXELS = 22;
 // walkers and trucks keep to the right-hand side of the road, this far from its middle, in tiles
@@ -81,6 +90,11 @@ const view = {
   // the trucks drawn in the last frame, with where on the screen: [{truck, loaded, x, y, radius}]; and the one under the
   // pointer
   drawnTrucks: [],
+  // the problem badges drawn in the last frame: [{id, keys, all, x, y}] (keys: the problems.js keys shown, all: every
+  // one the building has; x and y the row's centre, in canvas pixels)
+  drawnBadges: [],
+  // the ids of the town's own buildings (transformers) drawn in the last frame
+  drawnCivic: [],
   hoverTruck: null,
   pan: null,
   framed: false,
@@ -600,8 +614,9 @@ export function tileClientPoint(x, y) {
  *   cancel()                               the press was taken over (a second finger, a cancelled touch)
  *   hoverText(tile)                        text for the pointer's label over a tile, or '' for the usual label
  *   scene()                                what to draw: {zoneTints: boolean, roads: [{x, y, remove, problem,
- *                                          pending}], demolitions: [{lot, problem}], rectangle: {x, y, w, h, zone}
- *                                          or null}; any of them may be left out
+ *                                          pending}], demolitions: [{lot, problem}], transformers: [{lot, icon,
+ *                                          problem}], rectangle: {x, y, w, h, zone} or null}; any of them may be
+ *                                          left out
  *
  * @param {object|null} tool - the tool, or null to close it
  * @returns {void}
@@ -788,12 +803,29 @@ export function drawMap() {
   const occupancy = occupancyByHome();
   const positions = positionsNow();
   const badges = [];
-  for (const building of buildings(town)) {
-    drawBuilding(building, related, occupancy, positions.inside, badges);
+  const owners = ownerIds(town);
+  const problemBadges = [];
+  view.drawnCivic = [];
+  for (const building of buildings(town).concat(transformers(town))) {
+    const block = drawBuilding(building, related, occupancy, positions.inside, badges);
+    if (!block) {
+      continue;
+    }
+    if (building.kind === 'civic') {
+      view.drawnCivic.push(building.id);
+    }
+    const problems = buildingProblems(town, building, owners);
+    if (problems.length) {
+      problemBadges.push({ building, block, problems });
+    }
   }
   drawNightTint();
   for (const badge of badges) {
     drawInsideBadge(badge.count, badge.block);
+  }
+  view.drawnBadges = [];
+  for (const entry of problemBadges) {
+    drawProblemBadges(entry);
   }
   drawTrucks();
   drawPeople(positions.walkers);
@@ -1024,6 +1056,29 @@ export function drawnTrucks() {
 }
 
 /**
+ * The problem badges drawn in the last frame, each building's row with where it is on the screen (for the smoke test
+ * and the browser console).
+ *
+ * @returns {Array<{id: string, keys: Array<string>, all: Array<string>, x: number, y: number}>} one entry per building
+ *   with badges: the keys of the badges shown and of all its problems; x and y in client pixels
+ */
+export function drawnBadges() {
+  const box = view.canvas.getBoundingClientRect();
+  return view.drawnBadges.map(function (drawn) {
+    return { id: drawn.id, keys: drawn.keys.slice(), all: drawn.all.slice(), x: box.left + drawn.x, y: box.top + drawn.y };
+  });
+}
+
+/**
+ * The ids of the town's own buildings (transformers) drawn in the last frame (for the smoke test and the console).
+ *
+ * @returns {Array<string>} their ids
+ */
+export function drawnCivic() {
+  return view.drawnCivic.slice();
+}
+
+/**
  * A tile column's left edge on the screen.
  *
  * @param {number} tileX - the column (may be fractional)
@@ -1233,7 +1288,8 @@ function isRuralBusiness(building) {
  * @param {Map<string, number>} inside - people inside each building now
  * @param {Array<{count: number, block: object}>} badges - where the counts of people inside go (drawn later, over the
  *   night tint)
- * @returns {void}
+ * @returns {{left: number, top: number, width: number, height: number}|null} its block on the screen, or null when it
+ *   is out of view
  */
 function drawBuilding(building, related, occupancy, inside, badges) {
   const context = view.context;
@@ -1245,7 +1301,7 @@ function drawBuilding(building, related, occupancy, inside, badges) {
   const lotWidth = lot.w * scale;
   const lotHeight = lot.h * scale;
   if (lotLeft > view.width || lotTop > view.height || lotLeft + lotWidth < 0 || lotTop + lotHeight < 0) {
-    return;
+    return null;
   }
   const closed = building.kind === 'firm' && !building.open;
   const overlay = overlayMark(building);
@@ -1285,6 +1341,9 @@ function drawBuilding(building, related, occupancy, inside, badges) {
   if (isHome) {
     context.fillStyle = colors['map-home'];
     edgeColor = colors['map-home-edge'];
+  } else if (building.kind === 'civic') {
+    // the town's own buildings: outlined in ink, so they stand apart from businesses
+    edgeColor = colors.ink;
   }
   context.beginPath();
   context.roundRect(left, top, width, height, radius);
@@ -1332,6 +1391,69 @@ function drawBuilding(building, related, occupancy, inside, badges) {
   if (count > 0) {
     badges.push({ count, block: { left, top, width, height } });
   }
+  return { left, top, width, height };
+}
+
+/**
+ * A building's problem badges (problems.js), in a row centred on its block's top edge: a round badge for each, in the
+ * panel colour with a red ring (amber for out of work) and the problem's icon, struck through for a utility gone
+ * without. As many as fit across the block (at least the first, the most pressing: the card lists them all), so
+ * neighbours' badges don't pile up. Drawn over the night tint. Notes where it drew them, for the smoke test
+ * (drawnBadges).
+ *
+ * @param {{building: object, block: object, problems: Array<{key: string}>}} entry - the building, its block on the
+ *   screen and its problems
+ * @returns {void}
+ */
+function drawProblemBadges(entry) {
+  const block = entry.block;
+  if (Math.min(block.width, block.height) < BADGES_FROM_PIXELS) {
+    return;
+  }
+  const context = view.context;
+  const colors = app.colors;
+  const size = Math.max(BADGE_MIN_PIXELS, Math.min(BADGE_MAX_PIXELS, view.camera.scale * 0.6));
+  const radius = size / 2;
+  const gap = 2;
+  const fits = Math.max(1, Math.floor((block.width + gap) / (size + gap)));
+  const shown = entry.problems.slice(0, fits);
+  const rowWidth = shown.length * size + (shown.length - 1) * gap;
+  const centreY = block.top + 1;
+  let centreX = block.left + block.width / 2 - rowWidth / 2 + radius;
+  context.save();
+  context.globalAlpha = 1;
+  for (const problem of shown) {
+    const kind = problemKind(problem.key);
+    let ring = colors.bad;
+    if (problem.key === 'work') {
+      ring = colors.warn;
+    }
+    context.beginPath();
+    context.arc(centreX, centreY, radius, 0, Math.PI * 2);
+    context.fillStyle = colors.panel;
+    context.fill();
+    context.lineWidth = Math.max(1.5, size * 0.1);
+    context.strokeStyle = ring;
+    context.stroke();
+    context.fillStyle = colors.text;
+    drawEmoji(context, kind.icon, centreX, centreY, size * 0.62);
+    if (kind.crossed) {
+      // struck through: gone without
+      const reach = radius * 0.62;
+      context.beginPath();
+      context.moveTo(centreX - reach, centreY - reach);
+      context.lineTo(centreX + reach, centreY + reach);
+      context.lineWidth = Math.max(1.5, size * 0.11);
+      context.strokeStyle = colors.bad;
+      context.stroke();
+    }
+    centreX += size + gap;
+  }
+  context.restore();
+  view.drawnBadges.push({
+    id: entry.building.id, keys: shown.map(problem => problem.key), all: entry.problems.map(problem => problem.key),
+    x: block.left + block.width / 2, y: centreY,
+  });
 }
 
 /**
@@ -1606,7 +1728,7 @@ function drawDecayMark(x, y, size) {
  */
 function showsNameUnder(building) {
   const scale = view.camera.scale;
-  if (building.kind === 'firm') {
+  if (building.kind === 'firm' || building.kind === 'civic') {
     return scale >= BUSINESS_NAMES_FROM_SCALE;
   }
   return building.cap > 1 && scale >= HOME_NAMES_FROM_SCALE;
@@ -2104,7 +2226,8 @@ function drawNoRoadHatch(range) {
 
 /**
  * Draws a map tool's scene over the town: drafted roads (new ones as pale road, ones to be taken up crossed out),
- * buildings marked for demolition (hatched), each in red if it has a problem, and the rectangle being painted.
+ * drafted transformers, buildings marked for demolition (hatched), each in red if it has a problem, and the rectangle
+ * being painted.
  *
  * @param {object} scene - the tool's scene (see setMapTool)
  * @returns {void}
@@ -2112,6 +2235,9 @@ function drawNoRoadHatch(range) {
 function drawToolScene(scene) {
   for (const road of scene.roads || []) {
     drawRoadGhost(road);
+  }
+  for (const transformer of scene.transformers || []) {
+    drawBuildingGhost(transformer);
   }
   for (const demolition of scene.demolitions || []) {
     drawDemolitionGhost(demolition);
@@ -2170,6 +2296,61 @@ function drawRoadGhost(road) {
     context.lineTo(left + scale - pad, top + scale - pad);
     context.moveTo(left + scale - pad, top + pad);
     context.lineTo(left + pad, top + scale - pad);
+    context.stroke();
+  }
+  context.restore();
+}
+
+/**
+ * A drafted building (a transformer): its lot as a pale block with a dashed outline and its icon, red and crossed out
+ * if it can't be built there.
+ *
+ * @param {{lot: {x: number, y: number, w: number, h: number}, icon: string, problem: (string|null)}} ghost - the lot
+ * @returns {void}
+ */
+function drawBuildingGhost(ghost) {
+  const context = view.context;
+  const colors = app.colors;
+  const scale = view.camera.scale;
+  const lot = ghost.lot;
+  const inset = Math.max(1, scale * 0.09);
+  const left = screenX(lot.x) + inset;
+  const top = screenY(lot.y) + inset;
+  const width = lot.w * scale - inset * 2;
+  const height = lot.h * scale - inset * 2;
+  const radius = Math.min(10, Math.min(width, height) * 0.2);
+  let edge = colors.ink;
+  let fill = colors['map-building'];
+  if (ghost.problem) {
+    edge = colors.bad;
+    fill = colors.bad;
+  }
+  context.save();
+  context.globalAlpha = 0.55;
+  context.fillStyle = fill;
+  context.beginPath();
+  context.roundRect(left, top, width, height, radius);
+  context.fill();
+  context.globalAlpha = 1;
+  context.strokeStyle = edge;
+  context.lineWidth = Math.max(1.5, Math.min(2.5, scale * 0.1));
+  context.setLineDash([Math.max(3, scale * 0.25), Math.max(2, scale * 0.18)]);
+  context.stroke();
+  context.setLineDash([]);
+  const iconSize = Math.min(40, Math.min(width, height) * 0.55);
+  if (iconSize >= 6) {
+    context.globalAlpha = 0.85;
+    context.fillStyle = colors.text;
+    drawEmoji(context, ghost.icon, left + width / 2, top + height / 2, iconSize);
+  }
+  if (ghost.problem) {
+    const pad = Math.min(width, height) * 0.2;
+    context.globalAlpha = 1;
+    context.beginPath();
+    context.moveTo(left + pad, top + pad);
+    context.lineTo(left + width - pad, top + height - pad);
+    context.moveTo(left + width - pad, top + pad);
+    context.lineTo(left + pad, top + height - pad);
     context.stroke();
   }
   context.restore();

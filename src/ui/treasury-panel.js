@@ -1,13 +1,16 @@
 // treasury-panel.js: The treasury tool (stage 3): the town fund now; yesterday's money in and out a day by what for;
 // road upkeep a day; the property tax rate, with a control to change it; and, when spending beats income, a plain line
 // saying why the fund is falling. The figures come from the engine's treasury.js. The top bar's "Town fund" opens it.
+// Its "Power and water" section (stage 3c, engine grid.js) shows the town's share of each today, what was asked
+// yesterday, the transformers' capacity and use today and their upkeep, and what would help.
 
 import {
-  SETTINGS, buildingValue, buildings, countRoadTiles, setTaxRate, taxRate, townFund, treasuryYesterday,
+  SETTINGS, buildingValue, buildings, countRoadTiles, gridCapacity, gridOf, linesMaking, setTaxRate, supplyADay, taxRate,
+  townFund, transformers, treasuryYesterday, whatHoldsTownBack,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { onFlyout, openTool } from './controls.js';
-import { money, priceText, tiles } from './format.js';
+import { money, percentText, priceText, shortNumber, tiles } from './format.js';
 import { setHtml } from './panels.js';
 
 // how much the − and + buttons change the tax rate by, in percent of value a day
@@ -20,6 +23,9 @@ const CATEGORY_LABELS = {
   'road building': 'Building roads',
   'road removal': 'Taking up roads',
   demolition: 'Demolition',
+  transformer: 'Building transformers',
+  'transformer upkeep': 'Transformer upkeep',
+  'town wages': 'Town jobs’ wages',
 };
 
 const hooks = {
@@ -175,8 +181,93 @@ function taxBase() {
 }
 
 /**
- * Draws the treasury's numbers (when its flyout is open): the fund, yesterday's money in and out, road upkeep, what
- * the tax rate brings in, and why the fund is falling. The rate box is left alone while it is being typed in.
+ * The tone of a share of what was asked that the town can supply: good when all, bad when none, warn between.
+ *
+ * @param {number} share - 0 to 1
+ * @returns {string} 'good', 'warn' or 'bad'
+ */
+function shareTone(share) {
+  if (share >= 1) {
+    return 'good';
+  }
+  if (share <= 0) {
+    return 'bad';
+  }
+  return 'warn';
+}
+
+/**
+ * The "Power and water" section: the town's share of each today, what was asked yesterday and what the town can supply
+ * in a day, the transformers' capacity and use today and their upkeep, and the first thing about power or water that's
+ * holding the town back (engine whatHoldsTownBack), or that everyone who asks gets them.
+ *
+ * @returns {string} the HTML
+ */
+function powerAndWaterHtml() {
+  const town = app.town;
+  const grid = gridOf(town);
+  const standing = transformers(town);
+  const capacity = gridCapacity(town);
+  let upkeep = 0;
+  for (const transformer of standing) {
+    upkeep += transformer.upkeep;
+  }
+  let html = '<h4>Power and water</h4>';
+  html += tiles([
+    [percentText(grid.share.power || 0), 'power share today', shareTone(grid.share.power || 0)],
+    [percentText(grid.share.water || 0), 'water share today', shareTone(grid.share.water || 0)],
+    [`${shortNumber(grid.usedToday)}/${shortNumber(capacity)}`, 'grid used today'],
+    [dailyText(upkeep), 'transformers’ upkeep a day'],
+  ]);
+  const lines = [];
+  const askedPower = grid.askedYesterday.power || 0;
+  const supplyPower = supplyADay(town, 'power');
+  lines.push(`Asked yesterday: <b>${shortNumber(grid.askedYesterday.power || 0)} power</b> and <b>${shortNumber(grid.askedYesterday.water || 0)} water</b>. The town can supply about ${shortNumber(supplyPower)} power a day and ${shortNumber(supplyADay(town, 'water'))} water; when it is short, what there is goes to those who ask at random.`);
+  if ((grid.share.power || 0) < 1 && askedPower > 0 && supplyPower / askedPower > (grid.share.power || 0) + 0.005) {
+    // today's share was worked out at midnight: what was built since counts from the next one
+    lines.push(`Today’s share was worked out at midnight. With what the town can supply now, it would be about <b>${percentText(Math.min(1, supplyPower / askedPower))}</b> of power from midnight.`);
+  }
+  if (standing.length) {
+    let count = `${standing.length} transformers bring`;
+    if (standing.length === 1) {
+      count = '1 transformer brings';
+    }
+    lines.push(`${count} up to <b>${shortNumber(capacity)} power a day</b> from outside (in and out together); ${shortNumber(grid.usedToday)} used today. Water never comes from outside.`);
+  } else {
+    lines.push('No transformer yet: no power comes from outside until one is built (Build). Water never comes from outside.');
+  }
+  html += lines.map(line => `<p class="facts">${line}</p>`).join('');
+  html += powerAndWaterHelp(standing.length);
+  return html;
+}
+
+/**
+ * What would help with power and water, as a status line: the first reason about them that's holding the town back
+ * (engine whatHoldsTownBack); else, with no transformer, building one; else, with no water works, zoning for one; else
+ * that everyone who asks gets them.
+ *
+ * @param {number} transformerCount - the town's transformers standing
+ * @returns {string} the HTML
+ */
+function powerAndWaterHelp(transformerCount) {
+  const town = app.town;
+  for (const reason of whatHoldsTownBack(town)) {
+    if (/power|water/i.test(reason)) {
+      return `<p class="status" style="--tone:var(--bad)"><b>What would help:</b> ${reason}.</p>`;
+    }
+  }
+  if (!transformerCount && !(gridOf(town).share.power > 0)) {
+    return '<p class="status" style="--tone:var(--warn)"><b>What would help:</b> build a transformer beside a road (Build), so power can come in from outside; a water works needs it.</p>';
+  }
+  if (!linesMaking(town, 'water').length) {
+    return '<p class="status" style="--tone:var(--warn)"><b>What would help:</b> zone industrial land beside a road for a water works (it needs power); water never comes from outside.</p>';
+  }
+  return '<p class="status" style="--tone:var(--good)">Everyone who asks for power and water gets them.</p>';
+}
+
+/**
+ * Draws the treasury's numbers (when its flyout is open): the fund, yesterday's money in and out, road upkeep, power
+ * and water, what the tax rate brings in, and why the fund is falling. The rate box is left alone while it is being typed in.
  *
  * @returns {void}
  */
@@ -217,6 +308,7 @@ export function renderTreasuryPanel() {
   html += `<tr class="tot"><td>Net</td><td class="num">${dailyText(yesterday.incomeTotal - yesterday.spendingTotal)}</td></tr>`;
   html += '</table>';
   html += `<p class="facts">${roadTiles} road tiles at ${priceText(SETTINGS.treasury.roadUpkeepPerTilePerDay)} a tile a day: road upkeep <b>${dailyText(upkeepNow)} a day</b>, paid to the outside world.</p>`;
+  html += powerAndWaterHtml();
   setHtml(element('#treasury-numbers'), html);
 
   const input = element('#tax-rate');

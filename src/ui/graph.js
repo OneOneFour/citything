@@ -7,7 +7,9 @@
 // the buttons) or drags to pan; "Fit" frames everything again. Tap a node to select it; a selected person shows as
 // their household.
 
-import { GOODS, hasWork, households, isRoadOut, productOf, qualityLabel, residentsOf, staffOf } from '../engine/index.js';
+import {
+  GOODS, hasWork, households, isRoadOut, productOf, qualityLabel, residentsOf, staffOf, transformerCapacity,
+} from '../engine/index.js';
 import { app } from './state.js';
 import { EDGE_COLOR, edges, isVisible, mapNode, relatedIds } from './relations.js';
 import { QUALITY_STYLE, BODY_FONT, drawEmoji, drawGoodBadge } from './canvas-kit.js';
@@ -966,9 +968,10 @@ function drawLabel(text, x, y, size, color) {
 }
 
 /**
- * The lines under a business's or home's name: what it charges and its staff, and a warning if something's wrong.
+ * The lines under a business's, home's or transformer's name: what it charges and its staff (a transformer: its
+ * capacity), and a warning if something's wrong.
  *
- * @param {object} node - a business, home or the outside world
+ * @param {object} node - a business, home, transformer or the outside world
  * @returns {{sub: string, warn: string}} the two lines ('' for none)
  */
 function nodeCaption(node) {
@@ -993,6 +996,12 @@ function nodeCaption(node) {
       warn = idle.map(line => `no ${plural(roleName(line))}`).join(', ');
     } else if (short) {
       warn = `short of ${short.limitBy}`;
+    }
+  }
+  if (node.kind === 'civic') {
+    sub = `up to ${node.capacity} power a day`;
+    if (transformerCapacity(town, node) <= 0) {
+      warn = 'brings no power';
     }
   }
   if (node.kind === 'residence') {
