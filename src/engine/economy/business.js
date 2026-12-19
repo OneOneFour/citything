@@ -958,6 +958,10 @@ function openWhereSoldOut(town, type, existing) {
  */
 function openMoreExporters(town, type, existing) {
   const entry = SETTINGS.entry;
+  if (existing.length && existing.every(business => business.lines.every(line => isUtility(line)))) {
+    openMoreUtilities(town, type, existing);
+    return;
+  }
   const exporters = existing.filter(business => business.lines.some(isExporter));
   const qualities = new Set(exporters.map(business => business.quality));
   for (const quality of qualities) {
@@ -974,6 +978,33 @@ function openMoreExporters(town, type, existing) {
       const why = `because the existing ones are fully staffed and exporting still pays: ${expectedSalesText(estimate)}`;
       wantAndMaybeOpen(town, type, quality, why, entry.chancePerDay, estimate);
     }
+  }
+}
+
+/**
+ * Power and water: another plant is wanted only when the town uses more than the existing ones can make (more than
+ * hiring.utilityFullAbove of their full capacity), never because exporting the surplus pays (stage 3b: Riverside had 4
+ * power plants by day 20 when it needed about 1.5).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} type - the kind of business ('power' or 'water')
+ * @param {Array<Business>} existing - the open businesses of that kind
+ * @returns {void}
+ */
+function openMoreUtilities(town, type, existing) {
+  const lineSetup = BUSINESS_TYPES[type].lines[0];
+  const good = RECIPES[lineSetup.recipe].makes;
+  let capacity = 0;
+  for (const business of existing) {
+    for (const line of business.lines) {
+      capacity += line.profile.maxOutput;
+    }
+  }
+  const used = town.svcDemand[good] || 0;
+  if (used > SETTINGS.hiring.utilityFullAbove * capacity) {
+    const why = `because the town uses about ${Math.round(used)} ${GOODS[good].unit}s of ${GOODS[good].label.toLowerCase()} ` +
+      `a day and its plants can make ${Math.round(capacity)}`;
+    wantAndMaybeOpen(town, type, null, why, SETTINGS.entry.chancePerDay);
   }
 }
 

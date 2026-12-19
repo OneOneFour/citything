@@ -181,7 +181,29 @@ function checkExportersFirst() {
   check(C.businesses(bare).length === 0, 'with only residential land, nothing opens');
 }
 
+/**
+ * Rule (power and water): another plant is wanted only when the town uses more than the existing ones can make, not
+ * because exporting the surplus pays.
+ *
+ * @returns {void}
+ */
+function checkUtilities() {
+  const town = C.createTown(5, 'riverside');
+  C.runRounds(town, 8);
+  const waterWorks = C.businesses(town).filter(business => business.open && business.type === 'water');
+  const capacity = waterWorks.reduce((total, business) => total + business.lines[0].profile.maxOutput, 0);
+  town.svcDemand.water = 0.5 * capacity;
+  C.startWants(town);
+  C.openNewBusinesses(town);
+  check(!town.wants.water, 'a town using half its water works\' capacity wants no more water works');
+  town.svcDemand.water = 2 * capacity;
+  C.startWants(town);
+  C.openNewBusinesses(town);
+  check(town.wants.water && /uses about/.test(town.wants.water.why), 'a town using more than its water works can make wants another');
+}
+
 checkQualityGate();
+checkUtilities();
 checkDevelopers();
 checkSettlers();
 checkCrewsAndEagerness();

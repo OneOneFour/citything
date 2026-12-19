@@ -80,15 +80,19 @@ function checkTownWhy() {
  */
 function checkConsidered() {
   const town = C.createTown(5, 'riverside');
-  C.runRounds(town, 40);
-  const considered = town.considered || {};
-  check(Object.keys(considered).length > 0, 'Riverside considers at least one kind that would not pay');
-  for (const key in considered) {
-    const entry = considered[key];
-    check(!(entry.profit > entry.needed), `${key}: considered only when its profit is short of what it needs`);
-    const neededText = '$' + Math.round(entry.needed);
-    check(entry.why.includes(neededText) && !/undefined|NaN/.test(entry.why), `${key}: its line names the numbers (${entry.why})`);
+  let seen = 0;
+  for (let checkIn = 0; checkIn < 160; checkIn++) {
+    C.runRound(town);
+    const considered = town.considered || {};
+    for (const key in considered) {
+      seen++;
+      const entry = considered[key];
+      check(!(entry.profit > entry.needed), `${key}: considered only when its profit is short of what it needs`);
+      const neededText = '$' + Math.round(entry.needed);
+      check(entry.why.includes(neededText) && !/undefined|NaN/.test(entry.why), `${key}: its line names the numbers (${entry.why})`);
+    }
   }
+  check(seen > 0, 'over 40 days Riverside considers at least one kind that would not pay');
 }
 
 checkBusinessWhy();
