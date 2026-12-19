@@ -1,15 +1,30 @@
 # Side task: restyle the page with rkui
 
-This is an optional task, not a numbered stage. Nothing else in `docs/plan-game-first.md` depends on it. Read that plan's sections 1 and 9 first (what the project is, how to run a piece of work, the house rules).
+**Changed on 19 Dec 2026** (after an independent review, and the owner's decision of that day):
+- **When:** after stage 3i, as one restyle pass over the whole page (owner, 19 Dec). It was a side experiment in parallel with any stage. Stage 3f rebuilds the cards, the top bar and the overlays in the same files this task restyles, and stages 3f, 3h and 3i add dials, sparklines and an offer stack; restyling beside them would mean doing it twice.
+- **Branch** from the latest accepted stage (stage 3i or later), not `game-first`. **Read first** now lists the hand-offs of stages 3f, 3h and 3i.
+- **Out of date:** the line counts under "How this project's page is built today", and the list of screens stage 3 removed, were written on 18 Dec. Re-check both when this task starts.
+- **The page's words** don't change in a restyle, and must keep following the owner's rules (below).
+
+This is an optional task, not a numbered stage. Nothing else in `docs/plan-game-first.md` depends on it.
+
+Read first:
+- `docs/plan-game-first.md`, sections 1 and 9 (what the project is, how to run a piece of work, the house rules).
+- The hand-off of stage 3f ("seeing the town": the rules for the page, the map icons, the top bar, the Overview tab, the Power and Water dials, `causesOf` and **Show me**).
+- The hand-offs of stage 3h ("the hourly clock": hourly bars, sparklines, the Power panel's chart and offer stack, wires and pulses) and stage 3i ("power and water, one grid each").
+- The hand-offs of any later stage that has merged by then (for example stage 7's level badges and Overview tabs for homes and households).
+
+**The page's words** (owner's rules, from stage 3f), which a restyle must not break: never "check-in" or "round" on the page (clock time: "last hour", "today", days); power in kW and water in litres, never percentages; "happiness", not "wellbeing"; staff as `1/1 (3 max)`. Every problem shown comes from stage 3f's `causesOf`, with its **Show me** button; restyle those, don't add new kinds of alert.
 
 **Goal.** Make the page look clean and consistent cheaply, by using the owner's own component library, rkui, for the page around the map (buttons, cards, tabs, tables, sliders, badges) instead of the hand-written CSS in `src/shell.html`. Possibly use its plots package for charts.
 
 **Not the goal.** No change to the simulation, to what any panel says, or to the map's drawing code beyond its colours.
 
-**When to do it.** The owner sees this as a side experiment to try in parallel, later: in its own git worktree and branch (`side-rkui` from `game-first`), any time after stage 1, alongside whichever stage is under way. Because it runs beside the stages:
-- Skip the screens stage 3 removes or may remove (the Economy graph tab, the Prices tab, "How it works", "All the numbers").
-- Start with step 1 on the building card and the top bar only, show the owner, and stop there if it doesn't read better.
-- It merges only when the owner says so, and after a stage has merged, not during one.
+**When to do it.** After stage 3i has merged, as one restyle pass over the whole page (owner, 19 Dec 2026), in its own branch (`side-rkui` from the latest accepted stage). Not in parallel with stages 3e–3i: stage 3f rebuilds the cards, the top bar and the overlays in `src/shell.html`, `card.js`, `inspector.js`, `panels.js` and `tabs.js`, and stages 3f, 3h and 3i add the Power and Water dials, hourly sparklines and the offer stack. So:
+- First list which screens exist after stage 3i. The 18 Dec list of screens stage 3 removes or may remove (the Economy graph tab, the Prices tab, "How it works", "All the numbers") is out of date: check each against the page as it is, and skip only what is really gone.
+- Start with step 1 on the building card's Overview tab and the top bar only, show the owner, and stop there if it doesn't read better.
+- Keep stage 3f's look rules as they are: a picture first, a number second, a sentence last; big numbers; the map's coloured status discs.
+- It merges only when the owner says so, and between stages, not during one. If stage 4's lab tab or a later stage is in progress, merge after it.
 - Keep what the owner asked for on the page (plan appendix, "The page"): tabbed cards, numbers first, the strong map mark for run-down homes, the Find tool and the colour key.
 
 ---
@@ -28,6 +43,8 @@ This is an optional task, not a numbered stage. Nothing else in `docs/plan-game-
 
 ## How this project's page is built today
 
+*Written 18 Dec 2026, before stages 3–3i. The line counts below are out of date (stages 3–3i add and remove a lot of page code); measure them again when this task starts.*
+
 - `src/shell.html` (579 lines) holds about 400 lines of hand-written CSS with its own colour tokens (`--paper`, `--ink`, `--map-land`, …), light and dark.
 - `src/ui/` is about 8,800 lines of plain JS that builds HTML itself; the largest file is `inspector.js` (3,126 lines), which stage 1 shrinks.
 - Charts are drawn on canvas by hand: `drawSparkline` and `renderChart` in `src/ui/panels.js`, and the graph tab in `src/ui/graph.js` (638 lines).
@@ -38,11 +55,11 @@ This is an optional task, not a numbered stage. Nothing else in `docs/plan-game-
 
 | Part of the page | Fit | Why |
 |---|---|---|
-| Top bar, tool palette, buttons, tabs, cards, tables, badges, tooltips, panels | Good | These are CSS classes; the page's own JS keeps building the HTML and only the class names change. About 400 lines of our CSS go away. |
+| Top bar, tool palette, buttons, tabs, cards (with stage 3f's Overview tab), tables, badges, tooltips, panels | Good | These are CSS classes; the page's own JS keeps building the HTML and only the class names change. About 400 lines of our CSS go away. |
 | Sliders, steppers, the theme switch (tax rates, speed, lever settings) | Good, with one care | The custom elements read their attributes once, when created; changing an attribute later does nothing. Our code must create the element once and listen to its events, not rebuild it on each refresh. |
 | The map canvas | Colours only | The map stays hand-drawn. Its colours come from `colors.js` so it matches the page and follows the theme. |
-| Charts and the graph tab | Costly | The plots package needs Vue and a `.vue` build step. See step 3. |
-| Household-level badges, alerts, the news list | Good | `rkui-badge`, `rkui-alert`, `rkui-chip` exist. |
+| Charts, the graph tab, and stages 3f–3i's dials, hourly sparklines and offer stack | Costly | The plots package needs Vue and a `.vue` build step. See step 3. These are canvas drawings; restyle their colours and fonts, as with the map. |
+| Household-level badges, status pills and why lines from `causesOf`, the news list | Good | `rkui-badge`, `rkui-alert`, `rkui-chip` exist. Use them for what `causesOf` returns; don't add a second warning path. |
 
 ## Questions to ask the owner before starting
 
