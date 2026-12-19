@@ -63,6 +63,8 @@
     },
     "outside": [127, 60]
    },
+   // buildings the town owns: a transformer, its link to the outside power grid (stage 3c)
+   "civic": [{"type": "transformer", "lot": [30, 58]}],
    "firms": [
     {"ref": "power",     "type": "power", "lot": [30, 61], "x": 0.3,  "y": 0.08, "cash": 2500, "owner": "world"},
     {"ref": "water",     "type": "water", "lot": [79, 56], "x": 0.5,  "y": 0.08, "cash": 2500, "owner": "household:3"},
@@ -164,6 +166,8 @@
     },
     "outside": [127, 60]
    },
+   // buildings the town owns: a transformer, its link to the outside power grid (stage 3c)
+   "civic": [{"type": "transformer", "lot": [21, 58]}],
    "firms": [
     {"ref": "power", "type": "power", "name": "Millbrook Power", "lot": [74, 61], "x": 0.8, "y": 0.5, "cash": 3000, "owner": "world"},
     {"ref": "water", "type": "water", "name": "Weir Water", "lot": [74, 56], "x": 0.8, "y": 0.4, "cash": 3000, "owner": "household:4"},

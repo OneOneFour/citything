@@ -220,9 +220,16 @@ export class Outside extends Entity {}
 /** The town's own fund (economy/treasury.js): property tax in, roads out. kind 'town', id 'town'. */
 export class TownFund extends Entity {}
 
+/**
+ * A building the town owns and the player places (stage 3c: a transformer, economy/grid.js). It stands on a lot like a
+ * business and may have a production line of town jobs (its operators), whose wages its till pays and the town fund
+ * covers. kind 'civic'; type names its file in config/buildings.
+ */
+export class Civic extends Entity {}
+
 /** The class for each kind of node. */
 export const ENTITY_CLASSES = {
-  person: Person, household: Household, firm: Business, residence: Home, world: Outside, town: TownFund,
+  person: Person, household: Household, firm: Business, residence: Home, world: Outside, town: TownFund, civic: Civic,
 };
 
 /**

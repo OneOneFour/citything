@@ -3,7 +3,7 @@
 // (economy.jsonc), with at least one tile of its edge next to a road. The starting towns' lots are laid out by hand in
 // town.jsonc; a new building takes the free lot of its zone nearest the town centre (findLot).
 
-import { BUSINESS_TYPES, HOME_TYPES } from '../core/config.js';
+import { BUSINESS_TYPES, CIVIC_TYPES, HOME_TYPES } from '../core/config.js';
 import { businesses, cachedQuery, residences } from '../core/queries.js';
 import { addZoneLayer, paintZone, wholeLotInZone, zoneCode } from './zones.js';
 
@@ -193,7 +193,8 @@ export function addRoadProblem(town, x, y) {
   }
   const id = map.buildingIds[y * map.width + x];
   if (id !== null) {
-    return `${town.byId[id].name} stands there`;
+    const other = town.byId[id];
+    return `${other ? other.name : 'something drafted'} stands there`;
   }
   return null;
 }
@@ -348,7 +349,10 @@ export function footprintOf(node) {
   if (node.kind === 'residence') {
     return HOME_TYPES[node.homeType].footprint;
   }
-  throw new Error(`Only businesses and homes have a footprint, not "${node.name}" (${node.kind})`);
+  if (node.kind === 'civic') {
+    return CIVIC_TYPES[node.type].footprint;
+  }
+  throw new Error(`Only businesses, homes and civic buildings have a footprint, not "${node.name}" (${node.kind})`);
 }
 
 /**
@@ -406,7 +410,9 @@ export function lotProblem(town, left, top, footprint, zone) {
         return `tile [${x}, ${y}] of its ${w}×${h} lot is ${TILE_NAMES[map.tiles[index]]}, not land`;
       }
       if (map.buildingIds[index] !== null) {
-        return `its ${w}×${h} lot overlaps ${town.byId[map.buildingIds[index]].name} at [${x}, ${y}]`;
+        const other = town.byId[map.buildingIds[index]];
+        const otherName = other ? other.name : 'something drafted';
+        return `its ${w}×${h} lot overlaps ${otherName} at [${x}, ${y}]`;
       }
     }
   }

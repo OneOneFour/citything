@@ -1,0 +1,21 @@
+// A transformer: the town's link to the outside power grid (stage 3c). The player places one in build mode on any
+// land beside a road; there is no grid link until the first is built. It brings power in (and lets the town's surplus
+// out) up to its capacity a day, imports and exports together. The town owns it: no property tax, nothing to an owner
+// when it is demolished.
+{
+  "label": "Transformer",
+  "footprint": [2, 2],
+  "icon": "🔌",
+  // each one by how many the town already has: the first is cheap and needs no staff; later ones cost more, on a rising
+  // scale, and need operators (town jobs, paid from the town fund) to run: a staffed one brings in its capacity × the
+  // share of its operators at work. The last tier is repeated for any after it. cost in $, capacity in power units a
+  // day, upkeep in $ a day.
+  "tiers": [
+    {"cost": 500,   "capacity": 100, "jobs": 0, "upkeep": 2},
+    {"cost": 2000,  "capacity": 300, "jobs": 1, "upkeep": 2},
+    {"cost": 8000,  "capacity": 300, "jobs": 2, "upkeep": 2},
+    {"cost": 32000, "capacity": 300, "jobs": 3, "upkeep": 2}
+  ],
+  // its operators' line: their role, their working hours and the wage the town pays
+  "operators": {"key": "operators", "label": "Operators", "role": "operator", "hours": [8, 16], "wage": 100}
+}

@@ -82,6 +82,7 @@ function checkCutOff() {
   // (settlers' houses may stand by the same tiles; the check below is about the starting buildings)
   check(before === 0, `${before} buildings start cut off`);
 
+  check(C.households(town).every(household => C.isReachable(town, household.id, diner.id)), 'before the cut, every household can reach the diner');
   C.removeRoad(town, 53, 60);
   C.removeRoad(town, 54, 60);
   check(C.isCutOff(town, diner), 'with its road gone, the diner is cut off');
@@ -93,7 +94,6 @@ function checkCutOff() {
   check(reachers.length === 0, `${reachers.length} households can still reach the diner`);
   check(staff.every(person => C.lateness(town, person) === 0), 'its workers add nothing (they can\'t get to work)');
   check(C.deliveryShare(town, 'gate1', kitchen.id) === 0, 'nothing is delivered to it from the road out');
-  check(kitchen.lastRound && kitchen.lastRound.servedT > 0, 'before the cut, the diner served meals yesterday');
   C.runRounds(town, 8);
   check(kitchen.lastRound.servedT === 0, `the cut-off diner served ${kitchen.lastRound.servedT} meals in a whole day`);
 

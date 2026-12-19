@@ -11,6 +11,7 @@
 //   7. decide: look for work or a better job, move home, leave town; at the day's last check-in, write its people's rows
 //      of the trip table from the day's purchases.
 
+import { askGrid } from './grid.js';
 import { SETTINGS } from '../core/config.js';
 import { NEEDS, NEED_BY_KEY, homeNeedAmounts, needPoints, scoreMetNeed, wellbeingParts } from './needs.js';
 import { hasWork, isOpen, membersOf, unitOf } from '../core/queries.js';
@@ -70,7 +71,14 @@ export function reviewHousehold(town, household) {
     } else if (need.buying === 'utility') {
       const good = need.goods[0];
       const wanted = unitsDue(dayAmounts[need.key], town.round, household.id + '|' + good);
-      const bought = buyService(town, household.id, good, wanted);
+      // its turn (grid.js: shared out at random when the town is short); without it, it goes without this time
+      let bought = { units: 0, cost: 0 };
+      const turn = wanted <= 0 || askGrid(town, good, wanted);
+      if (!household.gridShort) household.gridShort = {};
+      household.gridShort[good] = wanted > 0 && !turn;
+      if (turn) {
+        bought = buyService(town, household.id, good, wanted);
+      }
       amounts[need.key] = wanted;
       met[need.key] = { units: bought.units, level: bought.units };
       utilities.push({ good, amount: dayAmounts[need.key] });

@@ -25,6 +25,8 @@ export const WORLD = ECONOMY.world;
 export const HOMES = ECONOMY.homes;
 // the home types: one entry per home file (config/buildings), by key
 export const HOME_TYPES = CONFIG.buildings.homes;
+// the buildings the town owns and the player places (stage 3c: transformers)
+export const CIVIC_TYPES = CONFIG.buildings.civic || {};
 export const QUALITIES = ECONOMY.qualities;
 
 // --- recipes

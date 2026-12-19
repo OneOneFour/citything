@@ -38,9 +38,9 @@ function readBuildings(lists) {
     throw new Error('economy.jsonc: "buildings" needs a list of "homes" and a list of "businesses"');
   }
   const listed = new Set();
-  const buildings = { homes: {}, businesses: {} };
-  for (const group of ['homes', 'businesses']) {
-    for (const key of lists[group]) {
+  const buildings = { homes: {}, businesses: {}, civic: {} };
+  for (const group of ['homes', 'businesses', 'civic']) {
+    for (const key of lists[group] || []) {
       if (listed.has(key)) {
         throw new Error(`economy.jsonc buildings: "${key}" is listed twice`);
       }
@@ -58,7 +58,7 @@ function readBuildings(lists) {
     }
     const key = fileName.slice(0, -'.jsonc'.length);
     if (!listed.has(key)) {
-      throw new Error(`config/buildings/${fileName} isn't listed in economy.jsonc buildings (homes or businesses)`);
+      throw new Error(`config/buildings/${fileName} isn't listed in economy.jsonc buildings (homes, businesses or civic)`);
     }
   }
   return buildings;

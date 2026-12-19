@@ -52,8 +52,8 @@ function checkBand() {
   check(same(C.importPrice(town, 'oil'), 37) && same(C.exportPrice(town, 'oil'), 23), 'oil should be $37 / $23');
   check(same(C.importPrice(town, 'groceries', 'standard'), 11.5) && C.exportPrice(town, 'groceries', 'standard') === null,
     'groceries should import at $11.50 and not be exported');
-  const premium = C.WORLD.networkPremium;
-  check(same(C.importPrice(town, 'power'), 2.2 * (1 + premium)), 'power should come through the network at its price plus the premium');
+  const premium = C.WORLD.gridImportPremium;
+  check(same(C.importPrice(town, 'power'), 2.2 * (1 + premium)), 'power should come through the transformers at its price plus the grid premium');
 }
 
 /**

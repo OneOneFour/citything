@@ -776,7 +776,7 @@ function settingsTables() {
     const rows = Object.entries(SETTINGS[block]).map(([key, value]) => [settingLabel(key), configValueText(value), '']);
     html += settingsSection(`settings.jsonc: ${block}`, rows);
   }
-  const worldRows = ['gateways', 'truckSpaces', 'localHaulagePrice', 'networkPremium', 'haulage', 'prices']
+  const worldRows = ['gateways', 'truckSpaces', 'localHaulagePrice', 'gridImportPremium', 'gridExportDiscount', 'haulage', 'prices']
     .map(key => [key, configValueText(WORLD[key]), '']);
   html += settingsSection('economy.jsonc: the outside world', worldRows);
   return html;

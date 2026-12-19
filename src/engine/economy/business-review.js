@@ -12,7 +12,7 @@
 //   6. pay dividends from cash above its reserve; close if its cash is gone and it has been losing money.
 // A business's lines do each step in turn; they share one till.
 
-import { SETTINGS } from '../core/config.js';
+import { SETTINGS, UTILITIES, recipeOf } from '../core/config.js';
 import { chanceThisCheckIn, checkInOfDay, checkInsPerDay } from '../core/time.js';
 import { staffOf } from '../core/queries.js';
 import { pay, updateAverages } from '../core/ledger.js';
@@ -24,6 +24,7 @@ import {
 import { foldTravelMessages } from './travel.js';
 import { writeFreightRows } from './trip-table.js';
 import { payPropertyTax } from './treasury.js';
+import { askGrid } from './grid.js';
 
 // a line's tallies for a check-in that add up over a day into yesterday's (line.lastRound, for the card)
 const DAY_TOTAL_FIELDS = ['servedT', 'unmetT', 'exportT', 'revT', 'wasteT', 'made', 'plan', 'unsoldT', 'profitT'];
@@ -100,8 +101,16 @@ export function reviewBusiness(town, business) {
     decideStaff(town, line);
   }
 
-  // 4. buy inputs for the round, and 5. make its output
+  // 4. its turn for power and water (shared out at random when the town is short: grid.js), buy inputs for the round,
+  // and 5. make its output; a line that went without one its recipe uses makes nothing this check-in
+  const short = gridTurn(town, business);
+  business.gridShort = short;
   for (const line of business.lines) {
+    const inputs = recipeOf(line).inputs || {};
+    line.gridShort = short.find(good => good in inputs) || null;
+    if (line.gridShort) {
+      line.lastGridShort = town.round;
+    }
     planCapacity(town, line);
     planOutput(line);
     for (const delivery of buyInputs(town, line)) {
@@ -124,6 +133,27 @@ export function reviewBusiness(town, business) {
   for (const line of business.lines) {
     line.status = statusOf(town, line, staffOf(town, line));
   }
+}
+
+/**
+ * A business's turn for power and water at its review: for each one its lines' recipes use, it asks the grid for about
+ * what it used at its last check-in (its meter), and gets it with the town's share as the chance (grid.js).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business} business - the business
+ * @returns {Array<string>} the utilities it goes without this check-in
+ */
+function gridTurn(town, business) {
+  const short = [];
+  for (const good of UTILITIES) {
+    const uses = business.lines.some(line => good in (recipeOf(line).inputs || {}));
+    if (!uses) continue;
+    const lastUse = business.lastMeter && business.lastMeter[good] ? business.lastMeter[good].used : 0;
+    if (!askGrid(town, good, Math.max(1, Math.round(lastUse)))) {
+      short.push(good);
+    }
+  }
+  return short;
 }
 
 /**

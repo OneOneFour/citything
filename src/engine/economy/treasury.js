@@ -10,6 +10,7 @@
 //   - building roads and demolishing are paid when a draft is committed (build.js).
 // The player sets the tax rate. A fund below zero can't commit a draft; nothing else stops.
 
+import { reviewTransformers } from './grid.js';
 import { BUSINESS_TYPES, HOME_TYPES, SETTINGS } from '../core/config.js';
 import { pay, spend, updateAverages } from '../core/ledger.js';
 import { decide, log } from '../core/queries.js';
@@ -171,7 +172,8 @@ export function payRoadUpkeep(town, roadTiles) {
 }
 
 /**
- * The town's review of its fund, at the end of each check-in: road upkeep is paid, the fund's flows fold into its
+ * The town's review of its fund, at the end of each check-in: road upkeep is paid, the transformers' upkeep and
+ * operators' wages (grid.js), the fund's flows fold into its
  * averages and yesterday's totals (for the treasury panel), and the news says when the fund goes below zero.
  *
  * @param {Town} town - the simulation state
@@ -181,6 +183,7 @@ export function payRoadUpkeep(town, roadTiles) {
 export function reviewTreasury(town, roadTiles) {
   const fund = townFund(town);
   payRoadUpkeep(town, roadTiles);
+  reviewTransformers(town);
   updateAverages(town, fund);
   if (fund.cash < 0 && town.treasury.wentBelowZeroRound === null) {
     town.treasury.wentBelowZeroRound = town.round;

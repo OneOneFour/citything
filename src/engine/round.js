@@ -23,6 +23,7 @@ import { reviewHome } from './economy/home-review.js';
 import { reviewHousehold } from './economy/household-review.js';
 import { buildPass, reviewTown } from './economy/town-review.js';
 import { countRoadTiles } from './world/space.js';
+import { startGridDay } from './economy/grid.js';
 import { checkInOfDay } from './core/time.js';
 
 /** The id the town's own review is queued under. */
@@ -280,12 +281,15 @@ export function startRound(town) {
   town.goods = [];
   town.worldThisRound = { in: {}, out: {} };
   town.utilityBoughtThisRound = {};
+  town.utilityAskedThisRound = {};
   resetFlows(town.byId.world);
-  // a gateway's trucks are a day's allowance: they start again at midnight
+  // a gateway's trucks are a day's allowance, and so are the transformers' (grid.js): they start again at midnight,
+  // and the town's share of power and water for the day is worked out from yesterday's asks
   if (checkInOfDay(town.round) === 0) {
     for (const gateway of town.gateways) {
       gateway.spacesUsed = 0;
     }
+    startGridDay(town);
   }
   town.moneyAtRoundStart = townMoney(town);
   town.queue = { round: town.round, ids: buildQueue(town), next: 0 };

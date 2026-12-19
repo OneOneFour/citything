@@ -4,6 +4,7 @@
 //   {kind: 'addRoad', x, y}        lay a road on a tile
 //   {kind: 'removeRoad', x, y}     take up a road tile
 //   {kind: 'demolish', buildingId} knock a building down
+//   {kind: 'transformer', x, y}    place a transformer (stage 3c) with its top-left tile there
 // (Zoning is a live tool, not drafted: it takes effect at once and costs nothing; owner, 19 Dec 2026.) Stages 5, 6
 // and 8 add kinds (road type, junction control, civic building): each kind is registered in DRAFT_KINDS with
 //   problem(town, map, item)  why it can't be done on the map as the draft leaves it so far, or null
@@ -15,7 +16,8 @@
 // against the town's gives the draft's CONSEQUENCES: buildings it would cut off from the road out, buildings it
 // demolishes, and zoned tiles it leaves with no road beside them.
 
-import { TILES, addRoadProblem, removeRoadProblem, roadsChanged, tileCodeAt, touchesRoad } from './space.js';
+import { TILES, addRoadProblem, lotProblem, removeRoadProblem, roadsChanged, tileCodeAt, touchesRoad } from './space.js';
+import { CIVIC_TYPES } from '../core/config.js';
 import { isCutOff } from './roadgraph.js';
 
 /**
@@ -91,6 +93,20 @@ export const DRAFT_KINDS = {
       roadsChanged(view.map, [{ x: item.x, y: item.y }]);
     },
   },
+  transformer: {
+    label: 'Transformer',
+    problem(view, item) {
+      return lotProblem(view, item.x, item.y, CIVIC_TYPES.transformer.footprint);
+    },
+    apply(view, item) {
+      const [w, h] = CIVIC_TYPES.transformer.footprint;
+      for (let y = item.y; y < item.y + h; y++) {
+        for (let x = item.x; x < item.x + w; x++) {
+          view.map.buildingIds[y * view.map.width + x] = 'draft:transformer';
+        }
+      }
+    },
+  },
   demolish: {
     label: 'Demolition',
     problem(view, item) {
@@ -125,6 +141,9 @@ function formProblem(item) {
   if (item.kind === 'demolish') {
     return typeof item.buildingId === 'string' ? null : 'a demolition names a building';
   }
+  if (item.kind === 'transformer' && !CIVIC_TYPES.transformer) {
+    return 'no transformer file in config/buildings';
+  }
   if (!Number.isInteger(item.x) || !Number.isInteger(item.y)) {
     return 'a road item needs whole-number x and y';
   }
@@ -154,7 +173,7 @@ export function checkDraft(town, draft) {
     problems.push(problem);
     if (problem) continue;
     DRAFT_KINDS[item.kind].apply(view, item);
-    if (item.kind !== 'demolish') {
+    if (item.kind === 'addRoad' || item.kind === 'removeRoad') {
       changedTiles.push({ x: item.x, y: item.y });
     }
   }

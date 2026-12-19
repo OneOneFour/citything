@@ -87,7 +87,7 @@ function checkLot(town, lot, others, what) {
  */
 function checkBuildingAt(town, what) {
   const expected = new Array(town.map.width * town.map.height).fill(null);
-  for (const node of C.buildings(town)) {
+  for (const node of C.buildings(town).concat(C.transformers(town))) {
     const lot = node.lot;
     for (let y = lot.y; y < lot.y + lot.h; y++) {
       for (let x = lot.x; x < lot.x + lot.w; x++) {

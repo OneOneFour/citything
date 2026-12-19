@@ -31,14 +31,16 @@ function check(condition, message) {
   }
 }
 
-// The village script: a main street west from where the road out ends, three cross streets with homes, shops on the
-// main street, workshops by the road out and farmland to the west; then, as the town wants more land for exporters
+// The village script: a main street west from where the road out ends, a transformer by it (the town's power), three
+// cross streets with homes, shops on the main street, workshops by the road out and farmland to the west; then, as the town wants more land for exporters
 // (its "What the town wants" panel says "no zoned land"), farm lanes south with more farmland and more industrial land;
 // then more homes and shops to the north and south.
 const VILLAGE = [
   {
     day: 0,
     roads: [[40, 60, 63, 60], [44, 44, 44, 76], [52, 44, 52, 76], [60, 44, 60, 76]],
+    // the town's first link to outside power (stage 3c: there is none until the player builds one)
+    transformers: [[61, 58]],
     zones: [
       ['residential', [45, 45, 7, 15]], ['residential', [53, 45, 7, 15]],
       ['commercial', [45, 61, 7, 6]], ['commercial', [53, 61, 7, 6]],
@@ -54,6 +56,9 @@ const VILLAGE = [
       ['industrial', [61, 45, 14, 15]],
     ],
   },
+  // a second transformer (its own step, so it waits for the fund on its own): the town is outgrowing the first one's
+  // 100 a day
+  { day: 22, transformers: [[40, 58]] },
   {
     day: 40,
     roads: [[44, 30, 44, 43], [52, 30, 52, 43]],
@@ -124,6 +129,9 @@ function play(script, options) {
           drafted.add(item.x + ',' + item.y);
           draft.items.push(item);
         }
+      }
+      for (const [x, y] of step.transformers || []) {
+        draft.items.push({ kind: 'transformer', x, y });
       }
       if (draft.items.length) {
         const result = C.commitDraft(town, draft);

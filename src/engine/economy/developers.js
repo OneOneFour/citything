@@ -19,7 +19,8 @@
 
 import { BUSINESS_TYPES, HOME_TYPES, SETTINGS } from '../core/config.js';
 import { bestPaid } from './households.js';
-import { decide, households, localInvestor, log, openJobCount, outOfWorkCount, roomForNewcomers, vacancies } from '../core/queries.js';
+import { decide, households, linesMaking, localInvestor, log, openJobCount, outOfWorkCount, roomForNewcomers, vacancies } from '../core/queries.js';
+import { gridCapacity } from './grid.js';
 import { pay, spend } from '../core/ledger.js';
 import { newHome, newHousehold } from '../town.js';
 import { unitCost } from './pricing.js';
@@ -251,8 +252,9 @@ function settleOne(town, spot) {
 }
 
 /**
- * What is holding the town back, in plain sentences, the most pressing first (stage 3b): no zoned land where something
- * is wanted, no newcomers for want of work, jobs open with nowhere to live, people out of work, the fund below zero.
+ * What is holding the town back, in plain sentences, the most pressing first (stage 3b): no power at all (stage 3c), no
+ * zoned land where something is wanted, no newcomers for want of work, jobs open with nowhere to live, people out of
+ * work, power or water short (stage 3c), the fund below zero.
  * From the town's state and its last record of wants; an empty list when nothing is.
  *
  * @param {Town} town - the simulation state
@@ -285,6 +287,22 @@ export function whatHoldsTownBack(town) {
   }
   if (outOfWork > 0 && outOfWork >= prospect) {
     reasons.push(`${outOfWork} ${outOfWork === 1 ? 'person is' : 'people are'} out of work: the town needs more jobs`);
+  }
+  // power and water (stage 3c): none at all, or short, and what would end it
+  const grid = town.grid;
+  if (grid && everyone > 0) {
+    const power = grid.share.power;
+    const water = grid.share.water;
+    if (power === 0 && gridCapacity(town) === 0 && !linesMaking(town, 'power').length) {
+      reasons.unshift('No power: build a transformer beside a road (Build), or a power plant will need one to start');
+    } else if (power < 1) {
+      reasons.push(`Short of power: the town can supply about ${Math.round(power * 100)}% of what's asked; build another transformer, or zone industrial land for a power plant`);
+    }
+    if (water === 0 && !linesMaking(town, 'water').length) {
+      reasons.push('No water: water never comes from outside; a water works needs power, then opens on industrial land');
+    } else if (water < 1) {
+      reasons.push(`Short of water: the town can supply about ${Math.round(water * 100)}% of what's asked; zone industrial land for another water works`);
+    }
   }
   if (town.byId.town && town.byId.town.cash < 0) {
     reasons.push('The town fund is below zero: nothing new can be built until it recovers');

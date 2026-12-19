@@ -53,11 +53,11 @@ export function reviewTown(town, roadTiles) {
     updateCulture(town, CULTURE.stepsADay);
   }
   updateUtilityPrices(town);
-  // utility demand a day
+  // utility demand a day: what was asked for (grid.js), not what could be bought, so a short town still shows its need
   for (const good of UTILITIES) {
-    const boughtADay = (town.utilityBoughtThisRound[good] || 0) / dayShare();
+    const askedADay = (town.utilityAskedThisRound[good] || 0) / dayShare();
     const window = checkInsInDays(SETTINGS.production.utilityDemandAveragingDays);
-    town.svcDemand[good] = movingAverage(town.svcDemand[good] || 0, boughtADay, window);
+    town.svcDemand[good] = movingAverage(town.svcDemand[good] || 0, askedADay, window);
   }
 
   // 2 and 3. closed businesses going, then the check-in's last building pass

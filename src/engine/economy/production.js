@@ -22,6 +22,7 @@
 // Not to be confused with a recipe's INGREDIENTS (ingredientsOf in config.js): one good at one quality, e.g. "6
 // Standard baskets", each sourced on its own.
 
+import { gridRoomToday, useGrid } from './grid.js';
 import {
   inputYield, isExporter, isMaterial, isStorable, isUtilityGood, ingredientsOf, productOf, materialOf, qualityIndex,
   recipeOf, staffSpeed, storageCap, truckSpaceOf, SETTINGS, UTILITIES,
@@ -111,8 +112,14 @@ export function planCapacity(town, line) {
     }
     line.capWork = Math.max(0, line.capDay - line.servedToday);
   }
+  // a line that went without power or water at this check-in (grid.js: shared out at random when short) makes nothing
+  if (line.gridShort) {
+    line.capWork = 0;
+  }
   line.capT = wholeUnitsIn(line.capWork);
-  if (!staff.workers) {
+  if (line.gridShort) {
+    line.limitBy = line.gridShort;
+  } else if (!staff.workers) {
     line.limitBy = 'labour';
   } else if (line.profile.maxOutput < line.staffCap) {
     line.limitBy = 'outputCap';
@@ -887,8 +894,8 @@ export function billMeters(town, business) {
 }
 
 /**
- * Buying a utility, in whole units: from the cheapest local utility with units on sale, then the network (any amount),
- * then dearer local ones. A local utility cheaper than the network that has run out counts the units it couldn't sell
+ * Buying a utility, in whole units: from the cheapest local utility with units on sale, then (power only) from outside
+ * through the town's transformers within their allowance today (grid.js), then dearer local ones. A local utility cheaper than the network that has run out counts the units it couldn't sell
  * as customers turned away. A household buys only what it can pay for.
  *
  * @param {Town} town - the simulation state
@@ -938,10 +945,13 @@ export function buyService(town, buyerId, good, units) {
       cost += amount * seller.price;
     }
   }
-  if (want > 0 && Number.isFinite(networkPrice)) {
-    const amount = amountToTake(want, networkPrice);
+  // from outside: power only, and only through the town's transformers, within what's left of their allowance today
+  // (grid.js); water never comes from outside
+  if (want > 0 && good === 'power' && Number.isFinite(networkPrice)) {
+    const amount = Math.min(amountToTake(want, networkPrice), gridRoomToday(town));
     if (amount > 0) {
       trade(town, 'world', buyerId, good, amount, networkPrice, null);
+      useGrid(town, amount);
       want -= amount;
       got += amount;
       cost += amount * networkPrice;
@@ -1058,6 +1068,9 @@ export function exportLeftover(town, line, endOfDay) {
   }
   sell(town, line, 'world', good, units, price, line.quality);
   line.exportT = (line.exportT || 0) + units;
+  if (good === 'power') {
+    useGrid(town, units);
+  }
   if (isStorable(good)) {
     removeUnits(line.outputStock, good, line.quality, units);
     room.gateway.spacesUsed += units * truckSpaceOf(good);

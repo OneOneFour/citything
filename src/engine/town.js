@@ -3,7 +3,7 @@
 
 import { rngFrom, rngState } from './core/util.js';
 import {
-  BUSINESS_TYPES, HOMES, HOME_TYPES, QUALITY_KEYS, SETTINGS, STARTING_TOWNS, STARTING_WELLBEING, UTILITIES, WORLD, canExport,
+  BUSINESS_TYPES, CIVIC_TYPES, HOMES, HOME_TYPES, QUALITY_KEYS, SETTINGS, STARTING_TOWNS, STARTING_WELLBEING, UTILITIES, WORLD, canExport,
   lineAdds, productOf, propertiesKey, qualityIndex, typeHasQuality,
 } from './core/config.js';
 import {
@@ -21,6 +21,7 @@ import { resetFlows } from './core/ledger.js';
 import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space.js';
 import { paintZone } from './world/zones.js';
 import { addTownFund } from './economy/treasury.js';
+import { addTransformer, startGridDay } from './economy/grid.js';
 import { estimateCost, unitCost } from './economy/pricing.js';
 import { newTripTable, writePeopleRows } from './economy/trip-table.js';
 import { travelMinutes } from './world/roadgraph.js';
@@ -144,6 +145,19 @@ export function createTown(seed, townKey) {
     stockStartingLine(town, line);
   }
 
+  // a starting town's transformers (stage 3c: there is no grid link without one), then the grid's first day
+  for (const civic of townConfig.civic || []) {
+    if (civic.type !== 'transformer') {
+      throw new Error(`${where}: a civic building of type "${civic.type}" isn't known (only "transformer")`);
+    }
+    const footprint = CIVIC_TYPES.transformer.footprint;
+    const problem = lotProblem(town, civic.lot[0], civic.lot[1], footprint);
+    if (problem) {
+      throw new Error(`${where}, transformer: ${problem}`);
+    }
+    addTransformer(town, civic.lot[0], civic.lot[1]);
+  }
+
   // opening prices: every line opens at its estimated cost plus markup (a utility's for its share of the town's demand)
   guessUtilityDemand(town);
   for (const line of productionLines(town)) {
@@ -159,6 +173,7 @@ export function createTown(seed, townKey) {
     home.price = price;
   }
   updateUtilityPrices(town);
+  startGridDay(town);
   // everyone's home and work in the trip table from the start, so the first street day has its commutes (the day's
   // visits come once households have shopped)
   for (const household of startingHouseholds) {

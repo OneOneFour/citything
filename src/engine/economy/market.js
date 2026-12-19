@@ -4,8 +4,10 @@
 // Prices. A good's outside price is its base (economy.jsonc world.prices) × a drifting index. Bringing it to or from the
 // gateway costs its haulage per unit (world.haulage), so the town imports at the outside price + haulage and exports at
 // the outside price − haulage, and local prices float in the wide band between (Standard produce: $3.50 outside, $4.70
-// to import, $2.30 to export). Power and water come through the network instead, at the outside price × (1 ±
-// networkPremium), and use no trucks.
+// to import, $2.30 to export). Power comes through the town's transformers instead (economy/grid.js: there is none
+// until the player builds one), at the outside price × (1 + gridImportPremium) in and × (1 − gridExportDiscount) out,
+// within the transformers' capacity, and uses no trucks. Water never comes from outside; its outside price is only what
+// plans are costed at while the town has none.
 //
 // Trucks. A gateway moves at most trucksPerDay truckloads a day, imports and exports together, first come first served
 // through the day (its spacesUsed starts again at midnight); a truck holds world.truckSpaces spaces and each unit of a
@@ -18,6 +20,7 @@
 // The outside prices drift at each check-in (a check-in's share of a day's drift), and now and then a world event (a
 // timber crash, an oil spike) moves a level.
 
+import { gridRoomToday } from './grid.js';
 import { SETTINGS, WORLD, isUtilityGood, truckSpaceOf } from '../core/config.js';
 import { log } from '../core/queries.js';
 import { pay, trade } from '../core/ledger.js';
@@ -107,8 +110,8 @@ export function haulageOf(good) {
 }
 
 /**
- * What the town pays to import a good at a gateway: the outside price plus haulage (power and water: plus the
- * network's premium).
+ * What the town pays to import a good at a gateway: the outside price plus haulage (power and water: × (1 +
+ * gridImportPremium); power through the transformers, water only as the price plans are costed at).
  *
  * @param {Town} town - the simulation state
  * @param {string} good - e.g. 'groceries'
@@ -121,14 +124,14 @@ export function importPrice(town, good, quality = null) {
     return null;
   }
   if (isUtilityGood(good)) {
-    return price * (1 + WORLD.networkPremium);
+    return price * (1 + WORLD.gridImportPremium);
   }
   return price + haulageOf(good);
 }
 
 /**
- * What the town gets for exporting a good at a gateway: the outside price less haulage (power and water: less the
- * network's premium), never below 0.
+ * What the town gets for exporting a good at a gateway: the outside price less haulage (power and water: ×
+ * (1 − gridExportDiscount); power only, through the transformers), never below 0.
  *
  * @param {Town} town - the simulation state
  * @param {string} good - e.g. 'timber'
@@ -141,7 +144,7 @@ export function exportPrice(town, good, quality = null) {
     return null;
   }
   if (isUtilityGood(good)) {
-    return price * (1 - WORLD.networkPremium);
+    return price * (1 - WORLD.gridExportDiscount);
   }
   return Math.max(0, price - haulageOf(good));
 }
@@ -257,8 +260,8 @@ export function importGoods(town, buyerId, good, quality, units) {
 }
 
 /**
- * Room through a gateway to export a good today, in whole units (power and water go through the network: any
- * amount).
+ * Room through a gateway to export a good today, in whole units (power: through the transformers, what's left of their
+ * allowance today; water: none).
  *
  * @param {Town} town - the simulation state
  * @param {string} sellerId - the exporting production line
@@ -266,8 +269,11 @@ export function importGoods(town, buyerId, good, quality, units) {
  * @returns {{units: number, gateway: (object|null)}} the most units that could go, and through which gateway
  */
 export function exportRoom(town, sellerId, good) {
+  if (good === 'power') {
+    return { units: gridRoomToday(town), gateway: null };
+  }
   if (isUtilityGood(good)) {
-    return { units: Infinity, gateway: null };
+    return { units: 0, gateway: null };
   }
   const gateway = gatewayFor(town, sellerId, good);
   if (!gateway) {

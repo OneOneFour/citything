@@ -15,6 +15,7 @@ import { demolishHome } from './economy/homes.js';
 import { rehouseOrLeave } from './economy/households.js';
 import { TOWN_FUND_ID, buildingValue, townFund } from './economy/treasury.js';
 import { DRAFT_KINDS, applyRoadItem, checkDraft } from './world/draft.js';
+import { addTransformer, removeTransformer, transformerTier, transformers } from './economy/grid.js';
 import { countRoadTiles } from './world/space.js';
 
 /**
@@ -22,10 +23,15 @@ import { countRoadTiles } from './world/space.js';
  *
  * @param {Town} town - the simulation state
  * @param {object} item - a draft item
+ * @param {number} [transformersBefore] - how many transformers come before it in the same draft (each one dearer)
  * @returns {{cost: number, upkeepPerDay: number}} $ now, and $ a day of upkeep added (negative: saved)
  */
-export function estimateItem(town, item) {
+export function estimateItem(town, item, transformersBefore) {
   const prices = SETTINGS.treasury;
+  if (item.kind === 'transformer') {
+    // the town's next tier, counting the ones earlier in the draft
+    return { cost: transformerTier(transformers(town).length + (transformersBefore || 0)).cost, upkeepPerDay: 0 };
+  }
   if (item.kind === 'addRoad') {
     return { cost: prices.roadBuildPerTile, upkeepPerDay: prices.roadUpkeepPerTilePerDay };
   }
@@ -33,7 +39,12 @@ export function estimateItem(town, item) {
     return { cost: prices.roadRemovePerTile, upkeepPerDay: -prices.roadUpkeepPerTilePerDay };
   }
   if (item.kind === 'demolish') {
-    return { cost: buildingValue(town.byId[item.buildingId]), upkeepPerDay: 0 };
+    const building = town.byId[item.buildingId];
+    // a building the town owns (a transformer) costs it nothing to take down
+    if (building.kind === 'civic') {
+      return { cost: 0, upkeepPerDay: 0 };
+    }
+    return { cost: buildingValue(building), upkeepPerDay: 0 };
   }
   throw new Error(`"${item.kind}" has no price`);
 }
@@ -54,12 +65,16 @@ export function estimateDraft(town, draft) {
   const rowsByKind = {};
   let total = 0;
   let problemCount = 0;
+  let transformersBefore = 0;
   draft.items.forEach(function (item, index) {
     if (checked.problems[index]) {
       problemCount++;
       return;
     }
-    const price = estimateItem(town, item);
+    const price = estimateItem(town, item, transformersBefore);
+    if (item.kind === 'transformer') {
+      transformersBefore++;
+    }
     if (!rowsByKind[item.kind]) {
       rowsByKind[item.kind] = { kind: item.kind, label: DRAFT_KINDS[item.kind].label, count: 0, cost: 0 };
     }
@@ -122,11 +137,17 @@ export function commitDraft(town, draft) {
     return { ok: false, why: bill.whyNot, bill };
   }
   for (const item of draft.items) {
-    const price = estimateItem(town, item);
+    // (the transformers already built count, so the next one is the next tier)
+    const price = estimateItem(town, item, 0);
     if (item.kind === 'demolish') {
       const building = town.byId[item.buildingId];
-      pay(town, TOWN_FUND_ID, ownerIdOf(town, building), price.cost, 'demolition');
+      if (price.cost > 0) {
+        pay(town, TOWN_FUND_ID, ownerIdOf(town, building), price.cost, 'demolition');
+      }
       demolishBuilding(town, building.id, `${building.name} was demolished by the town`);
+    } else if (item.kind === 'transformer') {
+      pay(town, TOWN_FUND_ID, 'world', price.cost, 'transformer');
+      addTransformer(town, item.x, item.y);
     } else {
       pay(town, TOWN_FUND_ID, 'world', price.cost, item.kind === 'addRoad' ? 'road building' : 'road removal');
       applyRoadItem(town, item);
@@ -177,6 +198,10 @@ export function demolishBuilding(town, buildingId, why) {
   const reason = why || `${building.name} was demolished by the town`;
   if (building.kind === 'firm') {
     demolishBusiness(town, building, reason);
+    return true;
+  }
+  if (building.kind === 'civic') {
+    removeTransformer(town, building, reason);
     return true;
   }
   if (building.kind === 'residence') {

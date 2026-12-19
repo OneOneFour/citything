@@ -225,6 +225,7 @@ export function setWage(town, line, staff) {
   line.vacantRounds = 0;
   const floor = startingOffer(town, educationOf(line)) ?? 0;
   if (
+    !shortOfPowerOrWaterLately(town, line) &&
     staff.length &&
     (line.days || 0) > averagingCheckIns() &&
     line.profitEMA < 0 &&
@@ -388,6 +389,7 @@ function considerLayoff(town, line, staff) {
   const layoffs = SETTINGS.layoffs;
   const canLoseOne = staff.length > 1 || (staff.length === 1 && otherLinesStaffed(town, line));
   if (
+    !shortOfPowerOrWaterLately(town, line) &&
     line.profitEMA < -layoffs.lossShareOfWage * line.wage &&
     canLoseOne &&
     town.rng() < chanceThisCheckIn(layoffs.chancePerDay)
@@ -769,6 +771,19 @@ export function openNewBusinesses(town) {
 }
 
 /**
+ * Whether a line has gone without power or water in the last day (grid.js). Its losses then come from the shortage,
+ * not from what it pays, so it neither cuts its wage nor lays anyone off for them (stage 3c: otherwise a power cut sent
+ * the town's wages, and every new business's first offer with them, towards nothing).
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the line
+ * @returns {boolean} true if it went short in the last day
+ */
+export function shortOfPowerOrWaterLately(town, line) {
+  return line.lastGridShort !== undefined && town.round - line.lastGridShort < checkInsPerDay();
+}
+
+/**
  * Records a kind of business the town considered but that wouldn't pay enough to open (for the "What the town wants"
  * panel, so a kind that is missing says why): its expected profit a day against what it needs.
  *
@@ -982,8 +997,8 @@ function openMoreExporters(town, type, existing) {
 }
 
 /**
- * Power and water: another plant is wanted only when the town uses more than the existing ones can make (more than
- * hiring.utilityFullAbove of their full capacity), never because exporting the surplus pays (stage 3b: Riverside had 4
+ * Power and water: another plant is wanted only when the town uses (asks for) more than the existing ones can make with
+ * their staff now (more than hiring.utilityFullAbove of it), never because exporting the surplus pays (stage 3b: Riverside had 4
  * power plants by day 20 when it needed about 1.5).
  *
  * @param {Town} town - the simulation state
@@ -994,10 +1009,17 @@ function openMoreExporters(town, type, existing) {
 function openMoreUtilities(town, type, existing) {
   const lineSetup = BUSINESS_TYPES[type].lines[0];
   const good = RECIPES[lineSetup.recipe].makes;
+  // what the existing ones could make with their staff now, short of nothing (a plant that went without power or water
+  // still counts what its staff could make: another plant wouldn't help it)
   let capacity = 0;
   for (const business of existing) {
     for (const line of business.lines) {
-      capacity += line.profile.maxOutput;
+      // a plant in its first day counts its full output: its crew is on its way
+      if ((business.days || 0) < checkInsPerDay()) {
+        capacity += line.profile.maxOutput;
+      } else {
+        capacity += line.capDay || 0;
+      }
     }
   }
   const used = town.svcDemand[good] || 0;

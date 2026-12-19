@@ -83,6 +83,11 @@ function checkWageRule() {
   C.setWage(town, cutter, cutterStaff);
   check(cutter.wage === steady, 'a line making money should not cut its wage');
   cutter.profitEMA = -50;
+  // a line that went short of power or water in the last day doesn't cut its wage for the loss (stage 3c)
+  cutter.lastGridShort = town.round;
+  C.setWage(town, cutter, cutterStaff);
+  check(cutter.wage === steady, 'a line losing money because it went short of power or water should not cut its wage');
+  cutter.lastGridShort = undefined;
   C.setWage(town, cutter, cutterStaff);
   check(same(cutter.wage, steady * (1 - wages.cutShare)), `a line losing money should cut its wage ${wages.cutShare * 100}%`);
   const afterCut = cutter.wage;

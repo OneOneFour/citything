@@ -173,7 +173,9 @@
   // plus one. The rebalance (2c-4e) changes them in the files.
   "buildings": {
     "homes": ["house", "smallFlats", "block"],
-    "businesses": ["cafe", "diner", "bistro", "noodle", "grocery", "farm", "logging", "workshop", "power", "water"]
+    "businesses": ["cafe", "diner", "bistro", "noodle", "grocery", "farm", "logging", "workshop", "power", "water"],
+    // buildings the town owns and the player places (stage 3c)
+    "civic": ["transformer"]
   },
 
   // Every home is built to a quality: its quality cap. Each of its units (flats) keeps its own condition: paid upkeep
@@ -197,14 +199,18 @@
   // come first served through the day; orders past that wait for the next day. LOCAL HAULAGE: every delivery between
   // two businesses, or between a business and a gateway, pays for the share of a truckload it fills (its spaces ÷
   // truckSpaces) at localHaulagePrice a truckload, from the outside world, wherever it goes. (Billing the exact share
-  // keeps a day's deliveries, made a quarter at each check-in, from paying for four part-empty trucks.) Power and water come through the network instead (no
-  // trucks), at the outside price × (1 + networkPremium). importOnly goods are sold to the town but never bought from
+  // keeps a day's deliveries, made a quarter at each check-in, from paying for four part-empty trucks.) Power comes
+  // through the town's transformers instead (no trucks; gridImportPremium and gridExportDiscount below), and water never
+  // comes from outside. importOnly goods are sold to the town but never bought from
   // it (a shop doesn't export). Outside groceries come only at the qualities listed (Poor and Standard).
   "world": {
     "gateways": {"trucksPerDay": 8},
     "truckSpaces": 120,
     "localHaulagePrice": 2.4,
-    "networkPremium": 0.1,
+    // POWER through the town's transformers (stage 3c; there is none until the player builds one): bought at the outside
+    // price × (1 + gridImportPremium), sold at × (1 − gridExportDiscount). Water never comes from outside.
+    "gridImportPremium": 0.25,
+    "gridExportDiscount": 0.4,
     "haulage": {"produce": 1.2, "groceries": 2.5, "timber": 4, "furniture": 45, "oil": 7},
     "localOnly": ["meals", "shelter", "coffee"],
     "importOnly": ["groceries"],
