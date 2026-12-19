@@ -158,3 +158,14 @@ The price history changed nothing.
    - Was there a decision worth making every few minutes?
    - When something went wrong, could you find the cause from the map and the cards?
    - Did what you did change how the town turned out?
+
+### Changes after the owner's play-test (19 Dec 2026)
+
+- **Better qualities come as the town grows.**
+  - A business opens by itself at Good only from 30 households, and at Enhanced from 80 (`entry.qualityFromHouseholds`). Kinds that come only in Good or better (the diner and the bistro) wait too.
+  - Good recipes take 1.5× the power and water of Standard, Enhanced 2.5×.
+  - In the early game, a kind nobody runs opens on any expected profit (`earlyGame.minProfitShareOfWage` 0), so Standard farms and logging camps can start a town.
+  - Education for Enhanced is noted for when schools exist.
+- **Why logging camps didn't open, made visible.** A Standard camp expected about $5 a day against the $30 a missing kind needed. The Town wants panel now lists "Considered, but wouldn't pay" with each kind's numbers (`town.considered`).
+- **Power and water plants open only for the town's own use,** not for exports (`openMoreUtilities`).
+- **Utilities moved to stage 3c,** from a design note by an Opus subagent and the owner's answers.

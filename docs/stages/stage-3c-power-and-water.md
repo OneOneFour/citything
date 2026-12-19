@@ -57,3 +57,61 @@ The town starts with nothing: settlers and businesses come and go without until 
 - The bot's village (with a transformer) still grows; money is conserved; `npm test` and `npm run smoke` pass.
 
 ## Hand-off
+
+At the end, add below this line: what was built, anything left undone, a "Found along the way" list, and how to play-test.
+
+### What was built
+
+- **The grid** (`economy/grid.js`, tasks 1–3):
+  - **Supply:** power from local plants, then through the transformers up to their capacity a day (imports and exports together) at the outside price +25% in and −40% out. Water never comes from outside.
+  - **Rationing:** the town's share is worked out at the start of each day, and again when a transformer is built or taken down. Each request is granted at random with that share as the chance. A business that misses its turn makes nothing that check-in; a home goes without.
+  - **Feedback to plants:** a refused request counts as customers turned away at the town's own plants, so a short plant raises its price and hires. Utility demand is what's asked, not what could be bought.
+- **Transformers** (`config/buildings/transformer.jsonc`, a new civic kind, and a draft kind):
+  - **Tiers:** $500 for 100 a day with no staff; then $2,000, $8,000 and $32,000 for 300 a day with 1–3 operators. Operators are town jobs whose wages come from the fund.
+  - **Capacity** scales with the operators at work.
+  - Riverside and Millbrook start with one.
+- **Fixed along the way:**
+  - A shortage loss no longer cuts wages or causes layoffs. Without this, the town's wages and new businesses' first offers fell towards $0.
+  - A plant in its first day counts its full output, so extra plants don't open while its crew comes.
+  - A home's no-power badge keeps its last check-in's result.
+- **The town says so:** "What's holding the town back" names no power first, then power or water short.
+- **The page** (task 4, a subagent):
+  - the Transformer tool in build mode, with its tier on the bill;
+  - transformers drawn and clickable, with a card;
+  - badges for no power, no water, out of work for 2+ days, and losing money or no staff, each with a card line saying why;
+  - a Power and water section on the treasury panel.
+- **Tests:** `tests/grid.js` (rule and lever tests); a rule test for the wage exception; the bot builds a transformer on day 0 and a second when it can afford it. Save format 3.
+
+### Done when: the figures
+
+- **No grid without a transformer.** With no transformer, nothing is paid outside for power or water, the town's power share is 0, and the town names power (`tests/grid.js`).
+- **A transformer's limits hold.**
+  - It brings in at most its capacity a day.
+  - A staffed one brings nothing with no operator at work, and its capacity with one.
+  - Building one gives the town power from the next check-in; demolishing one brings the shortage back.
+- **Rationing is random.** At a share of 0.7, about 70% of 4,000 requests are granted. When short, the badges and card lines say so.
+- **The bot's village with transformers** (seeds 5 and 9, 80 days):
+  - peaks at 81–91 people (89 on both after the last fix);
+  - builds its second transformer on day 26–29;
+  - conserves money;
+  - the empty map with no player stays empty.
+- **Tests:** `npm test` (25 suites) and `npm run smoke` pass.
+- **Scale:** at 5,000 people the slowest street minute is 22 ms. But the synthetic town has no transformer and is mostly idle (see Found along the way).
+
+### Found along the way (not built)
+
+1. **The measuring town runs without power.** The synthetic 5,000-person town has no transformer, so it is short of power and mostly idle: about 311 people walking at noon, against 1,400 before. The street timing flatters until stage 11 gives it a real grid.
+2. **The early town goes without water** until a water works opens, and some settlers leave. That's the owner's choice; worth a play.
+3. **No losing streak is kept.** "Losing money" on a card is the 2-day average.
+4. **A standing "No power" alert** that opens build mode on the Transformer tool would be easy.
+5. **Town jobs are a first, small version.** Operators have a fixed wage of $100 from the transformer file, not the town's wage rules. Stage 8's question of town staff comes in here.
+6. **Shop prices still run away** (3b's item 1).
+
+### How to play-test
+
+1. **Start.** Run `npm run build`, open the page, and start a new game on the empty map. A stage 3b save is refused: its format is older.
+2. **Watch the town go without.** Build a street, zone homes, shops, industrial land and farmland, and run at 3×. Settlers come and their homes wear the no-power badge. The town says "No power: build a transformer".
+3. **Build the first transformer.** In **Build**, use the 🔌 Transformer tool beside a road: $500. Power arrives at once. A water works opens on industrial land, then water comes, then a power plant.
+4. **Grow and watch the shortages.** Open **Treasury → Power and water** to see the share, what's asked, and the grid's use. When power is short, build a second transformer ($2,000, it needs an operator), or zone industrial land for plants.
+5. **Read the badges.** No power or water, out of work for 2+ days, losing money or no staff. Click one: its card says why.
+6. **The three questions** (plan, section 10).
