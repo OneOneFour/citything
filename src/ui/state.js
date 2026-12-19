@@ -49,6 +49,7 @@ const COLOR_TOKENS = [
   'map-label-halo', 'map-select', 'map-rural-yard', 'map-night',
   'person-towork', 'person-working', 'person-lunch', 'person-shopping', 'person-walking', 'person-home', 'person-edge',
   'zone-residential', 'zone-commercial', 'zone-industrial', 'zone-agricultural',
+  'grid-1', 'grid-2', 'grid-3', 'grid-4', 'grid-5', 'grid-6', 'map-pylon',
 ];
 
 /**
