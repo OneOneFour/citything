@@ -27,6 +27,10 @@
 // the day after the town's share of power is above 0. Stage 3d, on the same empty town: a town water works drafted with
 // the mouse beside the river and the road out bills $8,000 and is built, owned by the town; its card says so; and the
 // treasury's water price lever changes its price (the + button, and a price typed in).
+// Also stage 3d: on Riverside, the Power overlay draws its key, and
+// hovering over a grid's land shows that grid's report with its numbers (the most a day, what it can supply now,
+// yesterday's asks, the prices and a row per plant); on the empty town, a 4-pylon line dragged with the pylon tool
+// away from the village bills $160 and adds a grid on the bill's count, Build lays the pylons, and they are drawn.
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // With SMOKE_SHOTS set to a folder, the town water check saves screenshots of the bill and the treasury there.
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
@@ -1003,6 +1007,160 @@ async function checkTownWater(client) {
   return { spot, drafted, lever };
 }
 
+// Stage 3d on Riverside: the Power overlay draws its key; the pointer over a grid's land (a tile no building stands on,
+// shown on the screen) makes the key show that grid's report, with its numbers.
+async function checkPowerOverlay(client) {
+  const evaluate = async expression => {
+    const result = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (result.exceptionDetails) {
+      return { error: JSON.stringify(result.exceptionDetails).slice(0, 400) };
+    }
+    return JSON.parse(result.result.value);
+  };
+  const spot = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    page.showView('map');
+    page.selectNode(null);
+    if (page.app.playing) document.querySelector('#play').click();
+    page.frameVillage();
+    document.querySelector('[data-overlay="power"]').click();
+    await wait(400);
+    const town = page.app.town;
+    const map = town.map;
+    const canvas = document.querySelector('#map');
+    const key = document.querySelector('#overlay-key');
+    for (let radius = 0; radius < 40; radius++) {
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          const x = map.centre.x + dx;
+          const y = map.centre.y + dy;
+          if (x < 0 || y < 0 || x >= map.width || y >= map.height) continue;
+          if (map.buildingIds[y * map.width + x] !== null || page.gridOfTile(town, x, y) < 0) continue;
+          const point = page.tileClientPoint(x, y);
+          if (document.elementFromPoint(point.x, point.y) !== canvas) continue;
+          return JSON.stringify({ x, y, point, grid: page.gridOfTile(town, x, y), keyShown: !key.hidden,
+                                  keyText: key.textContent.slice(0, 120) });
+        }
+      }
+    }
+    return JSON.stringify({ keyShown: !key.hidden, keyText: key.textContent.slice(0, 120) });
+  })()`);
+  if (!spot.point) {
+    return { spot };
+  }
+  await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: spot.point.x, y: spot.point.y, button: 'none', buttons: 0 });
+  await sleep(400);
+  const hovered = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const text = document.querySelector('#overlay-key .grid-report')?.textContent || '';
+    const shown = page.overlayGridShown();
+    const number = label => {
+      const match = text.match(new RegExp(label + ':? (?:asked )?([0-9][0-9,.]*)'));
+      return match ? Number(match[1].replace(/,/g, '')) : null;
+    };
+    const result = { shown, most: number('Most a day'), now: number('Can supply now'), asked: number('Yesterday'),
+                     price: /Price: .*[$][0-9]/.test(text), plantRow: /makes about [0-9]+ a day of its [0-9]+/.test(text),
+                     bad: /undefined|NaN/.test(text), sample: text.slice(0, 240) };
+    document.querySelector('[data-overlay="none"]').click();
+    return JSON.stringify(result);
+  })()`);
+  return { spot, hovered };
+}
+
+// Stage 3d on the empty town (after the transformer check): the pylon tool drafts a 4-tile line dragged with the mouse
+// on clear land well away from every building and pylon (so it covers land of its own), the bill shows 4 new pylons for
+// $160 and one more power grid after than now; undo and redo change the draft; Build lays the 4 pylons and takes $160;
+// and the map draws them.
+async function checkPylons(client) {
+  const evaluate = async expression => {
+    const result = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (result.exceptionDetails) {
+      return { error: JSON.stringify(result.exceptionDetails).slice(0, 400) };
+    }
+    return JSON.parse(result.result.value);
+  };
+  const spot = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    page.showView('map');
+    page.selectNode(null);
+    if (page.app.playing) document.querySelector('#play').click();
+    page.frameVillage();
+    await wait(200);
+    document.querySelector('.tool[aria-controls="fly-build"]').click();
+    await wait(300);
+    document.querySelector('[data-build-tool="pylon"]').click();
+    const map = page.app.town.map;
+    const canvas = document.querySelector('#map');
+    // a tile is clear if no building or pylon is within 6 tiles (so its cover can't touch theirs) and it is land
+    const clear = (x, y) => {
+      if (x < 6 || y < 6 || x >= map.width - 6 || y >= map.height - 6) return false;
+      if (map.tiles[y * map.width + x] !== 0) return false;
+      for (let dy = -6; dy <= 6; dy++) {
+        for (let dx = -6; dx <= 6; dx++) {
+          const index = (y + dy) * map.width + x + dx;
+          if (map.buildingIds[index] !== null || (map.pylons && map.pylons[index] === 1)) return false;
+        }
+      }
+      const point = page.tileClientPoint(x, y);
+      return document.elementFromPoint(point.x, point.y) === canvas;
+    };
+    for (let radius = 6; radius < 60; radius++) {
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          const x = map.centre.x + dx;
+          const y = map.centre.y + dy;
+          if (clear(x, y) && clear(x + 1, y) && clear(x + 2, y) && clear(x + 3, y)) {
+            return JSON.stringify({ x, y, grids: page.gridOfTile(page.app.town, x, y) });
+          }
+        }
+      }
+    }
+    document.querySelector('#build-leave').click();
+    return JSON.stringify(null);
+  })()`);
+  if (!spot || spot.error) {
+    return { spot };
+  }
+  await dragTiles(client, { x: spot.x, y: spot.y }, { x: spot.x + 3, y: spot.y });
+  const drafted = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const bill = page.currentBill();
+    const text = document.querySelector('#build-bill').textContent;
+    const items = page.currentDraft().items.map(item => item.kind);
+    const grids = text.match(/Power grids: ([0-9]+) now → ([0-9]+) after/);
+    document.querySelector('#build-undo').click();
+    await wait(100);
+    const afterUndo = page.currentDraft().items.length;
+    document.querySelector('#build-redo').click();
+    await wait(100);
+    const afterRedo = page.currentDraft().items.length;
+    return JSON.stringify({ items, total: bill.total, canCommit: bill.canCommit, afterUndo, afterRedo,
+                            hasRow: text.includes('New pylons, 4') && text.includes('$160'),
+                            gridsBefore: grids ? Number(grids[1]) : null, gridsAfter: grids ? Number(grids[2]) : null,
+                            bad: /undefined|NaN/.test(text), text: text.slice(0, 300) });
+  })()`);
+  const built = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const town = page.app.town;
+    const fundBefore = town.byId.town.cash;
+    document.querySelector('#build-commit').click();
+    await wait(200);
+    const map = town.map;
+    const laid = [0, 1, 2, 3].map(dx => map.pylons[${spot.y} * map.width + ${spot.x} + dx] === 1);
+    document.querySelector('#build-leave').click();
+    await wait(400);
+    const drawn = page.drawnPylons().filter(pylon => pylon.y === ${spot.y} && pylon.x >= ${spot.x} && pylon.x <= ${spot.x + 3});
+    return JSON.stringify({ laid, fall: fundBefore - town.byId.town.cash, drawn: drawn.length,
+                            itemsAfter: page.currentDraft().items.length,
+                            grid: page.gridOfTile(town, ${spot.x}, ${spot.y}) });
+  })()`);
+  return { spot, drafted, built };
+}
+
 // Stage 3c on Riverside, after a few days: the struggling and out-of-work badges draw where the engine's own figures
 // say they should, on every building in view: a business open at least 2 days (8 check-ins) losing money on its
 // average, or open a day (4) with nobody on its staff; a home where a household (not an owner living off profits or
@@ -1363,6 +1521,8 @@ try {
   for (const overlay of overlays) {
     console.log(`overlay: ${overlay.kind}${overlay.bad ? ' BAD: ' + overlay.sample : ''}`);
   }
+  const power = await checkPowerOverlay(client);
+  console.log('power overlay:', JSON.stringify(power));
   const wants = await checkWants(client);
   console.log('wants:', wants);
   const cutOff = await checkCutOffAlert(client);
@@ -1394,6 +1554,7 @@ try {
   let noRoad = null;
   let transformer = null;
   let townWater = null;
+  let pylons = null;
   if (empty.found) {
     building = await checkBuildMode(client, empty.found);
     console.log('build mode:', JSON.stringify(building));
@@ -1407,6 +1568,8 @@ try {
     console.log('transformer:', JSON.stringify(transformer));
     townWater = await checkTownWater(client);
     console.log('town water:', JSON.stringify(townWater));
+    pylons = await checkPylons(client);
+    console.log('pylons:', JSON.stringify(pylons));
   }
   const treasury = await checkTreasury(client);
   console.log('treasury:', treasury);
@@ -1477,8 +1640,16 @@ try {
   } else if (whyAndTrends.days < 3 || !whyAndTrends.rows || whyAndTrends.withTrend !== whyAndTrends.rows || whyAndTrends.bad) {
     console.log('After a few days of prices, not every row of the price table had a trend line (or it showed "undefined" or "NaN").');
     process.exitCode = 1;
-  } else if (overlays.length !== 6 || overlays.some(overlay => overlay.bad)) {
+  } else if (overlays.length !== 7 || overlays.some(overlay => overlay.bad)) {
     console.log('An overlay did not show its key, or its key showed "undefined" or "NaN".');
+    process.exitCode = 1;
+  } else if (!power.spot || !power.spot.point || !power.spot.keyShown) {
+    console.log('On Riverside, the Power overlay did not show its key, or no grid land was found on the screen to hover over.');
+    process.exitCode = 1;
+  } else if (!power.hovered.shown.hovered || power.hovered.shown.number !== power.spot.grid || !(power.hovered.most > 0)
+    || power.hovered.now === null || power.hovered.asked === null || !power.hovered.price || !power.hovered.plantRow
+    || power.hovered.bad) {
+    console.log('On Riverside, hovering over a grid did not show its report with the most a day, what it can supply now, yesterday’s asks, the prices and a plant’s row (or it showed "undefined" or "NaN").');
     process.exitCode = 1;
   } else if (!wants.open || wants.bad || wants.length < 20 || (wants.wants.length && wants.rows !== wants.wants.length)) {
     console.log('"What the town wants" did not render one row per want without "undefined" or "NaN".');
@@ -1582,6 +1753,20 @@ try {
     || townWater.lever.typed !== 5 || townWater.lever.lineAfterTyped !== 5) {
     console.log('The treasury’s town water price control did not show the price, or its + button or a typed price did not change the works’ price.');
     process.exitCode = 1;
+  } else if (!pylons.spot || pylons.spot.error) {
+    console.log('No clear 4-tile line of land away from the village was found on the screen for the pylon check.');
+    process.exitCode = 1;
+  } else if (pylons.drafted.items.join() !== 'addPylon,addPylon,addPylon,addPylon' || pylons.drafted.total !== 160
+    || !pylons.drafted.hasRow || pylons.drafted.bad || !pylons.drafted.canCommit) {
+    console.log('Dragging a 4-tile line with the pylon tool did not show "New pylons, 4" and $160 on the bill, ready to build, without undefined or NaN.');
+    process.exitCode = 1;
+  } else if (pylons.drafted.gridsAfter !== pylons.drafted.gridsBefore + 1 || pylons.drafted.afterUndo !== 0 || pylons.drafted.afterRedo !== 4) {
+    console.log('The pylon line apart from the village did not add one grid on the bill’s count, or undo and redo did not change the draft (4 → 0 → 4).');
+    process.exitCode = 1;
+  } else if (!pylons.built.laid.every(Boolean) || Math.abs(pylons.built.fall - 160) > 1e-6 || pylons.built.drawn !== 4
+    || pylons.built.itemsAfter !== 0 || pylons.built.grid < 0) {
+    console.log('Build did not lay the 4 pylons for $160 and cover their land, or the map did not draw them.');
+    process.exitCode = 1;
   } else if (riversideBadges.missing.length || riversideBadges.extra.length) {
     console.log('On Riverside, the struggling or out-of-work badges did not match the engine’s figures (missing: '
       + riversideBadges.missing.join(', ') + '; extra: ' + riversideBadges.extra.join(', ') + ').');
@@ -1596,7 +1781,7 @@ try {
     console.log('On the empty town at 3×, no building site showed within 75 seconds of zoning, or its card did not say when it was built.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their why line, after ${whyAndTrends.days} days every price row has a trend, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); a settler’s home showed the no-power badge before the town had power (${transformer.before.homes} homes short), a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after the town’s share of power was ${Math.round(transformer.after.share * 100)}%; a town water works drafted beside the river billed $8,000, was built for the town and its card said so, and the treasury’s lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); on Riverside ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore their badges as the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their why line, after ${whyAndTrends.days} days every price row has a trend, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); a settler’s home showed the no-power badge before the town had power (${transformer.before.homes} homes short), a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after the town’s share of power was ${Math.round(transformer.after.share * 100)}%; a town water works drafted beside the river billed $8,000, was built for the town and its card said so, and the treasury’s lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and hovering over grid ${power.spot.grid + 1} showed its report (most ${power.hovered.most} a day, ${power.hovered.now} now, ${power.hovered.asked} asked yesterday); a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; on Riverside ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore their badges as the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

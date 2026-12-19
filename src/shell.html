@@ -23,6 +23,8 @@
   --person-towork:#1F5FD0; --person-working:#24894F; --person-lunch:#E07A10; --person-shopping:#9B3FC4;
   --person-walking:#D2304A; --person-home:#667185; --person-edge:#FFFFFF;
   --zone-residential:#1E9E50; --zone-commercial:#2F6FD6; --zone-industrial:#E09A12; --zone-agricultural:#8E5B2C;
+  --grid-1:#7A55C8; --grid-2:#E08A1E; --grid-3:#C2477F; --grid-4:#16929F; --grid-5:#B89200; --grid-6:#2F6FD6;
+  --map-pylon:#3E4A5E;
   --shadow:0 10px 30px rgba(20,30,50,.18);
   --hand:"Patrick Hand","Comic Sans MS",cursive; --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
   box-sizing:border-box;
@@ -42,6 +44,8 @@
     --person-towork:#7FB0FF; --person-working:#5FD08F; --person-lunch:#FFB052; --person-shopping:#D3A6FF;
     --person-walking:#FF8A9A; --person-home:#8E9BB0; --person-edge:#0E1726;
     --zone-residential:#4FD685; --zone-commercial:#6FA3FF; --zone-industrial:#FFC24A; --zone-agricultural:#D19A62;
+    --grid-1:#B597FF; --grid-2:#FFB052; --grid-3:#F07AB0; --grid-4:#4FD1DD; --grid-5:#E8C53A; --grid-6:#6FA3FF;
+    --map-pylon:#D4DCEA;
     --shadow:0 10px 30px rgba(0,0,0,.5);
   }
 }
@@ -59,6 +63,8 @@
   --person-towork:#7FB0FF; --person-working:#5FD08F; --person-lunch:#FFB052; --person-shopping:#D3A6FF;
   --person-walking:#FF8A9A; --person-home:#8E9BB0; --person-edge:#0E1726;
   --zone-residential:#4FD685; --zone-commercial:#6FA3FF; --zone-industrial:#FFC24A; --zone-agricultural:#D19A62;
+  --grid-1:#B597FF; --grid-2:#FFB052; --grid-3:#F07AB0; --grid-4:#4FD1DD; --grid-5:#E8C53A; --grid-6:#6FA3FF;
+  --map-pylon:#D4DCEA;
   --shadow:0 10px 30px rgba(0,0,0,.5);
 }
 *,*::before,*::after{box-sizing:inherit}
@@ -145,6 +151,7 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .map-legend .mb:first-child{margin-left:0}
 .map-legend .mb.w{border-color:var(--warn)}
 .map-legend .mb.x::after{content:"";position:absolute;left:50%;top:50%;width:11px;height:1.6px;background:var(--bad);transform:translate(-50%,-50%) rotate(45deg)}
+.map-legend .py{display:inline-block;width:10px;height:12px;margin-right:3px;vertical-align:-.15em;stroke:var(--map-pylon);stroke-width:1.6;fill:none;stroke-linecap:round}
 .map-legend .vk{display:inline-block;width:12px;height:8px;border-radius:2px;background:var(--pc);margin-right:4px;vertical-align:-.05em}
 .map-top{position:absolute;left:10px;right:10px;top:8px;display:flex;align-items:flex-start;gap:10px;z-index:3;pointer-events:none}
 .map-news{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
@@ -170,6 +177,25 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .overlay-key .ct{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums;padding-left:8px}
 .overlay-key .ok-note{margin:4px 0 0;color:var(--muted);font-size:.72rem;line-height:1.35}
 .map-legend.covered{display:none}
+/* the Power overlay's key (overlays.js, grid-report.js): a row per grid to choose, and the chosen grid's figures */
+#treasury-numbers .sw{display:inline-block;width:12px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-.05em;background:color-mix(in srgb,var(--sc) calc(var(--sa) * 100%),var(--map-building));border:1.5px solid var(--sc)}
+.overlay-key.power{max-height:calc(100% - 70px);overflow-y:auto}
+.overlay-key .grid-list button{display:flex;align-items:center;gap:6px;width:100%;font:inherit;text-align:left;color:var(--text);background:none;border:1px solid transparent;border-radius:6px;padding:1px 4px;margin:0 -4px}
+.overlay-key .grid-list button:hover{background:var(--paper)}
+.overlay-key .grid-list button[aria-pressed="true"]{border-color:var(--ink);background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.overlay-key .grid-report{margin-top:6px;padding-top:5px;border-top:1px solid var(--line)}
+.overlay-key .grid-report p{margin:2px 0;line-height:1.35}
+.overlay-key .grid-report .gr-title{font-weight:700;display:flex;align-items:center;gap:6px}
+.overlay-key .ok-head{display:flex;align-items:baseline;gap:8px}
+.overlay-key .ok-head .ok-title{flex:1}
+.overlay-key .ok-toggle{flex:none;font:inherit;font-size:.72rem;color:var(--ink);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
+.overlay-key .grid-report .gr-sub{color:var(--muted)}
+.overlay-key .grid-report .gr-h{margin-top:5px;font-weight:700}
+.overlay-key .grid-report ul{margin:0;padding:0}
+.overlay-key .grid-report li{display:block;padding:1px 0 1px 8px;border-left:3px solid var(--line);margin:2px 0}
+.overlay-key .grid-report li.warn{border-left-color:var(--warn)}
+.overlay-key .grid-report li.bad{border-left-color:var(--bad)}
+.overlay-key .grid-report .gr-help{color:var(--text);border-left:3px solid var(--tone,var(--line));padding-left:6px}
 .alerts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;align-items:flex-start;gap:3px;max-width:100%}
 .alerts li{pointer-events:auto;max-width:100%;display:flex}
 .alerts button[data-alert]:not([data-alert="dismiss"]){display:block;max-width:100%;font-size:.8rem;text-align:left;padding:2px 9px;color:var(--text);background:color-mix(in srgb,var(--panel) 94%,transparent);border:1px solid var(--line);border-left:4px solid var(--tone);border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -513,6 +539,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   .map-top{flex-direction:column;align-items:stretch;right:10px;gap:4px}
   .overlay-bar{order:-1;overflow-x:auto;max-width:100%}
   .overlay-key{width:auto;right:76px}
+  .overlay-key.power{max-height:46%}
   #fly-wants,#fly-new-game{max-height:calc(100% - 78px)}
 }
 </style>
@@ -565,6 +592,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         <button data-build-tool="removeRoad" aria-pressed="false">✂️ Remove road</button>
         <button data-build-tool="transformer" aria-pressed="false">🔌 Transformer</button>
         <button data-build-tool="townWater" aria-pressed="false">⛲ Town water works</button>
+        <button data-build-tool="pylon" aria-pressed="false">🗼 Pylons</button>
+        <button data-build-tool="removePylon" aria-pressed="false">✂️ Remove pylons</button>
         <button data-build-tool="bulldoze" aria-pressed="false">🚜 Bulldozer</button>
         <button data-build-tool="move" aria-pressed="false">✋ Move</button>
         <button data-build-tool="erase" aria-pressed="false">🧽 Eraser</button>
@@ -682,6 +711,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           <span class="lk">◆ service (used when bought) · <span class="key-dot">●</span> goods (can be stored)</span>
           <span class="lk">walking: <span class="pd" style="--pc:var(--person-towork)"></span>to work <span class="pd" style="--pc:var(--person-lunch)"></span>to eat <span class="pd" style="--pc:var(--person-shopping)"></span>to shop <span class="pd" style="--pc:var(--person-walking)"></span>home</span>
           <span class="lk"><span class="vk" style="--pc:var(--c-supplies)"></span>truck</span>
+          <span class="lk"><svg class="py" viewBox="0 0 10 12" aria-hidden="true"><path d="M5 1 2 11M5 1 8 11M1 4H9M2.5 7.5H7.5"/></svg>pylon</span>
           <span class="lk"><span class="mb x">⚡</span>no power <span class="mb x">💧</span>no water <span class="mb w">💼</span>out of work 2+ days <span class="mb">⚠️</span>losing money or no staff</span>
         </div>
       </div>

@@ -13,9 +13,13 @@
 // The town's transformers (stage 3c, civic buildings the town owns) are drawn and clicked like any other building. A
 // building with a problem (problems.js: no power, no water, out of work, struggling) wears a small badge for each on
 // its top edge, drawn over the night tint so it reads at any hour.
+// Stage 3d: pylons are always drawn, a small tower on their tile with wires to the pylons beside it. With the Power
+// overlay (or the pylon tools, which show the draft's grids), each power grid's land is tinted in its own colour and
+// outlined where it ends; the grid whose report the key shows is drawn stronger.
 
 import {
-  ZONE_NAMES, buildingAt, buildings, households, minuteOfDay, qualityIndex, residentOf, tileAt, transformers, trucksAt,
+  ZONE_NAMES, buildingAt, buildings, gridMap, households, minuteOfDay, qualityIndex, residentOf, tileAt, transformers,
+  trucksAt,
 } from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
 import { EDGE_COLOR, edges, isVisible } from './relations.js';
@@ -23,7 +27,11 @@ import { BODY_FONT, QUALITY_STYLE, drawEmoji, drawQualityMark } from './canvas-k
 import { goodName, qualityMarkOf } from './format.js';
 import { selectNode } from './selection.js';
 import { doingText, placeName, positionOfPerson, positionsNow } from './street-view.js';
-import { overlayMark, overlayShowsZones, unmeasuredAlpha } from './overlays.js';
+import {
+  clickOverlayTile, hoverOverlayTile, overlayGridShown, overlayHoverText, overlayMark, overlayShowsPower,
+  overlayShowsZones, unmeasuredAlpha,
+} from './overlays.js';
+import { gridColorToken } from './grid-report.js';
 import { noRoadFlags } from './zone-reach.js';
 import { builtShare, constructionProgress, noteBuildings } from './construction.js';
 import { buildingProblems, ownerIds, problemKind } from './problems.js';
@@ -51,6 +59,11 @@ const BADGE_MAX_PIXELS = 20;
 const BADGES_FROM_PIXELS = 6;
 // an overlay's number is drawn on a building once its block is at least this many pixels across
 const OVERLAY_LABEL_FROM_PIXELS = 22;
+// pylons are drawn as a small tower from this zoom (pixels per tile), and as a dot below it
+const PYLON_TOWER_FROM_SCALE = 7;
+// how strongly a power grid's land is tinted, and the grid the key shows
+const GRID_TINT_ALPHA = 0.32;
+const GRID_SHOWN_ALPHA = 0.5;
 // walkers and trucks keep to the right-hand side of the road, this far from its middle, in tiles
 const KEEP_RIGHT = 0.2;
 // each activity's colour token, for walkers
@@ -95,6 +108,8 @@ const view = {
   drawnBadges: [],
   // the ids of the town's own buildings (transformers) drawn in the last frame
   drawnCivic: [],
+  // the pylons drawn in the last frame: [{x, y}] (tiles)
+  drawnPylons: [],
   hoverTruck: null,
   pan: null,
   framed: false,
@@ -126,6 +141,7 @@ export function initMap(canvas) {
     view.hoverPerson = null;
     view.hoverTruck = null;
     view.hoverTile = null;
+    hoverOverlayTile(null);
   });
   canvas.addEventListener('contextmenu', function (event) {
     // with a map tool open the right button pans, so it doesn't open the browser's menu
@@ -360,6 +376,9 @@ function onPointerMove(event) {
     view.hoverPerson = personAtScreen(point.x, point.y);
     view.hover = nodeAtScreen(point.x, point.y);
     view.hoverTile = tileAtScreen(point.x, point.y);
+    if (!mapTool) {
+      hoverOverlayTile(view.hoverTile);
+    }
     let cursor = 'grab';
     if (mapTool) {
       cursor = 'crosshair';
@@ -429,6 +448,10 @@ function onPointerUp(event) {
     }
     const node = nodeAtScreen(point.x, point.y);
     selectNode(node, { from: 'map' });
+    if (!node) {
+      // with the Power overlay, a click on land chooses the grid there for the key's report
+      clickOverlayTile(tileAtScreen(point.x, point.y));
+    }
   }
 }
 
@@ -614,9 +637,10 @@ export function tileClientPoint(x, y) {
  *   cancel()                               the press was taken over (a second finger, a cancelled touch)
  *   hoverText(tile)                        text for the pointer's label over a tile, or '' for the usual label
  *   scene()                                what to draw: {zoneTints: boolean, roads: [{x, y, remove, problem,
- *                                          pending}], demolitions: [{lot, problem}], transformers: [{lot, icon,
- *                                          problem}], rectangle: {x, y, w, h, zone} or null}; any of them may be
- *                                          left out
+ *                                          pending}], pylons: [{x, y, remove, problem, pending}], demolitions:
+ *                                          [{lot, problem}], transformers: [{lot, icon, problem}], rectangle: {x, y,
+ *                                          w, h, zone} or null, powerGrids: the grids to tint (engine gridMap's
+ *                                          result, e.g. for the draft) or null}; any of them may be left out
  *
  * @param {object|null} tool - the tool, or null to close it
  * @returns {void}
@@ -790,10 +814,16 @@ export function drawMap() {
   if (mapTool) {
     scene = mapTool.scene();
   }
+  if (scene && scene.powerGrids) {
+    drawGridTints(range, scene.powerGrids, -1);
+  } else if (overlayShowsPower()) {
+    drawGridTints(range, gridMap(town), overlayGridShown().number);
+  }
   if ((scene && scene.zoneTints) || overlayShowsZones()) {
     drawZoneTints(range);
     drawNoRoadHatch(range);
   }
+  drawPylons(range);
   const connections = selectedConnections();
   let related = null;
   if (connections) {
@@ -1067,6 +1097,15 @@ export function drawnBadges() {
   return view.drawnBadges.map(function (drawn) {
     return { id: drawn.id, keys: drawn.keys.slice(), all: drawn.all.slice(), x: box.left + drawn.x, y: box.top + drawn.y };
   });
+}
+
+/**
+ * The pylons drawn in the last frame (for the smoke test).
+ *
+ * @returns {Array<{x: number, y: number}>} their tiles
+ */
+export function drawnPylons() {
+  return view.drawnPylons;
 }
 
 /**
@@ -2101,6 +2140,9 @@ function drawHoverLabel() {
     if (hover.kind === 'firm' && !hover.open) {
       text += ' · closed';
     }
+  } else if (!hover && !mapTool) {
+    // the Power overlay names the grid under the pointer
+    text = overlayHoverText(view.hoverTile);
   }
   if (!text) {
     return;
@@ -2165,6 +2207,178 @@ function drawZoneTints(range) {
     }
   }
   context.restore();
+}
+
+/**
+ * Tints every visible tile of a power grid in its grid's colour (by its number, grid-report.js), stronger for the grid
+ * the key shows, and outlines each grid where its land ends, so separate grids read apart even side by side.
+ *
+ * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
+ * @param {{gridOfTile: Int32Array}} grids - each tile's grid number, −1 for none (engine gridMap)
+ * @param {number} shownNumber - the grid drawn stronger, or −1
+ * @returns {void}
+ */
+function drawGridTints(range, grids, shownNumber) {
+  const map = app.town.map;
+  const context = view.context;
+  const scale = view.camera.scale;
+  const size = Math.ceil(scale) + 0.5;
+  const fills = new Map();
+  const edges = new Map();
+  for (let y = range.top; y <= range.bottom; y++) {
+    for (let x = range.left; x <= range.right; x++) {
+      const grid = grids.gridOfTile[y * map.width + x];
+      if (grid < 0) {
+        continue;
+      }
+      const token = gridColorToken(grid);
+      const shown = grid === shownNumber;
+      let fillKey = token;
+      if (shown) {
+        fillKey = token + '|shown';
+      }
+      if (!fills.has(fillKey)) {
+        fills.set(fillKey, { token, shown, path: new Path2D() });
+      }
+      const left = Math.floor(screenX(x));
+      const top = Math.floor(screenY(y));
+      fills.get(fillKey).path.rect(left, top, size, size);
+      if (!edges.has(token)) {
+        edges.set(token, new Path2D());
+      }
+      const edge = edges.get(token);
+      const right = screenX(x + 1);
+      const bottom = screenY(y + 1);
+      if (x === 0 || grids.gridOfTile[y * map.width + x - 1] !== grid) {
+        edge.moveTo(screenX(x), screenY(y));
+        edge.lineTo(screenX(x), bottom);
+      }
+      if (x === map.width - 1 || grids.gridOfTile[y * map.width + x + 1] !== grid) {
+        edge.moveTo(right, screenY(y));
+        edge.lineTo(right, bottom);
+      }
+      if (y === 0 || grids.gridOfTile[(y - 1) * map.width + x] !== grid) {
+        edge.moveTo(screenX(x), screenY(y));
+        edge.lineTo(right, screenY(y));
+      }
+      if (y === map.height - 1 || grids.gridOfTile[(y + 1) * map.width + x] !== grid) {
+        edge.moveTo(screenX(x), bottom);
+        edge.lineTo(right, bottom);
+      }
+    }
+  }
+  context.save();
+  for (const fill of fills.values()) {
+    context.globalAlpha = GRID_TINT_ALPHA;
+    if (fill.shown) {
+      context.globalAlpha = GRID_SHOWN_ALPHA;
+    }
+    context.fillStyle = app.colors[fill.token];
+    context.fill(fill.path);
+  }
+  context.globalAlpha = 0.95;
+  context.lineWidth = Math.max(1.25, Math.min(2.5, scale * 0.12));
+  for (const [token, path] of edges) {
+    context.strokeStyle = app.colors[token];
+    context.stroke(path);
+  }
+  context.restore();
+}
+
+/**
+ * A small pylon tower centred in a tile: two legs from its top, a cross-arm and a brace, over a pale halo so it reads
+ * on any ground.
+ *
+ * @param {number} centreX - the tile's centre on the screen
+ * @param {number} centreY - the tile's centre on the screen
+ * @param {number} scale - pixels per tile
+ * @param {string} color - the tower's colour
+ * @returns {void}
+ */
+function drawPylonTower(centreX, centreY, scale, color) {
+  const context = view.context;
+  const height = Math.min(30, scale * 0.72);
+  const width = height * 0.62;
+  const top = centreY - height / 2;
+  const bottom = centreY + height / 2;
+  const tower = new Path2D();
+  tower.moveTo(centreX, top);
+  tower.lineTo(centreX - width / 2, bottom);
+  tower.moveTo(centreX, top);
+  tower.lineTo(centreX + width / 2, bottom);
+  tower.moveTo(centreX - width * 0.6, top + height * 0.24);
+  tower.lineTo(centreX + width * 0.6, top + height * 0.24);
+  tower.moveTo(centreX - width * 0.3, top + height * 0.62);
+  tower.lineTo(centreX + width * 0.3, top + height * 0.62);
+  const line = Math.max(1.2, Math.min(2.6, scale * 0.07));
+  context.lineCap = 'round';
+  context.strokeStyle = app.colors['map-label-halo'];
+  context.lineWidth = line + 2;
+  context.stroke(tower);
+  context.strokeStyle = color;
+  context.lineWidth = line;
+  context.stroke(tower);
+}
+
+/**
+ * Draws every visible pylon: wires between pylons side by side, then a small tower on each (a dot when zoomed out).
+ * Notes which were drawn (drawnPylons).
+ *
+ * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
+ * @returns {void}
+ */
+function drawPylons(range) {
+  view.drawnPylons = [];
+  const map = app.town.map;
+  if (!map.pylons) {
+    return;
+  }
+  const context = view.context;
+  const scale = view.camera.scale;
+  const color = app.colors['map-pylon'];
+  const found = [];
+  const wires = new Path2D();
+  for (let y = range.top; y <= range.bottom; y++) {
+    for (let x = range.left; x <= range.right; x++) {
+      if (map.pylons[y * map.width + x] !== 1) {
+        continue;
+      }
+      found.push({ x, y });
+      const centreX = screenX(x + 0.5);
+      const centreY = screenY(y + 0.5);
+      if (x + 1 < map.width && map.pylons[y * map.width + x + 1] === 1) {
+        wires.moveTo(centreX, centreY - scale * 0.2);
+        wires.lineTo(centreX + scale, centreY - scale * 0.2);
+      }
+      if (y + 1 < map.height && map.pylons[(y + 1) * map.width + x] === 1) {
+        wires.moveTo(centreX, centreY - scale * 0.2);
+        wires.lineTo(centreX, centreY + scale * 0.8);
+      }
+    }
+  }
+  if (!found.length) {
+    return;
+  }
+  context.save();
+  context.globalAlpha = 0.75;
+  context.strokeStyle = color;
+  context.lineWidth = Math.max(1, Math.min(1.6, scale * 0.04));
+  context.stroke(wires);
+  context.globalAlpha = 1;
+  for (const pylon of found) {
+    const centreX = screenX(pylon.x + 0.5);
+    const centreY = screenY(pylon.y + 0.5);
+    if (scale >= PYLON_TOWER_FROM_SCALE) {
+      drawPylonTower(centreX, centreY, scale, color);
+    } else {
+      context.fillStyle = color;
+      context.beginPath();
+      context.arc(centreX, centreY, Math.max(1.2, scale * 0.26), 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+  context.restore();
+  view.drawnPylons = found;
 }
 
 /**
@@ -2236,6 +2450,9 @@ function drawToolScene(scene) {
   for (const road of scene.roads || []) {
     drawRoadGhost(road);
   }
+  for (const pylon of scene.pylons || []) {
+    drawPylonGhost(pylon);
+  }
   for (const transformer of scene.transformers || []) {
     drawBuildingGhost(transformer);
   }
@@ -2290,6 +2507,59 @@ function drawRoadGhost(road) {
   context.setLineDash([]);
   if (road.remove || road.problem) {
     // a cross: to be taken up, or can't be done
+    const pad = scale * 0.28;
+    context.beginPath();
+    context.moveTo(left + pad, top + pad);
+    context.lineTo(left + scale - pad, top + scale - pad);
+    context.moveTo(left + scale - pad, top + pad);
+    context.lineTo(left + pad, top + scale - pad);
+    context.stroke();
+  }
+  context.restore();
+}
+
+/**
+ * One drafted pylon: a pale tower with a dashed outline round its tile, crossed out to be taken up; red and crossed out
+ * if it can't go there; fainter while it is still being dragged out.
+ *
+ * @param {{x: number, y: number, remove: boolean, problem: (string|null), pending: boolean}} pylon - the tile
+ * @returns {void}
+ */
+function drawPylonGhost(pylon) {
+  const context = view.context;
+  const colors = app.colors;
+  const scale = view.camera.scale;
+  const left = screenX(pylon.x);
+  const top = screenY(pylon.y);
+  let edge = colors.ink;
+  if (pylon.remove) {
+    edge = colors.warn;
+  }
+  if (pylon.problem) {
+    edge = colors.bad;
+  }
+  let alpha = 0.9;
+  if (pylon.pending) {
+    alpha = 0.6;
+  }
+  context.save();
+  context.globalAlpha = alpha;
+  if (pylon.problem) {
+    context.fillStyle = colors.bad;
+    context.globalAlpha = alpha * 0.45;
+    context.fillRect(left, top, scale, scale);
+    context.globalAlpha = alpha;
+  }
+  if (!pylon.remove && scale >= PYLON_TOWER_FROM_SCALE) {
+    drawPylonTower(left + scale / 2, top + scale / 2, scale, edge);
+  }
+  const inset = Math.max(1, scale * 0.08);
+  context.strokeStyle = edge;
+  context.lineWidth = Math.max(1.2, Math.min(2.5, scale * 0.08));
+  context.setLineDash([Math.max(2, scale * 0.18), Math.max(2, scale * 0.12)]);
+  context.strokeRect(left + inset, top + inset, scale - inset * 2, scale - inset * 2);
+  context.setLineDash([]);
+  if (pylon.remove || pylon.problem) {
     const pad = scale * 0.28;
     context.beginPath();
     context.moveTo(left + pad, top + pad);
