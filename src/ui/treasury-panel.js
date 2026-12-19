@@ -5,8 +5,8 @@
 // yesterday, the transformers' capacity and use today and their upkeep, and what would help.
 
 import {
-  SETTINGS, buildingValue, buildings, countRoadTiles, gridCapacity, gridOf, setTaxRate, supplyADay, taxRate, townFund,
-  transformers, treasuryYesterday, whatHoldsTownBack,
+  SETTINGS, buildingValue, buildings, countRoadTiles, gridCapacity, gridOf, linesMaking, setTaxRate, supplyADay, taxRate,
+  townFund, transformers, treasuryYesterday, whatHoldsTownBack,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { onFlyout, openTool } from './controls.js';
@@ -214,13 +214,19 @@ function powerAndWaterHtml() {
   }
   let html = '<h4>Power and water</h4>';
   html += tiles([
-    [percentText(grid.share.power || 0), 'of power asked can be supplied', shareTone(grid.share.power || 0)],
-    [percentText(grid.share.water || 0), 'of water asked', shareTone(grid.share.water || 0)],
+    [percentText(grid.share.power || 0), 'power share today', shareTone(grid.share.power || 0)],
+    [percentText(grid.share.water || 0), 'water share today', shareTone(grid.share.water || 0)],
     [`${shortNumber(grid.usedToday)}/${shortNumber(capacity)}`, 'grid used today'],
     [dailyText(upkeep), 'transformers’ upkeep a day'],
   ]);
   const lines = [];
-  lines.push(`Asked yesterday: <b>${shortNumber(grid.askedYesterday.power || 0)} power</b> and <b>${shortNumber(grid.askedYesterday.water || 0)} water</b>. The town can supply about ${shortNumber(supplyADay(town, 'power'))} power a day and ${shortNumber(supplyADay(town, 'water'))} water; when it is short, what there is goes to those who ask at random.`);
+  const askedPower = grid.askedYesterday.power || 0;
+  const supplyPower = supplyADay(town, 'power');
+  lines.push(`Asked yesterday: <b>${shortNumber(grid.askedYesterday.power || 0)} power</b> and <b>${shortNumber(grid.askedYesterday.water || 0)} water</b>. The town can supply about ${shortNumber(supplyPower)} power a day and ${shortNumber(supplyADay(town, 'water'))} water; when it is short, what there is goes to those who ask at random.`);
+  if ((grid.share.power || 0) < 1 && askedPower > 0 && supplyPower / askedPower > (grid.share.power || 0) + 0.005) {
+    // today's share was worked out at midnight: what was built since counts from the next one
+    lines.push(`Today’s share was worked out at midnight. With what the town can supply now, it would be about <b>${percentText(Math.min(1, supplyPower / askedPower))}</b> of power from midnight.`);
+  }
   if (standing.length) {
     let count = `${standing.length} transformers bring`;
     if (standing.length === 1) {
@@ -237,7 +243,8 @@ function powerAndWaterHtml() {
 
 /**
  * What would help with power and water, as a status line: the first reason about them that's holding the town back
- * (engine whatHoldsTownBack); else, with no transformer, building one; else that everyone who asks gets them.
+ * (engine whatHoldsTownBack); else, with no transformer, building one; else, with no water works, zoning for one; else
+ * that everyone who asks gets them.
  *
  * @param {number} transformerCount - the town's transformers standing
  * @returns {string} the HTML
@@ -251,6 +258,9 @@ function powerAndWaterHelp(transformerCount) {
   }
   if (!transformerCount && !(gridOf(town).share.power > 0)) {
     return '<p class="status" style="--tone:var(--warn)"><b>What would help:</b> build a transformer beside a road (Build), so power can come in from outside; a water works needs it.</p>';
+  }
+  if (!linesMaking(town, 'water').length) {
+    return '<p class="status" style="--tone:var(--warn)"><b>What would help:</b> zone industrial land beside a road for a water works (it needs power); water never comes from outside.</p>';
   }
   return '<p class="status" style="--tone:var(--good)">Everyone who asks for power and water gets them.</p>';
 }

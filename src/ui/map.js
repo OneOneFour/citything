@@ -46,7 +46,7 @@ const PEOPLE_FROM_SCALE = 4;
 const INSIDE_BADGE_FROM_PIXELS = 34;
 // a problem badge's size on the screen, in pixels: it grows with the zoom between these, so it reads at village zoom
 // and doesn't swamp a house close up; a block smaller than BADGES_FROM_PIXELS shows none
-const BADGE_MIN_PIXELS = 15;
+const BADGE_MIN_PIXELS = 16;
 const BADGE_MAX_PIXELS = 20;
 const BADGES_FROM_PIXELS = 6;
 // an overlay's number is drawn on a building once its block is at least this many pixels across
@@ -90,9 +90,11 @@ const view = {
   // the trucks drawn in the last frame, with where on the screen: [{truck, loaded, x, y, radius}]; and the one under the
   // pointer
   drawnTrucks: [],
-  // the problem badges drawn in the last frame: [{id, keys, x, y}] (keys: problems.js's; x and y the row's centre, in
-  // canvas pixels)
+  // the problem badges drawn in the last frame: [{id, keys, all, x, y}] (keys: the problems.js keys shown, all: every
+  // one the building has; x and y the row's centre, in canvas pixels)
   drawnBadges: [],
+  // the ids of the town's own buildings (transformers) drawn in the last frame
+  drawnCivic: [],
   hoverTruck: null,
   pan: null,
   framed: false,
@@ -803,10 +805,14 @@ export function drawMap() {
   const badges = [];
   const owners = ownerIds(town);
   const problemBadges = [];
+  view.drawnCivic = [];
   for (const building of buildings(town).concat(transformers(town))) {
     const block = drawBuilding(building, related, occupancy, positions.inside, badges);
     if (!block) {
       continue;
+    }
+    if (building.kind === 'civic') {
+      view.drawnCivic.push(building.id);
     }
     const problems = buildingProblems(town, building, owners);
     if (problems.length) {
@@ -1053,14 +1059,23 @@ export function drawnTrucks() {
  * The problem badges drawn in the last frame, each building's row with where it is on the screen (for the smoke test
  * and the browser console).
  *
- * @returns {Array<{id: string, keys: Array<string>, x: number, y: number}>} one entry per building with badges; x and y
- *   in client pixels
+ * @returns {Array<{id: string, keys: Array<string>, all: Array<string>, x: number, y: number}>} one entry per building
+ *   with badges: the keys of the badges shown and of all its problems; x and y in client pixels
  */
 export function drawnBadges() {
   const box = view.canvas.getBoundingClientRect();
   return view.drawnBadges.map(function (drawn) {
-    return { id: drawn.id, keys: drawn.keys.slice(), x: box.left + drawn.x, y: box.top + drawn.y };
+    return { id: drawn.id, keys: drawn.keys.slice(), all: drawn.all.slice(), x: box.left + drawn.x, y: box.top + drawn.y };
   });
+}
+
+/**
+ * The ids of the town's own buildings (transformers) drawn in the last frame (for the smoke test and the console).
+ *
+ * @returns {Array<string>} their ids
+ */
+export function drawnCivic() {
+  return view.drawnCivic.slice();
 }
 
 /**
@@ -1382,7 +1397,9 @@ function drawBuilding(building, related, occupancy, inside, badges) {
 /**
  * A building's problem badges (problems.js), in a row centred on its block's top edge: a round badge for each, in the
  * panel colour with a red ring (amber for out of work) and the problem's icon, struck through for a utility gone
- * without. Drawn over the night tint. Notes where it drew them, for the smoke test (drawnBadges).
+ * without. As many as fit across the block (at least the first, the most pressing: the card lists them all), so
+ * neighbours' badges don't pile up. Drawn over the night tint. Notes where it drew them, for the smoke test
+ * (drawnBadges).
  *
  * @param {{building: object, block: object, problems: Array<{key: string}>}} entry - the building, its block on the
  *   screen and its problems
@@ -1398,12 +1415,14 @@ function drawProblemBadges(entry) {
   const size = Math.max(BADGE_MIN_PIXELS, Math.min(BADGE_MAX_PIXELS, view.camera.scale * 0.6));
   const radius = size / 2;
   const gap = 2;
-  const rowWidth = entry.problems.length * size + (entry.problems.length - 1) * gap;
+  const fits = Math.max(1, Math.floor((block.width + gap) / (size + gap)));
+  const shown = entry.problems.slice(0, fits);
+  const rowWidth = shown.length * size + (shown.length - 1) * gap;
   const centreY = block.top + 1;
   let centreX = block.left + block.width / 2 - rowWidth / 2 + radius;
   context.save();
   context.globalAlpha = 1;
-  for (const problem of entry.problems) {
+  for (const problem of shown) {
     const kind = problemKind(problem.key);
     let ring = colors.bad;
     if (problem.key === 'work') {
@@ -1417,7 +1436,7 @@ function drawProblemBadges(entry) {
     context.strokeStyle = ring;
     context.stroke();
     context.fillStyle = colors.text;
-    drawEmoji(context, kind.icon, centreX, centreY, size * 0.6);
+    drawEmoji(context, kind.icon, centreX, centreY, size * 0.62);
     if (kind.crossed) {
       // struck through: gone without
       const reach = radius * 0.62;
@@ -1431,7 +1450,10 @@ function drawProblemBadges(entry) {
     centreX += size + gap;
   }
   context.restore();
-  view.drawnBadges.push({ id: entry.building.id, keys: entry.problems.map(problem => problem.key), x: block.left + block.width / 2, y: centreY });
+  view.drawnBadges.push({
+    id: entry.building.id, keys: shown.map(problem => problem.key), all: entry.problems.map(problem => problem.key),
+    x: block.left + block.width / 2, y: centreY,
+  });
 }
 
 /**

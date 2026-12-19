@@ -20,7 +20,7 @@ import {
   membersOf, outOfWorkCount, productOf, qualityIndex, recipeOf, repairCost, residentOf, residentsOf, staffOf,
   staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth, isMaterial,
   isUtility, lateness, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
-  businessWhy, gridCapacity, gridOf, transformerCapacity, transformers,
+  businessWhy, gridCapacity, gridOf, supplyADay, transformerCapacity, transformers,
 } from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
 import {
@@ -2502,9 +2502,17 @@ function townGridFacts() {
   if (standing === 1) {
     count = 'its 1 transformer';
   }
+  const share = grid.share.power || 0;
+  const asked = grid.askedYesterday.power || 0;
+  let shareText = `Today the town can supply about ${percentText(share)} of the power asked for (worked out at midnight from the ${shortNumber(asked)} asked yesterday).`;
+  const supply = supplyADay(town, 'power');
+  if (share < 1 && asked > 0 && supply / asked > share + 0.005) {
+    // a transformer or plant added since midnight counts from the next midnight
+    shareText += ` With what it can supply now (${shortNumber(supply)} a day), that would be ${percentText(Math.min(1, supply / asked))} from midnight.`;
+  }
   return facts([
     `${shortNumber(grid.usedToday)} of ${shortNumber(capacity)} power used today through ${count}, imports and exports together. The allowance starts again at midnight.`,
-    `The town can supply about ${percentText(grid.share.power || 0)} of the power asked for (${shortNumber(grid.askedYesterday.power || 0)} asked yesterday).`,
+    shareText,
   ]);
 }
 
@@ -2524,6 +2532,7 @@ function renderTransformer(transformer) {
   }
   let header = `<h2><span class="em">${transformer.emoji}</span>${transformer.name}</h2>`;
   header += `<p class="sub">The link to the outside power grid · ${tierText} · owned by the town</p>`;
+  header += builtLine(transformer);
   let bringingTone = 'good';
   if (bringing <= 0) {
     bringingTone = 'bad';
@@ -2540,7 +2549,7 @@ function renderTransformer(transformer) {
     operatorsTile = [`${staffed}/${transformer.jobs}`, 'operators', tone];
   }
   const keyNumbers = tiles([
-    [shortNumber(bringing), 'power a day now', bringingTone],
+    [shortNumber(bringing), 'brings a day', bringingTone],
     [String(transformer.capacity), 'capacity a day'],
     operatorsTile,
     [priceText(transformer.upkeep), 'upkeep a day'],

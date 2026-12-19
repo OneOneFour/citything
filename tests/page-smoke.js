@@ -21,7 +21,10 @@
 // Overview starts with its why line, "What the town wants" shows "What's holding the town back", and after a moment
 // at Very fast every row of the price table has a trend line; on the empty town, land zoned far from any road is
 // counted in the zone tool's warning, which clears once a road reaches it; and on a fresh empty town at 3×, a building
-// site shows soon after zoning, its card saying when it was built.
+// site shows soon after zoning, its card saying when it was built. Stage 3c: on Riverside, the struggling and
+// out-of-work badges on the map match the engine's figures; on the empty town, before any transformer a settler's home
+// shows the no-power badge, a transformer drafted with the mouse bills $500, is built, draws and opens its card, and
+// the day after the town's share of power is above 0.
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
 
@@ -731,6 +734,203 @@ async function checkTreasury(client) {
 }
 
 // Starts a new game on a starting town at once (the page's newGame helper, which doesn't ask), and waits a moment.
+// Stage 3c on the empty town, after checkGrowth (homes and farmland zoned, no transformer yet): a settler's home whose
+// household went without power at its last check-in shows the no-power badge; then a transformer drafted in build mode
+// with the mouse bills $500 ("Transformer" on the bill, without "undefined" or "NaN"), is built for $500, draws on the
+// map, and a click on it opens its card (without "undefined" or "NaN"); and the day after, the town's share of power
+// is above 0.
+async function checkTransformer(client) {
+  const evaluate = async expression => {
+    const result = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (result.exceptionDetails) {
+      return { error: JSON.stringify(result.exceptionDetails).slice(0, 400) };
+    }
+    return JSON.parse(result.result.value);
+  };
+  const click = async point => {
+    await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y, button: 'none', buttons: 0 });
+    await client.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 });
+    await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', buttons: 0, clickCount: 1 });
+    await sleep(200);
+  };
+  // 1. a settler's home with the no-power badge (no transformer: the town's share of power is 0)
+  const before = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const town = page.app.town;
+    page.showView('map');
+    page.selectNode(null);
+    if (!page.app.playing) document.querySelector('#play').click();
+    const buttons = [...document.querySelectorAll('.speeds button')];
+    const shortOfPower = () => town.nodes.filter(node => node.kind === 'household' && !node.gone && node.home
+      && node.gridShort && node.gridShort.power);
+    buttons[buttons.length - 1].click();
+    for (let tries = 0; tries < 80 && !shortOfPower().length; tries++) await wait(250);
+    buttons.find(button => button.dataset.speed === '1').click();
+    if (page.app.playing) document.querySelector('#play').click();
+    page.frameVillage();
+    await wait(500);
+    const homes = shortOfPower().map(household => household.home);
+    const badges = page.drawnBadges().filter(badge => homes.includes(badge.id));
+    return JSON.stringify({ transformers: town.nodes.filter(node => node.kind === 'civic' && !node.gone).length,
+                            share: town.grid.share.power, homes: homes.length,
+                            withBadge: badges.filter(badge => badge.keys.includes('power')).length });
+  })()`);
+  // 2. a free 2×2 lot beside the road out, shown on the screen beside the build flyout
+  const spot = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    document.querySelector('.tool[aria-controls="fly-build"]').click();
+    await wait(300);
+    document.querySelector('[data-build-tool="transformer"]').click();
+    const map = page.app.town.map;
+    const canvas = document.querySelector('#map');
+    const free = (x, y) => {
+      const point = page.tileClientPoint(x, y);
+      return map.tiles[y * map.width + x] === 0 && map.buildingIds[y * map.width + x] === null
+        && document.elementFromPoint(point.x, point.y) === canvas;
+    };
+    const roadY = map.outside.y;
+    for (let x = map.centre.x; x < map.outside.x - 6; x++) {
+      for (const top of [roadY + 1, roadY - 2]) {
+        if (free(x, top) && free(x + 1, top) && free(x, top + 1) && free(x + 1, top + 1)) {
+          return JSON.stringify({ x, y: top, point: page.tileClientPoint(x, top) });
+        }
+      }
+    }
+    return JSON.stringify(null);
+  })()`);
+  if (!spot || spot.error) {
+    await evaluate(`(() => { document.querySelector('#build-leave').click(); return 'null'; })()`);
+    return { before, spot };
+  }
+  // 3. draft it with the mouse, read the bill, build it
+  await click(spot.point);
+  const drafted = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const town = page.app.town;
+    const bill = page.currentBill();
+    const text = document.querySelector('#build-bill').textContent;
+    const fundBefore = town.byId.town.cash;
+    const items = page.currentDraft().items;
+    document.querySelector('#build-commit').click();
+    await wait(200);
+    const built = town.nodes.filter(node => node.kind === 'civic' && !node.gone);
+    document.querySelector('#build-leave').click();
+    await wait(600);
+    return JSON.stringify({ items: items.map(item => item.kind), total: bill.total, canCommit: bill.canCommit,
+                            hasRow: text.includes('Transformer') && text.includes('$500'), says: text.includes('100 power a day'),
+                            bad: /undefined|NaN/.test(text), text: text.slice(0, 300), fall: fundBefore - town.byId.town.cash,
+                            built: built.map(node => ({ id: node.id, name: node.name })) });
+  })()`);
+  if (!drafted.built || drafted.built.length !== 1) {
+    return { before, spot, drafted };
+  }
+  // 4. it draws, and a click on it opens its card
+  const drawn = await evaluate(`JSON.stringify({ drawn: window.tinyTown.drawnCivic(),
+                                                 point: window.tinyTown.tileClientPoint(${spot.x}, ${spot.y}) })`);
+  await click(drawn.point);
+  const card = await evaluate(`(() => {
+    const body = document.querySelector('#card .card-body');
+    const text = body ? body.textContent : '';
+    const result = { open: !document.querySelector('#card').hidden, title: body?.querySelector('h2')?.textContent,
+                     selected: window.tinyTown.app.selected?.id, bad: /undefined|NaN/.test(text), length: text.length };
+    window.tinyTown.selectNode(null);
+    return JSON.stringify(result);
+  })()`);
+  // 5. the day after, the town's share of power is above 0
+  const after = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const town = page.app.town;
+    // four check-ins a day
+    const day = Math.floor(town.round / 4);
+    const buttons = [...document.querySelectorAll('.speeds button')];
+    if (!page.app.playing) document.querySelector('#play').click();
+    buttons[buttons.length - 1].click();
+    for (let tries = 0; tries < 80 && Math.floor(town.round / 4) <= day; tries++) await wait(100);
+    buttons.find(button => button.dataset.speed === '1').click();
+    return JSON.stringify({ dayBefore: day, dayAfter: Math.floor(town.round / 4), share: town.grid.share.power,
+                            capacity: town.nodes.filter(node => node.kind === 'civic' && !node.gone).length });
+  })()`);
+  return { before, spot, drafted, drawn: drawn.drawn, card, after };
+}
+
+// Stage 3c on Riverside, after a few days: the struggling and out-of-work badges draw where the engine's own figures
+// say they should, on every building in view: a business open at least 2 days (8 check-ins) losing money on its
+// average, or open a day (4) with nobody on its staff; a home where a household (not an owner living off profits or
+// rent) has had nobody in work for 8 check-ins or more. One struggling business's and one out-of-work home's card say
+// why, without "undefined" or "NaN".
+async function checkRiversideBadges(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      page.showView('map');
+      page.selectNode(null);
+      const wasPlaying = page.app.playing;
+      if (wasPlaying) document.querySelector('#play').click();
+      page.frameVillage();
+      await wait(500);
+      const town = page.app.town;
+      const view = document.querySelector('#map').getBoundingClientRect();
+      const inView = node => {
+        const box = page.anchorRect(node);
+        return box && box.left >= view.left && box.right <= view.right && box.top >= view.top && box.bottom <= view.bottom;
+      };
+      const owners = new Set();
+      const staffed = new Set();
+      for (const node of town.nodes) {
+        if (node.gone) continue;
+        if (node.kind === 'firm' && node.open && node.owner) owners.add(node.owner);
+        if (node.kind === 'residence' && node.tenure === 'rent' && node.landlord) owners.add(node.landlord);
+        if (node.kind === 'person' && node.job && town.byId[node.job]) staffed.add(town.byId[node.job].business.id);
+      }
+      const expected = { struggle: new Set(), work: new Set() };
+      for (const node of town.nodes) {
+        if (node.gone) continue;
+        if (node.kind === 'firm' && node.open && inView(node)) {
+          const days = node.days || 0;
+          if ((days >= 8 && node.profitEMA < 0) || (days >= 4 && !staffed.has(node.id))) expected.struggle.add(node.id);
+        }
+        if (node.kind === 'household' && node.home && (node.unempRounds || 0) >= 8 && !owners.has(node.id)) {
+          const home = town.byId[node.home];
+          if (home && inView(home)) expected.work.add(home.id);
+        }
+      }
+      const drawn = { struggle: new Set(), work: new Set() };
+      for (const badge of page.drawnBadges()) {
+        const node = town.byId[badge.id];
+        if (!inView(node)) continue;
+        if (node.kind === 'firm' && badge.all.includes('struggle')) drawn.struggle.add(node.id);
+        if (node.kind === 'residence' && badge.all.includes('work')) drawn.work.add(node.id);
+      }
+      const differ = (a, b) => [...a].filter(id => !b.has(id)).map(id => town.byId[id].name);
+      const cards = [];
+      for (const id of [[...expected.struggle][0], [...expected.work][0]]) {
+        if (!id) continue;
+        page.app.inspectorTabs.business = 'overview';
+        page.app.inspectorTabs.home = 'overview';
+        page.selectNode(town.byId[id]);
+        await wait(250);
+        const text = document.querySelector('#card .card-body').textContent;
+        cards.push({ name: town.byId[id].name, says: /⚠️ (Losing|No staff)|💼 /.test(text), bad: /undefined|NaN/.test(text) });
+      }
+      page.selectNode(null);
+      if (wasPlaying) document.querySelector('#play').click();
+      return JSON.stringify({
+        struggle: expected.struggle.size, work: expected.work.size,
+        missing: differ(expected.struggle, drawn.struggle).concat(differ(expected.work, drawn.work)),
+        extra: differ(drawn.struggle, expected.struggle).concat(differ(drawn.work, expected.work)),
+        cards,
+      });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
 async function startTown(client, key) {
   await client.send('Runtime.evaluate', {
     expression: `(async () => {
@@ -1011,6 +1211,8 @@ try {
   console.log('graph:', JSON.stringify(graphView));
   const whyAndTrends = await checkWhyAndTrends(client);
   console.log('why and trends:', JSON.stringify(whyAndTrends));
+  const riversideBadges = await checkRiversideBadges(client);
+  console.log('Riverside badges:', JSON.stringify(riversideBadges));
   const overlays = await checkOverlays(client);
   for (const overlay of overlays) {
     console.log(`overlay: ${overlay.kind}${overlay.bad ? ' BAD: ' + overlay.sample : ''}`);
@@ -1044,6 +1246,7 @@ try {
   let zoning = null;
   let growth = null;
   let noRoad = null;
+  let transformer = null;
   if (empty.found) {
     building = await checkBuildMode(client, empty.found);
     console.log('build mode:', JSON.stringify(building));
@@ -1053,6 +1256,8 @@ try {
     console.log('no road near enough:', noRoad);
     growth = await checkGrowth(client, empty.found);
     console.log('growth:', growth);
+    transformer = await checkTransformer(client);
+    console.log('transformer:', JSON.stringify(transformer));
   }
   const treasury = await checkTreasury(client);
   console.log('treasury:', treasury);
@@ -1185,6 +1390,37 @@ try {
   } else if (!growth || !growth.count) {
     console.log('No building went up on the empty town after a road and zones, even at Very fast.');
     process.exitCode = 1;
+  } else if (transformer.before.transformers !== 0 || transformer.before.share !== 0 || !transformer.before.homes
+    || transformer.before.withBadge !== transformer.before.homes) {
+    console.log('Before a transformer, a settler’s home that went without power did not show the no-power badge.');
+    process.exitCode = 1;
+  } else if (!transformer.spot || transformer.spot.error) {
+    console.log('No free 2×2 lot beside the empty town’s road out was found on the screen for the transformer check.');
+    process.exitCode = 1;
+  } else if ((transformer.drafted.items || []).join() !== 'transformer' || transformer.drafted.total !== 500 || !transformer.drafted.hasRow
+    || !transformer.drafted.says || transformer.drafted.bad || !transformer.drafted.canCommit) {
+    console.log('Drafting a transformer with the mouse did not show "Transformer", $500 and what it brings on the bill, ready to build, without undefined or NaN.');
+    process.exitCode = 1;
+  } else if (transformer.drafted.built.length !== 1 || Math.abs(transformer.drafted.fall - 500) > 1e-6) {
+    console.log('Build did not build the drafted transformer for $500.');
+    process.exitCode = 1;
+  } else if (!transformer.drawn.includes(transformer.drafted.built[0].id)) {
+    console.log('The transformer built was not drawn on the map.');
+    process.exitCode = 1;
+  } else if (!transformer.card.open || transformer.card.selected !== transformer.drafted.built[0].id || transformer.card.bad
+    || !(transformer.card.title || '').includes(transformer.drafted.built[0].name) || transformer.card.length < 200) {
+    console.log('Clicking the transformer on the map did not open its card, or its card showed "undefined" or "NaN".');
+    process.exitCode = 1;
+  } else if (!(transformer.after.dayAfter > transformer.after.dayBefore) || !(transformer.after.share > 0)) {
+    console.log('The day after the transformer was built, the town’s share of power was still 0.');
+    process.exitCode = 1;
+  } else if (riversideBadges.missing.length || riversideBadges.extra.length) {
+    console.log('On Riverside, the struggling or out-of-work badges did not match the engine’s figures (missing: '
+      + riversideBadges.missing.join(', ') + '; extra: ' + riversideBadges.extra.join(', ') + ').');
+    process.exitCode = 1;
+  } else if (riversideBadges.cards.some(card => !card.says || card.bad)) {
+    console.log('On Riverside, a struggling business’s or out-of-work home’s card did not say why, or showed "undefined" or "NaN".');
+    process.exitCode = 1;
   } else if (!treasury.open || treasury.bad || !treasury.upkeep || treasury.rate !== '0.1') {
     console.log('The treasury panel did not open from the top bar with the fund, road upkeep and a 0.1% tax rate.');
     process.exitCode = 1;
@@ -1192,7 +1428,7 @@ try {
     console.log('On the empty town at 3×, no building site showed within 75 seconds of zoning, or its card did not say when it was built.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their why line, after ${whyAndTrends.days} days every price row has a trend, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their why line, after ${whyAndTrends.days} days every price row has a trend, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); a settler’s home showed the no-power badge before the town had power (${transformer.before.homes} homes short), a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after the town’s share of power was ${Math.round(transformer.after.share * 100)}%; on Riverside ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore their badges as the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

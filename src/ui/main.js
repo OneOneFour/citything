@@ -18,8 +18,8 @@ import { createSyntheticTown } from '../engine/synthetic-town.js';
 import { app, readColors, streetsRunning } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
-  anchorRect, cameraVersion, drawMap, drawnBadges, drawnPeople, drawnTrucks, frameVillage, initMap, isFramed, panToNode,
-  resetMapView, tileClientPoint, updateMap, zoomBy,
+  anchorRect, cameraVersion, drawMap, drawnBadges, drawnCivic, drawnPeople, drawnTrucks, frameVillage, initMap, isFramed,
+  panToNode, resetMapView, tileClientPoint, updateMap, zoomBy,
 } from './map.js';
 import { drawGraph, graphAnchorRect, graphVersion, initGraph, resetGraph, spawnGraphGood, updateGraph } from './graph.js';
 import { initCard, isBottomSheet, positionCard, refreshCard, showCard } from './card.js';
@@ -541,12 +541,14 @@ function start() {
   // zoneAt(app.town.map, x, y) reads a tile's zone; paintZone(app.town.map, x, y, w, h, zone) paints a rectangle at once;
   // buildRoad(app.town, x, y) lays one road tile at once, free, without build mode; constructionSites() lists the
   // buildings showing as building sites now)
+  // (stage 3c: drawnBadges() lists the problem badges drawn in the last frame, drawnCivic() the transformers drawn)
   // (new games and saving: newGame(key) starts one at once; chooseOverlay(kind); cutOffBuildings(); saveTown and
   // loadTown; autosaveNow() and autosaveSettled() write the automatic save and wait for it; continued is the town
   // continued from it on page load)
   window.tinyTown = {
     app, anchorRect, selectNode, setSpeed, runReviews, runRound, roundFinished, reviewsLeftInRound, actions, skipStreet,
-    drawnPeople, drawnTrucks, drawnBadges, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft, currentBill, undo, redo,
+    drawnPeople, drawnTrucks, drawnBadges, drawnCivic, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft,
+    currentBill, undo, redo,
     tileClientPoint, zoneAt, paintZone: paintZoneFromConsole, buildRoad, constructionSites, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
     autosaveSettled, continued,
   };
