@@ -18,7 +18,7 @@ import { createSyntheticTown } from '../engine/synthetic-town.js';
 import { app, readColors, streetsRunning } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
-  anchorRect, cameraVersion, drawMap, drawnPeople, drawnTrucks, frameVillage, initMap, isFramed, panToNode,
+  anchorRect, cameraVersion, drawMap, drawnBadges, drawnPeople, drawnTrucks, frameVillage, initMap, isFramed, panToNode,
   resetMapView, tileClientPoint, updateMap, zoomBy,
 } from './map.js';
 import { drawGraph, graphAnchorRect, graphVersion, initGraph, resetGraph, spawnGraphGood, updateGraph } from './graph.js';
@@ -546,7 +546,7 @@ function start() {
   // continued from it on page load)
   window.tinyTown = {
     app, anchorRect, selectNode, setSpeed, runReviews, runRound, roundFinished, reviewsLeftInRound, actions, skipStreet,
-    drawnPeople, drawnTrucks, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft, currentBill, undo, redo,
+    drawnPeople, drawnTrucks, drawnBadges, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft, currentBill, undo, redo,
     tileClientPoint, zoneAt, paintZone: paintZoneFromConsole, buildRoad, constructionSites, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
     autosaveSettled, continued,
   };
