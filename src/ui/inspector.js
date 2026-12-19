@@ -20,6 +20,7 @@ import {
   membersOf, outOfWorkCount, productOf, qualityIndex, recipeOf, repairCost, residentOf, residentsOf, staffOf,
   staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth, isMaterial,
   isUtility, lateness, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
+  businessWhy,
 } from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
 import {
@@ -528,7 +529,30 @@ function lineSections(business, renderLine) {
 }
 
 /**
- * A business's Overview: key numbers, its status, each line's status, and its decisions.
+ * A business's why line, for the top of its Overview (engine businessWhy): in red when it is closed, cut off from the
+ * road or losing money (after its first day), plain otherwise.
+ *
+ * @param {Business} business - the business
+ * @returns {string} the HTML
+ */
+function businessWhyLine(business) {
+  const town = app.town;
+  let text = businessWhy(town, business);
+  if (!text.endsWith('.')) {
+    text += '.';
+  }
+  let tone = 'plain';
+  if (!business.open || isCutOff(town, business)) {
+    tone = 'bad';
+  } else if ((business.days || 0) >= checkInsPerDay() && (business.profitEMA || 0) < 0) {
+    tone = 'bad';
+  }
+  return `<p class="why-line ${tone}">${text}</p>`;
+}
+
+/**
+ * A business's Overview: its why line, key numbers, its status, each line's status, and its decisions. (When the why
+ * line already says the business is cut off from the road, the cut-off warning isn't repeated.)
  *
  * @param {Business} business - the business
  * @returns {string} the HTML
@@ -570,7 +594,11 @@ function businessOverview(business) {
     return `<section class="lineblock">${lineHeading(line)}${facts([sold, ...soldOutLines(line)])}${statusLine(lineTone, lineText)}</section>`;
   }).join('');
   const decisions = decisionList(business, 4) || '<p class="facts">None yet.</p>';
-  return keyNumbers + cutOffWarning(business) + statusLine(tone, text) + statuses + '<h3>Recent decisions</h3>' + decisions + debugButtons(business);
+  let cutOff = cutOffWarning(business);
+  if (businessWhy(town, business).startsWith('Cut off')) {
+    cutOff = '';
+  }
+  return businessWhyLine(business) + keyNumbers + cutOff + statusLine(tone, text) + statuses + '<h3>Recent decisions</h3>' + decisions + debugButtons(business);
 }
 
 /**

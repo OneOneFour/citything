@@ -4,10 +4,13 @@
 //   - each building cut off from the road out (engine isCutOff): selects it on the map. The list is worked out again
 //     only when the roads or the buildings change (map.roadsVersion, and the town's list of buildings);
 //   - the wants stopped by no free zoned land (town.wants, as the "What the town wants" panel shows), one line for each
-//     zone they need: opens the zone tool with that zone chosen.
+//     zone they need: opens the zone tool with that zone chosen;
+//   - the first of what's holding the town back (engine whatHoldsTownBack, stage 3b), when it isn't one of the alerts
+//     above already (the land-stopped wants come first in that list, and the fund below zero last): opens "What the
+//     town wants".
 // A passing notice (such as "Continued your saved town from day 4") shows above them for a while, with a close button.
 
-import { ZONE_LABELS, buildings, isCutOff, townFund } from '../engine/index.js';
+import { ZONE_LABELS, buildings, isCutOff, townFund, whatHoldsTownBack } from '../engine/index.js';
 import { app } from './state.js';
 import { openTool } from './controls.js';
 import { money } from './format.js';
@@ -60,6 +63,8 @@ export function initAlerts() {
       openTool('fly-treasury');
     } else if (kind === 'zone') {
       openZoneTool(button.dataset.zone);
+    } else if (kind === 'wants') {
+      openTool('fly-wants');
     } else if (kind === 'dismiss') {
       alerts.notice = null;
       renderAlerts();
@@ -105,6 +110,30 @@ export function cutOffBuildings() {
  */
 function alertItem(tone, text, data) {
   return `<li><button ${data} style="--tone:var(--${tone})"><span class="at">${text}</span></button></li>`;
+}
+
+/**
+ * The first of what's holding the town back (engine whatHoldsTownBack), unless the alerts already show it: the
+ * reasons start with the land-stopped wants (one alert for each zone) and end with the fund below zero (its own
+ * alert), so the first reason is already shown when there is a land-stopped want, or when the fund is the only one.
+ *
+ * @param {Town} town - the simulation state
+ * @param {boolean} landShown - whether a land-stopped want is in the alerts
+ * @param {boolean} fundShown - whether the fund below zero is in the alerts
+ * @returns {string|null} the reason, or null when there is none to add (also before the town's first check-in)
+ */
+function firstReasonNotShown(town, landShown, fundShown) {
+  if (!town.wants || landShown) {
+    return null;
+  }
+  const reasons = whatHoldsTownBack(town);
+  if (!reasons.length) {
+    return null;
+  }
+  if (fundShown && reasons.length === 1) {
+    return null;
+  }
+  return reasons[0];
 }
 
 /**
@@ -158,6 +187,10 @@ export function renderAlerts() {
     const what = `${names.charAt(0).toUpperCase()}${names.slice(1)} wanted`;
     const land = ZONE_LABELS[zone].toLowerCase();
     html += alertItem(`zone-${zone}`, `${icons} ${what}, but there’s no free ${land} land with a road: zone some`, `data-alert="zone" data-zone="${zone}"`);
+  }
+  const holding = firstReasonNotShown(town, Object.keys(wantedByZone).length > 0, fund < 0);
+  if (holding) {
+    html += alertItem('warn', `🔎 ${holding}`, 'data-alert="wants"');
   }
   setHtml(list, html);
 }

@@ -169,6 +169,11 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:manipulation}
 .alerts button[data-alert]:hover .at{text-decoration:underline}
 .alerts li.notice{align-items:center;gap:6px;font-size:.8rem;padding:2px 4px 2px 9px;color:var(--text);background:color-mix(in srgb,var(--panel) 94%,transparent);border:1px solid var(--ink);border-left:4px solid var(--ink);border-radius:8px}
 .alerts li.notice button{border:0;background:none;color:var(--muted);padding:0 4px;font-size:1rem;line-height:1}
+.held-back{margin:2px 0 8px;padding:6px 9px;border-left:4px solid var(--warn);background:color-mix(in srgb,var(--warn) 11%,transparent);border-radius:0 6px 6px 0}
+.held-back.clear{border-left-color:var(--good);background:color-mix(in srgb,var(--good) 10%,transparent)}
+.held-back h4{margin:0 0 3px;font-size:.86rem}
+.held-back ol{margin:0;padding-left:1.2em;font-size:.84rem;line-height:1.4}
+.held-back p{margin:0;font-size:.84rem}
 .wants{list-style:none;margin:4px 0 0;padding:0}
 .wants li{padding:6px 0;border-top:1px dashed var(--line)}
 .wants li:first-child{border-top:0}
@@ -271,6 +276,8 @@ button.lnk{border:0;background:none;padding:0;color:var(--ink);text-decoration:u
 .tile b{display:block;font:400 1.4rem/1.05 var(--hand);color:var(--ink);font-variant-numeric:tabular-nums}
 .tile > span{font-size:.75rem;color:var(--muted)}
 .tile.bad b{color:var(--bad)} .tile.good b{color:var(--good)}
+.why-line{margin:8px 0 6px;padding:5px 9px;border-radius:6px;font-weight:700;font-size:.95rem;line-height:1.35;background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--text);border-left:4px solid var(--ink)}
+.why-line.bad{background:color-mix(in srgb,var(--bad) 13%,transparent);color:var(--bad);border-left:4px solid var(--bad)}
 .status{border-left:3px solid var(--tone,var(--line));padding-left:8px;margin:6px 0;font-size:.95rem}
 table.card{position:static;z-index:auto;max-height:none;display:table;box-shadow:none;width:100%;background:var(--sheet);border:1px dashed var(--line);border-radius:6px;border-collapse:separate;margin:8px 0}
 table.card td{border:0;padding:2px 6px;font-size:.84rem}

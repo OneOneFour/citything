@@ -2,9 +2,10 @@
 // makes afresh at each check-in (engine developers.js recordWant, and the entry rules in business.js): one row for
 // homes or for each kind of business wanted, with the reason in the town's own words and, when what stops it is having
 // no free zoned land beside a road, a note in that zone's colour with a button to zone some. The alerts (alerts.js)
-// list the same land-stopped wants.
+// list the same land-stopped wants. At the top, "What's holding the town back" (stage 3b, engine developers.js
+// whatHoldsTownBack): the town's reasons in plain sentences, the most pressing first.
 
-import { BUSINESS_TYPES, ZONE_LABELS } from '../engine/index.js';
+import { BUSINESS_TYPES, ZONE_LABELS, whatHoldsTownBack } from '../engine/index.js';
 import { app } from './state.js';
 import { onFlyout } from './controls.js';
 import { setHtml } from './panels.js';
@@ -109,7 +110,24 @@ export function noLandNote(zone) {
 }
 
 /**
- * Draws the panel (when its flyout is open): one row per want, or a plain line when nothing is wanted.
+ * The "What's holding the town back" section: the town's reasons, the most pressing first, or a line saying nothing is.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {string} the HTML
+ */
+export function holdingBackHtml(town) {
+  const reasons = whatHoldsTownBack(town);
+  if (!reasons.length) {
+    return '<section class="held-back clear"><h4>What’s holding the town back</h4>' +
+      '<p>Nothing is holding the town back right now.</p></section>';
+  }
+  const items = reasons.map(reason => `<li>${reason}.</li>`).join('');
+  return `<section class="held-back"><h4>What’s holding the town back</h4><ol>${items}</ol></section>`;
+}
+
+/**
+ * Draws the panel (when its flyout is open): what's holding the town back, then one row per want, or a plain line
+ * when nothing is wanted.
  *
  * @returns {void}
  */
@@ -122,12 +140,13 @@ export function renderWantsPanel() {
     setHtml(element('#wants-body'), '<p class="facts">The town takes stock every six hours on the clock; what it wants shows after the first time.</p>');
     return;
   }
+  const heldBack = holdingBackHtml(town);
   const rows = wantRows(town);
   if (!rows.length) {
-    setHtml(element('#wants-body'), '<p class="status">Nothing is wanted right now: every job has a home, and no new business would pay its way.</p>');
+    setHtml(element('#wants-body'), heldBack + '<p class="status">Nothing is wanted right now: every job has a home, and no new business would pay its way.</p>');
     return;
   }
-  let html = '<ul class="wants">';
+  let html = heldBack + '<ul class="wants">';
   for (const row of rows) {
     let after = '';
     if (row.noLand) {
