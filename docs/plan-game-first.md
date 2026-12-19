@@ -17,7 +17,7 @@ Written 18 December 2026. This is the project's one plan. It is meant to be read
 | 3. Build mode and zoning | `docs/stages/stage-3-build-mode-and-zoning.md` | built 19 Dec 2026, play-tested by the owner (notes in its hand-off) |
 | 3b. The early game comes to life | `docs/stages/stage-3b-early-game.md` | built 19 Dec 2026, play-tested by the owner (qualities and utilities followed) |
 | 3c. Power and water are the town's to build | `docs/stages/stage-3c-power-and-water.md` | built 19 Dec 2026, waiting for the owner's play-test |
-| 3d. Power grids you can see, a town water works, people who arrive | `docs/stages/stage-3d-grids-water-and-arrivals.md` | in progress |
+| 3d. Power grids you can see, a town water works, people who arrive | `docs/stages/stage-3d-grids-water-and-arrivals.md` | built 19 Dec 2026, waiting for the owner's play-test |
 | 4. Traffic lab | `docs/stages/stage-4-traffic-lab.md` | not started |
 | 5. Traffic in town | `docs/stages/stage-5-traffic-in-town.md` | not started |
 | 6. Construction | `docs/stages/stage-6-construction.md` | not started |

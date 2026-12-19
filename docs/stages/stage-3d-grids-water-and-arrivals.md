@@ -56,3 +56,31 @@ The trip table leaves a notice for traffic (`town.streetInbox`) when a person's 
 - Private water works open only beside fresh water; the player can build a town water works and set its price, and the fund takes its profit or covers its loss.
 - The Power overlay shows the grids and their figures; the pylon tool works.
 - `npm test`, `npm run smoke` and the bot pass; money is conserved.
+
+## Hand-off (19 Dec 2026)
+
+**Built**, on branch `stage-3d` (nothing merged into game-first, nothing pushed):
+1. People re-plan their day when their home or work changes (hired at noon: to work now; let go: home), and newcomers walk in from the road out (lead).
+2. Power grids: covered land around buildings and pylons, power within its grid, pylons drafted and billed, each grid's share at every check-in and on a change, every ask counted, `gridReport` (lead).
+3. Water works beside fresh water; a town water works with the player's price, its profit to the fund and its losses covered (subagent, merged).
+4. The Power overlay (grids tinted, a report per grid with a row per plant), the pylon tools, grid lines on cards and the treasury (subagent, merged).
+5. What the counts found (lead): water was capped at an import price that can't happen (water never comes from outside) and its affordable wage was worked out at an export price that can't happen, so a water works that sold out stayed at $2 and never hired; and the town opened power plant after power plant of one worker each. Water is now local-only; outside prices bind power only on a grid with a transformer; another plant opens only when the running ones are fully staffed (transformers count for power).
+
+**Checks.** `npm test` (26 suites, with the new `tests/town-water.js`) and `npm run smoke` pass. The grid tests cover cover and grids, power staying within its grid, pylon bills and upkeep, asks adding up, and water's missing outside price.
+
+**The bot's village is worse, and fails its growth checks.** On seed 5 it peaks at 49 people (seed 9: 39), against 72 with grids alone and 92 with the water works alone. What it shows: its water works must stand by the river, 40–55 tiles from the homes (a long walk to work), and wages fall to $11–31 a day, so many households can't pay for water. Without the fresh-water rule it reaches 59. This is balance (where the bot builds, and the wage rule), not a broken rule; the bot is not in `npm test`. Owner's call: zone homes nearer the river in the bot, give the early town a cheaper start for water, or look at wages next.
+
+**Open.**
+- Water is one town-wide network (no pipes); say if it should follow cover like power.
+- A private power plant can open on industrial land on a grid of its own (it needs pylons to reach the town); the town's want for plants is town-wide.
+- A business's asks don't add up exactly (it asks for its last meter reading, then buys what it used); the overlay shows the difference as "granted but not needed in the end".
+- The pylon tool lays one per tile; cover reaches 2 tiles, so one every 5 tiles is enough. A spaced drag would be cheaper.
+- Riverside's and Millbrook's starting water works aren't beside fresh water (placed by hand, left as they are).
+
+## How to play-test
+1. `npm run build`, open `city-game-exp.html`, start a new game on the empty map (older saves are refused: save format 4).
+2. Lay a street west from the road out, zone homes and farmland; build the 🔌 transformer beside the homes. Turn on the **Power** overlay: the grid is tinted around the buildings; hover it for its report.
+3. Zone industrial land **beside the river** (east, on the road out). With the pylon tool, drag a line along the road from the town to it: the bill says "2 now → 1 after". Without the pylons, a water works there has no power.
+4. Watch someone get hired mid-day (their card's stops change at once) and a newcomer walk in from the road out.
+5. Try the ⛲ **town water works** beside the river ($8,000): set its price in Treasury → Power and water, and watch the fund take its profit or cover its loss.
+6. In the overlay, read each plant's row: "makes about N a day of its M, with X of Y operators" says why a grid is short.
