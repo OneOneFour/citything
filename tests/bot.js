@@ -14,6 +14,8 @@ const SEED = Number(process.argv[2]) || 5;
 const DAYS = Number(process.argv[3]) || 80;
 
 let failures = 0;
+// the largest money-check error seen in any round of any run
+let worstMoneyError = 0;
 
 /**
  * Records a failed check (and prints it) if a condition is false.
@@ -91,21 +93,28 @@ function roadItems(town, segment) {
 }
 
 /**
- * Plays a script on a new empty town for a number of days: on each step's day, its roads are drafted and committed
- * (through the bill), its zones painted and its tax rate set. Returns the town and a line a day of its figures.
+ * Plays a script on a new empty town for a number of days: from each step's day, its roads are drafted and committed
+ * (through the bill), then its zones painted and its tax rate set; a step the fund can't pay for yet waits, and is tried
+ * again each day. Returns the town and a line a day of its figures.
  *
  * @param {Array<object>} script - the steps
  * @param {object} [options] - taxRate: a tax rate a day set at the start (the default rate if not given)
- * @returns {{town: Town, days: Array<object>, refused: Array<string>}} the town, each day's figures, and why any commit
- *   was refused
+ * @returns {{town: Town, days: Array<object>, refused: Array<string>, built: Array<string>, waiting: Array<object>}} the
+ *   town, each day's figures, why a step had to wait, when a step that waited was built, and steps never built
  */
 function play(script, options) {
   const town = C.createTown(SEED, 'empty');
   if (options && options.taxRate !== undefined) C.setTaxRate(town, options.taxRate);
   const days = [];
   const refused = [];
+  const built = [];
+  // steps waiting to be built: a step the fund can't pay for yet is tried again each day, as a player would wait
+  const waiting = [];
   for (let day = 0; day < DAYS; day++) {
     for (const step of script.filter(each => each.day === day)) {
+      waiting.push(step);
+    }
+    for (const step of [...waiting]) {
       const draft = C.newDraft();
       const drafted = new Set();
       for (const segment of step.roads || []) {
@@ -118,14 +127,22 @@ function play(script, options) {
       }
       if (draft.items.length) {
         const result = C.commitDraft(town, draft);
-        if (!result.ok) refused.push(`day ${day}: ${result.why}`);
+        if (!result.ok) {
+          if (day === step.day) refused.push(`the day ${step.day} step waited: ${result.why}`);
+          continue;
+        }
       }
+      if (day > step.day) built.push(`the day ${step.day} step was built on day ${day}`);
+      waiting.splice(waiting.indexOf(step), 1);
       for (const [zone, rect] of step.zones || []) {
         C.paintZone(town.map, rect[0], rect[1], rect[2], rect[3], zone);
       }
       if (step.taxRate !== undefined) C.setTaxRate(town, step.taxRate);
     }
-    C.runRounds(town, C.checkInsPerDay());
+    for (let checkIn = 0; checkIn < C.checkInsPerDay(); checkIn++) {
+      C.runRound(town);
+      worstMoneyError = Math.max(worstMoneyError, Math.abs(town.conservationError));
+    }
     const money = C.treasuryYesterday(town);
     days.push({
       day: day + 1, households: C.households(town).length, people: C.people(town).length,
@@ -133,7 +150,7 @@ function play(script, options) {
       tax: money.income['property tax'] || 0, upkeep: money.spending['road upkeep'] || 0,
     });
   }
-  return { town, days, refused };
+  return { town, days, refused, built, waiting };
 }
 
 /**
@@ -170,7 +187,8 @@ const most = Math.max(...village.days.map(each => each.people));
 console.log(`  most people at once: ${most} (about 100 is the aim, not a pass mark)`);
 console.log('  what the town wants at the end:');
 for (const line of wantsText(village.town)) console.log('  ' + line);
-check(village.refused.length === 0, `the village's commits went through (${village.refused.join('; ')})`);
+for (const line of village.refused.concat(village.built)) console.log('  ' + line);
+check(village.waiting.length === 0, `every step of the village was built in the end (${village.waiting.length} never were)`);
 check(last.households >= 15, `the village grew: ${last.households} households at the end`);
 
 const nobody = play([]);
@@ -192,6 +210,9 @@ check(Boolean(broke), 'building far more road than the tax pays for runs the fun
 if (broke) {
   check(broke.upkeep > broke.tax, `the treasury shows why: road upkeep $${broke.upkeep.toFixed(0)} a day against tax $${broke.tax.toFixed(0)}`);
 }
+
+console.log(`Money check: worst error in any round of any run $${worstMoneyError.toExponential(1)}`);
+check(worstMoneyError < 1e-6, 'money is conserved in every round of every run');
 
 if (failures) {
   console.log(`${failures} play-through checks failed`);
