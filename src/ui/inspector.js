@@ -20,6 +20,7 @@ import {
   membersOf, outOfWorkCount, productOf, qualityIndex, recipeOf, repairCost, residentOf, residentsOf, staffOf,
   staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth, isMaterial,
   isUtility, lateness, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
+  businessWhy,
 } from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
 import {
@@ -30,6 +31,8 @@ import {
 import { isVisible } from './relations.js';
 import { selectById } from './selection.js';
 import { bindTabs, tabbedCard } from './tabs.js';
+import { sparklineSvg } from './sparkline.js';
+import { builtText } from './construction.js';
 import { clockText, doingText, insidePlaceNow, placeName, positionOfPerson, stayText } from './street-view.js';
 
 // a worker is "new" for this many days after starting
@@ -51,6 +54,20 @@ function cutOffWarning(building) {
     return '';
   }
   return statusLine('bad', 'Cut off: no road leads from here to the road out, so nobody can get here and nothing is delivered.');
+}
+
+/**
+ * When the page saw a building go up, as a line under its card's subtitle ('' for one standing from the start).
+ *
+ * @param {Business|Home} building - a business or home building
+ * @returns {string} the HTML
+ */
+function builtLine(building) {
+  const text = builtText(building);
+  if (!text) {
+    return '';
+  }
+  return `<p class="sub built">🚧 ${text}</p>`;
 }
 
 /**
@@ -528,7 +545,30 @@ function lineSections(business, renderLine) {
 }
 
 /**
- * A business's Overview: key numbers, its status, each line's status, and its decisions.
+ * A business's why line, for the top of its Overview (engine businessWhy): in red when it is closed, cut off from the
+ * road or losing money (after its first day), plain otherwise.
+ *
+ * @param {Business} business - the business
+ * @returns {string} the HTML
+ */
+function businessWhyLine(business) {
+  const town = app.town;
+  let text = businessWhy(town, business);
+  if (!text.endsWith('.')) {
+    text += '.';
+  }
+  let tone = 'plain';
+  if (!business.open || isCutOff(town, business)) {
+    tone = 'bad';
+  } else if ((business.days || 0) >= checkInsPerDay() && (business.profitEMA || 0) < 0) {
+    tone = 'bad';
+  }
+  return `<p class="why-line ${tone}">${text}</p>`;
+}
+
+/**
+ * A business's Overview: its why line, key numbers, its status, each line's status, and its decisions. (When the why
+ * line already says the business is cut off from the road, the cut-off warning isn't repeated.)
  *
  * @param {Business} business - the business
  * @returns {string} the HTML
@@ -570,7 +610,11 @@ function businessOverview(business) {
     return `<section class="lineblock">${lineHeading(line)}${facts([sold, ...soldOutLines(line)])}${statusLine(lineTone, lineText)}</section>`;
   }).join('');
   const decisions = decisionList(business, 4) || '<p class="facts">None yet.</p>';
-  return keyNumbers + cutOffWarning(business) + statusLine(tone, text) + statuses + '<h3>Recent decisions</h3>' + decisions + debugButtons(business);
+  let cutOff = cutOffWarning(business);
+  if (businessWhy(town, business).startsWith('Cut off')) {
+    cutOff = '';
+  }
+  return businessWhyLine(business) + keyNumbers + cutOff + statusLine(tone, text) + statuses + '<h3>Recent decisions</h3>' + decisions + debugButtons(business);
 }
 
 /**
@@ -1115,6 +1159,15 @@ function priceLine(line) {
   } else if (change <= -0.01) {
     arrow = `<span class="dn" title="−${percentText(-change)} over ${over}">⇩</span>`;
   }
+  let trendLine = '';
+  if (history.length > 2) {
+    trendLine = sparklineSvg({
+      line: history,
+      width: 72,
+      height: 18,
+      title: `Its price each time it took stock, over the last ${over}: from ${priceText(before)} to ${priceText(line.price)}`,
+    });
+  }
   let exportText = '';
   if (isExporter(line)) {
     exportText = ` <span class="muted">· the gateway pays ${priceText(exportPrice(app.town, product, line.quality))}</span>`;
@@ -1133,7 +1186,7 @@ function priceLine(line) {
     affordText = `; it could afford up to ${money(most)}`;
   }
   lines.push(`Wage ${money(line.wage)} a day${affordText}`);
-  return `<div class="pline"><span class="lab">Price</span><b>${priceText(line.price)}</b><span>/ ${goodIconWithMark(product, line.quality)}</span>${arrow}${exportText}</div>` + facts(lines);
+  return `<div class="pline"><span class="lab">Price</span><b>${priceText(line.price)}</b><span>/ ${goodIconWithMark(product, line.quality)}</span>${arrow}${trendLine}${exportText}</div>` + facts(lines);
 }
 
 /**
@@ -1369,6 +1422,7 @@ function renderBusiness(business) {
   }
   let header = `<h2><span class="em">${business.emoji}</span>${business.name} ${qualityChip(business.quality)}</h2>`;
   header += `<p class="sub">${entry.label} · owned by ${owner} · ${openText} · opened with ${money(business.openingCost)}</p>`;
+  header += builtLine(business);
   if (!business.open) {
     const [tone, text] = businessStatus(business);
     return header + statusLine(tone, text) + '<h3>Log</h3>' + decisionList(business);
@@ -2302,6 +2356,7 @@ function renderHome(home) {
   } else {
     header += `<p class="sub">${flatsText(home.cap)}: ${kinds.join(' and ')} · owned by ${landlord}</p>`;
   }
+  header += builtLine(home);
   let conditionTone = '';
   if (qualityIndex(home.quality) < qualityIndex(home.built)) {
     conditionTone = 'bad';

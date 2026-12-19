@@ -6,7 +6,10 @@
 // person (any manual pan stops it); only what is in view is drawn. Clicking a walker opens their card.
 // A MAP TOOL (build mode, the zone tool) can take over the left button and one finger (setMapTool): then a press and
 // drag on the map belongs to the tool, panning is by the right or middle button, two fingers or the arrow keys, and the
-// map draws the tool's scene over the town: zone tints, the draft's ghosts and the rectangle being painted.
+// map draws the tool's scene over the town: zone tints, the draft's ghosts and the rectangle being painted. With the
+// zone tints showing (the zone tool or the zones overlay), zoned land no lot could use for want of a road near enough
+// (zone-reach.js) is hatched red under the buildings. A building the page has just seen go up shows as a building site
+// for its first few street hours (construction.js), the finished building easing in over it.
 
 import {
   ZONE_NAMES, buildingAt, buildings, households, minuteOfDay, qualityIndex, residentOf, tileAt, trucksAt,
@@ -18,6 +21,8 @@ import { goodName, qualityMarkOf } from './format.js';
 import { selectNode } from './selection.js';
 import { doingText, placeName, positionOfPerson, positionsNow } from './street-view.js';
 import { overlayMark, overlayShowsZones, unmeasuredAlpha } from './overlays.js';
+import { noRoadFlags } from './zone-reach.js';
+import { builtShare, constructionProgress, noteBuildings } from './construction.js';
 
 // pixels per tile: the camera's zoom range
 const MIN_SCALE = 3;
@@ -772,12 +777,14 @@ export function drawMap() {
   }
   if ((scene && scene.zoneTints) || overlayShowsZones()) {
     drawZoneTints(range);
+    drawNoRoadHatch(range);
   }
   const connections = selectedConnections();
   let related = null;
   if (connections) {
     related = connections.related;
   }
+  noteBuildings();
   const occupancy = occupancyByHome();
   const positions = positionsNow();
   const badges = [];
@@ -1252,6 +1259,12 @@ function drawBuilding(building, related, occupancy, inside, badges) {
   if (closed) {
     alpha = alpha * 0.45;
   }
+  const progress = constructionProgress(building);
+  if (progress < 1) {
+    const built = builtShare(progress);
+    drawConstructionSite(lotLeft, lotTop, lotWidth, lotHeight, alpha * (1 - built * 0.85));
+    alpha = alpha * built;
+  }
   context.globalAlpha = alpha;
   if (building.type === 'farm' && building.kind === 'firm') {
     drawFields(lotLeft, lotTop, lotWidth, lotHeight);
@@ -1319,6 +1332,64 @@ function drawBuilding(building, related, occupancy, inside, badges) {
   if (count > 0) {
     badges.push({ count, block: { left, top, width, height } });
   }
+}
+
+/**
+ * A building site on a lot (construction.js): bare earth, a scaffolding cross-hatch, a dashed edge and, when the lot is
+ * big enough on the screen, a roadworks sign in the middle.
+ *
+ * @param {number} left - the lot's left edge on the screen
+ * @param {number} top - its top edge
+ * @param {number} width - its width in pixels
+ * @param {number} height - its height in pixels
+ * @param {number} alpha - how strongly the site is drawn, 0 to 1
+ * @returns {void}
+ */
+function drawConstructionSite(left, top, width, height, alpha) {
+  if (alpha <= 0.01) {
+    return;
+  }
+  const context = view.context;
+  const colors = app.colors;
+  const scale = view.camera.scale;
+  const inset = Math.max(1, scale * 0.06);
+  const siteLeft = left + inset;
+  const siteTop = top + inset;
+  const siteWidth = width - inset * 2;
+  const siteHeight = height - inset * 2;
+  context.save();
+  context.globalAlpha = alpha * 0.55;
+  context.fillStyle = colors.warn;
+  context.fillRect(siteLeft, siteTop, siteWidth, siteHeight);
+  context.beginPath();
+  context.rect(siteLeft, siteTop, siteWidth, siteHeight);
+  context.clip();
+  // the scaffolding: poles both ways across the lot
+  context.globalAlpha = alpha * 0.8;
+  context.strokeStyle = colors['map-building-edge'];
+  context.lineWidth = Math.max(1, Math.min(2, scale * 0.07));
+  const step = Math.max(5, scale * 0.45);
+  context.beginPath();
+  for (let offset = -siteHeight; offset < siteWidth; offset += step) {
+    context.moveTo(siteLeft + offset, siteTop + siteHeight);
+    context.lineTo(siteLeft + offset + siteHeight, siteTop);
+    context.moveTo(siteLeft + offset, siteTop);
+    context.lineTo(siteLeft + offset + siteHeight, siteTop + siteHeight);
+  }
+  context.stroke();
+  context.restore();
+  context.save();
+  context.globalAlpha = alpha;
+  context.strokeStyle = colors.warn;
+  context.lineWidth = Math.max(1.5, Math.min(2.5, scale * 0.1));
+  context.setLineDash([Math.max(3, scale * 0.25), Math.max(2, scale * 0.18)]);
+  context.strokeRect(siteLeft, siteTop, siteWidth, siteHeight);
+  context.setLineDash([]);
+  const iconSize = Math.min(34, Math.min(siteWidth, siteHeight) * 0.75);
+  if (iconSize >= 8) {
+    drawEmoji(context, '🚧', left + width / 2, top + height / 2, iconSize);
+  }
+  context.restore();
 }
 
 /**
@@ -1971,6 +2042,63 @@ function drawZoneTints(range) {
       context.fillRect(Math.floor(screenX(x)), Math.floor(screenY(y)), size, size);
     }
   }
+  context.restore();
+}
+
+/**
+ * Hatches red every visible zoned land tile no lot could use because no road is near enough (zone-reach.js): a faint
+ * red wash with diagonal stripes, the stripes lined up across neighbouring tiles.
+ *
+ * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
+ * @returns {void}
+ */
+function drawNoRoadHatch(range) {
+  const flags = noRoadFlags();
+  if (!flags) {
+    return;
+  }
+  const map = app.town.map;
+  const context = view.context;
+  const scale = view.camera.scale;
+  const size = Math.ceil(scale) + 0.5;
+  context.save();
+  context.beginPath();
+  let any = false;
+  for (let y = range.top; y <= range.bottom; y++) {
+    for (let x = range.left; x <= range.right; x++) {
+      if (!flags[y * map.width + x]) {
+        continue;
+      }
+      context.rect(Math.floor(screenX(x)), Math.floor(screenY(y)), size, size);
+      any = true;
+    }
+  }
+  if (!any) {
+    context.restore();
+    return;
+  }
+  context.clip();
+  const left = screenX(range.left);
+  const top = screenY(range.top);
+  const width = (range.right - range.left + 1) * scale;
+  const height = (range.bottom - range.top + 1) * scale;
+  context.globalAlpha = 0.3;
+  context.fillStyle = app.colors.bad;
+  context.fillRect(left, top, width, height);
+  context.globalAlpha = 0.9;
+  context.strokeStyle = app.colors.bad;
+  context.lineWidth = Math.max(1.6, Math.min(3, scale * 0.12));
+  // stripes every 0.7 of a tile (at least 7 pixels apart), starting from the map's corner so they line up as it pans
+  const step = Math.max(7, scale * 0.7);
+  const origin = screenX(0) + screenY(0);
+  const first = origin + Math.floor((left + top - origin) / step) * step;
+  context.beginPath();
+  for (let offset = first; offset < left + top + width + height; offset += step) {
+    // the line x + y = offset across the visible block
+    context.moveTo(offset - top, top);
+    context.lineTo(offset - (top + height), top + height);
+  }
+  context.stroke();
   context.restore();
 }
 

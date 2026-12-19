@@ -1,13 +1,15 @@
 // zone-tool.js: The live zone tool (stage 3; owner, 19 Dec 2026: zoning is not part of build mode). The player picks
 // residential, commercial, industrial, agricultural or clear, and drags a rectangle on the map: it is painted at once
 // (engine zones.js paintZone), with the town running, and costs nothing. While the tool is open the map tints every
-// zoned tile its zone's colour, and the pointer's label names the zone of the tile under it.
+// zoned tile its zone's colour, and the pointer's label names the zone of the tile under it. Zoned land with no road
+// near enough for any lot of its zone (zone-reach.js) is hatched red on the map, and the tool counts it in a line.
 
 import { ZONE_LABELS, paintZone, zoneAt, zoneCounts } from '../engine/index.js';
 import { app } from './state.js';
 import { onFlyout, openTool } from './controls.js';
 import { setMapTool } from './map.js';
 import { rectangleBetween } from './build-mode.js';
+import { noRoadText, noteZonesPainted } from './zone-reach.js';
 
 // the zones the tool offers, in order, then clear
 const ZONE_CHOICES = ['residential', 'commercial', 'industrial', 'agricultural', 'none'];
@@ -96,7 +98,7 @@ function chooseZone(zone) {
 }
 
 /**
- * Says how much land is zoned for each kind.
+ * Says how much land is zoned for each kind, and how many zoned tiles have no road near enough to build on.
  *
  * @returns {void}
  */
@@ -107,6 +109,23 @@ function renderZoneNote() {
   const counts = zoneCounts(app.town.map);
   const parts = ZONE_CHOICES.filter(zone => zone !== 'none').map(zone => `${ZONE_LABELS[zone]} ${counts[zone]}`);
   element('#zone-note').textContent = `Tiles zoned: ${parts.join(' · ')}.`;
+  const warning = element('#zone-no-road');
+  const text = noRoadText();
+  warning.textContent = text;
+  warning.hidden = !text;
+}
+
+/**
+ * Brings the zone tool's lines up to date while it is open (the page calls this whenever it refreshes its numbers:
+ * a road laid elsewhere, or a building put up, changes them).
+ *
+ * @returns {void}
+ */
+export function renderZoneTool() {
+  if (element('#fly-zones').hidden) {
+    return;
+  }
+  renderZoneNote();
 }
 
 /** The zone tool's map tool (map.js setMapTool): a drag paints a rectangle when the button comes up. */
@@ -127,6 +146,7 @@ const zoneMapTool = {
     }
     const rectangle = rectangleBetween(press.start, tile);
     paintZone(app.town.map, rectangle.x, rectangle.y, rectangle.w, rectangle.h, zoning.zone);
+    noteZonesPainted();
     renderZoneNote();
     if (hooks.afterPaint) {
       hooks.afterPaint();
