@@ -3,7 +3,10 @@
 // and at least one of them is somewhere else a couple of seconds later); clicking a building on the map opens its
 // card; every tab of a business, a household, a person and a home card renders without "undefined" or "NaN"; a
 // person's card lists their stops today; the top bar's "Day N · hh:mm" goes up by one at midnight on the street clock
-// (and N is the street day + 1); and the word "round" appears nowhere a player can see (the debug tool aside).
+// (and N is the street day + 1); the word "round" appears nowhere a player can see (the debug tool aside); none of the
+// removed screens can be reached (no "How it works" tab, no price board, no shocks tool, no Tiny in the town picker);
+// the Economy graph and Recipe book tabs draw; and the Town tab shows its charts, news and prices without "undefined"
+// or "NaN".
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
 
@@ -223,7 +226,7 @@ async function findRound(client) {
       const page = window.tinyTown;
       const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       const found = [];
-      for (const view of ['map', 'graph', 'prices', 'numbers', 'how', 'map']) {
+      for (const view of ['map', 'graph', 'recipes', 'town', 'map']) {
         page.showView(view);
         await wait(300);
         const debug = document.querySelector('#fly-debug');
@@ -237,6 +240,81 @@ async function findRound(client) {
         }
       }
       return JSON.stringify(found);
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
+// Looks for the screens that were removed in stage 3: a "How it works" tab, the price board, the shocks tool, and Tiny
+// in the town picker. Lists any it finds.
+async function findRemovedScreens(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(() => {
+      const found = [];
+      const tabs = [...document.querySelectorAll('nav.tabs [role="tab"]')].map(tab => tab.textContent.trim());
+      if (tabs.some(label => /how it works|prices|numbers/i.test(label))) found.push('tabs: ' + tabs.join(', '));
+      if (document.querySelector('#view-how, #view-prices, #world, canvas.spark')) found.push('the price board or How it works');
+      const tools = [...document.querySelectorAll('.palette .tool')].map(tool => tool.textContent.trim());
+      if (tools.some(label => /shock/i.test(label)) || document.querySelector('#fly-shocks, .shock')) found.push('the shocks tool');
+      const towns = [...document.querySelectorAll('#town option')].map(option => option.value);
+      if (towns.includes('tiny')) found.push('Tiny in the town picker');
+      if (!towns.length) found.push('no towns in the picker');
+      return JSON.stringify({ found, tabs, tools, towns });
+    })()`,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
+// Shows the Economy graph, the Recipe book and the Town tab in turn and reads what each draws: the graph's canvas
+// size, the number of recipe cards, and the Town tab's chart, news and price rows (and whether its text shows
+// "undefined" or "NaN"). Then opens the debug tool and its "All the numbers" and checks they draw too.
+async function checkTabs(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      document.querySelector('#tab-graph').click();
+      await wait(500);
+      const graph = document.querySelector('#graph');
+      const graphShown = !document.querySelector('#view-graph').hidden && graph.width > 100 && graph.height > 100;
+      document.querySelector('#tab-recipes').click();
+      await wait(500);
+      const recipeCards = document.querySelectorAll('#view-recipes:not([hidden]) #recipes .rc').length;
+      document.querySelector('#tab-town').click();
+      await wait(600);
+      const townPage = document.querySelector('#view-town');
+      const townText = townPage.textContent;
+      const town = {
+        shown: !townPage.hidden,
+        chartWidth: document.querySelector('#chart').width,
+        news: document.querySelectorAll('#log li').length,
+        priceRows: document.querySelectorAll('#town-prices tr').length - 1,
+        noneSold: townText.includes('none sold'),
+        bad: /undefined|NaN/.test(townText),
+      };
+      page.showView('map');
+      await wait(300);
+      document.querySelector('.tool[aria-controls="fly-debug"]').click();
+      await wait(300);
+      const numbers = document.querySelector('#debug-numbers');
+      numbers.open = true;
+      await wait(300);
+      const debug = document.querySelector('#fly-debug');
+      const debugText = debug.textContent;
+      const tools = {
+        open: !debug.hidden,
+        openBusiness: document.querySelectorAll('#open-kind option').length,
+        buildHomes: document.querySelectorAll('#build-type option').length,
+        worldEvents: Boolean(document.querySelector('#fly-debug #a-crash') && document.querySelector('#fly-debug #a-energy')),
+        numbersLength: document.querySelector('#settings-body').innerHTML.length,
+        bad: /undefined|NaN/.test(debugText),
+      };
+      numbers.open = false;
+      document.querySelector('.tool[aria-controls="fly-debug"]').click();
+      return JSON.stringify({ graphShown, recipeCards, town, tools });
     })()`,
     awaitPromise: true,
     returnByValue: true,
@@ -290,6 +368,11 @@ try {
   console.log('days:', days);
   const rounds = await findRound(client);
   console.log('"round" on the page:', rounds.length ? rounds : 'none');
+  const removed = await findRemovedScreens(client);
+  console.log('removed screens:', removed.found.length ? removed.found : 'none found', '· tabs:', removed.tabs.join(', '),
+    '· towns:', removed.towns.join(', '));
+  const views = await checkTabs(client);
+  console.log('tabs:', views);
   // the speed buttons are settings.jsonc time.speeds, then Very fast; pressing 5× runs at 5×
   const speedRead = await client.send('Runtime.evaluate', {
     expression: `(function () {
@@ -330,11 +413,24 @@ try {
   } else if (rounds.length) {
     console.log('The word "round" shows on the page.');
     process.exitCode = 1;
+  } else if (removed.found.length) {
+    console.log('A removed screen can still be reached: ' + removed.found.join('; '));
+    process.exitCode = 1;
+  } else if (!views.graphShown || views.recipeCards < 5) {
+    console.log('The Economy graph or the Recipe book tab did not draw.');
+    process.exitCode = 1;
+  } else if (!views.town.shown || views.town.bad || !views.town.chartWidth || !views.town.news || views.town.priceRows < 5) {
+    console.log('The Town tab did not show its chart, news and prices, or showed "undefined" or "NaN".');
+    process.exitCode = 1;
+  } else if (!views.tools.open || views.tools.bad || !views.tools.openBusiness || !views.tools.buildHomes
+    || !views.tools.worldEvents || views.tools.numbersLength < 1000) {
+    console.log('The debug tool is missing "Open a business", "Build homes", the world events or "All the numbers".');
+    process.exitCode = 1;
   } else if (speeds.labels.join(' ') !== '½× 1× 3× 5× Very fast' || speeds.speed !== 5) {
     console.log('The speed buttons are not time.speeds then Very fast, or 5× did not set the speed.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, and the speeds are ${speeds.labels.join(' ')}.`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}.`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end
