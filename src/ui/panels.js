@@ -246,7 +246,7 @@ function bookCard(card) {
     outside = `imports at ${priceText(importPrice(town, product, card.quality))} · exports at ${priceText(exportPrice(town, product, card.quality))}`;
   }
   const unit = GOODS[product].unit;
-  let opens = 'only if you open it';
+  let opens = 'doesn’t open by itself';
   if (card.autoOpens) {
     opens = 'opens by itself';
   }
@@ -496,7 +496,7 @@ export function renderTownPrices() {
       }
       let outsideCells = `${priceCell(imports, 'not sold')}${priceCell(exports, 'not bought')}`;
       if (localOnly) {
-        outsideCells = '<td class="num none" colspan="2">local only</td>';
+        outsideCells = '<td class="none both" colspan="2">local only</td>';
       }
       rows += `<tr${rowClass}>${goodCell}<td>${chip}</td>${priceCell(local, 'none sold')}${outsideCells}</tr>`;
     }
@@ -555,7 +555,7 @@ function catalogueRows() {
   for (const [type, entry] of Object.entries(BUSINESS_TYPES)) {
     entry.lines.forEach(function (line, index) {
       const product = RECIPES[line.recipe].makes;
-      let opens = 'only if you open it';
+      let opens = 'no';
       if (entry.opensBySelf) {
         opens = selfOpeningQualities(type).map(quality => (quality ? qualityLabel(quality) : 'yes')).join(', ');
       }
