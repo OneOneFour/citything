@@ -28,6 +28,7 @@ import { writePeopleRows } from './trip-table.js';
 import { findLot, graphPosition, placeBuilding } from '../world/space.js';
 import { ZONE_LABELS } from '../world/zones.js';
 import { buildingValue } from './treasury.js';
+import { isTownOwned } from './town-water.js';
 
 // home types from the most homes to the fewest: developers build the biggest that fits
 const HOME_TYPES_BIGGEST_FIRST = Object.keys(HOME_TYPES).sort(function (a, b) {
@@ -306,7 +307,11 @@ export function whatHoldsTownBack(town) {
     if (water === 0 && !linesMaking(town, 'water').length) {
       reasons.push('No water: water never comes from outside; a water works needs power, then opens on industrial land beside the river or the lake, or the town can build its own (Build)');
     } else if (water < 1) {
-      reasons.push(`Short of water: the town can supply about ${Math.round(water * 100)}% of what's asked; zone industrial land beside the river or the lake for another water works, or build a town water works (Build)`);
+      let townWorks = 'a town water works';
+      if (linesMaking(town, 'water').some(line => isTownOwned(line))) {
+        townWorks = 'another town water works';
+      }
+      reasons.push(`Short of water: the town can supply about ${Math.round(water * 100)}% of what's asked; zone industrial land beside the river or the lake for another water works, or build ${townWorks} (Build)`);
     }
   }
   if (town.byId.town && town.byId.town.cash < 0) {

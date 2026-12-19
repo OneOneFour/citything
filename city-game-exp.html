@@ -5242,6 +5242,91 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return Math.max(0, line.wanted - staffCount(town, line));
   }
 
+  // src/engine/economy/town-water.js
+  var TOWN_WATER_TYPE = "townWater";
+  var TOWN_COVER_CATEGORY = "town cover";
+  function isTownOwned(node) {
+    return Boolean(node) && node.kind === "firm" && node.owner === TOWN_FUND_ID;
+  }
+  function townWaterWorks(town) {
+    return businesses(town).filter((business) => business.open && business.type === TOWN_WATER_TYPE);
+  }
+  function townWaterPrice(town) {
+    const price = town.treasury.townWaterPrice;
+    if (price === void 0) {
+      return null;
+    }
+    return price;
+  }
+  function setTownWaterPrice(town, price) {
+    if (!(price > 0) || !Number.isFinite(price)) {
+      throw new Error(`A water price must be more than $0, not ${price}`);
+    }
+    const before = townWaterPrice(town);
+    town.treasury.townWaterPrice = price;
+    for (const works of townWaterWorks(town)) {
+      for (const line of works.lines) {
+        line.price = price;
+      }
+    }
+    if (before !== price) {
+      log(town, `The town's water price is set to ${formatPrice(price)} a unit.`, "note");
+    }
+  }
+  function chargeTownPrice(town, line) {
+    const price = townWaterPrice(town);
+    if (price !== null) {
+      line.price = price;
+    }
+    line.priceWhy = "The town sets this price (Treasury, Power and water)";
+  }
+  function townWaterCostPrice(town, line) {
+    const crew = Math.max(1, line.wanted);
+    const estimate = estimateCost(town, line.recipeKey, null, line.profile, crew);
+    const uses = town.svcDemand.water || 0;
+    const units = Math.max(estimate.perWorker, Math.min(estimate.capacity, uses));
+    const idle = Math.max(0, crew * line.wage / units - estimate.labour);
+    return estimate.unit + idle;
+  }
+  function addTownWater(town, x, y) {
+    const typeEntry = BUSINESS_TYPES[TOWN_WATER_TYPE];
+    const firstStanding = townWaterWorks(town).length === 0;
+    const estimate = expectedProfit(town, TOWN_WATER_TYPE, null);
+    const place = graphPosition(town, x, y, typeEntry.footprint);
+    const works = newBusiness(town, TOWN_WATER_TYPE, { x: place.x, y: place.y, cash: 0, quality: null });
+    works.owner = TOWN_FUND_ID;
+    placeBuilding(town, works, x, y);
+    for (const line of works.lines) {
+      setFirstOffer(town, line);
+      const lineSetup = typeEntry.lines.find((setup) => setup.key === line.key);
+      line.wanted = Math.max(1, Math.min(maxWorkersOf(line), lineCrew(estimate, lineSetup)));
+      line.expectUnits = estimate.lines[line.key].units;
+      if (firstStanding || townWaterPrice(town) === null) {
+        town.treasury.townWaterPrice = townWaterCostPrice(town, line);
+      }
+      line.price = townWaterPrice(town);
+      line.priceLogged = line.price;
+    }
+    const price = formatPrice(townWaterPrice(town));
+    decide(town, works, `Built by the town for $${typeEntry.cost}: sells water at ${price} a unit, the price the town sets`);
+    log(town, `${works.name} is built by the town: it sells water at ${price} a unit (set it in the Treasury).`, "good");
+    return works;
+  }
+  function coverFromTownFund(town, business) {
+    if (!(business.cash < 0)) {
+      return 0;
+    }
+    return pay(town, TOWN_FUND_ID, business.id, -business.cash, TOWN_COVER_CATEGORY);
+  }
+  function townBusinessYesterday(business) {
+    const paidOut = business.yOut || {};
+    const paidIn = business.yIn || {};
+    return {
+      paidToFund: paidOut["dividends|" + TOWN_FUND_ID] || 0,
+      coveredByFund: paidIn[TOWN_COVER_CATEGORY + "|" + TOWN_FUND_ID] || 0
+    };
+  }
+
   // src/engine/economy/developers.js
   var HOME_TYPES_BIGGEST_FIRST = Object.keys(HOME_TYPES).sort(function(a, b) {
     return HOME_TYPES[b].homes - HOME_TYPES[a].homes;
@@ -5440,7 +5525,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (water === 0 && !linesMaking(town, "water").length) {
         reasons.push("No water: water never comes from outside; a water works needs power, then opens on industrial land beside the river or the lake, or the town can build its own (Build)");
       } else if (water < 1) {
-        reasons.push(`Short of water: the town can supply about ${Math.round(water * 100)}% of what's asked; zone industrial land beside the river or the lake for another water works, or build a town water works (Build)`);
+        let townWorks = "a town water works";
+        if (linesMaking(town, "water").some((line) => isTownOwned(line))) {
+          townWorks = "another town water works";
+        }
+        reasons.push(`Short of water: the town can supply about ${Math.round(water * 100)}% of what's asked; zone industrial land beside the river or the lake for another water works, or build ${townWorks} (Build)`);
       }
     }
     if (town.byId.town && town.byId.town.cash < 0) {
@@ -5477,83 +5566,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function labelOf(type) {
     return BUSINESS_TYPES[type].label.toLowerCase();
-  }
-
-  // src/engine/economy/town-water.js
-  var TOWN_WATER_TYPE = "townWater";
-  var TOWN_COVER_CATEGORY = "town cover";
-  function isTownOwned(node) {
-    return Boolean(node) && node.kind === "firm" && node.owner === TOWN_FUND_ID;
-  }
-  function townWaterWorks(town) {
-    return businesses(town).filter((business) => business.open && business.type === TOWN_WATER_TYPE);
-  }
-  function townWaterPrice(town) {
-    const price = town.treasury.townWaterPrice;
-    if (price === void 0) {
-      return null;
-    }
-    return price;
-  }
-  function setTownWaterPrice(town, price) {
-    if (!(price > 0) || !Number.isFinite(price)) {
-      throw new Error(`A water price must be more than $0, not ${price}`);
-    }
-    const before = townWaterPrice(town);
-    town.treasury.townWaterPrice = price;
-    for (const works of townWaterWorks(town)) {
-      for (const line of works.lines) {
-        line.price = price;
-      }
-    }
-    if (before !== price) {
-      log(town, `The town's water price is set to ${formatPrice(price)} a unit.`, "note");
-    }
-  }
-  function chargeTownPrice(town, line) {
-    const price = townWaterPrice(town);
-    if (price !== null) {
-      line.price = price;
-    }
-    line.priceWhy = "The town sets this price (Treasury, Power and water)";
-  }
-  function addTownWater(town, x, y) {
-    const typeEntry = BUSINESS_TYPES[TOWN_WATER_TYPE];
-    const firstStanding = townWaterWorks(town).length === 0;
-    const estimate = expectedProfit(town, TOWN_WATER_TYPE, null);
-    const place = graphPosition(town, x, y, typeEntry.footprint);
-    const works = newBusiness(town, TOWN_WATER_TYPE, { x: place.x, y: place.y, cash: 0, quality: null });
-    works.owner = TOWN_FUND_ID;
-    placeBuilding(town, works, x, y);
-    for (const line of works.lines) {
-      setFirstOffer(town, line);
-      const lineSetup = typeEntry.lines.find((setup) => setup.key === line.key);
-      line.wanted = Math.max(1, Math.min(maxWorkersOf(line), lineCrew(estimate, lineSetup)));
-      line.expectUnits = estimate.lines[line.key].units;
-      if (firstStanding || townWaterPrice(town) === null) {
-        town.treasury.townWaterPrice = openingPrice(town, line);
-      }
-      line.price = townWaterPrice(town);
-      line.priceLogged = line.price;
-    }
-    const price = formatPrice(townWaterPrice(town));
-    decide(town, works, `Built by the town for $${typeEntry.cost}: sells water at ${price} a unit, the price the town sets`);
-    log(town, `${works.name} is built by the town: it sells water at ${price} a unit (set it in the Treasury).`, "good");
-    return works;
-  }
-  function coverFromTownFund(town, business) {
-    if (!(business.cash < 0)) {
-      return 0;
-    }
-    return pay(town, TOWN_FUND_ID, business.id, -business.cash, TOWN_COVER_CATEGORY);
-  }
-  function townBusinessYesterday(business) {
-    const paidOut = business.yOut || {};
-    const paidIn = business.yIn || {};
-    return {
-      paidToFund: paidOut["dividends|" + TOWN_FUND_ID] || 0,
-      coveredByFund: paidIn[TOWN_COVER_CATEGORY + "|" + TOWN_FUND_ID] || 0
-    };
   }
 
   // src/engine/economy/business.js
@@ -19715,7 +19727,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     let sold = 0;
     let costTotal = 0;
     let costCount = 0;
+    let wholeDay = false;
     for (const works of standing) {
+      if (works.yIn || works.yOut) {
+        wholeDay = true;
+      }
       const yesterday = townBusinessYesterday(works);
       took += yesterday.paidToFund;
       covered += yesterday.coveredByFund;
@@ -19738,12 +19754,14 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (costCount) {
       costText = `; a unit costs about <b>${priceText(costTotal / costCount)}</b> to make now`;
     }
-    lines.push(`${count} <b>${priceText(price)} a unit</b>${costText}. It sold ${shortNumber(sold)} water yesterday. Homes and businesses buy the cheapest water first.`);
-    let fundText = `Yesterday the fund took ${dailyText2(took)} of its profit and covered ${dailyText2(covered)} of its losses.`;
-    if (covered > took + 5e-3) {
-      fundText = `<span class="bad">Yesterday the fund covered ${dailyText2(covered)} of its losses</span> and took ${dailyText2(took)} of its profit: raise the price to cover its costs.`;
+    lines.push(`${count} <b>${priceText(price)} a unit</b>${costText}. Homes and businesses buy the cheapest water first.`);
+    if (!wholeDay) {
+      lines.push("Its profit goes to the fund, and the fund covers its losses. Yesterday’s figures come at midnight.");
+    } else if (covered > took + 5e-3) {
+      lines.push(`It sold ${shortNumber(sold)} water yesterday. <span class="bad">The fund covered ${dailyText2(covered)} of its losses</span> and took ${dailyText2(took)} of its profit: raise the price to cover its costs.`);
+    } else {
+      lines.push(`It sold ${shortNumber(sold)} water yesterday. The fund took ${dailyText2(took)} of its profit and covered ${dailyText2(covered)} of its losses.`);
     }
-    lines.push(fundText);
     return lines.map((line) => `<p class="facts">${line}</p>`).join("");
   }
   function renderTownWaterControl() {

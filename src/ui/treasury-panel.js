@@ -168,7 +168,11 @@ function townWaterNote(standing) {
   let sold = 0;
   let costTotal = 0;
   let costCount = 0;
+  let wholeDay = false;
   for (const works of standing) {
+    if (works.yIn || works.yOut) {
+      wholeDay = true;
+    }
     const yesterday = townBusinessYesterday(works);
     took += yesterday.paidToFund;
     covered += yesterday.coveredByFund;
@@ -191,12 +195,14 @@ function townWaterNote(standing) {
   if (costCount) {
     costText = `; a unit costs about <b>${priceText(costTotal / costCount)}</b> to make now`;
   }
-  lines.push(`${count} <b>${priceText(price)} a unit</b>${costText}. It sold ${shortNumber(sold)} water yesterday. Homes and businesses buy the cheapest water first.`);
-  let fundText = `Yesterday the fund took ${dailyText(took)} of its profit and covered ${dailyText(covered)} of its losses.`;
-  if (covered > took + 0.005) {
-    fundText = `<span class="bad">Yesterday the fund covered ${dailyText(covered)} of its losses</span> and took ${dailyText(took)} of its profit: raise the price to cover its costs.`;
+  lines.push(`${count} <b>${priceText(price)} a unit</b>${costText}. Homes and businesses buy the cheapest water first.`);
+  if (!wholeDay) {
+    lines.push('Its profit goes to the fund, and the fund covers its losses. Yesterday’s figures come at midnight.');
+  } else if (covered > took + 0.005) {
+    lines.push(`It sold ${shortNumber(sold)} water yesterday. <span class="bad">The fund covered ${dailyText(covered)} of its losses</span> and took ${dailyText(took)} of its profit: raise the price to cover its costs.`);
+  } else {
+    lines.push(`It sold ${shortNumber(sold)} water yesterday. The fund took ${dailyText(took)} of its profit and covered ${dailyText(covered)} of its losses.`);
   }
-  lines.push(fundText);
   return lines.map(line => `<p class="facts">${line}</p>`).join('');
 }
 

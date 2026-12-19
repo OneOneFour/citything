@@ -8,7 +8,7 @@
 //     tops it back up to zero ('town cover'), so it never closes for losses (business.js considerClosing);
 //   - THE PLAYER SETS ITS PRICE (a lever on the treasury panel): one price for every town water works, kept on the town
 //     (town.treasury.townWaterPrice); pricing.js setPrice charges it and makes no pricing decisions of its own. The
-//     first one built starts at its cost price (its file's markup is 0);
+//     first one built starts at its cost price (townWaterCostPrice);
 //   - it pays no property tax (the town would pay itself), and demolishing it costs nothing;
 //   - its staffing doesn't follow its profit: it hires when nearly full, and never cuts wages or lays off for losses
 //     (the fund covers them); a raised offer is held to the town's typical wage rather than to its own takings.
@@ -18,10 +18,10 @@
 import { BUSINESS_TYPES, TOWN_BUILT_TYPES, maxWorkersOf } from '../core/config.js';
 import { businesses, decide, log } from '../core/queries.js';
 import { pay } from '../core/ledger.js';
-import { newBusiness, openingPrice } from '../town.js';
+import { newBusiness } from '../town.js';
 import { graphPosition, placeBuilding } from '../world/space.js';
 import { TOWN_FUND_ID } from './treasury.js';
-import { expectedProfit } from './pricing.js';
+import { estimateCost, expectedProfit } from './pricing.js';
 import { lineCrew, setFirstOffer } from './business.js';
 import { formatPrice } from '../core/util.js';
 
@@ -115,6 +115,25 @@ export function chargeTownPrice(town, line) {
 }
 
 /**
+ * A new town water works' cost price, where the town's water price starts: what a unit costs it to make (labour at the
+ * typical wage and its power, as for any would-be business) with its starting crew's wages spread over what it expects
+ * to sell: the water the town uses a day, up to what its crew can make, and never fewer units than one worker makes (so
+ * a town that uses little water yet doesn't start at a wage's worth of dollars a unit).
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the new works' line, with its crew wanted and its wage set
+ * @returns {number} $ a unit
+ */
+export function townWaterCostPrice(town, line) {
+  const crew = Math.max(1, line.wanted);
+  const estimate = estimateCost(town, line.recipeKey, null, line.profile, crew);
+  const uses = town.svcDemand.water || 0;
+  const units = Math.max(estimate.perWorker, Math.min(estimate.capacity, uses));
+  const idle = Math.max(0, crew * line.wage / units - estimate.labour);
+  return estimate.unit + idle;
+}
+
+/**
  * Builds a town water works with its top-left tile at a position (build.js, when a draft is committed): a business of
  * the town water works' file, owned by the town fund, wanting the crew its expected sales need, at its first wage
  * offer. If no town water works stands, the town's water price starts at this one's cost price; otherwise it charges the
@@ -138,9 +157,8 @@ export function addTownWater(town, x, y) {
     const lineSetup = typeEntry.lines.find(setup => setup.key === line.key);
     line.wanted = Math.max(1, Math.min(maxWorkersOf(line), lineCrew(estimate, lineSetup)));
     line.expectUnits = estimate.lines[line.key].units;
-    // its file's markup is 0, so its opening price is its cost price
     if (firstStanding || townWaterPrice(town) === null) {
-      town.treasury.townWaterPrice = openingPrice(town, line);
+      town.treasury.townWaterPrice = townWaterCostPrice(town, line);
     }
     line.price = townWaterPrice(town);
     line.priceLogged = line.price;

@@ -174,7 +174,8 @@ function checkPriceLever() {
   const works = buildTownWater(town);
   const line = works.lines[0];
   const opening = C.townWaterPrice(town);
-  check(Math.abs(opening - C.openingPrice(town, line)) < 1e-9 && line.profile.markup === 0, `it starts at its cost price (its opening price with no markup: $${opening.toFixed(2)})`);
+  check(Math.abs(opening - C.townWaterCostPrice(town, line)) < 1e-9, `it starts at its cost price ($${opening.toFixed(2)})`);
+  check(opening < line.wage / 10, `a town using little water yet doesn't start at a wage's worth a unit ($${opening.toFixed(2)})`);
   C.setTownWaterPrice(town, 9);
   check(line.price === 9, 'the lever sets its price at once');
   C.runRounds(town, 8);
