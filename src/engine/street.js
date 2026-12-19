@@ -4,7 +4,7 @@
 // town.street.minute counts street minutes since the town began (the street day is minute ÷ 1440, the time of day
 // minute % 1440). advanceStreet(town, minutes) moves it on one whole minute at a time, and in each minute:
 //   1. the traffic step: movers set off and arrive, and arrivals write travel messages (traffic/);
-//   2. the economy's share of reviews. A round always lasts economy.roundStreetMinutes (120) street minutes, however
+//   2. the economy's share of reviews. A round always lasts time.checkInMinutes (120) street minutes, however
 //      many agents it has: by the end of minute m of the round, floor(N × m ÷ 120) of its N reviews have run, and the
 //      next round's queue is built when minute 120 ends. So 45 agents get about one review every 3 minutes, 1,200 get
 //      10 a minute, and an empty town (only the town's own review) one every 120 minutes.
@@ -31,11 +31,11 @@ export const MINUTES_PER_DAY = 1440;
  *
  * @typedef {object} StreetState
  * @property {number} minute - street minutes since the town began
- * @property {number} roundMinute - street minutes into the current round (0 to economy.roundStreetMinutes)
+ * @property {number} roundMinute - street minutes into the current round (0 to time.checkInMinutes)
  */
 
 /**
- * The town's street clock, started on its first use where the economy is (a new town: street.startHour).
+ * The town's street clock, started on its first use where the economy is (a new town: time.startHour).
  *
  * @param {Town} town - the simulation state
  * @returns {StreetState} the clock
@@ -43,12 +43,12 @@ export const MINUTES_PER_DAY = 1440;
 export function streetOf(town) {
   if (!town.street) {
     // the clock starts where the economy is: at the start of its current round, or of the next if that one is done
-    // (a new town's first round starts at street.startHour)
+    // (a new town's first round starts at time.startHour)
     let round = town.round;
     if (town.queue && roundFinished(town)) {
       round++;
     }
-    town.street = { minute: round * SETTINGS.economy.roundStreetMinutes, roundMinute: 0 };
+    town.street = { minute: round * SETTINGS.time.checkInMinutes, roundMinute: 0 };
   }
   return town.street;
 }
@@ -81,7 +81,7 @@ export function minuteOfDay(minute) {
  * @returns {number} the reviews due by then
  */
 export function reviewsDueBy(reviewsInRound, roundMinute) {
-  return Math.floor(reviewsInRound * roundMinute / SETTINGS.economy.roundStreetMinutes);
+  return Math.floor(reviewsInRound * roundMinute / SETTINGS.time.checkInMinutes);
 }
 
 /**
@@ -107,7 +107,7 @@ export function advanceStreet(town, minutes) {
  */
 function moveClock(town, minutes, withTraffic) {
   const street = streetOf(town);
-  const roundLength = SETTINGS.economy.roundStreetMinutes;
+  const roundLength = SETTINGS.time.checkInMinutes;
   for (let step = 0; step < Math.floor(minutes); step++) {
     if (roundFinished(town) && street.roundMinute === 0) {
       startRound(town);
@@ -179,5 +179,5 @@ export function runEconomyOnly(town, minutes) {
  * @returns {number} the share of the round's street minutes gone
  */
 export function roundProgress(town) {
-  return streetOf(town).roundMinute / SETTINGS.economy.roundStreetMinutes;
+  return streetOf(town).roundMinute / SETTINGS.time.checkInMinutes;
 }

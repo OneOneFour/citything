@@ -1060,7 +1060,7 @@ export function routeKeysBetween(town, fromPlace, toPlace) {
 export function clockMinutesToTravel(metres, kmPerHour) {
   const metresAMinute = kmPerHour * 1000 / 60;
   const realMinutes = metres / metresAMinute;
-  return realMinutes * SETTINGS.traffic.timeAcceleration;
+  return realMinutes * SETTINGS.time.timeAcceleration;
 }
 
 /**

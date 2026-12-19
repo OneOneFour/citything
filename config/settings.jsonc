@@ -5,24 +5,35 @@
 // rent, a chance of hiring. The economy checks in 4 times a day (src/engine/core/time.js): at each check-in every
 // business, home building and household is reviewed once, money moves a quarter of the day's, and things change hands
 // only whole, as they fall due. Periods are in street hours or days. Rates of change keep about the pace the stage 1
-// rounds had per street day (12 days a street day then); they are first guesses, not targets.
+// rounds had per street day (12 rounds a street day then); they are first guesses, not targets.
 {
-  // THE CHECK-IN (a day, in the code). One lasts this many street minutes, however few agents there are: 360, so 4 a
-  // day, every 6 street hours. Headless, a new one starts as soon as the last one's queue is done.
-  "economy": {"roundStreetMinutes": 360},
-
-  // THE STREET CLOCK (src/engine/street.js): the streets show one typical day, on a loop. At 1× the page moves it on
-  // minutesPerSecond street minutes each real second, so a street day takes 24 real minutes and a check-in 6. A new
-  // town's street clock starts at startHour (on a check-in: a multiple of 6). speeds = the speed buttons, as multiples
-  // of that (the page adds Very fast after them); the button marked standard is the one the page starts on. At Very
-  // fast the streets pause and the clock and economy run as fast as the page can manage, or at most
-  // veryFastMinutesPerSecond street minutes a real second (null: no limit; 1440 is a day a second).
-  "street": {
-    "minutesPerSecond": 1,
+  // TIME: every clock and the ratios between them, in one place.
+  //   checkInMinutes           how often the town takes stock, in street minutes: at each check-in (a "round" in the
+  //                            code) every business, home building and household is reviewed once and does its share
+  //                            of the day. 360 = every 6 hours, 4 a day. It must divide a day (60, 120, 180, 240, 360,
+  //                            480, 720 or 1440). Every amount and chance elsewhere is per day, so this changes how
+  //                            often the town takes stock, not how much happens in a day.
+  //   streetMinutesPerSecond   how fast the clock runs at 1×: street minutes a real second (1: a day in 24 real
+  //                            minutes, a check-in in 6).
+  //   startHour                the hour a new town's clock starts at; it must fall on a check-in.
+  //   speeds                   the speed buttons, as multiples of 1× (the page adds Very fast after them);
+  //                            standardSpeed is the one the page starts on.
+  //   veryFastMinutesPerSecond at Very fast the streets pause and the clock and the economy run as fast as the page can
+  //                            manage, or at most this many street minutes a real second (null: no limit; 1440 is a
+  //                            day a second).
+  //   timeAcceleration         how many times faster the clock runs than people and trucks move on it: at 10 a 10 m
+  //                            tile is about 1.7 street minutes on foot. Lower it and trips take less of the day (and
+  //                            look slower on screen); travel.normalCommuteMinutes, workMinutes, walkFreeMinutes and
+  //                            walkScaleMinutes are tuned to 10 and would want rescaling with it.
+  // (Each rule's own waits and rates, in hours or per day, stay with the rule below.)
+  "time": {
+    "checkInMinutes": 360,
+    "streetMinutesPerSecond": 1,
     "startHour": 6,
     "speeds": [0.5, 1, 3, 5],
     "standardSpeed": 1,
-    "veryFastMinutesPerSecond": null
+    "veryFastMinutesPerSecond": null,
+    "timeAcceleration": 10
   },
 
   // SHOPPING: what households buy each day (food, coffee; see config/needs.jsonc for what they want), only from
@@ -197,12 +208,11 @@
   },
 
   // MOVEMENT: the world's facts about getting about. Distances and speeds are real (a walk is 3.5 km/h, a tile 10 m),
-  // but the street day runs timeAcceleration times faster than the movement in it, so a 10 m tile is about 1.7 street
+  // but the clock runs time.timeAcceleration times faster than the movement on it, so a 10 m tile is about 1.7 street
   // minutes of walking. Vans and trucks drive the same roads at vanKmPerHour. The free-flow travel estimate (town.js)
   // uses these until traffic measures trips (stage 5).
   "traffic": {
     "walkKmPerHour": 3.5,
-    "timeAcceleration": 10,
     "tileMetres": 10,
     "vanKmPerHour": 30
   }

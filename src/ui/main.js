@@ -1,6 +1,6 @@
 // main.js: The page's entry point (build.js bundles from here). Starts a town, wires the views to the selection, and
 // runs the loop. Each frame the street clock is owed the real time since the last frame × the speed ×
-// street.minutesPerSecond street minutes; advanceStreet runs the whole ones (the movers and the economy's share of
+// time.streetMinutesPerSecond street minutes; advanceStreet runs the whole ones (the movers and the economy's share of
 // reviews), and the fraction left over is kept for drawing, so movers glide between minutes. At 1× a street minute
 // passes each real second: a day takes 24 real minutes and the town takes stock (a check-in, 360 street minutes) every
 // 6; at 3×, a day in 8 minutes. At Very fast the clock and the economy run alone (runEconomyOnly, a chunk of street
@@ -42,7 +42,7 @@ const loop = {
   seenCamera: -1,
   seenGraph: -1,
   seenNodes: -1,
-  // street minutes owed to the street clock: real time × the speed × street.minutesPerSecond, run as whole minutes
+  // street minutes owed to the street clock: real time × the speed × time.streetMinutesPerSecond, run as whole minutes
   minutesOwed: 0,
   // the street time drawn last frame, so trucks that set off since can send a moving good along the graph
   lastDrawnTime: 0,
@@ -229,7 +229,7 @@ function runTown(seconds) {
   const town = app.town;
   if (app.playing && !streetsRunning()) {
     // at most veryFastMinutesPerSecond (if set), and no more than the frame has time for
-    const limit = SETTINGS.street.veryFastMinutesPerSecond;
+    const limit = SETTINGS.time.veryFastMinutesPerSecond;
     let minutesLeft = Infinity;
     if (limit) {
       loop.minutesOwed += seconds * limit;
@@ -246,7 +246,7 @@ function runTown(seconds) {
       loop.minutesOwed = 0;
     }
   } else if (app.playing) {
-    loop.minutesOwed += seconds * app.speed * SETTINGS.street.minutesPerSecond;
+    loop.minutesOwed += seconds * app.speed * SETTINGS.time.streetMinutesPerSecond;
     const whole = Math.floor(loop.minutesOwed);
     loop.minutesOwed -= whole;
     if (whole > 0) {
@@ -269,7 +269,7 @@ function sendTrucksToGraph() {
   if (!streetsRunning() || to <= from) {
     return;
   }
-  const minutesPerSecond = app.speed * SETTINGS.street.minutesPerSecond;
+  const minutesPerSecond = app.speed * SETTINGS.time.streetMinutesPerSecond;
   for (const truck of trucksToday(app.town)) {
     if (truck.setOffAt >= from && truck.setOffAt < to) {
       spawnGraphGood(truck, (truck.arriveAt - truck.setOffAt) / minutesPerSecond);

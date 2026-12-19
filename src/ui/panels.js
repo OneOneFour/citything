@@ -758,7 +758,7 @@ function configValueText(value) {
 
 // settings whose key in the file uses the code's word for a check-in ("round"), and how the page names them
 const SETTING_LABELS = {
-  roundStreetMinutes: 'street minutes between check-ins',
+  checkInMinutes: 'street minutes between check-ins',
 };
 
 /**

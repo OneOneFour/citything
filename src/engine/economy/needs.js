@@ -743,7 +743,7 @@ export function wantRowKey(personId, needKey) {
  * a weekly amount is spread over its 7 days): each need's units due at this check-in by the due rule (core/time.js),
  * timed by the person and the need. Each need is worked out once, in need order, except that a need worked out from
  * others waits for them: a share (each cuisine) is handed some of its base need's units (meals out) by chance, and one
- * need less another (home cooking) is worked out from theirs.
+ * need less another (home cooking) falls due by its own rate, the difference of theirs.
  *
  * @param {Object<string, number>} rates - the person's rate a day for each need bought in the planner, by need key
  * @param {function(string, number): number} wholeDue - the whole units due now of a need at a rate a day
@@ -768,7 +768,12 @@ function drawPersonWants(rates, wholeDue, rng) {
     if (isObject && amount.shareOf != null) {
       drawShares(amount.shareOf);
     } else if (isObject && amount.need != null) {
-      drawn[key] = Math.max(0, draw(amount.need) - draw(amount.minus));
+      // one need less another (home cooking: portions less meals out) has a rate of its own, the difference of theirs,
+      // and falls due by it: taking one check-in's units from another's would lose units whenever the two fall due at
+      // different check-ins
+      draw(amount.need);
+      draw(amount.minus);
+      drawn[key] = wholeDue(key, rates[key] || 0);
     } else {
       drawn[key] = wholeDue(key, rates[key] || 0);
     }

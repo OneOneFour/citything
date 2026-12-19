@@ -93,7 +93,9 @@ function isWhole(value) {
   for (const key of ['coffee', 'goodFood', 'asian', 'eatingOut', 'hunger']) {
     const rate = rates.find(row => row.key === key).rate;
     const mean = totals[key] / days;
-    check(Math.abs(mean / rate - 1) < 0.02, `${key}: ${mean.toFixed(4)} a day on average, its rate is ${rate.toFixed(4)}`);
+    // the shares (good food, Asian food) are handed out by chance: allow 4 standard deviations of that, or 2%
+    const tolerance = Math.max(0.02, 4 / Math.sqrt(rate * days));
+    check(Math.abs(mean / rate - 1) < tolerance, `${key}: ${mean.toFixed(4)} a day on average, its rate is ${rate.toFixed(4)}`);
   }
   const homeCooking = totals.homeCooking / days;
   check(Math.abs(homeCooking - 1) < 0.02, `home cooking should be portions less meals out, 1 a day, averaged ${homeCooking}`);

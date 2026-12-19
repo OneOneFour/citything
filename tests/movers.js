@@ -32,7 +32,8 @@ function check(condition, message) {
  */
 function settledTown(seed) {
   const town = C.createTown(seed || 5, 'riverside');
-  C.runRounds(town, 6);
+  // a day and a half of check-ins
+  C.runRounds(town, Math.round(1.5 * C.checkInsPerDay()));
   return town;
 }
 

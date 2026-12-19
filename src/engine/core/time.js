@@ -1,6 +1,6 @@
 // time.js: The economy's time in real days (stage 2b). Every amount in config/ is per day: a wage, a rent, what a
 // person eats, what a line makes, a chance of something happening. The economy CHECKS IN a few times a day (a check-in
-// is what the code calls a round: everyone is reviewed once), every economy.roundStreetMinutes street minutes, so
+// is what the code calls a round: everyone is reviewed once), every time.checkInMinutes street minutes, so
 // checkInsPerDay() = 1,440 ÷ that (4: every 6 street hours). A check-in does its share of the day:
 //   - money moves a share at a time (a $96-a-day wage is $24 a check-in);
 //   - things change hands only whole: unitsDue turns a daily rate into whole units at particular check-ins, so the
@@ -17,12 +17,27 @@ import { hashText } from './util.js';
 export const DAY_MINUTES = 1440;
 
 /**
+ * Checks the check-in's length when the config is read: it must divide a day into whole check-ins.
+ *
+ * @returns {void}
+ * @throws {Error} if time.checkInMinutes doesn't divide 1,440
+ */
+function checkCheckInLength() {
+  const minutes = SETTINGS.time.checkInMinutes;
+  if (!(minutes > 0) || DAY_MINUTES % minutes !== 0) {
+    throw new Error(`settings.jsonc: time.checkInMinutes (${minutes}) must divide a day (1,440 minutes) into ` +
+      'whole check-ins, e.g. 60, 120, 180, 240, 360, 480, 720 or 1440');
+  }
+}
+checkCheckInLength();
+
+/**
  * How many check-ins (rounds) there are in a day.
  *
- * @returns {number} 1,440 ÷ economy.roundStreetMinutes (4)
+ * @returns {number} 1,440 ÷ time.checkInMinutes (4)
  */
 export function checkInsPerDay() {
-  return DAY_MINUTES / SETTINGS.economy.roundStreetMinutes;
+  return DAY_MINUTES / SETTINGS.time.checkInMinutes;
 }
 
 /**
@@ -31,7 +46,7 @@ export function checkInsPerDay() {
  * @returns {number} 1 ÷ checkInsPerDay (0.25)
  */
 export function dayShare() {
-  return SETTINGS.economy.roundStreetMinutes / DAY_MINUTES;
+  return SETTINGS.time.checkInMinutes / DAY_MINUTES;
 }
 
 /**
@@ -55,17 +70,17 @@ export function checkInOfDay(round) {
 }
 
 /**
- * The round a town starts on, so its first check-in lines up with the street clock's starting hour (street.startHour
+ * The round a town starts on, so its first check-in lines up with the street clock's starting hour (time.startHour
  * must be a whole number of check-ins after midnight).
  *
  * @returns {number} the first round's number (1 for a 06:00 start with 6-hour check-ins)
  */
 export function firstRound() {
-  const minutes = SETTINGS.street.startHour * 60;
-  const round = minutes / SETTINGS.economy.roundStreetMinutes;
+  const minutes = SETTINGS.time.startHour * 60;
+  const round = minutes / SETTINGS.time.checkInMinutes;
   if (!Number.isInteger(round)) {
-    throw new Error(`settings.jsonc: street.startHour (${SETTINGS.street.startHour}) must fall on a check-in ` +
-      `(a multiple of ${SETTINGS.economy.roundStreetMinutes / 60} hours)`);
+    throw new Error(`settings.jsonc: time.startHour (${SETTINGS.time.startHour}) must fall on a check-in ` +
+      `(a multiple of ${SETTINGS.time.checkInMinutes / 60} hours)`);
   }
   return round;
 }
@@ -101,7 +116,7 @@ export function stepThisCheckIn(stepPerDay) {
  * @returns {number} check-ins
  */
 export function checkInsIn(hours) {
-  return Math.max(1, Math.round(hours * 60 / SETTINGS.economy.roundStreetMinutes));
+  return Math.max(1, Math.round(hours * 60 / SETTINGS.time.checkInMinutes));
 }
 
 /**

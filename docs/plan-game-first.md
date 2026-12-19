@@ -94,12 +94,12 @@ Two engines on two clocks, joined by two small data flows.
 - The streets show one typical day, on a loop. People commute, eat lunch and shop; trucks deliver.
 - It is not a day of a calendar. It exists to be watched and to measure how well the town's roads work.
 - **Pace at 1×:** one street minute per real second, so a street day takes 24 real minutes. Movement is about 6× real speed: a car at 30 km/h covers about 5 tiles a second, a walker about 0.6.
-- This keeps the existing `traffic.timeAcceleration` of 10 (the clock runs 10× faster than the movement in it) and replaces `clock.standardMinutesPerSecond` (3 today) with a new setting, `street.minutesPerSecond: 1`.
+- This keeps the existing `time.timeAcceleration` of 10 (the clock runs 10× faster than the movement in it) and replaces `clock.standardMinutesPerSecond` (3 today) with a new setting, `time.streetMinutesPerSecond: 1`.
 - **Speeds:** ½×, 1×, 3× and Very fast. Up to 3× everything is simulated, traffic included, and the town comes out the same at any of those speeds. At Very fast the streets are not simulated: the economy runs rounds as fast as it can on the latest travel figures, and the page says so. If traffic can't keep up at 3×, the fix is to make 1× slower, not to drop traffic at 3×. (Owner, 18 Dec.)
 
 ### 3.2 The economy works in real days (stage 2b; this replaced "the economy counts rounds")
 - **One kind of day: the street clock's** (owner, 18 Dec 2026, after playing stage 2). Every economic amount and chance is per day: a wage, a rent, what a person eats, what a line makes.
-- The economy **checks in** 4 times a day, every 6 street hours (a setting, `economy.roundStreetMinutes` 360; the code calls a check-in a round): every household, business and home building is reviewed once, and does a quarter of the day. Decisions happen at every check-in (owner: every 6 hours).
+- The economy **checks in** 4 times a day, every 6 street hours (a setting, `time.checkInMinutes` 360; the code calls a check-in a round): every household, business and home building is reviewed once, and does a quarter of the day. Decisions happen at every check-in (owner: every 6 hours).
 - Money moves a quarter at a time; goods and services change hands only whole, by a due rule that turns a daily rate into whole units at particular check-ins; services and a gateway's trucks are a day's allowance.
 - Buffers are measured in days of running costs, so a failing business closes within days while a healthy one rides out a bad patch.
 - The street day shows the day's actual visits: a household that bought groceries once yesterday makes one grocery trip today.

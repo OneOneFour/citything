@@ -44,7 +44,7 @@ Read `docs/plan-game-first.md` first (section 3 especially), then the hand-off a
 
 - A **day** is a street day: 1,440 street minutes on the street clock. The page shows "Day 3 · 14:20", the same day number for the clock and the economy.
 - A **check-in** is what the code calls a round: every business, home building, household and the town is reviewed once.
-  - There are `checkInsPerDay` = 1,440 ÷ `economy.roundStreetMinutes` = **12** a day, one every 2 street hours. Headless, they run back to back.
+  - There are `checkInsPerDay` = 1,440 ÷ `time.checkInMinutes` = **12** a day, one every 2 street hours. Headless, they run back to back.
   - Check-in k of a day covers street hours 2k to 2k + 2 (check-in 0 is 00:00–02:00).
   - The economy knows the day (`floor(round ÷ 12)`) and which check-in of the day it is (`round % 12`). This is the only link between the two clocks, and it is fixed.
 - **Every amount in `config/` is per day**: a wage, a rent, a need, a recipe's worker-days, a line's output cap, upkeep, a gateway's trucks. The numbers stay as they are, since stage 1 kept the old day's numbers; only their meaning changes back from "a round" to "a day".
@@ -154,7 +154,7 @@ Worked example, a café costing about $200 a day to run:
 ### As built (lead, 18 Dec 2026)
 
 These differ from the design above; each was the simplest way to do what it asked.
-- **Four check-ins a day, every 6 street hours, with trading and every decision at each one** (owner: decisions every 6 hours). `economy.roundStreetMinutes` is 360. A town starts at round 1, which is 06:00 of day 0, so the economy's day is always the street clock's day (`core/time.js`). Very fast moves the clock along with the economy.
+- **Four check-ins a day, every 6 street hours, with trading and every decision at each one** (owner: decisions every 6 hours). `time.checkInMinutes` is 360. A town starts at round 1, which is 06:00 of day 0, so the economy's day is always the street clock's day (`core/time.js`). Very fast moves the clock along with the economy.
 - **No opening hours in the economy.** Wants fall due across the day's check-ins by the due rule, timed per person; they aren't held back for a window. The plan already keeps opening hours for the streets only, and gating purchases by hour would have made wants due in the 00:00 check-in go unmet.
 - **A share of a need** (a cuisine is a share of meals out) is handed some of its base need's units by chance (its rate ÷ the base's), so it only comes due with its base.
 - **The shopping budget** is worked out at each check-in: the must-meet units due now, the cheapest way, plus the check-in's share of a share of the day's spare income, and a check-in's share of the savings share. There is no stored "spent today".
@@ -309,7 +309,7 @@ At the end, add below this line: the owner's answers, what was built, anything l
 5. **Wants have no time of day.** They fall due across the 4 check-ins whatever the hour (the design said meal windows). The streets still show trips at sensible times.
 6. **Very fast is very fast:** about 70 days a real second in Riverside. A cap (say 1 day a second) may be kinder.
 7. **No dinner trips** (question 4, unanswered).
-8. The config key `economy.roundStreetMinutes` still says "round" (the Numbers page relabels it).
+8. The config key `time.checkInMinutes` still says "round" (the Numbers page relabels it).
 9. A café opened by itself once paid wages with a day capacity of 0 (seen once on the page; not looked into).
 10. A tiny haulage payment shows as "−$0" in ledgers.
 
@@ -327,10 +327,10 @@ This stage is on branch `stage-2b`, in its own folder, so `stage-2` stays playab
 
 ### Change after the hand-off (owner, 19 Dec 2026)
 
-- **A 5× speed.** The speed buttons now come from `settings.jsonc` `street.speeds` (½×, 1×, 3×, 5×), with Very fast after them. At 5× a day takes 4.8 real minutes and the town takes stock about every minute. The streets are still simulated at 5× (the plan said up to 3×). A street minute at 5,000 people averages about 1.2 ms, so 5× costs about 6 ms a real second. Stage 5's lane traffic will have to hold 5× too.
+- **A 5× speed.** The speed buttons now come from `settings.jsonc` `time.speeds` (½×, 1×, 3×, 5×), with Very fast after them. At 5× a day takes 4.8 real minutes and the town takes stock about every minute. The streets are still simulated at 5× (the plan said up to 3×). A street minute at 5,000 people averages about 1.2 ms, so 5× costs about 6 ms a real second. Stage 5's lane traffic will have to hold 5× too.
 - **Every timing number of this stage is in the config files**, so it can be rebalanced without code:
   - `settings.jsonc`:
-    - `economy.roundStreetMinutes`: how often the town takes stock (360 = every 6 hours; start hours must fall on a check-in).
+    - `time.checkInMinutes`: how often the town takes stock (360 = every 6 hours; start hours must fall on a check-in).
     - `street`: `minutesPerSecond`, `startHour`, `speeds`, `standardSpeed`, and `veryFastMinutesPerSecond` (a limit on Very fast, null for none; 1440 is a day a second).
     - `pricing`: `stepPerDay`, `belowCostStepPerDay`, `averagingDays`.
     - `wages`: `raiseAfterVacantHours`, `cutEveryHours`, `giveUpAfterHours`.
@@ -347,3 +347,19 @@ This stage is on branch `stage-2b`, in its own folder, so `stage-2` stays playab
     - `world`: `recoverDays`, `revertPerDay`, `noisePerDay`, `eventChancePerDay`, and `loggingReopen.afterClosedDays` / `chancePerDay`.
   - `needs.jsonc`: `culture.stepsADay` and `unlock.afterDays`; `economy.jsonc` `world.gateways.trucksPerDay`.
   - Three values that had been written into the code moved to config at their old values (the culture's 12 steps a day, the $100 least opening stake, 5 days of selling out kept), and so did two windows that were a day (needs judged over, utility demand averaged over). The fingerprint is unchanged.
+
+### Timers in one place (owner, 19 Dec 2026)
+
+- **Every clock and ratio is in one section, `time`, at the top of `settings.jsonc`:**
+  - `checkInMinutes` (was `economy.roundStreetMinutes`);
+  - `streetMinutesPerSecond`, `startHour`, `speeds`, `standardSpeed` and `veryFastMinutesPerSecond` (were `street.*`);
+  - `timeAcceleration` (was `traffic.timeAcceleration`).
+
+  The `economy` and `street` sections are gone, and so is the word "round" from the config. Each rule's own waits and rates (in hours, or per day) stay with their rule.
+- **A check-in that doesn't divide a day is refused** when the config is read, with a message listing the lengths that do.
+- **Changing `checkInMinutes` only changes how often the town takes stock.** The test suite passes with 360 and with 120 (every 2 hours), and money is conserved with both. Two things relied on 4 check-ins a day and were fixed:
+  - home cooking (portions less meals out) now falls due by its own rate, instead of one check-in's portions less another's meals;
+  - the movers test settles its town for a day and a half rather than a fixed number of check-ins.
+
+  The fingerprint baseline was reset for the first of these.
+- **Changing `timeAcceleration`** changes how long trips take in clock time. Four travel settings are tuned to today's 10 and would want rescaling with it (the `time` section's comment names them).

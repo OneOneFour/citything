@@ -1,5 +1,5 @@
 // The street clock (src/engine/street.js): a round's reviews are spread evenly over its street minutes; a round takes
-// economy.roundStreetMinutes street minutes whether the town has 1 agent, about 45 or about 1,200; the street
+// time.checkInMinutes street minutes whether the town has 1 agent, about 45 or about 1,200; the street
 // clock counts the time of day; and a town run through advanceStreet reaches the same economy as the same town run
 // headless with runRound.
 //   node tests/street.js
@@ -24,7 +24,7 @@ function check(condition, message) {
   }
 }
 
-const ROUND = C.SETTINGS.economy.roundStreetMinutes;
+const ROUND = C.SETTINGS.time.checkInMinutes;
 
 /**
  * A town with nothing in it: a map with one road, so its only agent is the town itself.
@@ -77,17 +77,17 @@ function checkSpread(label, town) {
 }
 
 /**
- * Rule: the street clock counts minutes from street.startHour, and the time of day wraps at midnight.
+ * Rule: the street clock counts minutes from time.startHour, and the time of day wraps at midnight.
  *
  * @returns {void}
  */
 function checkClock() {
   const town = emptyTown();
   const street = C.streetOf(town);
-  check(street.minute === C.SETTINGS.street.startHour * 60, 'a new street clock should start at street.startHour');
+  check(street.minute === C.SETTINGS.time.startHour * 60, 'a new street clock should start at time.startHour');
   C.advanceStreet(town, C.MINUTES_PER_DAY);
   check(C.streetDayOf(street.minute) === 1, 'after 1,440 minutes it should be the next street day');
-  check(C.minuteOfDay(street.minute) === C.SETTINGS.street.startHour * 60, 'and the same time of day');
+  check(C.minuteOfDay(street.minute) === C.SETTINGS.time.startHour * 60, 'and the same time of day');
   const roundsADay = C.MINUTES_PER_DAY / ROUND;
   check(town.round === C.firstRound() + roundsADay, `a street day should hold ${roundsADay} check-ins, not ${town.round - C.firstRound()}`);
   check(C.dayOfRound(town.round) === C.streetDayOf(street.minute), 'the economy\'s day should be the street clock\'s day');

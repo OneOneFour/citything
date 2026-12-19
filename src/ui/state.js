@@ -13,7 +13,7 @@ export const app = {
   /** whether the town is running */
   playing: true,
   /** how fast the town runs: a multiple of the standard speed (0.5, 1 or 3: street minutes a real second, times
-   * street.minutesPerSecond), or VERY_FAST */
+   * time.streetMinutesPerSecond), or VERY_FAST */
   speed: 1,
   /** the moment of the street day being drawn, in street minutes since the town began: the street clock plus the
    * fraction of a minute the loop owes it, so movers glide between whole-minute steps */
