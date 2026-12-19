@@ -7,7 +7,9 @@
 // by one at midnight on the street clock (and N is the street day + 1); the word "round" appears nowhere a player can
 // see (the debug tool aside); none of the removed screens can be reached (no "How it works" tab, no price board, no
 // shocks tool, no Tiny in the town picker); the Economy graph and Recipe book tabs draw; and the Town tab shows its
-// charts, news and prices without "undefined" or "NaN". Stage 3 task 9, still on Riverside: each map overlay draws and
+// charts, news and prices without "undefined" or "NaN". The Economy graph tab draws, its layout settles with every
+// node at least the minimum gap apart and framed inside the canvas, the wheel zooms it, Fit frames it again, and a
+// click on a business opens its card (stage 3b). Stage 3 task 9, still on Riverside: each map overlay draws and
 // its key shows no "undefined" or "NaN"; "What the town wants" renders the same way; taking up the one road tile
 // beside a building in build mode puts it in the alerts as cut off; Download gives a text loadTown accepts; a file
 // with a wrong format number is refused with its message and the town is kept; and after the automatic save (on
@@ -329,6 +331,77 @@ async function checkTabs(client) {
     returnByValue: true,
   });
   return JSON.parse(read.result.value);
+}
+
+// The Economy graph's own layout and view (stage 3b): on the graph tab, waits for the layout to settle and reads its
+// report (the canvas's graphReport): the canvas has something drawn on it, no two nodes' boxes are closer than the
+// layout's minimum gap, and framing puts every node inside the canvas. Then the wheel over the graph zooms it in (the
+// scale goes up and it stops framing), Fit frames everything again, and clicking a business on the graph selects it
+// and opens its card.
+async function checkGraph(client) {
+  const evaluate = async function (expression) {
+    const read = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    return JSON.parse(read.result.value);
+  };
+  const report = () => evaluate(`JSON.stringify(document.querySelector('#graph').graphReport())`);
+  await evaluate(`(async () => { window.tinyTown.showView('graph'); return 'null'; })()`);
+  let settled = null;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    await sleep(250);
+    settled = await report();
+    if (settled.settled && settled.framing) break;
+  }
+  await sleep(800);
+  const framed = await report();
+  const drawn = await evaluate(`(() => {
+    const canvas = document.querySelector('#graph');
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let painted = 0;
+    for (let index = 3; index < pixels.length; index += 4 * 7) {
+      if (pixels[index] > 0) painted++;
+    }
+    return JSON.stringify(painted);
+  })()`);
+  const box = await evaluate(`JSON.stringify(document.querySelector('#graph').getBoundingClientRect())`);
+  const middle = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  for (let turn = 0; turn < 3; turn++) {
+    await client.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: middle.x, y: middle.y, deltaX: 0, deltaY: -120 });
+    await sleep(60);
+  }
+  await sleep(200);
+  const zoomed = await report();
+  await evaluate(`(() => { document.querySelector('#graph-fit').click(); return 'null'; })()`);
+  await sleep(1500);
+  const refit = await report();
+  // click the first business's centre on the graph, as a mouse would
+  const target = await evaluate(`(() => {
+    const town = window.tinyTown.app.town;
+    const report = document.querySelector('#graph').graphReport();
+    const box = document.querySelector('#graph').getBoundingClientRect();
+    const places = new Map(report.places.map(place => [place[0], place]));
+    const firm = town.nodes.find(node => node.kind === 'firm' && !node.gone && places.has(node.id));
+    const place = places.get(firm.id);
+    return JSON.stringify({ id: firm.id, name: firm.name, x: box.left + report.x + place[1] * report.scale, y: box.top + report.y + place[2] * report.scale });
+  })()`);
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+    await client.send('Input.dispatchMouseEvent', { type, x: target.x, y: target.y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+  }
+  await sleep(400);
+  const clicked = await evaluate(`JSON.stringify({ selected: window.tinyTown.app.selected && window.tinyTown.app.selected.id,
+    open: !document.querySelector('#card').hidden, title: document.querySelector('#card .card-body h2')?.textContent || '' })`);
+  await evaluate(`(() => { window.tinyTown.selectNode(null); window.tinyTown.showView('map'); return 'null'; })()`);
+  await sleep(300);
+  /**
+   * The report without its list of places, for printing.
+   *
+   * @param {object} read - a report
+   * @returns {object} the same without places
+   */
+  function brief(read) {
+    const { places, ...rest } = read;
+    return rest;
+  }
+  return { framed: brief(framed), drawn, zoomed: brief(zoomed), refit: brief(refit), target, clicked };
 }
 
 // Presses the left button on one tile, drags to another and lets go, as a mouse would.
@@ -808,6 +881,8 @@ try {
     '· towns:', removed.towns.join(', '));
   const views = await checkTabs(client);
   console.log('tabs:', views);
+  const graphView = await checkGraph(client);
+  console.log('graph:', JSON.stringify(graphView));
   const overlays = await checkOverlays(client);
   for (const overlay of overlays) {
     console.log(`overlay: ${overlay.kind}${overlay.bad ? ' BAD: ' + overlay.sample : ''}`);
@@ -884,6 +959,24 @@ try {
   } else if (!views.graphShown || views.recipeCards < 5) {
     console.log('The Economy graph or the Recipe book tab did not draw.');
     process.exitCode = 1;
+  } else if (graphView.drawn < 1000 || graphView.framed.nodes < 5) {
+    console.log('The Economy graph tab did not draw its nodes.');
+    process.exitCode = 1;
+  } else if (!graphView.framed.settled || graphView.framed.smallestGap < graphView.framed.minimumGap - 1) {
+    console.log(`The Economy graph's layout did not settle with every node at least ${graphView.framed.minimumGap} apart.`);
+    process.exitCode = 1;
+  } else if (!graphView.framed.framing || !graphView.framed.allInside) {
+    console.log('The Economy graph did not frame every node inside its canvas.');
+    process.exitCode = 1;
+  } else if (!(graphView.zoomed.scale > graphView.framed.scale * 1.2) || graphView.zoomed.framing) {
+    console.log('The wheel over the Economy graph did not zoom it in.');
+    process.exitCode = 1;
+  } else if (!graphView.refit.framing || !graphView.refit.allInside || Math.abs(graphView.refit.scale - graphView.framed.scale) > graphView.framed.scale * 0.1) {
+    console.log('Fit did not frame every node of the Economy graph again.');
+    process.exitCode = 1;
+  } else if (graphView.clicked.selected !== graphView.target.id || !graphView.clicked.open || !graphView.clicked.title.includes(graphView.target.name)) {
+    console.log('Clicking a business on the Economy graph did not select it and open its card.');
+    process.exitCode = 1;
   } else if (!views.town.shown || views.town.bad || !views.town.chartWidth || !views.town.news || views.town.priceRows < 5) {
     console.log('The Town tab did not show its chart, news and prices, or showed "undefined" or "NaN".');
     process.exitCode = 1;
@@ -950,7 +1043,7 @@ try {
     console.log('The treasury panel did not open from the top bar with the fund, road upkeep and a 0.1% tax rate.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); the treasury shows a ${treasury.rate}% tax rate.`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); the treasury shows a ${treasury.rate}% tax rate.`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end
