@@ -1256,7 +1256,10 @@ function pylonsHtml() {
   if (after < before) {
     effect = 'the pylons join grids';
   } else if (after > before) {
-    effect = 'the grid splits, or the pylons stand apart';
+    effect = 'new pylons stand on their own: lay more to join them to a grid';
+    if (build.draft.items.some(item => item.kind === 'removePylon')) {
+      effect = 'taking pylons up splits a grid, or new pylons stand on their own';
+    }
   }
   return `<p class="facts">Power grids: <b>${before}</b> now → <b>${after}</b> after (${effect}). Each pylon costs ${money(SETTINGS.grid.pylonCost)} and ${priceText(SETTINGS.grid.pylonUpkeepPerDay)} a day.</p>`;
 }

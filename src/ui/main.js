@@ -11,8 +11,9 @@
 // times a second.
 
 import {
-  STARTING_TOWNS, SETTINGS, actions, advanceStreet, buildRoad, createTown, households, loadTown, reviewsLeftInRound,
-  paintZone, roundFinished, runEconomyOnly, runReviews, runRound, saveTown, streetDayOf, streetOf, trucksToday, zoneAt,
+  STARTING_TOWNS, SETTINGS, actions, advanceStreet, buildRoad, createTown, gridOfTile, households, loadTown,
+  reviewsLeftInRound, paintZone, roundFinished, runEconomyOnly, runReviews, runRound, saveTown, streetDayOf, streetOf,
+  trucksToday, zoneAt,
 } from '../engine/index.js';
 import { createSyntheticTown } from '../engine/synthetic-town.js';
 import { app, readColors, streetsRunning } from './state.js';
@@ -543,13 +544,14 @@ function start() {
   // buildings showing as building sites now)
   // (stage 3c: drawnBadges() lists the problem badges drawn in the last frame, drawnCivic() the transformers drawn)
   // (stage 3d: drawnPylons() lists the pylons drawn in the last frame; overlayGridShown() says which grid the Power
-  // overlay's key reports on, and whether it is the one under the pointer)
+  // overlay's key reports on, and whether it is the one under the pointer; gridOfTile(app.town, x, y) is a tile's
+  // power grid, −1 for none)
   // (new games and saving: newGame(key) starts one at once; chooseOverlay(kind); cutOffBuildings(); saveTown and
   // loadTown; autosaveNow() and autosaveSettled() write the automatic save and wait for it; continued is the town
   // continued from it on page load)
   window.tinyTown = {
     app, anchorRect, selectNode, setSpeed, runReviews, runRound, roundFinished, reviewsLeftInRound, actions, skipStreet,
-    drawnPeople, drawnTrucks, drawnBadges, drawnCivic, drawnPylons, overlayGridShown, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft,
+    drawnPeople, drawnTrucks, drawnBadges, drawnCivic, drawnPylons, overlayGridShown, gridOfTile, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft,
     currentBill, undo, redo,
     tileClientPoint, zoneAt, paintZone: paintZoneFromConsole, buildRoad, constructionSites, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
     autosaveSettled, continued,
