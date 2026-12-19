@@ -265,3 +265,13 @@ The save refactor (the random state and the name counter in plain fields) left i
     - Was there a decision worth making every few minutes?
     - When something went wrong, could you find the cause from the map and the cards?
     - Did what you did change how the town turned out?
+
+### The owner's play-test (19 Dec 2026)
+
+A strong start; the road building and the feel of zoning are good. What came out of it, all taken up in stage 3b (`docs/stages/stage-3b-early-game.md`):
+1. Residential built high-density flats straight away; early on it should be detached houses owned by the people in them, with renters later.
+2. After zoning, nothing happened for ages at 1×.
+3. Zoned land with no road beside it should be paintable but show a warning.
+4. The price trends were gone with the price board.
+5. It wasn't clear why a town is the way it is (why a business struggles, why the town grows or doesn't).
+6. The Economy graph should be laid out on its own, with its own zoom, rather than follow the map.
