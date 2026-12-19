@@ -194,6 +194,9 @@ function checkWhereItStands(typeEntry, where) {
   if (typeEntry.needsFreshWater !== undefined && typeof typeEntry.needsFreshWater !== 'boolean') {
     throw new Error(`${where}: "needsFreshWater" must be true or false, not ${JSON.stringify(typeEntry.needsFreshWater)}`);
   }
+  if (typeEntry.standsInForest !== undefined && typeof typeEntry.standsInForest !== 'boolean') {
+    throw new Error(`${where}: "standsInForest" must be true or false, not ${JSON.stringify(typeEntry.standsInForest)}`);
+  }
   if (typeEntry.builtByTown !== undefined && typeof typeEntry.builtByTown !== 'boolean') {
     throw new Error(`${where}: "builtByTown" must be true or false, not ${JSON.stringify(typeEntry.builtByTown)}`);
   }

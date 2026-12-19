@@ -22,6 +22,7 @@ import { setHtml } from './panels.js';
 import { selectNode } from './selection.js';
 import { wantRows } from './wants-panel.js';
 import { openZoneTool } from './zone-tool.js';
+import { showPlace } from './map.js';
 
 // how many cut-off buildings are named one by one before "and N more"
 const CUT_OFF_SHOWN = 3;
@@ -67,6 +68,9 @@ export function initAlerts() {
       openTool('fly-treasury');
     } else if (kind === 'zone') {
       openZoneTool(button.dataset.zone);
+      if (button.dataset.place) {
+        showPlace(JSON.parse(button.dataset.place));
+      }
     } else if (kind === 'wants') {
       openTool('fly-wants');
     } else if (kind === 'dismiss') {
@@ -190,6 +194,17 @@ export function renderAlerts() {
   }
   for (const zone of Object.keys(wantedByZone)) {
     const rows = wantedByZone[zone];
+    // the fit check's sentence for each, with sizes (stage 3e); a click shows the largest patch
+    if (rows.every(row => row.landText)) {
+      for (const row of rows) {
+        let placeData = '';
+        if (row.place) {
+          placeData = ` data-place='${JSON.stringify(row.place)}'`;
+        }
+        html += alertItem(`zone-${zone}`, `${row.icon} ${row.landText}`, `data-alert="zone" data-zone="${zone}"${placeData}`);
+      }
+      continue;
+    }
     const icons = rows.map(row => row.icon).join('');
     const names = rows.map(row => row.label.toLowerCase()).join(', ');
     const what = `${names.charAt(0).toUpperCase()}${names.slice(1)} wanted`;

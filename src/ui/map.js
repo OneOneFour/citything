@@ -8,7 +8,7 @@
 // drag on the map belongs to the tool, panning is by the right or middle button, two fingers or the arrow keys, and the
 // map draws the tool's scene over the town: zone tints, the draft's ghosts and the rectangle being painted. With the
 // zone tints showing (the zone tool or the zones overlay), zoned land no lot could use for want of a road near enough
-// (zone-reach.js) is hatched red under the buildings. A building the page has just seen go up shows as a building site
+// (zone-hatch.js) is hatched red under the buildings. A building the page has just seen go up shows as a building site
 // for its first few street hours (construction.js), the finished building easing in over it.
 // The town's transformers (stage 3c, civic buildings the town owns) are drawn and clicked like any other building. A
 // building with a problem (problems.js: no power, no water, out of work, struggling) wears a small badge for each on
@@ -32,7 +32,7 @@ import {
   overlayShowsZones, unmeasuredAlpha,
 } from './overlays.js';
 import { gridColorToken } from './grid-report.js';
-import { noRoadFlags } from './zone-reach.js';
+import { unusableFlags } from './zone-hatch.js';
 import { builtShare, constructionProgress, noteBuildings } from './construction.js';
 import { buildingProblems, ownerIds, problemKind } from './problems.js';
 
@@ -695,7 +695,51 @@ export function anchorRect(node) {
  */
 export function panToNode(node, sheetTop) {
   const lot = lotOf(node);
-  if (!lot || !view.width) {
+  if (!lot) {
+    return;
+  }
+  panToLot(lot, sheetTop);
+}
+
+// how long a place shown with Show me stays outlined, in milliseconds
+const SHOWN_PLACE_MS = 6000;
+
+/**
+ * Show me (stage 3e): pans the map to a patch of tiles (the largest patch of a zone, from the engine's fit check) and
+ * outlines it for a few seconds.
+ *
+ * @param {{x: number, y: number, w: number, h: number}} place - the tiles
+ * @returns {void}
+ */
+export function showPlace(place) {
+  if (!place) {
+    return;
+  }
+  view.shownPlace = { place, until: performance.now() + SHOWN_PLACE_MS };
+  panToLot(place, null);
+}
+
+/**
+ * The place Show me is outlining now, if any (for the smoke test).
+ *
+ * @returns {{x: number, y: number, w: number, h: number}|null} the tiles, or null
+ */
+export function shownPlace() {
+  if (!view.shownPlace || performance.now() > view.shownPlace.until) {
+    return null;
+  }
+  return view.shownPlace.place;
+}
+
+/**
+ * Pans (and if need be zooms in) so a rectangle of tiles sits where a card leaves room for it (see panToNode).
+ *
+ * @param {{x: number, y: number, w: number, h: number}} lot - the tiles
+ * @param {number|null} sheetTop - where a bottom sheet starts, in client pixels (null for a floating card)
+ * @returns {void}
+ */
+function panToLot(lot, sheetTop) {
+  if (!view.width) {
     return;
   }
   const camera = view.camera;
@@ -821,7 +865,7 @@ export function drawMap() {
   }
   if ((scene && scene.zoneTints) || overlayShowsZones()) {
     drawZoneTints(range);
-    drawNoRoadHatch(range);
+    drawUnusableHatch(range);
   }
   drawPylons(range);
   const connections = selectedConnections();
@@ -866,7 +910,28 @@ export function drawMap() {
     drawConnections(connections);
   }
   drawOutsideMarker();
+  drawShownPlace();
   drawHoverLabel();
+}
+
+/**
+ * Outlines the place Show me is showing (showPlace), while it lasts: a thick dashed outline in the selection colour.
+ *
+ * @returns {void}
+ */
+function drawShownPlace() {
+  const place = shownPlace();
+  if (!place) {
+    return;
+  }
+  const context = view.context;
+  const scale = view.camera.scale;
+  context.save();
+  context.strokeStyle = app.colors['map-select'];
+  context.lineWidth = 3;
+  context.setLineDash([6, 4]);
+  context.strokeRect(screenX(place.x), screenY(place.y), place.w * scale, place.h * scale);
+  context.restore();
 }
 
 /**
@@ -2382,14 +2447,14 @@ function drawPylons(range) {
 }
 
 /**
- * Hatches red every visible zoned land tile no lot could use because no road is near enough (zone-reach.js): a faint
+ * Hatches red every visible zoned tile no building of its zone could use (zone-hatch.js): a faint
  * red wash with diagonal stripes, the stripes lined up across neighbouring tiles.
  *
  * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
  * @returns {void}
  */
-function drawNoRoadHatch(range) {
-  const flags = noRoadFlags();
+function drawUnusableHatch(range) {
+  const flags = unusableFlags();
   if (!flags) {
     return;
   }
@@ -2458,6 +2523,11 @@ function drawToolScene(scene) {
   }
   for (const demolition of scene.demolitions || []) {
     drawDemolitionGhost(demolition);
+  }
+  for (const ghost of scene.zoneGhosts || []) {
+    drawBuildingGhost(ghost);
+    const scale = view.camera.scale;
+    drawHaloLabel(ghost.label, screenX(ghost.lot.x) + ghost.lot.w * scale / 2, screenY(ghost.lot.y + ghost.lot.h) + 14, 12);
   }
   if (scene.rectangle) {
     drawPaintRectangle(scene.rectangle);
@@ -2700,6 +2770,10 @@ function drawPaintRectangle(rectangle) {
   context.setLineDash([6, 4]);
   context.strokeRect(left, top, width, height);
   context.restore();
-  const label = `${rectangle.w} × ${rectangle.h}`;
+  let label = `${rectangle.w} × ${rectangle.h}`;
+  // the zone tool's ghost says when the patch is too small for anything (stage 3e)
+  if (rectangle.fitText && rectangle.fitText.startsWith('too small')) {
+    label += ` · ${rectangle.fitText}`;
+  }
   drawHaloLabel(label, left + width / 2, top - 18, 12);
 }

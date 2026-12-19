@@ -439,8 +439,9 @@ export function touchesFreshWater(map, left, top, w, h) {
 
 /**
  * Why a building of a footprint can't stand with its top-left tile at a position, or null if it can: every tile must
- * be on the map, land, free of other buildings and (when a zone is given) in that zone, a road must touch its edge, and
- * (when it needs fresh water: a water works) the river or a lake must touch it too.
+ * be on the map, land (or forest, for a kind that stands in forest: a logging camp), free of other buildings and (when
+ * a zone is given) in that zone, a road must touch its edge, and (when it needs fresh water: a water works) the river
+ * or a lake must touch it too. (fit.js answers the same for every place on the map at once.)
  *
  * @param {Town} town - the simulation state
  * @param {number} left - the column of its top-left tile
@@ -448,9 +449,10 @@ export function touchesFreshWater(map, left, top, w, h) {
  * @param {number[]} footprint - [w, h]
  * @param {string} [zone] - the zone every tile must be in (any zone if not given)
  * @param {boolean} [needsFreshWater] - true if the lot must touch fresh water (a building file's "needsFreshWater")
+ * @param {boolean} [standsInForest] - true if its tiles may be forest (a building file's "standsInForest")
  * @returns {string|null} what's wrong, in plain words, or null if the lot is fine
  */
-export function lotProblem(town, left, top, footprint, zone, needsFreshWater) {
+export function lotProblem(town, left, top, footprint, zone, needsFreshWater, standsInForest) {
   const map = town.map;
   const [w, h] = footprint;
   if (!isOnMap(map, left, top) || !isOnMap(map, left + w - 1, top + h - 1)) {
@@ -459,7 +461,8 @@ export function lotProblem(town, left, top, footprint, zone, needsFreshWater) {
   for (let y = top; y < top + h; y++) {
     for (let x = left; x < left + w; x++) {
       const index = y * map.width + x;
-      if (map.tiles[index] !== TILES.land) {
+      const forestAllowed = standsInForest && map.tiles[index] === TILES.forest;
+      if (map.tiles[index] !== TILES.land && !forestAllowed) {
         return `tile [${x}, ${y}] of its ${w}×${h} lot is ${TILE_NAMES[map.tiles[index]]}, not land`;
       }
       if (map.buildingIds[index] !== null) {
@@ -493,7 +496,9 @@ export function lotProblem(town, left, top, footprint, zone, needsFreshWater) {
  */
 export function placeBuilding(town, node, left, top) {
   const footprint = footprintOf(node);
-  const problem = lotProblem(town, left, top, footprint);
+  const typeEntry = BUSINESS_TYPES[node.type];
+  const standsInForest = Boolean(node.kind === 'firm' && typeEntry && typeEntry.standsInForest);
+  const problem = lotProblem(town, left, top, footprint, undefined, false, standsInForest);
   if (problem) {
     throw new Error(`${node.name} can't stand there: ${problem}`);
   }
@@ -559,56 +564,6 @@ export function buildings(town) {
   return cachedQuery(town, 'buildings', function () {
     return businesses(town).concat(residences(town));
   });
-}
-
-/**
- * The free lot for a new building of this footprint: on land, clear of other buildings, inside the map, with at least
- * one edge tile next to a road, (when a zone is given) wholly on tiles of that zone, and (when it needs fresh water)
- * beside the river or a lake. The one nearest the town centre wins. Deterministic (no random numbers); ties go to the
- * top row, then the left.
- *
- * @param {Town} town - the simulation state
- * @param {Array<number>} footprint - [w, h] in tiles
- * @param {string} [zone] - the zone the lot must be in (a building file's "zone"); any land if not given (debug tools)
- * @param {boolean} [needsFreshWater] - true if the lot must touch fresh water (a building file's "needsFreshWater")
- * @returns {{x: number, y: number}|null} the top-left tile of the lot, or null if there's no room
- */
-export function findLot(town, footprint, zone, needsFreshWater) {
-  const map = town.map;
-  const [w, h] = footprint;
-  const centreX = map.centre.x + 0.5;
-  const centreY = map.centre.y + 0.5;
-  let zoneCodeWanted = null;
-  if (zone) {
-    zoneCodeWanted = zoneCode(zone);
-  }
-  const candidates = [];
-  for (let y = 0; y + h <= map.height; y++) {
-    for (let x = 0; x + w <= map.width; x++) {
-      // a quick look at the top-left tile first: most of the map isn't the zone wanted, or isn't free land
-      const index = y * map.width + x;
-      if (zoneCodeWanted !== null && map.zones[index] !== zoneCodeWanted) continue;
-      if (map.tiles[index] !== TILES.land || map.buildingIds[index] !== null) continue;
-      const across = x + w / 2 - centreX;
-      const down = y + h / 2 - centreY;
-      candidates.push({ x, y, distance: Math.sqrt(across * across + down * down) });
-    }
-  }
-  candidates.sort(function (a, b) {
-    if (a.distance !== b.distance) {
-      return a.distance - b.distance;
-    }
-    if (a.y !== b.y) {
-      return a.y - b.y;
-    }
-    return a.x - b.x;
-  });
-  for (const candidate of candidates) {
-    if (lotProblem(town, candidate.x, candidate.y, footprint, zone, needsFreshWater) === null) {
-      return { x: candidate.x, y: candidate.y };
-    }
-  }
-  return null;
 }
 
 // how many tiles across the graph view stands for, when a new building is given a place in it from its lot

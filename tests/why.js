@@ -65,8 +65,10 @@ function checkTownWhy() {
   C.runRounds(zoned, 2);
   const reasons = C.whatHoldsTownBack(zoned);
   const stuck = Object.keys(zoned.wants).filter(key => zoned.wants[key].noLand);
-  check(stuck.length === 0 || reasons.some(reason => /no free .* land with a road/.test(reason)),
-    `a want stopped by no zoned land is named (${reasons.join(' / ')})`);
+  // each one says the size it needs and what the town has (stage 3e: fit.js fitFor)
+  check(stuck.length === 0 || stuck.every(key => reasons.some(reason => reason === zoned.wants[key].landText &&
+    /needs \d+×\d+ of \w+ land beside a road; (none is zoned yet|your largest is \d+×\d+)/.test(reason))),
+    `a want stopped by no zoned land is named, with sizes (${reasons.join(' / ')})`);
   for (const reason of reasons) {
     check(!/undefined|NaN/.test(reason), `a plain reason (${reason})`);
   }

@@ -90,7 +90,10 @@ function checkDevelopers() {
   C.startWants(noLand);
   C.developHomes(noLand);
   check(noLand.wants.homes && noLand.wants.homes.noLand === 'residential', 'with no residential land, homes are wanted but stopped by no zoned land');
-  check(noLand.log.some(entry => /no free residential land/.test(entry.msg || entry.text || '')), 'the news says so');
+  // the news says so, with the size it needs (stage 3e: fit.js fitFor)
+  check(noLand.log.some(entry => /needs 1×1 of residential land beside a road; none is zoned yet/.test(entry.msg || entry.text || '')),
+    'the news says so, with the size it needs');
+  check(/none is zoned yet/.test(noLand.wants.homes.landText || ''), `the want carries the fit check's sentence: ${noLand.wants.homes.landText}`);
   C.SETTINGS.earlyGame.untilHouseholds = early;
 }
 

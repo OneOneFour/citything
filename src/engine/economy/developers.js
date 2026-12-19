@@ -25,7 +25,8 @@ import { pay, spend } from '../core/ledger.js';
 import { newHome, newHousehold } from '../town.js';
 import { unitCost } from './pricing.js';
 import { writePeopleRows } from './trip-table.js';
-import { findLot, graphPosition, placeBuilding } from '../world/space.js';
+import { graphPosition, placeBuilding } from '../world/space.js';
+import { findLot, fitFor } from '../world/fit.js';
 import { ZONE_LABELS } from '../world/zones.js';
 import { buildingValue } from './treasury.js';
 import { isTownOwned } from './town-water.js';
@@ -149,7 +150,8 @@ export function developHomes(town) {
     }
     const homeType = nextHomeType(town);
     if (!homeType) {
-      recordWant(town, 'homes', `${openJobs} jobs open and every home is full`, 'residential');
+      recordWant(town, 'homes', `${openJobs} jobs open and every home is full`, 'residential', 0,
+        fitFor(town, SETTINGS.earlyGame.houseType));
       break;
     }
     recordWant(town, 'homes', `${openJobs} jobs open and every home is full`, null);
@@ -203,7 +205,8 @@ export function settle(town) {
     const house = HOME_TYPES[early.houseType];
     const spot = findLot(town, house.footprint, house.zone);
     if (!spot) {
-      recordWant(town, 'homes', 'settlers would come for the work in prospect', house.zone);
+      recordWant(town, 'homes', 'settlers would come for the work in prospect', house.zone, 0,
+        fitFor(town, early.houseType));
       break;
     }
     came.push(settleOne(town, spot));
@@ -269,6 +272,11 @@ export function whatHoldsTownBack(town) {
   for (const key in wants) {
     const zone = wants[key].noLand;
     if (!zone) continue;
+    // the fit check's sentence, with sizes (stage 3e)
+    if (wants[key].landText) {
+      reasons.push(wants[key].landText);
+      continue;
+    }
     // a water works needs its land beside fresh water (stage 3d): said on its own, as what to zone
     if (wants[key].freshWater) {
       reasons.push(`Zone ${ZONE_LABELS[zone].toLowerCase()} land beside the river or the lake for a ${labelOf(key)}`);
@@ -284,6 +292,9 @@ export function whatHoldsTownBack(town) {
   const prospect = jobsInProspect(town);
   const outOfWork = outOfWorkCount(town);
   const everyone = households(town).length;
+  if (town.waitingForWorkers) {
+    reasons.push(town.waitingForWorkers);
+  }
   if (!everyone && prospect === 0) {
     reasons.push('No one has come yet: there is no work in prospect (no business wants to open on the zoned land)');
   } else if (openJobs === 0 && prospect === 0 && outOfWork === 0) {
@@ -341,6 +352,8 @@ function capitalise(text) {
 export function startWants(town) {
   town.wantsBefore = town.wants || {};
   town.wants = {};
+  // why no new business could open this check-in for want of workers (business.js openNewBusinesses), afresh too
+  town.waitingForWorkers = null;
   // kinds considered but that wouldn't pay enough to open (business.js recordConsidered), afresh too
   town.considered = {};
 }
@@ -348,20 +361,27 @@ export function startWants(town) {
 /**
  * Records that the town wants something this check-in: homes, or a kind of business. With a zone given, what stopped
  * it is having no free land of that zone with a road beside it (and, for a kind that needs fresh water, beside the
- * river or a lake: the want is marked freshWater); the news says so the first time.
+ * river or a lake: the want is marked freshWater); the news says so the first time. The fit check's answer (fit.js
+ * fitFor) gives the sentence with sizes ("A grocery needs 3×3 of commercial land beside a road; your largest is 1×1")
+ * and the largest patch's place, for Show me.
  *
  * @param {Town} town - the simulation state
  * @param {string} key - 'homes', or a kind of business (its catalogue key)
  * @param {string} why - why it's wanted, in plain words
  * @param {string|null} noLandZone - the zone it found no lot in, or null if it found one
  * @param {number} [jobs] - for a business, the jobs it would bring (its expected crew)
+ * @param {object} [fit] - the fit check's answer for it (fitFor), if it was asked
  * @returns {void}
  */
-export function recordWant(town, key, why, noLandZone, jobs) {
+export function recordWant(town, key, why, noLandZone, jobs, fit) {
   if (!town.wants) {
     town.wants = {};
   }
   town.wants[key] = { why, noLand: noLandZone, jobs: jobs || 0 };
+  if (noLandZone && fit) {
+    town.wants[key].landText = fit.text;
+    town.wants[key].place = fit.place;
+  }
   // a kind whose lot must touch fresh water (a water works) was stopped by having no such land (stage 3d)
   const freshWater = Boolean(noLandZone && BUSINESS_TYPES[key] && BUSINESS_TYPES[key].needsFreshWater);
   if (freshWater) {
@@ -374,7 +394,11 @@ export function recordWant(town, key, why, noLandZone, jobs) {
     if (freshWater) {
       where = 'with a road beside the river or the lake';
     }
-    log(town, `${what} wanted (${why}), but there's no free ${ZONE_LABELS[noLandZone].toLowerCase()} land ${where}.`, 'warn');
+    let landText = `there's no free ${ZONE_LABELS[noLandZone].toLowerCase()} land ${where}`;
+    if (fit) {
+      landText = fit.text.charAt(0).toLowerCase() + fit.text.slice(1);
+    }
+    log(town, `${what} wanted (${why}), but ${landText}.`, 'warn');
   }
 }
 

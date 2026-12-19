@@ -32,7 +32,7 @@ import { initRecipeBook, renderChart, renderLog, renderRecipes, renderTownPrices
 import { isSelectable } from './relations.js';
 import { currentBill, currentDraft, initBuildMode, redo, resetBuildMode, undo } from './build-mode.js';
 import { initZoneTool, renderZoneTool } from './zone-tool.js';
-import { noteZonesPainted } from './zone-reach.js';
+import { noteZonesPainted } from './zone-hatch.js';
 import { constructionSites } from './construction.js';
 import { initTreasuryPanel, renderTreasuryPanel } from './treasury-panel.js';
 import { chooseOverlay, initOverlays, overlayGridShown, refreshOverlay } from './overlays.js';

@@ -22,7 +22,8 @@ import { NEED_BY_KEY, SHOP_NEEDS, countsInWords, goodsCountedBy, needPhrase } fr
 import { developerRoom, isEarlyGame, recordWant } from './developers.js';
 import { isReachable } from './travel.js';
 import { bestQuality, expectedLineProfit, expectedProfit } from './pricing.js';
-import { clearLot, findLot, graphPosition, placeBuilding } from '../world/space.js';
+import { clearLot, graphPosition, placeBuilding } from '../world/space.js';
+import { findLot, fitFor } from '../world/fit.js';
 import { goodsHeld, listByQuality } from './inventory.js';
 import { removeFreightRows } from './trip-table.js';
 import { wealth } from '../core/queries.js';
@@ -883,7 +884,17 @@ const MUST_MEET_SHOP_NEEDS = SHOP_NEEDS.filter(need => need.mustMeet);
  */
 export function openNewBusinesses(town) {
   const free = outOfWorkCount(town) + roomForNewcomers(town) + developerRoom(town);
-  if (free <= openJobCount(town)) return;
+  const openJobs = openJobCount(town);
+  if (free <= openJobs) {
+    // nobody could work at a new business: say why, and what would end it (stage 3e)
+    if (roomForNewcomers(town) === 0 && developerRoom(town) === 0) {
+      town.waitingForWorkers = 'New businesses wait for workers, and there\'s nowhere for them to live: zone residential land';
+    } else {
+      const jobsText = openJobs === 1 ? 'the open job is' : `the ${openJobs} open jobs are`;
+      town.waitingForWorkers = `New businesses wait until ${jobsText} filled: newcomers come for them`;
+    }
+    return;
+  }
 
   // must-meet needs nobody sells anything for (as it was before any opened in this pass)
   const unsoldNeeds = MUST_MEET_SHOP_NEEDS.filter(need => !need.goods.some(good => linesMaking(town, good).length));
@@ -974,8 +985,11 @@ export function qualitiesOpenNow(town, type) {
 
 /**
  * Records that the town wants a kind of business (with the jobs it would bring), and opens one now and then: if a free
- * lot of its zone has a road beside it, with chancePerDay (a building pass's share of it: round.js); in the early game at once (the
- * owner wants businesses artificially eager then). Without a lot, the want is recorded as stopped by no zoned land.
+ * lot of its zone has a road beside it (fit.js fitFor), with chancePerDay (a building pass's share of it: round.js); in
+ * the early game at once (the owner wants businesses artificially eager then), and at once when land was the only thing
+ * stopping it (stage 3e: it was wanted, with no lot, earlier). Without a lot, the want is recorded as stopped by no
+ * zoned land, with the fit check's sentence ("A grocery needs 3×3 of commercial land beside a road; your largest is
+ * 1×1") and where the largest patch is.
  *
  * @param {Town} town - the simulation state
  * @param {string} type - the kind of business
@@ -987,14 +1001,17 @@ export function qualitiesOpenNow(town, type) {
  */
 function wantAndMaybeOpen(town, type, quality, why, chancePerDay, estimate) {
   const typeEntry = BUSINESS_TYPES[type];
-  const hasLot = findLot(town, typeEntry.footprint, typeEntry.zone, typeEntry.needsFreshWater) !== null;
+  const fit = fitFor(town, type);
   const expected = estimate || expectedProfit(town, type, quality);
-  recordWant(town, type, why, hasLot ? null : typeEntry.zone, crewOf(expected));
+  // wanted earlier (this check-in or the last) with no lot: land was what stopped it
+  const before = (town.wants && town.wants[type]) || (town.wantsBefore && town.wantsBefore[type]);
+  const landWasTheBlocker = Boolean(before && before.noLand);
+  recordWant(town, type, why, fit.fits ? null : typeEntry.zone, crewOf(expected), fit);
   let chance = chanceThisBuildPass(chancePerDay);
-  if (isEarlyGame(town)) {
+  if (isEarlyGame(town) || landWasTheBlocker) {
     chance = 1;
   }
-  if (!hasLot || town.rng() >= chance) {
+  if (!fit.fits || town.rng() >= chance) {
     return null;
   }
   return openBusiness(town, type, why, quality);
@@ -1309,7 +1326,8 @@ export function closeBusiness(town, business, why) {
  */
 export function openBusiness(town, type, why, quality) {
   const footprint = BUSINESS_TYPES[type].footprint;
-  const spot = findLot(town, footprint, BUSINESS_TYPES[type].zone, BUSINESS_TYPES[type].needsFreshWater);
+  const spot = findLot(town, footprint, BUSINESS_TYPES[type].zone, BUSINESS_TYPES[type].needsFreshWater,
+    BUSINESS_TYPES[type].standsInForest);
   if (!spot) {
     recordWant(town, type, why, BUSINESS_TYPES[type].zone);
     return null;

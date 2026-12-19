@@ -1,0 +1,428 @@
+// fit.js: One fit check for every question about where a new building of one kind could stand (stage 3e): does it fit
+// anywhere; where (the lot nearest the town centre, as findLot has always chosen); the largest square that fits, for
+// messages ("your largest is 1×1"); and a sentence saying so. The town's entry rules, the developers, the hatch on
+// zoned land nothing can use, the wants' reasons, Show me and the zone tool's ghost all ask it, so they always agree
+// with what would actually open. Stage 3g swaps only the rule for farms and logging camps (fields of any shape).
+//
+// A lot is good when every tile is on the map, buildable (land; for a kind that stands in forest, land or forest), free
+// of other buildings and (when a zone is given) in that zone; a road touches one of its four sides (not diagonally off
+// a corner); and, for a kind that needs fresh water, the river or a lake touches a side too (space.js lotProblem says
+// the same for one lot, with the reason).
+//
+// How it is fast: one pass over the map builds running totals (a 2D running total of blocked tiles, and running totals
+// of road and of water tiles along each row and each column). Then "is this w×h block clear, and does an edge touch a
+// road (and water)?" takes a handful of lookups for any block, so every place on the map can be tried.
+
+import { BUSINESS_TYPES, HOME_TYPES } from '../core/config.js';
+import { TILES } from './space.js';
+import { ZONE_LABELS, zoneCode } from './zones.js';
+
+/**
+ * What a kind of building needs of its lot, from its building file: its footprint, its zone, whether it needs fresh
+ * water beside it, and whether it may stand in forest.
+ *
+ * @param {string} kind - a business or home type, e.g. 'grocery' or 'house'
+ * @returns {{kind: string, label: string, footprint: number[], zone: (string|undefined), needsFreshWater: boolean,
+ *   standsInForest: boolean}} its lot rules
+ */
+export function lotRules(kind) {
+  const entry = BUSINESS_TYPES[kind] || HOME_TYPES[kind];
+  if (!entry) {
+    throw new Error(`"${kind}" isn't a kind of building (a file in config/buildings)`);
+  }
+  return {
+    kind,
+    label: entry.label,
+    footprint: entry.footprint,
+    zone: entry.zone,
+    needsFreshWater: Boolean(entry.needsFreshWater),
+    standsInForest: Boolean(entry.standsInForest),
+  };
+}
+
+/**
+ * The kinds of building that stand on a zone of their own (every business and home type with a "zone", except those
+ * the town builds), by zone.
+ *
+ * @returns {Object<string, Array<string>>} kinds, by zone name
+ */
+export function kindsByZone() {
+  const byZone = {};
+  const entries = [];
+  for (const kind in BUSINESS_TYPES) {
+    if (!BUSINESS_TYPES[kind].builtByTown) entries.push([kind, BUSINESS_TYPES[kind]]);
+  }
+  for (const kind in HOME_TYPES) {
+    entries.push([kind, HOME_TYPES[kind]]);
+  }
+  for (const [kind, entry] of entries) {
+    if (!entry.zone || !entry.footprint) continue;
+    if (!byZone[entry.zone]) byZone[entry.zone] = [];
+    byZone[entry.zone].push(kind);
+  }
+  return byZone;
+}
+
+/**
+ * The running totals for one zone and one kind of tile rule, from one pass over the map.
+ *   blocked: a 2D running total, (width + 1) × (height + 1): blocked[(y) * (width + 1) + x] counts the blocked tiles
+ *     above and to the left of (x, y). A tile is blocked when it is in the wrong zone, not buildable, or built on.
+ *   roadAlongRow / roadAlongColumn: running totals of road tiles along each row (width + 1 a row) and down each column
+ *     (height + 1 a column); waterAlongRow / waterAlongColumn the same for water tiles.
+ *
+ * @param {object} map - the map (or a view of it): width, height, tiles, zones, buildingIds
+ * @param {string|undefined} zone - the zone every tile must be in, or undefined for any zone
+ * @param {boolean} standsInForest - whether forest counts as buildable
+ * @returns {object} the totals, with the map's width and height
+ */
+export function runningTotals(map, zone, standsInForest) {
+  const width = map.width;
+  const height = map.height;
+  const stride = width + 1;
+  let zoneWanted = null;
+  if (zone) {
+    zoneWanted = zoneCode(zone);
+  }
+  const blocked = new Int32Array(stride * (height + 1));
+  const roadAlongRow = new Int32Array(stride * height);
+  const waterAlongRow = new Int32Array(stride * height);
+  const roadAlongColumn = new Int32Array((height + 1) * width);
+  const waterAlongColumn = new Int32Array((height + 1) * width);
+  for (let y = 0; y < height; y++) {
+    let blockedInRow = 0;
+    for (let x = 0; x < width; x++) {
+      const index = y * width + x;
+      const tile = map.tiles[index];
+      const buildable = tile === TILES.land || (standsInForest && tile === TILES.forest);
+      const wrongZone = zoneWanted !== null && map.zones[index] !== zoneWanted;
+      if (!buildable || wrongZone || map.buildingIds[index] !== null) {
+        blockedInRow++;
+      }
+      blocked[(y + 1) * stride + (x + 1)] = blocked[y * stride + (x + 1)] + blockedInRow;
+      const isRoad = tile === TILES.road ? 1 : 0;
+      const isWater = tile === TILES.water ? 1 : 0;
+      roadAlongRow[y * stride + x + 1] = roadAlongRow[y * stride + x] + isRoad;
+      waterAlongRow[y * stride + x + 1] = waterAlongRow[y * stride + x] + isWater;
+      roadAlongColumn[x * (height + 1) + y + 1] = roadAlongColumn[x * (height + 1) + y] + isRoad;
+      waterAlongColumn[x * (height + 1) + y + 1] = waterAlongColumn[x * (height + 1) + y] + isWater;
+    }
+  }
+  return { width, height, blocked, roadAlongRow, waterAlongRow, roadAlongColumn, waterAlongColumn };
+}
+
+/**
+ * How many tiles of one kind (road or water) lie along a stretch of a row, from a running total by row. Off the map
+ * counts none.
+ *
+ * @param {Int32Array} alongRow - running totals along each row
+ * @param {object} totals - the running totals (for width and height)
+ * @param {number} y - the row
+ * @param {number} fromX - the first column
+ * @param {number} toX - one past the last column
+ * @returns {number} tiles
+ */
+function countAlongRow(alongRow, totals, y, fromX, toX) {
+  if (y < 0 || y >= totals.height) return 0;
+  const stride = totals.width + 1;
+  return alongRow[y * stride + toX] - alongRow[y * stride + fromX];
+}
+
+/**
+ * How many tiles of one kind (road or water) lie along a stretch of a column, from a running total by column. Off the
+ * map counts none.
+ *
+ * @param {Int32Array} alongColumn - running totals down each column
+ * @param {object} totals - the running totals (for width and height)
+ * @param {number} x - the column
+ * @param {number} fromY - the first row
+ * @param {number} toY - one past the last row
+ * @returns {number} tiles
+ */
+function countAlongColumn(alongColumn, totals, x, fromY, toY) {
+  if (x < 0 || x >= totals.width) return 0;
+  const stride = totals.height + 1;
+  return alongColumn[x * stride + toY] - alongColumn[x * stride + fromY];
+}
+
+/**
+ * How many tiles of one kind lie just outside the four sides of a block (not diagonally off a corner).
+ *
+ * @param {Int32Array} alongRow - running totals along each row, for that kind
+ * @param {Int32Array} alongColumn - running totals down each column, for that kind
+ * @param {object} totals - the running totals
+ * @param {number} left - the block's left column
+ * @param {number} top - its top row
+ * @param {number} w - tiles across
+ * @param {number} h - tiles down
+ * @returns {number} tiles
+ */
+function besideBlock(alongRow, alongColumn, totals, left, top, w, h) {
+  return countAlongRow(alongRow, totals, top - 1, left, left + w) +
+    countAlongRow(alongRow, totals, top + h, left, left + w) +
+    countAlongColumn(alongColumn, totals, left - 1, top, top + h) +
+    countAlongColumn(alongColumn, totals, left + w, top, top + h);
+}
+
+/**
+ * Whether a w×h block with its top-left tile at (left, top) is a good lot, by the running totals: clear, a road beside
+ * it, and fresh water beside it if needed. The block must lie on the map.
+ *
+ * @param {object} totals - the running totals (runningTotals)
+ * @param {number} left - its left column
+ * @param {number} top - its top row
+ * @param {number} w - tiles across
+ * @param {number} h - tiles down
+ * @param {boolean} needsFreshWater - whether water must touch it too
+ * @returns {boolean} true if a building of that size could stand there
+ */
+export function blockFits(totals, left, top, w, h, needsFreshWater) {
+  const stride = totals.width + 1;
+  const blocked = totals.blocked;
+  const inside = blocked[(top + h) * stride + (left + w)] - blocked[top * stride + (left + w)] -
+    blocked[(top + h) * stride + left] + blocked[top * stride + left];
+  if (inside !== 0) return false;
+  if (besideBlock(totals.roadAlongRow, totals.roadAlongColumn, totals, left, top, w, h) === 0) return false;
+  if (needsFreshWater && besideBlock(totals.waterAlongRow, totals.waterAlongColumn, totals, left, top, w, h) === 0) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * The good lot of a size nearest the town centre (the middle of the lot against the middle of the centre tile); ties go
+ * to the top row, then the left. Every place is tried, keeping the nearest so far.
+ *
+ * @param {object} map - the map (for its size and centre)
+ * @param {object} totals - the running totals (runningTotals)
+ * @param {number} w - tiles across
+ * @param {number} h - tiles down
+ * @param {boolean} needsFreshWater - whether water must touch it too
+ * @returns {{x: number, y: number}|null} the lot's top-left tile, or null if none fits
+ */
+export function nearestFittingBlock(map, totals, w, h, needsFreshWater) {
+  const centreX = map.centre.x + 0.5;
+  const centreY = map.centre.y + 0.5;
+  let best = null;
+  let bestDistance = Infinity;
+  for (let y = 0; y + h <= map.height; y++) {
+    for (let x = 0; x + w <= map.width; x++) {
+      if (!blockFits(totals, x, y, w, h, needsFreshWater)) continue;
+      const across = x + w / 2 - centreX;
+      const down = y + h / 2 - centreY;
+      const distance = Math.sqrt(across * across + down * down);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = { x, y };
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * The free lot for a new building of this footprint: on land (or forest, for a kind that stands in forest), clear of
+ * other buildings, inside the map, with at least one edge tile next to a road, (when a zone is given) wholly on tiles of
+ * that zone, and (when it needs fresh water) beside the river or a lake. The one nearest the town centre wins.
+ * Deterministic (no random numbers); ties go to the top row, then the left.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Array<number>} footprint - [w, h] in tiles
+ * @param {string} [zone] - the zone the lot must be in (a building file's "zone"); any land if not given (debug tools)
+ * @param {boolean} [needsFreshWater] - true if the lot must touch fresh water (a building file's "needsFreshWater")
+ * @param {boolean} [standsInForest] - true if its tiles may be forest (a building file's "standsInForest")
+ * @returns {{x: number, y: number}|null} the top-left tile of the lot, or null if there's no room
+ */
+export function findLot(town, footprint, zone, needsFreshWater, standsInForest) {
+  const totals = runningTotals(town.map, zone, Boolean(standsInForest));
+  return nearestFittingBlock(town.map, totals, footprint[0], footprint[1], Boolean(needsFreshWater));
+}
+
+/**
+ * The largest square of a zone that would be a good lot (clear, a road beside it, and water if needed), up to a size:
+ * a halving search, since if an s×s square fits beside a road, so does an (s − 1)×(s − 1) one in its corner by the road.
+ *
+ * @param {object} map - the map
+ * @param {object} totals - the running totals
+ * @param {number} upTo - the largest side worth trying
+ * @param {boolean} needsFreshWater - whether water must touch it too
+ * @returns {{side: number, x: number, y: number}|null} its side and top-left tile, or null if not even 1×1 fits
+ */
+export function largestFittingSquare(map, totals, upTo, needsFreshWater) {
+  let found = null;
+  let low = 1;
+  let high = Math.min(upTo, map.width, map.height);
+  while (low <= high) {
+    const side = Math.floor((low + high) / 2);
+    const spot = nearestFittingBlock(map, totals, side, side, needsFreshWater);
+    if (spot) {
+      found = { side, x: spot.x, y: spot.y };
+      low = side + 1;
+    } else {
+      high = side - 1;
+    }
+  }
+  return found;
+}
+
+/**
+ * How a zone's free tiles split: buildable land, forest, and tiles nothing can stand on (water), not counting roads or
+ * tiles under buildings.
+ *
+ * @param {object} map - the map
+ * @param {string} zone - the zone
+ * @returns {{land: number, forest: number, water: number}} tiles of each
+ */
+export function freeZoneTiles(map, zone) {
+  const code = zoneCode(zone);
+  const counts = { land: 0, forest: 0, water: 0 };
+  for (let index = 0; index < map.width * map.height; index++) {
+    if (map.zones[index] !== code || map.buildingIds[index] !== null) continue;
+    const tile = map.tiles[index];
+    if (tile === TILES.land) counts.land++;
+    else if (tile === TILES.forest) counts.forest++;
+    else if (tile === TILES.water) counts.water++;
+  }
+  return counts;
+}
+
+/**
+ * Whether any tile of the map is in a zone (built on or not).
+ *
+ * @param {object} map - the map
+ * @param {string} zone - the zone
+ * @returns {boolean} true if some tile is zoned that way
+ */
+function zoneHasTiles(map, zone) {
+  const code = zoneCode(zone);
+  for (let index = 0; index < map.width * map.height; index++) {
+    if (map.zones[index] === code) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a kind of building fits anywhere, and the sentence saying so.
+ *   fits: true if a lot exists; place: that lot ({x, y, w, h}, the one nearest the centre), for Show me.
+ *   largest: the largest square of its zone that would be a good lot ({side, x, y}), or null if none.
+ *   text: "fits a grocery", or what's wrong: "A grocery needs 3×3 of commercial land beside a road; your largest is
+ *     1×1" (or "none is zoned yet", "all of yours is built on or can't be built on", "none of yours with a road is
+ *     beside the river or a lake", "none of yours has a road beside it"), and when the zone is mostly forest, "Your
+ *     agricultural zone is mostly forest; a farm needs clear land".
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} kind - a business or home type, e.g. 'grocery'
+ * @param {object} [map] - a view of the map to ask about instead of the town's (the zone tool's ghost: the zones as
+ *   they would be after painting); the town's map if not given
+ * @returns {{fits: boolean, place: ({x: number, y: number, w: number, h: number}|null), largest: (object|null),
+ *   text: string}} the answer
+ */
+export function fitFor(town, kind, map) {
+  const view = map || town.map;
+  const rules = lotRules(kind);
+  const [w, h] = rules.footprint;
+  const totals = runningTotals(view, rules.zone, rules.standsInForest);
+  const spot = nearestFittingBlock(view, totals, w, h, rules.needsFreshWater);
+  const name = rules.label.toLowerCase();
+  if (spot) {
+    return { fits: true, place: { x: spot.x, y: spot.y, w, h }, largest: null, text: `fits a ${name}` };
+  }
+  const largest = largestFittingSquare(view, totals, Math.max(w, h), rules.needsFreshWater);
+  const zoneName = rules.zone ? ZONE_LABELS[rules.zone].toLowerCase() : 'free';
+  let beside = 'beside a road';
+  if (rules.needsFreshWater) {
+    beside = 'beside a road and the river or a lake';
+  }
+  let text = `A ${name} needs ${w}×${h} of ${zoneName} land ${beside}`;
+  const counts = rules.zone ? freeZoneTiles(view, rules.zone) : { land: 0, forest: 0, water: 0 };
+  const buildable = counts.land + (rules.standsInForest ? counts.forest : 0);
+  if (rules.zone && !zoneHasTiles(view, rules.zone)) {
+    text += '; none is zoned yet';
+  } else if (largest) {
+    text += `; your largest is ${largest.side}×${largest.side}`;
+  } else if (buildable === 0) {
+    text += '; all of yours is built on or can\'t be built on';
+  } else if (rules.needsFreshWater && largestFittingSquare(view, totals, 1, false)) {
+    text += '; none of yours with a road is beside the river or a lake';
+  } else {
+    text += '; none of yours has a road beside it';
+  }
+  if (!rules.standsInForest && counts.forest > counts.land) {
+    text += `. Your ${zoneName} zone is mostly forest; a ${name} needs clear land`;
+  }
+  let place = null;
+  if (largest) {
+    place = { x: largest.x, y: largest.y, w: largest.side, h: largest.side };
+  }
+  return { fits: false, place, largest, text };
+}
+
+/**
+ * The zoned tiles no new building could use: a free zoned tile (not a road, not under a building) is flagged when no
+ * good lot of any kind of building of its zone covers it. For each kind, every good lot's tiles are marked through a 2D
+ * running total of the lots' corners, so the whole map takes one pass a kind.
+ *
+ * @param {object} map - the map (or a view of it)
+ * @returns {{flags: Uint8Array, count: number}} one flag a tile (1 where nothing could use it), and how many
+ */
+export function unusableZonedTiles(map) {
+  const width = map.width;
+  const height = map.height;
+  const usable = new Uint8Array(width * height);
+  const byZone = kindsByZone();
+  for (const zone in byZone) {
+    for (const kind of byZone[zone]) {
+      markUsable(map, lotRules(kind), usable);
+    }
+  }
+  const flags = new Uint8Array(width * height);
+  let count = 0;
+  for (let index = 0; index < width * height; index++) {
+    if (map.zones[index] === 0 || map.tiles[index] === TILES.road || map.buildingIds[index] !== null) continue;
+    if (!usable[index]) {
+      flags[index] = 1;
+      count++;
+    }
+  }
+  return { flags, count };
+}
+
+/**
+ * Marks every tile some good lot of one kind would cover: a +1/−1 at each lot's corners in a difference grid, then a 2D
+ * running total over it.
+ *
+ * @param {object} map - the map
+ * @param {object} rules - the kind's lot rules (lotRules)
+ * @param {Uint8Array} usable - one flag a tile; set to 1 where a lot of this kind could stand
+ * @returns {void}
+ */
+function markUsable(map, rules, usable) {
+  const width = map.width;
+  const height = map.height;
+  const [w, h] = rules.footprint;
+  const totals = runningTotals(map, rules.zone, rules.standsInForest);
+  const stride = width + 1;
+  const corners = new Int32Array(stride * (height + 1));
+  let any = false;
+  for (let y = 0; y + h <= height; y++) {
+    for (let x = 0; x + w <= width; x++) {
+      if (!blockFits(totals, x, y, w, h, rules.needsFreshWater)) continue;
+      any = true;
+      corners[y * stride + x] += 1;
+      corners[y * stride + x + w] -= 1;
+      corners[(y + h) * stride + x] -= 1;
+      corners[(y + h) * stride + x + w] += 1;
+    }
+  }
+  if (!any) return;
+  const covered = new Int32Array(stride * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let inRow = 0;
+    for (let x = 0; x < width; x++) {
+      inRow += corners[y * stride + x];
+      covered[(y + 1) * stride + (x + 1)] = covered[y * stride + (x + 1)] + inRow;
+      if (covered[(y + 1) * stride + (x + 1)] > 0) {
+        usable[y * width + x] = 1;
+      }
+    }
+  }
+}

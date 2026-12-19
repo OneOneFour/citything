@@ -122,7 +122,8 @@ function checkPrivateWaterWorks() {
   const wanted = town.wants.water;
   check(wanted && wanted.noLand === 'industrial' && wanted.freshWater, 'the want for water is stopped by no industrial land beside fresh water');
   check(!C.businesses(town).some(business => business.type === 'water'), 'and no water works opened');
-  check(C.whatHoldsTownBack(town).includes('Zone industrial land beside the river or the lake for a water works'),
+  check(C.whatHoldsTownBack(town).includes('A water works needs 4×4 of industrial land beside a road and the river or a lake; ' +
+    'none of yours with a road is beside the river or a lake'),
     `what's holding the town back says what to zone (got: ${C.whatHoldsTownBack(town).join(' / ')})`);
 
   // industrial land beside the river, with the road out along its top

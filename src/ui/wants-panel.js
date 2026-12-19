@@ -10,6 +10,7 @@ import { app } from './state.js';
 import { onFlyout } from './controls.js';
 import { setHtml } from './panels.js';
 import { openZoneTool } from './zone-tool.js';
+import { showPlace } from './map.js';
 
 /**
  * Finds an element by CSS selector.
@@ -32,6 +33,10 @@ export function initWantsPanel() {
     const button = event.target.closest('[data-zone-some]');
     if (button) {
       openZoneTool(button.dataset.zoneSome);
+    }
+    const show = event.target.closest('[data-show-place]');
+    if (show) {
+      showPlace(JSON.parse(show.dataset.showPlace));
     }
   });
 }
@@ -63,7 +68,10 @@ export function wantRows(town) {
       icon = entry.icons[0];
       label = entry.label;
     }
-    rows.push({ key, icon, label, why, noLand: want.noLand || null, freshWater: Boolean(want.freshWater) });
+    rows.push({
+      key, icon, label, why, noLand: want.noLand || null, freshWater: Boolean(want.freshWater),
+      landText: want.landText || null, place: want.place || null,
+    });
   }
   rows.sort(function (a, b) {
     return rank(a) - rank(b);
@@ -104,15 +112,23 @@ function sentence(text) {
  * @param {boolean} [freshWater] - true if the land must be beside the river or a lake (a water works)
  * @returns {string} the HTML
  */
-export function noLandNote(zone, freshWater) {
+export function noLandNote(zone, freshWater, landText, place) {
   const label = ZONE_LABELS[zone];
   let where = 'with a road: zone some';
   if (freshWater) {
     where = 'with a road beside the river or the lake: zone some there';
   }
+  let text = `No free ${label.toLowerCase()} land ${where}.`;
+  if (landText) {
+    text = `${landText}.`;
+  }
+  let showMe = '';
+  if (place) {
+    showMe = ` <button data-show-place='${JSON.stringify(place)}'>Show me</button>`;
+  }
   return `<div class="noland" style="--zc:var(--zone-${zone})"><p><span class="zs" aria-hidden="true"></span>` +
-    `No free ${label.toLowerCase()} land ${where}.</p>` +
-    `<button data-zone-some="${zone}">Zone ${label.toLowerCase()} land</button></div>`;
+    `${text}</p>` +
+    `<button data-zone-some="${zone}">Zone ${label.toLowerCase()} land</button>${showMe}</div>`;
 }
 
 /**
@@ -150,14 +166,18 @@ export function renderWantsPanel() {
   const rows = wantRows(town);
   const considered = consideredHtml(town);
   if (!rows.length) {
-    setHtml(element('#wants-body'), heldBack + '<p class="status">Nothing is wanted right now: every job has a home, and no new business would pay its way.</p>' + considered);
+    let nothing = 'Nothing is wanted right now: every job has a home, and no new business would pay its way.';
+    if (town.waitingForWorkers) {
+      nothing = `${town.waitingForWorkers}.`;
+    }
+    setHtml(element('#wants-body'), heldBack + `<p class="status">${nothing}</p>` + considered);
     return;
   }
   let html = heldBack + '<ul class="wants">';
   for (const row of rows) {
     let after = '';
     if (row.noLand) {
-      after = noLandNote(row.noLand, row.freshWater);
+      after = noLandNote(row.noLand, row.freshWater, row.landText, row.place);
     } else if (row.key === 'homes') {
       after = '<p class="facts">Developers are building them on free residential land.</p>';
     } else {

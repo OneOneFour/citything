@@ -6,6 +6,8 @@
   "footprint": [12, 12],
   // the zone a new one is built on: its whole lot must be zoned agricultural
   "zone": "agricultural",
+  // its lot may be forest as well as clear land (stage 3e: a camp works the woods; stage 3g gives it a claim of forest)
+  "standsInForest": true,
   // what the building is worth, by the quality it makes ($; property tax and demolition are worked out from it)
   "value": {"poor": 3600, "standard": 6000, "good": 9000, "enhanced": 13200},
   "names": ["Logging Co.", "Pine Ridge Timber", "North Woods"],

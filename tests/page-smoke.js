@@ -1703,7 +1703,7 @@ try {
   } else if (!zoning.zones.every(zone => zone === 'commercial') || zoning.outside !== 'none' || !zoning.running || !zoning.closed) {
     console.log('The zone tool did not paint the dragged rectangle commercial (and only it), with the town running.');
     process.exitCode = 1;
-  } else if (!noRoad.before.shown || firstNumber(noRoad.before.text) !== 12 || !noRoad.before.text.includes('no road near enough')
+  } else if (!noRoad.before.shown || firstNumber(noRoad.before.text) !== 12 || !noRoad.before.text.includes('can’t be built on yet')
     || (noRoad.after.shown && !(firstNumber(noRoad.after.text) < 12))) {
     console.log('Zoning land far from a road did not show "12 zoned tiles have no road near enough", or a road beside it did not clear it.');
     process.exitCode = 1;

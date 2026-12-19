@@ -1,8 +1,8 @@
 // overlays.js: The map's overlays (stage 3), one at a time, chosen from a row of buttons on the map. Each colours
 // buildings or tiles from a number the cards already show, and a small key says what the colours mean, in plain
 // numbers, with how many buildings fall in each band:
-//   zones        every zoned tile tinted its zone's colour (map.js drawZoneTints), and zoned land with no road near
-//                enough to build on hatched red (zone-reach.js), with its count in the key
+//   zones        every zoned tile tinted its zone's colour (map.js drawZoneTints), and zoned land no building of its zone
+//                could use hatched red (zone-hatch.js), with its count in the key
 //   wellbeing    each home by its households' average wellbeing (household.wb), in the bands the cards' faces use
 //   out of work  each home by the share of its people without a job
 //   rent         each rented home by its rent a day (home.price), against the town's middle rent
@@ -23,7 +23,7 @@ import {
 import { app } from './state.js';
 import { percentText, priceText, shortNumber } from './format.js';
 import { setHtml } from './panels.js';
-import { noRoadCount } from './zone-reach.js';
+import { unusableCount } from './zone-hatch.js';
 import { selectById } from './selection.js';
 import {
   coverText, entryOf, gridName, gridNumberOf, gridReportHtml, gridSwatch, largestPowerGrid, supplySummary,
@@ -71,8 +71,8 @@ const overlay = {
   note: '',
   /** the zones overlay's tiles zoned for each kind (engine zoneCounts) */
   zoneCounts: null,
-  /** the zones overlay's zoned tiles with no road near enough to build on (zone-reach.js) */
-  noRoadCount: 0,
+  /** the zones overlay's zoned tiles no building of their zone could use (zone-hatch.js) */
+  unusableCount: 0,
   /** the power overlay's figures: the engine's gridReport, worked out at each refresh */
   report: [],
   /** the power overlay: the key of the grid under the pointer on the map, or null */
@@ -611,10 +611,10 @@ function measurePrices() {
 function describeZones() {
   overlay.title = 'Zones: what may be built where';
   overlay.zoneCounts = zoneCounts(app.town.map);
-  overlay.noRoadCount = noRoadCount();
+  overlay.unusableCount = unusableCount();
   overlay.note = 'Paint zones with the Zones tool.';
-  if (overlay.noRoadCount) {
-    overlay.note = 'Hatched red: zoned land with no road near enough for any lot of its zone. Paint zones with the Zones tool.';
+  if (overlay.unusableCount) {
+    overlay.note = 'Hatched red: zoned land no building of its zone fits on beside a road. Paint zones with the Zones tool.';
   }
 }
 
@@ -713,12 +713,12 @@ function renderKey() {
       }
       html += `<li><span class="sw" style="--sc:var(--zone-${zone});--sa:0.6"></span>${ZONE_LABELS[zone]}<span class="ct">${overlay.zoneCounts[zone]} tiles</span></li>`;
     }
-    if (overlay.noRoadCount) {
-      let tiles = `${overlay.noRoadCount} tiles`;
-      if (overlay.noRoadCount === 1) {
+    if (overlay.unusableCount) {
+      let tiles = `${overlay.unusableCount} tiles`;
+      if (overlay.unusableCount === 1) {
         tiles = '1 tile';
       }
-      html += `<li><span class="sw hatch"></span>No road near enough to build on<span class="ct">${tiles}</span></li>`;
+      html += `<li><span class="sw hatch"></span>Can’t be built on yet<span class="ct">${tiles}</span></li>`;
     }
   } else {
     let word = 'home';
