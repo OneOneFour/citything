@@ -20,7 +20,10 @@
 // against the town's gives the draft's CONSEQUENCES: buildings it would cut off from the road out, buildings it
 // demolishes, and zoned tiles it leaves with no road beside them.
 
-import { TILES, addRoadProblem, lotProblem, removeRoadProblem, roadsChanged, tileCodeAt, touchesRoad } from './space.js';
+import {
+  TILES, addRoadProblem, layoutChanged, lotProblem, removeRoadProblem, roadsChanged, tileCodeAt, touchesRoad,
+} from './space.js';
+import { takeUpWire, wireLot } from './zones.js';
 import { BUSINESS_TYPES, CIVIC_TYPES } from '../core/config.js';
 import { isCutOff } from './roadgraph.js';
 import { addPylonProblem, removePylonProblem, setPylon } from './coverage.js';
@@ -53,6 +56,7 @@ export function draftView(town) {
     centre: real.centre,
     buildingIds: real.buildingIds.slice(),
     pylons: real.pylons ? real.pylons.slice() : new Uint8Array(real.width * real.height),
+    wires: real.wires ? real.wires.slice() : new Uint8Array(real.width * real.height),
     roadsVersion: 0,
     layoutVersion: 0,
   };
@@ -60,7 +64,8 @@ export function draftView(town) {
 }
 
 /**
- * Clears a building's tiles in a map's building lookup.
+ * Clears a building's tiles in a map's building lookup; its wires stay in the ground, as clearLot leaves them
+ * (zones.js wireLot), so the draft's grids match what building it would give.
  *
  * @param {TownMap} map - a map (the town's or a draft's copy)
  * @param {Business|Home} building - the building
@@ -76,6 +81,8 @@ function clearTilesOf(map, building) {
       }
     }
   }
+  wireLot(map, lot);
+  layoutChanged(map);
 }
 
 /** Each kind of draft item: why it can't be done (or null), and what it does to a map. */
@@ -87,6 +94,9 @@ export const DRAFT_KINDS = {
     },
     apply(view, item) {
       view.map.tiles[item.y * view.map.width + item.x] = TILES.road;
+      if (takeUpWire(view.map, item.x, item.y)) {
+        layoutChanged(view.map);
+      }
       roadsChanged(view.map, [{ x: item.x, y: item.y }]);
     },
   },

@@ -51,12 +51,12 @@ export function inputFactor(line) {
 
 /**
  * What a line's staff get done in a round: each worker's speed (their wellbeing) × the share of the day they work
- * after a long commute (lateness), added up; and their average speed.
+ * after a long commute (lateness), added up; what they would get done with no long commutes; and their average speed.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line
- * @returns {{workers: number, work: number, speed: number}} how many staff, their worker-rounds of work at full speed,
- *   and their average speed (1 with no staff)
+ * @returns {{workers: number, work: number, onTimeWork: number, speed: number}} how many staff, their worker-rounds of
+ *   work at full speed, the same if nobody lost time to a commute, and their average speed (1 with no staff)
  */
 export function staffWork(town, line) {
   const staff = staffOf(town, line);
@@ -71,7 +71,7 @@ export function staffWork(town, line) {
   if (staff.length) {
     speed = speeds / staff.length;
   }
-  return { workers: staff.length, work, speed };
+  return { workers: staff.length, work, onTimeWork: speeds, speed };
 }
 
 /**
@@ -87,7 +87,8 @@ export function wholeUnitsIn(work) {
 /**
  * What a line can make this round before its inputs are counted: its staff's work × its input quality factor ÷ the
  * recipe's worker-rounds a unit (+ for a storable good the part of a unit carried over from last round), at most its
- * output cap. Sets speed, qualityF (from what it holds, if anything), eff, staffCap, capWork, capT and limitBy.
+ * output cap. Sets speed, lateShare (the share of its staff's work lost to long commutes), qualityF (from what it holds,
+ * if anything), eff, staffCap, capWork, capT and limitBy.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line
@@ -98,6 +99,10 @@ export function planCapacity(town, line) {
   const staff = staffWork(town, line);
   line.speed = staff.speed;
   line.workers = staff.workers;
+  line.lateShare = 0;
+  if (staff.onTimeWork > 0) {
+    line.lateShare = 1 - staff.work / staff.onTimeWork;
+  }
   if (!line.qualityF) {
     line.qualityF = 1;
   }
@@ -451,6 +456,38 @@ export function unitsInputsSupport(line) {
 }
 
 /**
+ * The input that runs out first: the storable input (an ingredient's good, or a qualityless good like oil) whose stock
+ * supports the fewest units of output (unitsInputsSupport's smallest), for a card's "short of inputs".
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string|null} the good, or null with no storable inputs
+ */
+export function scarcestInput(line) {
+  const recipe = recipeOf(line);
+  const factor = inputFactor(line);
+  let scarcest = null;
+  let fewest = Infinity;
+  for (const good in recipe.inputs) {
+    if (isUtilityGood(good) || !isStorable(good)) {
+      continue;
+    }
+    let supported = Infinity;
+    if (isMaterial(good)) {
+      for (const ingredient of ingredientsOf(recipe, good)) {
+        supported = Math.min(supported, usableHeld(line, ingredient) / (ingredient.amount / factor));
+      }
+    } else {
+      supported = unitsHeld(line.inputStock, good, null) / (recipe.inputs[good] / factor);
+    }
+    if (supported < fewest) {
+      fewest = supported;
+      scarcest = good;
+    }
+  }
+  return scarcest;
+}
+
+/**
  * How much of a line's stock of an ingredient's good it could use for that ingredient (any quality that doesn't make
  * it unusable). Several ingredients of one good share the same stock, so each counts its share of it by amount.
  *
@@ -757,7 +794,8 @@ function buyFromSource(town, line, good, source, wanted, spacesByPlace) {
  * Makes the round's output. A storable good: whole units up to the plan, as far as its inputs support, into its
  * output stock (the inputs used now; part of a unit's work carries over). A service: as many units go on sale as it
  * can make and its inputs support (each unit's inputs are used when it's sold). Sets made, onSale, capT (what it
- * offered) and atCap (whether it offered all it could make).
+ * offered), atCap (whether it offered all it could make) and inputShort (stage 3f: whether its inputs held it to less than
+ * its staff could make and it planned).
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line (its capacity and plan set, its inputs bought)
@@ -768,6 +806,7 @@ export function makeOutput(town, line) {
   const supported = unitsInputsSupport(line);
   if (isStorable(good)) {
     const workLeft = Math.min(line.capWork, line.plan, supported);
+    line.inputShort = wholeUnitsIn(supported) < wholeUnitsIn(Math.min(line.capWork, line.plan));
     const units = wholeUnitsIn(workLeft);
     useInputs(town, line, units);
     addUnits(line.outputStock, good, line.quality, units);
@@ -784,6 +823,7 @@ export function makeOutput(town, line) {
     return;
   }
   const offered = wholeUnitsIn(Math.min(line.capT, line.plan, supported));
+  line.inputShort = wholeUnitsIn(supported) < wholeUnitsIn(Math.min(line.capT, line.plan));
   line.onSale = offered;
   line.offered = offered;
   line.onSaleStart = offered;

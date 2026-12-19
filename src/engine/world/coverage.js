@@ -2,10 +2,11 @@
 // developed +/- say 2/3 tile buffer window around developed tiles. everything else needs to be connected with pylons."
 //
 // A tile is COVERED if it is within settings.jsonc grid.coverTiles of a building's lot (any building standing on the
-// map) or of a PYLON (map.pylons, one per tile, laid in build mode). Distance is counted in tiles across or down,
+// map), of a PYLON (map.pylons, one per tile, laid in build mode), or of WIRES left in the ground (stage 3f: the lot of a
+// building that has gone, while its tiles are still zoned; zones.js wireLot). Distance is counted in tiles across or down,
 // whichever is more, so the cover around a lot is a square ring. A GRID is a joined-up area of covered tiles (side by
-// side, not corner to corner); each building belongs to the grid its lot is in. Zoned land with nothing built on it
-// carries nothing.
+// side, not corner to corner); each building belongs to the grid its lot is in. Zoned land with nothing ever built on
+// it carries nothing.
 //
 // The grids are worked out again only when the map's layout changes (map.layoutVersion: a building placed or cleared,
 // a pylon laid or taken up), and kept in a cache beside the map (never saved). Grid numbers are given in reading order
@@ -13,6 +14,7 @@
 
 import { SETTINGS } from '../core/config.js';
 import { TILES, isOnMap, layoutChanged, tileCodeAt } from './space.js';
+import { carriesWire } from './zones.js';
 
 // the worked-out grids for each map, with the layout version they were worked out for
 const GRID_CACHE = new WeakMap();
@@ -141,7 +143,7 @@ function coverAround(map, covered, x, y, reach) {
 }
 
 /**
- * Which tiles are covered: those within reach of a building's lot or a pylon.
+ * Which tiles are covered: those within reach of a building's lot, a pylon, or wires left in a zoned lot.
  *
  * @param {TownMap} map - the map
  * @returns {Uint8Array} 1 for a covered tile, by index (y × width + x)
@@ -154,7 +156,7 @@ export function coveredTiles(map) {
       const index = y * map.width + x;
       const developed = map.buildingIds[index] !== null;
       const pylon = map.pylons && map.pylons[index] === 1;
-      if (developed || pylon) {
+      if (developed || pylon || carriesWire(map, index)) {
         coverAround(map, covered, x, y, reach);
       }
     }

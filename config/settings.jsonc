@@ -124,6 +124,34 @@
   // its cost a unit (stage 3e).
   "utilities": {"warnAboveCostShare": 2},
 
+  // WHAT HOLDS A BUILDING BACK (stage 3f: src/engine/status.js causesOf). One function says what's wrong with each
+  // building, for its icon on the map, its card's status pill and why line, and the economy graph. Each cause reads
+  // the town's smoothed figures and the day's tallies, so none flickers.
+  //   okShare             a building that got at least this share of the power (or water) it asked for, over today and
+  //                       yesterday, is fine; under it, "power short" (or "water short"). The Power and Water overlays
+  //                       tint a building green from here, amber down to amberShareFrom, red below.
+  //   amberShareFrom      see okShare
+  //   slowBelow           "staff slow" when a line's staff work at under this speed (staff.speedAt…: their happiness)
+  //   lateLostShareAbove  "staff late" when long commutes cost a line more than this share of its staff's work
+  //   fewCustomersBelow   "few customers" when a line selling in town is under this share busy (its smoothed sales ÷
+  //                       what it could make), with staff and inputs fine
+  //   losingDays          "losing money" once a business has lost money on its average (over pricing.averagingDays)
+  //                       and has been open at least this many days
+  //   outOfWorkDays       a home's "out of work" once a household in it has had nobody working this long (owners who
+  //                       live off their profits and rent aside: they aren't looking for work)
+  //   vacantDays          "staff are the limit" once labour limits a line's output and one of its jobs has stayed
+  //                       open this long
+  "status": {
+    "okShare": 0.98, "amberShareFrom": 0.5, "slowBelow": 0.9, "lateLostShareAbove": 0.05, "fewCustomersBelow": 0.33,
+    "losingDays": 2, "outOfWorkDays": 2, "vacantDays": 1
+  },
+
+  // HOW THE PAGE SHOWS POWER AND WATER (stage 3f; the owner: in units people feel, never percentages). A unit of power
+  // is kWhPerPowerUnit kilowatt-hours (a Standard house uses 6 a day), so units an hour are kW; a unit of water is
+  // litresPerWaterUnit litres (a house uses 600 L a day). Until stage 3h's hourly clock, "kW in use" is the units the
+  // last 6 hours delivered ÷ 6, and "kW that can be supplied" is a day's supply ÷ 24.
+  "display": {"kWhPerPowerUnit": 1, "litresPerWaterUnit": 100},
+
   // A WORKER'S SPEED (stage 3e): a straight line from speedAtWorstWellbeing (at 0% wellbeing) to speedAtBestWellbeing
   // (at 100%). Speed divides the labour in a unit only: a slow chef takes longer, but uses the same produce.
   "staff": {"speedAtWorstWellbeing": 0.5, "speedAtBestWellbeing": 1.25},

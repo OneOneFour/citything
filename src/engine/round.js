@@ -23,7 +23,7 @@ import { reviewHome } from './economy/home-review.js';
 import { reviewHousehold } from './economy/household-review.js';
 import { buildPass, reviewTown } from './economy/town-review.js';
 import { countRoadTiles } from './world/space.js';
-import { refreshGridShare, startGridDay } from './economy/grid.js';
+import { refreshGridShare, startGridDay, startGridStep } from './economy/grid.js';
 import { countPylons } from './world/coverage.js';
 import { checkInOfDay } from './core/time.js';
 
@@ -284,6 +284,7 @@ export function startRound(town) {
   town.utilityBoughtThisRound = {};
   town.utilityAskedThisRound = {};
   resetFlows(town.byId.world);
+  startGridStep(town);
   // a gateway's trucks are a day's allowance, and so are the transformers' (grid.js): they start again at midnight;
   // each grid's share of power and water is worked out again at every check-in, from its supply now and the last
   // day's asks

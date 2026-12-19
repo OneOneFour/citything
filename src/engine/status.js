@@ -1,0 +1,706 @@
+// status.js: What holds a building back, from one function (stage 3f, proposal 5; the owner, 19 Dec 2026: "it's hard
+// to identify ... what is working or what is not working"). causesOf(town, building) gives every cause that holds a
+// business, home or transformer back, most pressing first, each with its numbers; householdCauses(town, household) the
+// same for one household. The map's icon above each building, a card's status pill and why line, and the economy
+// graph's warning all read them, so they always agree. It replaces the four "why" systems before it (the map badges, the
+// card's status sentences, the graph's own warning and businessWhy).
+//
+// It sits beside town.js, not in economy/, because it reads the road links (cut off), the power grids and the staff's
+// commutes as well as the economy. It is read-only and keeps no state: every cause reads smoothed figures (profitEMA,
+// util, speed) or the day's tallies (power and water asked and got today and yesterday), so none flickers and nothing
+// new is saved. Thresholds are in settings.jsonc "status".
+//
+// The causes, in priority order (the first is the building's icon; a card lists them all):
+//   closed          a business that has closed (its closing reason)
+//   cutOff          no route to the road out
+//   powerShort      it got less power than it asked for, over today and yesterday (the numbers say whether the grid was
+//                   short or the plants sold out, and name a grid with no supply at all)
+//   waterShort      the same, for water
+//   cantAfford      a home's household couldn't pay for power or water
+//   noStaff         nobody employed (a transformer: none of its operators)
+//   staffLimit      labour limits a line's output and one of its jobs has been open over status.vacantDays
+//   staffSlow       a line's staff work at under status.slowBelow speed (their happiness)
+//   staffLate       long commutes cost a line more than status.lateLostShareAbove of its staff's work
+//   inputsShort     a line's inputs held it to less than its staff could make and it planned (line.inputShort)
+//   fewCustomers    a line selling in town is under status.fewCustomersBelow busy, with staff and inputs fine
+//   overcharging    a private power plant or water works charging over 2× its cost (stage 3e)
+//   losingMoney     losing money on its average, open status.losingDays or more
+//   openedToday     open less than a day: no figures yet
+//   outOfWork       (homes and households) nobody in a household has had a job for status.outOfWorkDays
+//   sellingOut      not a problem: a sign of opportunity (customers turned away), always listed last
+// Red ("block") causes stop a building working: closed, cut off, power, water, no staff, short of inputs. The rest are
+// amber ("warn"); selling out is "opportunity".
+
+import { GOODS, SETTINGS, isExporter, productOf } from './core/config.js';
+import { isOwner, linesMaking, residentsOf, staffCount } from './core/queries.js';
+import { checkInsInDays, checkInsPerDay } from './core/time.js';
+import { averagingCheckIns } from './core/ledger.js';
+import { isCutOff } from './world/roadgraph.js';
+import { NO_GRID, gridKeyOf, supplyADay, transformerCapacity, transformers } from './economy/grid.js';
+import { moneyToDrawOn, overchargeText, overcharging } from './economy/business.js';
+import { scarcestInput } from './economy/production.js';
+
+/** Each cause's severity and its short label (for the map's key and the card's pill), in priority order. */
+export const CAUSES = {
+  closed: { severity: 'block', label: 'closed' },
+  cutOff: { severity: 'block', label: 'cut off: no road out' },
+  powerShort: { severity: 'block', label: 'power short' },
+  waterShort: { severity: 'block', label: 'water short' },
+  cantAfford: { severity: 'warn', label: 'can’t afford power or water' },
+  noStaff: { severity: 'block', label: 'no staff' },
+  staffLimit: { severity: 'warn', label: 'staff are the limit' },
+  staffSlow: { severity: 'warn', label: 'staff slow' },
+  staffLate: { severity: 'warn', label: 'staff late' },
+  inputsShort: { severity: 'block', label: 'short of inputs' },
+  fewCustomers: { severity: 'warn', label: 'few customers' },
+  overcharging: { severity: 'warn', label: 'overcharging' },
+  losingMoney: { severity: 'warn', label: 'losing money' },
+  openedToday: { severity: 'warn', label: 'opened today' },
+  outOfWork: { severity: 'warn', label: 'out of work' },
+  sellingOut: { severity: 'opportunity', label: 'selling out' },
+};
+
+/** The causes in priority order. */
+export const CAUSE_ORDER = Object.keys(CAUSES);
+
+/**
+ * One cause, with its severity and numbers.
+ *
+ * @param {string} cause - a key of CAUSES
+ * @param {object} [numbers] - its figures
+ * @returns {{cause: string, severity: string, numbers: object}} the entry
+ */
+function entry(cause, numbers) {
+  return { cause, severity: CAUSES[cause].severity, numbers: numbers || {} };
+}
+
+/**
+ * Sorts entries into priority order (CAUSE_ORDER).
+ *
+ * @param {Array<{cause: string}>} entries - the entries (sorted in place)
+ * @returns {Array<{cause: string}>} the same list
+ */
+function inPriorityOrder(entries) {
+  return entries.sort(function (a, b) {
+    return CAUSE_ORDER.indexOf(a.cause) - CAUSE_ORDER.indexOf(b.cause);
+  });
+}
+
+/**
+ * What holds a building back: every cause, most pressing first (empty when it is running well).
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} building - a business, home or transformer
+ * @returns {Array<{cause: string, severity: string, numbers: object}>} the causes
+ */
+export function causesOf(town, building) {
+  if (!building || building.gone) {
+    return [];
+  }
+  if (building.kind === 'firm') {
+    return businessCauses(town, building);
+  }
+  if (building.kind === 'residence') {
+    return homeCauses(town, building);
+  }
+  if (building.kind === 'civic' && building.type === 'transformer') {
+    return transformerCauses(town, building);
+  }
+  return [];
+}
+
+/**
+ * The building's main cause (its icon and pill): the first that isn't an opportunity, or null when it runs well.
+ *
+ * @param {Array<{cause: string, severity: string}>} causes - from causesOf
+ * @returns {{cause: string, severity: string, numbers: object}|null} the entry
+ */
+export function mainCause(causes) {
+  for (const found of causes) {
+    if (found.severity !== 'opportunity') {
+      return found;
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether a building stands on the map but no road leads from it to the road out.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} building - a building
+ * @returns {boolean} true if cut off
+ */
+function cutOff(town, building) {
+  return Boolean(building.lot) && isCutOff(town, building);
+}
+
+// --- power and water
+
+/**
+ * What some askers asked for of a utility over today and yesterday, and what became of it (grid.js gridTally):
+ * asked, refused (the grid was short), ran out (granted, but the plants sold out), couldn't pay, and got.
+ *
+ * @param {Array<object>} askers - the households or business whose tallies count
+ * @param {string} good - 'power' or 'water'
+ * @returns {{asked: number, refused: number, ranOut: number, cantPay: number, got: number}} units
+ */
+export function utilityTally(askers, good) {
+  const total = { asked: 0, refused: 0, ranOut: 0, cantPay: 0, got: 0 };
+  for (const asker of askers) {
+    const tally = asker.gridTally && asker.gridTally[good];
+    if (!tally) {
+      continue;
+    }
+    for (const day of [tally.today, tally.yesterday]) {
+      total.asked += day.asked;
+      total.refused += day.refused;
+      total.ranOut += day.ranOut;
+      total.cantPay += day.cantPay;
+      total.got += day.local + day.imported;
+    }
+  }
+  return total;
+}
+
+/**
+ * Who asks for power and water for a building: a home's households, or the business itself.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} building - a home or business
+ * @returns {Array<object>} the askers
+ */
+function askersOf(town, building) {
+  if (building.kind === 'residence') {
+    return residentsOf(town, building);
+  }
+  return [building];
+}
+
+/**
+ * The share of what a building (or household) asked for of a utility, over today and yesterday, that it was served:
+ * 1 less what was refused, ran out or couldn't be paid for, ÷ what was asked; null when it asked for nothing. The Power
+ * and Water overlays tint buildings by it.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} asker - a home, business or household
+ * @param {string} good - 'power' or 'water'
+ * @returns {number|null} from 0 to 1, or null
+ */
+export function servedShare(town, asker, good) {
+  let askers = [asker];
+  if (asker.kind === 'residence') {
+    askers = askersOf(town, asker);
+  }
+  const tally = utilityTally(askers, good);
+  if (!(tally.asked > 0)) {
+    return null;
+  }
+  return Math.max(0, 1 - (tally.refused + tally.ranOut + tally.cantPay) / tally.asked);
+}
+
+/**
+ * The "power short" or "water short" cause for some askers, if they got under status.okShare of what they asked for
+ * (refused or ran out; what couldn't be paid for is its own cause), with the grid named when it has no supply at all.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Array<object>} askers - households or a business
+ * @param {string} placeId - the building (or household) whose grid counts
+ * @param {string} good - 'power' or 'water'
+ * @returns {object|null} the entry, or null
+ */
+function utilityCause(town, askers, placeId, good) {
+  const tally = utilityTally(askers, good);
+  if (!(tally.asked > 0)) {
+    return null;
+  }
+  const short = tally.refused + tally.ranOut;
+  const share = 1 - short / tally.asked;
+  if (share >= SETTINGS.status.okShare) {
+    return null;
+  }
+  const key = gridKeyOf(town, good, placeId);
+  let grid = null;
+  if (good === 'power' && key !== NO_GRID) {
+    grid = Number(key.slice(1)) + 1;
+  }
+  const noSupply = supplyADay(town, good, key) <= 0;
+  let townHasNone = false;
+  if (noSupply) {
+    townHasNone = !linesMaking(town, good).length && (good !== 'power' || !transformers(town).length);
+  }
+  let cause = 'waterShort';
+  if (good === 'power') {
+    cause = 'powerShort';
+  }
+  return entry(cause, {
+    good, asked: tally.asked, short, refused: tally.refused, ranOut: tally.ranOut, share, grid, noSupply, townHasNone,
+  });
+}
+
+/**
+ * The "can't afford power or water" cause for some households, if any couldn't pay for some of either over today and
+ * yesterday.
+ *
+ * @param {Array<object>} households - the households
+ * @returns {object|null} the entry, or null
+ */
+function affordCause(households) {
+  let units = 0;
+  let who = 0;
+  const goods = [];
+  for (const good of ['power', 'water']) {
+    const tally = utilityTally(households, good);
+    if (tally.cantPay > 0) {
+      units += tally.cantPay;
+      goods.push(good);
+    }
+  }
+  for (const household of households) {
+    const power = utilityTally([household], 'power');
+    const water = utilityTally([household], 'water');
+    if (power.cantPay > 0 || water.cantPay > 0) {
+      who++;
+    }
+  }
+  if (!who) {
+    return null;
+  }
+  return entry('cantAfford', { households: who, of: households.length, goods, units });
+}
+
+// --- homes and households
+
+/**
+ * Whether a household counts as out of work: nobody in it has had a job for status.outOfWorkDays, and it isn't an
+ * owner living off a business's profits or rent.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @returns {boolean} true if out of work that long
+ */
+export function isLongOutOfWork(town, household) {
+  if ((household.unempRounds || 0) < checkInsInDays(SETTINGS.status.outOfWorkDays)) {
+    return false;
+  }
+  return !isOwner(town, household);
+}
+
+/**
+ * What holds a home back: cut off, power or water short, a household that can't pay its bills, households out of work.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Home} home - the home building
+ * @returns {Array<object>} the causes
+ */
+function homeCauses(town, home) {
+  const found = [];
+  if (cutOff(town, home)) {
+    found.push(entry('cutOff'));
+  }
+  const living = residentsOf(town, home);
+  if (!living.length) {
+    return found;
+  }
+  for (const good of ['power', 'water']) {
+    const short = utilityCause(town, living, home.id, good);
+    if (short) {
+      short.numbers.households = living.length;
+      found.push(short);
+    }
+  }
+  const afford = affordCause(living);
+  if (afford) {
+    found.push(afford);
+  }
+  const outOfWork = living.filter(household => isLongOutOfWork(town, household));
+  if (outOfWork.length) {
+    let longest = 0;
+    for (const household of outOfWork) {
+      longest = Math.max(longest, household.unempRounds || 0);
+    }
+    found.push(entry('outOfWork', { households: outOfWork.length, of: living.length, longestCheckIns: longest }));
+  }
+  return inPriorityOrder(found);
+}
+
+/**
+ * What holds a household back, for its own card: power or water short, can't pay its bills, out of work.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @returns {Array<object>} the causes
+ */
+export function householdCauses(town, household) {
+  const found = [];
+  for (const good of ['power', 'water']) {
+    const short = utilityCause(town, [household], household.id, good);
+    if (short) {
+      short.numbers.households = 1;
+      found.push(short);
+    }
+  }
+  const afford = affordCause([household]);
+  if (afford) {
+    found.push(afford);
+  }
+  if (isLongOutOfWork(town, household)) {
+    found.push(entry('outOfWork', { households: 1, of: 1, longestCheckIns: household.unempRounds || 0 }));
+  }
+  return inPriorityOrder(found);
+}
+
+// --- transformers
+
+/**
+ * What holds a transformer back: cut off from the road out, or none of its operators at work.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} transformer - a transformer node
+ * @returns {Array<object>} the causes
+ */
+function transformerCauses(town, transformer) {
+  if (transformerCapacity(town, transformer) > 0) {
+    return [];
+  }
+  if (cutOff(town, transformer)) {
+    return [entry('cutOff')];
+  }
+  let wage = null;
+  if (transformer.lines.length) {
+    wage = transformer.lines[0].wage;
+  }
+  return [entry('noStaff', { jobs: transformer.jobs || 0, wage, transformer: true })];
+}
+
+// --- businesses
+
+/**
+ * What holds a business back: every cause from closed to selling out (see the top of this file).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business} business - the business
+ * @returns {Array<object>} the causes, most pressing first
+ */
+function businessCauses(town, business) {
+  if (!business.open) {
+    const closing = (business.decisions || []).find(decision => decision.text.startsWith('Closed'));
+    let text = 'Closed';
+    let round = null;
+    if (closing) {
+      text = closing.text;
+      round = closing.round;
+    }
+    return [entry('closed', { text, round })];
+  }
+  const found = [];
+  if (cutOff(town, business)) {
+    found.push(entry('cutOff'));
+  }
+  for (const good of ['power', 'water']) {
+    const short = utilityCause(town, [business], business.id, good);
+    if (short) {
+      found.push(short);
+    }
+  }
+  let staff = 0;
+  let jobs = 0;
+  for (const line of business.lines) {
+    staff += staffCount(town, line);
+    jobs += line.wanted || 0;
+  }
+  if (!staff) {
+    let wage = null;
+    if (business.lines.length) {
+      wage = business.lines[0].wage;
+    }
+    found.push(entry('noStaff', { jobs, wage }));
+  }
+  const reviewedADay = (business.days || 0) >= checkInsPerDay();
+  for (const line of business.lines) {
+    lineCauses(town, business, line, reviewedADay, found);
+  }
+  if ((business.days || 0) >= checkInsInDays(SETTINGS.status.losingDays) && (business.profitEMA || 0) < 0) {
+    const loss = -business.profitEMA;
+    found.push(entry('losingMoney', {
+      loss, drawOn: moneyToDrawOn(business), overDays: Math.min(business.days, averagingCheckIns()) / checkInsPerDay(),
+    }));
+  }
+  if (!reviewedADay) {
+    found.push(entry('openedToday'));
+  }
+  return inPriorityOrder(onePerCause(found));
+}
+
+/**
+ * Keeps the first entry of each cause (a business with several lines can have a cause on more than one; the first
+ * line's, which its card names, stands for it).
+ *
+ * @param {Array<{cause: string}>} entries - the entries
+ * @returns {Array<{cause: string}>} one per cause
+ */
+function onePerCause(entries) {
+  const seen = new Set();
+  const kept = [];
+  for (const found of entries) {
+    if (seen.has(found.cause)) {
+      continue;
+    }
+    seen.add(found.cause);
+    kept.push(found);
+  }
+  return kept;
+}
+
+/**
+ * The causes one production line adds to its business's: staff the limit, slow or late, short of inputs, few
+ * customers, overcharging, selling out.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business} business - its business
+ * @param {ProductionLine} line - the line
+ * @param {boolean} reviewedADay - whether the business has been open a day (its averages mean something)
+ * @param {Array<object>} found - the causes so far (added to)
+ * @returns {void}
+ */
+function lineCauses(town, business, line, reviewedADay, found) {
+  const status = SETTINGS.status;
+  const staff = staffCount(town, line);
+  const label = line.profile.label;
+  const open = (line.wanted || 0) - staff;
+  if (staff && open > 0 && line.limitBy === 'labour' && (line.vacantRounds || 0) >= checkInsInDays(status.vacantDays)) {
+    found.push(entry('staffLimit', { line: label, open, hours: line.vacantRounds * 24 / checkInsPerDay(), wage: line.wage }));
+  }
+  if (staff && (line.speed ?? 1) < status.slowBelow) {
+    found.push(entry('staffSlow', { line: label, speed: line.speed }));
+  }
+  if (staff && (line.lateShare || 0) > status.lateLostShareAbove) {
+    found.push(entry('staffLate', { line: label, lost: line.lateShare }));
+  }
+  if (staff && line.inputShort) {
+    found.push(entry('inputsShort', { line: label, good: scarcestInput(line) }));
+  }
+  const sellsInTown = !isExporter(line);
+  if (reviewedADay && staff && !line.inputShort && sellsInTown && line.util != null && line.util < status.fewCustomersBelow) {
+    found.push(entry('fewCustomers', {
+      line: label, util: line.util, sold: line.servedEMA || 0, couldMake: line.capEMA || 0, good: productOf(line),
+    }));
+  }
+  if (overcharging(town, line)) {
+    found.push(entry('overcharging', { line: label, text: overchargeText(town, line) }));
+  }
+  if (reviewedADay && line.unmetEMA > SETTINGS.pricing.soldOutAbove * Math.max(1, line.capEMA || 0)) {
+    found.push(entry('sellingOut', { line: label, turnedAway: line.unmetEMA, good: productOf(line) }));
+  }
+}
+
+// --- in words
+
+/**
+ * A utility amount in the units people feel: power in kWh, water in litres (settings.jsonc display).
+ *
+ * @param {string} good - 'power' or 'water'
+ * @param {number} units - units of it
+ * @returns {string} the text, e.g. "12 kWh" or "1,200 L"
+ */
+export function utilityAmountText(good, units) {
+  if (good === 'power') {
+    return `${Math.round(units * SETTINGS.display.kWhPerPowerUnit).toLocaleString('en-US')} kWh`;
+  }
+  return `${Math.round(units * SETTINGS.display.litresPerWaterUnit).toLocaleString('en-US')} L`;
+}
+
+/**
+ * A count with its word: "1 job", "3 jobs".
+ *
+ * @param {number} count - how many
+ * @param {string} one - the word for one
+ * @param {string} many - the word for more than one
+ * @returns {string} the text
+ */
+function counted(count, one, many) {
+  if (count === 1) {
+    return `1 ${one}`;
+  }
+  return `${count} ${many}`;
+}
+
+/**
+ * Hours, as a few words: "18 hours", "2 days".
+ *
+ * @param {number} hours - hours
+ * @returns {string} the text
+ */
+function hoursInWords(hours) {
+  if (hours >= 48) {
+    return `${Math.round(hours / 24)} days`;
+  }
+  return counted(Math.round(hours), 'hour', 'hours');
+}
+
+/**
+ * Money in whole dollars: "$142", "$1,820".
+ *
+ * @param {number} amount - $
+ * @returns {string} the text
+ */
+function dollars(amount) {
+  return `$${Math.round(amount).toLocaleString('en-US')}`;
+}
+
+/**
+ * A share as a whole percent: "82%". (Never used for power or water: those are in kWh and litres.)
+ *
+ * @param {number} share - from 0 to 1
+ * @returns {string} the text
+ */
+function percentOf(share) {
+  return `${Math.round(share * 100)}%`;
+}
+
+/**
+ * A cause in one sentence, numbers first, for the card's why line and the map's hover (no full stop).
+ *
+ * @param {{cause: string, numbers: object}} found - an entry from causesOf or householdCauses
+ * @returns {string} the sentence
+ */
+export function causeText(found) {
+  const numbers = found.numbers;
+  if (found.cause === 'closed') {
+    return numbers.text;
+  }
+  if (found.cause === 'cutOff') {
+    return 'Cut off: no road leads from here to the road out, so nobody can get here and nothing is delivered';
+  }
+  if (found.cause === 'powerShort' || found.cause === 'waterShort') {
+    return utilityShortText(numbers);
+  }
+  if (found.cause === 'cantAfford') {
+    const goods = numbers.goods.join(' and ');
+    let who = 'Couldn’t pay';
+    if (numbers.of > 1) {
+      who = `${numbers.households} of ${numbers.of} households couldn’t pay`;
+    }
+    return `Can’t afford power or water: ${who} for some ${goods} since yesterday`;
+  }
+  if (found.cause === 'noStaff') {
+    let wage = '';
+    if (numbers.wage) {
+      wage = `, offering ${dollars(numbers.wage)} a day`;
+    }
+    if (numbers.transformer) {
+      if (numbers.jobs === 1) {
+        return `No staff: its operator’s job isn’t filled${wage} (paid from the town fund), so it brings no power`;
+      }
+      return `No staff: none of its ${numbers.jobs} operators’ jobs are filled${wage}, so it brings no power`;
+    }
+    if (numbers.jobs === 1) {
+      return `No staff: its one job isn’t filled${wage}, so it makes nothing`;
+    }
+    if (numbers.jobs > 1) {
+      return `No staff: none of its ${numbers.jobs} jobs are filled${wage}, so it makes nothing`;
+    }
+    return 'No staff: it has let everyone go, so it makes nothing';
+  }
+  if (found.cause === 'staffLimit') {
+    return `Staff are the limit: ${counted(numbers.open, 'job', 'jobs')} open for ${hoursInWords(numbers.hours)}, ` +
+      `offering ${dollars(numbers.wage)} a day`;
+  }
+  if (found.cause === 'staffSlow') {
+    return `Staff slow: working at ${percentOf(numbers.speed)} speed, because they aren’t happy`;
+  }
+  if (found.cause === 'staffLate') {
+    return `Staff late: long commutes cost ${percentOf(numbers.lost)} of their work`;
+  }
+  if (found.cause === 'inputsShort') {
+    if (numbers.good) {
+      return `Short of inputs: it ran out of ${GOODS[numbers.good].label.toLowerCase()}, so it made less than it could`;
+    }
+    return 'Short of inputs: it made less than it could';
+  }
+  if (found.cause === 'fewCustomers') {
+    const unit = GOODS[numbers.good].unit;
+    return `Few customers: ${percentOf(numbers.util)} busy, selling about ${counted(Math.round(numbers.sold), unit, unit + 's')} ` +
+      `a day of the ${Math.round(numbers.couldMake)} it could make`;
+  }
+  if (found.cause === 'overcharging') {
+    return `Overcharging: ${numbers.text.charAt(0).toLowerCase()}${numbers.text.slice(1)}`;
+  }
+  if (found.cause === 'losingMoney') {
+    return losingText(numbers);
+  }
+  if (found.cause === 'openedToday') {
+    return 'Opened today: its first figures come once it has had a day';
+  }
+  if (found.cause === 'outOfWork') {
+    const days = SETTINGS.status.outOfWorkDays;
+    if (numbers.of > 1) {
+      return `Out of work: ${numbers.households} of ${numbers.of} households have had nobody working for ${days} days or more`;
+    }
+    return `Out of work for ${hoursInWords(numbers.longestCheckIns * 24 / checkInsPerDay())}: nobody in the household has a job`;
+  }
+  if (found.cause === 'sellingOut') {
+    const unit = GOODS[numbers.good].unit;
+    return `Selling out: about ${counted(Math.max(1, Math.round(numbers.turnedAway)), unit, unit + 's')} a day turned away`;
+  }
+  return CAUSES[found.cause].label;
+}
+
+/**
+ * "Power short" or "water short" in words: no supply on its grid at all (and what to do), or what went short since
+ * yesterday and why (the grid was short, or the plants sold out).
+ *
+ * @param {object} numbers - the cause's numbers
+ * @returns {string} the sentence
+ */
+function utilityShortText(numbers) {
+  const good = numbers.good;
+  if (numbers.noSupply) {
+    if (good === 'power' && numbers.townHasNone) {
+      return 'No power: the town has none yet (build a transformer beside a road to bring it in from outside)';
+    }
+    if (good === 'power') {
+      let which = 'its grid';
+      if (numbers.grid !== null) {
+        which = `grid ${numbers.grid}`;
+      }
+      return `No power: ${which} has no supply (lay pylons to a powered grid, or build a transformer on it)`;
+    }
+    return 'No water: the town has no water works able to supply (water never comes from outside)';
+  }
+  let why = 'the grid was short';
+  if (good === 'water') {
+    why = 'the town’s water works can’t keep up';
+  }
+  if (numbers.ranOut > numbers.refused) {
+    why = 'the plants sold out';
+    if (good === 'water') {
+      why = 'the water works sold out';
+    }
+  }
+  let label = 'Power short';
+  if (good === 'water') {
+    label = 'Water short';
+  }
+  return `${label}: ${utilityAmountText(good, numbers.short)} of the ${utilityAmountText(good, numbers.asked)} asked ` +
+    `since yesterday went without (${why})`;
+}
+
+/**
+ * "Losing money" in words: the loss a day, and how long its money lasts.
+ *
+ * @param {object} numbers - the cause's numbers
+ * @returns {string} the sentence
+ */
+function losingText(numbers) {
+  const losing = `Losing ${dollars(numbers.loss)} a day`;
+  if (numbers.drawOn > 0) {
+    const days = numbers.drawOn / numbers.loss;
+    let lasts = `about ${Math.round(days)} days`;
+    if (days < 1.5) {
+      lasts = `about ${counted(Math.max(1, Math.round(days * 24)), 'hour', 'hours')}`;
+    }
+    return `${losing}: ${dollars(numbers.drawOn)} left to draw on, ${lasts}`;
+  }
+  return `${losing}, with no money left to draw on: it closes unless it starts making money`;
+}

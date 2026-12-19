@@ -262,7 +262,9 @@ function checkOverchargingWarning() {
   check(Boolean(C.overcharging(town, works)) && C.overchargingLines(town).includes(works), `at ${share + 0.1}× its cost it is overcharging`);
   const text = C.overchargeText(town, works);
   check(/^Charging \$[\d.]+ a \w+, 2\.1× its cost of \$[\d.]+: the only one selling water in town$/.test(text), `the warning says it plainly: ${text}`);
-  check(C.businessWhy(town, works.business).includes(text), `its card says so: ${C.businessWhy(town, works.business)}`);
+  const causes = C.causesOf(town, works.business);
+  const said = causes.find(found => found.cause === 'overcharging');
+  check(Boolean(said) && C.causeText(said).includes(text.slice(1)), `its card says so: ${causes.map(C.causeText).join(' / ')}`);
   console.log(`utilities: ${text}`);
 }
 

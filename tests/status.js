@@ -1,0 +1,369 @@
+// What holds a building back (stage 3f: src/engine/status.js causesOf): each cause fires from its own state and not
+// otherwise; the causes come in priority order (no staff and no water shows water first); "few customers" doesn't fire
+// for a café at night; selling out is an opportunity, never the main cause; and each cause's sentence names the town's
+// own figures (an explanation test: a loss is the business's average loss, few customers its own sales and capacity, a
+// closed business its closing reason). Also the engine fields the causes read: a line short of inputs says so
+// (line.inputShort), and a line keeps what it made and sold in its last steps (line.steps).
+//   node tests/status.js
+import * as C from '../src/engine-node.js';
+
+let failures = 0;
+
+/**
+ * Records a failed check (and prints it) if a condition is false.
+ *
+ * @param {boolean} condition - what should be true
+ * @param {string} message - what went wrong, if it isn't
+ * @returns {void}
+ */
+function check(condition, message) {
+  if (!condition) {
+    failures++;
+    console.log('FAIL: ' + message);
+  }
+}
+
+/**
+ * The cause keys of a building, in order.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} building - a business, home or transformer
+ * @returns {Array<string>} the keys
+ */
+function keysOf(town, building) {
+  return C.causesOf(town, building).map(found => found.cause);
+}
+
+/**
+ * Riverside run for 10 days: a town with every kind of business.
+ *
+ * @returns {Town} the town
+ */
+function riverside() {
+  const town = C.createTown(5, 'riverside');
+  C.runRounds(town, 40);
+  return town;
+}
+
+/**
+ * An open business of a type with staff, from a town.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} type - its business type
+ * @returns {Business|undefined} the business
+ */
+function staffedBusiness(town, type) {
+  return C.businesses(town).find(business => business.type === type && business.open && C.staffOf(town, business).length);
+}
+
+/**
+ * Puts a business into a neutral state for one cause to be switched on: open a while, making money, its lines staffed,
+ * at full speed, on time, with inputs, busy, not selling out, and no power or water asked.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business} business - the business
+ * @returns {void}
+ */
+function makeHealthy(town, business) {
+  business.days = 40;
+  business.profitEMA = 10;
+  business.gridTally = {};
+  for (const line of business.lines) {
+    line.wanted = C.staffOf(town, line).length;
+    line.vacantRounds = 0;
+    line.speed = 1;
+    line.lateShare = 0;
+    line.inputShort = false;
+    line.util = 0.8;
+    line.unmetEMA = 0;
+    line.limitBy = 'labour';
+    line.price = line.cost ? line.cost.total : line.price;
+  }
+}
+
+/**
+ * A day's count of asks with these figures (the rest 0).
+ *
+ * @param {object} figures - asked, refused, ranOut, cantPay, local
+ * @returns {object} the count
+ */
+function tally(figures) {
+  return Object.assign({ asked: 0, refused: 0, local: 0, imported: 0, ranOut: 0, cantPay: 0, cost: 0 }, figures);
+}
+
+/**
+ * Rule: each business cause fires from its own state, and a healthy business has none.
+ *
+ * @returns {void}
+ */
+function checkBusinessCauses() {
+  const town = riverside();
+  const shop = staffedBusiness(town, 'grocery');
+  if (!shop) {
+    check(false, 'Riverside should have a staffed grocery after 10 days');
+    return;
+  }
+  const line = shop.lines[0];
+  makeHealthy(town, shop);
+  check(keysOf(town, shop).length === 0, `a healthy grocery has no causes (got ${keysOf(town, shop).join(', ')})`);
+
+  // one cause at a time: [what it is, how to switch it on, how to switch it off]
+  const switches = [
+    ['staffLimit', function () { line.wanted = C.staffOf(town, line).length + 1; line.vacantRounds = 4; }, function () { line.wanted = C.staffOf(town, line).length; line.vacantRounds = 0; }],
+    ['staffSlow', function () { line.speed = 0.85; }, function () { line.speed = 0.95; }],
+    ['staffLate', function () { line.lateShare = 0.2; }, function () { line.lateShare = 0.01; }],
+    ['inputsShort', function () { line.inputShort = true; }, function () { line.inputShort = false; }],
+    ['fewCustomers', function () { line.util = 0.2; }, function () { line.util = 0.5; }],
+    ['losingMoney', function () { shop.profitEMA = -12; }, function () { shop.profitEMA = 3; }],
+    ['openedToday', function () { shop.days = 2; }, function () { shop.days = 40; }],
+    ['sellingOut', function () { line.unmetEMA = 20; line.capEMA = 30; }, function () { line.unmetEMA = 0; }],
+    ['powerShort', function () { shop.gridTally = { power: { today: tally({ asked: 10, refused: 4, local: 6 }), yesterday: tally({}) } }; },
+      function () { shop.gridTally = { power: { today: tally({ asked: 10, local: 10 }), yesterday: tally({}) } }; }],
+    ['waterShort', function () { shop.gridTally = { water: { today: tally({ asked: 10, ranOut: 3, local: 7 }), yesterday: tally({}) } }; },
+      function () { shop.gridTally = {}; }],
+  ];
+  for (const [cause, on, off] of switches) {
+    on();
+    check(keysOf(town, shop).includes(cause), `${cause} fires from its state (got ${keysOf(town, shop).join(', ')})`);
+    off();
+    check(!keysOf(town, shop).includes(cause), `${cause} doesn't fire once its state is gone (got ${keysOf(town, shop).join(', ')})`);
+  }
+  // losing money needs losingDays open: a day-old loss is "opened today", not yet "losing money"
+  shop.profitEMA = -12;
+  shop.days = C.checkInsInDays(C.SETTINGS.status.losingDays) - 1;
+  check(!keysOf(town, shop).includes('losingMoney'), 'losing money waits until the business has been open losingDays');
+  makeHealthy(town, shop);
+
+  // few customers needs staff and inputs: short of inputs is the cause then, not few customers
+  line.util = 0.1;
+  line.inputShort = true;
+  check(!keysOf(town, shop).includes('fewCustomers'), 'few customers doesn\'t fire while short of inputs');
+  makeHealthy(town, shop);
+
+  // no staff
+  const staff = C.staffOf(town, shop);
+  for (const person of staff) person.job = null;
+  check(keysOf(town, shop)[0] === 'noStaff', `no staff fires when nobody is employed (got ${keysOf(town, shop).join(', ')})`);
+  check(!keysOf(town, shop).includes('staffSlow'), 'with no staff, no "staff slow"');
+}
+
+/**
+ * Rule: the causes come in priority order. No staff and no water shows water first; cut off comes before everything
+ * but closed; selling out is listed last and is never the main cause.
+ *
+ * @returns {void}
+ */
+function checkPriority() {
+  const town = riverside();
+  const shop = staffedBusiness(town, 'grocery');
+  makeHealthy(town, shop);
+  shop.lines[0].unmetEMA = 20;
+  shop.lines[0].capEMA = 30;
+  check(C.mainCause(C.causesOf(town, shop)) === null, 'selling out alone is not a main cause: the building runs well');
+  shop.gridTally = { water: { today: tally({ asked: 8, refused: 8 }), yesterday: tally({}) } };
+  for (const person of C.staffOf(town, shop)) person.job = null;
+  const keys = keysOf(town, shop);
+  check(keys[0] === 'waterShort' && keys.indexOf('noStaff') > 0, `no staff and no water shows water first (got ${keys.join(', ')})`);
+  check(keys[keys.length - 1] === 'sellingOut', `selling out is listed last (got ${keys.join(', ')})`);
+  for (let index = 1; index < keys.length; index++) {
+    check(C.CAUSE_ORDER.indexOf(keys[index - 1]) < C.CAUSE_ORDER.indexOf(keys[index]), `causes in priority order (${keys.join(', ')})`);
+  }
+  const diner = C.businesses(town).find(business => business.type === 'diner' && business.open);
+  C.removeRoad(town, 53, 60);
+  C.removeRoad(town, 54, 60);
+  check(keysOf(town, diner)[0] === 'cutOff', `a cut-off business shows cut off first (got ${keysOf(town, diner).join(', ')})`);
+  check(C.causeText(C.causesOf(town, diner)[0]).startsWith('Cut off'), 'and says so');
+}
+
+/**
+ * Rule: "few customers" reads the smoothed share busy, so a café that is busy by day doesn't show it at night, when it
+ * sells nothing.
+ *
+ * @returns {void}
+ */
+function checkCafeAtNight() {
+  const town = riverside();
+  const cafe = C.businesses(town).find(business => business.type === 'cafe' && business.open
+    && business.lines.some(line => line.util != null && line.util >= C.SETTINGS.status.fewCustomersBelow + 0.1));
+  if (!cafe) {
+    check(false, 'Riverside should have a busy café after 10 days');
+    return;
+  }
+  // run until a check-in between midnight and 06:00 has been reviewed, when nobody buys coffee
+  let tries = 0;
+  do {
+    C.runRound(town);
+    tries++;
+  } while (C.checkInOfDay(town.round) !== 0 && tries < 8);
+  check(C.checkInOfDay(town.round) === 0, 'reached the night check-in');
+  check(cafe.open && !keysOf(town, cafe).includes('fewCustomers'), `a busy café doesn't show few customers at night (got ${keysOf(town, cafe).join(', ')})`);
+}
+
+/**
+ * Rule: a home's causes come from its households: power or water short, couldn't pay, out of work; an owner living
+ * off a business isn't out of work.
+ *
+ * @returns {void}
+ */
+function checkHomeCauses() {
+  const town = riverside();
+  const home = C.residences(town).find(candidate => C.residentsOf(town, candidate).length === 1
+    && !C.isOwner(town, C.residentsOf(town, candidate)[0]));
+  const household = C.residentsOf(town, home)[0];
+  household.gridTally = {};
+  household.unempRounds = 0;
+  check(keysOf(town, home).length === 0, `a home whose household is fine has no causes (got ${keysOf(town, home).join(', ')})`);
+  household.gridTally = { power: { today: tally({ asked: 6, refused: 6 }), yesterday: tally({}) } };
+  check(keysOf(town, home).includes('powerShort'), 'a home whose household went without power shows power short');
+  check(C.householdCauses(town, household).some(found => found.cause === 'powerShort'), 'and so does the household');
+  household.gridTally = { water: { today: tally({ asked: 6, cantPay: 6 }), yesterday: tally({}) } };
+  check(keysOf(town, home).includes('cantAfford') && !keysOf(town, home).includes('waterShort'),
+    `a household that couldn't pay shows can't afford, not water short (got ${keysOf(town, home).join(', ')})`);
+  household.gridTally = {};
+  const days = C.SETTINGS.status.outOfWorkDays;
+  household.unempRounds = C.checkInsInDays(days) - 1;
+  check(!keysOf(town, home).includes('outOfWork'), `out of work waits ${days} days`);
+  household.unempRounds = C.checkInsInDays(days);
+  check(keysOf(town, home).includes('outOfWork'), `a household with nobody working for ${days} days is out of work`);
+}
+
+/**
+ * Rule: a transformer with no operators shows no staff; one cut off from the road out shows cut off; one bringing power
+ * shows nothing.
+ *
+ * @returns {void}
+ */
+function checkTransformerCauses() {
+  const town = C.createTown(5, 'empty');
+  for (let x = 40; x < 64; x++) C.buildRoad(town, x, 60);
+  const first = C.addTransformer(town, 50, 58);
+  check(keysOf(town, first).length === 0, `the first transformer needs no staff and brings power (got ${keysOf(town, first).join(', ')})`);
+  const second = C.addTransformer(town, 56, 58);
+  check(second.jobs > 0 && keysOf(town, second)[0] === 'noStaff', `a later transformer with no operators shows no staff (got ${keysOf(town, second).join(', ')})`);
+  check(/operator/.test(C.causeText(C.causesOf(town, second)[0])), 'and names its operators');
+}
+
+/**
+ * Explanation tests: each sentence names the town's own figures.
+ *
+ * @returns {void}
+ */
+function checkSentences() {
+  const town = riverside();
+  for (const building of C.buildings(town).concat(C.transformers(town))) {
+    for (const found of C.causesOf(town, building)) {
+      const text = C.causeText(found);
+      check(typeof text === 'string' && text.length > 4 && !/undefined|NaN|null/.test(text), `${building.name}: a plain sentence (${text})`);
+      check(!/check-in|wellbeing/i.test(text), `${building.name}: no "check-in" or "wellbeing" (${text})`);
+      if (found.cause === 'losingMoney') {
+        const named = Number(text.match(/^Losing \$([\d,]+) a day/)[1].replace(/,/g, ''));
+        check(Math.abs(named + building.profitEMA) < 1, `${building.name}: the loss it names is its average loss`);
+      }
+      if (found.cause === 'closed') {
+        check(text.startsWith('Closed'), `${building.name}: a closed business gives its closing reason`);
+      }
+      if (found.cause === 'fewCustomers') {
+        const line = building.lines.find(candidate => candidate.profile.label === found.numbers.line);
+        check(Math.abs(found.numbers.sold - line.servedEMA) < 1e-9 && Math.abs(found.numbers.couldMake - line.capEMA) < 1e-9,
+          `${building.name}: the sales and capacity it names are its averages`);
+      }
+    }
+  }
+  // power and water in kWh and litres, never a percentage
+  const shop = staffedBusiness(town, 'grocery');
+  makeHealthy(town, shop);
+  shop.gridTally = { power: { today: tally({ asked: 10, refused: 4, local: 6 }), yesterday: tally({}) } };
+  const power = C.causeText(C.causesOf(town, shop).find(found => found.cause === 'powerShort'));
+  check(/4 kWh of the 10 kWh/.test(power) && !/%/.test(power), `power short is in kWh, not a percentage (${power})`);
+  shop.gridTally = { water: { today: tally({ asked: 10, ranOut: 3, local: 7 }), yesterday: tally({}) } };
+  const water = C.causeText(C.causesOf(town, shop).find(found => found.cause === 'waterShort'));
+  check(/300 L of the 1,000 L/.test(water) && /sold out/.test(water), `water short is in litres and says the works sold out (${water})`);
+}
+
+/**
+ * Explanation test: "power short" names the grid when it has no supply at all.
+ *
+ * @returns {void}
+ */
+function checkNoSupplyNamesGrid() {
+  const town = C.createTown(5, 'riverside');
+  for (let y = 0; y < town.map.height; y++) {
+    for (let x = 0; x < town.map.width; x++) {
+      if (C.hasPylon(town.map, x, y)) C.setPylon(town.map, x, y, false);
+    }
+  }
+  C.runRounds(town, 4);
+  const home = C.residences(town).find(candidate => C.residentsOf(town, candidate).length
+    && C.supplyADay(town, 'power', C.gridKeyOf(town, 'power', candidate.id)) === 0);
+  if (!home) {
+    check(false, 'without its pylons some Riverside home should be on a grid with no supply');
+    return;
+  }
+  const short = C.causesOf(town, home).find(found => found.cause === 'powerShort');
+  const number = Number(C.gridKeyOf(town, 'power', home.id).slice(1)) + 1;
+  check(Boolean(short) && short.numbers.noSupply, 'a home on a grid with no supply shows power short, with no supply');
+  check(short && C.causeText(short).startsWith(`No power: grid ${number} has no supply`), `it names its grid (${short && C.causeText(short)})`);
+}
+
+/**
+ * Rule (production, stage 3f): a line whose inputs can't cover what its staff could make and it planned is short of
+ * inputs; with its store full, it isn't.
+ *
+ * @returns {void}
+ */
+function checkInputShort() {
+  const town = riverside();
+  const shop = staffedBusiness(town, 'grocery');
+  const line = shop.lines[0];
+  C.planCapacity(town, line);
+  C.planOutput(line);
+  line.plan = Math.max(line.plan, 2);
+  line.inputStock = {};
+  C.planCapacity(town, line);
+  if (line.capWork < 1) {
+    line.capWork = 2;
+    line.capT = 2;
+  }
+  C.makeOutput(town, line);
+  check(line.inputShort === true, 'a grocery with an empty store is short of inputs');
+  check(C.scarcestInput(line) === 'produce', `its scarcest input is produce (got ${C.scarcestInput(line)})`);
+}
+
+/**
+ * Rule (the card's bars, stage 3f): a line keeps what it made and sold in each of its last STEPS_KEPT steps, oldest
+ * first, and the sold figures add up to the day's.
+ *
+ * @returns {void}
+ */
+function checkStepRecord() {
+  const town = riverside();
+  // run to the end of a day, so yesterday's totals are the last 4 steps
+  while (C.checkInOfDay(town.round) !== C.checkInsPerDay() - 1) C.runRound(town);
+  C.runRound(town);
+  const shop = staffedBusiness(town, 'grocery');
+  const line = shop.lines[0];
+  // the day's last step is folded at the first review of the next day
+  check(Array.isArray(line.steps) && line.steps.length === C.STEPS_KEPT, `a line keeps its last ${C.STEPS_KEPT} steps`);
+  let sold = 0;
+  for (const step of line.steps) sold += step.sold;
+  check(Math.abs(sold - line.lastRound.servedT) < 1e-9, `its steps' sales add up to yesterday's (${sold} against ${line.lastRound.servedT})`);
+  for (let index = 1; index < line.steps.length; index++) {
+    check(line.steps[index].round === line.steps[index - 1].round + 1, 'one step per check-in, in order');
+  }
+}
+
+checkBusinessCauses();
+checkPriority();
+checkCafeAtNight();
+checkHomeCauses();
+checkTransformerCauses();
+checkSentences();
+checkNoSupplyNamesGrid();
+checkInputShort();
+checkStepRecord();
+
+if (failures) {
+  console.log(`${failures} status checks failed`);
+  process.exit(1);
+}
+console.log('OK: each cause fires from its own state and not otherwise, in priority order (water before no staff; selling out last and never the main cause); a café busy by day shows no "few customers" at night; homes, households and transformers have their own causes; every sentence names the town\'s figures, power in kWh and water in litres, and a grid with no supply by its number; a line short of inputs says so, and keeps its last steps.');

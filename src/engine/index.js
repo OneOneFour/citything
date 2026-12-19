@@ -53,6 +53,8 @@ export * from './world/zones.js';
 export * from './world/draft.js';
 export * from './world/roadgraph.js';
 
+export * from './status.js';
+
 export * from './traffic/demand.js';
 export * from './traffic/trucks.js';
 export * from './traffic/trips.js';

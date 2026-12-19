@@ -5,7 +5,7 @@
 
 import { BUSINESS_TYPES, CIVIC_TYPES, HOME_TYPES } from '../core/config.js';
 import { businesses, cachedQuery, residences } from '../core/queries.js';
-import { addZoneLayer, paintZone, wholeLotInZone, zoneCode } from './zones.js';
+import { addWireLayer, addZoneLayer, paintZone, takeUpWire, wholeLotInZone, wireLot, zoneCode } from './zones.js';
 
 /**
  * The town's map, made by createMap() from the town's "map" in town.jsonc.
@@ -247,7 +247,8 @@ export function countRoadTiles(map) {
 }
 
 /**
- * Lays a road on a tile (see addRoadProblem) and has the road graph rebuilt around it.
+ * Lays a road on a tile (see addRoadProblem) and has the road graph rebuilt around it. A wire left in the ground there is
+ * taken up (zones.js).
  *
  * @param {Town} town - the simulation state
  * @param {number} x - the tile's column
@@ -261,6 +262,9 @@ export function buildRoad(town, x, y) {
     throw new Error(`No road at [${x}, ${y}]: ${problem}`);
   }
   town.map.tiles[y * town.map.width + x] = TILES.road;
+  if (takeUpWire(town.map, x, y)) {
+    layoutChanged(town.map);
+  }
   roadsChanged(town.map, [{ x, y }]);
 }
 
@@ -314,6 +318,7 @@ export function createMap(mapConfig, where) {
     layoutVersion: 0,
   };
   addZoneLayer(map);
+  addWireLayer(map);
   for (const rectangle of mapConfig.water || []) {
     paintRectangle(map, rectangle, TILES.water, `${where}, map water`);
   }
@@ -513,7 +518,9 @@ export function placeBuilding(town, node, left, top) {
 }
 
 /**
- * Frees a building's lot in the lookup grid, for a business that has gone for good. It keeps node.lot, for the record.
+ * Frees a building's lot in the lookup grid, for a business that has gone for good or a building demolished. It keeps
+ * node.lot, for the record. The wires stay: the lot is marked in map.wires (zones.js wireLot), so it keeps carrying power
+ * cover while its tiles are zoned.
  *
  * @param {Town} town - the simulation state
  * @param {Business|Home} node - the building
@@ -532,6 +539,8 @@ export function clearLot(town, node) {
       }
     }
   }
+  // the wires stay in the ground: the lot carries power cover while it is still zoned (stage 3f)
+  wireLot(town.map, lot);
   layoutChanged(town.map);
 }
 

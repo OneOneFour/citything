@@ -3,7 +3,8 @@
 //      exporting pays and the gateway's trucks have room; a service's allowance only at the day's end), stocks kept
 //      within their caps overnight (at the day's end), and the check-in folded into
 //      the averages, per day (inputs bought and not yet used count as stock, not as a cost); a day's tallies become
-//      yesterday's (line.lastRound) when its last check-in is folded;
+//      yesterday's (line.lastRound) when its last check-in is folded; what each line made and sold since its last review
+//      joins its record of recent steps (line.steps, for the card's bars);
 //   2. pay the property tax on its building (treasury.js); set each line's price and wage (one rule each);
 //   3. hire or lay off; pause or resume a line;
 //   4. buy inputs for the coming check-in (its plan, plus a top-up to its stock target);
@@ -17,7 +18,7 @@ import { chanceThisCheckIn, checkInOfDay, checkInsPerDay } from '../core/time.js
 import { staffOf } from '../core/queries.js';
 import { pay, updateAverages } from '../core/ledger.js';
 import { setPrice } from './pricing.js';
-import { considerClosing, decideStaff, runningCostPerDay, setWage, statusOf } from './business.js';
+import { considerClosing, decideStaff, runningCostPerDay, setWage } from './business.js';
 import {
   billMeters, buyInputs, exportLeftover, makeOutput, planCapacity, planOutput, trimStocks,
 } from './production.js';
@@ -33,6 +34,9 @@ const DAY_LAST_FIELDS = [
   'offered', 'capT', 'capDay', 'speed', 'eff', 'qualityF', 'limitBy', 'atCap', 'supplyShare', 'ingredientFactors',
   'onSaleStart', 'staffCap', 'workers',
 ];
+// how many of a line's recent steps (from one review to the next: 6 hours) its record keeps, for the card's bars
+// (stage 3f; stage 3h makes them hourly)
+export const STEPS_KEPT = 4;
 
 /**
  * A business's review for the round (see the top of this file).
@@ -69,9 +73,11 @@ export function reviewBusiness(town, business) {
     updateAverages(town, business);
     for (const line of business.lines) {
       addToDayTally(line, endOfDay);
+      noteStep(line, business.lastReviewRound ?? town.round - 1);
     }
   }
   business.reviewed = true;
+  business.lastReviewRound = town.round;
   for (const line of business.lines) {
     line.servedT = 0;
     line.unmetT = 0;
@@ -130,8 +136,23 @@ export function reviewBusiness(town, business) {
     pay(town, business.id, business.owner, paid, 'dividends');
   }
   considerClosing(town, business);
-  for (const line of business.lines) {
-    line.status = statusOf(town, line, staffOf(town, line));
+}
+
+/**
+ * Adds what a line made and sold since its last review to its record of recent steps (line.steps, oldest first; the
+ * last STEPS_KEPT kept): the check-in that step began in, units made and units sold (exports included).
+ *
+ * @param {ProductionLine} line - the line
+ * @param {number} round - the check-in its last review was in
+ * @returns {void}
+ */
+function noteStep(line, round) {
+  if (!line.steps) {
+    line.steps = [];
+  }
+  line.steps.push({ round, made: line.made || 0, sold: line.servedT || 0 });
+  while (line.steps.length > STEPS_KEPT) {
+    line.steps.shift();
   }
 }
 

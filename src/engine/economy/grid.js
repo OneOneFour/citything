@@ -18,7 +18,13 @@
 // Every ask is COUNTED on the home or business that asked (node.gridTally[good], today's and yesterday's): units asked,
 // refused (its grid was short), bought from local plants, imported, ran out (granted, but the plants had sold out and
 // the transformers' allowance was used up), couldn't pay (a household short of cash), and what it paid. gridReport adds
-// them up by grid, for the page.
+// them up by grid, for the page. Each grid's units delivered and gone short are also counted for the check-in now
+// running and the last one (town.grid.step, stage 3f), for the page's kW and litres an hour until stage 3h's hourly
+// clock.
+//
+// A GRID THAT LOSES ITS SUPPLY IS NEVER SILENT (stage 3f, owner 19 Dec 2026): whenever the shares are worked out, the
+// homes and open businesses on a grid with no supply that were on a supplied grid the last time get a news line ("Grid
+// 2 lost its power: 14 homes and 3 businesses are cut off from supply").
 //
 // TRANSFORMERS are civic buildings the town owns (config/buildings/transformer.jsonc). The first is cheap, small and
 // needs no staff; later ones cost more, on a rising scale, and need operators, town jobs paid from the town fund. A
@@ -43,22 +49,32 @@ export const NO_GRID = 'none';
 
 /**
  * The town's grid record (plain data on the town): each grid's share of each utility now (shares[good][key]), the
- * town-wide share and asks (for a quick look), and how many transformers have been built.
+ * town-wide share and asks (for a quick look), how many transformers have been built, each grid's units delivered and
+ * gone short in the check-in now running and the last (step.now and step.last: [good][key] = {got, short}), and the
+ * homes and businesses on a supplied power grid when the shares were last worked out (supplied, ids; null before the
+ * first time).
  *
  * @param {Town} town - the simulation state
  * @returns {{shares: Object<string, Object<string, number>>, share: Object<string, number>,
  *   askedToday: Object<string, number>, askedYesterday: Object<string, number>, usedToday: number,
- *   transformersBuilt: number, sharesVersion: number}} the record
+ *   transformersBuilt: number, sharesVersion: number, step: {now: object, last: object}, supplied: (Array<string>|null)}}
+ *   the record
  */
 export function gridOf(town) {
   if (!town.grid) {
-    town.grid = { shares: {}, share: {}, askedToday: {}, askedYesterday: {}, usedToday: 0, transformersBuilt: 0, sharesVersion: -1 };
+    town.grid = {
+      shares: {}, share: {}, askedToday: {}, askedYesterday: {}, usedToday: 0, transformersBuilt: 0, sharesVersion: -1,
+      step: { now: emptyStep(), last: emptyStep() }, supplied: null,
+    };
     for (const good of UTILITIES) {
       town.grid.shares[good] = {};
       town.grid.share[good] = 0;
       town.grid.askedToday[good] = 0;
       town.grid.askedYesterday[good] = 0;
     }
+  }
+  if (!town.grid.step) {
+    town.grid.step = { now: emptyStep(), last: emptyStep() };
   }
   if (!town.grid.shares) {
     town.grid.shares = {};
@@ -68,6 +84,51 @@ export function gridOf(town) {
     town.grid.sharesVersion = -1;
   }
   return town.grid;
+}
+
+/**
+ * An empty count of each grid's units delivered and gone short in a check-in, by utility: {power: {}, water: {}}.
+ *
+ * @returns {Object<string, Object<string, {got: number, short: number}>>} the count
+ */
+function emptyStep() {
+  const step = {};
+  for (const good of UTILITIES) {
+    step[good] = {};
+  }
+  return step;
+}
+
+/**
+ * Adds to a grid's count for the check-in now running (town.grid.step.now).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @param {string} id - who asked or bought (a household, a business or a line)
+ * @param {number} got - units delivered
+ * @param {number} short - units gone short (refused, or granted but run out)
+ * @returns {void}
+ */
+function countStep(town, good, id, got, short) {
+  const step = gridOf(town).step.now;
+  const key = gridKeyOf(town, good, id);
+  if (!step[good][key]) {
+    step[good][key] = { got: 0, short: 0 };
+  }
+  step[good][key].got += got;
+  step[good][key].short += short;
+}
+
+/**
+ * The start of a check-in on the grid (round.js): the count of the one just ended becomes the last.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {void}
+ */
+export function startGridStep(town) {
+  const grid = gridOf(town);
+  grid.step.last = grid.step.now;
+  grid.step.now = emptyStep();
 }
 
 /**
@@ -294,7 +355,9 @@ export function countPurchase(town, buyerId, good, result) {
   tally.imported += result.imported;
   tally.cantPay += result.cantPay;
   tally.cost += result.cost;
-  tally.ranOut += Math.max(0, result.wanted - result.local - result.imported - result.cantPay);
+  const ranOut = Math.max(0, result.wanted - result.local - result.imported - result.cantPay);
+  tally.ranOut += ranOut;
+  countStep(town, good, buyerId, result.local + result.imported, ranOut);
 }
 
 /**
@@ -332,11 +395,22 @@ export function startGridDay(town) {
 export function refreshGridShare(town) {
   const grid = gridOf(town);
   const asked = {};
+  // the homes and open businesses on each power grid, for the news when one loses its supply
+  const onGrid = {};
   for (const good of UTILITIES) {
     asked[good] = { yesterday: {}, today: {} };
   }
   for (const node of town.nodes) {
-    if (!node.gridTally || node.gone) continue;
+    if (node.gone) continue;
+    const standing = node.lot && (node.kind === 'residence' || (node.kind === 'firm' && node.open));
+    if (standing) {
+      const key = gridKeyOf(town, 'power', node.id);
+      if (!onGrid[key]) {
+        onGrid[key] = [];
+      }
+      onGrid[key].push(node);
+    }
+    if (!node.gridTally) continue;
     for (const good of UTILITIES) {
       const tally = node.gridTally[good];
       if (!tally) continue;
@@ -378,8 +452,79 @@ export function refreshGridShare(town) {
     grid.share[good] = shareOf(totalSupply, totalAsked);
     grid.askedYesterday[good] = totalYesterday;
     grid.askedToday[good] = totalToday;
+    if (good === 'power') {
+      noteSupplyLost(town, onGrid, supply);
+    }
   }
   grid.sharesVersion = town.map ? (town.map.layoutVersion || 0) : 0;
+}
+
+/**
+ * The news when a power grid loses its supply (a split, or its last plant or transformer gone or unable to supply):
+ * the homes and open businesses now on a grid with no supply that were on a supplied grid the last time the shares
+ * were worked out, one line for each such grid. Keeps who is on a supplied grid now, for next time.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Object<string, Array<object>>} onGrid - the homes and open businesses on each power grid, by its key
+ * @param {Object<string, number>} supply - what each power grid could supply in a day, by its key
+ * @returns {void}
+ */
+function noteSupplyLost(town, onGrid, supply) {
+  const grid = gridOf(town);
+  const before = new Set(grid.supplied || []);
+  const now = [];
+  for (const key in onGrid) {
+    const supplied = key !== NO_GRID && (supply[key] || 0) > 0;
+    if (supplied) {
+      for (const node of onGrid[key]) {
+        now.push(node.id);
+      }
+      continue;
+    }
+    if (grid.supplied === null || key === NO_GRID) {
+      continue;
+    }
+    const lost = onGrid[key].filter(node => before.has(node.id));
+    if (lost.length) {
+      log(town, `Grid ${Number(key.slice(1)) + 1} lost its power: ${buildingCountText(onGrid[key])} cut off from ` +
+        'supply. Lay pylons to a powered grid, or build a transformer.', 'bad');
+    }
+  }
+  grid.supplied = now;
+}
+
+/**
+ * Homes and businesses counted in words, with the verb that follows: "14 homes and 3 businesses are", "1 home is".
+ *
+ * @param {Array<object>} nodes - homes and businesses
+ * @returns {string} the text
+ */
+export function buildingCountText(nodes) {
+  let homes = 0;
+  let firms = 0;
+  for (const node of nodes) {
+    if (node.kind === 'residence') {
+      homes++;
+    } else {
+      firms++;
+    }
+  }
+  const parts = [];
+  if (homes === 1) {
+    parts.push('1 home');
+  } else if (homes > 1) {
+    parts.push(`${homes} homes`);
+  }
+  if (firms === 1) {
+    parts.push('1 business');
+  } else if (firms > 1) {
+    parts.push(`${firms} businesses`);
+  }
+  let verb = 'are';
+  if (homes + firms === 1) {
+    verb = 'is';
+  }
+  return `${parts.join(' and ')} ${verb}`;
 }
 
 /**
@@ -449,6 +594,7 @@ export function askGrid(town, good, units, askerId) {
     if (tally) {
       tally.refused += units;
     }
+    countStep(town, good, askerId, 0, units);
     turnedAwayLocally(town, good, units, gridKeyOf(town, good, askerId));
   }
   return granted;

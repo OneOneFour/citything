@@ -3,6 +3,11 @@
 // building's whole lot must lie on tiles of its own zone (each building file names its "zone"). Zones are kept beside
 // the tile codes in the map, one small number per tile (map.zones), and a zone stays on its tile whatever is built
 // there, so a road laid over zoned land and later removed gives the zone back.
+//
+// THE WIRES STAY (stage 3f, owner 19 Dec 2026). When a building closes for good or is demolished, the wires stay in the
+// ground: its lot is marked in map.wires (one flag a tile), and a wired tile that is still zoned carries power cover
+// like a building (world/coverage.js), so a closure alone can't split a grid. Unzoning the tile, or laying a road on
+// it, takes its wire up.
 
 /** The zones, as the small whole numbers stored in town.map.zones. */
 export const ZONES = { none: 0, residential: 1, commercial: 2, industrial: 3, agricultural: 4 };
@@ -44,6 +49,62 @@ export function addZoneLayer(map) {
 }
 
 /**
+ * Gives a map its wire layer, no tile wired, if it has none yet.
+ *
+ * @param {TownMap} map - the town's map
+ * @returns {void}
+ */
+export function addWireLayer(map) {
+  if (!map.wires) {
+    map.wires = new Uint8Array(map.width * map.height);
+  }
+}
+
+/**
+ * Marks every tile of a lot as wired: the wires of a building that has gone stay in the ground.
+ *
+ * @param {TownMap} map - the map (the town's, or a draft's copy)
+ * @param {{x: number, y: number, w: number, h: number}} lot - the lot
+ * @returns {void}
+ */
+export function wireLot(map, lot) {
+  addWireLayer(map);
+  for (let y = lot.y; y < lot.y + lot.h; y++) {
+    for (let x = lot.x; x < lot.x + lot.w; x++) {
+      map.wires[y * map.width + x] = 1;
+    }
+  }
+}
+
+/**
+ * Takes up a tile's wire, if it has one.
+ *
+ * @param {TownMap} map - the map
+ * @param {number} x - the tile's column
+ * @param {number} y - the tile's row
+ * @returns {boolean} true if there was one (the power grids must then be worked out again)
+ */
+export function takeUpWire(map, x, y) {
+  const index = y * map.width + x;
+  if (!map.wires || map.wires[index] !== 1) {
+    return false;
+  }
+  map.wires[index] = 0;
+  return true;
+}
+
+/**
+ * Whether a tile carries power cover from wires left in the ground: wired and still zoned.
+ *
+ * @param {TownMap} map - the map
+ * @param {number} index - the tile's index (y × width + x)
+ * @returns {boolean} true if it does
+ */
+export function carriesWire(map, index) {
+  return Boolean(map.wires && map.wires[index] === 1 && map.zones[index] !== ZONES.none);
+}
+
+/**
  * The zone of a tile, as its name. Off the map is 'none'.
  *
  * @param {TownMap} map - the town's map
@@ -59,7 +120,8 @@ export function zoneAt(map, x, y) {
 }
 
 /**
- * Paints one tile a zone (or clears it, with 'none').
+ * Paints one tile a zone (or clears it, with 'none'). Clearing a tile's zone takes up its wire, if it has one, and then
+ * notes that the map's layout changed (as space.js layoutChanged does), so the power grids are worked out again.
  *
  * @param {TownMap} map - the town's map
  * @param {number} x - the tile's column
@@ -77,6 +139,9 @@ export function setZone(map, x, y, name) {
     return false;
   }
   map.zones[index] = code;
+  if (code === ZONES.none && takeUpWire(map, x, y)) {
+    map.layoutVersion = (map.layoutVersion || 0) + 1;
+  }
   return true;
 }
 
