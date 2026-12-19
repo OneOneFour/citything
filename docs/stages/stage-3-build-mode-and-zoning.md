@@ -127,3 +127,16 @@ Don't ask these again; build them.
 ## Hand-off
 
 At the end, add below this line: what was built, anything left undone, a "Found along the way" list, and how to play-test.
+
+### Owner's answers (19 Dec 2026)
+
+The questions were asked with every amount per day (since stage 2b a "round" is a check-in, 4 a day).
+
+1. **Homes:** developers build by themselves when homes are short (every home full and jobs open), the home type chosen by the free zoned land it fits, paid by a local investor with enough savings or otherwise an outside one. "Build homes" moves to the debug panel.
+2. **The empty start: demand decides.** The player zones commercial land, where groceries and cafés can open, and industrial and agricultural land for export jobs. What opens is decided by a demand figure per kind of business, gauged from the needs, goods and services people want and can't get, counting the households the open jobs will draw as well as those already here. An early town shows high grocery demand. A kind opens on a free lot of its zone when its demand would pay for its lines. The "What the town wants" panel shows the same figures.
+3. **Costs and tax:** roads only. $100 a tile to build, $0.50 a tile a day to keep up, both paid to the outside world. Zoning is free. Demolishing costs the building's value, paid to its owner. Property tax 0.1% of value a day (a Standard house worth $1,400 pays $1.40 a day); the player sets the rate. An outside-owned building pays from its own balance, which may go below zero.
+4. **Starting money:** a fixed $20,000. While the fund is below zero no draft can be committed; upkeep and tax carry on.
+5. **"Open a business"** moves to the debug panel.
+6. **Build mode pauses the town.**
+7. **Nothing to aim at** until stage 10's milestones (no size names).
+8. **Zoning is a live tool, not part of build mode** (owner, said while the stage started). Painting or clearing a zone takes effect at once while the town runs, is never drafted, and costs nothing. Build mode drafts what costs money: roads and demolition. So the draft's kinds are: add a road tile, remove a road tile, demolish a building.
