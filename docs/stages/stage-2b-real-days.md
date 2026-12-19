@@ -250,3 +250,77 @@ These differ from the design above; each was the simplest way to do what it aske
 ## Hand-off
 
 At the end, add below this line: the owner's answers, what was built, anything left undone, a "Found along the way" list, and how to play-test.
+
+### What was built
+
+- **`core/time.js`** holds the time rules:
+  - check-ins a day (4, every 6 street hours) and the share of a day each does;
+  - the day and check-in of a round;
+  - daily chances, steps and periods converted to check-ins;
+  - the due rule;
+  - the first round lined up with the clock (round 1 is 06:00 of day 0).
+- **Config in days:** every key that counted rounds now counts hours or days, and every chance is per day. `openingCost` is gone from the building files, `"per": "round"` needs are `"per": "day"`, a worker-round is a worker-day, and gateways have `trucksPerDay`.
+- **Households:**
+  - money moves a quarter of the day at a time (wages, rent, banking);
+  - power, water and wants are bought as whole units as they fall due, with a share of a need handed out from its base need's units;
+  - the budget is set at each check-in;
+  - needs are judged over the last day;
+  - chances are converted from per day;
+  - trip rows are written from the day's purchases.
+- **Businesses:**
+  - storable goods: a quarter of the day's capacity at each check-in;
+  - services: a day's allowance, with selling out recorded per day;
+  - meters carry the part of a unit to the next bill;
+  - money in days: an opening stake of 2 days of running costs, a 5-day reserve before dividends, and the closing rule (money = cash and inputs held);
+  - wage periods in hours, and the price step per day;
+  - a service's leftover allowance is exported, and stores are trimmed to their caps, only at the day's end.
+- **The outside world:** trucks are a day's allowance, haulage is billed by the share of a truckload, and world drift is per check-in.
+- **The street:** the clock always moves with the economy (Very fast too), and starting households' commutes are in the trip table from the start, so the page opens at 06:00 with people walking.
+- **The page** (a subagent, reviewed):
+  - "Day N · hh:mm";
+  - every figure per day, with yesterday's ledgers from the day's totals;
+  - waits in hours and days;
+  - sold-out lines;
+  - Finances show the stake, the reserve and how close the business is to closing;
+  - "How it works" is rewritten;
+  - the smoke test fails on any visible "round".
+- **Fixed along the way, both affecting stage 2 too:**
+  - building a town drew attitudes from every resident for each new household (the guard tested round 0);
+  - a household moving was briefly indexed in a neighbour's unit, which rebuilt the town's whole index of who lives where on every move.
+- **Tests:** suites moved to days, plus a due-rule test in `tests/units.js`. The closing rule test covers money with cash, money in inputs, being too new, and making money. The fingerprint baseline was reset (behaviour changed on purpose). `tests/report.js` counts days.
+
+### Done when: the figures
+
+- `npm test` (16 suites) and `npm run smoke` pass. The smoke test sees "Day 1 · 23:51 → Day 2 · 00:11", 24 card tabs render clean, and no visible "round" on any tab.
+- **One day:** the top bar shows "Day N · hh:mm" from the street clock. The economy's day equals the clock's at every check-in, Very fast included (`tests/street.js`).
+- **Amounts per day:** a wage, rent or price on a card is the config's daily figure. Over 300 days the due rule's units add up to the daily rates to within one unit, and every day is within one unit of its rate (`tests/units.js`). Money is conserved (invariants, scenarios).
+- **Closing (a one-seed play-through pair, run by hand, not yet in `npm test`):** a café opened where nobody can reach it closed after 5¾ days (seed 5) and 5½ days (seed 9): "Closed: lost $56 a day on average over the last 2 days, and ran out of money". The same café in the middle of town was open after 20 days on both seeds. That is a little over the 5 days asked for: a café with no customers lays off its staff and burns its stake slowly.
+- **A good business survives a bad patch:** Riverside's grocery, cut off from its customers for 2 days, went from $3,936 to $2,554 in cash, stayed open, and was back to $534 a day profit 5 days later.
+- **Headless = street:** the fingerprints match for 60 check-ins on two seeds.
+- **Scale:** at 5,000 people a street minute takes 1.2 ms on average and about 30 ms at worst (gate: under 80). Reviews cost 0.11 ms each at 5,000 people and 1.45 times as much at 20,000 as at 1,000 (stage 1's limits: 0.3 ms and 1.5×).
+- **How long businesses last:** over 30 days in Riverside and Millbrook (seeds 1–3), the businesses that closed had been open 4–30 days (median about 8). A hopeless one goes in 4–6.
+
+### Found along the way (not built)
+
+1. **Too many small businesses in Riverside:** 14–19 open for about 41 people at times, many of them cafés. The entry chances keep stage 1's pace per day, and businesses close more slowly than they open. Options: lower the entry chances; open a new one only after the kind has sold out for a day or two; or leave it for stage 3's zoning to limit.
+2. **Millbrook's wage slide** (stage 1's open problem) still happens: the median wage falls from $72 to about $5 by day 61, because the road out's 8 trucks a day can't carry its exports.
+3. **New shops buy far more stock than their stake.** The Corner shop opened with $390 and bought about $1,400 of produce on its first day. It doesn't close for it (inputs held count as money), but its cash sits deep below zero. A stake that covers a first fill of its stores, or buying only what cash allows, would be tidier.
+4. **Power Co. sells out by midday** and turns away about 130 units a day with one worker. The town buys the rest from the network at a premium. The utility hiring rule hires only while it isn't losing money.
+5. **Wants have no time of day.** They fall due across the 4 check-ins whatever the hour (the design said meal windows). The streets still show trips at sensible times.
+6. **Very fast is very fast:** about 70 days a real second in Riverside. A cap (say 1 day a second) may be kinder.
+7. **No dinner trips** (question 4, unanswered).
+8. The config key `economy.roundStreetMinutes` still says "round" (the Numbers page relabels it).
+9. A café opened by itself once paid wages with a day capacity of 0 (seen once on the page; not looked into).
+10. A tiny haulage payment shows as "−$0" in ledgers.
+
+### How to play-test
+
+This stage is on branch `stage-2b`, in its own folder, so `stage-2` stays playable in `tiny-town`.
+
+1. `cd ../tiny-town-stage-2b && npm run build`, then open `city-game-exp.html` from that folder. Riverside opens at **Day 1 · 06:00**, with workers already walking.
+2. **One day:** the clock and the day go together. Watch midnight: "Day 1 → Day 2". At 1× a day takes 24 real minutes; the town takes stock every 6 minutes (every 2 at 3×).
+3. **Amounts are per day:** click a worker's household or a business. "$96 a day" means a day of the clock you're watching. "Yesterday" is the last whole day; before the first midnight the cards say there isn't one yet.
+4. **A café's day:** open its card on the Production tab: "sold so far today", and "Sold out by 18:00 on 3 of the last 5 days" when it can't keep up.
+5. **Money in days:** a business's Finances tab shows what it opened with (2 days of running costs), the reserve it keeps (5 days), and when it's losing money, how many days it has left: "Losing $60 a day: $917 left to draw on, about 15 days".
+6. **Failure in days:** open a business with the debug tool somewhere nobody needs it, and watch it close within about a week of the clock (a couple of minutes at Very fast), with the reason on its card.
+7. **Does it feel right?** Do prices, hiring, openings and closings move often enough at 3×, and is a week too slow or fast for a bad business to go? The numbers are in `config/settings.jsonc` (`closing`, `dividends`, `pricing.stepPerDay`, `entry`, `migration.arriveChancePerDay`), all per day.
