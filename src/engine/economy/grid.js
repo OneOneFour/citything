@@ -140,15 +140,29 @@ export function startGridDay(town) {
   for (const good of UTILITIES) {
     grid.askedYesterday[good] = grid.askedToday[good];
     grid.askedToday[good] = 0;
+  }
+  grid.usedToday = 0;
+  refreshGridShare(town);
+}
+
+/**
+ * Works out the town's share of power and water from its supply now and yesterday's asks: at the start of each day,
+ * and at once when a transformer is built or taken down (so a new one helps straight away, not from midnight).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {void}
+ */
+export function refreshGridShare(town) {
+  const grid = gridOf(town);
+  for (const good of UTILITIES) {
     const supply = supplyADay(town, good);
-    const asked = grid.askedYesterday[good];
+    const asked = Math.max(grid.askedYesterday[good], grid.askedToday[good]);
     if (asked > 0) {
       grid.share[good] = Math.min(1, supply / asked);
     } else {
       grid.share[good] = supply > 0 ? 1 : 0;
     }
   }
-  grid.usedToday = 0;
 }
 
 /**
@@ -261,6 +275,7 @@ export function addTransformer(town, x, y) {
       profile: { key: operators.key, label: operators.label, role: operators.role, hours: operators.hours, maxCrew: tier.jobs, maxOutput: 0 },
     });
   }
+  refreshGridShare(town);
   const staffText = tier.jobs ? `, run by ${tier.jobs} operator${tier.jobs === 1 ? '' : 's'}` : '';
   decide(town, transformer, `Built: brings up to ${tier.capacity} power a day from outside${staffText}`);
   log(town, `${transformer.name} is built: up to ${tier.capacity} power a day from outside${staffText}.`, 'good');
@@ -290,6 +305,7 @@ export function removeTransformer(town, transformer, why) {
   transformer.open = false;
   transformer.gone = true;
   clearLot(town, transformer);
+  refreshGridShare(town);
   decide(town, transformer, `Demolished: ${why}`);
   log(town, `${transformer.name} is taken down: ${why}.`, 'bad');
 }
