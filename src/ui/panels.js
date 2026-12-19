@@ -1,13 +1,13 @@
-// panels.js: The tabs beside the map: the price board and the recipe book (Prices), the chart of recent days, the town
-// news and every setting (Numbers), plus the outside market's price levels for the debug tool. The histories have a row
-// a check-in (four a day).
+// panels.js: The tabs beside the map: the recipe book, and the Town panel (the chart of recent days, the town news and
+// today's prices: each good's cheapest seller in town and its import and export prices at the road out), plus the
+// outside market's price levels and every setting ("All the numbers") for the debug tool. The history has a row a
+// check-in (four a day).
 
 import {
   ATTITUDES, BUSINESS_TYPES, CULTURE, ECONOMY, EXPOSURE, GOODS, NEEDS, NEED_BY_KEY, QUALITIES, QUALITY_KEYS, RECIPES,
   ROLES, SETTINGS, SHOP_GOODS, UNLOCKING, WORLD, WORLD_INDEX_NAMES, amountInWords, countsInWords, exportPrice,
-  importPrice, isLocalOnly,
-  isUtility, isUtilityGood, lineAdds, linesMaking, needPhrase, propertiesLabel, qualityLabel, qualityRecipe,
-  recipeQualities, selfOpeningQualities, typicalWage, worldQualities, checkInsPerDay,
+  importPrice, isLocalOnly, isUtility, isUtilityGood, lineAdds, linesMaking, needPhrase, productOf, propertiesLabel,
+  qualityLabel, qualityRecipe, recipeQualities, selfOpeningQualities, sellers, typicalWage, worldQualities,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -246,7 +246,7 @@ function bookCard(card) {
     outside = `imports at ${priceText(importPrice(town, product, card.quality))} · exports at ${priceText(exportPrice(town, product, card.quality))}`;
   }
   const unit = GOODS[product].unit;
-  let opens = 'only if you open it';
+  let opens = 'doesn’t open by itself';
   if (card.autoOpens) {
     opens = 'opens by itself';
   }
@@ -419,172 +419,92 @@ export function initRecipeBook() {
   });
 }
 
-// ----- The price board: every good, quality by quality ------------------------------------------------------------------
-// Cheapest in town, the gateway's prices, net trade a day (← imports, → exports, over the last week) and a sparkline.
-
-const BOARD_GOODS = ['meals', 'groceries', 'shelter', 'produce', 'timber', 'furniture', 'power', 'water', 'oil'];
+// ----- Today's prices (the Town panel): every good, quality by quality -------------------------------------------
+// The cheapest seller in town, and what the town pays to import a unit and gets to export one at the road out.
 
 /**
- * Net trade as an arrow: "← 3" for imports, "3 →" for exports, a dash for none.
+ * The cheapest price any seller in town asks for a good at a quality today.
  *
- * @param {number} value - net imports a day (negative for exports)
- * @returns {string} the HTML
+ * @param {string} good - e.g. 'groceries'
+ * @param {string|null} quality - e.g. 'standard'; null for goods without a quality
+ * @returns {number|null} the price, or null if nobody in town sells it
  */
-function tradeArrow(value) {
-  if (Math.abs(value) < 0.05) {
-    return '<span class="muted">—</span>';
+function cheapestInTown(good, quality) {
+  let cheapest = null;
+  for (const seller of sellers(app.town)) {
+    if (productOf(seller) !== good || (seller.quality || null) !== quality || !(seller.price > 0)) {
+      continue;
+    }
+    if (cheapest == null || seller.price < cheapest) {
+      cheapest = seller.price;
+    }
   }
-  if (value > 0) {
-    return `<span title="imports ${shortNumber(value)} a day">← ${shortNumber(value)}</span>`;
-  }
-  return `<span title="exports ${shortNumber(-value)} a day">${shortNumber(-value)} →</span>`;
+  return cheapest;
 }
 
 /**
- * Draws the price board, then each row's sparkline of recent days (town solid, outside dashed).
+ * A price for the table, or a muted word when there is none.
+ *
+ * @param {number|null} price - the price
+ * @param {string} noneText - what to say when there is no price
+ * @returns {string} the HTML cell
+ */
+function priceCell(price, noneText) {
+  if (price == null) {
+    return `<td class="num none">${noneText}</td>`;
+  }
+  return `<td class="num">${priceText(price)}</td>`;
+}
+
+/**
+ * Draws the Town panel's table of today's prices: a row for each good and quality that someone in town sells or the
+ * outside world trades, with the cheapest seller in town ("none sold" if nobody does), the import price and the export
+ * price at the road out.
  *
  * @returns {void}
  */
-export function renderPriceBoard() {
-  const history = app.town.priceHist;
-  const latest = history[history.length - 1] || {};
-  // the last week of check-ins
-  const recent = history.slice(-7 * checkInsPerDay());
-  const dash = '<span class="muted">—</span>';
-  /**
-   * A good and quality's net imports a day, over the last week (each row is a check-in's).
-   *
-   * @param {string} key - 'good|quality'
-   * @returns {number} net imports a day (negative for exports)
-   */
-  function netImports(key) {
-    let total = 0;
-    for (const row of recent) {
-      total += (row[key] || {}).net || 0;
-    }
-    return total / Math.max(1, recent.length) * checkInsPerDay();
-  }
-  let html = '';
-  for (const good of BOARD_GOODS) {
-    if (!GOODS[good]) {
+export function renderTownPrices() {
+  const town = app.town;
+  let rows = '';
+  for (const good of Object.keys(GOODS)) {
+    if (good === 'labour') {
       continue;
     }
     let qualities = [null];
     if (GOODS[good].hasQuality) {
       qualities = QUALITY_KEYS;
     }
-    qualities = qualities.filter(quality => latest[good + '|' + (quality || '')]);
-    if (!qualities.length) {
-      continue;
-    }
     const localOnly = isLocalOnly(good);
-    let localNote = '';
-    if (localOnly) {
-      localNote = '<small>local only: no outside trade</small>';
-    }
-    html += `<div class="pg"><h5><span>${goodIcon(good)} ${GOODS[good].label} <small>${perUnit(good)}</small></span>${localNote}</h5><div class="pr ph"><span></span><span>in town</span><span title="What the town pays to import a unit: the outside price + haulage">outside sells</span><span title="What the town gets for exporting a unit: the outside price − haulage">outside pays</span><span>trade</span><span>recent days</span></div>`;
+    let first = true;
     for (const quality of qualities) {
-      const key = good + '|' + (quality || '');
-      const row = latest[key];
-      let local = dash;
-      if (row.local != null) {
-        local = priceText(row.local);
+      const local = cheapestInTown(good, quality);
+      const imports = importPrice(town, good, quality);
+      const exports = exportPrice(town, good, quality);
+      if (local == null && imports == null && exports == null) {
+        continue;
       }
-      let outsideCells = '<span class="w lo">local only</span>';
-      let trade = '';
-      if (!localOnly) {
-        let sells = dash;
-        if (row.sell != null) {
-          sells = priceText(row.sell);
-        }
-        let buys = dash;
-        if (row.buy != null) {
-          buys = priceText(row.buy);
-        }
-        outsideCells = `<span class="w">${sells}</span><span class="w">${buys}</span>`;
-        trade = tradeArrow(netImports(key));
+      let goodCell = '<td></td>';
+      let rowClass = '';
+      if (first) {
+        goodCell = `<td>${goodIcon(good)} ${GOODS[good].label} <small class="muted">${perUnit(good)}</small></td>`;
+        rowClass = ' class="first"';
       }
+      first = false;
       let chip = '';
       if (quality) {
         chip = qualityChip(quality);
       }
-      html += `<div class="pr"><span>${chip}</span><b>${local}</b>${outsideCells}<span class="t">${trade}</span><canvas class="spark" data-k="${key}" width="70" height="20" aria-hidden="true"></canvas></div>`;
-    }
-    html += '</div>';
-  }
-  const element = document.querySelector('#world');
-  setHtml(element, html);
-  for (const canvas of element.querySelectorAll('canvas.spark')) {
-    drawSparkline(canvas, history);
-  }
-}
-
-/**
- * One sparkline: the price board's whole history of the town's cheapest price (solid) and the outside price (dashed),
- * on a shared scale.
- *
- * @param {HTMLCanvasElement} canvas - the sparkline's canvas (its data-k names the good and quality)
- * @param {Array<object>} history - the price board's history, a row a check-in
- * @returns {void}
- */
-function drawSparkline(canvas, history) {
-  const context = canvas.getContext('2d');
-  const key = canvas.dataset.k;
-  const width = 70;
-  const height = 20;
-  context.clearRect(0, 0, width, height);
-  const local = history.map(row => (row[key] || {}).local ?? null);
-  const outside = history.map(function (row) {
-    const entry = row[key] || {};
-    return entry.sell ?? entry.buy ?? null;
-  });
-  const all = [...local, ...outside].filter(value => value != null);
-  if (all.length < 2) {
-    return;
-  }
-  let low = Math.min(...all);
-  let high = Math.max(...all);
-  if (high - low < 1e-9) {
-    high += 1;
-    low -= 1;
-  }
-  const margin = (high - low) * 0.1;
-  low -= margin;
-  high += margin;
-  /**
-   * Draws one series, with gaps where it has no value.
-   *
-   * @param {Array<number|null>} values - the series
-   * @param {string} color - its colour
-   * @param {Array<number>} dashes - its dash pattern
-   * @returns {void}
-   */
-  function drawSeries(values, color, dashes) {
-    context.strokeStyle = color;
-    context.lineWidth = 1.4;
-    context.setLineDash(dashes);
-    context.beginPath();
-    let drawing = false;
-    for (let i = 0; i < values.length; i++) {
-      const value = values[i];
-      if (value == null) {
-        drawing = false;
-        continue;
+      let outsideCells = `${priceCell(imports, 'not sold')}${priceCell(exports, 'not bought')}`;
+      if (localOnly) {
+        outsideCells = '<td class="none both" colspan="2">local only</td>';
       }
-      const x = i / Math.max(1, values.length - 1) * width;
-      const y = height - (value - low) / (high - low) * height;
-      if (drawing) {
-        context.lineTo(x, y);
-      } else {
-        context.moveTo(x, y);
-      }
-      drawing = true;
+      rows += `<tr${rowClass}>${goodCell}<td>${chip}</td>${priceCell(local, 'none sold')}${outsideCells}</tr>`;
     }
-    context.stroke();
-    context.setLineDash([]);
   }
-  drawSeries(outside, app.colors.muted, [3, 2]);
-  drawSeries(local, app.colors.ink, []);
+  const head = '<tr><th>Good</th><th>Quality</th><th class="num">Cheapest in town</th>'
+    + '<th class="num" title="What the town pays to import a unit: the outside price + haulage">Import price</th>'
+    + '<th class="num" title="What the town gets for exporting a unit: the outside price − haulage">Export price</th></tr>';
+  setHtml(document.querySelector('#town-prices'), head + rows);
 }
 
 // ----- The outside market's inertia (debug tool) -----------------------------------------------------------------------
@@ -635,7 +555,7 @@ function catalogueRows() {
   for (const [type, entry] of Object.entries(BUSINESS_TYPES)) {
     entry.lines.forEach(function (line, index) {
       const product = RECIPES[line.recipe].makes;
-      let opens = 'only if you open it';
+      let opens = 'no';
       if (entry.opensBySelf) {
         opens = selfOpeningQualities(type).map(quality => (quality ? qualityLabel(quality) : 'yes')).join(', ');
       }
@@ -810,7 +730,7 @@ export function renderSettings() {
     `<p class="muted">Every number here is read from <code>config/economy.jsonc</code>, <code>config/settings.jsonc</code>, <code>config/needs.jsonc</code>, <code>config/town.jsonc</code> and the building files in <code>config/buildings</code>.</p>`
     + `<h4>Quality levels</h4><div class="wide">${qualitiesTable}</div><p class="muted">Input quality factor in efficiency, by how far an input's quality is from the one the recipe expects:</p><div class="wide">${yieldTable}</div>`
     + `<h4>The business catalogue</h4><p class="muted">Each kind of business runs one or more production lines. A line hires up to its crew cap and makes the smaller of its output cap and what its staff can make in a day. Every business of a kind is set up the same. A new one opens with ${SETTINGS.closing.openingStakeDays} days of the running costs it expects, and keeps ${SETTINGS.dividends.reserveDays} days of running costs in reserve before paying its owner.</p><div class="wide"><table class="grid"><tr><th>Kind</th><th>Line (who it hires)</th><th>Hours</th><th>Room (space · minutes a customer)</th><th>Opens by itself at</th><th>Crew cap</th><th>Output cap</th><th>Storage cap (it fills its store of inputs to this)</th><th>Base wage a day</th><th>Markup</th></tr>${catalogueRows()}</table></div>`
-    + `<h4>Recipes</h4><p class="muted">Every recipe is in the <b>Recipe book</b> on the Prices tab, searchable. Each line, labour included, is divided by efficiency.</p>`
+    + `<h4>Recipes</h4><p class="muted">Every recipe is in the <b>Recipe book</b> tab, searchable. Each line, labour included, is divided by efficiency.</p>`
     + settingsSection('Needs and wants (config/needs.jsonc), in order', needsRows())
     + settingsTables();
 }

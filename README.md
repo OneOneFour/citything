@@ -45,7 +45,7 @@ The config files are JSON with `//` comments and trailing commas. Recipes are wh
 ## Test it
 
     npm test                              # rule tests, gateways, households, invariants, the money check under each scenario, the map, needs, units, inventory, buildings
-    npm run smoke                         # build, open the page in headless Chrome, check cards, walkers and the day counter
+    npm run smoke                         # build, open the page in headless Chrome, check cards, walkers, the day counter and the tabs
     node tests/report.js riverside 5      # a town's figures every 10 days for 125 days (prices against the gateway band, the money check)
     node tests/big-town.js                # the speed measure: synthetic towns of 1,000, 5,000 and 20,000 people, reviews and the street
     npm run fingerprint                   # hashes of each scenario's final town, for refactors

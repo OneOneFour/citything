@@ -56,7 +56,7 @@ export function createTown(seed, townKey) {
     town: townConfig, round: firstRound(), queue: null, seed: townSeed, gateways: [], nodes: [], byId: {}, rng, log: [],
     culture: newCulture(), transfers: [], goods: [], lastRoundTransfers: [], lastRoundGoods: [],
     worldThisRound: { in: {}, out: {} }, utilityBoughtThisRound: {}, history: [], nextId: 1, world, worldHist: [],
-    priceHist: [], nameUse: {}, svcPrice: {}, svcDemand: {},
+    nameUse: {}, svcPrice: {}, svcDemand: {},
   };
   for (const utility of UTILITIES) {
     town.svcPrice[utility] = importPrice(town, utility) ?? 2;

@@ -69,7 +69,6 @@ button:hover{background:var(--panel)}
 button:disabled{opacity:.45;cursor:default}
 button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible,[tabindex]:focus-visible,.rbox:focus-visible,.rout:focus-visible{outline:3px solid var(--c-spend);outline-offset:2px}
 button.primary{background:var(--ink);color:var(--sheet)}
-button.shock{border-color:var(--bad);color:var(--bad)}
 button.lnk{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:2px;border-radius:2px;font-size:inherit}
 select{font:inherit;font-size:.95rem;padding:6px;border:1.6px solid var(--ink);border-radius:8px;background:var(--sheet);color:var(--ink);max-width:100%}
 
@@ -115,8 +114,12 @@ input[type=range]{accent-color:var(--ink);width:110px}
 .flyout select{width:100%}
 .flyout .row{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0}
 .flyout .facts{margin:8px 0 0}
-#fly-debug{width:min(420px,calc(100vw - 112px))}
+#fly-debug{width:min(420px,calc(100vw - 112px));max-height:calc(100% - 16px);overflow-y:auto}
+#fly-debug:has(#debug-numbers[open]){width:min(860px,calc(100vw - 112px))}
 #fly-debug .wide{max-height:40vh;overflow:auto}
+#fly-debug h4{margin:14px 0 6px}
+#debug-numbers{margin-top:14px}
+#debug-numbers summary{cursor:pointer;font-weight:700;color:var(--ink)}
 .stage{position:relative;min-width:0;min-height:0;overflow:hidden}
 .view-map,.view-graph{position:absolute;inset:0}
 canvas#map{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
@@ -181,7 +184,6 @@ table.ledger.kept tr.kq.note td{white-space:normal;font-size:.76rem;color:var(--
 .page h2{font:400 1.8rem/1.1 var(--hand);color:var(--ink);margin:6px 0 4px}
 .page p{max-width:78ch}
 .twocol{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}
-.how p{max-width:72ch}
 
 *,*::before,*::after{box-sizing:inherit}
 body{margin:0;background:var(--paper);color:var(--text);font:16px/1.5 var(--body)}
@@ -191,7 +193,6 @@ button:hover{background:var(--panel)}
 button:disabled{opacity:.45;cursor:default}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--c-spend);outline-offset:2px}
 button.primary{background:var(--ink);color:var(--sheet);min-width:5.5em}
-button.shock{border-color:var(--bad);color:var(--bad)}
 button.lnk{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:2px;border-radius:2px;font-size:inherit}
 .card h2{font:400 1.6rem/1.1 var(--hand);color:var(--ink);margin:4px 0 6px;display:flex;gap:8px;align-items:center}
 .card h3{font-size:.95rem;margin:14px 0 4px}
@@ -265,16 +266,11 @@ ul.dec li{padding:3px 0;border-bottom:1px dashed var(--line)}
 ul.dec .d{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:4px}
 .alert{border-left:3px solid var(--bad);padding-left:8px;font-size:.92rem}
 .ni{font-size:1rem;line-height:1}
-#world{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:10px 18px}
-.pg{border-top:1px dashed var(--line);padding:6px 0}
-.pg h5{margin:0 0 3px;font-size:.95rem;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
-.pg h5 small{font-weight:400;color:var(--muted);font-size:.78rem}
-.pr{display:grid;grid-template-columns:6.4em repeat(4,minmax(3.4em,1fr)) 64px;gap:2px 8px;align-items:center;font-size:.84rem;font-variant-numeric:tabular-nums;padding:1px 0}
-.pr .w{color:var(--muted)}
-.pr .t{white-space:nowrap}
-.pr .lo{grid-column:span 2;font-size:.76rem}
-.pr.ph span{font-size:.72rem;color:var(--muted)}
-.spark{display:block;width:70px;height:20px}
+table.prices{width:100%;max-width:760px}
+table.prices td.num,table.prices th.num{text-align:right;font-variant-numeric:tabular-nums}
+table.prices td.both{text-align:center}
+table.prices td.none{color:var(--muted)}
+table.prices tr.first td{border-top:1px dashed var(--line)}
 select{font:inherit;font-size:.95rem;padding:6px;border:1.6px solid var(--ink);border-radius:8px;background:var(--sheet);color:var(--ink)}
 .lineblock{border-top:1.5px dashed var(--line);margin-top:14px;padding-top:2px}
 .lineblock h3{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;font-size:1rem}
@@ -416,6 +412,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   .tool{width:auto;min-width:62px;flex:none;padding:4px 6px}
   .tool .ti{font-size:1.2rem}
   .flyout,#fly-debug{left:8px;right:8px;top:70px !important;width:auto}
+  #fly-debug{max-height:calc(100% - 78px)}
   .card{left:0 !important;right:0;top:auto !important;bottom:0;width:auto;max-height:58vh !important;border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom,0px)}
   .card-body{border-radius:16px 16px 0 0}
   .map-legend{display:none}
@@ -446,49 +443,25 @@ ul.workers span{color:var(--muted);font-size:.8rem}
 <nav class="tabs" role="tablist" aria-label="Views">
   <button role="tab" id="tab-map" data-view="map" aria-selected="true" aria-controls="view-map">Map</button>
   <button role="tab" id="tab-graph" data-view="graph" aria-selected="false" aria-controls="view-graph" tabindex="-1">Economy graph</button>
-  <button role="tab" id="tab-prices" data-view="prices" aria-selected="false" aria-controls="view-prices" tabindex="-1">Prices</button>
-  <button role="tab" id="tab-numbers" data-view="numbers" aria-selected="false" aria-controls="view-numbers" tabindex="-1">Numbers</button>
-  <button role="tab" id="tab-how" data-view="how" aria-selected="false" aria-controls="view-how" tabindex="-1">How it works</button>
+  <button role="tab" id="tab-recipes" data-view="recipes" aria-selected="false" aria-controls="view-recipes" tabindex="-1">Recipe book</button>
+  <button role="tab" id="tab-town" data-view="town" aria-selected="false" aria-controls="view-town" tabindex="-1">Town</button>
 </nav>
 
 <main class="views">
   <div id="workspace" class="workspace">
     <nav class="palette" aria-label="Tools">
-      <button class="tool" aria-expanded="false" aria-controls="fly-open"><span class="ti" aria-hidden="true">🏪</span><span class="tl">Open business</span></button>
-      <button class="tool" aria-expanded="false" aria-controls="fly-build"><span class="ti" aria-hidden="true">🏘️</span><span class="tl">Build homes</span></button>
-      <button class="tool" aria-expanded="false" aria-controls="fly-shocks"><span class="ti" aria-hidden="true">⚡</span><span class="tl">Shocks</span></button>
       <button class="tool" aria-expanded="false" aria-controls="fly-find"><span class="ti" aria-hidden="true">🔍</span><span class="tl">Find</span></button>
-      <button class="tool" aria-expanded="false" aria-controls="fly-town"><span class="ti" aria-hidden="true">🗺️</span><span class="tl">Town</span></button>
+      <button class="tool" aria-expanded="false" aria-controls="fly-new-game"><span class="ti" aria-hidden="true">🗺️</span><span class="tl">New game</span></button>
       <button class="tool" aria-expanded="false" aria-controls="fly-debug"><span class="ti" aria-hidden="true">🐞</span><span class="tl">Debug</span></button>
     </nav>
 
-    <section class="flyout" id="fly-open" aria-label="Open a business" hidden>
-      <h3>Open a business</h3>
-      <label>Kind <select id="open-kind"></select></label>
-      <label>Quality <select id="open-quality"></select></label>
-      <button id="a-open" class="primary">Open it</button>
-      <p class="facts" id="open-note"></p>
-    </section>
-    <section class="flyout" id="fly-build" aria-label="Build homes" hidden>
-      <h3>Build homes</h3>
-      <label>Kind of building <select id="build-type"></select></label>
-      <label>Quality and cost <select id="build-quality"></select></label>
-      <p class="facts" id="build-note"></p>
-      <button id="a-housing" class="primary">Build</button>
-      <p class="facts">A local investor builds them and lets them if one is rich enough; otherwise an outside developer does, and the rent leaves town. They go on the free lot nearest the village centre.</p>
-    </section>
-    <section class="flyout" id="fly-shocks" aria-label="Shocks" hidden>
-      <h3>Shocks</h3>
-      <div class="row"><button id="a-crash" class="shock">Crash timber prices</button><button id="a-energy" class="shock">Oil price spike</button></div>
-      <p class="facts">World prices jump, then drift back over months.</p>
-    </section>
     <section class="flyout" id="fly-find" aria-label="Find" hidden>
       <h3>Find</h3>
       <label>Any business, home or household <select id="find"></select></label>
       <p class="facts">Opens its card and moves the map to it.</p>
     </section>
-    <section class="flyout" id="fly-town" aria-label="Town" hidden>
-      <h3>Town</h3>
+    <section class="flyout" id="fly-new-game" aria-label="New game" hidden>
+      <h3>New game</h3>
       <label>Starting town <select id="town"></select></label>
       <button id="a-reset">Start over</button>
     </section>
@@ -507,8 +480,27 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       <h4>Actions</h4>
       <p class="facts" id="debug-target"></p>
       <div class="row"><button data-debug="close">Force close</button><button data-debug="addWorker">Add a worker</button></div>
+      <h4>Open a business</h4>
+      <label>Kind <select id="open-kind"></select></label>
+      <label>Quality <select id="open-quality"></select></label>
+      <button id="a-open">Open it</button>
+      <p class="facts" id="open-note"></p>
+      <h4>Build homes</h4>
+      <label>Kind of building <select id="build-type"></select></label>
+      <label>Quality and cost <select id="build-quality"></select></label>
+      <p class="facts" id="build-note"></p>
+      <button id="a-housing">Build</button>
+      <p class="facts">A local investor builds them and lets them if one is rich enough; otherwise an outside developer does, and the rent leaves town. They go on the free lot nearest the village centre.</p>
+      <h4>World events</h4>
+      <div class="row"><button id="a-crash">Crash timber prices</button><button id="a-energy">Oil price spike</button></div>
+      <p class="facts">These also happen by themselves now and then: world prices jump, then drift back over months, and the news says so.</p>
       <h4>Outside market</h4>
       <div id="debug-market"></div>
+      <details id="debug-numbers">
+        <summary>All the numbers</summary>
+        <p class="facts">Every setting the model uses, in one place. Nothing else is hidden in the code.</p>
+        <div id="settings-body"></div>
+      </details>
     </section>
 
     <div id="stage" class="stage">
@@ -539,36 +531,22 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     </div>
   </div>
 
-  <section id="view-prices" class="page" role="tabpanel" aria-labelledby="tab-prices" hidden><div class="page-inner">
-    <h2>Prices</h2>
-    <p class="facts">For each quality: the cheapest price in town; what the <b>outside sells</b> at (the town’s import price: outside price + haulage) and <b>pays</b> (the town’s export price: outside price − haulage); net <b>trade</b> per day (← imports, → exports, over the last week); and prices over recent days (solid = town, dashed = outside). A local business always prices between the two outside prices, so the town buys locally first. Meals and homes are local only: never traded with the outside world. Groceries can be imported but not exported.</p>
-    <div id="world"></div>
+  <section id="view-recipes" class="page" role="tabpanel" aria-labelledby="tab-recipes" hidden><div class="page-inner">
     <h2>Recipe book</h2>
     <p class="facts">Every recipe a business can be set up with: what a batch takes at 100% efficiency (usually one worker’s day), who in town uses it now, and what a unit costs at today’s prices. Search by business, product, input or quality; tap an icon to search for that good. ◆ service (used when bought) · <span class="key-dot">●</span> goods (can be stored).</p>
     <div class="rbar"><input id="rsearch" type="search" placeholder="Search: produce, Good, restaurant, power…" aria-label="Search recipes"><div id="rchips" class="rchips"></div></div>
     <div id="recipes"></div>
   </div></section>
 
-  <section id="view-numbers" class="page" role="tabpanel" aria-labelledby="tab-numbers" hidden><div class="page-inner">
+  <section id="view-town" class="page" role="tabpanel" aria-labelledby="tab-town" hidden><div class="page-inner">
+    <h2>Town</h2>
     <div class="twocol">
       <div><h4>Recent days</h4><canvas id="chart"></canvas></div>
       <div><h4>Town news</h4><ul id="log"></ul></div>
     </div>
-    <h2>All the numbers</h2>
-    <p>Every setting the model uses, in one place. Nothing else is hidden in the code.</p>
-    <div id="settings-body"></div>
-  </div></section>
-
-  <section id="view-how" class="page how" role="tabpanel" aria-labelledby="tab-how" hidden><div class="page-inner">
-    <h2>How the model works</h2>
-    <p><b>Days.</b> There is one kind of day: the one on the clock. Every amount is per day: a wage, a rent, what a household eats, what a line makes. At the standard speed a day takes 24 real minutes.</p>
-    <p><b>Taking stock.</b> Every 6 hours on the clock, four times a day, every open business, every home building, every household and then the town itself takes stock once, spread over those 6 hours: businesses in supply-chain order (a farm before the grocery it supplies), households in a shuffle that changes every time. Each does a quarter of the day: a quarter of each wage and rent is paid, a line makes a quarter of its day’s output, and people buy what falls due in those hours, in whole units (two meals a day fall due in two of the day’s four 6-hour stretches). A service (a café, a restaurant, power, water) sells from a day’s allowance: once it has sold all it can make in a day it is sold out until midnight. A card’s “yesterday” figures are the last whole day’s totals; most other figures are averages a day.</p>
-    <p><b>The streets.</b> The map shows the same clock: people walk to work, to lunch and to the shops and home again, and trucks carry goods between businesses and the roads out. Each day’s trips are planned at midnight from what each household bought the day before. At Very fast the days run as fast as they can and nobody walks.</p>
-    <p><b>A household taking stock.</b> It collects a quarter of each working member’s daily wage, pays a quarter of the day’s rent (or moves somewhere cheaper, or leaves: there is no debt for rent), works out what falls due now, buys power and water, then shops for everyone with one rule: every portion first at the cheapest, then the upgrade worth most per dollar while it beats the value of money. Its needs are judged over the last day, and it decides about work, home and leaving town.</p>
-    <p><b>A business taking stock.</b> It closes the books on the last 6 hours (bills, exports of what the town left unsold), sets each line’s price (cost plus markup, up when sold out, down when under-used) and wage (raised while a job stays open, cut while losing money), hires or lays off, buys its inputs from the best-value source, and makes its share of the day’s output. It opens with a couple of days of running costs and keeps a few days’ worth in reserve before paying its owner. When its money is gone (cash and the inputs it holds) and it has been losing money for days, it closes.</p>
-    <p><b>Homes.</b> Each home building has one condition. Its owner pays the upkeep if it can; unpaid upkeep wears the building down, and below thresholds it drops a quality level. An owner with the money repairs it. An owner from out of town spends on a building only what that building has earned.</p>
-    <p><b>The outside world.</b> Only businesses trade with the outside, through gateways where a road leaves town. Hauling goods to and from the gateway costs money, so the town imports dear and exports cheap, and local prices float in between. A gateway moves a limited number of truckloads a day, imports and exports together: a full road out holds exports back.</p>
-    <p><b>Travel.</b> For now the economy uses the walk along the roads: a place far away is less appealing, long trips lower contentment a little, a long commute makes a worker late, and a place with no road to it can't be reached at all.</p>
+    <h4>Prices today</h4>
+    <p class="facts">For each good and quality: the cheapest seller in town, what the town pays to <b>import</b> a unit at the road out (the outside price + haulage) and what it gets to <b>export</b> one (the outside price − haulage).</p>
+    <div class="wide"><table class="grid prices" id="town-prices"></table></div>
   </div></section>
 </main>
 

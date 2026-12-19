@@ -24,7 +24,7 @@ export const app = {
   fps: 0,
   /** the average time each frame spent running the town and drawing, in milliseconds, over the same second */
   frameWorkMs: 0,
-  /** 'map', 'graph', 'prices', 'numbers' or 'how' */
+  /** 'map', 'graph', 'recipes' or 'town' */
   view: 'map',
   /** the tab showing in the inspector card, by kind of card ('business', 'household', 'home', 'person'), so the next
    * card of the same kind opens on the same tab; kept while the page is open */
