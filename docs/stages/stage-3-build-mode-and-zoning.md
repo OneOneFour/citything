@@ -168,7 +168,7 @@ Tasks 1–6 and 10 were done by the lead session; tasks 7, 8 and 9 (the page) by
 ### Done when: the figures
 
 - **`npm test` and `npm run smoke` pass.**
-  - `npm test` has 24 suites, 7 of them new: zones, roads, draft, treasury, entry, save, and the rule test updated for tax.
+  - `npm test` has 22 suites; 6 are new (zones, roads, draft, treasury, entry, save), and the rule test was updated for tax.
   - The smoke test opens on the empty map. There it builds a 3-tile road through build mode with the mouse, and checks the bill ($300), undo and redo, Build (the fund falls $300), and that the clock stood still. It paints a zone, then zones farmland and homes: the first business, Hill Farm, opened on day 5.
   - On Riverside it checks the earlier walkers, cards and midnight. It also checks every overlay's key and the wants panel, and cuts off House 1 through build mode (it appears in the alerts).
   - Download → `loadTown` works, and a wrong format is refused with the town kept.
