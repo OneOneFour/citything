@@ -251,6 +251,58 @@ function settleOne(town, spot) {
 }
 
 /**
+ * What is holding the town back, in plain sentences, the most pressing first (stage 3b): no zoned land where something
+ * is wanted, no newcomers for want of work, jobs open with nowhere to live, people out of work, the fund below zero.
+ * From the town's state and its last record of wants; an empty list when nothing is.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {Array<string>} the reasons
+ */
+export function whatHoldsTownBack(town) {
+  const reasons = [];
+  const wants = town.wants || {};
+  const stuckByZone = {};
+  for (const key in wants) {
+    const zone = wants[key].noLand;
+    if (!zone) continue;
+    if (!stuckByZone[zone]) stuckByZone[zone] = [];
+    stuckByZone[zone].push(key === 'homes' ? 'homes' : labelOf(key));
+  }
+  for (const zone in stuckByZone) {
+    reasons.push(`${capitalise(stuckByZone[zone].join(', '))} wanted, but there's no free ${ZONE_LABELS[zone].toLowerCase()} land with a road`);
+  }
+  const openJobs = openJobCount(town);
+  const prospect = jobsInProspect(town);
+  const outOfWork = outOfWorkCount(town);
+  const everyone = households(town).length;
+  if (!everyone && prospect === 0) {
+    reasons.push('No one has come yet: there is no work in prospect (no business wants to open on the zoned land)');
+  } else if (openJobs === 0 && prospect === 0 && outOfWork === 0) {
+    reasons.push('No newcomers: no jobs are open and no business is wanted');
+  }
+  if (openJobs > 0 && roomForNewcomers(town) === 0 && developerRoom(town) === 0) {
+    reasons.push(`${openJobs} jobs are open, but every home is full and there's no free residential land`);
+  }
+  if (outOfWork > 0 && outOfWork >= prospect) {
+    reasons.push(`${outOfWork} ${outOfWork === 1 ? 'person is' : 'people are'} out of work: the town needs more jobs`);
+  }
+  if (town.byId.town && town.byId.town.cash < 0) {
+    reasons.push('The town fund is below zero: nothing new can be built until it recovers');
+  }
+  return reasons;
+}
+
+/**
+ * A text with its first letter in capitals.
+ *
+ * @param {string} text - the text
+ * @returns {string} the text, capitalised
+ */
+function capitalise(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
  * Starts the check-in's record of what the town wants (called at the start of the town's review), keeping the last
  * one to compare with (so an alert is given once, when something becomes stuck).
  *

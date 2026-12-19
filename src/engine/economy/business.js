@@ -20,6 +20,7 @@ import { averagingCheckIns, pay, spend } from '../core/ledger.js';
 import { chanceThisCheckIn, checkInsIn, checkInsInDays, checkInsPerDay } from '../core/time.js';
 import { NEED_BY_KEY, SHOP_NEEDS, countsInWords, goodsCountedBy, needPhrase } from './needs.js';
 import { developerRoom, isEarlyGame, recordWant } from './developers.js';
+import { isReachable } from './travel.js';
 import { bestQuality, expectedLineProfit, expectedProfit } from './pricing.js';
 import { clearLot, findLot, graphPosition, placeBuilding } from '../world/space.js';
 import { goodsHeld, listByQuality } from './inventory.js';
@@ -546,6 +547,87 @@ export function statusOf(town, line, staff) {
   }
   if (line.profitEMA < 0) return 'Losing money';
   return 'Making money';
+}
+
+// --- saying why (stage 3b)
+
+/**
+ * A business's situation in one line, numbers first, for the top of its card: why it is closed, cut off, losing money,
+ * can't hire, or how it is doing. Each reason is the town's own figure (its averages a day).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business} business - the business
+ * @returns {string} the line
+ */
+export function businessWhy(town, business) {
+  if (!business.open) {
+    const closing = (business.decisions || []).find(entry => entry.text.startsWith('Closed: '));
+    if (closing) {
+      return closing.text;
+    }
+    return 'Closed';
+  }
+  const gateway = town.gateways[0];
+  if (gateway && !isReachable(town, gateway.id, business.id)) {
+    return 'Cut off from the road: nobody can get here and nothing is delivered';
+  }
+  if (!business.days || business.days < checkInsPerDay()) {
+    return 'Opened today: its first figures come once it has had a day';
+  }
+  const unfilled = business.lines.filter(line => line.wanted > staffCount(town, line));
+  const noOneToHire = outOfWorkCount(town) === 0 && roomForNewcomers(town) === 0;
+  if (business.profitEMA < 0) {
+    return `Losing $${Math.round(-business.profitEMA)} a day: ${lossReason(town, business, unfilled, noOneToHire)}`;
+  }
+  if (unfilled.length && noOneToHire) {
+    return `Making $${Math.round(business.profitEMA)} a day, but can't hire: nobody is out of work and there's no free home`;
+  }
+  const soldOut = business.lines.find(line => line.unmetEMA > SETTINGS.pricing.soldOutAbove * Math.max(line.capEMA || 0, 1));
+  if (soldOut) {
+    return `Making $${Math.round(business.profitEMA)} a day, and selling out: ${roundForText(soldOut.unmetEMA)} ` +
+      `${unitsOf(soldOut)} a day turned away`;
+  }
+  return `Making $${Math.round(business.profitEMA)} a day`;
+}
+
+/**
+ * Why a business loses money, from its worst line: no staff, sales well under what it could make, or a price under its
+ * cost.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business} business - the business, losing money
+ * @param {Array<ProductionLine>} unfilled - its lines with jobs open
+ * @param {boolean} noOneToHire - nobody out of work and no free home
+ * @returns {string} the reason
+ */
+function lossReason(town, business, unfilled, noOneToHire) {
+  const worst = [...business.lines].sort((a, b) => (a.profitEMA || 0) - (b.profitEMA || 0))[0];
+  if (staffCount(town, worst) === 0) {
+    if (noOneToHire) {
+      return `its ${worst.label ? worst.label.toLowerCase() : 'line'} has no staff, and nobody is out of work and there's no free home`;
+    }
+    return `its ${worst.label ? worst.label.toLowerCase() : 'line'} has no staff yet`;
+  }
+  const capacity = worst.capEMA || 0;
+  const sold = worst.servedEMA || 0;
+  if (capacity > 0 && sold < 0.6 * capacity) {
+    return `sold ${roundForText(sold)} of the ${roundForText(capacity)} ${unitsOf(worst)} a day it could make`;
+  }
+  if (worst.cost && worst.price < worst.cost.total) {
+    return `its price ($${worst.price.toFixed(2)}) is below what a ${GOODS[productOf(worst)].unit} costs it to make ` +
+      `($${worst.cost.total.toFixed(2)})`;
+  }
+  return `its takings don't cover its wages and inputs`;
+}
+
+/**
+ * The plural unit of what a line makes, e.g. 'meals', 'baskets'.
+ *
+ * @param {ProductionLine} line - the line
+ * @returns {string} the unit
+ */
+function unitsOf(line) {
+  return GOODS[productOf(line)].unit + 's';
 }
 
 // --- closed businesses (the town's review looks after them: they are no longer in the queue)
