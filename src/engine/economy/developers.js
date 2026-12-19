@@ -28,6 +28,7 @@ import { writePeopleRows } from './trip-table.js';
 import { findLot, graphPosition, placeBuilding } from '../world/space.js';
 import { ZONE_LABELS } from '../world/zones.js';
 import { buildingValue } from './treasury.js';
+import { isTownOwned } from './town-water.js';
 
 // home types from the most homes to the fewest: developers build the biggest that fits
 const HOME_TYPES_BIGGEST_FIRST = Object.keys(HOME_TYPES).sort(function (a, b) {
@@ -253,8 +254,9 @@ function settleOne(town, spot) {
 
 /**
  * What is holding the town back, in plain sentences, the most pressing first (stage 3b): no power at all (stage 3c), no
- * zoned land where something is wanted, no newcomers for want of work, jobs open with nowhere to live, people out of
- * work, power or water short (stage 3c), the fund below zero.
+ * zoned land where something is wanted (for a water works, no industrial land beside the river or the lake: stage 3d),
+ * no newcomers for want of work, jobs open with nowhere to live, people out of work, power or water short (stage 3c),
+ * the fund below zero.
  * From the town's state and its last record of wants; an empty list when nothing is.
  *
  * @param {Town} town - the simulation state
@@ -267,6 +269,11 @@ export function whatHoldsTownBack(town) {
   for (const key in wants) {
     const zone = wants[key].noLand;
     if (!zone) continue;
+    // a water works needs its land beside fresh water (stage 3d): said on its own, as what to zone
+    if (wants[key].freshWater) {
+      reasons.push(`Zone ${ZONE_LABELS[zone].toLowerCase()} land beside the river or the lake for a ${labelOf(key)}`);
+      continue;
+    }
     if (!stuckByZone[zone]) stuckByZone[zone] = [];
     stuckByZone[zone].push(key === 'homes' ? 'homes' : labelOf(key));
   }
@@ -299,9 +306,13 @@ export function whatHoldsTownBack(town) {
       reasons.push(`Short of power: the town can supply about ${Math.round(power * 100)}% of what's asked; build another transformer, or zone industrial land for a power plant`);
     }
     if (water === 0 && !linesMaking(town, 'water').length) {
-      reasons.push('No water: water never comes from outside; a water works needs power, then opens on industrial land');
+      reasons.push('No water: water never comes from outside; a water works needs power, then opens on industrial land beside the river or the lake, or the town can build its own (Build)');
     } else if (water < 1) {
-      reasons.push(`Short of water: the town can supply about ${Math.round(water * 100)}% of what's asked; zone industrial land for another water works`);
+      let townWorks = 'a town water works';
+      if (linesMaking(town, 'water').some(line => isTownOwned(line))) {
+        townWorks = 'another town water works';
+      }
+      reasons.push(`Short of water: the town can supply about ${Math.round(water * 100)}% of what's asked; zone industrial land beside the river or the lake for another water works, or build ${townWorks} (Build)`);
     }
   }
   if (town.byId.town && town.byId.town.cash < 0) {
@@ -336,7 +347,8 @@ export function startWants(town) {
 
 /**
  * Records that the town wants something this check-in: homes, or a kind of business. With a zone given, what stopped
- * it is having no free land of that zone with a road beside it; the news says so the first time.
+ * it is having no free land of that zone with a road beside it (and, for a kind that needs fresh water, beside the
+ * river or a lake: the want is marked freshWater); the news says so the first time.
  *
  * @param {Town} town - the simulation state
  * @param {string} key - 'homes', or a kind of business (its catalogue key)
@@ -350,10 +362,19 @@ export function recordWant(town, key, why, noLandZone, jobs) {
     town.wants = {};
   }
   town.wants[key] = { why, noLand: noLandZone, jobs: jobs || 0 };
+  // a kind whose lot must touch fresh water (a water works) was stopped by having no such land (stage 3d)
+  const freshWater = Boolean(noLandZone && BUSINESS_TYPES[key] && BUSINESS_TYPES[key].needsFreshWater);
+  if (freshWater) {
+    town.wants[key].freshWater = true;
+  }
   const before = town.wantsBefore && town.wantsBefore[key];
   if (noLandZone && !(before && before.noLand)) {
     const what = key === 'homes' ? 'New homes are' : `A new ${labelOf(key)} is`;
-    log(town, `${what} wanted (${why}), but there's no free ${ZONE_LABELS[noLandZone].toLowerCase()} land with a road.`, 'warn');
+    let where = 'with a road';
+    if (freshWater) {
+      where = 'with a road beside the river or the lake';
+    }
+    log(town, `${what} wanted (${why}), but there's no free ${ZONE_LABELS[noLandZone].toLowerCase()} land ${where}.`, 'warn');
   }
 }
 

@@ -15,6 +15,7 @@ import { bestMaterial, labourCostAtFullEfficiency, materialSources, otherInputsP
 import { moneyValueToday, mustMeetAmounts, planShopping, shopOptions } from './shopping.js';
 import { propertyTaxPerDay } from './treasury.js';
 import { expectedWage, qualitiesOpenNow } from './business.js';
+import { chargeTownPrice, isTownOwned } from './town-water.js';
 
 // --- unit cost
 
@@ -109,7 +110,9 @@ function hasRivals(town, seller) {
  * The same rule for every seller (production lines, utilities' included, and landlords): aim for cost × (1 + markup);
  * go above it only when sold out; cut towards cost when under-used with a same-quality rival; never go below cost; move
  * at most a small step a day (a check-in's share of it at each check-in). Sellers to the outside world take the world price for their quality. Sets price, cost,
- * target, priceWhy, util and margin, and logs a decision when the price has moved more than 5% since last logged.
+ * target, priceWhy, util and margin, and logs a decision when the price has moved more than 5% since last logged. A
+ * business the town owns (the town water works) makes no pricing decisions: it charges the price the player sets
+ * (stage 3d), and only its cost is worked out, for its card.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine|Home} seller - the production line or rented home setting its price
@@ -123,6 +126,15 @@ export function setPrice(town, seller) {
   const target = cost.total * (1 + seller.profile.markup);
   seller.cost = cost;
   seller.target = target;
+  if (isTownOwned(seller)) {
+    chargeTownPrice(town, seller);
+    seller.util = null;
+    if (isFinite(seller.capEMA) && seller.capEMA > 0) {
+      seller.util = seller.servedEMA / seller.capEMA;
+    }
+    seller.margin = marginOf(seller);
+    return;
+  }
   // a line that can export never sells in town for less than exporting would bring it, nor for more than importing
   // would cost its customers (so local trade always wins first and only the surplus goes abroad)
   let floor = 0;

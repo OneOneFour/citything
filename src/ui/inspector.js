@@ -21,6 +21,7 @@ import {
   staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth, isMaterial,
   isUtility, lateness, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
   businessWhy, gridCapacity, gridOf, supplyADay, transformerCapacity, transformers, isRoadOut,
+  isTownOwned, townBusinessYesterday, townWaterPrice,
 } from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
 import {
@@ -585,6 +586,38 @@ function businessWhyLine(business) {
 }
 
 /**
+ * A town-owned business's lines for its card (stage 3d: the town water works): that the town owns it, the price the
+ * player sets against its cost price, and what the fund took of its profit or covered of its losses yesterday.
+ *
+ * @param {Business} business - a business the town owns
+ * @returns {string} the HTML
+ */
+function townOwnedBlock(business) {
+  const line = business.lines[0];
+  const lines = [];
+  let price = line.price;
+  if (townWaterPrice(app.town) !== null) {
+    price = townWaterPrice(app.town);
+  }
+  let costText = '';
+  if (line.cost) {
+    costText = `; a unit costs it ${priceText(line.cost.total)} to make now`;
+  }
+  lines.push(`🏛️ <b>Owned by the town.</b> You set its price: <b>${priceText(price)} a unit</b> (Treasury, Power and water)${costText}.`);
+  const yesterday = townBusinessYesterday(business);
+  if (!business.yIn && !business.yOut) {
+    lines.push('Its profit goes to the town fund, and the fund covers its losses, so it never closes. Yesterday’s figures come at midnight.');
+  } else if (yesterday.coveredByFund > yesterday.paidToFund) {
+    lines.push(`<span class="bad">Yesterday the fund covered ${money(yesterday.coveredByFund)} of its losses</span>${yesterday.paidToFund > 0.005 ? ` and took ${money(yesterday.paidToFund)} of its profit` : ''}. Raise its price to cover its costs.`);
+  } else if (yesterday.paidToFund > 0.005) {
+    lines.push(`<span class="good">Yesterday the fund took ${money(yesterday.paidToFund)} of its profit</span>${yesterday.coveredByFund > 0.005 ? ` and covered ${money(yesterday.coveredByFund)} of its losses` : ''}.`);
+  } else {
+    lines.push('Yesterday it neither paid the fund nor needed covering: it keeps a reserve of its running costs before paying the fund its profit.');
+  }
+  return facts(lines);
+}
+
+/**
  * A business's Overview: its why line, key numbers, its status, each line's status, and its decisions. (When the why
  * line already says the business is cut off from the road, the cut-off warning isn't repeated.)
  *
@@ -632,7 +665,11 @@ function businessOverview(business) {
   if (businessWhy(town, business).startsWith('Cut off')) {
     cutOff = '';
   }
-  return businessWhyLine(business) + keyNumbers + cutOff + problemLines(businessProblems(town, business)) + statusLine(tone, text) + statuses + '<h3>Recent decisions</h3>' + decisions + debugButtons(business);
+  let townOwned = '';
+  if (isTownOwned(business)) {
+    townOwned = townOwnedBlock(business);
+  }
+  return businessWhyLine(business) + townOwned + keyNumbers + cutOff + problemLines(businessProblems(town, business)) + statusLine(tone, text) + statuses + '<h3>Recent decisions</h3>' + decisions + debugButtons(business);
 }
 
 /**
@@ -1408,10 +1445,20 @@ function moneyBlock(business) {
   if (business.profitEMA < 0) {
     lines.push(`<span class="bad">${lossText(business)}.</span> It has ${money(business.cash)} in cash and ${money(business.inputStockValue || 0)} of inputs held (at what they cost).`);
   }
-  lines.push(propertyTaxText(business) + '.');
-  lines.push(`Costs about ${money(runningCost)} a day to run. It opened with ${money(business.openingCost || 0)} (${SETTINGS.closing.openingStakeDays} days of the running costs it expected).`);
+  const townOwned = isTownOwned(business);
+  if (townOwned) {
+    lines.push(`Worth ${money(buildingValue(business))}; the town pays no property tax on its own building.`);
+    lines.push(`Costs about ${money(runningCost)} a day to run. The town fund paid ${money(BUSINESS_TYPES[business.type].cost || 0)} to build it.`);
+  } else {
+    lines.push(propertyTaxText(business) + '.');
+    lines.push(`Costs about ${money(runningCost)} a day to run. It opened with ${money(business.openingCost || 0)} (${SETTINGS.closing.openingStakeDays} days of the running costs it expected).`);
+  }
   lines.push(`Keeps ${money(business.reserve || 0)} (${dividends.reserveDays} days of running costs) before paying its owner (${owner}) ${percentPrecise(dividends.sharePerDay)} a day of the cash above that.`);
-  lines.push(`It closes when its money (cash and inputs held) is gone and it has lost money on average over the last ${daysText(SETTINGS.closing.lossDays)}. Inputs bought and not used yet count as stock, not cost.`);
+  if (townOwned) {
+    lines.push('It never closes: when its cash is below zero at a check-in, the town fund tops it back up to zero.');
+  } else {
+    lines.push(`It closes when its money (cash and inputs held) is gone and it has lost money on average over the last ${daysText(SETTINGS.closing.lossDays)}. Inputs bought and not used yet count as stock, not cost.`);
+  }
   return keyNumbers + facts(lines) + '<h4 class="lh">Yesterday</h4>' + dayLedger(business);
 }
 
@@ -1439,7 +1486,11 @@ function renderBusiness(business) {
     openText = `open ${checkInsText(Math.max(0, town.round - openedRound))}`;
   }
   let header = `<h2><span class="em">${business.emoji}</span>${business.name} ${qualityChip(business.quality)}</h2>`;
-  header += `<p class="sub">${entry.label} · owned by ${owner} · ${openText} · opened with ${money(business.openingCost)}</p>`;
+  let openedWith = `opened with ${money(business.openingCost)}`;
+  if (isTownOwned(business)) {
+    openedWith = `built by the town for ${money(entry.cost || 0)}`;
+  }
+  header += `<p class="sub">${entry.label} · owned by ${owner} · ${openText} · ${openedWith}</p>`;
   header += builtLine(business);
   if (!business.open) {
     const [tone, text] = businessStatus(business);

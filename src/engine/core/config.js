@@ -181,12 +181,46 @@ function checkZone(zone, where) {
   }
 }
 
-// every business and home type takes a lot of the map (its footprint) in its zone
+/**
+ * Checks a business file's fields for where it may stand and who builds it (stage 3d): "needsFreshWater", if given,
+ * is true or false; a business the town builds ("builtByTown": true, placed by the player in build mode) has a "cost"
+ * of 0 or more, needs no zone and never opens by itself; any other business names its zone.
+ *
+ * @param {object} typeEntry - the business file
+ * @param {string} where - which file, for the error message
+ * @returns {void}
+ */
+function checkWhereItStands(typeEntry, where) {
+  if (typeEntry.needsFreshWater !== undefined && typeof typeEntry.needsFreshWater !== 'boolean') {
+    throw new Error(`${where}: "needsFreshWater" must be true or false, not ${JSON.stringify(typeEntry.needsFreshWater)}`);
+  }
+  if (typeEntry.builtByTown !== undefined && typeof typeEntry.builtByTown !== 'boolean') {
+    throw new Error(`${where}: "builtByTown" must be true or false, not ${JSON.stringify(typeEntry.builtByTown)}`);
+  }
+  if (!typeEntry.builtByTown) {
+    checkZone(typeEntry.zone, where);
+    return;
+  }
+  if (typeof typeEntry.cost !== 'number' || !(typeEntry.cost >= 0)) {
+    throw new Error(`${where}: a business the town builds needs a "cost" ($, 0 or more)`);
+  }
+  if (typeEntry.opensBySelf) {
+    throw new Error(`${where}: a business the town builds can't also open by itself ("opensBySelf")`);
+  }
+  if (typeEntry.zone !== undefined) {
+    checkZone(typeEntry.zone, where);
+  }
+}
+
+// every business and home type takes a lot of the map (its footprint), in its zone unless the town builds it
 for (const type in BUSINESS_TYPES) {
   checkFootprint(BUSINESS_TYPES[type].footprint, `Business "${type}" (config/buildings/${type}.jsonc)`);
-  checkZone(BUSINESS_TYPES[type].zone, `Business "${type}" (config/buildings/${type}.jsonc)`);
+  checkWhereItStands(BUSINESS_TYPES[type], `Business "${type}" (config/buildings/${type}.jsonc)`);
   checkValue(BUSINESS_TYPES[type], `Business "${type}" (config/buildings/${type}.jsonc)`);
 }
+
+// the kinds of business the town builds (stage 3d: the town water works), placed by the player in build mode
+export const TOWN_BUILT_TYPES = Object.keys(BUSINESS_TYPES).filter(type => BUSINESS_TYPES[type].builtByTown);
 
 /**
  * Checks an amount a home file gives for every quality (its upkeep, build cost or repair cost): a number of 0 or more

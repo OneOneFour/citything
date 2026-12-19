@@ -173,7 +173,7 @@
   // plus one. The rebalance (2c-4e) changes them in the files.
   "buildings": {
     "homes": ["house", "smallFlats", "block"],
-    "businesses": ["cafe", "diner", "bistro", "noodle", "grocery", "farm", "logging", "workshop", "power", "water"],
+    "businesses": ["cafe", "diner", "bistro", "noodle", "grocery", "farm", "logging", "workshop", "power", "water", "townWater"],
     // buildings the town owns and the player places (stage 3c)
     "civic": ["transformer"]
   },

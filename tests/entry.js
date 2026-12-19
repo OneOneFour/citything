@@ -191,7 +191,9 @@ function checkUtilities() {
   const town = C.createTown(5, 'riverside');
   C.runRounds(town, 8);
   const waterWorks = C.businesses(town).filter(business => business.open && business.type === 'water');
-  const capacity = waterWorks.reduce((total, business) => total + business.lines[0].profile.maxOutput, 0);
+  // what they can make with their staff now (the rule's measure; stage 3d: Riverside's water works can't be joined by
+  // another, with no industrial land beside fresh water, so it is not at its full crew)
+  const capacity = waterWorks.reduce((total, business) => total + business.lines[0].capDay, 0);
   town.svcDemand.water = 0.5 * capacity;
   C.startWants(town);
   C.openNewBusinesses(town);

@@ -186,7 +186,12 @@ export function renderAlerts() {
     const names = rows.map(row => row.label.toLowerCase()).join(', ');
     const what = `${names.charAt(0).toUpperCase()}${names.slice(1)} wanted`;
     const land = ZONE_LABELS[zone].toLowerCase();
-    html += alertItem(`zone-${zone}`, `${icons} ${what}, but there’s no free ${land} land with a road: zone some`, `data-alert="zone" data-zone="${zone}"`);
+    // a water works needs its land beside the river or the lake (stage 3d)
+    let where = 'with a road: zone some';
+    if (rows.every(row => row.freshWater)) {
+      where = 'with a road beside the river or the lake: zone some there';
+    }
+    html += alertItem(`zone-${zone}`, `${icons} ${what}, but there’s no free ${land} land ${where}`, `data-alert="zone" data-zone="${zone}"`);
   }
   const holding = firstReasonNotShown(town, Object.keys(wantedByZone).length > 0, fund < 0);
   if (holding) {

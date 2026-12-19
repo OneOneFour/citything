@@ -24,8 +24,11 @@
 // site shows soon after zoning, its card saying when it was built. Stage 3c: on Riverside, the struggling and
 // out-of-work badges on the map match the engine's figures; on the empty town, before any transformer a settler's home
 // shows the no-power badge, a transformer drafted with the mouse bills $500, is built, draws and opens its card, and
-// the day after the town's share of power is above 0.
+// the day after the town's share of power is above 0. Stage 3d, on the same empty town: a town water works drafted with
+// the mouse beside the river and the road out bills $8,000 and is built, owned by the town; its card says so; and the
+// treasury's water price lever changes its price (the + button, and a price typed in).
 //   npm run build && node tests/page-smoke.js [seconds=4]
+// With SMOKE_SHOTS set to a folder, the town water check saves screenshots of the bill and the treasury there.
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
 
 import { spawn } from 'node:child_process';
@@ -38,6 +41,11 @@ const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/M
 const PAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'city-game-exp.html');
 const SECONDS = Number(process.argv[2]) || 4;
 const PORT = 9300 + Math.floor(Math.random() * 500);
+
+// A price as the page writes it: "$1.25".
+function priceDollars(price) {
+  return '$' + price.toFixed(2);
+}
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -857,6 +865,144 @@ async function checkTransformer(client) {
   return { before, spot, drafted, drawn: drawn.drawn, card, after };
 }
 
+// Saves a screenshot of the page to the folder in SMOKE_SHOTS, if it is set (for a person to look at; nothing is checked).
+async function saveShot(client, name) {
+  if (!process.env.SMOKE_SHOTS) {
+    return;
+  }
+  const shot = await client.send('Page.captureScreenshot', { format: 'png' });
+  fs.mkdirSync(process.env.SMOKE_SHOTS, { recursive: true });
+  fs.writeFileSync(path.join(process.env.SMOKE_SHOTS, name + '.png'), Buffer.from(shot.data, 'base64'));
+}
+
+// Stage 3d on the empty town, after checkTransformer: the town water works tool is enabled (the road out crosses the
+// river); a town water works drafted with the mouse on a free 4×4 lot beside the river and the road out bills $8,000
+// ("Town water works" on the bill, without "undefined" or "NaN") and is built, owned by the town fund, for $8,000; its
+// card says the town owns it; and on the treasury, the water price control shows its price, the + button raises it by
+// $0.10 and a price typed in sets it, each reaching the works' own price.
+async function checkTownWater(client) {
+  const evaluate = async expression => {
+    const result = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (result.exceptionDetails) {
+      return { error: JSON.stringify(result.exceptionDetails).slice(0, 400) };
+    }
+    return JSON.parse(result.result.value);
+  };
+  // 1. the tool, and a free lot beside the river (just west of it) and the road out, brought on screen
+  const spot = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    page.showView('map');
+    page.selectNode(null);
+    if (page.app.playing) document.querySelector('#play').click();
+    document.querySelector('.tool[aria-controls="fly-build"]').click();
+    await wait(300);
+    const button = document.querySelector('[data-build-tool="townWater"]');
+    const enabled = !button.disabled;
+    button.click();
+    const map = page.app.town.map;
+    const canvas = document.querySelector('#map');
+    const roadY = map.outside.y;
+    let river = -1;
+    for (let x = map.centre.x; x < map.width; x++) {
+      if (map.tiles[roadY * map.width + x] === 1 && map.tiles[(roadY - 1) * map.width + x] === 2) {
+        river = x;
+        break;
+      }
+    }
+    const freeLot = (left, top) => {
+      for (let y = top; y < top + 4; y++) {
+        for (let x = left; x < left + 4; x++) {
+          if (map.tiles[y * map.width + x] !== 0 || map.buildingIds[y * map.width + x] !== null) return false;
+        }
+      }
+      return true;
+    };
+    let lot = null;
+    for (const top of [roadY - 4, roadY + 1]) {
+      if (river > 4 && freeLot(river - 4, top)) {
+        lot = { x: river - 4, y: top };
+        break;
+      }
+    }
+    if (!lot) return JSON.stringify({ enabled, river, lot: null });
+    const onScreen = () => {
+      const point = page.tileClientPoint(lot.x, lot.y);
+      return document.elementFromPoint(point.x, point.y) === canvas;
+    };
+    for (let tries = 0; tries < 12 && !onScreen(); tries++) {
+      page.zoomBy(0.8);
+      await wait(100);
+    }
+    return JSON.stringify({ enabled, river, lot, onScreen: onScreen(), point: page.tileClientPoint(lot.x, lot.y) });
+  })()`);
+  if (!spot || spot.error || !spot.lot || !spot.onScreen) {
+    await evaluate(`(() => { document.querySelector('#build-leave').click(); return 'null'; })()`);
+    return { spot };
+  }
+  // 2. draft it with the mouse, read the bill, build it
+  await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: spot.point.x, y: spot.point.y, button: 'none', buttons: 0 });
+  await client.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: spot.point.x, y: spot.point.y, button: 'left', buttons: 1, clickCount: 1 });
+  await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: spot.point.x, y: spot.point.y, button: 'left', buttons: 0, clickCount: 1 });
+  await sleep(300);
+  await saveShot(client, 'town-water-bill');
+  const drafted = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const town = page.app.town;
+    const bill = page.currentBill();
+    const text = document.querySelector('#build-bill').textContent;
+    const fundBefore = town.byId.town.cash;
+    const items = page.currentDraft().items;
+    document.querySelector('#build-commit').click();
+    await wait(200);
+    const built = town.nodes.filter(node => node.kind === 'firm' && node.type === 'townWater' && !node.gone);
+    document.querySelector('#build-leave').click();
+    await wait(400);
+    return JSON.stringify({ items: items.map(item => item.kind), total: bill.total, canCommit: bill.canCommit,
+                            hasRow: text.includes('Town water works') && text.includes('$8,000'), says: text.includes('you set its price'),
+                            bad: /undefined|NaN/.test(text), text: text.slice(0, 300), fall: fundBefore - town.byId.town.cash,
+                            built: built.map(node => ({ id: node.id, name: node.name, owner: node.owner })) });
+  })()`);
+  if (!drafted.built || drafted.built.length !== 1) {
+    return { spot, drafted };
+  }
+  // 3. its card, and the treasury's price lever
+  const lever = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const town = page.app.town;
+    const works = town.byId['${drafted.built[0].id}'];
+    page.selectNode(works);
+    await wait(300);
+    const body = document.querySelector('#card .card-body');
+    const cardText = body ? body.textContent : '';
+    const card = { owned: cardText.includes('built by the town'), bad: /undefined|NaN/.test(cardText) };
+    page.selectNode(null);
+    document.querySelector('#s-fund-box').click();
+    await wait(400);
+    const control = document.querySelector('#town-water-control');
+    const input = document.querySelector('#water-price');
+    const start = town.treasury.townWaterPrice;
+    const shown = input.value;
+    document.querySelector('#water-price-up').click();
+    await wait(100);
+    const raised = town.treasury.townWaterPrice;
+    const lineAfterRaise = works.lines[0].price;
+    input.value = '5';
+    input.dispatchEvent(new Event('change'));
+    await wait(100);
+    const typed = town.treasury.townWaterPrice;
+    const lineAfterTyped = works.lines[0].price;
+    const text = document.querySelector('#fly-treasury').textContent;
+    return JSON.stringify({ card, shownControl: !control.hidden, start, shown, raised, lineAfterRaise, typed, lineAfterTyped,
+                            says: text.includes('Town water price'), bad: /undefined|NaN/.test(text) });
+  })()`);
+  await saveShot(client, 'town-water-treasury');
+  await evaluate(`(() => { document.querySelector('.tool[aria-controls="fly-treasury"]').click(); return 'null'; })()`);
+  return { spot, drafted, lever };
+}
+
 // Stage 3c on Riverside, after a few days: the struggling and out-of-work badges draw where the engine's own figures
 // say they should, on every building in view: a business open at least 2 days (8 check-ins) losing money on its
 // average, or open a day (4) with nobody on its staff; a home where a household (not an owner living off profits or
@@ -1247,6 +1393,7 @@ try {
   let growth = null;
   let noRoad = null;
   let transformer = null;
+  let townWater = null;
   if (empty.found) {
     building = await checkBuildMode(client, empty.found);
     console.log('build mode:', JSON.stringify(building));
@@ -1258,6 +1405,8 @@ try {
     console.log('growth:', growth);
     transformer = await checkTransformer(client);
     console.log('transformer:', JSON.stringify(transformer));
+    townWater = await checkTownWater(client);
+    console.log('town water:', JSON.stringify(townWater));
   }
   const treasury = await checkTreasury(client);
   console.log('treasury:', treasury);
@@ -1414,6 +1563,25 @@ try {
   } else if (!(transformer.after.dayAfter > transformer.after.dayBefore) || !(transformer.after.share > 0)) {
     console.log('The day after the transformer was built, the town’s share of power was still 0.');
     process.exitCode = 1;
+  } else if (!townWater.spot || !townWater.spot.enabled || !townWater.spot.lot || !townWater.spot.onScreen) {
+    console.log('The town water works tool was disabled, or no free 4×4 lot beside the river and the road out was found on the screen.');
+    process.exitCode = 1;
+  } else if ((townWater.drafted.items || []).join() !== 'townWater' || townWater.drafted.total !== 8000 || !townWater.drafted.hasRow
+    || !townWater.drafted.says || townWater.drafted.bad || !townWater.drafted.canCommit) {
+    console.log('Drafting a town water works with the mouse did not show "Town water works", $8,000 and who sets its price on the bill, ready to build, without undefined or NaN.');
+    process.exitCode = 1;
+  } else if (townWater.drafted.built.length !== 1 || townWater.drafted.built[0].owner !== 'town' || Math.abs(townWater.drafted.fall - 8000) > 1e-6) {
+    console.log('Build did not build the drafted town water works for $8,000, owned by the town.');
+    process.exitCode = 1;
+  } else if (!townWater.lever.card.owned || townWater.lever.card.bad) {
+    console.log('The town water works’ card did not say the town owns it, or showed "undefined" or "NaN".');
+    process.exitCode = 1;
+  } else if (!townWater.lever.shownControl || !townWater.lever.says || townWater.lever.bad
+    || townWater.lever.shown !== townWater.lever.start.toFixed(2)
+    || Math.abs(townWater.lever.raised - (townWater.lever.start + 0.1)) > 0.006 || townWater.lever.lineAfterRaise !== townWater.lever.raised
+    || townWater.lever.typed !== 5 || townWater.lever.lineAfterTyped !== 5) {
+    console.log('The treasury’s town water price control did not show the price, or its + button or a typed price did not change the works’ price.');
+    process.exitCode = 1;
   } else if (riversideBadges.missing.length || riversideBadges.extra.length) {
     console.log('On Riverside, the struggling or out-of-work badges did not match the engine’s figures (missing: '
       + riversideBadges.missing.join(', ') + '; extra: ' + riversideBadges.extra.join(', ') + ').');
@@ -1428,7 +1596,7 @@ try {
     console.log('On the empty town at 3×, no building site showed within 75 seconds of zoning, or its card did not say when it was built.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their why line, after ${whyAndTrends.days} days every price row has a trend, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); a settler’s home showed the no-power badge before the town had power (${transformer.before.homes} homes short), a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after the town’s share of power was ${Math.round(transformer.after.share * 100)}%; on Riverside ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore their badges as the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their why line, after ${whyAndTrends.days} days every price row has a trend, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); a settler’s home showed the no-power badge before the town had power (${transformer.before.homes} homes short), a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after the town’s share of power was ${Math.round(transformer.after.share * 100)}%; a town water works drafted beside the river billed $8,000, was built for the town and its card said so, and the treasury’s lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); on Riverside ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore their badges as the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

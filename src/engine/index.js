@@ -45,6 +45,7 @@ export * from './economy/treasury.js';
 export * from './economy/developers.js';
 export * from './economy/grid.js';
 export * from './world/coverage.js';
+export * from './economy/town-water.js';
 
 export * from './world/space.js';
 export * from './world/zones.js';

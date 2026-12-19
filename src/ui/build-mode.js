@@ -11,6 +11,9 @@
 //   remove road  the same, to take up existing road; over a drafted new road it takes that out of the draft
 //   transformer  click a tile to draft a transformer with the top-left tile of its lot there (stage 3c: the town's link
 //                to the outside power grid; each one dearer than the last); click a drafted one to take it out
+//   town water   click a tile to draft a town water works with the top-left tile of its lot there (stage 3d: beside a
+//                road and the river or a lake; the town owns it and the player sets its price); click a drafted one to
+//                take it out. The button is disabled, with the reason, when no lot on the map would do
 //   bulldozer    click a building to mark it for demolition; click it again to unmark it
 //   move         drag a drafted road tile (new or to be taken up) to another tile
 //   eraser       drag a rectangle: every drafted item inside it leaves the draft
@@ -20,8 +23,8 @@
 // mode opens again; a new game starts a new draft. Zoning is not here: it is a live tool (zone-tool.js).
 
 import {
-  CIVIC_TYPES, buildingAt, commitDraft, estimateDraft, estimateItem, lotProblem, newDraft, tileAt, transformerTier,
-  transformers,
+  BUSINESS_TYPES, CIVIC_TYPES, buildingAt, commitDraft, estimateDraft, estimateItem, findLot, isTownOwned, lotProblem,
+  newDraft, tileAt, townWaterPrice, townWaterWorks, transformerTier, transformers,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { closeFlyout, onFlyout } from './controls.js';
@@ -39,7 +42,8 @@ const TOOL_HINTS = {
   road: 'Click a tile, or drag a straight line, to draft new road. Click a drafted road to take it out again.',
   removeRoad: 'Click or drag along existing road to draft taking it up. Buildings that lose their only way out are listed below.',
   transformer: 'Click a tile to draft a transformer: its 2×2 lot runs right and down from there and needs a road beside it. It brings power in from outside, and lets the town’s surplus out. Click a drafted one to take it out.',
-  bulldoze: 'Click a building to mark it for demolition (it costs what the building is worth, paid to its owner; the town’s own transformers cost nothing to take down). Click it again to unmark it.',
+  townWater: 'Click a tile to draft a town water works: its 4×4 lot runs right and down from there, and needs a road beside it and the river or a lake beside it too (zoning doesn’t matter). The town owns it and you set its price (Treasury). Click a drafted one to take it out.',
+  bulldoze: 'Click a building to mark it for demolition (it costs what the building is worth, paid to its owner; the town’s own buildings cost nothing to take down). Click it again to unmark it.',
   move: 'Drag a drafted road tile to another tile.',
   erase: 'Drag a rectangle: every drafted item inside it leaves the draft.',
 };
@@ -51,7 +55,7 @@ const build = {
   undoStack: [],
   /** items lists undone, newest last, for redo */
   redoStack: [],
-  /** the chosen tool: 'road', 'removeRoad', 'transformer', 'bulldoze', 'move' or 'erase' */
+  /** the chosen tool: 'road', 'removeRoad', 'transformer', 'townWater', 'bulldoze', 'move' or 'erase' */
   tool: 'road',
   /** the bill for the draft as it is (estimateDraft), or null before build mode first opens */
   bill: null,
@@ -116,7 +120,33 @@ function enterBuildMode() {
   build.press = null;
   setMapTool(buildMapTool);
   element('#build-banner').hidden = false;
+  checkTownWaterTool();
   draftChanged();
+}
+
+/**
+ * Enables the town water works tool when some lot on the map would do (beside a road and the river or a lake, free
+ * land), and disables it with the reason when none would. Checked when build mode opens and after each Build (it looks
+ * over the whole map, so not after every change to the draft).
+ *
+ * @returns {void}
+ */
+function checkTownWaterTool() {
+  const button = element('[data-build-tool="townWater"]');
+  if (!button || !app.town) {
+    return;
+  }
+  const spot = findLot(app.town, BUSINESS_TYPES.townWater.footprint, undefined, true);
+  if (spot) {
+    button.disabled = false;
+    button.title = 'A water works the town owns, beside the river or a lake: you set its price';
+    return;
+  }
+  button.disabled = true;
+  button.title = 'No free 4×4 lot has both a road and the river or a lake beside it: lay a road along the water first';
+  if (build.tool === 'townWater') {
+    chooseTool('road');
+  }
 }
 
 /**
@@ -172,7 +202,7 @@ export function currentBill() {
 /**
  * Chooses a build tool and shows its hint.
  *
- * @param {string} tool - 'road', 'removeRoad', 'transformer', 'bulldoze', 'move' or 'erase'
+ * @param {string} tool - 'road', 'removeRoad', 'transformer', 'townWater', 'bulldoze', 'move' or 'erase'
  * @returns {void}
  */
 function chooseTool(tool) {
@@ -309,6 +339,7 @@ function commit() {
   build.draft = newDraft();
   build.undoStack = [];
   build.redoStack = [];
+  checkTownWaterTool();
   draftChanged();
   if (hooks.afterBuild) {
     hooks.afterBuild();
@@ -338,18 +369,32 @@ function roadItemAt(items, x, y, kind) {
 }
 
 /**
- * The lot a drafted transformer would stand on.
+ * Whether a draft item places a building on a lot: a transformer or a town water works.
  *
- * @param {{x: number, y: number}} item - the transformer item (its top-left tile)
+ * @param {object} item - a draft item
+ * @returns {boolean} true for one
+ */
+function isLotItem(item) {
+  return item.kind === 'transformer' || item.kind === 'townWater';
+}
+
+/**
+ * The lot a drafted transformer or town water works would stand on.
+ *
+ * @param {{kind: string, x: number, y: number}} item - the item (its top-left tile)
  * @returns {{x: number, y: number, w: number, h: number}} the lot, in tiles
  */
 function transformerLot(item) {
-  const [w, h] = CIVIC_TYPES.transformer.footprint;
+  let footprint = CIVIC_TYPES.transformer.footprint;
+  if (item.kind === 'townWater') {
+    footprint = BUSINESS_TYPES.townWater.footprint;
+  }
+  const [w, h] = footprint;
   return { x: item.x, y: item.y, w, h };
 }
 
 /**
- * The index of the last drafted transformer whose lot covers a tile, or −1.
+ * The index of the last drafted transformer or town water works whose lot covers a tile, or −1.
  *
  * @param {Array<object>} items - the draft's items
  * @param {number} x - the tile's column
@@ -359,7 +404,7 @@ function transformerLot(item) {
 function transformerItemAt(items, x, y) {
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index];
-    if (item.kind !== 'transformer') {
+    if (!isLotItem(item)) {
       continue;
     }
     const lot = transformerLot(item);
@@ -518,19 +563,20 @@ function draftRemovals(tiles) {
 }
 
 /**
- * The transformer tool's click: takes out a drafted transformer whose lot covers the tile, or drafts a new one with
- * the top-left tile of its lot there (shown in red with the reason if it can't go there).
+ * The transformer and town water tools' click: takes out a drafted transformer or town water works whose lot covers the
+ * tile, or drafts a new one with the top-left tile of its lot there (shown in red with the reason if it can't go there).
  *
  * @param {{x: number, y: number}} tile - the tile clicked
+ * @param {string} [kind] - 'transformer' (the default) or 'townWater'
  * @returns {void}
  */
-function toggleTransformer(tile) {
+function toggleTransformer(tile, kind) {
   const items = copyItems(build.draft.items);
   const drafted = transformerItemAt(items, tile.x, tile.y);
   if (drafted >= 0) {
     items.splice(drafted, 1);
   } else {
-    items.push({ kind: 'transformer', x: tile.x, y: tile.y });
+    items.push({ kind: kind || 'transformer', x: tile.x, y: tile.y });
   }
   changeDraft(items);
 }
@@ -571,11 +617,11 @@ function eraseInside(rectangle) {
     return x >= rectangle.x && y >= rectangle.y && x < rectangle.x + rectangle.w && y < rectangle.y + rectangle.h;
   }
   const kept = build.draft.items.filter(function (item) {
-    if (item.kind !== 'demolish' && item.kind !== 'transformer') {
+    if (item.kind !== 'demolish' && !isLotItem(item)) {
       return !inside(item.x, item.y);
     }
     let lot = null;
-    if (item.kind === 'transformer') {
+    if (isLotItem(item)) {
       lot = transformerLot(item);
     } else {
       lot = lotOfBuilding(item.buildingId);
@@ -675,6 +721,10 @@ const buildMapTool = {
       if (press.start.x === tile.x && press.start.y === tile.y) {
         toggleTransformer(tile);
       }
+    } else if (build.tool === 'townWater') {
+      if (press.start.x === tile.x && press.start.y === tile.y) {
+        toggleTransformer(tile, 'townWater');
+      }
     } else if (build.tool === 'bulldoze') {
       const building = buildingAt(app.town, tile.x, tile.y);
       if (press.buildingId && building && building.id === press.buildingId) {
@@ -722,6 +772,12 @@ function buildHoverText(tile) {
     return 'Road to be taken up (drafted)';
   }
   const transformerIndex = transformerItemAt(items, tile.x, tile.y);
+  if (transformerIndex >= 0 && items[transformerIndex].kind === 'townWater') {
+    if (problems[transformerIndex]) {
+      return `Can't build a town water works here: ${problems[transformerIndex]}`;
+    }
+    return `Town water works (drafted): ${money(BUSINESS_TYPES.townWater.cost)}, ${townWaterText()}`;
+  }
   if (transformerIndex >= 0) {
     if (problems[transformerIndex]) {
       return `Can't build a transformer here: ${problems[transformerIndex]}`;
@@ -734,6 +790,9 @@ function buildHoverText(tile) {
     if (build.tool === 'transformer') {
       return transformerHereText(tile);
     }
+    if (build.tool === 'townWater') {
+      return townWaterHereText(tile);
+    }
     return '';
   }
   const demolition = demolitionOf(items, building.id);
@@ -744,7 +803,7 @@ function buildHoverText(tile) {
     return `${building.name}: to be demolished for ${money(demolitionCost(building))}`;
   }
   if (build.tool === 'bulldoze') {
-    if (building.kind === 'civic') {
+    if (building.kind === 'civic' || isTownOwned(building)) {
       return `${building.name}: the town owns it, so taking it down costs nothing`;
     }
     return `${building.name}: demolishing it costs ${money(demolitionCost(building))}`;
@@ -824,6 +883,37 @@ function transformerHereText(tile) {
 }
 
 /**
+ * What a town water works is, in plain words, for the labels and the bill: who owns it, who sets its price and what
+ * happens to its profit or loss.
+ *
+ * @returns {string} the text
+ */
+function townWaterText() {
+  const line = BUSINESS_TYPES.townWater.lines[0];
+  let price = 'starts at its cost price';
+  if (townWaterWorks(app.town).length && townWaterPrice(app.town) !== null) {
+    price = `charges the town’s price, ${priceText(townWaterPrice(app.town))} a unit`;
+  }
+  return `the town owns it; up to ${line.maxOutput} water a day with ${line.maxCrew} operators; you set its price (it ${price}); its profit goes to the fund, which covers its losses`;
+}
+
+/**
+ * The town water tool's label over an empty tile: what a town water works there would cost, or why it can't go there
+ * (on the town's map as it is, before the draft).
+ *
+ * @param {{x: number, y: number}} tile - the tile under the pointer
+ * @returns {string} the text
+ */
+function townWaterHereText(tile) {
+  const typeEntry = BUSINESS_TYPES.townWater;
+  const problem = lotProblem(app.town, tile.x, tile.y, typeEntry.footprint, undefined, typeEntry.needsFreshWater);
+  if (problem) {
+    return `Can't build a town water works here: ${problem}`;
+  }
+  return `Town water works here: ${money(typeEntry.cost)}, ${townWaterText()}`;
+}
+
+/**
  * What the map draws in build mode: the zone tints, every drafted item (red where it has a problem: roads, transformers
  * and demolitions), and the line, moved tile or eraser rectangle being dragged.
  *
@@ -843,6 +933,10 @@ function buildScene() {
     const problem = problems[index] || null;
     if (item.kind === 'transformer') {
       ghosts.push({ lot: transformerLot(item), icon: CIVIC_TYPES.transformer.icon, problem });
+      return;
+    }
+    if (item.kind === 'townWater') {
+      ghosts.push({ lot: transformerLot(item), icon: BUSINESS_TYPES.townWater.icons[0], problem });
       return;
     }
     if (item.kind === 'demolish') {
@@ -925,7 +1019,7 @@ function namesText(names) {
  * @returns {string} the HTML
  */
 function billRow(row) {
-  if (row.kind === 'transformer') {
+  if (row.kind === 'transformer' || row.kind === 'townWater') {
     let label = row.label;
     if (row.count > 1) {
       label = `${plural(row.label)} × ${row.count}`;
@@ -994,6 +1088,30 @@ function transformersHtml() {
 }
 
 /**
+ * What the drafted town water works would be, one line for however many can be built: "Town water works, $8,000:
+ * the town owns it; ...".
+ *
+ * @returns {string} the HTML, or '' with none in the draft that can be built
+ */
+function townWaterBillHtml() {
+  const problems = itemProblems();
+  let count = 0;
+  build.draft.items.forEach(function (item, index) {
+    if (item.kind === 'townWater' && !problems[index]) {
+      count++;
+    }
+  });
+  if (!count) {
+    return '';
+  }
+  let what = 'A town water works';
+  if (count > 1) {
+    what = `${count} town water works`;
+  }
+  return `<ul class="bill-list"><li>${what}, ${money(BUSINESS_TYPES.townWater.cost)} each: ${townWaterText()}.</li></ul>`;
+}
+
+/**
  * The draft's consequences as a list: buildings it would cut off, buildings it demolishes (and the households and jobs
  * in them), and zoned tiles left with no road beside them.
  *
@@ -1055,6 +1173,8 @@ function problemsHtml(bill) {
       what = 'Taking up road';
     } else if (item.kind === 'transformer') {
       what = 'Transformer';
+    } else if (item.kind === 'townWater') {
+      what = 'Town water works';
     } else if (item.kind === 'demolish') {
       const building = app.town.byId[item.buildingId];
       let name = 'a building';
@@ -1120,6 +1240,7 @@ function renderBuildPanel() {
   }
   html += `<tr class="tot"><td>Total</td><td class="num">${money(bill.total)}</td></tr></table>`;
   html += transformersHtml();
+  html += townWaterBillHtml();
   html += `<p class="facts">Road upkeep: <b>${dailyText(bill.upkeepBefore)} a day</b> now → <b>${dailyText(bill.upkeepAfter)} a day</b> after</p>`;
   let fundAfterClass = '';
   if (bill.fundAfter < 0) {

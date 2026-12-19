@@ -2,11 +2,13 @@
 // road upkeep a day; the property tax rate, with a control to change it; and, when spending beats income, a plain line
 // saying why the fund is falling. The figures come from the engine's treasury.js. The top bar's "Town fund" opens it.
 // Its "Power and water" section (stage 3c, engine grid.js) shows the town's share of each today, what was asked
-// yesterday, the transformers' capacity and use today and their upkeep, and what would help.
+// yesterday, the transformers' capacity and use today and their upkeep, and what would help; with a town water works
+// standing (stage 3d, engine town-water.js), the price of the town's water, with a control to change it.
 
 import {
-  SETTINGS, buildingValue, buildings, countRoadTiles, gridCapacity, gridOf, linesMaking, setTaxRate, supplyADay, taxRate,
-  townFund, transformers, treasuryYesterday, whatHoldsTownBack,
+  SETTINGS, buildingValue, buildings, countRoadTiles, gridCapacity, gridOf, isTownOwned, linesMaking, setTaxRate,
+  setTownWaterPrice, supplyADay, taxRate, townBusinessYesterday, townFund, townWaterPrice, townWaterWorks,
+  transformers, treasuryYesterday, whatHoldsTownBack,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { onFlyout, openTool } from './controls.js';
@@ -15,6 +17,10 @@ import { setHtml } from './panels.js';
 
 // how much the − and + buttons change the tax rate by, in percent of value a day
 const TAX_STEP_PERCENT = 0.05;
+// how much the − and + buttons change the town's water price by, in $ a unit
+const WATER_PRICE_STEP = 0.1;
+// the lowest price the − button goes to, in $ a unit
+const WATER_PRICE_LOWEST = 0.01;
 
 // each category of the fund's money, as the panel names it
 const CATEGORY_LABELS = {
@@ -26,6 +32,9 @@ const CATEGORY_LABELS = {
   transformer: 'Building transformers',
   'transformer upkeep': 'Transformer upkeep',
   'town wages': 'Town jobs’ wages',
+  'town water works': 'Building town water works',
+  dividends: 'Town water works’ profit',
+  'town cover': 'Town water works’ losses covered',
 };
 
 const hooks = {
@@ -53,6 +62,16 @@ export function initTreasuryPanel(options) {
   hooks.onAction = options.onAction;
   element('#treasury-body').innerHTML = `
     <div id="treasury-numbers"></div>
+    <div id="town-water-control" hidden>
+      <h4>Town water price</h4>
+      <div class="tax-control">
+        <button id="water-price-down" aria-label="Lower the town's water price">−</button>
+        <input id="water-price" type="number" min="0.01" step="0.01" inputmode="decimal" aria-label="The town's water price, dollars a unit">
+        <button id="water-price-up" aria-label="Raise the town's water price">+</button>
+        <span>$ a unit</span>
+      </div>
+      <div id="town-water-note"></div>
+    </div>
     <h4>Property tax</h4>
     <div class="tax-control">
       <button id="tax-down" aria-label="Lower the tax rate">−</button>
@@ -74,6 +93,20 @@ export function initTreasuryPanel(options) {
   });
   element('#tax-up').addEventListener('click', function () {
     changeTaxRate(ratePercent() + TAX_STEP_PERCENT);
+  });
+  element('#water-price').addEventListener('change', function (event) {
+    const price = Number(event.target.value);
+    if (event.target.value === '' || !(price > 0)) {
+      renderTreasuryPanel();
+      return;
+    }
+    changeWaterPrice(price);
+  });
+  element('#water-price-down').addEventListener('click', function () {
+    changeWaterPrice(Math.max(WATER_PRICE_LOWEST, (townWaterPrice(app.town) || 0) - WATER_PRICE_STEP));
+  });
+  element('#water-price-up').addEventListener('click', function () {
+    changeWaterPrice((townWaterPrice(app.town) || 0) + WATER_PRICE_STEP);
   });
   element('#s-fund-box').addEventListener('click', function () {
     openTool('fly-treasury');
@@ -103,6 +136,97 @@ function changeTaxRate(percent) {
   if (hooks.onAction) {
     hooks.onAction();
   }
+}
+
+/**
+ * Sets the price of the town's water (every town water works charges it), to the cent.
+ *
+ * @param {number} price - $ a unit, more than 0
+ * @returns {void}
+ */
+function changeWaterPrice(price) {
+  const cents = Math.max(WATER_PRICE_LOWEST, Math.round(price * 100) / 100);
+  setTownWaterPrice(app.town, cents);
+  element('#water-price').value = cents.toFixed(2);
+  renderTreasuryPanel();
+  if (hooks.onAction) {
+    hooks.onAction();
+  }
+}
+
+/**
+ * The town water price control's note: what each town water works' water costs it to make against the price, how much
+ * it sold yesterday, and what the fund took of its profit or covered of its losses yesterday.
+ *
+ * @param {Array<object>} standing - the town water works standing
+ * @returns {string} the HTML
+ */
+function townWaterNote(standing) {
+  const price = townWaterPrice(app.town);
+  let took = 0;
+  let covered = 0;
+  let sold = 0;
+  let costTotal = 0;
+  let costCount = 0;
+  let wholeDay = false;
+  for (const works of standing) {
+    if (works.yIn || works.yOut) {
+      wholeDay = true;
+    }
+    const yesterday = townBusinessYesterday(works);
+    took += yesterday.paidToFund;
+    covered += yesterday.coveredByFund;
+    for (const line of works.lines) {
+      if (line.lastRound) {
+        sold += line.lastRound.servedT || 0;
+      }
+      if (line.cost) {
+        costTotal += line.cost.total;
+        costCount++;
+      }
+    }
+  }
+  let count = `${standing.length} town water works charge`;
+  if (standing.length === 1) {
+    count = 'The town water works charges';
+  }
+  const lines = [];
+  let costText = '';
+  if (costCount) {
+    costText = `; a unit costs about <b>${priceText(costTotal / costCount)}</b> to make now`;
+  }
+  lines.push(`${count} <b>${priceText(price)} a unit</b>${costText}. Homes and businesses buy the cheapest water first.`);
+  if (!wholeDay) {
+    lines.push('Its profit goes to the fund, and the fund covers its losses. Yesterday’s figures come at midnight.');
+  } else if (covered > took + 0.005) {
+    lines.push(`It sold ${shortNumber(sold)} water yesterday. <span class="bad">The fund covered ${dailyText(covered)} of its losses</span> and took ${dailyText(took)} of its profit: raise the price to cover its costs.`);
+  } else {
+    lines.push(`It sold ${shortNumber(sold)} water yesterday. The fund took ${dailyText(took)} of its profit and covered ${dailyText(covered)} of its losses.`);
+  }
+  return lines.map(line => `<p class="facts">${line}</p>`).join('');
+}
+
+/**
+ * Shows the town water price control when a town water works stands (hidden otherwise), with the price and its note.
+ * The price box is left alone while it is being typed in.
+ *
+ * @returns {void}
+ */
+function renderTownWaterControl() {
+  const standing = townWaterWorks(app.town);
+  const control = element('#town-water-control');
+  control.hidden = standing.length === 0;
+  if (!standing.length) {
+    return;
+  }
+  const input = element('#water-price');
+  if (document.activeElement !== input) {
+    const shown = (townWaterPrice(app.town) || 0).toFixed(2);
+    if (input.value !== shown) {
+      input.value = shown;
+    }
+  }
+  setHtml(element('#town-water-note'), townWaterNote(standing));
 }
 
 /**
@@ -172,6 +296,10 @@ function taxBase() {
   let count = 0;
   for (const building of buildings(app.town)) {
     if (building.gone || !building.lot) {
+      continue;
+    }
+    // the town pays no tax on its own buildings
+    if (isTownOwned(building)) {
       continue;
     }
     value += buildingValue(building);
@@ -260,7 +388,7 @@ function powerAndWaterHelp(transformerCount) {
     return '<p class="status" style="--tone:var(--warn)"><b>What would help:</b> build a transformer beside a road (Build), so power can come in from outside; a water works needs it.</p>';
   }
   if (!linesMaking(town, 'water').length) {
-    return '<p class="status" style="--tone:var(--warn)"><b>What would help:</b> zone industrial land beside a road for a water works (it needs power); water never comes from outside.</p>';
+    return '<p class="status" style="--tone:var(--warn)"><b>What would help:</b> zone industrial land beside a road and the river or the lake for a water works (it needs power), or build a town water works there (Build); water never comes from outside.</p>';
   }
   return '<p class="status" style="--tone:var(--good)">Everyone who asks for power and water gets them.</p>';
 }
@@ -310,6 +438,7 @@ export function renderTreasuryPanel() {
   html += `<p class="facts">${roadTiles} road tiles at ${priceText(SETTINGS.treasury.roadUpkeepPerTilePerDay)} a tile a day: road upkeep <b>${dailyText(upkeepNow)} a day</b>, paid to the outside world.</p>`;
   html += powerAndWaterHtml();
   setHtml(element('#treasury-numbers'), html);
+  renderTownWaterControl();
 
   const input = element('#tax-rate');
   if (document.activeElement !== input) {

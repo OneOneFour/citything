@@ -1,0 +1,31 @@
+// The town water works (stage 3d): a water works the town owns. The player places it in build mode on a lot beside a
+// road that touches fresh water (the river or a lake); zoning doesn't matter. It is a business like any other water
+// works (it hires operators, buys power, and sells water to homes and businesses), except that:
+//   - the town fund pays for it (cost) and owns it: its profit goes to the fund, and the fund covers its losses, so it
+//     never closes; it pays no property tax;
+//   - the player sets its price (a lever on the treasury panel, Power and water); it starts at its cost price;
+//   - it never opens by itself, and demolishing it costs nothing.
+// The other fields are explained in economy.jsonc, next to the list of buildings.
+{
+  "label": "Town water works",
+  "footprint": [4, 4],
+  // placed by the player and owned by the town fund
+  "builtByTown": true,
+  // what the town fund pays to build one ($)
+  "cost": 8000,
+  // its lot must touch fresh water (see water.jsonc)
+  "needsFreshWater": true,
+  // what the building is worth ($; shown on its card; the town pays no property tax on its own building)
+  "value": 8000,
+  "names": ["Town Water Works"],
+  "icons": ["⛲"],
+  "opensBySelf": false,
+  "lines": [
+    {
+      // markup 0: no pricing rule runs for it; the price it charges is the player's (the lever), from its cost price
+      "key": "plant", "label": "Plant", "role": "operator", "recipe": "water",
+      "maxCrew": 4, "maxOutput": 400, "baseWage": 85, "markup": 0,
+      "hours": [9, 17]
+    }
+  ]
+}

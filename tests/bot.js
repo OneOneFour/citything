@@ -41,13 +41,16 @@ const VILLAGE = [
   {
     day: 0,
     roads: [[40, 60, 63, 60], [44, 44, 44, 76], [52, 44, 52, 76], [60, 44, 60, 76]],
-    pylons: [[40, 60, 63, 60]],
+    // along the main street, and on along the road out to the industrial land by the river (for a water works)
+    pylons: [[40, 60, 100, 60]],
     // the town's first link to outside power (stage 3c: there is none until the player builds one)
     transformers: [[61, 58]],
     zones: [
       ['residential', [45, 45, 7, 15]], ['residential', [53, 45, 7, 15]],
       ['commercial', [45, 61, 7, 6]], ['commercial', [53, 61, 7, 6]],
       ['industrial', [61, 61, 12, 15]],
+      // a water works needs its lot beside fresh water (stage 3d): industrial land on the road out, by the river
+      ['industrial', [100, 61, 4, 8]],
       ['agricultural', [30, 61, 14, 14]], ['agricultural', [30, 44, 14, 14]],
     ],
   },

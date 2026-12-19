@@ -1,7 +1,7 @@
 // actions.js: Debug actions: world events on demand, opening a business, building homes, demolishing, closing a
 // business, bringing in a worker, changing a business's quality. (The player's own tools come with build mode, stage 3.)
 
-import { HOME_TYPES, SETTINGS, typeHasQuality } from '../core/config.js';
+import { BUSINESS_TYPES, HOME_TYPES, SETTINGS, typeHasQuality } from '../core/config.js';
 import { drawHouseholdMakeup, newHousehold } from '../town.js';
 import { affordableHomes, demolishHome, roomyPlaces } from './homes.js';
 import { rehouseOrLeave, valueForMoney } from './households.js';
@@ -73,6 +73,11 @@ export const actions = {
    * @returns {Business|null} the new business, or null if there's no space for it
    */
   open(town, type, quality) {
+    // a business the town builds (the town water works) is placed in build mode, not opened like this
+    if (BUSINESS_TYPES[type] && BUSINESS_TYPES[type].builtByTown) {
+      log(town, `A ${BUSINESS_TYPES[type].label.toLowerCase()} is built by the town in build mode.`, 'warn');
+      return null;
+    }
     let chosenQuality = quality;
     if (!chosenQuality) {
       // utilities have no quality (null); for others, undefined asks openBusiness to pick the most profitable
