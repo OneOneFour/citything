@@ -3,6 +3,8 @@
 //   - the town fund below zero (nothing new can be built): opens the treasury;
 //   - each building cut off from the road out (engine isCutOff): selects it on the map. The list is worked out again
 //     only when the roads or the buildings change (map.roadsVersion, and the town's list of buildings);
+//   - each private power plant or water works charging more than utilities.warnAboveCostShare × its cost (engine
+//     overchargingLines, stage 3e): selects it on the map;
 //   - the wants stopped by no free zoned land (town.wants, as the "What the town wants" panel shows), one line for each
 //     zone they need: opens the zone tool with that zone chosen;
 //   - the first of what's holding the town back (engine whatHoldsTownBack, stage 3b), when it isn't one of the alerts
@@ -10,7 +12,9 @@
 //     town wants".
 // A passing notice (such as "Continued your saved town from day 4") shows above them for a while, with a close button.
 
-import { ZONE_LABELS, buildings, isCutOff, townFund, whatHoldsTownBack } from '../engine/index.js';
+import {
+  ZONE_LABELS, buildings, isCutOff, overchargeText, overchargingLines, townFund, whatHoldsTownBack,
+} from '../engine/index.js';
 import { app } from './state.js';
 import { openTool } from './controls.js';
 import { money } from './format.js';
@@ -169,6 +173,10 @@ export function renderAlerts() {
       text = `⛔ and ${cutOff[CUT_OFF_SHOWN].name}, cut off from the road out too`;
     }
     html += alertItem('bad', text, `data-alert="select" data-id="${cutOff[CUT_OFF_SHOWN].id}"`);
+  }
+  for (const line of overchargingLines(town)) {
+    const text = `💸 ${line.business.name} is overcharging. ${overchargeText(town, line)}. Show me`;
+    html += alertItem('warn', text, `data-alert="select" data-id="${line.business.id}"`);
   }
   const wantedByZone = {};
   for (const row of wantRows(town)) {

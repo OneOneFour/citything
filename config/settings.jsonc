@@ -119,6 +119,11 @@
     "averagingDays": 2
   },
 
+  // PRIVATE POWER AND WATER set their own prices by the pricing rule, with no cap (a lone works can overcharge: the
+  // answer is the town's own works, or a rival). The player is warned when one charges more than warnAboveCostShare ×
+  // its cost a unit (stage 3e).
+  "utilities": {"warnAboveCostShare": 2},
+
   // A WORKER'S SPEED (stage 3e): a straight line from speedAtWorstWellbeing (at 0% wellbeing) to speedAtBestWellbeing
   // (at 100%). Speed divides the labour in a unit only: a slow chef takes longer, but uses the same produce.
   "staff": {"speedAtWorstWellbeing": 0.5, "speedAtBestWellbeing": 1.25},

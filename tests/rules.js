@@ -245,6 +245,28 @@ function checkSpeedRule() {
 }
 
 /**
+ * Rule (utilities, stage 3e): a private power plant or water works keeps its own price, with no cap, and the player is
+ * warned when it charges more than utilities.warnAboveCostShare × its cost: at 2.1× it is, at 1.9× it isn't.
+ *
+ * @returns {void}
+ */
+function checkOverchargingWarning() {
+  const town = settledTown();
+  const works = lineMaking(town, 'water');
+  C.setPrice(town, works);
+  const cost = works.cost.total;
+  const share = C.SETTINGS.utilities.warnAboveCostShare;
+  works.price = cost * (share - 0.1);
+  check(!C.overcharging(town, works) && !C.overchargingLines(town).includes(works), `at ${share - 0.1}× its cost it isn't overcharging`);
+  works.price = cost * (share + 0.1);
+  check(Boolean(C.overcharging(town, works)) && C.overchargingLines(town).includes(works), `at ${share + 0.1}× its cost it is overcharging`);
+  const text = C.overchargeText(town, works);
+  check(/^Charging \$[\d.]+ a \w+, 2\.1× its cost of \$[\d.]+: the only one selling water in town$/.test(text), `the warning says it plainly: ${text}`);
+  check(C.businessWhy(town, works.business).includes(text), `its card says so: ${C.businessWhy(town, works.business)}`);
+  console.log(`utilities: ${text}`);
+}
+
+/**
  * Rule (closing): a business closes when its money is gone (cash and the inputs it holds) and it has lost money on
  * average over the last closing.lossDays, having been open that long; with money in hand, or making money, or too new,
  * it doesn't. Its card says why, in numbers that match its figures.
@@ -524,6 +546,7 @@ checkWageRule();
 checkPriceRule();
 checkPlansForEveryoneWhoAsked();
 checkSpeedRule();
+checkOverchargingWarning();
 checkPartUnitsCarryOver();
 checkClosingRule();
 checkSoldOutSendsToNext();
@@ -538,4 +561,4 @@ if (failures) {
   console.log(`${failures} of ${checks} rule checks failed`);
   process.exit(1);
 }
-console.log(`OK: ${checks} rule checks: part-made units carry over; the wage rule raises while a job stays open, cuts while losing money only while someone is out of work, and never goes under the outside wage; the price rule goes up when sold out and down when under-used, never below cost; a line plans for everyone who asked, without counting as sold out; staff work at 50–125% speed by wellbeing, and speed divides labour only; only a business in debt can close; a sold-out seller sends the buyer on and counts them; upkeep, outside owners and repairs follow the home rules; newcomers need an open job and a free home; exporters export what's left as far as the trucks allow; inputs are topped up to the stock target; lateness and unreachable places work.`);
+console.log(`OK: ${checks} rule checks: part-made units carry over; the wage rule raises while a job stays open, cuts while losing money only while someone is out of work, and never goes under the outside wage; the price rule goes up when sold out and down when under-used, never below cost; a line plans for everyone who asked, without counting as sold out; staff work at 50–125% speed by wellbeing, and speed divides labour only; a private utility over 2× its cost is warned about; only a business in debt can close; a sold-out seller sends the buyer on and counts them; upkeep, outside owners and repairs follow the home rules; newcomers need an open job and a free home; exporters export what's left as far as the trucks allow; inputs are topped up to the stock target; lateness and unreachable places work.`);

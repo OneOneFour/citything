@@ -8,7 +8,7 @@ import { formatPrice, percent } from '../core/util.js';
 import {
   BUSINESS_TYPES, GOODS, RECIPES, ROLES, SETTINGS, canExport, educationOf, isExporter, isUtilityGood, maxWorkersOf,
   productOf, qualityLabel,
-  recipeOf, selfOpeningQualities, typeMakesLabel, typeProducts, typeQualities,
+  recipeOf, selfOpeningQualities, typeMakesLabel, typeProducts, typeQualities, UTILITIES,
 } from '../core/config.js';
 import { exportPrice } from './market.js';
 import { newBusiness, openingPrice } from '../town.js';
@@ -628,6 +628,58 @@ export function statusOf(town, line, staff) {
 // --- saying why (stage 3b)
 
 /**
+ * Whether a private power plant or water works is overcharging: its price is more than utilities.warnAboveCostShare ×
+ * its cost a unit. Its figures, if so.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - a production line
+ * @returns {{price: number, cost: number, times: number, sellers: number}|null} its price and cost a unit in $, how
+ *   many times its cost it charges, and how many places sell that good in town; null if it isn't overcharging
+ */
+export function overcharging(town, line) {
+  if (!line.open || !isUtility(line) || isTownOwned(line) || !line.cost || !(line.cost.total > 0)) return null;
+  const times = line.price / line.cost.total;
+  if (!(times > SETTINGS.utilities.warnAboveCostShare)) return null;
+  const sellers = linesMaking(town, productOf(line)).filter(other => other.open).length;
+  return { price: line.price, cost: line.cost.total, times, sellers };
+}
+
+/**
+ * The private power plants and water works overcharging now (overcharging), for the warnings.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {Array<ProductionLine>} their lines
+ */
+export function overchargingLines(town) {
+  const found = [];
+  for (const good of UTILITIES) {
+    for (const line of linesMaking(town, good)) {
+      if (overcharging(town, line)) found.push(line);
+    }
+  }
+  return found;
+}
+
+/**
+ * An overcharging works in plain words, numbers first: "Charging $10.91 a unit, 2.9× its cost of $3.82: the only one
+ * selling water in town".
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - a production line that is overcharging
+ * @returns {string} the sentence
+ */
+export function overchargeText(town, line) {
+  const figures = overcharging(town, line);
+  const good = GOODS[productOf(line)].label.toLowerCase();
+  let who = `one of ${figures.sellers} selling ${good} in town`;
+  if (figures.sellers === 1) {
+    who = `the only one selling ${good} in town`;
+  }
+  return `Charging ${formatPrice(figures.price)} a ${GOODS[productOf(line)].unit}, ${figures.times.toFixed(1)}× its ` +
+    `cost of ${formatPrice(figures.cost)}: ${who}`;
+}
+
+/**
  * A business's situation in one line, numbers first, for the top of its card: why it is closed, cut off, losing money,
  * can't hire, or how it is doing. Each reason is the town's own figure (its averages a day).
  *
@@ -657,6 +709,10 @@ export function businessWhy(town, business) {
   }
   if (unfilled.length && noOneToHire) {
     return `Making $${Math.round(business.profitEMA)} a day, but can't hire: nobody is out of work and there's no free home`;
+  }
+  const overcharger = business.lines.find(line => overcharging(town, line));
+  if (overcharger) {
+    return `Making $${Math.round(business.profitEMA)} a day. ${overchargeText(town, overcharger)}`;
   }
   const soldOut = business.lines.find(line => line.unmetEMA > SETTINGS.pricing.soldOutAbove * Math.max(line.capEMA || 0, 1));
   if (soldOut) {
