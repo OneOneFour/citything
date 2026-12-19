@@ -32,6 +32,7 @@ import { isVisible } from './relations.js';
 import { selectById } from './selection.js';
 import { bindTabs, tabbedCard } from './tabs.js';
 import { sparklineSvg } from './sparkline.js';
+import { builtText } from './construction.js';
 import { clockText, doingText, insidePlaceNow, placeName, positionOfPerson, stayText } from './street-view.js';
 
 // a worker is "new" for this many days after starting
@@ -53,6 +54,20 @@ function cutOffWarning(building) {
     return '';
   }
   return statusLine('bad', 'Cut off: no road leads from here to the road out, so nobody can get here and nothing is delivered.');
+}
+
+/**
+ * When the page saw a building go up, as a line under its card's subtitle ('' for one standing from the start).
+ *
+ * @param {Business|Home} building - a business or home building
+ * @returns {string} the HTML
+ */
+function builtLine(building) {
+  const text = builtText(building);
+  if (!text) {
+    return '';
+  }
+  return `<p class="sub built">🏗️ ${text}</p>`;
 }
 
 /**
@@ -1407,6 +1422,7 @@ function renderBusiness(business) {
   }
   let header = `<h2><span class="em">${business.emoji}</span>${business.name} ${qualityChip(business.quality)}</h2>`;
   header += `<p class="sub">${entry.label} · owned by ${owner} · ${openText} · opened with ${money(business.openingCost)}</p>`;
+  header += builtLine(business);
   if (!business.open) {
     const [tone, text] = businessStatus(business);
     return header + statusLine(tone, text) + '<h3>Log</h3>' + decisionList(business);
@@ -2340,6 +2356,7 @@ function renderHome(home) {
   } else {
     header += `<p class="sub">${flatsText(home.cap)}: ${kinds.join(' and ')} · owned by ${landlord}</p>`;
   }
+  header += builtLine(home);
   let conditionTone = '';
   if (qualityIndex(home.quality) < qualityIndex(home.built)) {
     conditionTone = 'bad';

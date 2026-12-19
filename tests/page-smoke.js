@@ -18,7 +18,8 @@
 // (read back with zoneAt); and the treasury panel shows its numbers. Stage 3b: on Riverside, each business card's
 // Overview starts with its why line, "What the town wants" shows "What's holding the town back", and after a moment
 // at Very fast every row of the price table has a trend line; on the empty town, land zoned far from any road is
-// counted in the zone tool's warning, which clears once a road reaches it.
+// counted in the zone tool's warning, which clears once a road reaches it; and on a fresh empty town at 3×, a building
+// site shows soon after zoning, its card saying when it was built.
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
 
@@ -548,7 +549,8 @@ async function checkWhyAndTrends(client) {
       page.showView('town');
       await wait(600);
       const rows = [...document.querySelectorAll('#town-prices tr')].slice(1);
-      const withTrend = rows.filter(row => row.querySelector('td.trend svg.spark')).length;
+      // a row for something first sold today, with no import or export price, has nothing to draw yet: "new today"
+      const withTrend = rows.filter(row => row.querySelector('td.trend svg.spark, td.trend.new')).length;
       const changes = rows.map(row => row.querySelector('td.change')).filter(Boolean).map(cell => cell.textContent);
       const text = document.querySelector('#town-prices').textContent;
       page.showView('map');
@@ -589,6 +591,46 @@ async function checkGrowth(client, place) {
         if (openedDay === null || day < openedDay) openedDay = day;
       }
       return JSON.stringify({ count: standing.length, first: standing.length ? standing[0].name : null, openedDay });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
+// A building going up (stage 3b): a fresh empty town at 3×, farmland and homes zoned beside the road out. The town
+// looks at what to build every street hour (20 real seconds at 3×), so within 75 real seconds a building should show
+// as a building site (the page's constructionSites), and its card should say when it was built.
+async function checkConstructionSite(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      page.showView('map');
+      page.newGame('empty');
+      await wait(400);
+      if (!page.app.playing) document.querySelector('#play').click();
+      const town = page.app.town;
+      const before = page.constructionSites().length;
+      page.paintZone(town.map, 66, 61, 12, 12, 'agricultural');
+      page.paintZone(town.map, 66, 55, 12, 5, 'residential');
+      document.querySelector('.speeds button[data-speed="3"]').click();
+      const started = performance.now();
+      let sites = [];
+      while (!sites.length && performance.now() - started < 75000) {
+        await wait(250);
+        sites = page.constructionSites();
+      }
+      const seconds = Math.round((performance.now() - started) / 100) / 10;
+      let built = '';
+      if (sites.length) {
+        page.selectNode(town.byId[sites[0].id]);
+        await wait(300);
+        built = document.querySelector('#card .card-body .sub.built')?.textContent || '';
+        page.selectNode(null);
+      }
+      document.querySelector('.speeds button[data-speed="1"]').click();
+      return JSON.stringify({ before, sites: sites.length, first: sites[0] ? sites[0].name : null, seconds, built });
     })()`,
     awaitPromise: true,
     returnByValue: true,
@@ -939,6 +981,8 @@ try {
   }
   const treasury = await checkTreasury(client);
   console.log('treasury:', treasury);
+  const site = await checkConstructionSite(client);
+  console.log('building site:', site);
   client.close();
   const badTabs = tabs.filter(tab => tab.bad);
   const kindsChecked = new Set(tabs.map(tab => tab.kind));
@@ -1051,8 +1095,11 @@ try {
   } else if (!treasury.open || treasury.bad || !treasury.upkeep || treasury.rate !== '0.1') {
     console.log('The treasury panel did not open from the top bar with the fund, road upkeep and a 0.1% tax rate.');
     process.exitCode = 1;
+  } else if (site.before !== 0 || !site.sites || !/^🏗️ Built today at \d\d:\d\d/.test(site.built)) {
+    console.log('On the empty town at 3×, no building site showed within 75 seconds of zoning, or its card did not say when it was built.');
+    process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their why line, after ${whyAndTrends.days} days every price row has a trend, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); the treasury shows a ${treasury.rate}% tax rate.`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their why line, after ${whyAndTrends.days} days every price row has a trend, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

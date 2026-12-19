@@ -517,6 +517,9 @@ function trendCells(good, quality) {
     title += '. Shaded: between the export and import prices';
   }
   const svg = sparklineSvg({ line, bandHigh: imports, bandLow: exports, alternate: !sold, title });
+  if (!svg) {
+    return '<td class="none trend new">new today</td><td class="num none">—</td>';
+  }
   let changeCell = '<td class="num none">—</td>';
   if (change) {
     changeCell = `<td class="num change">${changeLabel}${change.text}</td>`;

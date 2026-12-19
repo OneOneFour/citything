@@ -32,6 +32,7 @@ import { isSelectable } from './relations.js';
 import { currentBill, currentDraft, initBuildMode, redo, resetBuildMode, undo } from './build-mode.js';
 import { initZoneTool, renderZoneTool } from './zone-tool.js';
 import { noteZonesPainted } from './zone-reach.js';
+import { constructionSites } from './construction.js';
 import { initTreasuryPanel, renderTreasuryPanel } from './treasury-panel.js';
 import { chooseOverlay, initOverlays, refreshOverlay } from './overlays.js';
 import { initWantsPanel, renderWantsPanel } from './wants-panel.js';
@@ -538,14 +539,15 @@ function start() {
   // (the street: skipStreet(minutes) moves it on at once; drawnPeople() lists the walkers drawn in the last frame)
   // (build mode: currentDraft(), currentBill(), undo(), redo(); tileClientPoint(x, y) is where a tile is on the screen;
   // zoneAt(app.town.map, x, y) reads a tile's zone; paintZone(app.town.map, x, y, w, h, zone) paints a rectangle at once;
-  // buildRoad(app.town, x, y) lays one road tile at once, free, without build mode)
+  // buildRoad(app.town, x, y) lays one road tile at once, free, without build mode; constructionSites() lists the
+  // buildings showing as building sites now)
   // (new games and saving: newGame(key) starts one at once; chooseOverlay(kind); cutOffBuildings(); saveTown and
   // loadTown; autosaveNow() and autosaveSettled() write the automatic save and wait for it; continued is the town
   // continued from it on page load)
   window.tinyTown = {
     app, anchorRect, selectNode, setSpeed, runReviews, runRound, roundFinished, reviewsLeftInRound, actions, skipStreet,
     drawnPeople, drawnTrucks, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft, currentBill, undo, redo,
-    tileClientPoint, zoneAt, paintZone: paintZoneFromConsole, buildRoad, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
+    tileClientPoint, zoneAt, paintZone: paintZoneFromConsole, buildRoad, constructionSites, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
     autosaveSettled, continued,
   };
   openFirstTown().then(function () {
