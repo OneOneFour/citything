@@ -216,7 +216,7 @@ export function renderClock() {
     timeNote = 'streets paused';
   }
   setText('#s-time-note', timeNote);
-  element('#street-paused').hidden = running;
+  element('#street-paused').hidden = running || app.buildMode;
 }
 
 /**
