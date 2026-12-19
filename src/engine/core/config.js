@@ -183,6 +183,7 @@ function checkZone(zone, where) {
 for (const type in BUSINESS_TYPES) {
   checkFootprint(BUSINESS_TYPES[type].footprint, `Business "${type}" (config/buildings/${type}.jsonc)`);
   checkZone(BUSINESS_TYPES[type].zone, `Business "${type}" (config/buildings/${type}.jsonc)`);
+  checkValue(BUSINESS_TYPES[type], `Business "${type}" (config/buildings/${type}.jsonc)`);
 }
 
 /**
@@ -199,6 +200,29 @@ function checkAmountByQuality(byQuality, where) {
     if (typeof amount !== 'number' || amount < 0) {
       throw new Error(`${where}: needs an amount (0 or more) for "${quality}"`);
     }
+  }
+}
+
+/**
+ * Checks a business file's value: a plain amount for a business without a quality (power, water), or an amount for
+ * each quality it can make.
+ *
+ * @param {object} typeEntry - the business file
+ * @param {string} where - which file, for the error message
+ * @returns {void}
+ */
+function checkValue(typeEntry, where) {
+  const value = typeEntry.value;
+  if (typeof value === 'number' && value >= 0) {
+    return;
+  }
+  for (const quality of typeEntry.qualities || []) {
+    if (!value || typeof value[quality] !== 'number' || value[quality] < 0) {
+      throw new Error(`${where}: "value" needs an amount (0 or more) for "${quality}", or one plain amount`);
+    }
+  }
+  if (!typeEntry.qualities) {
+    throw new Error(`${where}: "value" must be a plain amount (0 or more) for a business without qualities`);
   }
 }
 
@@ -228,6 +252,7 @@ for (const homeType in HOME_TYPES) {
   checkZone(typeEntry.zone, where);
   checkAmountByQuality(typeEntry.upkeep, `${where}, upkeep`);
   checkAmountByQuality(typeEntry.buildCost, `${where}, buildCost`);
+  checkAmountByQuality(typeEntry.value, `${where}, value`);
   checkAmountByQuality(typeEntry.repairCost, `${where}, repairCost`);
   if (!Array.isArray(typeEntry.units) || !typeEntry.units.length) {
     throw new Error(`${where}: needs a list of units, at least one`);

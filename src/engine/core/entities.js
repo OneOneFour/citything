@@ -217,8 +217,13 @@ export class Home extends Entity {}
 /** The outside world: sells imports, buys exports, has unlimited cash. kind 'world'. */
 export class Outside extends Entity {}
 
+/** The town's own fund (economy/treasury.js): property tax in, roads out. kind 'town', id 'town'. */
+export class TownFund extends Entity {}
+
 /** The class for each kind of node. */
-export const ENTITY_CLASSES = { person: Person, household: Household, firm: Business, residence: Home, world: Outside };
+export const ENTITY_CLASSES = {
+  person: Person, household: Household, firm: Business, residence: Home, world: Outside, town: TownFund,
+};
 
 /**
  * Create a node of the right class from a plain description.

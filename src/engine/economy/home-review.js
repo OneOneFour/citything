@@ -1,5 +1,6 @@
 // home-review.js: A home building's review, once a round (round.js). In order:
-//   1. its owner pays the building's upkeep if it has the cash; unpaid upkeep lowers the building's one condition;
+//   1. its owner pays the building's upkeep if it has the cash; unpaid upkeep lowers the building's one condition; its
+//      owner pays the property tax, always (treasury.js);
 //   2. a condition below the thresholds drops the building's quality a level;
 //   3. an owner with the cash repairs it once its condition is below a threshold;
 //   4. a rented building sets its rent (the price rule every seller uses).
@@ -15,6 +16,7 @@ import { decide, log, wealth } from '../core/queries.js';
 import { spend, updateAverages } from '../core/ledger.js';
 import { setPrice } from './pricing.js';
 import { repairCost } from './homes.js';
+import { payPropertyTax } from './treasury.js';
 
 /**
  * What a building's owner has to spend on it: an outside owner, the building's own balance; a household in town, its
@@ -80,6 +82,9 @@ export function reviewHome(town, home) {
     home.upkeepPaid = false;
     home.condition = Math.max(settings.minCondition, home.condition - settings.decayPerDay * dayShare());
   }
+
+  // property tax, occupied or empty; an outside owner pays from the building's balance, which may go below zero
+  payPropertyTax(town, home);
 
   // 2. the quality its condition allows
   const qualityBefore = home.quality;

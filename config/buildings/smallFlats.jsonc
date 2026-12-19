@@ -10,6 +10,9 @@
   // the whole building's upkeep a day, what it costs to build, and a full repair from 0% condition
   "upkeep":    {"poor": 8.25, "standard": 16.5, "good": 24.75, "enhanced": 33},
   "buildCost": {"poor": 2400, "standard": 4200, "good": 6600,  "enhanced": 9600},
+  // what the building is worth, by the quality it was built to ($; property tax and demolition are worked out
+  // from it; no wear). It starts at the build cost; stage 6 changes what building costs and leaves this alone.
+  "value":     {"poor": 2400, "standard": 4200, "good": 6600,  "enhanced": 9600},
   "repairCost": {"poor": 15000, "standard": 15000, "good": 15000, "enhanced": 15000},
   "units": [
     {

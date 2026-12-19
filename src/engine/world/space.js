@@ -219,6 +219,22 @@ export function removeRoadProblem(town, x, y) {
 }
 
 /**
+ * How many road tiles the map has (for their upkeep).
+ *
+ * @param {TownMap} map - the town's map
+ * @returns {number} road tiles
+ */
+export function countRoadTiles(map) {
+  let count = 0;
+  for (let index = 0; index < map.tiles.length; index++) {
+    if (map.tiles[index] === TILES.road) {
+      count++;
+    }
+  }
+  return count;
+}
+
+/**
  * Lays a road on a tile (see addRoadProblem) and has the road graph rebuilt around it.
  *
  * @param {Town} town - the simulation state

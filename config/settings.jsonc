@@ -36,6 +36,20 @@
     "timeAcceleration": 10
   },
 
+  // THE TREASURY (economy/treasury.js, stage 3): the town's one fund. It starts with startingFund. PROPERTY TAX: at
+  // each building's own review its owner pays taxRatePerDay × the building's value (its building file's "value"), a
+  // day's worth spread over the check-ins, occupied or not; the player can change the rate. ROADS: building one costs
+  // roadBuildPerTile, taking one up roadRemovePerTile, and every road tile costs roadUpkeepPerTilePerDay to keep up, paid
+  // in the town's review; all paid to the outside world. DEMOLISHING a building costs its value, paid to its owner.
+  // While the fund is below zero no draft can be committed; upkeep and tax carry on.
+  "treasury": {
+    "startingFund": 20000,
+    "taxRatePerDay": 0.001,
+    "roadBuildPerTile": 100,
+    "roadRemovePerTile": 0,
+    "roadUpkeepPerTilePerDay": 0.5
+  },
+
   // SHOPPING: what households buy each day (food, coffee; see config/needs.jsonc for what they want), only from
   // shops in town. A day's budget = what it takes to meet the must-meet needs in full the cheapest way (each need's
   // budgetFloor) + budgetShareOfSpare of the income left after rent, utilities and that + budgetShareOfSavings of

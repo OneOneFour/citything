@@ -13,6 +13,7 @@ import { exportPrice, importPrice } from './market.js';
 import { decide, households, inputPrice, isUtility, linesMaking, rentals, staffOf } from '../core/queries.js';
 import { bestMaterial, labourCostAtFullEfficiency, materialSources, otherInputsPerUnit } from './production.js';
 import { moneyValueToday, mustMeetAmounts, planShopping, shopOptions } from './shopping.js';
+import { propertyTaxPerDay } from './treasury.js';
 import { expectedWage } from './business.js';
 
 // --- unit cost
@@ -32,6 +33,8 @@ export function unitCost(town, seller) {
   const parts = {};
   if (seller.kind === 'residence') {
     parts.upkeep = buildingUpkeep(seller) / seller.units.length;
+    // the landlord passes the property tax on: it is part of the rent base (treasury.js)
+    parts.tax = propertyTaxPerDay(town, seller) / seller.units.length;
   } else {
     const recipe = recipeOf(seller);
     const eff = seller.eff || seller.speed || 1;

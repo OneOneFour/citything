@@ -5,6 +5,8 @@
   "footprint": [4, 4],
   // the zone a new one is built on: its whole lot must be zoned industrial
   "zone": "industrial",
+  // what the building is worth ($; property tax and demolition are worked out from it)
+  "value": 10000,
   "names": ["Water Works", "Spring Water", "Lakeside Water"],
   "icons": ["💧", "🚰", "🌊"],
   "opensBySelf": true,

@@ -7,6 +7,8 @@
   "footprint": [3, 3],
   // the zone a new one is built on: its whole lot must be zoned commercial
   "zone": "commercial",
+  // what the building is worth, by the quality it makes ($; property tax and demolition are worked out from it)
+  "value": {"poor": 3000, "standard": 5000, "good": 7500, "enhanced": 11000},
   "names": ["Grocery", "Corner shop", "Market hall", "Food co-op"],
   "icons": ["🛒", "🏪", "🧺", "🏬"],
   "opensBySelf": true,

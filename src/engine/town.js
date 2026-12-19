@@ -20,6 +20,7 @@ import {
 import { resetFlows } from './core/ledger.js';
 import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space.js';
 import { paintZone } from './world/zones.js';
+import { addTownFund } from './economy/treasury.js';
 import { estimateCost, unitCost } from './economy/pricing.js';
 import { newTripTable, writePeopleRows } from './economy/trip-table.js';
 import { travelMinutes } from './world/roadgraph.js';
@@ -91,6 +92,7 @@ export function createTown(seed, townKey) {
     return node;
   };
   town.add({ id: 'world', kind: 'world', name: 'Outside world', emoji: '🌍', x: 0.93, y: 0.5, cash: Infinity });
+  addTownFund(town);
 
   const firmsByRef = {};
   const homesByName = {};

@@ -6,6 +6,8 @@
   "footprint": [12, 12],
   // the zone a new one is built on: its whole lot must be zoned agricultural
   "zone": "agricultural",
+  // what the building is worth, by the quality it makes ($; property tax and demolition are worked out from it)
+  "value": {"poor": 4800, "standard": 8000, "good": 12000, "enhanced": 17600},
   "names": ["Hill Farm", "River Farm", "Orchard", "Market garden"],
   "icons": ["🌾", "🚜", "🍎", "🥬"],
   "opensBySelf": true,

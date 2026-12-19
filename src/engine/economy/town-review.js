@@ -3,7 +3,8 @@
 //      newcomers draw their tastes from drifts too;
 //   2. newcomers arrive for open jobs with a free home (households.js);
 //   3. new businesses open by the entry rules, and closed ones disappear or reopen (business.js);
-//   4. the round's history is recorded and the money check run (history.js).
+//   4. the treasury: road upkeep is paid and the fund's day is folded (treasury.js);
+//   5. the round's history is recorded and the money check run (history.js).
 // It is the one review that looks over the whole town (the money check adds up every node's cash), once a check-in.
 
 import { SETTINGS, UTILITIES } from '../core/config.js';
@@ -15,6 +16,7 @@ import { updateUtilityPrices } from './production.js';
 import { arrivals } from './households.js';
 import { closedBusinessRound, openNewBusinesses } from './business.js';
 import { recordHistory } from './history.js';
+import { reviewTreasury } from './treasury.js';
 import { checkInOfDay, checkInsInDays, checkInsPerDay, dayShare } from '../core/time.js';
 import { CULTURE } from './needs.js';
 
@@ -22,9 +24,10 @@ import { CULTURE } from './needs.js';
  * The town's review for the round (see the top of this file).
  *
  * @param {Town} town - the simulation state
+ * @param {number} [roadTiles] - how many road tiles the town has (round.js counts them; 0 if not given)
  * @returns {void}
  */
-export function reviewTown(town) {
+export function reviewTown(town, roadTiles) {
   // 1. the outside world
   updateWorld(town);
   maybeWorldEvent(town);
@@ -48,6 +51,9 @@ export function reviewTown(town) {
   }
   openNewBusinesses(town);
 
-  // 4. history and the money check
+  // 4. the treasury
+  reviewTreasury(town, roadTiles || 0);
+
+  // 5. history and the money check
   recordHistory(town, town.moneyAtRoundStart);
 }

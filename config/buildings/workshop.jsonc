@@ -5,6 +5,8 @@
   "footprint": [3, 3],
   // the zone a new one is built on: its whole lot must be zoned industrial
   "zone": "industrial",
+  // what the building is worth, by the quality it makes ($; property tax and demolition are worked out from it)
+  "value": {"poor": 3600, "standard": 6000, "good": 9000, "enhanced": 13200},
   "names": ["Oak Workshop", "Birch Joinery", "Pine & Co.", "Cedar Works"],
   "icons": ["🪑"],
   "opensBySelf": false,

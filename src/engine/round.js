@@ -22,6 +22,7 @@ import { reviewBusiness } from './economy/business-review.js';
 import { reviewHome } from './economy/home-review.js';
 import { reviewHousehold } from './economy/household-review.js';
 import { reviewTown } from './economy/town-review.js';
+import { countRoadTiles } from './world/space.js';
 import { checkInOfDay } from './core/time.js';
 
 /** The id the town's own review is queued under. */
@@ -281,7 +282,8 @@ export function startRound(town) {
  */
 function runReview(town, id) {
   if (id === TOWN_AGENT) {
-    reviewTown(town);
+    // the economy never reads the map: the town's review is handed the count of road tiles, for their upkeep
+    reviewTown(town, countRoadTiles(town.map));
     return;
   }
   const node = town.byId[id];

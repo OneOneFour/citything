@@ -216,11 +216,12 @@ function checkHomeRules() {
   C.reviewHome(town, outside);
   check(same(outside.condition, 0.9 - settings.decayPerDay * C.dayShare()), 'an outside owner should spend nothing a building hasn\'t earned');
   outside.balance = 1000;
-  // a check-in's share of the day's upkeep
+  // a check-in's share of the day's upkeep, and of its property tax (always paid, from the same balance)
   const upkeep = C.buildingUpkeep(outside) * C.dayShare();
+  const tax = C.propertyTaxPerDay(town, outside) * C.dayShare();
   const conditionNow = outside.condition;
   C.reviewHome(town, outside);
-  check(outside.condition === conditionNow && same(outside.balance, 1000 - upkeep), 'an outside owner should pay upkeep out of what the building earned');
+  check(outside.condition === conditionNow && same(outside.balance, 1000 - upkeep - tax), 'an outside owner should pay upkeep and tax out of what the building earned');
 
   owner.cash = 1e6;
   local.condition = settings.repairBelow - 0.1;

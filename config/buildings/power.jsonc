@@ -5,6 +5,8 @@
   "footprint": [4, 4],
   // the zone a new one is built on: its whole lot must be zoned industrial
   "zone": "industrial",
+  // what the building is worth ($; property tax and demolition are worked out from it)
+  "value": 12000,
   "names": ["Power Co.", "Riverside Power", "Hilltop Solar"],
   "icons": ["⚡", "🔌", "☀️"],
   "opensBySelf": true,
