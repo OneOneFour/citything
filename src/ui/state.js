@@ -33,6 +33,8 @@ export const app = {
   colors: {},
   /** whether the reader asked for less motion (no moving goods then) */
   reduceMotion: false,
+  /** whether build mode is open (build-mode.js): the street clock and the reviews are paused while it is */
+  buildMode: false,
 };
 
 // every token the canvases draw with
@@ -43,6 +45,7 @@ const COLOR_TOKENS = [
   'map-tree', 'map-field', 'map-field-alt', 'map-building', 'map-building-edge', 'map-home', 'map-home-edge', 'map-label',
   'map-label-halo', 'map-select', 'map-rural-yard', 'map-night',
   'person-towork', 'person-working', 'person-lunch', 'person-shopping', 'person-walking', 'person-home', 'person-edge',
+  'zone-residential', 'zone-commercial', 'zone-industrial', 'zone-agricultural',
 ];
 
 /**

@@ -4,8 +4,13 @@
 // and the selected building's connections. Everyone's position comes from street-view.js, worked out once a frame.
 // The camera pans by dragging, zooms with the wheel, a pinch or a double-click (around the pointer), and can follow a
 // person (any manual pan stops it); only what is in view is drawn. Clicking a walker opens their card.
+// A MAP TOOL (build mode, the zone tool) can take over the left button and one finger (setMapTool): then a press and
+// drag on the map belongs to the tool, panning is by the right or middle button, two fingers or the arrow keys, and the
+// map draws the tool's scene over the town: zone tints, the draft's ghosts and the rectangle being painted.
 
-import { buildingAt, buildings, households, minuteOfDay, qualityIndex, residentOf, tileAt, trucksAt } from '../engine/index.js';
+import {
+  ZONE_NAMES, buildingAt, buildings, households, minuteOfDay, qualityIndex, residentOf, tileAt, trucksAt,
+} from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
 import { EDGE_COLOR, edges, isVisible } from './relations.js';
 import { BODY_FONT, QUALITY_STYLE, drawEmoji, drawQualityMark } from './canvas-kit.js';
@@ -71,7 +76,14 @@ const view = {
   hoverTruck: null,
   pan: null,
   framed: false,
+  // whether the pointer down now belongs to the map tool (a press and drag that paints or drafts, not a pan)
+  toolPress: false,
+  // the tile under the pointer, for the map tool's hover text: {x, y}, or null
+  hoverTile: null,
 };
+
+// the map tool, if one is open (build mode or the zone tool): see setMapTool
+let mapTool = null;
 
 /**
  * Sets up the map on its canvas: pointer, wheel and keyboard controls, and resizing with its container.
@@ -91,6 +103,13 @@ export function initMap(canvas) {
     view.hoverPoint = null;
     view.hoverPerson = null;
     view.hoverTruck = null;
+    view.hoverTile = null;
+  });
+  canvas.addEventListener('contextmenu', function (event) {
+    // with a map tool open the right button pans, so it doesn't open the browser's menu
+    if (mapTool) {
+      event.preventDefault();
+    }
   });
   canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('dblclick', function (event) {
@@ -285,6 +304,16 @@ function onPointerDown(event) {
   view.canvas.setPointerCapture(event.pointerId);
   const point = canvasPoint(event);
   view.pointers.set(event.pointerId, point);
+  if (mapTool && view.pointers.size === 1 && event.button === 0) {
+    view.toolPress = true;
+    mapTool.press(tileAtScreen(point.x, point.y));
+    return;
+  }
+  if (view.toolPress && view.pointers.size === 2) {
+    // a second finger turns the tool's press into a pinch
+    view.toolPress = false;
+    mapTool.cancel();
+  }
   if (view.pointers.size === 1) {
     view.drag = { startX: point.x, startY: point.y, lastX: point.x, lastY: point.y, moved: false };
   } else if (view.pointers.size === 2) {
@@ -308,14 +337,23 @@ function onPointerMove(event) {
     view.hoverPoint = point;
     view.hoverPerson = personAtScreen(point.x, point.y);
     view.hover = nodeAtScreen(point.x, point.y);
+    view.hoverTile = tileAtScreen(point.x, point.y);
     let cursor = 'grab';
-    if (view.hover || view.hoverPerson) {
+    if (mapTool) {
+      cursor = 'crosshair';
+    } else if (view.hover || view.hoverPerson) {
       cursor = 'pointer';
     }
     view.canvas.style.cursor = cursor;
     return;
   }
   view.pointers.set(event.pointerId, point);
+  if (view.toolPress) {
+    view.hoverPoint = point;
+    view.hoverTile = tileAtScreen(point.x, point.y);
+    mapTool.drag(view.hoverTile);
+    return;
+  }
   if (view.pinch && view.pointers.size >= 2) {
     const [first, second] = [...view.pointers.values()];
     const distance = Math.hypot(first.x - second.x, first.y - second.y);
@@ -352,8 +390,14 @@ function onPointerMove(event) {
  */
 function onPointerUp(event) {
   const point = canvasPoint(event);
+  if (view.toolPress) {
+    view.toolPress = false;
+    endPointer(event);
+    mapTool.release(tileAtScreen(point.x, point.y));
+    return;
+  }
   const drag = view.drag;
-  const wasClick = drag && !drag.moved && view.pointers.size === 1;
+  const wasClick = drag && !drag.moved && view.pointers.size === 1 && !mapTool;
   endPointer(event);
   if (wasClick) {
     const walker = personAtScreen(point.x, point.y);
@@ -373,6 +417,10 @@ function onPointerUp(event) {
  * @returns {void}
  */
 function onPointerCancel(event) {
+  if (view.toolPress) {
+    view.toolPress = false;
+    mapTool.cancel();
+  }
   endPointer(event);
 }
 
@@ -389,7 +437,11 @@ function endPointer(event) {
   }
   if (view.pointers.size === 0) {
     view.drag = null;
-    view.canvas.style.cursor = 'grab';
+    let cursor = 'grab';
+    if (mapTool) {
+      cursor = 'crosshair';
+    }
+    view.canvas.style.cursor = cursor;
   } else if (view.pointers.size === 1) {
     const remaining = [...view.pointers.values()][0];
     view.drag = { startX: remaining.x, startY: remaining.y, lastX: remaining.x, lastY: remaining.y, moved: true };
@@ -507,6 +559,58 @@ function nodeAtScreen(screenX, screenY) {
     return town.byId.world;
   }
   return null;
+}
+
+/**
+ * The tile under a point on the screen (it may be off the map: the tool decides what that means).
+ *
+ * @param {number} pointX - in CSS pixels from the canvas's left
+ * @param {number} pointY - in CSS pixels from the canvas's top
+ * @returns {{x: number, y: number}} the tile's column and row
+ */
+export function tileAtScreen(pointX, pointY) {
+  const camera = view.camera;
+  return { x: Math.floor(camera.x + pointX / camera.scale), y: Math.floor(camera.y + pointY / camera.scale) };
+}
+
+/**
+ * Where a tile's centre is on the screen, in client (viewport) pixels (for the smoke test, to press on a tile).
+ *
+ * @param {number} x - the tile's column
+ * @param {number} y - the tile's row
+ * @returns {{x: number, y: number}} the point
+ */
+export function tileClientPoint(x, y) {
+  const box = view.canvas.getBoundingClientRect();
+  return { x: box.left + screenX(x + 0.5), y: box.top + screenY(y + 0.5) };
+}
+
+/**
+ * Opens a map tool, or closes it (null). While a tool is open, a left-button press (or one finger) on the map is the
+ * tool's, not a pan or a click on a building, and the map draws the tool's scene. A tool is an object with:
+ *   press(tile), drag(tile), release(tile)  the left button went down, moved and came up, over these tiles
+ *   cancel()                               the press was taken over (a second finger, a cancelled touch)
+ *   hoverText(tile)                        text for the pointer's label over a tile, or '' for the usual label
+ *   scene()                                what to draw: {zoneTints: boolean, roads: [{x, y, remove, problem,
+ *                                          pending}], demolitions: [{lot, problem}], rectangle: {x, y, w, h, zone}
+ *                                          or null}; any of them may be left out
+ *
+ * @param {object|null} tool - the tool, or null to close it
+ * @returns {void}
+ */
+export function setMapTool(tool) {
+  if (view.toolPress && mapTool) {
+    mapTool.cancel();
+  }
+  view.toolPress = false;
+  mapTool = tool;
+  if (view.canvas) {
+    let cursor = 'grab';
+    if (tool) {
+      cursor = 'crosshair';
+    }
+    view.canvas.style.cursor = cursor;
+  }
 }
 
 /**
@@ -659,6 +763,13 @@ export function drawMap() {
   drawTerrain(range);
   drawTileGrid(range);
   drawRoadLines(range);
+  let scene = null;
+  if (mapTool) {
+    scene = mapTool.scene();
+  }
+  if (scene && scene.zoneTints) {
+    drawZoneTints(range);
+  }
   const connections = selectedConnections();
   let related = null;
   if (connections) {
@@ -676,6 +787,9 @@ export function drawMap() {
   }
   drawTrucks();
   drawPeople(positions.walkers);
+  if (scene) {
+    drawToolScene(scene);
+  }
   if (connections) {
     drawConnections(connections);
   }
@@ -1737,9 +1851,17 @@ function drawHoverLabel() {
   if (!point || view.drag) {
     return;
   }
+  if (view.toolPress && !(mapTool && view.hoverTile && mapTool.hoverText(view.hoverTile))) {
+    return;
+  }
   let text = '';
+  if (mapTool && view.hoverTile) {
+    text = mapTool.hoverText(view.hoverTile) || '';
+  }
   const walker = view.hoverPerson;
-  if (walker) {
+  if (text) {
+    // the tool's own label (a drafted item's problem, a tile's zone) comes first
+  } else if (walker) {
     text = `${walker.person.name} · ${doingText(walker.position, placeName)}`;
   } else if (view.hoverTruck) {
     text = truckText(view.hoverTruck);
@@ -1769,4 +1891,198 @@ function drawHoverLabel() {
   context.textAlign = 'left';
   context.textBaseline = 'middle';
   context.fillText(text, left + 7, top + 11.5);
+}
+
+// ----- Map tools: zone tints and the draft's ghosts ----------------------------------------------------------------------
+
+/**
+ * A zone's colour token (state.js reads them from the page's CSS).
+ *
+ * @param {string} zone - 'residential', 'commercial', 'industrial' or 'agricultural'
+ * @returns {string} the colour
+ */
+export function zoneColor(zone) {
+  return app.colors['zone-' + zone];
+}
+
+/**
+ * Tints every visible zoned tile its zone's colour (not roads or water: a zone under a road comes back if the road is
+ * taken up). Buildings are drawn over the tint, so their zone shows as a rim around them.
+ *
+ * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
+ * @returns {void}
+ */
+function drawZoneTints(range) {
+  const map = app.town.map;
+  const context = view.context;
+  const scale = view.camera.scale;
+  const size = Math.ceil(scale) + 0.5;
+  context.save();
+  context.globalAlpha = 0.42;
+  for (let y = range.top; y <= range.bottom; y++) {
+    for (let x = range.left; x <= range.right; x++) {
+      const code = map.zones[y * map.width + x];
+      if (!code) {
+        continue;
+      }
+      const kind = tileAt(app.town, x, y);
+      if (kind === 'road' || kind === 'water') {
+        continue;
+      }
+      context.fillStyle = zoneColor(ZONE_NAMES[code]);
+      context.fillRect(Math.floor(screenX(x)), Math.floor(screenY(y)), size, size);
+    }
+  }
+  context.restore();
+}
+
+/**
+ * Draws a map tool's scene over the town: drafted roads (new ones as pale road, ones to be taken up crossed out),
+ * buildings marked for demolition (hatched), each in red if it has a problem, and the rectangle being painted.
+ *
+ * @param {object} scene - the tool's scene (see setMapTool)
+ * @returns {void}
+ */
+function drawToolScene(scene) {
+  for (const road of scene.roads || []) {
+    drawRoadGhost(road);
+  }
+  for (const demolition of scene.demolitions || []) {
+    drawDemolitionGhost(demolition);
+  }
+  if (scene.rectangle) {
+    drawPaintRectangle(scene.rectangle);
+  }
+}
+
+/**
+ * One drafted road tile: a new road in pale road colour with a dashed outline, a road to be taken up crossed out; red
+ * if it has a problem; fainter while it is still being dragged out.
+ *
+ * @param {{x: number, y: number, remove: boolean, problem: (string|null), pending: boolean}} road - the tile
+ * @returns {void}
+ */
+function drawRoadGhost(road) {
+  const context = view.context;
+  const colors = app.colors;
+  const scale = view.camera.scale;
+  const left = screenX(road.x);
+  const top = screenY(road.y);
+  let edge = colors.ink;
+  if (road.remove) {
+    edge = colors.warn;
+  }
+  if (road.problem) {
+    edge = colors.bad;
+  }
+  let alpha = 1;
+  if (road.pending) {
+    alpha = 0.7;
+  }
+  context.save();
+  if (road.problem) {
+    context.fillStyle = colors.bad;
+    context.globalAlpha = alpha * 0.45;
+    context.fillRect(left, top, scale, scale);
+  } else if (!road.remove) {
+    context.fillStyle = colors['map-road'];
+    context.globalAlpha = alpha * 0.8;
+    context.fillRect(left, top, scale, scale);
+  }
+  context.globalAlpha = alpha;
+  const inset = Math.max(1, scale * 0.08);
+  context.strokeStyle = edge;
+  context.lineWidth = Math.max(1.2, Math.min(2.5, scale * 0.08));
+  context.setLineDash([Math.max(2, scale * 0.18), Math.max(2, scale * 0.12)]);
+  context.strokeRect(left + inset, top + inset, scale - inset * 2, scale - inset * 2);
+  context.setLineDash([]);
+  if (road.remove || road.problem) {
+    // a cross: to be taken up, or can't be done
+    const pad = scale * 0.28;
+    context.beginPath();
+    context.moveTo(left + pad, top + pad);
+    context.lineTo(left + scale - pad, top + scale - pad);
+    context.moveTo(left + scale - pad, top + pad);
+    context.lineTo(left + pad, top + scale - pad);
+    context.stroke();
+  }
+  context.restore();
+}
+
+/**
+ * A building marked for demolition: its lot hatched and outlined (red if the demolition has a problem).
+ *
+ * @param {{lot: {x: number, y: number, w: number, h: number}, problem: (string|null)}} demolition - the lot
+ * @returns {void}
+ */
+function drawDemolitionGhost(demolition) {
+  const context = view.context;
+  const colors = app.colors;
+  const scale = view.camera.scale;
+  const lot = demolition.lot;
+  const left = screenX(lot.x);
+  const top = screenY(lot.y);
+  const width = lot.w * scale;
+  const height = lot.h * scale;
+  let color = colors.warn;
+  if (demolition.problem) {
+    color = colors.bad;
+  }
+  context.save();
+  context.beginPath();
+  context.rect(left, top, width, height);
+  context.clip();
+  context.globalAlpha = 0.35;
+  context.fillStyle = color;
+  context.fillRect(left, top, width, height);
+  context.globalAlpha = 1;
+  context.strokeStyle = color;
+  context.lineWidth = Math.max(1.5, scale * 0.12);
+  const step = Math.max(6, scale * 0.6);
+  context.beginPath();
+  for (let offset = -height; offset < width; offset += step) {
+    context.moveTo(left + offset, top + height);
+    context.lineTo(left + offset + height, top);
+  }
+  context.stroke();
+  context.restore();
+  context.strokeStyle = color;
+  context.lineWidth = Math.max(2, scale * 0.1);
+  context.setLineDash([Math.max(3, scale * 0.3), Math.max(2, scale * 0.2)]);
+  context.strokeRect(left + 1, top + 1, width - 2, height - 2);
+  context.setLineDash([]);
+}
+
+/**
+ * The rectangle the zone tool is painting: filled in the zone's colour (or outlined only, for clearing).
+ *
+ * @param {{x: number, y: number, w: number, h: number, zone: string}} rectangle - tiles, and the zone's name or 'none'
+ * @returns {void}
+ */
+function drawPaintRectangle(rectangle) {
+  const context = view.context;
+  const colors = app.colors;
+  const scale = view.camera.scale;
+  const left = screenX(rectangle.x);
+  const top = screenY(rectangle.y);
+  const width = rectangle.w * scale;
+  const height = rectangle.h * scale;
+  let color = colors.ink;
+  if (rectangle.zone !== 'none') {
+    color = zoneColor(rectangle.zone);
+  }
+  context.save();
+  if (rectangle.zone !== 'none') {
+    context.globalAlpha = 0.45;
+    context.fillStyle = color;
+    context.fillRect(left, top, width, height);
+    context.globalAlpha = 1;
+  }
+  context.strokeStyle = color;
+  context.lineWidth = 2;
+  context.setLineDash([6, 4]);
+  context.strokeRect(left, top, width, height);
+  context.restore();
+  const label = `${rectangle.w} × ${rectangle.h}`;
+  drawHaloLabel(label, left + width / 2, top - 18, 12);
 }

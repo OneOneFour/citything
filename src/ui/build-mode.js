@@ -1,0 +1,884 @@
+// build-mode.js: Build mode on the page (stage 3): the player drafts roads, road removals and demolitions as ghosts on
+// the map, sees the bill, and presses Build. Opening the Build tool pauses the town (main.js runs nothing while
+// app.buildMode is set) and leaving it lets the town run on. The draft is plain data (engine world/draft.js): a list of
+// items, {kind: 'addRoad' | 'removeRoad', x, y} or {kind: 'demolish', buildingId}. The bill and each item's problem
+// come from the engine's estimateDraft, worked out again after every change; Build calls commitDraft.
+//
+// The tools, each a map tool (map.js setMapTool) while chosen:
+//   road         click a tile, or drag a straight line, to lay new road (existing road on the way is skipped); click
+//                a drafted new road to take it out of the draft
+//   remove road  the same, to take up existing road; over a drafted new road it takes that out of the draft
+//   bulldozer    click a building to mark it for demolition; click it again to unmark it
+//   move         drag a drafted road tile (new or to be taken up) to another tile
+//   eraser       drag a rectangle: every drafted item inside it leaves the draft
+// Undo and redo keep a history of drafts (plain copies of the items list); Discard draft empties it (and can be undone).
+// The draft stays while build mode is closed and the town runs on, and is checked afresh against the town when build
+// mode opens again; a new game starts a new draft. Zoning is not here: it is a live tool (zone-tool.js).
+
+import { buildingAt, buildingValue, commitDraft, estimateDraft, newDraft, tileAt } from '../engine/index.js';
+import { app } from './state.js';
+import { closeFlyout, onFlyout } from './controls.js';
+import { setMapTool } from './map.js';
+import { money, priceText } from './format.js';
+import { setHtml } from './panels.js';
+
+// how many names a consequence lists before "and N more"
+const NAMES_SHOWN = 4;
+// how many problem items the bill lists before "and N more"
+const PROBLEMS_SHOWN = 5;
+
+// what each build tool's hint says
+const TOOL_HINTS = {
+  road: 'Click a tile, or drag a straight line, to draft new road. Click a drafted road to take it out again.',
+  removeRoad: 'Click or drag along existing road to draft taking it up. Buildings that lose their only way out are listed below.',
+  bulldoze: 'Click a building to mark it for demolition (it costs what the building is worth, paid to its owner). Click it again to unmark it.',
+  move: 'Drag a drafted road tile to another tile.',
+  erase: 'Drag a rectangle: every drafted item inside it leaves the draft.',
+};
+
+const build = {
+  /** the draft being edited: {items: [...]} */
+  draft: newDraft(),
+  /** earlier items lists, newest last, for undo */
+  undoStack: [],
+  /** items lists undone, newest last, for redo */
+  redoStack: [],
+  /** the chosen tool: 'road', 'removeRoad', 'bulldoze', 'move' or 'erase' */
+  tool: 'road',
+  /** the bill for the draft as it is (estimateDraft), or null before build mode first opens */
+  bill: null,
+  /** the press on the map in progress: {start, current, movingIndex, buildingId}, or null */
+  press: null,
+  /** what the last Build did, in words, shown while the draft is empty; or null */
+  lastBuilt: null,
+};
+
+const hooks = {
+  afterBuild: null,
+};
+
+/**
+ * Finds an element by CSS selector.
+ *
+ * @param {string} selector - the selector
+ * @returns {HTMLElement} the element
+ */
+function element(selector) {
+  return document.querySelector(selector);
+}
+
+/**
+ * Sets up build mode: its flyout opens and closes it, its tool buttons, undo, redo, discard, Build and leave, and the
+ * undo and redo keys.
+ *
+ * @param {object} options - what build mode calls back
+ * @param {function(): void} options.afterBuild - after a draft was built (to refresh the numbers and the news)
+ * @returns {void}
+ */
+export function initBuildMode(options) {
+  hooks.afterBuild = options.afterBuild;
+  onFlyout('fly-build', { opened: enterBuildMode, closed: leaveBuildMode });
+  for (const button of document.querySelectorAll('[data-build-tool]')) {
+    button.addEventListener('click', function () {
+      chooseTool(button.dataset.buildTool);
+    });
+  }
+  element('#build-undo').addEventListener('click', undo);
+  element('#build-redo').addEventListener('click', redo);
+  element('#build-discard').addEventListener('click', discardDraft);
+  element('#build-commit').addEventListener('click', commit);
+  element('#build-leave').addEventListener('click', function () {
+    closeFlyout();
+  });
+  document.addEventListener('keydown', onBuildKey);
+  chooseTool('road');
+}
+
+/**
+ * Opens build mode: the town pauses, the map takes the build tools, and the bill is worked out afresh.
+ *
+ * @returns {void}
+ */
+function enterBuildMode() {
+  app.buildMode = true;
+  build.press = null;
+  setMapTool(buildMapTool);
+  element('#build-banner').hidden = false;
+  draftChanged();
+}
+
+/**
+ * Closes build mode: the town runs on. The draft is kept for next time.
+ *
+ * @returns {void}
+ */
+function leaveBuildMode() {
+  app.buildMode = false;
+  build.press = null;
+  setMapTool(null);
+  element('#build-banner').hidden = true;
+}
+
+/**
+ * Starts a new, empty draft with no history (a new game: the old draft names the old town's buildings).
+ *
+ * @returns {void}
+ */
+export function resetBuildMode() {
+  build.draft = newDraft();
+  build.undoStack = [];
+  build.redoStack = [];
+  build.press = null;
+  build.lastBuilt = null;
+  build.bill = null;
+  if (app.buildMode) {
+    draftChanged();
+  }
+}
+
+/**
+ * The draft as it stands (for the smoke test and the browser console).
+ *
+ * @returns {{items: Array<object>}} the draft
+ */
+export function currentDraft() {
+  return build.draft;
+}
+
+/**
+ * The bill for the draft as it stands, or null before build mode has opened (for the smoke test and the console).
+ *
+ * @returns {object|null} the bill (engine build.js estimateDraft)
+ */
+export function currentBill() {
+  return build.bill;
+}
+
+/**
+ * Chooses a build tool and shows its hint.
+ *
+ * @param {string} tool - 'road', 'removeRoad', 'bulldoze', 'move' or 'erase'
+ * @returns {void}
+ */
+function chooseTool(tool) {
+  build.tool = tool;
+  build.press = null;
+  for (const button of document.querySelectorAll('[data-build-tool]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.buildTool === tool));
+  }
+  element('#build-hint').textContent = TOOL_HINTS[tool];
+}
+
+/**
+ * Undo with Ctrl+Z (⌘Z), redo with Ctrl+Shift+Z or Ctrl+Y, while build mode is open and focus isn't in a text box.
+ *
+ * @param {KeyboardEvent} event - the event
+ * @returns {void}
+ */
+function onBuildKey(event) {
+  if (!app.buildMode || !(event.ctrlKey || event.metaKey)) {
+    return;
+  }
+  const target = event.target;
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) {
+    return;
+  }
+  const key = event.key.toLowerCase();
+  if (key === 'z' && event.shiftKey) {
+    event.preventDefault();
+    redo();
+  } else if (key === 'z') {
+    event.preventDefault();
+    undo();
+  } else if (key === 'y') {
+    event.preventDefault();
+    redo();
+  }
+}
+
+// ----- The draft and its history ----------------------------------------------------------------------------------------
+
+/**
+ * A plain copy of a list of draft items.
+ *
+ * @param {Array<object>} items - the items
+ * @returns {Array<object>} new item objects with the same fields
+ */
+function copyItems(items) {
+  return items.map(function (item) {
+    return Object.assign({}, item);
+  });
+}
+
+/**
+ * Replaces the draft's items as one step of the history (undo brings back the items before it).
+ *
+ * @param {Array<object>} items - the new items list
+ * @returns {void}
+ */
+function changeDraft(items) {
+  build.undoStack.push(copyItems(build.draft.items));
+  build.redoStack = [];
+  build.draft.items = items;
+  build.lastBuilt = null;
+  draftChanged();
+}
+
+/**
+ * Goes back one step in the draft's history.
+ *
+ * @returns {void}
+ */
+export function undo() {
+  if (!build.undoStack.length) {
+    return;
+  }
+  build.redoStack.push(copyItems(build.draft.items));
+  build.draft.items = build.undoStack.pop();
+  draftChanged();
+}
+
+/**
+ * Goes forward one step in the draft's history, after an undo.
+ *
+ * @returns {void}
+ */
+export function redo() {
+  if (!build.redoStack.length) {
+    return;
+  }
+  build.undoStack.push(copyItems(build.draft.items));
+  build.draft.items = build.redoStack.pop();
+  draftChanged();
+}
+
+/**
+ * Empties the draft (one step of the history, so it can be undone).
+ *
+ * @returns {void}
+ */
+function discardDraft() {
+  if (!build.draft.items.length) {
+    return;
+  }
+  changeDraft([]);
+}
+
+/**
+ * Works out the bill again and redraws the build flyout.
+ *
+ * @returns {void}
+ */
+function draftChanged() {
+  if (!app.town) {
+    return;
+  }
+  build.bill = estimateDraft(app.town, build.draft);
+  renderBuildPanel();
+}
+
+/**
+ * Builds the draft (the Build button): pays for it and changes the town at once (engine commitDraft). After it is
+ * built the draft is empty and its history is cleared.
+ *
+ * @returns {void}
+ */
+function commit() {
+  const result = commitDraft(app.town, build.draft);
+  if (!result.ok) {
+    draftChanged();
+    return;
+  }
+  const parts = result.bill.rows.map(row => `${row.label.toLowerCase()} × ${row.count}`);
+  build.lastBuilt = `Built ${parts.join(', ')} for ${money(result.bill.total)}.`;
+  build.draft = newDraft();
+  build.undoStack = [];
+  build.redoStack = [];
+  draftChanged();
+  if (hooks.afterBuild) {
+    hooks.afterBuild();
+  }
+}
+
+/**
+ * The index of the last drafted road item (new or to be taken up) on a tile, or −1.
+ *
+ * @param {Array<object>} items - the draft's items
+ * @param {number} x - the tile's column
+ * @param {number} y - the tile's row
+ * @param {string} [kind] - only items of this kind
+ * @returns {number} the item's index, or −1
+ */
+function roadItemAt(items, x, y, kind) {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index];
+    if (item.kind === 'demolish' || item.x !== x || item.y !== y) {
+      continue;
+    }
+    if (!kind || item.kind === kind) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The index of the demolition of a building in the draft, or −1.
+ *
+ * @param {Array<object>} items - the draft's items
+ * @param {string} buildingId - the building's id
+ * @returns {number} the item's index, or −1
+ */
+function demolitionOf(items, buildingId) {
+  for (let index = 0; index < items.length; index++) {
+    if (items[index].kind === 'demolish' && items[index].buildingId === buildingId) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The tiles of a straight line from one tile towards another: along whichever way is further (across or down).
+ *
+ * @param {{x: number, y: number}} start - the first tile
+ * @param {{x: number, y: number}} end - where the pointer is
+ * @returns {Array<{x: number, y: number}>} the tiles, from the start
+ */
+function lineTiles(start, end) {
+  const tiles = [];
+  const across = Math.abs(end.x - start.x) >= Math.abs(end.y - start.y);
+  if (across) {
+    const count = Math.abs(end.x - start.x) + 1;
+    let step = 1;
+    if (end.x < start.x) {
+      step = -1;
+    }
+    for (let i = 0; i < count; i++) {
+      tiles.push({ x: start.x + i * step, y: start.y });
+    }
+  } else {
+    const count = Math.abs(end.y - start.y) + 1;
+    let step = 1;
+    if (end.y < start.y) {
+      step = -1;
+    }
+    for (let i = 0; i < count; i++) {
+      tiles.push({ x: start.x, y: start.y + i * step });
+    }
+  }
+  return tiles;
+}
+
+/**
+ * The rectangle between two tiles, inclusive.
+ *
+ * @param {{x: number, y: number}} first - one corner
+ * @param {{x: number, y: number}} second - the opposite corner
+ * @returns {{x: number, y: number, w: number, h: number}} the rectangle, in tiles
+ */
+export function rectangleBetween(first, second) {
+  const left = Math.min(first.x, second.x);
+  const top = Math.min(first.y, second.y);
+  return { x: left, y: top, w: Math.abs(second.x - first.x) + 1, h: Math.abs(second.y - first.y) + 1 };
+}
+
+/**
+ * Whether a tile is a road on the town's map now.
+ *
+ * @param {{x: number, y: number}} tile - the tile
+ * @returns {boolean} true for a road
+ */
+function isRoadNow(tile) {
+  return tileAt(app.town, tile.x, tile.y) === 'road';
+}
+
+/**
+ * The road tool's release: a click on a drafted new road takes it out; otherwise every tile of the line that isn't a
+ * road already or drafted already becomes a new road item (a drafted removal on the way is taken out instead). Tiles
+ * where a road can't go (water, a building) are drafted anyway and shown in red with the reason.
+ *
+ * @param {Array<{x: number, y: number}>} tiles - the line
+ * @returns {void}
+ */
+function draftRoads(tiles) {
+  const items = copyItems(build.draft.items);
+  if (tiles.length === 1) {
+    const drafted = roadItemAt(items, tiles[0].x, tiles[0].y, 'addRoad');
+    if (drafted >= 0) {
+      items.splice(drafted, 1);
+      changeDraft(items);
+      return;
+    }
+  }
+  let changed = false;
+  for (const tile of tiles) {
+    if (roadItemAt(items, tile.x, tile.y, 'addRoad') >= 0) {
+      continue;
+    }
+    const removal = roadItemAt(items, tile.x, tile.y, 'removeRoad');
+    if (removal >= 0) {
+      items.splice(removal, 1);
+      changed = true;
+      continue;
+    }
+    if (isRoadNow(tile)) {
+      continue;
+    }
+    items.push({ kind: 'addRoad', x: tile.x, y: tile.y });
+    changed = true;
+  }
+  if (changed) {
+    changeDraft(items);
+  }
+}
+
+/**
+ * The remove-road tool's release: a click on a drafted removal takes it out; otherwise a drafted new road on the line
+ * leaves the draft, and each existing road tile not already drafted becomes a removal item.
+ *
+ * @param {Array<{x: number, y: number}>} tiles - the line
+ * @returns {void}
+ */
+function draftRemovals(tiles) {
+  const items = copyItems(build.draft.items);
+  if (tiles.length === 1) {
+    const drafted = roadItemAt(items, tiles[0].x, tiles[0].y, 'removeRoad');
+    if (drafted >= 0) {
+      items.splice(drafted, 1);
+      changeDraft(items);
+      return;
+    }
+  }
+  let changed = false;
+  for (const tile of tiles) {
+    const added = roadItemAt(items, tile.x, tile.y, 'addRoad');
+    if (added >= 0) {
+      items.splice(added, 1);
+      changed = true;
+      continue;
+    }
+    if (!isRoadNow(tile) || roadItemAt(items, tile.x, tile.y, 'removeRoad') >= 0) {
+      continue;
+    }
+    items.push({ kind: 'removeRoad', x: tile.x, y: tile.y });
+    changed = true;
+  }
+  if (changed) {
+    changeDraft(items);
+  }
+}
+
+/**
+ * The bulldozer's click: marks a building for demolition, or unmarks one already marked.
+ *
+ * @param {string} buildingId - the building's id
+ * @returns {void}
+ */
+function toggleDemolition(buildingId) {
+  const items = copyItems(build.draft.items);
+  const drafted = demolitionOf(items, buildingId);
+  if (drafted >= 0) {
+    items.splice(drafted, 1);
+  } else {
+    items.push({ kind: 'demolish', buildingId });
+  }
+  changeDraft(items);
+}
+
+/**
+ * The eraser's release: every drafted item inside a rectangle leaves the draft (a demolition if any tile of its
+ * building is inside).
+ *
+ * @param {{x: number, y: number, w: number, h: number}} rectangle - in tiles
+ * @returns {void}
+ */
+function eraseInside(rectangle) {
+  /**
+   * Whether a tile is inside the rectangle.
+   *
+   * @param {number} x - the tile's column
+   * @param {number} y - the tile's row
+   * @returns {boolean} true if inside
+   */
+  function inside(x, y) {
+    return x >= rectangle.x && y >= rectangle.y && x < rectangle.x + rectangle.w && y < rectangle.y + rectangle.h;
+  }
+  const kept = build.draft.items.filter(function (item) {
+    if (item.kind !== 'demolish') {
+      return !inside(item.x, item.y);
+    }
+    const lot = lotOfBuilding(item.buildingId);
+    if (!lot) {
+      return true;
+    }
+    const overlaps = lot.x < rectangle.x + rectangle.w && lot.x + lot.w > rectangle.x &&
+      lot.y < rectangle.y + rectangle.h && lot.y + lot.h > rectangle.y;
+    return !overlaps;
+  });
+  if (kept.length !== build.draft.items.length) {
+    changeDraft(copyItems(kept));
+  }
+}
+
+/**
+ * The move tool's release: the drafted road item picked up moves to the tile it was dropped on.
+ *
+ * @param {number} index - the item's index in the draft
+ * @param {{x: number, y: number}} tile - where it was dropped
+ * @returns {void}
+ */
+function moveItem(index, tile) {
+  const item = build.draft.items[index];
+  if (!item || (item.x === tile.x && item.y === tile.y)) {
+    return;
+  }
+  if (roadItemAt(build.draft.items, tile.x, tile.y) >= 0) {
+    // something is drafted there already
+    return;
+  }
+  const items = copyItems(build.draft.items);
+  items[index].x = tile.x;
+  items[index].y = tile.y;
+  changeDraft(items);
+}
+
+/**
+ * A building's lot, if it is still standing.
+ *
+ * @param {string} buildingId - the building's id
+ * @returns {{x: number, y: number, w: number, h: number}|null} the lot, or null
+ */
+function lotOfBuilding(buildingId) {
+  const building = app.town.byId[buildingId];
+  if (!building || building.gone || !building.lot) {
+    return null;
+  }
+  return building.lot;
+}
+
+/**
+ * Each drafted item's problem, in the draft's order (null for none), from the bill.
+ *
+ * @returns {Array<string|null>} the problems (empty before the first bill)
+ */
+function itemProblems() {
+  if (!build.bill) {
+    return [];
+  }
+  return build.bill.problems;
+}
+
+// ----- The map tool -----------------------------------------------------------------------------------------------------
+
+/** Build mode's map tool (map.js setMapTool): presses on the map draft items with the chosen tool. */
+const buildMapTool = {
+  press(tile) {
+    build.press = { start: tile, current: tile, movingIndex: -1, buildingId: null };
+    if (build.tool === 'move') {
+      build.press.movingIndex = roadItemAt(build.draft.items, tile.x, tile.y);
+    } else if (build.tool === 'bulldoze') {
+      const building = buildingAt(app.town, tile.x, tile.y);
+      if (building && !building.gone) {
+        build.press.buildingId = building.id;
+      }
+    }
+  },
+  drag(tile) {
+    if (build.press) {
+      build.press.current = tile;
+    }
+  },
+  release(tile) {
+    const press = build.press;
+    build.press = null;
+    if (!press) {
+      return;
+    }
+    press.current = tile;
+    if (build.tool === 'road') {
+      draftRoads(lineTiles(press.start, press.current));
+    } else if (build.tool === 'removeRoad') {
+      draftRemovals(lineTiles(press.start, press.current));
+    } else if (build.tool === 'bulldoze') {
+      const building = buildingAt(app.town, tile.x, tile.y);
+      if (press.buildingId && building && building.id === press.buildingId) {
+        toggleDemolition(press.buildingId);
+      }
+    } else if (build.tool === 'move') {
+      if (press.movingIndex >= 0) {
+        moveItem(press.movingIndex, press.current);
+      }
+    } else if (build.tool === 'erase') {
+      eraseInside(rectangleBetween(press.start, press.current));
+    }
+  },
+  cancel() {
+    build.press = null;
+  },
+  hoverText(tile) {
+    return buildHoverText(tile);
+  },
+  scene() {
+    return buildScene();
+  },
+};
+
+/**
+ * What the pointer's label says over a tile in build mode: a drafted item's problem, or what it is and costs; with the
+ * bulldozer over a building, what demolishing it would cost. Empty for the map's usual label.
+ *
+ * @param {{x: number, y: number}} tile - the tile
+ * @returns {string} the text, or ''
+ */
+function buildHoverText(tile) {
+  const items = build.draft.items;
+  const problems = itemProblems();
+  const roadIndex = roadItemAt(items, tile.x, tile.y);
+  if (roadIndex >= 0) {
+    const item = items[roadIndex];
+    if (problems[roadIndex]) {
+      return `Can't build: ${problems[roadIndex]}`;
+    }
+    if (item.kind === 'addRoad') {
+      return 'New road (drafted)';
+    }
+    return 'Road to be taken up (drafted)';
+  }
+  const building = buildingAt(app.town, tile.x, tile.y);
+  if (!building || building.gone) {
+    return '';
+  }
+  const demolition = demolitionOf(items, building.id);
+  if (demolition >= 0) {
+    if (problems[demolition]) {
+      return `Can't demolish ${building.name}: ${problems[demolition]}`;
+    }
+    return `${building.name}: to be demolished for ${money(buildingValue(building))}`;
+  }
+  if (build.tool === 'bulldoze') {
+    return `${building.name}: demolishing it costs ${money(buildingValue(building))}`;
+  }
+  return '';
+}
+
+/**
+ * What the map draws in build mode: the zone tints, every drafted item (red where it has a problem), and the line,
+ * moved tile or eraser rectangle being dragged.
+ *
+ * @returns {object} the scene (map.js setMapTool)
+ */
+function buildScene() {
+  const items = build.draft.items;
+  const problems = itemProblems();
+  const press = build.press;
+  const roads = [];
+  const demolitions = [];
+  items.forEach(function (item, index) {
+    if (press && build.tool === 'move' && press.movingIndex === index) {
+      return;
+    }
+    const problem = problems[index] || null;
+    if (item.kind === 'demolish') {
+      const lot = lotOfBuilding(item.buildingId);
+      if (lot) {
+        demolitions.push({ lot, problem });
+      }
+      return;
+    }
+    roads.push({ x: item.x, y: item.y, remove: item.kind === 'removeRoad', problem, pending: false });
+  });
+  let rectangle = null;
+  if (press && (build.tool === 'road' || build.tool === 'removeRoad')) {
+    for (const tile of lineTiles(press.start, press.current)) {
+      if (build.tool === 'road' && isRoadNow(tile)) {
+        continue;
+      }
+      if (build.tool === 'removeRoad' && !isRoadNow(tile)) {
+        continue;
+      }
+      roads.push({ x: tile.x, y: tile.y, remove: build.tool === 'removeRoad', problem: null, pending: true });
+    }
+  } else if (press && build.tool === 'move' && press.movingIndex >= 0) {
+    const item = items[press.movingIndex];
+    roads.push({ x: press.current.x, y: press.current.y, remove: item.kind === 'removeRoad', problem: null, pending: true });
+  } else if (press && build.tool === 'erase') {
+    rectangle = Object.assign(rectangleBetween(press.start, press.current), { zone: 'none' });
+  }
+  return { zoneTints: true, roads, demolitions, rectangle };
+}
+
+// ----- The bill panel ---------------------------------------------------------------------------------------------------
+
+/**
+ * An amount a day: whole dollars from $10, to the cent below.
+ *
+ * @param {number} value - $ a day
+ * @returns {string} the text
+ */
+function dailyText(value) {
+  if (Math.abs(value) >= 10) {
+    return money(value);
+  }
+  return priceText(value);
+}
+
+/**
+ * A count with its word: "1 tile", "42 tiles".
+ *
+ * @param {number} count - how many
+ * @param {string} word - the word for one
+ * @returns {string} the text
+ */
+function countText(count, word) {
+  if (count === 1) {
+    return `1 ${word}`;
+  }
+  return `${count} ${word}s`;
+}
+
+/**
+ * Names in a list: the first few, then "and N more".
+ *
+ * @param {Array<string>} names - the names
+ * @returns {string} the text
+ */
+function namesText(names) {
+  const shown = names.slice(0, NAMES_SHOWN);
+  let text = shown.join(', ');
+  if (names.length > NAMES_SHOWN) {
+    text += ` and ${names.length - NAMES_SHOWN} more`;
+  }
+  return text;
+}
+
+/**
+ * One row of the bill: "Road, 42 tiles" and its cost.
+ *
+ * @param {{kind: string, label: string, count: number, cost: number}} row - the bill's row
+ * @returns {string} the HTML
+ */
+function billRow(row) {
+  let word = 'tile';
+  if (row.kind === 'demolish') {
+    word = 'building';
+  }
+  return `<tr><td>${row.label}, ${countText(row.count, word)}</td><td class="num">${money(row.cost)}</td></tr>`;
+}
+
+/**
+ * The draft's consequences as a list: buildings it would cut off, buildings it demolishes (and the households and jobs
+ * in them), and zoned tiles left with no road beside them.
+ *
+ * @param {object} consequences - the bill's consequences
+ * @returns {string} the HTML
+ */
+function consequencesHtml(consequences) {
+  const lines = [];
+  if (consequences.cutOff.length) {
+    lines.push(`<li class="bad">Cuts off ${namesText(consequences.cutOff)}: no road would lead from there to the road out, so nobody could get there and nothing would be delivered.</li>`);
+  }
+  if (consequences.demolished.length) {
+    const effects = [];
+    if (consequences.households) {
+      effects.push(`${countText(consequences.households, 'household')} would move or leave town`);
+    }
+    if (consequences.jobs) {
+      effects.push(`${countText(consequences.jobs, 'job')} would go`);
+    }
+    let effectText = '';
+    if (effects.length) {
+      effectText = `: ${effects.join(', and ')}`;
+    }
+    lines.push(`<li class="warn">Demolishes ${namesText(consequences.demolished)}${effectText}.</li>`);
+  }
+  if (consequences.zonedWithoutRoad) {
+    let pronoun = 'them';
+    if (consequences.zonedWithoutRoad === 1) {
+      pronoun = 'it';
+    }
+    lines.push(`<li class="warn">${countText(consequences.zonedWithoutRoad, 'zoned tile')} would be left with no road beside ${pronoun}, so nothing can be built there.</li>`);
+  }
+  if (!lines.length) {
+    return '<p class="facts">Cuts nothing off and demolishes nothing.</p>';
+  }
+  return `<ul class="bill-list">${lines.join('')}</ul>`;
+}
+
+/**
+ * The items that can't be built, each with its reason: the first few, then "and N more".
+ *
+ * @param {object} bill - the bill
+ * @returns {string} the HTML, or '' when every item can be built
+ */
+function problemsHtml(bill) {
+  if (!bill.problemCount) {
+    return '';
+  }
+  const items = build.draft.items;
+  const lines = [];
+  bill.problems.forEach(function (problem, index) {
+    if (!problem || lines.length >= PROBLEMS_SHOWN) {
+      return;
+    }
+    const item = items[index];
+    let what = 'New road';
+    if (item.kind === 'removeRoad') {
+      what = 'Taking up road';
+    } else if (item.kind === 'demolish') {
+      const building = app.town.byId[item.buildingId];
+      what = `Demolishing ${(building && building.name) || 'a building'}`;
+    }
+    lines.push(`<li class="bad">${what}: ${problem}</li>`);
+  });
+  if (bill.problemCount > PROBLEMS_SHOWN) {
+    lines.push(`<li class="bad">and ${bill.problemCount - PROBLEMS_SHOWN} more</li>`);
+  }
+  return `<h4>Can't be built (in red on the map)</h4><ul class="bill-list">${lines.join('')}</ul>`;
+}
+
+/**
+ * Draws the build flyout's bill, and enables undo, redo, discard and Build.
+ *
+ * @returns {void}
+ */
+function renderBuildPanel() {
+  const bill = build.bill;
+  const items = build.draft.items;
+  element('#build-undo').disabled = !build.undoStack.length;
+  element('#build-redo').disabled = !build.redoStack.length;
+  element('#build-discard').disabled = !items.length;
+  element('#build-commit').disabled = !(bill && bill.canCommit);
+  if (!bill) {
+    return;
+  }
+  let html = '';
+  if (!items.length) {
+    if (build.lastBuilt) {
+      html += `<p class="status" style="--tone:var(--good)">${build.lastBuilt}</p>`;
+    }
+    html += '<p class="facts">Nothing drafted yet. Choose a tool and click or drag on the map.</p>';
+    html += `<p class="facts">Town fund: <b>${money(bill.fundNow)}</b> · road upkeep <b>${dailyText(bill.upkeepBefore)} a day</b></p>`;
+    setHtml(element('#build-bill'), html);
+    return;
+  }
+  html += '<h4>The bill</h4><table class="bill">';
+  if (bill.rows.length) {
+    html += bill.rows.map(billRow).join('');
+  } else {
+    html += '<tr><td class="none" colspan="2">Nothing in the draft can be built yet</td></tr>';
+  }
+  html += `<tr class="tot"><td>Total</td><td class="num">${money(bill.total)}</td></tr></table>`;
+  html += `<p class="facts">Road upkeep: <b>${dailyText(bill.upkeepBefore)} a day</b> now → <b>${dailyText(bill.upkeepAfter)} a day</b> after</p>`;
+  let fundAfterClass = '';
+  if (bill.fundAfter < 0) {
+    fundAfterClass = ' class="bad"';
+  }
+  html += `<p class="facts">Town fund: <b>${money(bill.fundNow)}</b> now → <b${fundAfterClass}>${money(bill.fundAfter)}</b> after</p>`;
+  html += '<h4>What it would do</h4>' + consequencesHtml(bill.consequences);
+  html += problemsHtml(bill);
+  if (!bill.canCommit && bill.whyNot) {
+    html += `<p class="why-not">Can't build yet: ${bill.whyNot}.</p>`;
+  }
+  setHtml(element('#build-bill'), html);
+}

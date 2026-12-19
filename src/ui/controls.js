@@ -2,14 +2,16 @@
 // tabs, and the tool palette docked beside the map: find anything, the new-game picker and the debug tool. The debug
 // tool holds the frame rate, the economy's check-in counter, a big synthetic town to measure it on, actions on the
 // selected business, opening a business, building homes, triggers for the world events, the outside market and "All
-// the numbers". Each tool opens a small panel (a flyout) next to the palette. There is one kind of day, the street
-// clock's; the economy takes stock (a check-in, a "round" in the code) four times in it, which only the debug tool
-// shows.
+// the numbers". Each tool opens a small panel (a flyout) next to the palette. The player's tools (build mode, zones,
+// the treasury) live in files of their own and are told when their flyout opens and closes (onFlyout); a flyout marked
+// data-sticky stays open while the map is clicked, since its tool works on the map. There is one kind of day, the
+// street clock's; the economy takes stock (a check-in, a "round" in the code) four times in it, which only the debug
+// tool shows.
 
 import {
   BUSINESS_TYPES, HOME_TYPES, NEED_BY_KEY, QUALITY_KEYS, SETTINGS, STARTING_TOWNS, actions, buildCost, businesses,
   unitSpecAmounts, checkInOfDay, checkInsPerDay, households, outOfWorkCount, people, reviewsLeftInRound,
-  streetDayOf, streetOf, townMoney, typeQualities,
+  streetDayOf, streetOf, townFund, townMoney, typeQualities,
 } from '../engine/index.js';
 import { VERY_FAST, app, streetsRunning } from './state.js';
 import { clockText } from './street-view.js';
@@ -28,6 +30,9 @@ const hooks = {
   onAction: null,
   onView: null,
 };
+
+// what to call when a flyout opens or closes, by the flyout's id: {opened, closed} (see onFlyout)
+const flyoutHooks = {};
 
 /**
  * Finds an element by CSS selector.
@@ -205,7 +210,9 @@ export function renderClock() {
   const day = streetDayOf(streetOf(town).minute) + 1;
   setText('#s-time', `Day ${day} · ${clockText(app.streetTime)}`);
   let timeNote = 'on the streets';
-  if (!running) {
+  if (app.buildMode) {
+    timeNote = 'paused: build mode';
+  } else if (!running) {
     timeNote = 'streets paused';
   }
   setText('#s-time-note', timeNote);
@@ -241,6 +248,9 @@ export function renderStats() {
   element('#s-people').textContent = people(town).length;
   element('#s-unemp').textContent = outOfWorkCount(town);
   element('#s-money').textContent = money(townMoney(town));
+  const fund = townFund(town).cash;
+  element('#s-fund').textContent = money(fund);
+  element('#s-fund-box').classList.toggle('alarm', fund < 0);
   // a row's money in and out is a check-in's: a day is checkInsPerDay of them
   const net = (average('wIn') - average('wOut')) * checkInsPerDay();
   let sign = '+';
@@ -336,9 +346,39 @@ function initPalette() {
   document.addEventListener('pointerdown', function (event) {
     const inside = event.target.closest('.flyout') || event.target.closest('.tool');
     if (!inside) {
-      closeFlyout();
+      closeFlyout({ keepSticky: true });
     }
   });
+}
+
+/**
+ * Asks to be told when a flyout opens or closes (a player's tool that lives in its own file).
+ *
+ * @param {string} flyoutId - the flyout's id, e.g. 'fly-build'
+ * @param {{opened?: function(): void, closed?: function(): void}} calls - what to call
+ * @returns {void}
+ */
+export function onFlyout(flyoutId, calls) {
+  flyoutHooks[flyoutId] = calls;
+}
+
+/**
+ * Opens a tool's flyout by its id, closing any other (as a click on its palette button does), on the map tab.
+ *
+ * @param {string} flyoutId - the flyout's id
+ * @returns {void}
+ */
+export function openTool(flyoutId) {
+  if (app.view !== 'map' && app.view !== 'graph') {
+    showView('map');
+  }
+  const button = element(`.tool[aria-controls="${flyoutId}"]`);
+  const flyout = element('#' + flyoutId);
+  if (!flyout.hidden) {
+    return;
+  }
+  closeFlyout();
+  openFlyout(button, flyout);
 }
 
 /**
@@ -365,6 +405,10 @@ function openFlyout(button, flyout) {
   if (flyout.id === 'fly-find') {
     syncFind();
   }
+  const calls = flyoutHooks[flyout.id];
+  if (calls && calls.opened) {
+    calls.opened();
+  }
   const first = flyout.querySelector('select, button, input');
   if (first) {
     first.focus();
@@ -372,14 +416,18 @@ function openFlyout(button, flyout) {
 }
 
 /**
- * Closes the open flyout, if any, returning focus to its tool if focus was inside it.
+ * Closes the open flyout, if any, returning focus to its tool if focus was inside it, and tells its tool.
  *
- * @returns {boolean} true if one was open
+ * @param {{keepSticky?: boolean}} [options] - keepSticky: leave a sticky flyout (a tool that works on the map) open
+ * @returns {boolean} true if one was closed
  */
-export function closeFlyout() {
+export function closeFlyout(options) {
   let closed = false;
   for (const button of document.querySelectorAll('.tool[aria-expanded="true"]')) {
     const flyout = element('#' + button.getAttribute('aria-controls'));
+    if (options && options.keepSticky && flyout.hasAttribute('data-sticky')) {
+      continue;
+    }
     const hadFocus = flyout.contains(document.activeElement);
     flyout.hidden = true;
     button.setAttribute('aria-expanded', 'false');
@@ -387,6 +435,10 @@ export function closeFlyout() {
       button.focus();
     }
     closed = true;
+    const calls = flyoutHooks[flyout.id];
+    if (calls && calls.closed) {
+      calls.closed();
+    }
   }
   return closed;
 }
