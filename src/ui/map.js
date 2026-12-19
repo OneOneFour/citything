@@ -17,6 +17,7 @@ import { BODY_FONT, QUALITY_STYLE, drawEmoji, drawQualityMark } from './canvas-k
 import { goodName, qualityMarkOf } from './format.js';
 import { selectNode } from './selection.js';
 import { doingText, placeName, positionOfPerson, positionsNow } from './street-view.js';
+import { overlayMark, overlayShowsZones, unmeasuredAlpha } from './overlays.js';
 
 // pixels per tile: the camera's zoom range
 const MIN_SCALE = 3;
@@ -34,6 +35,8 @@ const PAN_SECONDS = 0.35;
 const PEOPLE_FROM_SCALE = 4;
 // a building shows the count of people inside once its block is at least this many pixels across
 const INSIDE_BADGE_FROM_PIXELS = 34;
+// an overlay's number is drawn on a building once its block is at least this many pixels across
+const OVERLAY_LABEL_FROM_PIXELS = 22;
 // walkers and trucks keep to the right-hand side of the road, this far from its middle, in tiles
 const KEEP_RIGHT = 0.2;
 // each activity's colour token, for walkers
@@ -767,7 +770,7 @@ export function drawMap() {
   if (mapTool) {
     scene = mapTool.scene();
   }
-  if (scene && scene.zoneTints) {
+  if ((scene && scene.zoneTints) || overlayShowsZones()) {
     drawZoneTints(range);
   }
   const connections = selectedConnections();
@@ -1238,9 +1241,13 @@ function drawBuilding(building, related, occupancy, inside, badges) {
     return;
   }
   const closed = building.kind === 'firm' && !building.open;
+  const overlay = overlayMark(building);
   let alpha = 1;
   if (related && !related.has(building.id)) {
     alpha = alpha * 0.4;
+  }
+  if (overlay && overlay.faded) {
+    alpha = alpha * unmeasuredAlpha();
   }
   if (closed) {
     alpha = alpha * 0.45;
@@ -1304,10 +1311,41 @@ function drawBuilding(building, related, occupancy, inside, badges) {
     context.globalAlpha = alpha;
   }
   drawBuildingContents(building, { left, top, width, height }, occupancy, closed, alpha);
+  if (overlay && overlay.color) {
+    drawOverlayMark(overlay, { left, top, width, height, radius }, alpha);
+  }
   context.globalAlpha = 1;
   const count = inside.get(building.id) || 0;
   if (count > 0) {
     badges.push({ count, block: { left, top, width, height } });
+  }
+}
+
+/**
+ * An overlay's mark on a building (overlays.js): its block covered in the overlay's colour and, when the block is big
+ * enough to read, its number in the middle.
+ *
+ * @param {{color: string, alpha: number, label: string}} mark - the overlay's mark
+ * @param {{left: number, top: number, width: number, height: number, radius: number}} block - the block on screen
+ * @param {number} alpha - how faded the building is drawn (with something selected, unrelated ones are)
+ * @returns {void}
+ */
+function drawOverlayMark(mark, block, alpha) {
+  const context = view.context;
+  context.save();
+  context.globalAlpha = alpha * mark.alpha;
+  context.fillStyle = mark.color;
+  context.beginPath();
+  context.roundRect(block.left, block.top, block.width, block.height, block.radius);
+  context.fill();
+  context.globalAlpha = alpha;
+  context.strokeStyle = mark.color;
+  context.lineWidth = 2;
+  context.stroke();
+  context.restore();
+  if (Math.min(block.width, block.height) >= OVERLAY_LABEL_FROM_PIXELS) {
+    const size = Math.max(10, Math.min(14, block.height * 0.28));
+    drawHaloLabel(mark.label, block.left + block.width / 2, block.top + block.height / 2 - size / 2, size);
   }
 }
 

@@ -6,7 +6,7 @@
  // (drawn from the mix in needs.jsonc with the town's seed): its first adult takes the listed job (on the business's
  // first production line) and a second adult starts out looking for work. x and y place each building in the graph
  // view (0 to 1 across and down).
- "default": "riverside",
+ "default": "empty",
  "towns": {
   "empty": {
    "label": "New town (an empty map with a road out)",

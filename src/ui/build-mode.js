@@ -56,6 +56,7 @@ const build = {
 
 const hooks = {
   afterBuild: null,
+  afterLeave: null,
 };
 
 /**
@@ -74,10 +75,13 @@ function element(selector) {
  *
  * @param {object} options - what build mode calls back
  * @param {function(): void} options.afterBuild - after a draft was built (to refresh the numbers and the news)
+ * @param {function(): void} [options.afterLeave] - after build mode closed (the page writes its automatic save then;
+ *   the draft is never part of it)
  * @returns {void}
  */
 export function initBuildMode(options) {
   hooks.afterBuild = options.afterBuild;
+  hooks.afterLeave = options.afterLeave;
   onFlyout('fly-build', { opened: enterBuildMode, closed: leaveBuildMode });
   for (const button of document.querySelectorAll('[data-build-tool]')) {
     button.addEventListener('click', function () {
@@ -118,6 +122,9 @@ function leaveBuildMode() {
   build.press = null;
   setMapTool(null);
   element('#build-banner').hidden = true;
+  if (hooks.afterLeave) {
+    hooks.afterLeave();
+  }
 }
 
 /**

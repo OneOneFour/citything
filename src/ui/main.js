@@ -9,8 +9,8 @@
 // frame, and the numbers, card and panels refresh four times a second.
 
 import {
-  SETTINGS, actions, advanceStreet, createTown, reviewsLeftInRound, roundFinished, runEconomyOnly, runReviews,
-  runRound, streetOf, trucksToday, zoneAt,
+  STARTING_TOWNS, SETTINGS, actions, advanceStreet, createTown, households, loadTown, reviewsLeftInRound,
+  roundFinished, runEconomyOnly, runReviews, runRound, saveTown, streetDayOf, streetOf, trucksToday, zoneAt,
 } from '../engine/index.js';
 import { createSyntheticTown } from '../engine/synthetic-town.js';
 import { app, readColors, streetsRunning } from './state.js';
@@ -22,14 +22,21 @@ import {
 import { drawGraph, graphAnchorRect, graphVersion, initGraph, resetGraph, spawnGraphGood, updateGraph } from './graph.js';
 import { initCard, isBottomSheet, positionCard, refreshCard, showCard } from './card.js';
 import {
-  chosenTown, closeFlyout, initControls, renderClock, renderDebugTool, renderStats, setSpeed, showView, syncFind,
-  updateButtons,
+  chosenTown, closeFlyout, initControls, renderClock, renderDebugTool, renderStats, setSpeed, showChosenTown, showView,
+  syncFind, updateButtons,
 } from './controls.js';
 import { initRecipeBook, renderChart, renderLog, renderRecipes, renderTownPrices } from './panels.js';
 import { isSelectable } from './relations.js';
 import { currentBill, currentDraft, initBuildMode, redo, resetBuildMode, undo } from './build-mode.js';
 import { initZoneTool } from './zone-tool.js';
 import { initTreasuryPanel, renderTreasuryPanel } from './treasury-panel.js';
+import { chooseOverlay, initOverlays, refreshOverlay } from './overlays.js';
+import { initWantsPanel, renderWantsPanel } from './wants-panel.js';
+import { cutOffBuildings, initAlerts, renderAlerts, showNotice } from './alerts.js';
+import {
+  autosaveNow, autosaveSettled, checkAutosave, continueSavedTown, initSaving, saveFileName, townStarted,
+} from './saving.js';
+import { clockText } from './street-view.js';
 
 // how often the numbers, the card and the panels refresh, in seconds
 const REFRESH_SECONDS = 0.25;
@@ -66,13 +73,103 @@ function inWorkspace() {
 }
 
 /**
- * Starts over with a new town (the one chosen in the town picker), a new random seed and nothing selected.
+ * Starts over with a new town (the one chosen in the town picker), a new random seed and nothing selected, and makes
+ * it the automatic save (the town it replaces was asked about first: controls.js).
  *
  * @returns {void}
  */
 function startOver() {
+  openNewTown();
+  autosaveNow();
+}
+
+/**
+ * Opens a new town (the one chosen in the town picker) with a new random seed.
+ *
+ * @returns {void}
+ */
+function openNewTown() {
   useTown(createTown(Math.floor(Math.random() * 1e6), chosenTown()));
 }
+
+/**
+ * Starts a new game on a starting town at once, without asking (for the smoke test and the browser console).
+ *
+ * @param {string} key - a starting town's key in config/town.jsonc, e.g. 'riverside'
+ * @returns {void}
+ */
+function newGame(key) {
+  showChosenTown(key);
+  startOver();
+}
+
+/**
+ * Whether a town is in progress, so a new game asks first: the player has changed something (zones, roads, the tax),
+ * it was loaded from a save, or people live in it.
+ *
+ * @returns {boolean} true if starting again would lose something
+ */
+function townInProgress() {
+  return app.townTouched || households(app.town).length > 0;
+}
+
+/**
+ * Notes that the player changed the town (zoned, built, set the tax), then refreshes.
+ *
+ * @returns {void}
+ */
+function playerActed() {
+  app.townTouched = true;
+  refreshPanels();
+}
+
+/**
+ * The starting town a town was made from, by its key in config/town.jsonc, or null (a synthetic town).
+ *
+ * @param {Town} town - the town
+ * @returns {string|null} the key
+ */
+function startingTownKey(town) {
+  for (const key of Object.keys(STARTING_TOWNS.towns)) {
+    if (STARTING_TOWNS.towns[key] === town.town) {
+      return key;
+    }
+  }
+  return null;
+}
+
+/**
+ * A loaded town (from a file or the automatic save) takes the page: its day and time are where they were saved.
+ *
+ * @param {Town} town - the loaded town
+ * @returns {void}
+ */
+function useLoadedTown(town) {
+  useTown(town);
+  app.townTouched = true;
+  showChosenTown(startingTownKey(town));
+  const minute = streetOf(town).minute;
+  continued.minute = minute;
+  continued.households = households(town).length;
+}
+
+/**
+ * A town loaded from a file the player chose takes the page, and becomes the automatic save.
+ *
+ * @param {Town} town - the loaded town
+ * @param {string} fileName - the file's name
+ * @returns {void}
+ */
+function onFileLoaded(town, fileName) {
+  useLoadedTown(town);
+  autosaveNow();
+  const minute = streetOf(town).minute;
+  showNotice(`Loaded ${fileName}: day ${streetDayOf(minute) + 1}, ${clockText(minute)}.`);
+}
+
+// the town continued from the automatic save on page load, as it was loaded: its street minute and households (for
+// the smoke test), or nulls
+const continued = { minute: null, households: null };
 
 /**
  * Starts over with a synthetic town of about some number of people (src/engine/synthetic-town.js), for measuring the
@@ -82,18 +179,21 @@ function startOver() {
  * @returns {void}
  */
 function loadSyntheticTown(size) {
-  useTown(createSyntheticTown(Math.floor(Math.random() * 1e6), size));
+  useTown(createSyntheticTown(Math.floor(Math.random() * 1e6), size), { synthetic: true });
 }
 
 /**
- * Makes a town the one on the page, its clock at 06:00 of day 1 (the starting town's workers already have their
- * commutes in the trip table), and resets the views, the selection and the following.
+ * Makes a town the one on the page (a new one has its clock at 06:00 of day 1, and the starting town's workers already
+ * have their commutes in the trip table; a loaded one carries on where it was saved), and resets the views, the
+ * selection and the following.
  *
  * @param {Town} town - the new town
+ * @param {{synthetic?: boolean}} [options] - synthetic: a synthetic town from the debug tool (not saved automatically)
  * @returns {void}
  */
-function useTown(town) {
+function useTown(town, options) {
   app.town = town;
+  app.townTouched = false;
   loop.minutesOwed = 0;
   app.streetTime = streetOf(app.town).minute;
   loop.lastDrawnTime = app.streetTime;
@@ -103,6 +203,7 @@ function useTown(town) {
   resetGraph();
   selectNode(null);
   syncFind();
+  townStarted(options);
   refreshPanels();
 }
 
@@ -209,6 +310,10 @@ function refreshPanels() {
   }
   renderDebugTool();
   renderTreasuryPanel();
+  renderWantsPanel();
+  renderAlerts();
+  refreshOverlay();
+  checkAutosave();
   const nodeCount = town.nodes.length;
   if (nodeCount !== loop.seenNodes) {
     loop.seenNodes = nodeCount;
@@ -386,15 +491,20 @@ function start() {
   initCard({ element: document.querySelector('#card'), anchorOf: cardAnchor, boundsOf: cardBounds, afterAction: refreshPanels });
   initControls({
     onReset: startOver,
+    inProgress: townInProgress,
     onSynthetic: loadSyntheticTown,
     onBuilt: node => selectNode(node, { pan: true }),
     onAction: refreshPanels,
     onView: onViewChange,
   });
   initRecipeBook();
-  initBuildMode({ afterBuild: refreshPanels });
-  initZoneTool({ afterPaint: refreshPanels });
-  initTreasuryPanel({ onAction: refreshPanels });
+  initBuildMode({ afterBuild: playerActed, afterLeave: autosaveNow });
+  initZoneTool({ afterPaint: playerActed });
+  initTreasuryPanel({ onAction: playerActed });
+  initOverlays();
+  initWantsPanel();
+  initAlerts();
+  initSaving({ onLoaded: onFileLoaded });
   onSelect(onSelectionChange);
   document.addEventListener('keydown', onKeyDown);
   document.querySelector('#zoom-in').addEventListener('click', () => zoomBy(1.5));
@@ -406,17 +516,47 @@ function start() {
   // (the street: skipStreet(minutes) moves it on at once; drawnPeople() lists the walkers drawn in the last frame)
   // (build mode: currentDraft(), currentBill(), undo(), redo(); tileClientPoint(x, y) is where a tile is on the screen;
   // zoneAt(app.town.map, x, y) reads a tile's zone)
+  // (new games and saving: newGame(key) starts one at once; chooseOverlay(kind); cutOffBuildings(); saveTown and
+  // loadTown; autosaveNow() and autosaveSettled() write the automatic save and wait for it; continued is the town
+  // continued from it on page load)
   window.tinyTown = {
     app, anchorRect, selectNode, setSpeed, runReviews, runRound, roundFinished, reviewsLeftInRound, actions, skipStreet,
     drawnPeople, drawnTrucks, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft, currentBill, undo, redo,
-    tileClientPoint, zoneAt,
+    tileClientPoint, zoneAt, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
+    autosaveSettled, continued,
   };
-  startOver();
-  requestAnimationFrame(function (time) {
-    loop.last = time;
-    loop.fpsSince = time;
-    frame(time);
+  openFirstTown().then(function () {
+    requestAnimationFrame(function (time) {
+      loop.last = time;
+      loop.fpsSince = time;
+      frame(time);
+    });
   });
+}
+
+/**
+ * Opens the town the page starts with: the automatic save if there is one (saying so), or else the default starting
+ * town. A save that can't be loaded (made by another version) is left alone, and a new town opens.
+ *
+ * @returns {Promise<void>} once a town is on the page
+ */
+async function openFirstTown() {
+  let found = null;
+  try {
+    found = await continueSavedTown();
+  } catch (error) {
+    found = null;
+  }
+  if (found && found.town) {
+    useLoadedTown(found.town);
+    const minute = streetOf(found.town).minute;
+    showNotice(`Continued your saved town from day ${found.day}, ${clockText(minute)}.`);
+    return;
+  }
+  openNewTown();
+  if (found && found.error) {
+    showNotice(`Your saved town couldn’t be continued: ${found.error}. A new town has started.`);
+  }
 }
 
 let fontsReady = Promise.resolve();
