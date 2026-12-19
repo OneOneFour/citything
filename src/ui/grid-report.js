@@ -12,7 +12,7 @@
 // home) and drawn in one of GRID_COLOR_COUNT colours by its number (the page's --grid-1 … --grid-6 tokens).
 
 import { CIVIC_TYPES, ROLES, SETTINGS, gridKeyOf, gridMap, gridReport, transformersOn } from '../engine/index.js';
-import { plural, priceText, shortNumber } from './format.js';
+import { link, plural, priceText, shortNumber } from './format.js';
 import { transformerIdleText } from './problems.js';
 
 /** How many grid colours the page has (--grid-1 … --grid-6); grid numbers beyond that reuse them in turn. */
@@ -267,13 +267,13 @@ function plantRowHtml(town, row, good) {
   }
   let text = '';
   if (isTransformer) {
-    text = `<b>${row.name}</b>: brings about <b>${shortNumber(row.aDay)}</b> a day of its ${shortNumber(row.mostADay)}, ${crew}; ${shortNumber(row.soldToday)} used today (in and out together); imports at ${priceText(row.price)}`;
+    text = `<b>${link(row.id)}</b>: brings about <b>${shortNumber(row.aDay)}</b> a day of its ${shortNumber(row.mostADay)}, ${crew}; ${shortNumber(row.soldToday)} used today (in and out together); imports at ${priceText(row.price)}`;
     if (row.aDay <= 0) {
       tone = 'bad';
       text += `. ${transformerIdleText(town, node)}`;
     }
   } else {
-    text = `<b>${row.name}</b>: makes about <b>${shortNumber(row.aDay)}</b> a day of its ${shortNumber(row.mostADay)}, with ${crew}; sold ${shortNumber(row.soldToday)} today at ${priceText(row.price)}`;
+    text = `<b>${link(row.id)}</b>: makes about <b>${shortNumber(row.aDay)}</b> a day of its ${shortNumber(row.mostADay)}, with ${crew}; sold ${shortNumber(row.soldToday)} today at ${priceText(row.price)}`;
     if (row.aDay > 0 && row.soldToday >= row.aDay - 0.5) {
       text += ' (about a day’s output already)';
     }

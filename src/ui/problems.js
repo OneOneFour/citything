@@ -1,7 +1,8 @@
 // problems.js: What is wrong with a building, for the small badges on the map and the lines on its card (stage 3c; the
 // owner, 19 Dec 2026). Each problem has a key, an icon and a sentence saying why, with numbers:
 //   power    a home whose household went without power at its last check-in (household.gridShort.power), or a
-//            business that did (business.gridShort lists 'power'): the town was short and shared it out at random
+//            business that did (business.gridShort lists 'power'): its power grid was short and shared it out at
+//            random (stage 3d: each grid has its own share, engine shareAt)
 //   water    the same for water (which never comes from outside: only a local water works makes it)
 //   work     a home where a household has had nobody working for OUT_OF_WORK_FROM_DAYS (owners who live off their
 //            profits and rent aside: they aren't looking for work)
@@ -10,8 +11,8 @@
 // The map and the cards both ask this file, so a badge and its card line always agree.
 
 import {
-  averagingCheckIns, businesses, checkInsInDays, checkInsPerDay, gridCapacity, gridOf, isReachable, linesMaking,
-  membersOf, residences, residentsOf, staffOf, transformerCapacity,
+  averagingCheckIns, businesses, checkInsInDays, checkInsPerDay, gridKeyOf, gridOf, isReachable, linesMaking, membersOf,
+  residences, residentsOf, staffOf, supplyADay, transformerCapacity, transformers,
 } from '../engine/index.js';
 import { checkInsText, daysText, money } from './format.js';
 
@@ -77,26 +78,77 @@ export function isLongOutOfWork(household, owners) {
 }
 
 /**
- * Why a home or business went without a utility at its last check-in, from the town's share today: none at all yet,
- * or short and shared out at random (with the share as a percent), or short then but not now.
+ * A place's share of a utility as its grid has it now (engine grid.js shareAt, without working the shares out again:
+ * the page only reads the town, and the engine works them out at its next check-in or ask).
  *
  * @param {Town} town - the simulation state
  * @param {string} good - 'power' or 'water'
+ * @param {string} id - a household, home or business
+ * @returns {number} from 0 to 1
+ */
+export function shareNow(town, good, id) {
+  const key = gridKeyOf(town, good, id);
+  const shares = gridOf(town).shares[good] || {};
+  if (shares[key] === undefined) {
+    if (supplyADay(town, good, key) > 0) {
+      return 1;
+    }
+    return 0;
+  }
+  return shares[key];
+}
+
+/**
+ * Why a home or business went without a utility at its last check-in, from its own grid's share now (stage 3d: power
+ * stays within its grid; water is one network for the whole town): nothing supplies its grid at all, or short and
+ * shared out at random (with the share as a percent), or short then but not now.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @param {string} id - the home's household, the home or the business
  * @returns {string} the reason, to follow "No power at its last check-in: " (no full stop)
  */
-export function shortReason(town, good) {
-  const share = gridOf(town).share[good] || 0;
-  const plants = linesMaking(town, good).length;
-  if (good === 'power' && share <= 0 && !plants && gridCapacity(town) <= 0) {
-    return 'the town has no power yet (build a transformer beside a road to bring it in from outside)';
+export function shortReason(town, good, id) {
+  const share = shareNow(town, good, id);
+  if (good === 'power') {
+    const key = gridKeyOf(town, good, id);
+    if (share <= 0 && supplyADay(town, good, key) <= 0) {
+      if (!linesMaking(town, good).length && !transformers(town).length) {
+        return 'the town has no power yet (build a transformer beside a road to bring it in from outside)';
+      }
+      return 'nothing supplies its power grid: no plant or transformer is on it (lay pylons in Build to join it to one, or build a transformer here; Show → Power shows the grids)';
+    }
+    if (share < 1) {
+      return `its power grid can supply about ${Math.round(share * 100)}% of the power asked on it, shared out at random (Show → Power has its figures)`;
+    }
+    return 'its power grid was short then; now it can supply all the power asked on it';
   }
-  if (good === 'water' && share <= 0 && !plants) {
+  if (share <= 0 && !linesMaking(town, good).length) {
     return 'the town has no water works yet (water never comes from outside)';
   }
   if (share < 1) {
-    return `the town can supply about ${Math.round(share * 100)}% of the ${good} asked for, shared out at random`;
+    return `the town can supply about ${Math.round(share * 100)}% of the water asked for, shared out at random`;
   }
-  return `the town was short then; today it can supply all the ${good} asked for`;
+  return 'the town was short then; now it can supply all the water asked for';
+}
+
+/**
+ * Whether a home or business went without a utility at its last check-in: a household living in the home did, or the
+ * business did.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} building - a home, business or civic building
+ * @param {string} good - 'power' or 'water'
+ * @returns {boolean} true if it went without
+ */
+export function wentWithout(town, building, good) {
+  if (building.kind === 'residence') {
+    return residentsOf(town, building).some(household => household.gridShort && household.gridShort[good]);
+  }
+  if (building.kind === 'firm') {
+    return Boolean(building.open && building.gridShort && building.gridShort.includes(good));
+  }
+  return false;
 }
 
 /**
@@ -123,7 +175,7 @@ export function homeProblems(town, home, owners) {
     if (living.length > 1) {
       who = `${short.length} of ${living.length} households had no ${good} at their last check-in`;
     }
-    problems.push({ key: good, icon: problemKind(good).icon, text: `${who}: ${shortReason(town, good)}.` });
+    problems.push({ key: good, icon: problemKind(good).icon, text: `${who}: ${shortReason(town, good, home.id)}.` });
   }
   const outOfWork = living.filter(household => isLongOutOfWork(household, owners));
   if (outOfWork.length) {
@@ -152,7 +204,7 @@ export function householdProblems(town, household) {
   const problems = [];
   for (const good of ['power', 'water']) {
     if (household.gridShort && household.gridShort[good]) {
-      problems.push({ key: good, icon: problemKind(good).icon, text: `No ${good} at its last check-in: ${shortReason(town, good)}.` });
+      problems.push({ key: good, icon: problemKind(good).icon, text: `No ${good} at its last check-in: ${shortReason(town, good, household.id)}.` });
     }
   }
   if (isLongOutOfWork(household, ownerIds(town))) {
@@ -184,7 +236,7 @@ export function businessProblems(town, business) {
     if (short.includes(good)) {
       problems.push({
         key: good, icon: problemKind(good).icon,
-        text: `No ${good} at its last check-in, so a line that needs it made nothing then: ${shortReason(town, good)}.`,
+        text: `No ${good} at its last check-in, so a line that needs it made nothing then: ${shortReason(town, good, business.id)}.`,
       });
     }
   }
