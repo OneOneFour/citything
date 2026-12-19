@@ -1,9 +1,11 @@
 // controls.js: The top bar (play and pause, the speeds, the street clock's day and time, the town's key numbers), the
-// tabs, and the tool palette docked beside the map: find anything, the new-game picker and the debug tool. The debug
+// tabs, and the tool palette docked beside the map: find anything, the new game (the empty map first, then the test
+// towns; it asks first when a town is in progress, and its flyout also holds Download and Load from file, which
+// saving.js runs) and the debug tool. The debug
 // tool holds the frame rate, the economy's check-in counter, a big synthetic town to measure it on, actions on the
 // selected business, opening a business, building homes, triggers for the world events, the outside market and "All
 // the numbers". Each tool opens a small panel (a flyout) next to the palette. The player's tools (build mode, zones,
-// the treasury) live in files of their own and are told when their flyout opens and closes (onFlyout); a flyout marked
+// the treasury, what the town wants) live in files of their own and are told when their flyout opens and closes (onFlyout); a flyout marked
 // data-sticky stays open while the map is clicked, since its tool works on the map. There is one kind of day, the
 // street clock's; the economy takes stock (a check-in, a "round" in the code) four times in it, which only the debug
 // tool shows.
@@ -25,6 +27,7 @@ const MOST_BUSINESSES = 15;
 
 const hooks = {
   onReset: null,
+  inProgress: null,
   onSynthetic: null,
   onBuilt: null,
   onAction: null,
@@ -49,6 +52,7 @@ function element(selector) {
  *
  * @param {object} options - what the controls call back
  * @param {function(): void} options.onReset - start over with the chosen town
+ * @param {function(): boolean} options.inProgress - whether a town is in progress (a new game asks first)
  * @param {function(number): void} options.onSynthetic - start over with a synthetic town of about this many people
  * @param {function(object): void} options.onBuilt - a business opened or homes built (to select and pan to)
  * @param {function(): void} options.onAction - after any action (to refresh the news and buttons)
@@ -57,6 +61,7 @@ function element(selector) {
  */
 export function initControls(options) {
   hooks.onReset = options.onReset;
+  hooks.inProgress = options.inProgress;
   hooks.onSynthetic = options.onSynthetic;
   hooks.onBuilt = options.onBuilt;
   hooks.onAction = options.onAction;
@@ -391,14 +396,7 @@ export function openTool(flyoutId) {
 function openFlyout(button, flyout) {
   button.setAttribute('aria-expanded', 'true');
   flyout.hidden = false;
-  const workspace = element('#workspace').getBoundingClientRect();
-  const buttonBox = button.getBoundingClientRect();
-  if (window.matchMedia('(max-width: 720px)').matches) {
-    flyout.style.top = '';
-  } else {
-    const top = Math.min(buttonBox.top - workspace.top, workspace.height - flyout.offsetHeight - 8);
-    flyout.style.top = Math.max(8, top) + 'px';
-  }
+  placeFlyout(flyout);
   if (flyout.id === 'fly-debug') {
     renderDebugTool();
   }
@@ -412,6 +410,25 @@ function openFlyout(button, flyout) {
   const first = flyout.querySelector('select, button, input');
   if (first) {
     first.focus();
+  }
+}
+
+/**
+ * Puts an open flyout beside its tool's button, moved up as far as it needs to fit in the workspace (on a phone, the
+ * page's CSS places it). Called again when a flyout grows (the new game's question).
+ *
+ * @param {HTMLElement} flyout - the open flyout
+ * @returns {void}
+ */
+export function placeFlyout(flyout) {
+  const button = element(`.tool[aria-controls="${flyout.id}"]`);
+  const workspace = element('#workspace').getBoundingClientRect();
+  const buttonBox = button.getBoundingClientRect();
+  if (window.matchMedia('(max-width: 720px)').matches) {
+    flyout.style.top = '';
+  } else {
+    const top = Math.min(buttonBox.top - workspace.top, workspace.height - flyout.offsetHeight - 8);
+    flyout.style.top = Math.max(8, top) + 'px';
   }
 }
 
@@ -620,8 +637,8 @@ function initWorldEventsTool() {
 const TOWNS_NOT_OFFERED = ['tiny'];
 
 /**
- * Sets up the new-game picker (every starting town in config/town.jsonc but the ones kept for the tests) and "Start
- * over".
+ * Sets up the new-game picker (every starting town in config/town.jsonc but the ones kept for the tests, the empty map
+ * first) and "Start a new game", which asks first when a town is in progress (onReset's inProgress).
  *
  * @returns {void}
  */
@@ -640,13 +657,77 @@ function initNewGameTool() {
   }
   select.innerHTML = options;
   select.addEventListener('change', function () {
-    closeFlyout();
-    hooks.onReset();
+    element('#new-game-confirm').hidden = true;
+    describeChosenTown();
   });
+  describeChosenTown();
   element('#a-reset').addEventListener('click', function () {
-    closeFlyout();
-    hooks.onReset();
+    if (!hooks.inProgress()) {
+      startNewGame();
+      return;
+    }
+    element('#new-game-question').textContent = newGameQuestion();
+    element('#new-game-confirm').hidden = false;
+    placeFlyout(element('#fly-new-game'));
+    element('#a-reset-no').focus();
   });
+  element('#a-reset-yes').addEventListener('click', startNewGame);
+  element('#a-reset-no').addEventListener('click', function () {
+    element('#new-game-confirm').hidden = true;
+    element('#a-reset').focus();
+  });
+  onFlyout('fly-new-game', {
+    closed: function () {
+      element('#new-game-confirm').hidden = true;
+    },
+  });
+}
+
+/**
+ * Says what the chosen starting town is, in its own words (its "welcome" in config/town.jsonc).
+ *
+ * @returns {void}
+ */
+function describeChosenTown() {
+  const town = STARTING_TOWNS.towns[element('#town').value];
+  let text = '';
+  if (town && town.welcome) {
+    text = town.welcome;
+  }
+  element('#town-welcome').textContent = text;
+}
+
+/**
+ * The question asked before a new game replaces a town in progress: what is lost, in numbers.
+ *
+ * @returns {string} the question
+ */
+function newGameQuestion() {
+  const town = app.town;
+  const chosen = STARTING_TOWNS.towns[element('#town').value];
+  const day = streetDayOf(streetOf(town).minute) + 1;
+  const count = households(town).length;
+  let householdsText = `${count} households`;
+  if (count === 1) {
+    householdsText = '1 household';
+  }
+  let name = 'the new map';
+  if (chosen) {
+    name = chosen.label.split(' (')[0];
+  }
+  return `Start again on ${name}? Your town (day ${day}, ${householdsText}) will be replaced, and so will its ` +
+    'automatic save. Download it first to keep a copy.';
+}
+
+/**
+ * Starts a new game on the chosen town, closing the flyout.
+ *
+ * @returns {void}
+ */
+function startNewGame() {
+  element('#new-game-confirm').hidden = true;
+  closeFlyout();
+  hooks.onReset();
 }
 
 /**
@@ -656,6 +737,20 @@ function initNewGameTool() {
  */
 export function chosenTown() {
   return element('#town').value || undefined;
+}
+
+/**
+ * Shows a starting town as the one chosen in the new-game picker (after a new game or a load), if the picker offers it.
+ *
+ * @param {string|null} key - the starting town's key, or null
+ * @returns {void}
+ */
+export function showChosenTown(key) {
+  const select = element('#town');
+  if (key && [...select.options].some(option => option.value === key)) {
+    select.value = key;
+    describeChosenTown();
+  }
 }
 
 /**

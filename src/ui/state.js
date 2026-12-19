@@ -35,6 +35,9 @@ export const app = {
   reduceMotion: false,
   /** whether build mode is open (build-mode.js): the street clock and the reviews are paused while it is */
   buildMode: false,
+  /** whether the player has changed this town (zoned, built, set the tax) or loaded it from a save: a new game asks
+   * first */
+  townTouched: false,
 };
 
 // every token the canvases draw with

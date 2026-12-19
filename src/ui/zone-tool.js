@@ -5,7 +5,7 @@
 
 import { ZONE_LABELS, paintZone, zoneAt, zoneCounts } from '../engine/index.js';
 import { app } from './state.js';
-import { onFlyout } from './controls.js';
+import { onFlyout, openTool } from './controls.js';
 import { setMapTool } from './map.js';
 import { rectangleBetween } from './build-mode.js';
 
@@ -69,6 +69,17 @@ export function initZoneTool(options) {
     },
   });
   chooseZone('residential');
+}
+
+/**
+ * Opens the zone tool with a zone chosen (from the "What the town wants" panel or an alert: "zone some").
+ *
+ * @param {string} zone - a zone's name
+ * @returns {void}
+ */
+export function openZoneTool(zone) {
+  openTool('fly-zones');
+  chooseZone(zone);
 }
 
 /**

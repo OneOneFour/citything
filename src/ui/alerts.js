@@ -1,0 +1,163 @@
+// alerts.js: The standing alerts under the news strip on the map (stage 3): what needs the player now, worked out
+// from the town as it is (the news log already has a one-off line for each when it happens):
+//   - the town fund below zero (nothing new can be built): opens the treasury;
+//   - each building cut off from the road out (engine isCutOff): selects it on the map. The list is worked out again
+//     only when the roads or the buildings change (map.roadsVersion, and the town's list of buildings);
+//   - the wants stopped by no free zoned land (town.wants, as the "What the town wants" panel shows), one line for each
+//     zone they need: opens the zone tool with that zone chosen.
+// A passing notice (such as "Continued your saved town from day 4") shows above them for a while, with a close button.
+
+import { ZONE_LABELS, buildings, isCutOff, townFund } from '../engine/index.js';
+import { app } from './state.js';
+import { openTool } from './controls.js';
+import { money } from './format.js';
+import { setHtml } from './panels.js';
+import { selectNode } from './selection.js';
+import { wantRows } from './wants-panel.js';
+import { openZoneTool } from './zone-tool.js';
+
+// how many cut-off buildings are named one by one before "and N more"
+const CUT_OFF_SHOWN = 3;
+// how long a passing notice shows, in milliseconds
+const NOTICE_MS = 30000;
+
+const alerts = {
+  /** the cut-off buildings found last, and what they were found for: the town, its roads' version and its buildings */
+  cutOff: [],
+  cutOffFor: { town: null, roadsVersion: -1, buildings: null },
+  /** a passing notice: {text, until} (performance.now() milliseconds), or null */
+  notice: null,
+};
+
+/**
+ * Finds an element by CSS selector.
+ *
+ * @param {string} selector - the selector
+ * @returns {HTMLElement} the element
+ */
+function element(selector) {
+  return document.querySelector(selector);
+}
+
+/**
+ * Sets up the alerts: a click on one does what it says.
+ *
+ * @returns {void}
+ */
+export function initAlerts() {
+  element('#alerts').addEventListener('click', function (event) {
+    const button = event.target.closest('button[data-alert]');
+    if (!button) {
+      return;
+    }
+    const kind = button.dataset.alert;
+    if (kind === 'select') {
+      const node = app.town.byId[button.dataset.id];
+      if (node) {
+        selectNode(node, { pan: true });
+      }
+    } else if (kind === 'treasury') {
+      openTool('fly-treasury');
+    } else if (kind === 'zone') {
+      openZoneTool(button.dataset.zone);
+    } else if (kind === 'dismiss') {
+      alerts.notice = null;
+      renderAlerts();
+    }
+  });
+}
+
+/**
+ * Shows a passing notice above the alerts for a while.
+ *
+ * @param {string} text - the notice, in plain words
+ * @returns {void}
+ */
+export function showNotice(text) {
+  alerts.notice = { text, until: performance.now() + NOTICE_MS };
+  renderAlerts();
+}
+
+/**
+ * The buildings cut off from the road out, worked out again only when the roads or the buildings have changed.
+ *
+ * @returns {Array<object>} the cut-off buildings, in the town's order
+ */
+export function cutOffBuildings() {
+  const town = app.town;
+  const standing = buildings(town);
+  const seen = alerts.cutOffFor;
+  if (seen.town === town && seen.roadsVersion === town.map.roadsVersion && seen.buildings === standing) {
+    return alerts.cutOff;
+  }
+  alerts.cutOff = standing.filter(building => building.lot && !building.gone && isCutOff(town, building));
+  alerts.cutOffFor = { town, roadsVersion: town.map.roadsVersion, buildings: standing };
+  return alerts.cutOff;
+}
+
+/**
+ * One alert's button.
+ *
+ * @param {string} tone - 'bad', 'warn' or a zone's colour token
+ * @param {string} text - what it says
+ * @param {string} data - its data attributes (what a click does)
+ * @returns {string} the HTML
+ */
+function alertItem(tone, text, data) {
+  return `<li><button ${data} style="--tone:var(--${tone})"><span class="at">${text}</span></button></li>`;
+}
+
+/**
+ * Draws the alerts (and the passing notice) as they stand now.
+ *
+ * @returns {void}
+ */
+export function renderAlerts() {
+  const list = element('#alerts');
+  if (!list || !app.town) {
+    return;
+  }
+  const town = app.town;
+  let html = '';
+  if (alerts.notice && performance.now() > alerts.notice.until) {
+    alerts.notice = null;
+  }
+  if (alerts.notice) {
+    html += `<li class="notice"><span class="at">${alerts.notice.text}</span><button data-alert="dismiss" aria-label="Close">×</button></li>`;
+  }
+  const fund = townFund(town).cash;
+  if (fund < 0) {
+    html += alertItem('bad', `⚠️ The town fund is below zero (${money(fund)}): nothing new can be built. Open the treasury`, 'data-alert="treasury"');
+  }
+  const cutOff = cutOffBuildings();
+  for (const building of cutOff.slice(0, CUT_OFF_SHOWN)) {
+    html += alertItem('bad', `⛔ ${building.name} is cut off from the road out: nobody can get there`, `data-alert="select" data-id="${building.id}"`);
+  }
+  if (cutOff.length > CUT_OFF_SHOWN) {
+    const rest = cutOff.length - CUT_OFF_SHOWN;
+    let text = `⛔ and ${rest} more buildings cut off from the road out`;
+    if (rest === 1) {
+      text = `⛔ and ${cutOff[CUT_OFF_SHOWN].name}, cut off from the road out too`;
+    }
+    html += alertItem('bad', text, `data-alert="select" data-id="${cutOff[CUT_OFF_SHOWN].id}"`);
+  }
+  const wantedByZone = {};
+  for (const row of wantRows(town)) {
+    if (!row.noLand) {
+      continue;
+    }
+    if (!wantedByZone[row.noLand]) {
+      wantedByZone[row.noLand] = [];
+    }
+    wantedByZone[row.noLand].push(row);
+  }
+  for (const zone of Object.keys(wantedByZone)) {
+    const rows = wantedByZone[zone];
+    const icons = rows.map(row => row.icon).join('');
+    const names = rows.map(row => row.label.toLowerCase()).join(', ');
+    const what = `${names.charAt(0).toUpperCase()}${names.slice(1)} wanted`;
+    const land = ZONE_LABELS[zone].toLowerCase();
+    html += alertItem(`zone-${zone}`, `${icons} ${what}, but there’s no free ${land} land with a road: zone some`, `data-alert="zone" data-zone="${zone}"`);
+  }
+  setHtml(list, html);
+}
