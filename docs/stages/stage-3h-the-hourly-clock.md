@@ -19,9 +19,12 @@ Read `docs/plan-game-first.md` first, then the hand-offs of stages 3f and 3g, th
 
 `checkInMinutes` must divide evenly by `flowsPerCheckIn` (checked at load, like `checkInMinutes` dividing a day). On the page this is all clock time: "last hour" (or "last 2 hours" with 3 flows a check-in).
 
-## Questions to ask the owner before starting
-1. `flowsPerCheckIn` 6 (hourly, recommended) or 3 (every 2 hours)?
-2. Add a 2× speed between 1× and 3× (a street day in 12 real minutes)?
+## Decided by the owner before the 3f–3i run (19 Dec 2026, after stage 3e)
+1. `flowsPerCheckIn` 6: goods and services flow **every hour**.
+2. **Speeds: 1× 2× 3× 5×, and Very fast goes.** The owner: "I'd ultimately like to remove Very fast and just use 1, 2, 3 (or 5) as speed settings, so please tune accordingly... but stuff should happen within the first 10 minutes of gameplay, at least using 2/3× speed." So:
+   - the speed list in `settings.jsonc` becomes 1, 2, 3 and 5 (plus pause), and Very fast (with any code that exists only for it, such as skipping the street) is deleted;
+   - **the early game is tuned** (every number in config) so that on a new empty map, playing at 2× or 3×, the first business opens, settlers arrive and a first shortage or want shows within **10 real minutes**; measure it (a headless run, in street minutes converted to real minutes at 2× and 3×) and report the times in the hand-off;
+   - the smoke test's speed list changes to match.
 
 ## Design
 
@@ -50,7 +53,7 @@ Read `docs/plan-game-first.md` first, then the hand-offs of stages 3f and 3g, th
 ## Tasks
 1. (lead) Flow entries in the queue; the load-time check; goods per flow with the cumulative floor and the catch-up; the hourly record. Tests: chunked `runReviews` gives the same town as `runRound`; a save made mid-check-in round-trips; a check-in's output adds up to exactly today's for a business reviewed before the first flow and for one reviewed after it; changing `flowsPerCheckIn` to 3 keeps the day's totals; money conserved.
 2. (parallel, after 1) The card's hourly bars and "last hour" (page); smoke check.
-3. (lead, if the owner says yes) The 2× speed: the speed list in `settings.jsonc` and the controls; the street and traffic still keep up (stage 4's gate covers it).
+3. (lead) Speeds 1× 2× 3× 5×, Very fast deleted (owner): the speed list in `settings.jsonc`, the controls, the smoke test; the street and traffic still keep up at 5×. Tune the early game so the first business, settlers and a first want or shortage show within 10 real minutes at 2–3× (measured, reported).
 4. (lead) Speed at 5,000 and 20,000 people (`npm run speed`; re-measure the slowest street minute, since earlier figures disagree: 22, 41 and 140 ms have been reported); amend the plan's sections 3.2 and 4; `DESIGN.md` Part 2; the bot on seeds 3, 5 and 9; hand-off.
 
 ## Done when

@@ -15,9 +15,10 @@ Read `docs/plan-game-first.md` first, then the hand-off of stage 3e, then `docs/
 - **The economy first on the top bar:** people, out of work (a rate), average wage, happiness, the fund; power and water as two small chips.
 - **"Happiness" everywhere on the page,** in place of "wellbeing" (cards, overlays, the key, the top bar). Engine field names stay.
 
-## Questions to ask the owner before starting
-1. The cause list and its order (below): anything missing or wrong?
-2. Keep thin grid outlines with a name chip (recommended), or tint only?
+## Decided by the owner before the 3f–3i run (19 Dec 2026, after stage 3e)
+1. The cause list and its order stand as written below.
+2. Grids on the Power overlay: thin outlines with a name chip ("Grid 2 · 0 of 28 kW", or today's daily units until 3i).
+3. **A grid with no supply is never silent** (found in stage 3e: in the owner's day-56 save, two closures split the town's grid and the houses and shops sat on a grid with no supply, with no word to the player). See design section 9.
 
 ## Design
 
@@ -81,6 +82,13 @@ Read `docs/plan-game-first.md` first, then the hand-off of stage 3e, then `docs/
 - "Check-in" on the page today: `problems.js:174`, `176`, `207`, `239`; `grid-report.js:295`; `overlays.js:630`; `inspector.js:1489`; the debug and settings panels (`controls.js:868`, `panels.js:754`). Reword in clock time (the debug panel may keep the code's word, labelled as such).
 - "Wellbeing" on the page becomes "happiness".
 - A smoke check: no page text outside the debug panel matches /check-in/i or /wellbeing/i.
+
+### 9. A grid with no supply, and the wires stay (owner, 19 Dec 2026)
+- **The wires stay.** When a building closes for good or is demolished, its lot keeps carrying power cover while its tiles are still zoned: the wires stay in the ground. A new map layer, `map.wires` (one flag a tile, saved), is set over a lot when it is cleared (`space.js clearLot`) and cleared on a tile when its zone is painted away or a road is laid on it. `coverage.js coveredTiles` counts a wired, zoned tile as a source of cover, like a building. So a closure alone can't split a town. Rule test: a town of two halves joined only by a shop's cover stays one grid after the shop closes, and splits once the shop's land is unzoned.
+- **A standing alert per grid with no supply** that has buildings on it (no power plant, no transformer, or none of them able to supply): "⚡ Grid 2 has no power: 14 homes and 3 shops. Show me". Show me frames the grid. It reads the same figures as the "power short" cause.
+- **A news line the moment a grid loses its supply** (a split, or its last plant or transformer gone): "Grid 2 lost its power: 14 homes and 3 shops are cut off from supply. Lay pylons to a powered grid, or build a transformer."
+- The "power short" cause names the grid with no supply when that's why ("No power: grid 2 has no supply").
+- Save format goes up (the new layer).
 
 ## Tasks
 1. (lead) `status.js` with `causesOf` and `householdCauses`; `line.inputShort`; `tests/status.js` (each cause fires from its state and not otherwise; priority; "few customers" doesn't fire for a café at night), added to `npm test`; `tests/why.js` moved over; delete the four old why systems.

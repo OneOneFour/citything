@@ -6,7 +6,7 @@ Read `docs/plan-game-first.md` first, then the hand-offs of stages 3c, 3d, 3g an
 
 **Starting point.** Branch `stage-3i` from `stage-3h`.
 
-**Not in this stage.** Water pipes (water stays one town-wide network). Unpaid bills. A water tank. A priority order in shortages (a later policy lever).
+**Not in this stage.** Unpaid bills. A water tank. A priority order in shortages (a later policy lever).
 
 ## Decided by the owner (19 Dec 2026)
 - Buying and selling with the grid, and private companies competing, stay.
@@ -15,9 +15,9 @@ Read `docs/plan-game-first.md` first, then the hand-offs of stages 3c, 3d, 3g an
 - Shown in kW and litres (stage 3f), by the hour.
 - Defaults accepted from the review: each supplier is paid its own price and everyone pays the average; exports pay the full export price (discount 0).
 
-## Questions to ask the owner before starting
-1. **Transformer tiers per hour.** Today's tiers are 100 and 300 a day (4.2 and 12.5 an hour). A village of 30 houses and 12 businesses peaks near 28 kW. Recommendation: 10, 25 and 60 kW, priced as today, with the worked numbers shown to the owner (it's a big increase on today's daily figures, which counted no peak).
-2. **Water** stays one town-wide network (recommended), or follows cover like power?
+## Decided by the owner before the 3f–3i run (19 Dec 2026, after stage 3e)
+1. Transformer tiers 10, 25 and 60 kW, priced as today (as recommended).
+2. **Water follows the roads, with pipes to join gaps** (not one town-wide network): "connected via roads if present; if no road connection, may use pipes to join the gap". See design section 7.
 
 ## Design
 
@@ -59,6 +59,13 @@ Read `docs/plan-game-first.md` first, then the hand-offs of stages 3c, 3d, 3g an
 - **Wires and pulses on the overlay:** wires along road and pylon tiles in each grid; pulses outward from each source by distance (tiles bucketed by distance mod 8 into cached paths, one bucket lit a frame); bright when enough, dim and red when short; a ring on each source showing output against its most. (If the stage runs long, this part can move to a short follow-up.)
 - A warning only after 2 short hours in a row.
 
+### 7. Water networks: along the roads, pipes for the gaps (owner, 19 Dec 2026)
+- A **water network** is a joined-up set of road tiles (side by side) plus **pipes**; a building is on the network of any road or pipe tile touching its lot (its lot touches a road by the lot rule, so every building is on one). Two road networks with no road between them are separate water networks until pipes join them.
+- **Pipes** are a build-mode item like pylons: drafted on land or forest (not under a building, not on water), billed per tile (`water.pipeCost`, `water.pipeUpkeepPerDay` in config), drawn on the Water overlay. A pipe tile joins whatever road or pipe tiles it touches side by side.
+- Dispatch (section 2) runs per water network, as power runs per grid. A water works supplies only its own network.
+- The Water overlay outlines each network with a name chip ("Water network 2 · 0 of 300 litres an hour"), and 3f's alert and news line for a grid with no supply cover water networks too ("💧 Water network 2 has no water: ... Show me").
+- The fit check (`world/fit.js`) waits for water as it waits for power: once the town has water somewhere, a business that uses water fits only on a road network that has a water works (or pipes to one), and says "lay pipes to it".
+- Tests: two road networks are two water networks until a pipe joins them; a works on one doesn't supply the other; a pipe joins them and both are supplied; the fit check says to lay pipes.
 ## What it deletes
 The lottery (`refreshGridShare`, `shareAt`, `askGrid`, `turnedAwayLocally`, `gridTurn`, `line.gridShort`); allowances (`gridRoomToday`, `useGrid`, `usedToday`); meters (`meterUse`, `billMeters`, `meterCarry`, `lastMeter`); `buyService`'s three seller loops; utilities' daily allowance (`serviceDay`, `servedToday`, which stage 3g left for utilities); `openMoreUtilities`; `exportLeftover`'s power branch. `svcDemand` and `svcPrice` become per grid (used by `homes.js:54`, `shopping.js:113`, `queries.js:678`, `town-water.js:130`, `pricing.js:293` and `379`). The page's grid figures (`grid-report.js`, `overlays.js`, `treasury-panel.js`, `status.js` from 3f) read the new state.
 

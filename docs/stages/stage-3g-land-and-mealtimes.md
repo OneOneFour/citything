@@ -17,9 +17,9 @@ Read `docs/plan-game-first.md` first, then the hand-offs of stages 3e and 3f, th
 - **A closed logging camp or farm keeps its claim until it's gone** (sold or demolished); the outside company no longer reopens closed camps (`business.js:678-704` goes).
 - **Meals out keep their eating times:** if nowhere is open for breakfast, the want shows as "breakfast out: nowhere open" on the wants panel, so opening a café is a choice worth making.
 
-## Questions to ask the owner before starting
-1. Starting claim sizes: at least 48 joined tiles to open, at most 144 (recommended)?
-2. Eating-time shares: breakfast 0.3, lunch 0.35, dinner 0.35 (recommended)?
+## Decided by the owner before the 3f–3i run (19 Dec 2026, after stage 3e)
+1. Claims: at least 48 joined tiles to open, at most 144 (as recommended).
+2. **Meals: equal thirds** (breakfast, lunch and dinner each 1/3 of the day's meals), not 0.3/0.35/0.35. And **breakfast leans towards eating at home**: groceries can satisfy any meal (that stays true), but at breakfast a household is more inclined to eat from groceries at home than to eat out. Put the lean in config (e.g. a per-meal `eatOutFactor`, breakfast well under 1, lunch and dinner 1), so cafés and diners see their rushes at lunch and dinner.
 
 ## Design: farms and logging camps claim land
 

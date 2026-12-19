@@ -23,9 +23,9 @@ Five independent plans, from `docs/review-timing-economy-ui.md` and the owner's 
 
 **Also answered (19 Dec):** stage order after 3i is 7 → 5 → 6 → 8–12, with stage 4 alongside 3e–3i; the rkui restyle after 3i; "happiness" everywhere on the page.
 
-**Still open (asked at the start of each stage):**
-1. Stage 3e: the wage floor (60% of the going rate?) and whether speed divides labour only.
-2. Stage 3f: the cause list; thin grid outlines.
-3. Stage 3g: starting claim sizes (48 to 144 tiles); the eating-time shares.
-4. Stage 3h: hourly or 2-hourly flows; a 2× speed.
-5. Stage 3i: transformer tiers per hour; water town-wide.
+**Answered by the owner on 19 Dec 2026** (the stage documents record each answer):
+1. Stage 3e: no wage floor; wages are cut only while someone is out of work, never below the outside wage. Speed divides labour only.
+2. Stage 3f: the cause list as written; thin grid outlines with a name chip; a grid with no supply gets an alert and a news line, and a closed building's wires stay while its land is zoned.
+3. Stage 3g: claims 48 to 144 tiles; meals in equal thirds, breakfast leaning towards home.
+4. Stage 3h: hourly flows; speeds 1× 2× 3× 5× (Very fast goes), tuned so things happen within 10 minutes at 2–3×.
+5. Stage 3i: transformer tiers 10, 25 and 60 kW; water follows the roads, with pipes for gaps.
