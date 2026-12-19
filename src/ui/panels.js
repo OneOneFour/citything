@@ -1,13 +1,14 @@
 // panels.js: The tabs beside the map: the recipe book, and the Town panel (the chart of recent days, the town news and
-// today's prices: each good's cheapest seller in town and its import and export prices at the road out), plus the
+// today's prices: each good's cheapest seller in town and its import and export prices at the road out, with a trend
+// line and the change over the days the town keeps, engine history.js priceTrend), plus the
 // outside market's price levels and every setting ("All the numbers") for the debug tool. The history has a row a
 // check-in (four a day).
 
 import {
   ATTITUDES, BUSINESS_TYPES, CULTURE, ECONOMY, EXPOSURE, GOODS, NEEDS, NEED_BY_KEY, QUALITIES, QUALITY_KEYS, RECIPES,
-  ROLES, SETTINGS, SHOP_GOODS, UNLOCKING, WORLD, WORLD_INDEX_NAMES, amountInWords, countsInWords, exportPrice,
-  importPrice, isLocalOnly, isUtility, isUtilityGood, lineAdds, linesMaking, needPhrase, productOf, propertiesLabel,
-  qualityLabel, qualityRecipe, recipeQualities, selfOpeningQualities, sellers, typicalWage, worldQualities,
+  ROLES, SETTINGS, SHOP_GOODS, UNLOCKING, WORLD, WORLD_INDEX_NAMES, PRICE_DAYS_KEPT, amountInWords, cheapestInTown, countsInWords,
+  exportPrice, importPrice, isLocalOnly, isUtility, isUtilityGood, lineAdds, linesMaking, needPhrase, priceTrend,
+  propertiesLabel, qualityLabel, qualityRecipe, recipeQualities, selfOpeningQualities, typicalWage, worldQualities,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -15,6 +16,7 @@ import {
   qualityName, quantity, shortNumber, unitsOf, whenText,
 } from './format.js';
 import { selectById } from './selection.js';
+import { sparklineSvg } from './sparkline.js';
 
 /**
  * Sets an element's HTML only when it changed (so focus, scroll and open menus survive the redraws).
@@ -423,26 +425,6 @@ export function initRecipeBook() {
 // The cheapest seller in town, and what the town pays to import a unit and gets to export one at the road out.
 
 /**
- * The cheapest price any seller in town asks for a good at a quality today.
- *
- * @param {string} good - e.g. 'groceries'
- * @param {string|null} quality - e.g. 'standard'; null for goods without a quality
- * @returns {number|null} the price, or null if nobody in town sells it
- */
-function cheapestInTown(good, quality) {
-  let cheapest = null;
-  for (const seller of sellers(app.town)) {
-    if (productOf(seller) !== good || (seller.quality || null) !== quality || !(seller.price > 0)) {
-      continue;
-    }
-    if (cheapest == null || seller.price < cheapest) {
-      cheapest = seller.price;
-    }
-  }
-  return cheapest;
-}
-
-/**
  * A price for the table, or a muted word when there is none.
  *
  * @param {number|null} price - the price
@@ -457,9 +439,95 @@ function priceCell(price, noneText) {
 }
 
 /**
+ * A change in a price over some days, in words: "+12% in 9 days", "−5% in 1 day", "steady over 9 days".
+ *
+ * @param {number} first - the price on the first day
+ * @param {number} last - the price on the last day
+ * @param {number} days - the days between them
+ * @returns {string} the text
+ */
+function changeText(first, last, days) {
+  let over = `${days} days`;
+  if (days === 1) {
+    over = '1 day';
+  }
+  const percent = Math.round((last / first - 1) * 100);
+  if (percent > 0) {
+    return `+${percent}% in ${over}`;
+  }
+  if (percent < 0) {
+    return `−${Math.abs(percent)}% in ${over}`;
+  }
+  return `steady over ${over}`;
+}
+
+/**
+ * The change in one series of a trend, from its first day with a price to its last.
+ *
+ * @param {Array<{day: number}>} trend - the days (engine priceTrend)
+ * @param {string} key - 'local', 'imports' or 'exports'
+ * @returns {{text: string}|null} the change in words, or null with fewer than two days with a price
+ */
+function seriesChange(trend, key) {
+  const priced = trend.filter(entry => entry[key] != null && entry[key] > 0);
+  if (priced.length < 2) {
+    return null;
+  }
+  const first = priced[0];
+  const last = priced[priced.length - 1];
+  return { text: changeText(first[key], last[key], last.day - first.day) };
+}
+
+/**
+ * A price table row's trend cells: the trend line (the cheapest in town as the line, the band between the export and
+ * import prices behind it; the import price as a dashed line when nobody in town sells it) and the change over the
+ * days kept (the cheapest in town's, or else the import price's).
+ *
+ * @param {string} good - the good
+ * @param {string|null} quality - its quality, or null
+ * @returns {string} the two cells' HTML
+ */
+function trendCells(good, quality) {
+  const trend = priceTrend(app.town, good, quality);
+  if (trend.length < 2) {
+    return '<td class="none trend">from tomorrow</td><td class="num none">—</td>';
+  }
+  const local = trend.map(entry => entry.local);
+  const imports = trend.map(entry => entry.imports);
+  const exports = trend.map(entry => entry.exports);
+  const sold = local.some(value => value != null);
+  let line = local;
+  let lineName = 'Cheapest in town';
+  if (!sold) {
+    line = imports;
+    lineName = 'Import price';
+  }
+  const days = trend[trend.length - 1].day - trend[0].day;
+  let change = seriesChange(trend, 'local');
+  let changeLabel = '';
+  if (!change) {
+    change = seriesChange(trend, 'imports');
+    changeLabel = 'import ';
+  }
+  let title = `${lineName} over the last ${days} days`;
+  if (change) {
+    title += `: ${changeLabel}${change.text}`;
+  }
+  if (imports.some(value => value != null) && exports.some(value => value != null)) {
+    title += '. Shaded: between the export and import prices';
+  }
+  const svg = sparklineSvg({ line, bandHigh: imports, bandLow: exports, alternate: !sold, title });
+  let changeCell = '<td class="num none">—</td>';
+  if (change) {
+    changeCell = `<td class="num change">${changeLabel}${change.text}</td>`;
+  }
+  return `<td class="trend">${svg}</td>${changeCell}`;
+}
+
+/**
  * Draws the Town panel's table of today's prices: a row for each good and quality that someone in town sells or the
- * outside world trades, with the cheapest seller in town ("none sold" if nobody does), the import price and the export
- * price at the road out.
+ * outside world trades, with the cheapest seller in town ("none sold" if nobody does), its trend over the days kept
+ * and the change, and the import price and the export price at the road out.
  *
  * @returns {void}
  */
@@ -477,7 +545,7 @@ export function renderTownPrices() {
     const localOnly = isLocalOnly(good);
     let first = true;
     for (const quality of qualities) {
-      const local = cheapestInTown(good, quality);
+      const local = cheapestInTown(town, good, quality);
       const imports = importPrice(town, good, quality);
       const exports = exportPrice(town, good, quality);
       if (local == null && imports == null && exports == null) {
@@ -498,10 +566,12 @@ export function renderTownPrices() {
       if (localOnly) {
         outsideCells = '<td class="none both" colspan="2">local only</td>';
       }
-      rows += `<tr${rowClass}>${goodCell}<td>${chip}</td>${priceCell(local, 'none sold')}${outsideCells}</tr>`;
+      rows += `<tr${rowClass}>${goodCell}<td>${chip}</td>${priceCell(local, 'none sold')}${trendCells(good, quality)}${outsideCells}</tr>`;
     }
   }
   const head = '<tr><th>Good</th><th>Quality</th><th class="num">Cheapest in town</th>'
+    + `<th title="The cheapest in town over the last ${PRICE_DAYS_KEPT} days at most, with the band between the export and import prices shaded behind it">Trend</th>`
+    + '<th class="num">Change</th>'
     + '<th class="num" title="What the town pays to import a unit: the outside price + haulage">Import price</th>'
     + '<th class="num" title="What the town gets for exporting a unit: the outside price − haulage">Export price</th></tr>';
   setHtml(document.querySelector('#town-prices'), head + rows);

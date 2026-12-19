@@ -31,6 +31,7 @@ import {
 import { isVisible } from './relations.js';
 import { selectById } from './selection.js';
 import { bindTabs, tabbedCard } from './tabs.js';
+import { sparklineSvg } from './sparkline.js';
 import { clockText, doingText, insidePlaceNow, placeName, positionOfPerson, stayText } from './street-view.js';
 
 // a worker is "new" for this many days after starting
@@ -1143,6 +1144,15 @@ function priceLine(line) {
   } else if (change <= -0.01) {
     arrow = `<span class="dn" title="−${percentText(-change)} over ${over}">⇩</span>`;
   }
+  let trendLine = '';
+  if (history.length > 2) {
+    trendLine = sparklineSvg({
+      line: history,
+      width: 72,
+      height: 18,
+      title: `Its price each time it took stock, over the last ${over}: from ${priceText(before)} to ${priceText(line.price)}`,
+    });
+  }
   let exportText = '';
   if (isExporter(line)) {
     exportText = ` <span class="muted">· the gateway pays ${priceText(exportPrice(app.town, product, line.quality))}</span>`;
@@ -1161,7 +1171,7 @@ function priceLine(line) {
     affordText = `; it could afford up to ${money(most)}`;
   }
   lines.push(`Wage ${money(line.wage)} a day${affordText}`);
-  return `<div class="pline"><span class="lab">Price</span><b>${priceText(line.price)}</b><span>/ ${goodIconWithMark(product, line.quality)}</span>${arrow}${exportText}</div>` + facts(lines);
+  return `<div class="pline"><span class="lab">Price</span><b>${priceText(line.price)}</b><span>/ ${goodIconWithMark(product, line.quality)}</span>${arrow}${trendLine}${exportText}</div>` + facts(lines);
 }
 
 /**

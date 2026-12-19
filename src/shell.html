@@ -347,6 +347,13 @@ table.prices td.num,table.prices th.num{text-align:right;font-variant-numeric:ta
 table.prices td.both{text-align:center}
 table.prices td.none{color:var(--muted)}
 table.prices tr.first td{border-top:1px dashed var(--line)}
+table.prices td.trend{padding-top:1px;padding-bottom:1px;white-space:nowrap;font-size:.8rem}
+table.prices td.change{white-space:nowrap;font-size:.85rem}
+.spark{display:block;overflow:visible}
+.spark-line{fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+.spark-alt{fill:none;stroke:var(--muted);stroke-width:1.3;stroke-dasharray:3 2}
+.spark-band{fill:var(--muted);fill-opacity:.18;stroke:none}
+.spark-dot{fill:var(--ink)}
 select{font:inherit;font-size:.95rem;padding:6px;border:1.6px solid var(--ink);border-radius:8px;background:var(--sheet);color:var(--ink)}
 .lineblock{border-top:1.5px dashed var(--line);margin-top:14px;padding-top:2px}
 .lineblock h3{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;font-size:1rem}
@@ -434,6 +441,7 @@ button.follow[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 .face{font-size:1rem}
 .new{font-size:.68rem;padding:0 4px;border-radius:6px;background:var(--good);color:var(--panel)}
 .pline b{font:400 1.35rem var(--hand);color:var(--ink)}
+.pline .spark{display:inline-block;vertical-align:middle;margin-left:4px}
 .pline .up{color:var(--good);font-size:1.1rem} .pline .dn{color:var(--bad);font-size:1.1rem}
 table.ledger td{border:0;padding:1px 4px 1px 0;font-size:.86rem}
 table.ledger td:first-child{color:var(--muted);width:7em}
