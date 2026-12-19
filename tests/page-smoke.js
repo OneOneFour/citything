@@ -479,6 +479,41 @@ async function checkZoneTool(client, place) {
   return JSON.parse(read.result.value);
 }
 
+// The town builds by itself: farmland and homes zoned beside the road just built on the empty town, then Very fast until
+// the first building goes up (within about 20 real seconds), then back to 1×.
+async function checkGrowth(client, place) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const town = page.app.town;
+      page.paintZone(town.map, ${place.x + 1}, 61, 13, 13, 'agricultural');
+      page.paintZone(town.map, ${place.x + 1}, 47, 12, 13, 'residential');
+      const buttons = [...document.querySelectorAll('.speeds button')];
+      buttons[buttons.length - 1].click();
+      let standing = [];
+      for (let tries = 0; tries < 40 && !standing.length; tries++) {
+        await wait(500);
+        standing = page.app.town.nodes.filter(node => (node.kind === 'firm' || node.kind === 'residence') && !node.gone);
+      }
+      const standard = buttons.find(button => button.dataset.speed === '1');
+      if (standard) standard.click();
+      // the day the first business opened, from its age in check-ins (4 a day): at Very fast the clock races on before
+      // the poll gets its turn, so the clock now says little
+      let openedDay = null;
+      for (const node of page.app.town.nodes) {
+        if (node.kind !== 'firm' || !node.age) continue;
+        const day = Math.floor((page.app.town.round - node.age) / 4) + 1;
+        if (openedDay === null || day < openedDay) openedDay = day;
+      }
+      return JSON.stringify({ count: standing.length, first: standing.length ? standing[0].name : null, openedDay });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
 // The treasury: opened from the top bar's "Town fund", it shows the fund, road upkeep and the tax rate as a percent.
 async function checkTreasury(client) {
   const read = await client.send('Runtime.evaluate', {
@@ -804,11 +839,14 @@ try {
   console.log('empty town:', empty);
   let building = null;
   let zoning = null;
+  let growth = null;
   if (empty.found) {
     building = await checkBuildMode(client, empty.found);
     console.log('build mode:', JSON.stringify(building));
     zoning = await checkZoneTool(client, empty.found);
     console.log('zone tool:', zoning);
+    growth = await checkGrowth(client, empty.found);
+    console.log('growth:', growth);
   }
   const treasury = await checkTreasury(client);
   console.log('treasury:', treasury);
@@ -905,11 +943,14 @@ try {
   } else if (!zoning.zones.every(zone => zone === 'commercial') || zoning.outside !== 'none' || !zoning.running || !zoning.closed) {
     console.log('The zone tool did not paint the dragged rectangle commercial (and only it), with the town running.');
     process.exitCode = 1;
+  } else if (!growth || !growth.count) {
+    console.log('No building went up on the empty town after a road and zones, even at Very fast.');
+    process.exitCode = 1;
   } else if (!treasury.open || treasury.bad || !treasury.upkeep || treasury.rate !== '0.1') {
     console.log('The treasury panel did not open from the top bar with the fund, road upkeep and a 0.1% tax rate.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; the treasury shows a ${treasury.rate}% tax rate.`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); the treasury shows a ${treasury.rate}% tax rate.`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end
