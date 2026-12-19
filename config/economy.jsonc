@@ -212,7 +212,9 @@
     "gridImportPremium": 0.25,
     "gridExportDiscount": 0.4,
     "haulage": {"produce": 1.2, "groceries": 2.5, "timber": 4, "furniture": 45, "oil": 7},
-    "localOnly": ["meals", "shelter", "coffee"],
+    // water is the town's own (owner, 19 Dec 2026): it never comes from outside and never goes out, so the outside
+    // world neither buys nor sells it (its price below is kept only for the drift it once had)
+    "localOnly": ["meals", "shelter", "coffee", "water"],
     "importOnly": ["groceries"],
     "prices": {
       "produce":   {"poor": 2.5, "standard": 3.5, "good": 5, "enhanced": 7},

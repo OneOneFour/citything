@@ -277,7 +277,32 @@ function checkAsksAddUp() {
   check(report.some(entry => entry.good === 'water') && report.some(entry => entry.good === 'power'), 'the report has power grids and water');
 }
 
+/**
+ * Rule: water never goes in or out of town, so nothing about it is bound by an outside price (its price can rise when
+ * it sells out, and its wage is worth what the town pays); power is bound by them only on a grid with a transformer.
+ *
+ * @returns {void}
+ */
+function checkTradesOutside() {
+  const town = C.createTown(5, 'riverside');
+  check(C.importPrice(town, 'water') === null && C.exportPrice(town, 'water') === null, 'water has no outside price');
+  const waterWorks = C.linesMaking(town, 'water')[0];
+  check(!C.tradesOutside(town, waterWorks), 'a water works never trades outside');
+  const plant = C.linesMaking(town, 'power')[0];
+  const key = C.gridKeyOf(town, 'power', plant.id);
+  check(C.tradesOutside(town, plant) === (C.gridCapacity(town, key) > 0), 'a power plant trades outside only with a transformer on its grid');
+  // a water works selling out raises its price past where the old import cap stood
+  const oldCap = 1.6 * 1.25;
+  waterWorks.price = oldCap;
+  waterWorks.capEMA = waterWorks.capEMA || 1;
+  waterWorks.unmetEMA = 10 * waterWorks.capEMA;
+  waterWorks.servedEMA = waterWorks.capEMA;
+  C.setPrice(town, waterWorks);
+  check(waterWorks.price > oldCap, `selling out, a water works raises its price above the old cap of ${oldCap} (got ${waterWorks.price.toFixed(2)})`);
+}
+
 checkNoLinkNoPower();
+checkTradesOutside();
 checkTransformerLever();
 checkStaffedTransformer();
 checkRandomShare();

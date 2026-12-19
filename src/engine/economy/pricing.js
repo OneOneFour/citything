@@ -11,6 +11,7 @@ import {
 import { SHOP_GOODS, STAPLE_GOODS } from './needs.js';
 import { exportPrice, importPrice } from './market.js';
 import { decide, freeHomes, households, inputPrice, isUtility, linesMaking, rentals, staffOf } from '../core/queries.js';
+import { tradesOutside } from './grid.js';
 import { bestMaterial, labourCostAtFullEfficiency, materialSources, otherInputsPerUnit } from './production.js';
 import { moneyValueToday, mustMeetAmounts, planShopping, shopOptions } from './shopping.js';
 import { propertyTaxPerDay } from './treasury.js';
@@ -136,10 +137,11 @@ export function setPrice(town, seller) {
     return;
   }
   // a line that can export never sells in town for less than exporting would bring it, nor for more than importing
-  // would cost its customers (so local trade always wins first and only the surplus goes abroad)
+  // would cost its customers (so local trade always wins first and only the surplus goes abroad); water, and power on
+  // a grid with no transformer, can't go in or out, so neither bound holds (stage 3d)
   let floor = 0;
   let cap = Infinity;
-  if (isExporter(seller)) {
+  if (isExporter(seller) && tradesOutside(town, seller)) {
     floor = exportPrice(town, productOf(seller), seller.quality);
     cap = importPrice(town, productOf(seller), seller.quality) ?? Infinity;
   }

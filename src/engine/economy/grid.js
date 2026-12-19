@@ -25,7 +25,7 @@
 // staffed transformer brings in its capacity × the share of its operators at work; one with no route to the road out
 // brings nothing. Each keeps its own allowance used today.
 
-import { CIVIC_TYPES, UTILITIES } from '../core/config.js';
+import { CIVIC_TYPES, UTILITIES, isUtilityGood, productOf } from '../core/config.js';
 import { decide, linesMaking, log, staffCount, staffOf } from '../core/queries.js';
 import { addProductionLine } from '../town.js';
 import { clearLot, graphPosition, placeBuilding } from '../world/space.js';
@@ -184,6 +184,25 @@ export function useGrid(town, key, units) {
     transformer.usedToday = (transformer.usedToday || 0) + taken;
     left -= taken;
   }
+}
+
+/**
+ * Whether what a line makes can go in and out of town: water never can, power only through a transformer on its own
+ * grid (grid.js), anything else through a gateway.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} seller - the line
+ * @returns {boolean} true if it can be imported and exported
+ */
+export function tradesOutside(town, seller) {
+  const good = productOf(seller);
+  if (!isUtilityGood(good)) {
+    return true;
+  }
+  if (good !== 'power') {
+    return false;
+  }
+  return gridCapacity(town, gridKeyOf(town, good, seller.id)) > 0;
 }
 
 /**
