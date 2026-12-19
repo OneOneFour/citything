@@ -10,7 +10,7 @@
 
 import {
   SETTINGS, actions, advanceStreet, createTown, reviewsLeftInRound, roundFinished, runEconomyOnly, runReviews,
-  runRound, streetOf, trucksToday,
+  runRound, streetOf, trucksToday, zoneAt,
 } from '../engine/index.js';
 import { createSyntheticTown } from '../engine/synthetic-town.js';
 import { app, readColors, streetsRunning } from './state.js';
@@ -404,11 +404,12 @@ function start() {
   // for the smoke test and the browser console: the page's state, where a node is on the screen, and the actions
   // (debug ones too, such as actions.changeQuality(app.town, businessId, 'good'))
   // (the street: skipStreet(minutes) moves it on at once; drawnPeople() lists the walkers drawn in the last frame)
-  // (build mode: currentDraft(), currentBill(), undo(), redo(); tileClientPoint(x, y) is where a tile is on the screen)
+  // (build mode: currentDraft(), currentBill(), undo(), redo(); tileClientPoint(x, y) is where a tile is on the screen;
+  // zoneAt(app.town.map, x, y) reads a tile's zone)
   window.tinyTown = {
     app, anchorRect, selectNode, setSpeed, runReviews, runRound, roundFinished, reviewsLeftInRound, actions, skipStreet,
     drawnPeople, drawnTrucks, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft, currentBill, undo, redo,
-    tileClientPoint,
+    tileClientPoint, zoneAt,
   };
   startOver();
   requestAnimationFrame(function (time) {
