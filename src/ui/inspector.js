@@ -67,7 +67,7 @@ function builtLine(building) {
   if (!text) {
     return '';
   }
-  return `<p class="sub built">🏗️ ${text}</p>`;
+  return `<p class="sub built">🚧 ${text}</p>`;
 }
 
 /**

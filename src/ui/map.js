@@ -22,7 +22,7 @@ import { selectNode } from './selection.js';
 import { doingText, placeName, positionOfPerson, positionsNow } from './street-view.js';
 import { overlayMark, overlayShowsZones, unmeasuredAlpha } from './overlays.js';
 import { noRoadFlags } from './zone-reach.js';
-import { builtShare, constructionProgress } from './construction.js';
+import { builtShare, constructionProgress, noteBuildings } from './construction.js';
 
 // pixels per tile: the camera's zoom range
 const MIN_SCALE = 3;
@@ -784,6 +784,7 @@ export function drawMap() {
   if (connections) {
     related = connections.related;
   }
+  noteBuildings();
   const occupancy = occupancyByHome();
   const positions = positionsNow();
   const badges = [];
@@ -1335,7 +1336,7 @@ function drawBuilding(building, related, occupancy, inside, badges) {
 
 /**
  * A building site on a lot (construction.js): bare earth, a scaffolding cross-hatch, a dashed edge and, when the lot is
- * big enough on the screen, a crane in the middle.
+ * big enough on the screen, a roadworks sign in the middle.
  *
  * @param {number} left - the lot's left edge on the screen
  * @param {number} top - its top edge
@@ -1384,9 +1385,9 @@ function drawConstructionSite(left, top, width, height, alpha) {
   context.setLineDash([Math.max(3, scale * 0.25), Math.max(2, scale * 0.18)]);
   context.strokeRect(siteLeft, siteTop, siteWidth, siteHeight);
   context.setLineDash([]);
-  const iconSize = Math.min(30, Math.min(siteWidth, siteHeight) * 0.7);
-  if (iconSize >= 9) {
-    drawEmoji(context, '🏗️', left + width / 2, top + height / 2, iconSize);
+  const iconSize = Math.min(34, Math.min(siteWidth, siteHeight) * 0.75);
+  if (iconSize >= 8) {
+    drawEmoji(context, '🚧', left + width / 2, top + height / 2, iconSize);
   }
   context.restore();
 }
@@ -2081,14 +2082,14 @@ function drawNoRoadHatch(range) {
   const top = screenY(range.top);
   const width = (range.right - range.left + 1) * scale;
   const height = (range.bottom - range.top + 1) * scale;
-  context.globalAlpha = 0.22;
+  context.globalAlpha = 0.3;
   context.fillStyle = app.colors.bad;
   context.fillRect(left, top, width, height);
-  context.globalAlpha = 0.75;
+  context.globalAlpha = 0.9;
   context.strokeStyle = app.colors.bad;
-  context.lineWidth = Math.max(1, Math.min(2.5, scale * 0.1));
-  // stripes every half tile (at least 5 pixels apart), starting from the map's corner so they line up as it pans
-  const step = Math.max(5, scale * 0.5);
+  context.lineWidth = Math.max(1.6, Math.min(3, scale * 0.12));
+  // stripes every 0.7 of a tile (at least 7 pixels apart), starting from the map's corner so they line up as it pans
+  const step = Math.max(7, scale * 0.7);
   const origin = screenX(0) + screenY(0);
   const first = origin + Math.floor((left + top - origin) / step) * step;
   context.beginPath();

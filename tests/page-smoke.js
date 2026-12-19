@@ -1095,7 +1095,7 @@ try {
   } else if (!treasury.open || treasury.bad || !treasury.upkeep || treasury.rate !== '0.1') {
     console.log('The treasury panel did not open from the top bar with the fund, road upkeep and a 0.1% tax rate.');
     process.exitCode = 1;
-  } else if (site.before !== 0 || !site.sites || !/^🏗️ Built today at \d\d:\d\d/.test(site.built)) {
+  } else if (site.before !== 0 || !site.sites || !/^🚧 Built today at \d\d:\d\d/.test(site.built)) {
     console.log('On the empty town at 3×, no building site showed within 75 seconds of zoning, or its card did not say when it was built.');
     process.exitCode = 1;
   } else {

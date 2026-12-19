@@ -1,9 +1,10 @@
 // construction.js: How the page shows a building going up (stage 3b; owner, 19 Dec 2026: the player should see
 // construction begin within about a minute at 3×). The engine opens a building at once; the page alone draws it as a
-// building site for its first few street hours (map.js drawConstructionSite: a scaffolding hatch and a crane), easing
+// building site for its first few street hours (map.js drawConstructionSite: a scaffolding hatch and a roadworks sign), easing
 // into the finished building. To know which buildings are new, the page notes the street minute at which it first
-// sees each building id, in its own state (not the town's, and not saved). Buildings that already stand when a town
-// is created or loaded count as finished. The card says when the page saw a building go up ("Built today at 14:20").
+// sees each building id, in its own state (not the town's, and not saved): the map looks through the buildings once a
+// frame (noteBuildings). Buildings that already stand when a town is created or loaded count as finished. The card
+// says when the page saw a building go up ("Built today at 14:20").
 
 import { buildings } from '../engine/index.js';
 import { app } from './state.js';
@@ -19,19 +20,17 @@ const MINUTES_A_DAY = 1440;
 const sightings = {
   /** the town these sightings are for */
   town: null,
-  /** the buildings list last looked through (engine buildings(): a new list whenever a building comes or goes) */
-  list: null,
   /** each building id's street minute when the page first saw it go up, or null for one standing from the start */
   firstSeen: new Map(),
 };
 
 /**
- * Brings the sightings up to date: on a new or loaded town every building standing counts as finished; after that,
- * each new building id is noted at the street minute now. Looks through the buildings only when their list changed.
+ * Brings the sightings up to date (the map calls this once a frame): on a new or loaded town every building standing
+ * counts as finished; after that, each new building id is noted at the street minute now.
  *
  * @returns {void}
  */
-function noteBuildings() {
+export function noteBuildings() {
   const town = app.town;
   if (!town) {
     return;
@@ -39,17 +38,12 @@ function noteBuildings() {
   const list = buildings(town);
   if (sightings.town !== town) {
     sightings.town = town;
-    sightings.list = list;
     sightings.firstSeen = new Map();
     for (const building of list) {
       sightings.firstSeen.set(building.id, null);
     }
     return;
   }
-  if (sightings.list === list) {
-    return;
-  }
-  sightings.list = list;
   for (const building of list) {
     if (!sightings.firstSeen.has(building.id)) {
       sightings.firstSeen.set(building.id, town.street.minute);
@@ -64,10 +58,14 @@ function noteBuildings() {
  * @returns {number|null} the minute, or null for a building standing since the town was created or loaded
  */
 export function builtAtMinute(building) {
-  noteBuildings();
-  const minute = sightings.firstSeen.get(building.id);
+  if (sightings.town !== app.town) {
+    noteBuildings();
+  }
+  let minute = sightings.firstSeen.get(building.id);
   if (minute === undefined) {
-    return null;
+    // not looked through yet (it went up since the last frame): it is new now
+    minute = app.town.street.minute;
+    sightings.firstSeen.set(building.id, minute);
   }
   return minute;
 }
@@ -113,6 +111,7 @@ export function constructionSites() {
   if (!app.town) {
     return sites;
   }
+  noteBuildings();
   for (const building of buildings(app.town)) {
     const progress = constructionProgress(building);
     if (progress < 1) {
