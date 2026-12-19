@@ -7,7 +7,7 @@
 // a road tile to the outside world, a demolition to the building's owner (its value). Stage 6 replaces commitDraft
 // with construction jobs that take labour, materials and time; everything else here stays.
 
-import { SETTINGS } from './core/config.js';
+import { BUSINESS_TYPES, SETTINGS } from './core/config.js';
 import { pay } from './core/ledger.js';
 import { decide, log, residentsOf, staffOf } from './core/queries.js';
 import { demolishBusiness } from './economy/business.js';
@@ -16,6 +16,7 @@ import { rehouseOrLeave } from './economy/households.js';
 import { TOWN_FUND_ID, buildingValue, townFund } from './economy/treasury.js';
 import { DRAFT_KINDS, applyRoadItem, checkDraft } from './world/draft.js';
 import { addTransformer, removeTransformer, transformerTier, transformers } from './economy/grid.js';
+import { addTownWater, isTownOwned } from './economy/town-water.js';
 import { countRoadTiles } from './world/space.js';
 
 /**
@@ -32,6 +33,9 @@ export function estimateItem(town, item, transformersBefore) {
     // the town's next tier, counting the ones earlier in the draft
     return { cost: transformerTier(transformers(town).length + (transformersBefore || 0)).cost, upkeepPerDay: 0 };
   }
+  if (item.kind === 'townWater') {
+    return { cost: BUSINESS_TYPES.townWater.cost, upkeepPerDay: 0 };
+  }
   if (item.kind === 'addRoad') {
     return { cost: prices.roadBuildPerTile, upkeepPerDay: prices.roadUpkeepPerTilePerDay };
   }
@@ -40,8 +44,8 @@ export function estimateItem(town, item, transformersBefore) {
   }
   if (item.kind === 'demolish') {
     const building = town.byId[item.buildingId];
-    // a building the town owns (a transformer) costs it nothing to take down
-    if (building.kind === 'civic') {
+    // a building the town owns (a transformer, a town water works) costs it nothing to take down
+    if (building.kind === 'civic' || isTownOwned(building)) {
       return { cost: 0, upkeepPerDay: 0 };
     }
     return { cost: buildingValue(building), upkeepPerDay: 0 };
@@ -148,6 +152,9 @@ export function commitDraft(town, draft) {
     } else if (item.kind === 'transformer') {
       pay(town, TOWN_FUND_ID, 'world', price.cost, 'transformer');
       addTransformer(town, item.x, item.y);
+    } else if (item.kind === 'townWater') {
+      pay(town, TOWN_FUND_ID, 'world', price.cost, 'town water works');
+      addTownWater(town, item.x, item.y);
     } else {
       pay(town, TOWN_FUND_ID, 'world', price.cost, item.kind === 'addRoad' ? 'road building' : 'road removal');
       applyRoadItem(town, item);

@@ -26,6 +26,7 @@ import { clearLot, findLot, graphPosition, placeBuilding } from '../world/space.
 import { goodsHeld, listByQuality } from './inventory.js';
 import { removeFreightRows } from './trip-table.js';
 import { wealth } from '../core/queries.js';
+import { coverFromTownFund, isTownOwned } from './town-water.js';
 
 // --- wages
 
@@ -105,7 +106,7 @@ export function educationLabel(education) {
  * @param {ProductionLine} line - the new line
  * @returns {void}
  */
-function setFirstOffer(town, line) {
+export function setFirstOffer(town, line) {
   const education = educationOf(line);
   const offer = startingOffer(town, education);
   const workers = `workers with ${educationLabel(education)}`;
@@ -185,6 +186,21 @@ export function affordableWage(town, line, workerCount) {
 // --- a line's decisions at each check-in
 
 /**
+ * The most a line will raise its offer to while a job stays open: what it can afford (affordableWage), or for a
+ * business the town owns, whose losses the fund covers, the town's typical wage (stage 3d).
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the production line
+ * @returns {number} $ a day
+ */
+function highestOffer(town, line) {
+  if (isTownOwned(line)) {
+    return Math.max(line.wage, expectedWage(town, line.profile));
+  }
+  return affordableWage(town, line);
+}
+
+/**
  * The wage rule, in one sentence: raise while a job stays open, cut while losing money.
  *   - While the line wants more staff than it has, every raiseAfterVacantHours it raises its offer by raiseStep, but
  *     never above what it can afford (affordableWage); a line with some staff withdraws a job nobody takes for
@@ -209,7 +225,7 @@ export function setWage(town, line, staff) {
     line.vacantRounds = (line.vacantRounds || 0) + 1;
     if (line.vacantRounds % checkInsIn(wages.raiseAfterVacantHours) === 0) {
       const nextWage = line.wage * (1 + wages.raiseStep);
-      if (nextWage <= affordableWage(town, line)) {
+      if (nextWage <= highestOffer(town, line)) {
         line.wage = nextWage;
         decide(town, line, `Raised its offer to $${line.wage.toFixed(0)} a day: nobody took the job in ` +
           `${wages.raiseAfterVacantHours} hours`);
@@ -226,6 +242,7 @@ export function setWage(town, line, staff) {
   const floor = startingOffer(town, educationOf(line)) ?? 0;
   if (
     !shortOfPowerOrWaterLately(town, line) &&
+    !isTownOwned(line) &&
     staff.length &&
     (line.days || 0) > averagingCheckIns() &&
     line.profitEMA < 0 &&
@@ -288,12 +305,14 @@ function considerHiring(town, line, staff) {
   const nearFull = isUtility(line) && line.servedEMA > hiring.utilityFullAbove * (line.capEMA || Infinity);
   const wouldSellMore = busy || nearFull || (isExporter(line) && earning);
   const notLosingMoney = line.profitEMA >= 0 || (busy && line.cost && line.price > line.cost.total);
+  // a business the town owns hires on demand alone: the fund covers its wages (stage 3d)
+  const townOwned = isTownOwned(line);
   if (
     labourBound &&
     wouldSellMore &&
-    notLosingMoney &&
-    line.wage <= affordableWage(town, line, line.wanted + 1) &&
-    line.cash > hiring.minCashDays * runningCostPerDay(town, line.business) &&
+    (notLosingMoney || townOwned) &&
+    (townOwned || line.wage <= affordableWage(town, line, line.wanted + 1)) &&
+    (townOwned || line.cash > hiring.minCashDays * runningCostPerDay(town, line.business)) &&
     line.wanted < maxWorkersOf(line) &&
     staff.length >= line.wanted &&
     town.rng() < chanceThisCheckIn(hiring.chancePerDay)
@@ -390,6 +409,7 @@ function considerLayoff(town, line, staff) {
   const canLoseOne = staff.length > 1 || (staff.length === 1 && otherLinesStaffed(town, line));
   if (
     !shortOfPowerOrWaterLately(town, line) &&
+    !isTownOwned(line) &&
     line.profitEMA < -layoffs.lossShareOfWage * line.wage &&
     canLoseOne &&
     town.rng() < chanceThisCheckIn(layoffs.chancePerDay)
@@ -516,13 +536,19 @@ export function shouldClose(business) {
 
 /**
  * Closing (the business as a whole, with all its lines) when it has run out of money while losing it (shouldClose),
- * with the reason in numbers. A closed utility's customers buy from outside instead.
+ * with the reason in numbers. A closed utility's customers buy from outside instead. A business the town owns never
+ * closes: the town fund covers its till when it is below zero.
  *
  * @param {Town} town - the simulation state
  * @param {Business} business - the business deciding
  * @returns {void}
  */
 export function considerClosing(town, business) {
+  // a business the town owns never closes for losses: the fund tops its till back up to zero (stage 3d)
+  if (isTownOwned(business)) {
+    coverFromTownFund(town, business);
+    return;
+  }
   if (!shouldClose(business)) {
     return;
   }
@@ -684,6 +710,10 @@ export function closedBusinessRound(town, business) {
  * @returns {void}
  */
 export function demolishBusiness(town, business, why) {
+  // the town pays a town business's debts itself rather than leave them to be written off
+  if (isTownOwned(business)) {
+    coverFromTownFund(town, business);
+  }
   if (business.open) {
     closeBusiness(town, business, why);
   }
@@ -853,7 +883,7 @@ export function qualitiesOpenNow(town, type) {
  */
 function wantAndMaybeOpen(town, type, quality, why, chancePerDay, estimate) {
   const typeEntry = BUSINESS_TYPES[type];
-  const hasLot = findLot(town, typeEntry.footprint, typeEntry.zone) !== null;
+  const hasLot = findLot(town, typeEntry.footprint, typeEntry.zone, typeEntry.needsFreshWater) !== null;
   const expected = estimate || expectedProfit(town, type, quality);
   recordWant(town, type, why, hasLot ? null : typeEntry.zone, crewOf(expected));
   let chance = chanceThisBuildPass(chancePerDay);
@@ -974,7 +1004,7 @@ function openWhereSoldOut(town, type, existing) {
 function openMoreExporters(town, type, existing) {
   const entry = SETTINGS.entry;
   if (existing.length && existing.every(business => business.lines.every(line => isUtility(line)))) {
-    openMoreUtilities(town, type, existing);
+    openMoreUtilities(town, type);
     return;
   }
   const exporters = existing.filter(business => business.lines.some(isExporter));
@@ -997,29 +1027,27 @@ function openMoreExporters(town, type, existing) {
 }
 
 /**
- * Power and water: another plant is wanted only when the town uses (asks for) more than the existing ones can make with
- * their staff now (more than hiring.utilityFullAbove of it), never because exporting the surplus pays (stage 3b: Riverside had 4
- * power plants by day 20 when it needed about 1.5).
+ * Power and water: another plant is wanted only when the town uses (asks for) more than every plant making it can make
+ * with their staff now (more than hiring.utilityFullAbove of it), the town's own (a town water works) counted with the
+ * rest (stage 3d), never because exporting the surplus pays (stage 3b: Riverside had 4 power plants by day 20 when it
+ * needed about 1.5).
  *
  * @param {Town} town - the simulation state
- * @param {string} type - the kind of business ('power' or 'water')
- * @param {Array<Business>} existing - the open businesses of that kind
+ * @param {string} type - the kind of business that would open ('power' or 'water')
  * @returns {void}
  */
-function openMoreUtilities(town, type, existing) {
+function openMoreUtilities(town, type) {
   const lineSetup = BUSINESS_TYPES[type].lines[0];
   const good = RECIPES[lineSetup.recipe].makes;
-  // what the existing ones could make with their staff now, short of nothing (a plant that went without power or water
+  // what the plants running could make with their staff now, short of nothing (a plant that went without power or water
   // still counts what its staff could make: another plant wouldn't help it)
   let capacity = 0;
-  for (const business of existing) {
-    for (const line of business.lines) {
-      // a plant in its first day counts its full output: its crew is on its way
-      if ((business.days || 0) < checkInsPerDay()) {
-        capacity += line.profile.maxOutput;
-      } else {
-        capacity += line.capDay || 0;
-      }
+  for (const line of linesMaking(town, good)) {
+    // a plant in its first day counts its full output: its crew is on its way
+    if ((line.business.days || 0) < checkInsPerDay()) {
+      capacity += line.profile.maxOutput;
+    } else {
+      capacity += line.capDay || 0;
     }
   }
   const used = town.svcDemand[good] || 0;
@@ -1050,6 +1078,12 @@ function openMissingKind(town, good) {
     }
   }
   if (!missing.length) return;
+  // a utility the town already makes in its own works (a town water works) is wanted again only when everything
+  // running is near full, like any other plant (stage 3d)
+  if (isUtilityGood(good) && linesMaking(town, good).length) {
+    openMoreUtilities(town, missing[0].type);
+    return;
+  }
   const estimates = missing.map(kind => expectedProfit(town, kind.type, kind.quality));
   const best = estimates.sort((a, b) => b.profit - a.profit)[0];
   const firstLine = BUSINESS_TYPES[best.type].lines[0];
@@ -1162,7 +1196,7 @@ export function closeBusiness(town, business, why) {
  */
 export function openBusiness(town, type, why, quality) {
   const footprint = BUSINESS_TYPES[type].footprint;
-  const spot = findLot(town, footprint, BUSINESS_TYPES[type].zone);
+  const spot = findLot(town, footprint, BUSINESS_TYPES[type].zone, BUSINESS_TYPES[type].needsFreshWater);
   if (!spot) {
     recordWant(town, type, why, BUSINESS_TYPES[type].zone);
     return null;

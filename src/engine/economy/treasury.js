@@ -124,7 +124,7 @@ export function propertyTaxPerDay(town, building) {
  * A building's owner pays its property tax for the check-in (a day's tax × the check-in's share of the day), at the
  * building's own review. A business pays from its till. A home building's owner pays: a household in town from its
  * cash and savings (always paid), the outside world from the building's own balance (which may go below zero), and a
- * building with no owner pays nothing.
+ * building with no owner, or one the town owns, pays nothing.
  *
  * @param {Town} town - the simulation state
  * @param {Business|Home} building - a business or home building
@@ -132,7 +132,8 @@ export function propertyTaxPerDay(town, building) {
  */
 export function payPropertyTax(town, building) {
   const tax = propertyTaxPerDay(town, building) * dayShare();
-  if (!(tax > 0)) {
+  // a business the town owns pays no tax: the town would pay itself (stage 3d)
+  if (!(tax > 0) || building.owner === TOWN_FUND_ID) {
     building.taxT = 0;
     return 0;
   }

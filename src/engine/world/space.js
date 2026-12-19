@@ -387,17 +387,48 @@ export function touchesRoad(map, left, top, w, h) {
 }
 
 /**
+ * Whether a rectangle of tiles touches fresh water (stage 3d): a water tile on the map just outside one of its four
+ * sides (not diagonally off a corner). The map's edge is not fresh water, though tileCodeAt counts off the map as water.
+ *
+ * @param {TownMap} map - the town's map
+ * @param {number} left - the rectangle's left column
+ * @param {number} top - its top row
+ * @param {number} w - tiles across
+ * @param {number} h - tiles down
+ * @returns {boolean} true if the river or a lake touches it
+ */
+export function touchesFreshWater(map, left, top, w, h) {
+  const beside = [];
+  for (let x = left; x < left + w; x++) {
+    beside.push([x, top - 1]);
+    beside.push([x, top + h]);
+  }
+  for (let y = top; y < top + h; y++) {
+    beside.push([left - 1, y]);
+    beside.push([left + w, y]);
+  }
+  for (const [x, y] of beside) {
+    if (isOnMap(map, x, y) && map.tiles[y * map.width + x] === TILES.water) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Why a building of a footprint can't stand with its top-left tile at a position, or null if it can: every tile must
- * be on the map, land, free of other buildings and (when a zone is given) in that zone, and a road must touch its edge.
+ * be on the map, land, free of other buildings and (when a zone is given) in that zone, a road must touch its edge, and
+ * (when it needs fresh water: a water works) the river or a lake must touch it too.
  *
  * @param {Town} town - the simulation state
  * @param {number} left - the column of its top-left tile
  * @param {number} top - the row of its top-left tile
  * @param {number[]} footprint - [w, h]
  * @param {string} [zone] - the zone every tile must be in (any zone if not given)
+ * @param {boolean} [needsFreshWater] - true if the lot must touch fresh water (a building file's "needsFreshWater")
  * @returns {string|null} what's wrong, in plain words, or null if the lot is fine
  */
-export function lotProblem(town, left, top, footprint, zone) {
+export function lotProblem(town, left, top, footprint, zone, needsFreshWater) {
   const map = town.map;
   const [w, h] = footprint;
   if (!isOnMap(map, left, top) || !isOnMap(map, left + w - 1, top + h - 1)) {
@@ -421,6 +452,9 @@ export function lotProblem(town, left, top, footprint, zone) {
   }
   if (!touchesRoad(map, left, top, w, h)) {
     return `no road touches its ${w}×${h} lot at [${left}, ${top}]`;
+  }
+  if (needsFreshWater && !touchesFreshWater(map, left, top, w, h)) {
+    return `its ${w}×${h} lot at [${left}, ${top}] is not beside the river or a lake`;
   }
   return null;
 }
@@ -505,15 +539,17 @@ export function buildings(town) {
 
 /**
  * The free lot for a new building of this footprint: on land, clear of other buildings, inside the map, with at least
- * one edge tile next to a road, and (when a zone is given) wholly on tiles of that zone. The one nearest the town
- * centre wins. Deterministic (no random numbers); ties go to the top row, then the left.
+ * one edge tile next to a road, (when a zone is given) wholly on tiles of that zone, and (when it needs fresh water)
+ * beside the river or a lake. The one nearest the town centre wins. Deterministic (no random numbers); ties go to the
+ * top row, then the left.
  *
  * @param {Town} town - the simulation state
  * @param {Array<number>} footprint - [w, h] in tiles
  * @param {string} [zone] - the zone the lot must be in (a building file's "zone"); any land if not given (debug tools)
+ * @param {boolean} [needsFreshWater] - true if the lot must touch fresh water (a building file's "needsFreshWater")
  * @returns {{x: number, y: number}|null} the top-left tile of the lot, or null if there's no room
  */
-export function findLot(town, footprint, zone) {
+export function findLot(town, footprint, zone, needsFreshWater) {
   const map = town.map;
   const [w, h] = footprint;
   const centreX = map.centre.x + 0.5;
@@ -544,7 +580,7 @@ export function findLot(town, footprint, zone) {
     return a.x - b.x;
   });
   for (const candidate of candidates) {
-    if (lotProblem(town, candidate.x, candidate.y, footprint, zone) === null) {
+    if (lotProblem(town, candidate.x, candidate.y, footprint, zone, needsFreshWater) === null) {
       return { x: candidate.x, y: candidate.y };
     }
   }

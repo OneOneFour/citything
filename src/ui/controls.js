@@ -484,6 +484,10 @@ function initOpenTool() {
   const kind = element('#open-kind');
   let options = '';
   for (const [type, entry] of Object.entries(BUSINESS_TYPES)) {
+    // a business the town builds (the town water works) is placed in build mode instead
+    if (entry.builtByTown) {
+      continue;
+    }
     options += `<option value="${type}">${entry.icons[0]} ${entry.label}</option>`;
   }
   kind.innerHTML = options;

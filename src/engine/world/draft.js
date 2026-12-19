@@ -5,6 +5,8 @@
 //   {kind: 'removeRoad', x, y}     take up a road tile
 //   {kind: 'demolish', buildingId} knock a building down
 //   {kind: 'transformer', x, y}    place a transformer (stage 3c) with its top-left tile there
+//   {kind: 'townWater', x, y}      place a town water works (stage 3d) with its top-left tile there: beside a road and
+//                                  touching fresh water (the river or a lake); zoning doesn't matter
 // (Zoning is a live tool, not drafted: it takes effect at once and costs nothing; owner, 19 Dec 2026.) Stages 5, 6
 // and 8 add kinds (road type, junction control, civic building): each kind is registered in DRAFT_KINDS with
 //   problem(town, map, item)  why it can't be done on the map as the draft leaves it so far, or null
@@ -17,7 +19,7 @@
 // demolishes, and zoned tiles it leaves with no road beside them.
 
 import { TILES, addRoadProblem, lotProblem, removeRoadProblem, roadsChanged, tileCodeAt, touchesRoad } from './space.js';
-import { CIVIC_TYPES } from '../core/config.js';
+import { BUSINESS_TYPES, CIVIC_TYPES } from '../core/config.js';
 import { isCutOff } from './roadgraph.js';
 
 /**
@@ -107,6 +109,21 @@ export const DRAFT_KINDS = {
       }
     },
   },
+  townWater: {
+    label: 'Town water works',
+    problem(view, item) {
+      const typeEntry = BUSINESS_TYPES.townWater;
+      return lotProblem(view, item.x, item.y, typeEntry.footprint, undefined, typeEntry.needsFreshWater);
+    },
+    apply(view, item) {
+      const [w, h] = BUSINESS_TYPES.townWater.footprint;
+      for (let y = item.y; y < item.y + h; y++) {
+        for (let x = item.x; x < item.x + w; x++) {
+          view.map.buildingIds[y * view.map.width + x] = 'draft:townWater';
+        }
+      }
+    },
+  },
   demolish: {
     label: 'Demolition',
     problem(view, item) {
@@ -143,6 +160,9 @@ function formProblem(item) {
   }
   if (item.kind === 'transformer' && !CIVIC_TYPES.transformer) {
     return 'no transformer file in config/buildings';
+  }
+  if (item.kind === 'townWater' && !BUSINESS_TYPES.townWater) {
+    return 'no town water works file in config/buildings';
   }
   if (!Number.isInteger(item.x) || !Number.isInteger(item.y)) {
     return 'a road item needs whole-number x and y';

@@ -1,10 +1,13 @@
 // A water works: pumps water for the network, using power.
 // The fields are explained in economy.jsonc, next to the list of buildings.
 {
-  "label": "Water",
+  "label": "Water works",
   "footprint": [4, 4],
   // the zone a new one is built on: its whole lot must be zoned industrial
   "zone": "industrial",
+  // its lot must touch fresh water: a river or lake tile right beside one of its sides (not off a corner; the map's
+  // edge doesn't count). A starting town's water works, placed by hand in town.jsonc, needn't.
+  "needsFreshWater": true,
   // what the building is worth ($; property tax and demolition are worked out from it)
   "value": 10000,
   "names": ["Water Works", "Spring Water", "Lakeside Water"],

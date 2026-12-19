@@ -32,8 +32,8 @@ import { TownIndex } from './core/town-index.js';
 import { NEEDS } from './economy/needs.js';
 import { attachTownFunctions } from './town.js';
 
-/** The save format. Raise it whenever a town's state gains or changes a field (2: stage 3b, the price history and the settlers; 3: stage 3c, the grid and transformers). */
-export const SAVE_FORMAT = 3;
+/** The save format. Raise it whenever a town's state gains or changes a field (2: stage 3b, the price history and the settlers; 3: stage 3c, the grid and transformers; 4: stage 3d, the town water works and its price). */
+export const SAVE_FORMAT = 4;
 
 // fields of a town that aren't data: rebuilt on load (attachTownFunctions, and the index from its own saved lists)
 const NOT_SAVED = ['rng', 'add', 'newName', 'travelEstimate', 'index'];
