@@ -41,8 +41,9 @@ export function initWantsPanel() {
  * order the town found them.
  *
  * @param {Town} town - the simulation state
- * @returns {Array<{key: string, icon: string, label: string, why: string, noLand: (string|null)}>} the rows, or an
- *   empty list (also before the town's first check-in)
+ * @returns {Array<{key: string, icon: string, label: string, why: string, noLand: (string|null), freshWater: boolean}>}
+ *   the rows (freshWater: the land it needs must be beside the river or a lake), or an empty list (also before the
+ *   town's first check-in)
  */
 export function wantRows(town) {
   const rows = [];
@@ -62,7 +63,7 @@ export function wantRows(town) {
       icon = entry.icons[0];
       label = entry.label;
     }
-    rows.push({ key, icon, label, why, noLand: want.noLand || null });
+    rows.push({ key, icon, label, why, noLand: want.noLand || null, freshWater: Boolean(want.freshWater) });
   }
   rows.sort(function (a, b) {
     return rank(a) - rank(b);
@@ -100,12 +101,17 @@ function sentence(text) {
  * The note under a want stopped by no zoned land, in that zone's colour, with a button to zone some.
  *
  * @param {string} zone - the zone it needs
+ * @param {boolean} [freshWater] - true if the land must be beside the river or a lake (a water works)
  * @returns {string} the HTML
  */
-export function noLandNote(zone) {
+export function noLandNote(zone, freshWater) {
   const label = ZONE_LABELS[zone];
+  let where = 'with a road: zone some';
+  if (freshWater) {
+    where = 'with a road beside the river or the lake: zone some there';
+  }
   return `<div class="noland" style="--zc:var(--zone-${zone})"><p><span class="zs" aria-hidden="true"></span>` +
-    `No free ${label.toLowerCase()} land with a road: zone some.</p>` +
+    `No free ${label.toLowerCase()} land ${where}.</p>` +
     `<button data-zone-some="${zone}">Zone ${label.toLowerCase()} land</button></div>`;
 }
 
@@ -151,7 +157,7 @@ export function renderWantsPanel() {
   for (const row of rows) {
     let after = '';
     if (row.noLand) {
-      after = noLandNote(row.noLand);
+      after = noLandNote(row.noLand, row.freshWater);
     } else if (row.key === 'homes') {
       after = '<p class="facts">Developers are building them on free residential land.</p>';
     } else {
