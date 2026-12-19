@@ -140,3 +140,128 @@ The questions were asked with every amount per day (since stage 2b a "round" is 
 6. **Build mode pauses the town.**
 7. **Nothing to aim at** until stage 10's milestones (no size names).
 8. **Zoning is a live tool, not part of build mode** (owner, said while the stage started). Painting or clearing a zone takes effect at once while the town runs, is never drafted, and costs nothing. Build mode drafts what costs money: roads and demolition. So the draft's kinds are: add a road tile, remove a road tile, demolish a building.
+
+### What was built
+
+Tasks 1–6 and 10 were done by the lead session; tasks 7, 8 and 9 (the page) by subagents in their own worktrees, each reviewed (with screenshots in light and dark) and merged.
+
+- **Zones** (`world/zones.js`, task 1): one zone per tile beside the tile codes. `findLot` takes a zone: a new building's whole lot must be on its zone and touch a road. Each building file names its `zone`; a starting building's lot is zoned for it, and Riverside and Millbrook have spare zoned land. The "edge of town" placement for farms is gone: the zone decides. Zoning is a live tool (owner's answer 8).
+- **Roads and demolition** (task 2): `buildRoad` and `removeRoad` (land or forest, no bridges, never the road out), `isCutOff` (no route to the road out), `demolishBuilding` in `build.js`. A cut-off building gets no visitors, no work and no deliveries from its next review: the economy already treated a place with no route as unreachable.
+- **The draft** (`world/draft.js`, `build.js`, task 3): items `addRoad`, `removeRoad`, `demolish`, checked in order on a copy of the map; consequences from the copy's road graph; `estimateDraft` (the bill) and `commitDraft` (everything at once at fixed prices, replaced in stage 6).
+- **The treasury** (`economy/treasury.js`, task 4): the town is a node (`town`) with a fund of $20,000; property tax at each building's review (0.1% of value a day; `value` added to every building file, homes at their build cost, businesses by quality: a Standard café $3,000, a grocery $5,000, a farm $8,000, power $12,000); road building $100 a tile and upkeep $0.50 a tile a day; demolition pays the building's value to its owner; rent base includes the tax; nothing can be committed while the fund is below zero, and the news says when it goes below and when it recovers.
+- **Building by itself** (`economy/developers.js`, `business.js`, task 5): the empty map (`empty`, now the page's default town); developers; entry by demand as the owner described (labour counts the homes developers could build; a must-meet need nobody sells wants its cheapest seller, a grocery; fully staffed exporters that still pay get another; logging camps and workshops now open by themselves); `town.wants` with "no zoned land". `tests/entry.js` (rule tests) and `tests/bot.js` (`npm run bot`).
+- **Save and load** (`save.js`, task 6): what wasn't plain data is listed at the top of `save.js`. The random generator and the name counter now keep their state in plain fields (`town.randomState`, `town.namesGiven`); everything else (class instances, config links, shared objects, the indexes in their order, Maps, Infinity) is encoded by the save. Format 1. `tests/save.js`.
+- **The page** (tasks 7–9):
+  - **Removed:** the "How it works" tab, the Prices tab and price board (its history went with it), and the shocks tool (its triggers are now in the debug panel). Tiny is out of the picker.
+  - **Kept:** the Economy graph tab, and the recipe book, which now has a tab of its own.
+  - **Moved:** "All the numbers", "open a business" and "build homes" are in the debug panel.
+  - **Added:**
+    - a Town tab with the charts, the news and a price table;
+    - build mode with ghosts, undo and redo, the bill and Build;
+    - the live Zones tool and the Treasury panel;
+    - cut-off lines, value and tax on building cards;
+    - overlays: zones, wellbeing, out of work, rent and shop prices;
+    - the Town wants panel and standing alerts;
+    - New game & save, with an automatic save in IndexedDB, Download and Load from file.
+- **Documents:** `DESIGN.md` Part 2 (zones, roads, building by itself, the treasury, the draft, save and load, the player's tools), `README.md` (how to play), and the plan's table.
+
+### Done when: the figures
+
+- **`npm test` and `npm run smoke` pass.**
+  - `npm test` has 24 suites, 7 of them new: zones, roads, draft, treasury, entry, save, and the rule test updated for tax.
+  - The smoke test opens on the empty map. There it builds a 3-tile road through build mode with the mouse, and checks the bill ($300), undo and redo, Build (the fund falls $300), and that the clock stood still. It paints a zone, then zones farmland and homes: the first business, Hill Farm, opened on day 5.
+  - On Riverside it checks the earlier walkers, cards and midnight. It also checks every overlay's key and the wants panel, and cuts off House 1 through build mode (it appears in the alerts).
+  - Download → `loadTown` works, and a wrong format is refused with the town kept.
+  - A reload continues the town at the same minute, day and household count.
+- **The bot's village** (`npm run bot`, 80 days, one seed per run):
+
+  | Seed | Most people at once | People on day 80 |
+  |---|---|---|
+  | 5 | 102 | 96 |
+  | 9 | 105 | 105 |
+  | 1 | 89 | — |
+  | 2 | 99 | 93 |
+  | 3 | 116 | 116 |
+  | 4 | 130 | 130 |
+
+  - On seed 5 it is about 25 people by day 20 and 50 by day 30.
+  - The script has three steps: streets with homes, shops, workshops and farmland on day 0; farm lanes and more farmland and industrial land on day 20; more streets, homes and shops on day 40. On some seeds the fund can't pay for the day-40 step until day 44, and the bot waits, as a player would.
+  - What stops growth at the end is farmland: the town wants more farms and logging camps, with no free agricultural land.
+- **The pairs:**
+  - With no player the empty map stays empty: 0 households after 80 days, and the fund only pays the road out's upkeep.
+  - With roads and zones but a zero tax rate, the fund goes below zero on day 25.
+  - Overbuilding (184 tiles of streets at once, little zoned) runs the fund below zero on day 15–16. On that day road upkeep is $124 a day against $23 of tax, and the treasury panel says so.
+- **By hand (the subagents' screenshots, which I checked):** a draft with red problem items and their reasons, a bill naming a cut-off house, a demolished diner (6 jobs) and a zoned tile left with no road; the treasury's "the fund is falling: road upkeep $150 a day is more than tax $53 a day" at a 0.02% rate. Please try this yourself (How to play-test, below).
+- **Removed screens can't be reached**, and the graph and recipe book work: both are smoke checks.
+- **Saved, closed and loaded carries on exactly:**
+  - Riverside and a built empty town saved at round 40 and run to 90 have the same fingerprint as a run straight to 90.
+  - The same holds for a save made part-way through a round, and on the street clock.
+  - Money is conserved after loading.
+- **One run of 4 seeds** (the bot's three plays, seeds 1–4, 80 days each): no crash, money conserved, worst error $1.3e-10 in any round.
+- **Scale** (not a gate of this stage; reported because two figures moved):
+  - Run in one process, `tests/big-town.js` reports the slowest street minute at 5,000 people as 170–275 ms (limit 80) and 20,000 ÷ 1,000 as 1.68 (limit 1.5).
+  - Each size in its own process gives 26 ms for that minute (met). The ratio is 1.66, against 1.58 for `game-first` measured the same way on this machine.
+  - A review costs less than before at both sizes: 0.082 ms against 0.094 at 1,000 people, and 0.136 against 0.148 at 20,000. The ratio rose because the 1,000-person synthetic town got cheaper: it has no spare zones, so fewer businesses open.
+  - The one-process spikes look like garbage collection after building three big towns; `game-first` shows the same at 20,000 people (585 ms).
+  - The town's review now costs about 9 ms at 5,000 people, against 3–5 before (the entry rules look for lots and estimate profits at every check-in).
+
+### Fingerprint baseline
+
+Reset three times, each in the commit that changed behaviour:
+1. Zones: new businesses go only on zoned land.
+2. The treasury: tax and road upkeep move money from the first round.
+3. Developers and the new entry rules.
+
+The save refactor (the random state and the name counter in plain fields) left it unchanged.
+
+### Found along the way (not built)
+
+1. **Growth is slower than your stage 2b aim** of a small community in the first 30–45 minutes of play.
+   - The bot's village has about 25–37 people by day 20 and 50–75 by day 30.
+   - A day is 4.8 real minutes at 5× and 8 at 3×, so 25 people takes about an hour and a half at 5×.
+   - The levers are `migration.arriveChancePerDay` and `mostPerCheckIn`, `developers.mostPerCheckIn`, the `entry` chances, or a faster speed button.
+2. **Many small eateries** (stage 2b's item 1, still there): the 100-person village has about 30 businesses, several of them noodle bars and diners.
+3. **Logging camps don't need forest:** they open on any agricultural lot, which must be clear land. Options:
+   - a camp must touch forest;
+   - a forestry zone;
+   - leave it.
+4. **No bridges:** the player can't lay road on water. Taking up a starting bridge leaves land, because the map doesn't remember what was under a road.
+5. **Developers build the biggest home type that fits**, so a new residential area fills with blocks of flats; houses go up only where nothing bigger fits.
+6. **New exporters don't look at the gateway's trucks:** "fully staffed and exporting still pays" can open more exporters than 8 trucks a day can carry (Millbrook's old problem). Options:
+   - count yesterday's spare truck room;
+   - leave it as a jam the player fixes with a second road out (stage 5).
+7. **The want for a second water works reads "exporting still pays: about 400 units a day"**, because a utility exports its leftover allowance. The wording could name the network instead.
+8. **The economy reads the map** in `findLot`, through `business.js` and now `developers.js`. That is the old pattern, against the rule that the economy never reads the map. A lot search handed over by `town.js`, like the travel estimate, would fix it.
+9. **Compensation can leave town:** a demolished home's owner-occupier is paid its value and may then leave town with the money.
+10. **A save is large:** Riverside is 0.6 MB at day 2 and 1.7 MB after 200 check-ins. Most of it is each household's working records: needs scored today, shopping, decisions. That is why the page saves to IndexedDB, not localStorage.
+11. **The town fund appears in the Economy graph tab** as a node, with tax flowing to it. It seemed useful, so it was left.
+12. **Riverside's roads are expensive:** its 300 road tiles cost $150 a day against about $95–210 of tax, so a test town can drift into the red if left long enough.
+13. The debug "Open a business" ignores zones (it goes on any land), as debug tools should.
+14. `tests/reference/` (stage 1's item 10) is still in the tree.
+
+### How to play-test
+
+1. **Open the page.** Run `npm run build`, then open `city-game-exp.html`. It opens on the empty valley: one road out from the east, $20,000 in the town fund ("Town fund" in the top bar). On a later visit it continues your saved town and says so.
+2. **Lay roads.** Open **Build**. The clock stops ("paused: build mode").
+   - With **Road**, drag a street west from the end of the road out, and a couple of cross streets.
+   - Watch the bill: each tile is $100, and upkeep rises $0.50 a day per tile. Try a tile on the river: it turns red, with the reason.
+   - Use **Undo**, **Redo** and **Discard**, then draft again and press **Build**.
+3. **Zone land.** Open **Zones** (the town runs meanwhile).
+   - Paint residential beside a street, a strip of commercial, industrial by the road out, and two big agricultural blocks. A farm needs 12×12 tiles beside a road.
+   - Run at 3× or 5×. Within a few days a farm or workshop opens, developers put up flats, households arrive, and a grocery opens.
+4. **Read what the town wants.** **Town wants** lists what it would build next and why, and "No free agricultural land with a road: zone some" when that's what's missing. The alerts under the news say the same.
+5. **The money.** **Treasury** shows the fund, money in and out yesterday, and road upkeep.
+   - Set the tax to 0 and watch the fund fall; it says why.
+   - Overbuild roads until the fund is below zero: **Build** refuses, and the news says so.
+   - Put the tax back, and try a higher one: rents rise.
+6. **Cut something off.** In build mode, take up the road in front of a shop: the bill names it as cut off. Build it, then click the shop: its card says it's cut off, and the alerts list it. Putting the road back joins it up again.
+7. **Overlays.** The **Show** row on the map: wellbeing, out of work, rent and shop prices, each with a key in numbers.
+8. **Saving.**
+   - Reload the page: the town carries on where it was.
+   - **New game & save** → **Download** gives a `.json` file, and **Load from file** brings it back.
+   - Riverside and Millbrook are there as test towns.
+9. **Without the page:** `npm run bot` (the village script and the pairs), `node tests/save.js`, `node tests/entry.js`.
+10. **The three questions** (plan, section 10), for this hand-off:
+    - Was there a decision worth making every few minutes?
+    - When something went wrong, could you find the cause from the map and the cards?
+    - Did what you did change how the town turned out?
