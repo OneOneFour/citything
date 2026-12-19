@@ -1893,7 +1893,7 @@ function drawHoverLabel() {
   context.fillText(text, left + 7, top + 11.5);
 }
 
-// ----- Map tools: zone tints and the draft's ghosts ----------------------------------------------------------------------
+// ----- Map tools: zone tints and the draft's ghosts ---------------------------------------------------------------------
 
 /**
  * A zone's colour token (state.js reads them from the page's CSS).
@@ -1918,7 +1918,7 @@ function drawZoneTints(range) {
   const scale = view.camera.scale;
   const size = Math.ceil(scale) + 0.5;
   context.save();
-  context.globalAlpha = 0.42;
+  context.globalAlpha = 0.36;
   for (let y = range.top; y <= range.bottom; y++) {
     for (let x = range.left; x <= range.right; x++) {
       const code = map.zones[y * map.width + x];

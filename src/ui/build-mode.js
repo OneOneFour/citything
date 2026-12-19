@@ -11,7 +11,8 @@
 //   bulldozer    click a building to mark it for demolition; click it again to unmark it
 //   move         drag a drafted road tile (new or to be taken up) to another tile
 //   eraser       drag a rectangle: every drafted item inside it leaves the draft
-// Undo and redo keep a history of drafts (plain copies of the items list); Discard draft empties it (and can be undone).
+// Undo and redo keep a history of drafts (plain copies of the items list); Discard draft empties it (and can be
+// undone).
 // The draft stays while build mode is closed and the town runs on, and is checked afresh against the town when build
 // mode opens again; a new game starts a new draft. Zoning is not here: it is a live tool (zone-tool.js).
 
@@ -24,8 +25,8 @@ import { setHtml } from './panels.js';
 
 // how many names a consequence lists before "and N more"
 const NAMES_SHOWN = 4;
-// how many problem items the bill lists before "and N more"
-const PROBLEMS_SHOWN = 5;
+// how many different problems the bill lists before "and N more"
+const PROBLEMS_SHOWN = 4;
 
 // what each build tool's hint says
 const TOOL_HINTS = {
@@ -806,7 +807,8 @@ function consequencesHtml(consequences) {
 }
 
 /**
- * The items that can't be built, each with its reason: the first few, then "and N more".
+ * The items that can't be built, each different reason once with how many items it stops: the first few, then "and N
+ * more".
  *
  * @param {object} bill - the bill
  * @returns {string} the HTML, or '' when every item can be built
@@ -816,9 +818,9 @@ function problemsHtml(bill) {
     return '';
   }
   const items = build.draft.items;
-  const lines = [];
+  const counts = new Map();
   bill.problems.forEach(function (problem, index) {
-    if (!problem || lines.length >= PROBLEMS_SHOWN) {
+    if (!problem) {
       return;
     }
     const item = items[index];
@@ -827,14 +829,34 @@ function problemsHtml(bill) {
       what = 'Taking up road';
     } else if (item.kind === 'demolish') {
       const building = app.town.byId[item.buildingId];
-      what = `Demolishing ${(building && building.name) || 'a building'}`;
+      let name = 'a building';
+      if (building) {
+        name = building.name;
+      }
+      what = `Demolishing ${name}`;
     }
-    lines.push(`<li class="bad">${what}: ${problem}</li>`);
+    const text = `${what}: ${problem}`;
+    counts.set(text, (counts.get(text) || 0) + 1);
   });
-  if (bill.problemCount > PROBLEMS_SHOWN) {
-    lines.push(`<li class="bad">and ${bill.problemCount - PROBLEMS_SHOWN} more</li>`);
+  const lines = [];
+  for (const [text, count] of counts) {
+    if (lines.length >= PROBLEMS_SHOWN) {
+      break;
+    }
+    let times = '';
+    if (count > 1) {
+      times = ` (${count} tiles)`;
+    }
+    lines.push(`<li class="bad">${text}${times}</li>`);
   }
-  return `<h4>Can't be built (in red on the map)</h4><ul class="bill-list">${lines.join('')}</ul>`;
+  if (counts.size > PROBLEMS_SHOWN) {
+    lines.push(`<li class="bad">and ${counts.size - PROBLEMS_SHOWN} more</li>`);
+  }
+  let heading = 'One item can\'t be built (in red on the map; take it out to build)';
+  if (bill.problemCount > 1) {
+    heading = `${bill.problemCount} items can't be built (in red on the map; take them out to build)`;
+  }
+  return `<h4>${heading}</h4><ul class="bill-list">${lines.join('')}</ul>`;
 }
 
 /**
@@ -877,7 +899,7 @@ function renderBuildPanel() {
   html += `<p class="facts">Town fund: <b>${money(bill.fundNow)}</b> now → <b${fundAfterClass}>${money(bill.fundAfter)}</b> after</p>`;
   html += '<h4>What it would do</h4>' + consequencesHtml(bill.consequences);
   html += problemsHtml(bill);
-  if (!bill.canCommit && bill.whyNot) {
+  if (!bill.canCommit && bill.whyNot && !bill.problemCount) {
     html += `<p class="why-not">Can't build yet: ${bill.whyNot}.</p>`;
   }
   setHtml(element('#build-bill'), html);

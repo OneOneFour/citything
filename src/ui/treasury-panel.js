@@ -124,11 +124,11 @@ function categoryRows(amounts) {
     return amounts[b] - amounts[a];
   });
   if (!keys.length) {
-    return '<tr class="sub"><td></td><td>none</td><td></td></tr>';
+    return '<tr class="sub"><td>none</td><td></td></tr>';
   }
   return keys.map(function (key) {
     const label = CATEGORY_LABELS[key] || key;
-    return `<tr class="sub"><td></td><td>${label}</td><td class="num">${dailyText(amounts[key])}</td></tr>`;
+    return `<tr class="sub"><td>${label}</td><td class="num">${dailyText(amounts[key])}</td></tr>`;
   }).join('');
 }
 
@@ -209,12 +209,12 @@ export function renderTreasuryPanel() {
   if (!fund.yIn && !fund.yOut) {
     html += '<p class="facts">No whole day yet: yesterday’s figures come at midnight.</p>';
   }
-  html += '<h4>Yesterday, a day</h4><table class="ledger">';
-  html += `<tr><td>Money in</td><td></td><td class="num">${dailyText(yesterday.incomeTotal)}</td></tr>`;
+  html += '<h4>Yesterday</h4><table class="bill">';
+  html += `<tr><td>Money in</td><td class="num">${dailyText(yesterday.incomeTotal)}</td></tr>`;
   html += categoryRows(yesterday.income);
-  html += `<tr><td>Money out</td><td></td><td class="num">${dailyText(yesterday.spendingTotal)}</td></tr>`;
+  html += `<tr><td>Money out</td><td class="num">${dailyText(yesterday.spendingTotal)}</td></tr>`;
   html += categoryRows(yesterday.spending);
-  html += `<tr class="net"><td>Net</td><td></td><td class="num">${dailyText(yesterday.incomeTotal - yesterday.spendingTotal)}</td></tr>`;
+  html += `<tr class="tot"><td>Net</td><td class="num">${dailyText(yesterday.incomeTotal - yesterday.spendingTotal)}</td></tr>`;
   html += '</table>';
   html += `<p class="facts">${roadTiles} road tiles at ${priceText(SETTINGS.treasury.roadUpkeepPerTilePerDay)} a tile a day: road upkeep <b>${dailyText(upkeepNow)} a day</b>, paid to the outside world.</p>`;
   setHtml(element('#treasury-numbers'), html);
