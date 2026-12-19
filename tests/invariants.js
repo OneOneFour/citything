@@ -104,10 +104,28 @@ function checkRound(town, where) {
   }
 }
 
-for (const townKey of ['tiny', 'riverside', 'millbrook']) {
-  const town = C.createTown(SEED, townKey);
-  const twin = C.createTown(SEED, townKey);
-  const chunked = C.createTown(SEED, townKey);
+/**
+ * A starting town, and for 'riverside+townWater' Riverside with a town water works (stage 3d) on the lot beside fresh
+ * water and a road nearest the centre, priced low so the fund covers its losses some of the time.
+ *
+ * @param {string} label - a starting town's key, or 'riverside+townWater'
+ * @returns {Town} the town
+ */
+function startTown(label) {
+  if (label !== 'riverside+townWater') {
+    return C.createTown(SEED, label);
+  }
+  const town = C.createTown(SEED, 'riverside');
+  const spot = C.findLot(town, C.BUSINESS_TYPES.townWater.footprint, undefined, true);
+  C.addTownWater(town, spot.x, spot.y);
+  C.setTownWaterPrice(town, 1);
+  return town;
+}
+
+for (const townKey of ['tiny', 'riverside', 'millbrook', 'riverside+townWater']) {
+  const town = startTown(townKey);
+  const twin = startTown(townKey);
+  const chunked = startTown(townKey);
   let reviews = 0;
   for (let round = 0; round < ROUNDS; round++) {
     C.runRound(town);
