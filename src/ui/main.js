@@ -20,7 +20,7 @@ import { app, readColors, streetsRunning } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
   anchorRect, cameraVersion, drawMap, drawnBadges, drawnCivic, drawnPeople, drawnPylons, drawnTrucks, frameVillage,
-  initMap, isFramed, panToNode, resetMapView, tileClientPoint, updateMap, zoomBy,
+  initMap, isFramed, panToNode, resetMapView, showPlace, shownPlace, tileClientPoint, updateMap, zoomBy,
 } from './map.js';
 import { drawGraph, graphAnchorRect, graphVersion, initGraph, resetGraph, spawnGraphGood, updateGraph } from './graph.js';
 import { initCard, isBottomSheet, positionCard, refreshCard, showCard } from './card.js';
@@ -31,7 +31,7 @@ import {
 import { initRecipeBook, renderChart, renderLog, renderRecipes, renderTownPrices } from './panels.js';
 import { isSelectable } from './relations.js';
 import { currentBill, currentDraft, initBuildMode, redo, resetBuildMode, undo } from './build-mode.js';
-import { initZoneTool, renderZoneTool } from './zone-tool.js';
+import { initZoneTool, renderZoneTool, zoneGhost } from './zone-tool.js';
 import { noteZonesPainted } from './zone-hatch.js';
 import { constructionSites } from './construction.js';
 import { initTreasuryPanel, renderTreasuryPanel } from './treasury-panel.js';
@@ -554,7 +554,7 @@ function start() {
     drawnPeople, drawnTrucks, drawnBadges, drawnCivic, drawnPylons, overlayGridShown, gridOfTile, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft,
     currentBill, undo, redo,
     tileClientPoint, zoneAt, paintZone: paintZoneFromConsole, buildRoad, constructionSites, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
-    autosaveSettled, continued,
+    autosaveSettled, continued, zoneGhost, showPlace, shownPlace,
   };
   openFirstTown().then(function () {
     requestAnimationFrame(function (time) {

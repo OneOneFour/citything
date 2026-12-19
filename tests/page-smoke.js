@@ -600,6 +600,50 @@ async function checkNoRoadWarning(client, place) {
   return JSON.parse(read.result.value);
 }
 
+// The zone tool's ghost and Show me (stage 3e), on the empty town: a 10×2 commercial strip above the road out, on clear
+// land with no commercial zone near it, "fits a café" with the ghost inside the strip; a 10×1 strip is "too small for
+// anything yet"; and Show me outlines the place it is given.
+async function checkZoneGhost(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const map = page.app.town.map;
+      const roadY = map.outside.y;
+      const commercial = 2;
+      let spot = null;
+      for (let x = 4; x < map.width - 16 && !spot; x++) {
+        let clear = true;
+        for (let dx = 0; dx < 10 && clear; dx++) {
+          if (map.tiles[roadY * map.width + x + dx] !== 1) clear = false;
+          for (let dy = 1; dy <= 2; dy++) {
+            const index = (roadY - dy) * map.width + x + dx;
+            if (map.tiles[index] !== 0 || map.buildingIds[index] !== null) clear = false;
+          }
+        }
+        for (let y = roadY - 6; y <= roadY + 3 && clear; y++) {
+          for (let dx = -4; dx < 14; dx++) {
+            if (map.zones[y * map.width + x + dx] === commercial) clear = false;
+          }
+        }
+        if (clear) spot = { x, y: roadY - 2 };
+      }
+      if (!spot) return JSON.stringify({ spot });
+      const wide = page.zoneGhost({ x: spot.x, y: spot.y, w: 10, h: 2, zone: 'commercial' });
+      const thin = page.zoneGhost({ x: spot.x, y: spot.y + 1, w: 10, h: 1, zone: 'commercial' });
+      const inside = Boolean(wide && wide.lot && wide.lot.x >= spot.x && wide.lot.x + wide.lot.w <= spot.x + 10 &&
+        wide.lot.y >= spot.y && wide.lot.y + wide.lot.h <= spot.y + 2);
+      const place = { x: spot.x, y: spot.y, w: 2, h: 2 };
+      page.showPlace(place);
+      const shown = page.shownPlace();
+      return JSON.stringify({ spot, wide: wide && wide.text, inside, thin: thin && thin.text,
+        shown: Boolean(shown && shown.x === place.x && shown.y === place.y) });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
 // The first number in a text, or null.
 function firstNumber(text) {
   const match = /(\d+)/.exec(text || '');
@@ -1610,6 +1654,7 @@ try {
   let zoning = null;
   let growth = null;
   let noRoad = null;
+  let ghost = null;
   let transformer = null;
   let townWater = null;
   let pylons = null;
@@ -1620,6 +1665,8 @@ try {
     console.log('zone tool:', zoning);
     noRoad = await checkNoRoadWarning(client, empty.found);
     console.log('no road near enough:', noRoad);
+    ghost = await checkZoneGhost(client);
+    console.log('zone ghost:', ghost);
     growth = await checkGrowth(client, empty.found);
     console.log('growth:', growth);
     transformer = await checkTransformer(client);
@@ -1764,6 +1811,9 @@ try {
   } else if (!zoning.zones.every(zone => zone === 'commercial') || zoning.outside !== 'none' || !zoning.running || !zoning.closed) {
     console.log('The zone tool did not paint the dragged rectangle commercial (and only it), with the town running.');
     process.exitCode = 1;
+  } else if (!ghost || !ghost.spot || ghost.wide !== 'fits a café' || !ghost.inside || ghost.thin !== 'too small for anything yet' || !ghost.shown) {
+    console.log('FAIL: the zone tool\'s ghost should say a 10×2 commercial strip fits a café (inside it) and a 10×1 strip is too small, and Show me should outline its place: ' + JSON.stringify(ghost));
+    process.exitCode = 1;
   } else if (!noRoad.before.shown || firstNumber(noRoad.before.text) !== 12 || !noRoad.before.text.includes('can’t be built on yet')
     || (noRoad.after.shown && !(firstNumber(noRoad.after.text) < 12))) {
     console.log('Zoning land far from a road did not show "12 zoned tiles have no road near enough", or a road beside it did not clear it.');
@@ -1842,7 +1892,7 @@ try {
     console.log('On the empty town at 3×, no building site showed within 75 seconds of zoning, or its card did not say when it was built.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their why line, after ${whyAndTrends.days} days every price row has a trend, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); a settler’s home showed the no-power badge before the town had power (${transformer.before.homes} homes short), a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after the town’s share of power was ${Math.round(transformer.after.share * 100)}%; a town water works drafted beside the river billed $8,000, was built for the town and its card said so, and the treasury’s lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and hovering over grid ${power.spot.grid + 1} showed its report (most ${power.hovered.most} a day, ${power.hovered.now} now, ${power.hovered.asked} asked yesterday); a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; on Riverside ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore their badges as the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their why line, after ${whyAndTrends.days} days every price row has a trend, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); a settler’s home showed the no-power badge before the town had power (${transformer.before.homes} homes short), a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after the town’s share of power was ${Math.round(transformer.after.share * 100)}%; a town water works drafted beside the river billed $8,000, was built for the town and its card said so, and the treasury’s lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and hovering over grid ${power.spot.grid + 1} showed its report (most ${power.hovered.most} a day, ${power.hovered.now} now, ${power.hovered.asked} asked yesterday); a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; on Riverside ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore their badges as the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end
