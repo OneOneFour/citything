@@ -873,7 +873,7 @@ function flowArrows(inputCount) {
  * @returns {string} the HTML
  */
 function efficiencyGauge(efficiency) {
-  const title = 'Efficiency: every input and worker-day a unit takes is divided by this. It is staff speed × the input quality factor.';
+  const title = 'Efficiency: the worker-days a unit takes are divided by this. It is staff speed × the input quality factor; materials, power and water are divided by the input quality factor alone.';
   return ringGauge(efficiency, 'efficiency', title, shareColor(efficiency, 0.6));
 }
 
@@ -892,7 +892,7 @@ function efficiencyBreakdown(line) {
   if (staff.length) {
     faces = staff.map(worker => face(worker.wb)).join('');
   }
-  parts.push(`<span class="ef" title="Staff speed: each worker's wellbeing is the share of a worker-day they get done">${faces} <b>${percentText(speed)}</b></span>`);
+  parts.push(`<span class="ef" title="Staff speed: from 50% for the unhappiest worker to 125% for the happiest, the share of a worker-day they get done">${faces} <b>${percentText(speed)}</b></span>`);
   const material = materialOf(recipeOf(line));
   const items = (line.ingredientFactors || []).filter(item => item.mostly);
   let worst = null;
@@ -1050,7 +1050,7 @@ function capacityBar(line) {
     }
     const onTime = speeds > 0 ? work.work / speeds : 1;
     const chips = [`<span class="ef" title="Its staff at 100%, a day">👷 <b>${shortNumber(atFull)}</b></span>`];
-    chips.push(`<span class="ef" title="Staff speed (their wellbeing)">⚙️ <b>${percentText(line.speed ?? 1)}</b></span>`);
+    chips.push(`<span class="ef" title="Staff speed (50–125%, by their happiness)">⚙️ <b>${percentText(line.speed ?? 1)}</b></span>`);
     if (onTime < 0.995) {
       chips.push(`<span class="ef short" title="The share of the working day left after long commutes">🚶 <b>${percentText(onTime)}</b></span>`);
     }

@@ -218,7 +218,10 @@ function figuresText(figures) {
 function wantsText(town) {
   return Object.keys(town.wants || {}).map(function (key) {
     const want = town.wants[key];
-    const stuck = want.noLand ? ` (no free ${want.noLand} land)` : '';
+    let stuck = '';
+    if (want.noLand) {
+      stuck = ` (${want.landText || `no free ${want.noLand} land`})`;
+    }
     return `  ${key}: ${want.why}${stuck}`;
   });
 }
@@ -232,6 +235,8 @@ const most = Math.max(...village.days.map(each => each.people));
 console.log(`  most people at once: ${most} (about 100 is the aim, not a pass mark)`);
 console.log('  what the town wants at the end:');
 for (const line of wantsText(village.town)) console.log('  ' + line);
+console.log('  what holds the town back at the end:');
+for (const reason of C.whatHoldsTownBack(village.town)) console.log('    ' + reason);
 for (const line of village.refused.concat(village.built)) console.log('  ' + line);
 check(village.waiting.length === 0, `every step of the village was built in the end (${village.waiting.length} never were)`);
 check(last.households >= 15, `the village grew: ${last.households} households at the end`);

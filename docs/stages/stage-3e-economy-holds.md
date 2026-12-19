@@ -84,3 +84,56 @@ Read `docs/plan-game-first.md` first, then the hand-off of stage 3d, then `docs/
 
 ## Hand-off
 At the end, add below this line: what was built, anything left undone, a "Found along the way" list, and how to play-test.
+
+## Hand-off (19 Dec 2026)
+
+**Built**, on branch `stage-3e` (stages 3–3d fast-forwarded into `game-first` first, as the owner accepted; nothing pushed):
+1. **A line plans for everyone who asked** (`askedEMA`, `townDemand` in `production.js`): planning, making less and the affordable wage all see the same demand; "sold out" keeps its meaning. A save from before 3e uses its sold-out average until it has one.
+2. **Worker speed 50–125%** (settings `staff`), dividing **labour only** (owner): materials, power and water are divided by the input quality factor alone (`inputFactor`). The entry estimate now really uses a newcomer's speed; before, it used 100%, which its comment said it didn't.
+3. **Wages (changed from the plan, owner, 19 Dec):** no fixed floor. The rule is "raise while a job stays open; cut only while someone is out of work and the line is losing money; never below the **outside wage**" (60% of the job's base wage, what it pays in the next town after the commute; settings `wages.outsideShareOfBaseWage`). A new line offers the median, or 25% under it while someone is out of work. Why: in the day-56 save nobody was out of work, yet pay slid $0.57 → $0.34 because the old rule cut on losses alone.
+4. **Private utilities: no cap, a warning** above 2× cost: an alert with Show me, and the card says "Charging $3.88 a unit, 2.1× its cost of $1.85: the only one selling water in town".
+5. **One fit check** (`src/engine/world/fit.js`): `findLot` (moved here), `fitFor` (fits, place, largest square, the sentence), `unusableZonedTiles` (the hatch, replacing `zone-reach.js`'s distance rule; the UI file is now `zone-hatch.js`), and the zone tool's ghost. Logging camps stand in forest (`"standsInForest"` in `logging.jsonc`). Wants carry the sentence and the largest patch (`landText`, `place`); **Show me** in the wants panel and the alerts frames the patch on the map. No dice when land was the only blocker. The labour gate says why ("New businesses wait for workers, and there's nowhere for them to live: zone residential land").
+6. **Counts** (subagent, merged): `staffCountText` (`1/1 (3 max)`, `1/2 (3 max) · hiring 1`, `2/1 (3 max) · 1 leaving`) on the Overview tile, the Workers tab and the grid report's plant rows; homes read "4 two-bedroom flats", "1 three-bedroom house".
+7. Save format 5; fingerprint baseline reset (the rules changed); `DESIGN.md` Part 2.
+
+**Found along the way, and fixed** (each with a rule test):
+- **Businesses opened where no power reached.** On the day-56 save, once forest counted, two logging camps opened deep in the woods on a grid of their own, paid seven loggers and made nothing, and closed in two days. Now, once the town has power anywhere, a business that uses power fits only where a powered grid would reach its lot. The panel says "A logging camp would fit, but no power reaches the land: lay pylons to it from a powered grid (Build)", with Show me. Before the town has any power, nothing is held back (homes never are).
+- **A power plant on a grid with a transformer never hired.** Its affordable wage was valued at the export price (below its cost), so Riverside's Power Co. turned 195 a day away at 1/1 (3 max). It now values another worker at the town's price, and it hires to 3: turned away falls to 11 a day. (Stage 3d fixed the same thing for water.)
+- Several tests leaned on the old town's state by chance (only one grocery, farms holding stock, gateway room, a profitable line staying profitable, a water works needing 2 staff). Their set-ups now say what they need.
+
+**Found along the way, not fixed:**
+- **A grid can split when a building closes.** In the day-56 save, once Oak Workshop and Hilltop Solar closed, the power cover between the east end (Riverside Power, the transformer) and the west end (the houses and shops) broke. The shops have been on a grid with no supply since, and nothing told the player. Stage 3f's causes ("no power: this grid has no supply") or 3i's grid view should say it, and maybe so should a news line when a grid splits.
+- The grid report's plant row turns amber when crew is under the crew cap, not under the jobs wanted (`supplyParts`' `staffGap`); probably should be `crew < wanted`.
+- The test-only tiny town's starting logging camp has no power from day 1, so it closes at once. That's its layout, from stage 3d.
+- The transformer card's operators tile still shows its own `staffed/jobs` (it always wants all its jobs, so it reads the same).
+
+**The day-56 save, run forward** (all rules on, before the format change):
+
+| | day 56 | 57 | 58 | 60 | 62 | 65 |
+|---|---|---|---|---|---|---|
+| Households | 6 | 9 | 9 | 8 | 8 | 7 |
+| Water asked / delivered | 49 / 2 | 56 / 16 | 73 / 35 | 62 / 45 | 61 / 44 | 60 / 47 |
+| Wages ($ a day) | 43–85 | 42–85 | 42–85 | 42–85 | 42–85 | 42–85 |
+| Out of work | 0 | 0 | 0 | 0 | 0 | 0 |
+| Happiness (average) | 41% | 57% | 52% | 40% | 37% | 39% |
+
+Without the fixes: water delivered 0 a day for 6 days and wages slid $0.57 → $0.20. Rule 1 alone got water to 8–9 a day, but people couldn't pay at $0.20 wages. With the outside wage, wages jump to $42–60 on the first review, and the café, which lived on $0.75 wages, closes. The panel now says: "A farm needs 12×12 of agricultural land beside a road; your largest is 5×5. Your agricultural zone is mostly forest; a farm needs clear land", "A grocery needs 3×3 of commercial land beside a road; your largest is 1×1", and "A logging camp would fit, but no power reaches the land: lay pylons to it". Happiness stays near 40%: the west end has no power (the split grid above), and water still falls short by about a quarter.
+
+**The fingerprint towns** after 50 days: Riverside has about twice the households of the old baseline (seed 5 base: 16 → 36; seed 9 divers: 18 → 57). The tiny town shrinks a little (9 → 6), from its unpowered logging camp.
+
+**The bot** (reported, not a pass mark), seeds 3 / 5 / 9, most people at once: **19 / 74 / 60** (before 3e: 49 / 39 / 48). Day 80: 17 / 42 / 60 people. Seed 3 stalls at about 9 households because the script's day-20 step (more roads and zones) missed the fund by $14 ($5,586 against $5,600). Road upkeep ($92 a day) then outran tax ($40–65), so it was never built. The bot fails its own "every step built" and "grew to 15 households" checks on that. Seed 5 peaks at 50 households on day 40, then falls to 24. The bot now prints what holds the town back at the end.
+
+**Checks.** `npm test` (27 suites, with the new `tests/fit.js`: `findLot` against a brute-force search in 1,800 cases, the hatch tile by tile, and the sentences and power) and `npm run smoke` (adds the ghost, Show me and the staff text) pass. Money is conserved.
+
+**Open for the owner.**
+- The outside wage share (60%) and the warning share (2×) are settings; say if either feels wrong in play.
+- Seed 5's rise and fall (50 households on day 40, 24 on day 80) is worth watching in a play-test.
+
+## How to play-test
+1. `npm run build`, open `city-game-exp.html`, start a new game (older saves are refused: save format 5).
+2. Lay a street from the road out, zone some homes, and zone **agricultural land over the woods** beside the road: a logging camp opens in the forest within a day or so. Zone farmland on clear land for a farm.
+3. With the **Zones** tool, drag a 2-wide strip of commercial beside a road: the ghost shows "fits a café" while you drag. A 1-wide strip says "too small for anything yet". Zoned land nothing can use is hatched red.
+4. Open **Town wants**: a stuck want says its size and your largest patch. Press **Show me**, and the map frames it.
+5. Build a 🔌 transformer, then zone land far from town: the want says to lay pylons. Lay them (the pylon tool) and it opens.
+6. Open a business's card: the Overview's staff tile and the Workers tab read the same, e.g. `1/1 (3 max)`. Workers' speed shows 50–125%.
+7. Watch wages in a struggling town: they stop at the outside wage, and are cut only while someone is out of work.
