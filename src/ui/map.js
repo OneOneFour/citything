@@ -62,8 +62,8 @@ const OVERLAY_LABEL_FROM_PIXELS = 22;
 // pylons are drawn as a small tower from this zoom (pixels per tile), and as a dot below it
 const PYLON_TOWER_FROM_SCALE = 7;
 // how strongly a power grid's land is tinted, and the grid the key shows
-const GRID_TINT_ALPHA = 0.28;
-const GRID_SHOWN_ALPHA = 0.46;
+const GRID_TINT_ALPHA = 0.32;
+const GRID_SHOWN_ALPHA = 0.5;
 // walkers and trucks keep to the right-hand side of the road, this far from its middle, in tiles
 const KEEP_RIGHT = 0.2;
 // each activity's colour token, for walkers

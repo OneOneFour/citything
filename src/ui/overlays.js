@@ -79,6 +79,8 @@ const overlay = {
   hoverKey: null,
   /** the power overlay: the key of the grid last clicked (on the map or in the key's list), or null */
   chosenKey: null,
+  /** the power overlay: whether the key shows the list and the report (the player can fold it away on a small screen) */
+  keyOpen: true,
 };
 
 /**
@@ -117,6 +119,11 @@ export function initOverlays() {
  * @returns {void}
  */
 function onKeyClick(event) {
+  if (event.target.closest('[data-key-toggle]')) {
+    overlay.keyOpen = !overlay.keyOpen;
+    renderKey();
+    return;
+  }
   const gridButton = event.target.closest('[data-grid]');
   if (gridButton) {
     overlay.chosenKey = gridButton.dataset.grid;
@@ -620,7 +627,7 @@ function describeZones() {
 function measurePower() {
   overlay.report = gridReport(app.town);
   overlay.title = 'Power: each grid’s land in its own colour';
-  overlay.bands = [band('went without power at its last check-in', 'bad')];
+  overlay.bands = [band('Went without power at its last check-in', 'bad')];
   for (const building of buildings(app.town)) {
     if (wentWithout(app.town, building, 'power')) {
       mark(building, 0, 'no power');
@@ -659,7 +666,15 @@ function powerKeyHtml() {
     counted = '1 building';
   }
   rows.push(`<li><span class="sw" style="--sc:var(--bad);--sa:${without.alpha}"></span>${without.label}<span class="ct">${counted}</span></li>`);
-  let html = `<p class="ok-title">${overlay.title}</p><ul class="grid-list">${rows.join('')}</ul>`;
+  let toggle = 'Hide figures';
+  if (!overlay.keyOpen) {
+    toggle = 'Show figures';
+  }
+  let html = `<div class="ok-head"><p class="ok-title">${overlay.title}</p><button class="ok-toggle" data-key-toggle aria-expanded="${overlay.keyOpen}">${toggle}</button></div>`;
+  if (!overlay.keyOpen) {
+    return html;
+  }
+  html += `<ul class="grid-list">${rows.join('')}</ul>`;
   if (shown) {
     html += `<div class="grid-report">${gridReportHtml(town, overlay.report, shown)}</div>`;
   }

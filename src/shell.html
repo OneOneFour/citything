@@ -23,7 +23,7 @@
   --person-towork:#1F5FD0; --person-working:#24894F; --person-lunch:#E07A10; --person-shopping:#9B3FC4;
   --person-walking:#D2304A; --person-home:#667185; --person-edge:#FFFFFF;
   --zone-residential:#1E9E50; --zone-commercial:#2F6FD6; --zone-industrial:#E09A12; --zone-agricultural:#8E5B2C;
-  --grid-1:#2F6FD6; --grid-2:#C2477F; --grid-3:#E08A1E; --grid-4:#16929F; --grid-5:#7A55C8; --grid-6:#B89200;
+  --grid-1:#7A55C8; --grid-2:#E08A1E; --grid-3:#C2477F; --grid-4:#16929F; --grid-5:#B89200; --grid-6:#2F6FD6;
   --map-pylon:#3E4A5E;
   --shadow:0 10px 30px rgba(20,30,50,.18);
   --hand:"Patrick Hand","Comic Sans MS",cursive; --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
@@ -44,7 +44,7 @@
     --person-towork:#7FB0FF; --person-working:#5FD08F; --person-lunch:#FFB052; --person-shopping:#D3A6FF;
     --person-walking:#FF8A9A; --person-home:#8E9BB0; --person-edge:#0E1726;
     --zone-residential:#4FD685; --zone-commercial:#6FA3FF; --zone-industrial:#FFC24A; --zone-agricultural:#D19A62;
-    --grid-1:#6FA3FF; --grid-2:#F07AB0; --grid-3:#FFB052; --grid-4:#4FD1DD; --grid-5:#B597FF; --grid-6:#E8C53A;
+    --grid-1:#B597FF; --grid-2:#FFB052; --grid-3:#F07AB0; --grid-4:#4FD1DD; --grid-5:#E8C53A; --grid-6:#6FA3FF;
     --map-pylon:#D4DCEA;
     --shadow:0 10px 30px rgba(0,0,0,.5);
   }
@@ -63,7 +63,7 @@
   --person-towork:#7FB0FF; --person-working:#5FD08F; --person-lunch:#FFB052; --person-shopping:#D3A6FF;
   --person-walking:#FF8A9A; --person-home:#8E9BB0; --person-edge:#0E1726;
   --zone-residential:#4FD685; --zone-commercial:#6FA3FF; --zone-industrial:#FFC24A; --zone-agricultural:#D19A62;
-  --grid-1:#6FA3FF; --grid-2:#F07AB0; --grid-3:#FFB052; --grid-4:#4FD1DD; --grid-5:#B597FF; --grid-6:#E8C53A;
+  --grid-1:#B597FF; --grid-2:#FFB052; --grid-3:#F07AB0; --grid-4:#4FD1DD; --grid-5:#E8C53A; --grid-6:#6FA3FF;
   --map-pylon:#D4DCEA;
   --shadow:0 10px 30px rgba(0,0,0,.5);
 }
@@ -178,6 +178,7 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .overlay-key .ok-note{margin:4px 0 0;color:var(--muted);font-size:.72rem;line-height:1.35}
 .map-legend.covered{display:none}
 /* the Power overlay's key (overlays.js, grid-report.js): a row per grid to choose, and the chosen grid's figures */
+#treasury-numbers .sw{display:inline-block;width:12px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-.05em;background:color-mix(in srgb,var(--sc) calc(var(--sa) * 100%),var(--map-building));border:1.5px solid var(--sc)}
 .overlay-key.power{max-height:calc(100% - 70px);overflow-y:auto}
 .overlay-key .grid-list button{display:flex;align-items:center;gap:6px;width:100%;font:inherit;text-align:left;color:var(--text);background:none;border:1px solid transparent;border-radius:6px;padding:1px 4px;margin:0 -4px}
 .overlay-key .grid-list button:hover{background:var(--paper)}
@@ -185,6 +186,9 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .overlay-key .grid-report{margin-top:6px;padding-top:5px;border-top:1px solid var(--line)}
 .overlay-key .grid-report p{margin:2px 0;line-height:1.35}
 .overlay-key .grid-report .gr-title{font-weight:700;display:flex;align-items:center;gap:6px}
+.overlay-key .ok-head{display:flex;align-items:baseline;gap:8px}
+.overlay-key .ok-head .ok-title{flex:1}
+.overlay-key .ok-toggle{flex:none;font:inherit;font-size:.72rem;color:var(--ink);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
 .overlay-key .grid-report .gr-sub{color:var(--muted)}
 .overlay-key .grid-report .gr-h{margin-top:5px;font-weight:700}
 .overlay-key .grid-report ul{margin:0;padding:0}
@@ -535,6 +539,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   .map-top{flex-direction:column;align-items:stretch;right:10px;gap:4px}
   .overlay-bar{order:-1;overflow-x:auto;max-width:100%}
   .overlay-key{width:auto;right:76px}
+  .overlay-key.power{max-height:46%}
   #fly-wants,#fly-new-game{max-height:calc(100% - 78px)}
 }
 </style>

@@ -11,7 +11,9 @@
 // A grid is named after a landmark on it (its first plant, else its first transformer, else its first business or
 // home) and drawn in one of GRID_COLOR_COUNT colours by its number (the page's --grid-1 … --grid-6 tokens).
 
-import { CIVIC_TYPES, ROLES, SETTINGS, gridKeyOf, gridMap, gridReport, transformersOn } from '../engine/index.js';
+import {
+  CIVIC_TYPES, ROLES, SETTINGS, checkInsPerDay, gridKeyOf, gridMap, gridReport, transformersOn,
+} from '../engine/index.js';
 import { link, plural, priceText, shortNumber } from './format.js';
 import { transformerIdleText } from './problems.js';
 
@@ -60,14 +62,18 @@ export function gridSwatch(number) {
  *
  * @param {number} count - how many
  * @param {string} word - the word for one
+ * @param {string} [many] - the word for more than one, when it isn't the usual plural ("water works")
  * @returns {string} the text
  */
-function countText(count, word) {
+function countText(count, word, many) {
   if (count === 0) {
     return `no ${word}`;
   }
   if (count === 1) {
     return `1 ${word}`;
+  }
+  if (many) {
+    return `${count} ${many}`;
   }
   return `${count} ${plural(word)}`;
 }
@@ -273,7 +279,11 @@ function plantRowHtml(town, row, good) {
       text += `. ${transformerIdleText(town, node)}`;
     }
   } else {
-    text = `<b>${link(row.id)}</b>: makes about <b>${shortNumber(row.aDay)}</b> a day of its ${shortNumber(row.mostADay)}, with ${crew}; sold ${shortNumber(row.soldToday)} today at ${priceText(row.price)}`;
+    text = `<b>${link(row.id)}</b>: makes about <b>${shortNumber(row.aDay)}</b> a day of its ${shortNumber(row.mostADay)}, with ${crew}`;
+    if (node && (node.days || 0) < checkInsPerDay()) {
+      text += ' (its first day: counted at its full output while its crew comes)';
+    }
+    text += `; sold ${shortNumber(row.soldToday)} today at ${priceText(row.price)}`;
     if (row.aDay > 0 && row.soldToday >= row.aDay - 0.5) {
       text += ' (about a day’s output already)';
     }
@@ -320,15 +330,16 @@ function supplyParts(town, entry) {
 }
 
 /**
- * A day's asks and what became of them: "Asked yesterday 279, got 262: 0 refused (the grid was short), 17 ran out
- * (plants sold out, transformers full), 0 couldn't pay".
+ * A day's asks and what became of them: "Yesterday: asked 279, got 262: 0 refused (the grid was short), 17 ran out
+ * (plants sold out, transformers full), 0 couldn't pay". With brief, only the reasons that happened are named.
  *
  * @param {object} tally - a day's count from gridReport
  * @param {string} when - 'yesterday' or 'today so far'
  * @param {string} good - 'power' or 'water'
+ * @param {boolean} [brief] - name only the reasons that happened
  * @returns {string} the HTML
  */
-function asksText(tally, when, good) {
+function asksText(tally, when, good, brief) {
   const label = capitalised(when);
   if (!tally.asked) {
     return `${label}: nothing asked.`;
@@ -340,12 +351,23 @@ function asksText(tally, when, good) {
     ranOut = 'the water works sold out';
   }
   const got = gotOf(tally);
-  let text = `${label}: asked <b>${shortNumber(tally.asked)}</b>, got <b>${shortNumber(got)}</b>`;
-  text += `: ${shortNumber(tally.refused)} refused (${short}), ${shortNumber(tally.ranOut)} ran out (${ranOut}), ${shortNumber(tally.cantPay)} couldn’t pay`;
+  const reasons = [
+    { units: tally.refused, text: `refused (${short})` },
+    { units: tally.ranOut, text: `ran out (${ranOut})` },
+    { units: tally.cantPay, text: 'couldn’t pay' },
+  ];
   // a business asks for what it used at its last check-in, and buys only what it needs once its turn comes
   const unused = tally.asked - got - tally.refused - tally.ranOut - tally.cantPay;
   if (unused >= 1) {
-    text += `; ${shortNumber(unused)} granted but not needed in the end`;
+    reasons.push({ units: unused, text: 'granted but not needed in the end' });
+  }
+  let named = reasons;
+  if (brief) {
+    named = reasons.filter(reason => reason.units >= 0.5);
+  }
+  let text = `${label}: asked <b>${shortNumber(tally.asked)}</b>, got <b>${shortNumber(got)}</b>`;
+  if (named.length) {
+    text += ': ' + named.map(reason => `${shortNumber(reason.units)} ${reason.text}`).join(', ');
   }
   return text + '.';
 }
@@ -458,7 +480,7 @@ function powerReportHtml(town, entry) {
   }
   lines.push(`<p>${asksText(entry.yesterday, 'yesterday', 'power')}</p>`);
   if (entry.today.asked) {
-    lines.push(`<p>${asksText(entry.today, 'today so far', 'power')}</p>`);
+    lines.push(`<p>${asksText(entry.today, 'today so far', 'power', true)}</p>`);
   }
   lines.push(`<p>From local plants <b>${shortNumber(entry.yesterday.local)}</b>, imported <b>${shortNumber(entry.yesterday.imported)}</b>, yesterday.</p>`);
   lines.push(`<p>${priceLine(entry)}</p>`);
@@ -481,7 +503,7 @@ function powerReportHtml(town, entry) {
 function waterReportHtml(town, entry) {
   const lines = [];
   lines.push('<p class="gr-title">💧 Water: one network for the whole town</p>');
-  lines.push(`<p class="gr-sub">${countText(entry.plants.length, 'water works')} · no pipes needed · water never comes from outside</p>`);
+  lines.push(`<p class="gr-sub">${countText(entry.plants.length, 'water works', 'water works')} · no pipes needed · water never comes from outside</p>`);
   if (entry.mostADay > 0) {
     lines.push(`<p>Most a day: <b>${shortNumber(entry.mostADay)}</b> (water works with full crews)</p>`);
     lines.push(`<p>Can supply now: <b>${shortNumber(entry.supplyADay)}</b> a day</p>`);
@@ -490,7 +512,7 @@ function waterReportHtml(town, entry) {
   }
   lines.push(`<p>${asksText(entry.yesterday, 'yesterday', 'water')}</p>`);
   if (entry.today.asked) {
-    lines.push(`<p>${asksText(entry.today, 'today so far', 'water')}</p>`);
+    lines.push(`<p>${asksText(entry.today, 'today so far', 'water', true)}</p>`);
   }
   lines.push(`<p>${priceLine(entry)}</p>`);
   lines.push(`<p>${shareLine(entry)}</p>`);

@@ -18,8 +18,8 @@ import { createSyntheticTown } from '../engine/synthetic-town.js';
 import { app, readColors, streetsRunning } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
-  anchorRect, cameraVersion, drawMap, drawnBadges, drawnCivic, drawnPeople, drawnTrucks, frameVillage, initMap, isFramed,
-  panToNode, resetMapView, tileClientPoint, updateMap, zoomBy,
+  anchorRect, cameraVersion, drawMap, drawnBadges, drawnCivic, drawnPeople, drawnPylons, drawnTrucks, frameVillage,
+  initMap, isFramed, panToNode, resetMapView, tileClientPoint, updateMap, zoomBy,
 } from './map.js';
 import { drawGraph, graphAnchorRect, graphVersion, initGraph, resetGraph, spawnGraphGood, updateGraph } from './graph.js';
 import { initCard, isBottomSheet, positionCard, refreshCard, showCard } from './card.js';
@@ -34,7 +34,7 @@ import { initZoneTool, renderZoneTool } from './zone-tool.js';
 import { noteZonesPainted } from './zone-reach.js';
 import { constructionSites } from './construction.js';
 import { initTreasuryPanel, renderTreasuryPanel } from './treasury-panel.js';
-import { chooseOverlay, initOverlays, refreshOverlay } from './overlays.js';
+import { chooseOverlay, initOverlays, overlayGridShown, refreshOverlay } from './overlays.js';
 import { initWantsPanel, renderWantsPanel } from './wants-panel.js';
 import { cutOffBuildings, initAlerts, renderAlerts, showNotice } from './alerts.js';
 import {
@@ -542,12 +542,14 @@ function start() {
   // buildRoad(app.town, x, y) lays one road tile at once, free, without build mode; constructionSites() lists the
   // buildings showing as building sites now)
   // (stage 3c: drawnBadges() lists the problem badges drawn in the last frame, drawnCivic() the transformers drawn)
+  // (stage 3d: drawnPylons() lists the pylons drawn in the last frame; overlayGridShown() says which grid the Power
+  // overlay's key reports on, and whether it is the one under the pointer)
   // (new games and saving: newGame(key) starts one at once; chooseOverlay(kind); cutOffBuildings(); saveTown and
   // loadTown; autosaveNow() and autosaveSettled() write the automatic save and wait for it; continued is the town
   // continued from it on page load)
   window.tinyTown = {
     app, anchorRect, selectNode, setSpeed, runReviews, runRound, roundFinished, reviewsLeftInRound, actions, skipStreet,
-    drawnPeople, drawnTrucks, drawnBadges, drawnCivic, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft,
+    drawnPeople, drawnTrucks, drawnBadges, drawnCivic, drawnPylons, overlayGridShown, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft,
     currentBill, undo, redo,
     tileClientPoint, zoneAt, paintZone: paintZoneFromConsole, buildRoad, constructionSites, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
     autosaveSettled, continued,

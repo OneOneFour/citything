@@ -20,7 +20,7 @@ import {
   membersOf, outOfWorkCount, productOf, qualityIndex, recipeOf, repairCost, residentOf, residentsOf, staffOf,
   staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth, isMaterial,
   isUtility, lateness, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
-  businessWhy, gridCapacity, gridOf, supplyADay, transformerCapacity, transformers, isRoadOut,
+  businessWhy, gridKeyOf, gridReport, transformerCapacity, isRoadOut,
 } from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
 import {
@@ -34,7 +34,8 @@ import { bindTabs, tabbedCard } from './tabs.js';
 import { sparklineSvg } from './sparkline.js';
 import { builtText } from './construction.js';
 import { clockText, doingText, insidePlaceNow, placeName, positionOfPerson, stayText } from './street-view.js';
-import { businessProblems, homeProblems, householdProblems, ownerIds, transformerIdleText } from './problems.js';
+import { businessProblems, homeProblems, householdProblems, ownerIds, shareNow, transformerIdleText } from './problems.js';
+import { buildingGridLine, entryOf, gridName, transformerUseLine } from './grid-report.js';
 
 // a worker is "new" for this many days after starting
 const NEW_FOR_DAYS = 1;
@@ -632,7 +633,37 @@ function businessOverview(business) {
   if (businessWhy(town, business).startsWith('Cut off')) {
     cutOff = '';
   }
-  return businessWhyLine(business) + keyNumbers + cutOff + problemLines(businessProblems(town, business)) + statusLine(tone, text) + statuses + '<h3>Recent decisions</h3>' + decisions + debugButtons(business);
+  return businessWhyLine(business) + keyNumbers + cutOff + problemLines(businessProblems(town, business)) + statusLine(tone, text) + gridFacts(business) + statuses + '<h3>Recent decisions</h3>' + decisions + debugButtons(business);
+}
+
+/**
+ * Whether a business has anything to do with power: a line that uses it, or one that makes it.
+ *
+ * @param {Business} business - the business
+ * @returns {boolean} true if it uses or makes power
+ */
+function usesPower(business) {
+  return business.lines.some(function (line) {
+    if (productOf(line) === 'power') {
+      return true;
+    }
+    const recipe = recipeOf(line);
+    return Boolean(recipe && recipe.inputs && 'power' in recipe.inputs);
+  });
+}
+
+/**
+ * The line about the power grid a building is on (grid-report.js): for every home, and for a business that uses or
+ * makes power.
+ *
+ * @param {object} building - a business or home
+ * @returns {string} the HTML, or ''
+ */
+function gridFacts(building) {
+  if (building.kind === 'firm' && !usesPower(building)) {
+    return '';
+  }
+  return facts([buildingGridLine(app.town, building)]);
 }
 
 /**
@@ -2418,7 +2449,7 @@ function renderHome(home) {
       key: 'overview',
       label: 'Overview',
       render: function () {
-        return keyNumbers + cutOffWarning(home) + problemLines(homeProblems(town, home, ownerIds(town))) + statusLine(tone, `${occupancyText} ${text}`.trim()) + (decisionList(home) || '<p class="facts">No decisions yet.</p>');
+        return keyNumbers + cutOffWarning(home) + problemLines(homeProblems(town, home, ownerIds(town))) + statusLine(tone, `${occupancyText} ${text}`.trim()) + gridFacts(home) + (decisionList(home) || '<p class="facts">No decisions yet.</p>');
       },
     },
     {
@@ -2494,32 +2525,21 @@ function operatorsBlock(transformer) {
 }
 
 /**
- * The town's grid today, as a transformer's card shows it: how much of the transformers' capacity is used today
- * (imports and exports together), and the town's share of power.
+ * A transformer's grid today, as its card shows it: its own allowance used today (imports and exports together), the
+ * grid it is on and what that grid can supply, and the grid's share of power now.
  *
+ * @param {object} transformer - the transformer node
  * @returns {string} the HTML
  */
-function townGridFacts() {
+function transformerGridFacts(transformer) {
   const town = app.town;
-  const grid = gridOf(town);
-  const capacity = gridCapacity(town);
-  const standing = transformers(town).length;
-  let count = `its ${standing} transformers`;
-  if (standing === 1) {
-    count = 'its 1 transformer';
+  const report = gridReport(town);
+  const entry = entryOf(report, gridKeyOf(town, 'power', transformer.id));
+  const lines = [transformerUseLine(town, transformer), buildingGridLine(town, transformer, report)];
+  if (entry) {
+    lines.push(`Each ask on ${gridName(town, entry)} gets its turn ${percentText(shareNow(town, 'power', transformer.id))} of the time now (shared out at random when short).`);
   }
-  const share = grid.share.power || 0;
-  const asked = grid.askedYesterday.power || 0;
-  let shareText = `Today the town can supply about ${percentText(share)} of the power asked for (worked out at midnight from the ${shortNumber(asked)} asked yesterday).`;
-  const supply = supplyADay(town, 'power');
-  if (share < 1 && asked > 0 && supply / asked > share + 0.005) {
-    // a transformer or plant added since midnight counts from the next midnight
-    shareText += ` With what it can supply now (${shortNumber(supply)} a day), that would be ${percentText(Math.min(1, supply / asked))} from midnight.`;
-  }
-  return facts([
-    `${shortNumber(grid.usedToday)} of ${shortNumber(capacity)} power used today through ${count}, imports and exports together. The allowance starts again at midnight.`,
-    shareText,
-  ]);
+  return facts(lines);
 }
 
 /**
@@ -2563,7 +2583,7 @@ function renderTransformer(transformer) {
   const [tone, text] = transformerStatus(transformer);
   const upkeep = `Upkeep ${priceText(transformer.upkeep)} a day, paid from the town fund to the outside world. Taking it down costs nothing, and takes its capacity away.`;
   const decisions = decisionList(transformer) || '<p class="facts">None yet.</p>';
-  return header + keyNumbers + statusLine(tone, text) + operatorsBlock(transformer) + '<h3>The grid today</h3>' + townGridFacts() + facts([upkeep]) + '<h3>Recent decisions</h3>' + decisions;
+  return header + keyNumbers + statusLine(tone, text) + operatorsBlock(transformer) + '<h3>The grid today</h3>' + transformerGridFacts(transformer) + facts([upkeep]) + '<h3>Recent decisions</h3>' + decisions;
 }
 
 // ----- The outside world -----------------------------------------------------------------------------------------------

@@ -23,7 +23,7 @@
   --person-towork:#1F5FD0; --person-working:#24894F; --person-lunch:#E07A10; --person-shopping:#9B3FC4;
   --person-walking:#D2304A; --person-home:#667185; --person-edge:#FFFFFF;
   --zone-residential:#1E9E50; --zone-commercial:#2F6FD6; --zone-industrial:#E09A12; --zone-agricultural:#8E5B2C;
-  --grid-1:#2F6FD6; --grid-2:#C2477F; --grid-3:#E08A1E; --grid-4:#16929F; --grid-5:#7A55C8; --grid-6:#B89200;
+  --grid-1:#7A55C8; --grid-2:#E08A1E; --grid-3:#C2477F; --grid-4:#16929F; --grid-5:#B89200; --grid-6:#2F6FD6;
   --map-pylon:#3E4A5E;
   --shadow:0 10px 30px rgba(20,30,50,.18);
   --hand:"Patrick Hand","Comic Sans MS",cursive; --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
@@ -44,7 +44,7 @@
     --person-towork:#7FB0FF; --person-working:#5FD08F; --person-lunch:#FFB052; --person-shopping:#D3A6FF;
     --person-walking:#FF8A9A; --person-home:#8E9BB0; --person-edge:#0E1726;
     --zone-residential:#4FD685; --zone-commercial:#6FA3FF; --zone-industrial:#FFC24A; --zone-agricultural:#D19A62;
-    --grid-1:#6FA3FF; --grid-2:#F07AB0; --grid-3:#FFB052; --grid-4:#4FD1DD; --grid-5:#B597FF; --grid-6:#E8C53A;
+    --grid-1:#B597FF; --grid-2:#FFB052; --grid-3:#F07AB0; --grid-4:#4FD1DD; --grid-5:#E8C53A; --grid-6:#6FA3FF;
     --map-pylon:#D4DCEA;
     --shadow:0 10px 30px rgba(0,0,0,.5);
   }
@@ -63,7 +63,7 @@
   --person-towork:#7FB0FF; --person-working:#5FD08F; --person-lunch:#FFB052; --person-shopping:#D3A6FF;
   --person-walking:#FF8A9A; --person-home:#8E9BB0; --person-edge:#0E1726;
   --zone-residential:#4FD685; --zone-commercial:#6FA3FF; --zone-industrial:#FFC24A; --zone-agricultural:#D19A62;
-  --grid-1:#6FA3FF; --grid-2:#F07AB0; --grid-3:#FFB052; --grid-4:#4FD1DD; --grid-5:#B597FF; --grid-6:#E8C53A;
+  --grid-1:#B597FF; --grid-2:#FFB052; --grid-3:#F07AB0; --grid-4:#4FD1DD; --grid-5:#E8C53A; --grid-6:#6FA3FF;
   --map-pylon:#D4DCEA;
   --shadow:0 10px 30px rgba(0,0,0,.5);
 }
@@ -178,6 +178,7 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .overlay-key .ok-note{margin:4px 0 0;color:var(--muted);font-size:.72rem;line-height:1.35}
 .map-legend.covered{display:none}
 /* the Power overlay's key (overlays.js, grid-report.js): a row per grid to choose, and the chosen grid's figures */
+#treasury-numbers .sw{display:inline-block;width:12px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-.05em;background:color-mix(in srgb,var(--sc) calc(var(--sa) * 100%),var(--map-building));border:1.5px solid var(--sc)}
 .overlay-key.power{max-height:calc(100% - 70px);overflow-y:auto}
 .overlay-key .grid-list button{display:flex;align-items:center;gap:6px;width:100%;font:inherit;text-align:left;color:var(--text);background:none;border:1px solid transparent;border-radius:6px;padding:1px 4px;margin:0 -4px}
 .overlay-key .grid-list button:hover{background:var(--paper)}
@@ -185,6 +186,9 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .overlay-key .grid-report{margin-top:6px;padding-top:5px;border-top:1px solid var(--line)}
 .overlay-key .grid-report p{margin:2px 0;line-height:1.35}
 .overlay-key .grid-report .gr-title{font-weight:700;display:flex;align-items:center;gap:6px}
+.overlay-key .ok-head{display:flex;align-items:baseline;gap:8px}
+.overlay-key .ok-head .ok-title{flex:1}
+.overlay-key .ok-toggle{flex:none;font:inherit;font-size:.72rem;color:var(--ink);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
 .overlay-key .grid-report .gr-sub{color:var(--muted)}
 .overlay-key .grid-report .gr-h{margin-top:5px;font-weight:700}
 .overlay-key .grid-report ul{margin:0;padding:0}
@@ -535,6 +539,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   .map-top{flex-direction:column;align-items:stretch;right:10px;gap:4px}
   .overlay-bar{order:-1;overflow-x:auto;max-width:100%}
   .overlay-key{width:auto;right:76px}
+  .overlay-key.power{max-height:46%}
   #fly-wants,#fly-new-game{max-height:calc(100% - 78px)}
 }
 </style>
@@ -12866,12 +12871,15 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function gridSwatch(number) {
     return `<span class="sw" style="--sc:var(--${gridColorToken(number)});--sa:0.45"></span>`;
   }
-  function countText(count, word) {
+  function countText(count, word, many) {
     if (count === 0) {
       return `no ${word}`;
     }
     if (count === 1) {
       return `1 ${word}`;
+    }
+    if (many) {
+      return `${count} ${many}`;
     }
     return `${count} ${plural(word)}`;
   }
@@ -12934,6 +12942,19 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function supplySummary(entry) {
     return `can supply ${shortNumber(entry.supplyADay)} of ${shortNumber(entry.mostADay)} a day`;
   }
+  function gotSummary(entry) {
+    let tally = entry.yesterday;
+    let when = "yesterday";
+    if (!tally.asked) {
+      tally = entry.today;
+      when = "today so far";
+    }
+    if (!tally.asked) {
+      return "";
+    }
+    const share = Math.round(gotOf(tally) / tally.asked * 100);
+    return `got ${shortNumber(gotOf(tally))} of ${shortNumber(tally.asked)} asked ${when} (${share}%)`;
+  }
   function roleWord(town, row, good) {
     const node = town.byId[row.id];
     let roleKey = null;
@@ -12976,7 +12997,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         text += `. ${transformerIdleText(town, node)}`;
       }
     } else {
-      text = `<b>${link(row.id)}</b>: makes about <b>${shortNumber(row.aDay)}</b> a day of its ${shortNumber(row.mostADay)}, with ${crew}; sold ${shortNumber(row.soldToday)} today at ${priceText(row.price)}`;
+      text = `<b>${link(row.id)}</b>: makes about <b>${shortNumber(row.aDay)}</b> a day of its ${shortNumber(row.mostADay)}, with ${crew}`;
+      if (node && (node.days || 0) < checkInsPerDay()) {
+        text += " (its first day: counted at its full output while its crew comes)";
+      }
+      text += `; sold ${shortNumber(row.soldToday)} today at ${priceText(row.price)}`;
       if (row.aDay > 0 && row.soldToday >= row.aDay - 0.5) {
         text += " (about a day’s output already)";
       }
@@ -13011,7 +13036,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return parts;
   }
-  function asksText(tally, when, good) {
+  function asksText(tally, when, good, brief) {
     const label = capitalised(when);
     if (!tally.asked) {
       return `${label}: nothing asked.`;
@@ -13023,11 +13048,22 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       ranOut = "the water works sold out";
     }
     const got = gotOf(tally);
-    let text = `${label}: asked <b>${shortNumber(tally.asked)}</b>, got <b>${shortNumber(got)}</b>`;
-    text += `: ${shortNumber(tally.refused)} refused (${short}), ${shortNumber(tally.ranOut)} ran out (${ranOut}), ${shortNumber(tally.cantPay)} couldn’t pay`;
+    const reasons = [
+      { units: tally.refused, text: `refused (${short})` },
+      { units: tally.ranOut, text: `ran out (${ranOut})` },
+      { units: tally.cantPay, text: "couldn’t pay" }
+    ];
     const unused = tally.asked - got - tally.refused - tally.ranOut - tally.cantPay;
     if (unused >= 1) {
-      text += `; ${shortNumber(unused)} granted but not needed in the end`;
+      reasons.push({ units: unused, text: "granted but not needed in the end" });
+    }
+    let named = reasons;
+    if (brief) {
+      named = reasons.filter((reason) => reason.units >= 0.5);
+    }
+    let text = `${label}: asked <b>${shortNumber(tally.asked)}</b>, got <b>${shortNumber(got)}</b>`;
+    if (named.length) {
+      text += ": " + named.map((reason) => `${shortNumber(reason.units)} ${reason.text}`).join(", ");
     }
     return text + ".";
   }
@@ -13110,7 +13146,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     lines.push(`<p>${asksText(entry.yesterday, "yesterday", "power")}</p>`);
     if (entry.today.asked) {
-      lines.push(`<p>${asksText(entry.today, "today so far", "power")}</p>`);
+      lines.push(`<p>${asksText(entry.today, "today so far", "power", true)}</p>`);
     }
     lines.push(`<p>From local plants <b>${shortNumber(entry.yesterday.local)}</b>, imported <b>${shortNumber(entry.yesterday.imported)}</b>, yesterday.</p>`);
     lines.push(`<p>${priceLine(entry)}</p>`);
@@ -13125,7 +13161,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function waterReportHtml(town, entry) {
     const lines = [];
     lines.push('<p class="gr-title">💧 Water: one network for the whole town</p>');
-    lines.push(`<p class="gr-sub">${countText(entry.plants.length, "water works")} · no pipes needed · water never comes from outside</p>`);
+    lines.push(`<p class="gr-sub">${countText(entry.plants.length, "water works", "water works")} · no pipes needed · water never comes from outside</p>`);
     if (entry.mostADay > 0) {
       lines.push(`<p>Most a day: <b>${shortNumber(entry.mostADay)}</b> (water works with full crews)</p>`);
       lines.push(`<p>Can supply now: <b>${shortNumber(entry.supplyADay)}</b> a day</p>`);
@@ -13134,7 +13170,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     lines.push(`<p>${asksText(entry.yesterday, "yesterday", "water")}</p>`);
     if (entry.today.asked) {
-      lines.push(`<p>${asksText(entry.today, "today so far", "water")}</p>`);
+      lines.push(`<p>${asksText(entry.today, "today so far", "water", true)}</p>`);
     }
     lines.push(`<p>${priceLine(entry)}</p>`);
     lines.push(`<p>${shareLine(entry)}</p>`);
@@ -13162,6 +13198,46 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       return pylonsOnlyHtml(town, number);
     }
     return "";
+  }
+  function buildingGridLine(town, building, report) {
+    if (!building.lot || building.gone) {
+      return "";
+    }
+    const entries = report || gridReport(town);
+    const entry = entryOf(entries, gridKeyOf(town, "power", building.id));
+    if (!entry || gridNumberOf(entry.key) < 0) {
+      return "";
+    }
+    let text = `On ${gridName(town, entry)}: ${countText(entry.buildings.length, "building")}, ${countText(entry.plants.length, "plant")}, ${countText(entry.transformers.length, "transformer")}`;
+    let tally = entry.yesterday;
+    let when = "yesterday";
+    if (!tally.asked) {
+      tally = entry.today;
+      when = "today so far";
+    }
+    if (tally.asked) {
+      const share = Math.round(gotOf(tally) / tally.asked * 100);
+      text += `; ${share}% of the power asked on it was supplied ${when} (${shortNumber(gotOf(tally))} of ${shortNumber(tally.asked)})`;
+    } else {
+      text += "; nothing asked on it yet";
+    }
+    text += `. It can supply ${shortNumber(entry.supplyADay)} a day now, of the most ${shortNumber(entry.mostADay)}. See it on the map: Show → Power.`;
+    return text;
+  }
+  function transformerUseLine(town, transformer) {
+    const key = gridKeyOf(town, "power", transformer.id);
+    const others = transformersOn(town, key).filter((other) => other.id !== transformer.id);
+    let text = `Used today: <b>${shortNumber(transformer.usedToday || 0)}</b> of its ${shortNumber(transformer.capacity)} (imports and exports together); the allowance starts again at midnight.`;
+    if (others.length) {
+      let used = 0;
+      let capacity = 0;
+      for (const other of others) {
+        used += other.usedToday || 0;
+        capacity += other.capacity;
+      }
+      text += ` The other ${countText(others.length, "transformer")} on its grid: ${shortNumber(used)} of ${shortNumber(capacity)} used today.`;
+    }
+    return text;
   }
   function coverText() {
     const reach2 = SETTINGS.grid.coverTiles;
@@ -13208,7 +13284,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     /** the power overlay: the key of the grid under the pointer on the map, or null */
     hoverKey: null,
     /** the power overlay: the key of the grid last clicked (on the map or in the key's list), or null */
-    chosenKey: null
+    chosenKey: null,
+    /** the power overlay: whether the key shows the list and the report (the player can fold it away on a small screen) */
+    keyOpen: true
   };
   function element(selector) {
     return document.querySelector(selector);
@@ -13227,6 +13305,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     chooseOverlay("none");
   }
   function onKeyClick(event) {
+    if (event.target.closest("[data-key-toggle]")) {
+      overlay.keyOpen = !overlay.keyOpen;
+      renderKey();
+      return;
+    }
     const gridButton = event.target.closest("[data-grid]");
     if (gridButton) {
       overlay.chosenKey = gridButton.dataset.grid;
@@ -13550,7 +13633,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function measurePower() {
     overlay.report = gridReport(app.town);
     overlay.title = "Power: each grid’s land in its own colour";
-    overlay.bands = [band("went without power at its last check-in", "bad")];
+    overlay.bands = [band("Went without power at its last check-in", "bad")];
     for (const building of buildings(app.town)) {
       if (wentWithout(app.town, building, "power")) {
         mark(building, 0, "no power");
@@ -13582,7 +13665,15 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       counted = "1 building";
     }
     rows.push(`<li><span class="sw" style="--sc:var(--bad);--sa:${without.alpha}"></span>${without.label}<span class="ct">${counted}</span></li>`);
-    let html = `<p class="ok-title">${overlay.title}</p><ul class="grid-list">${rows.join("")}</ul>`;
+    let toggle = "Hide figures";
+    if (!overlay.keyOpen) {
+      toggle = "Show figures";
+    }
+    let html = `<div class="ok-head"><p class="ok-title">${overlay.title}</p><button class="ok-toggle" data-key-toggle aria-expanded="${overlay.keyOpen}">${toggle}</button></div>`;
+    if (!overlay.keyOpen) {
+      return html;
+    }
+    html += `<ul class="grid-list">${rows.join("")}</ul>`;
     if (shown) {
       html += `<div class="grid-report">${gridReportHtml(town, overlay.report, shown)}</div>`;
     }
@@ -13748,8 +13839,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   var BADGES_FROM_PIXELS = 6;
   var OVERLAY_LABEL_FROM_PIXELS = 22;
   var PYLON_TOWER_FROM_SCALE = 7;
-  var GRID_TINT_ALPHA = 0.28;
-  var GRID_SHOWN_ALPHA = 0.46;
+  var GRID_TINT_ALPHA = 0.32;
+  var GRID_SHOWN_ALPHA = 0.5;
   var KEEP_RIGHT = 0.2;
   var ACTIVITY_COLOR = {
     home: "person-home",
@@ -14475,6 +14566,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return view.drawnBadges.map(function(drawn) {
       return { id: drawn.id, keys: drawn.keys.slice(), all: drawn.all.slice(), x: box.left + drawn.x, y: box.top + drawn.y };
     });
+  }
+  function drawnPylons() {
+    return view.drawnPylons;
   }
   function drawnCivic() {
     return view.drawnCivic.slice();
@@ -16130,7 +16224,22 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (businessWhy(town, business).startsWith("Cut off")) {
       cutOff = "";
     }
-    return businessWhyLine(business) + keyNumbers + cutOff + problemLines(businessProblems(town, business)) + statusLine(tone, text) + statuses + "<h3>Recent decisions</h3>" + decisions + debugButtons(business);
+    return businessWhyLine(business) + keyNumbers + cutOff + problemLines(businessProblems(town, business)) + statusLine(tone, text) + gridFacts(business) + statuses + "<h3>Recent decisions</h3>" + decisions + debugButtons(business);
+  }
+  function usesPower(business) {
+    return business.lines.some(function(line) {
+      if (productOf(line) === "power") {
+        return true;
+      }
+      const recipe = recipeOf(line);
+      return Boolean(recipe && recipe.inputs && "power" in recipe.inputs);
+    });
+  }
+  function gridFacts(building) {
+    if (building.kind === "firm" && !usesPower(building)) {
+      return "";
+    }
+    return facts([buildingGridLine(app.town, building)]);
   }
   function debugButtons(business) {
     if (!business.open) {
@@ -17491,7 +17600,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         key: "overview",
         label: "Overview",
         render: function() {
-          return keyNumbers + cutOffWarning(home) + problemLines(homeProblems(town, home, ownerIds(town))) + statusLine(tone, `${occupancyText} ${text}`.trim()) + (decisionList(home) || '<p class="facts">No decisions yet.</p>');
+          return keyNumbers + cutOffWarning(home) + problemLines(homeProblems(town, home, ownerIds(town))) + statusLine(tone, `${occupancyText} ${text}`.trim()) + gridFacts(home) + (decisionList(home) || '<p class="facts">No decisions yet.</p>');
         }
       },
       {
@@ -17546,26 +17655,15 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     lines.push(`Operators are town jobs: their wage, ${money(line.wage)} a day each, is paid from the town fund.`);
     return `<h3>Operators <small class="muted">${staff.length} of ${transformer.jobs}</small></h3>` + facts(lines);
   }
-  function townGridFacts() {
+  function transformerGridFacts(transformer) {
     const town = app.town;
-    const grid = gridOf(town);
-    const capacity = gridCapacity(town);
-    const standing = transformers(town).length;
-    let count = `its ${standing} transformers`;
-    if (standing === 1) {
-      count = "its 1 transformer";
+    const report = gridReport(town);
+    const entry = entryOf(report, gridKeyOf(town, "power", transformer.id));
+    const lines = [transformerUseLine(town, transformer), buildingGridLine(town, transformer, report)];
+    if (entry) {
+      lines.push(`Each ask on ${gridName(town, entry)} gets its turn ${percentText2(shareNow(town, "power", transformer.id))} of the time now (shared out at random when short).`);
     }
-    const share = grid.share.power || 0;
-    const asked = grid.askedYesterday.power || 0;
-    let shareText = `Today the town can supply about ${percentText2(share)} of the power asked for (worked out at midnight from the ${shortNumber(asked)} asked yesterday).`;
-    const supply = supplyADay(town, "power");
-    if (share < 1 && asked > 0 && supply / asked > share + 5e-3) {
-      shareText += ` With what it can supply now (${shortNumber(supply)} a day), that would be ${percentText2(Math.min(1, supply / asked))} from midnight.`;
-    }
-    return facts([
-      `${shortNumber(grid.usedToday)} of ${shortNumber(capacity)} power used today through ${count}, imports and exports together. The allowance starts again at midnight.`,
-      shareText
-    ]);
+    return facts(lines);
   }
   function renderTransformer(transformer) {
     const town = app.town;
@@ -17601,7 +17699,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const [tone, text] = transformerStatus(transformer);
     const upkeep = `Upkeep ${priceText(transformer.upkeep)} a day, paid from the town fund to the outside world. Taking it down costs nothing, and takes its capacity away.`;
     const decisions = decisionList(transformer) || '<p class="facts">None yet.</p>';
-    return header + keyNumbers + statusLine(tone, text) + operatorsBlock(transformer) + "<h3>The grid today</h3>" + townGridFacts() + facts([upkeep]) + "<h3>Recent decisions</h3>" + decisions;
+    return header + keyNumbers + statusLine(tone, text) + operatorsBlock(transformer) + "<h3>The grid today</h3>" + transformerGridFacts(transformer) + facts([upkeep]) + "<h3>Recent decisions</h3>" + decisions;
   }
   function renderWorldNode(world) {
     const town = app.town;
@@ -20699,6 +20797,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
 
   // src/ui/treasury-panel.js
   var TAX_STEP_PERCENT = 0.05;
+  var GRIDS_LISTED = 4;
+  var SHORT_BELOW = 0.95;
   var CATEGORY_LABELS = {
     "property tax": "Property tax",
     "road upkeep": "Road upkeep",
@@ -20707,6 +20807,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     demolition: "Demolition",
     transformer: "Building transformers",
     "transformer upkeep": "Transformer upkeep",
+    pylons: "Laying pylons",
+    "pylon removal": "Taking up pylons",
+    "pylon upkeep": "Pylon upkeep",
     "town wages": "Town jobs’ wages"
   };
   var hooks4 = {
@@ -20743,6 +20846,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     });
     element5("#s-fund-box").addEventListener("click", function() {
       openTool("fly-treasury");
+    });
+    element5("#treasury-numbers").addEventListener("click", function(event) {
+      if (event.target.closest("[data-show-power]")) {
+        chooseOverlay("power");
+        closeFlyout();
+      }
     });
     onFlyout("fly-treasury", { opened: renderTreasuryPanel });
   }
@@ -20813,29 +20922,56 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return "warn";
   }
+  function gridLine(entry) {
+    const town = app.town;
+    const got = gotSummary(entry) || "nothing asked yet";
+    if (entry.good === "water") {
+      return `💧 <b>Water</b>, one network for the whole town: ${supplySummary(entry)}; ${got}.`;
+    }
+    const name = gridName(town, entry);
+    let size = `${entry.buildings.length} buildings`;
+    if (entry.buildings.length === 1) {
+      size = "1 building";
+    }
+    return `${gridSwatch(gridNumberOf(entry.key))}<b>${name.charAt(0).toUpperCase()}${name.slice(1)}</b> (${size}): ${supplySummary(entry)}; ${got}.`;
+  }
   function powerAndWaterHtml() {
     const town = app.town;
     const grid = gridOf(town);
     const standing = transformers(town);
     const capacity = gridCapacity(town);
+    const report = gridReport(town);
+    const powerGrids = report.filter((entry) => entry.good === "power" && gridNumberOf(entry.key) >= 0);
+    powerGrids.sort(function(a, b) {
+      return b.buildings.length - a.buildings.length;
+    });
+    const water = entryOf(report, "water");
+    const pylons = countPylons(town.map);
+    const pylonUpkeep = pylons * SETTINGS.grid.pylonUpkeepPerDay;
     let upkeep = 0;
     for (const transformer of standing) {
       upkeep += transformer.upkeep;
     }
+    let gridsLabel = "power grids";
+    if (powerGrids.length === 1) {
+      gridsLabel = "power grid";
+    }
     let html = "<h4>Power and water</h4>";
     html += tiles([
-      [percentText2(grid.share.power || 0), "power share today", shareTone(grid.share.power || 0)],
-      [percentText2(grid.share.water || 0), "water share today", shareTone(grid.share.water || 0)],
-      [`${shortNumber(grid.usedToday)}/${shortNumber(capacity)}`, "grid used today"],
-      [dailyText2(upkeep), "transformers’ upkeep a day"]
+      [String(powerGrids.length), gridsLabel],
+      [percentText2(water.share), "water share now", shareTone(water.share)],
+      [`${shortNumber(grid.usedToday)}/${shortNumber(capacity)}`, "transformers used today"],
+      [dailyText2(upkeep + pylonUpkeep), "transformers’ and pylons’ upkeep a day"]
     ]);
     const lines = [];
-    const askedPower = grid.askedYesterday.power || 0;
-    const supplyPower = supplyADay(town, "power");
-    lines.push(`Asked yesterday: <b>${shortNumber(grid.askedYesterday.power || 0)} power</b> and <b>${shortNumber(grid.askedYesterday.water || 0)} water</b>. The town can supply about ${shortNumber(supplyPower)} power a day and ${shortNumber(supplyADay(town, "water"))} water; when it is short, what there is goes to those who ask at random.`);
-    if ((grid.share.power || 0) < 1 && askedPower > 0 && supplyPower / askedPower > (grid.share.power || 0) + 5e-3) {
-      lines.push(`Today’s share was worked out at midnight. With what the town can supply now, it would be about <b>${percentText2(Math.min(1, supplyPower / askedPower))}</b> of power from midnight.`);
+    for (const entry of powerGrids.slice(0, GRIDS_LISTED)) {
+      lines.push(gridLine(entry));
     }
+    if (powerGrids.length > GRIDS_LISTED) {
+      lines.push(`and ${powerGrids.length - GRIDS_LISTED} more grids.`);
+    }
+    lines.push(gridLine(water));
+    lines.push('When a grid is short, what there is goes to those who ask on it, at random. Power stays within its grid: lay pylons (Build) to join grids. <button class="lnk" data-show-power>Show the grids on the map</button> for each one’s figures.');
     if (standing.length) {
       let count = `${standing.length} transformers bring`;
       if (standing.length === 1) {
@@ -20845,24 +20981,48 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     } else {
       lines.push("No transformer yet: no power comes from outside until one is built (Build). Water never comes from outside.");
     }
+    if (pylons) {
+      let count = `${pylons} pylons`;
+      if (pylons === 1) {
+        count = "1 pylon";
+      }
+      lines.push(`${count} at ${priceText(SETTINGS.grid.pylonUpkeepPerDay)} a day: <b>${dailyText2(pylonUpkeep)} a day</b>, paid to the outside world.`);
+    }
     html += lines.map((line) => `<p class="facts">${line}</p>`).join("");
-    html += powerAndWaterHelp(standing.length);
+    html += powerAndWaterHelp(standing.length, powerGrids.concat([water]));
     return html;
   }
-  function powerAndWaterHelp(transformerCount) {
+  function powerAndWaterHelp(transformerCount, entries) {
     const town = app.town;
     for (const reason of whatHoldsTownBack(town)) {
       if (/power|water/i.test(reason)) {
         return `<p class="status" style="--tone:var(--bad)"><b>What would help:</b> ${reason}.</p>`;
       }
     }
-    if (!transformerCount && !(gridOf(town).share.power > 0)) {
+    if (!transformerCount && !linesMaking(town, "power").length) {
       return '<p class="status" style="--tone:var(--warn)"><b>What would help:</b> build a transformer beside a road (Build), so power can come in from outside; a water works needs it.</p>';
     }
     if (!linesMaking(town, "water").length) {
       return '<p class="status" style="--tone:var(--warn)"><b>What would help:</b> zone industrial land beside a road for a water works (it needs power); water never comes from outside.</p>';
     }
-    return '<p class="status" style="--tone:var(--good)">Everyone who asks for power and water gets them.</p>';
+    let worst = null;
+    let worstShare = 1;
+    for (const entry of entries) {
+      const asked = entry.yesterday.asked;
+      if (!asked) {
+        continue;
+      }
+      const share = (entry.yesterday.local + entry.yesterday.imported) / asked;
+      if (share < worstShare) {
+        worst = entry;
+        worstShare = share;
+      }
+    }
+    if (worst && worstShare < SHORT_BELOW) {
+      const name = gridName(town, worst);
+      return `<p class="status" style="--tone:var(--warn)">Yesterday ${name} supplied ${percentText2(worstShare)} of what was asked on it. <button class="lnk" data-show-power>Show the grids on the map</button> to see why.</p>`;
+    }
+    return '<p class="status" style="--tone:var(--good)">Everyone who asked for power and water yesterday got it.</p>';
   }
   function renderTreasuryPanel() {
     if (element5("#fly-treasury").hidden || !app.town) {
@@ -21713,6 +21873,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       drawnTrucks,
       drawnBadges,
       drawnCivic,
+      drawnPylons,
+      overlayGridShown,
       loadSyntheticTown,
       zoomBy,
       frameVillage,
