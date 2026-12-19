@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node build.js",
     "build:min": "node build.js --minify",
-    "test": "node tests/round.js && node tests/roadgraph.js && node tests/street.js && node tests/demand.js && node tests/movers.js && node tests/travel.js && node tests/rules.js && node tests/gateways.js && node tests/households.js && node tests/invariants.js && node tests/scenarios.js && node tests/space.js && node tests/needs.js && node tests/units.js && node tests/inventory.js && node tests/buildings.js",
+    "test": "node tests/round.js && node tests/roadgraph.js && node tests/street.js && node tests/demand.js && node tests/movers.js && node tests/travel.js && node tests/rules.js && node tests/gateways.js && node tests/households.js && node tests/invariants.js && node tests/scenarios.js && node tests/space.js && node tests/zones.js && node tests/needs.js && node tests/units.js && node tests/inventory.js && node tests/buildings.js",
     "fingerprint": "node tests/fingerprint.js",
     "smoke": "node build.js && node tests/page-smoke.js",
     "report": "node tests/report.js",

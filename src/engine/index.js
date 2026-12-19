@@ -43,6 +43,7 @@ export * from './economy/home-review.js';
 export * from './economy/town-review.js';
 
 export * from './world/space.js';
+export * from './world/zones.js';
 export * from './world/roadgraph.js';
 
 export * from './traffic/demand.js';

@@ -3,6 +3,8 @@
 {
   "label": "Café",
   "footprint": [2, 2],
+  // the zone a new one is built on: its whole lot must be zoned commercial
+  "zone": "commercial",
   "names": ["Café", "Bean There", "The Daily Grind"],
   "icons": ["☕", "🥐", "🍰"],
   "opensBySelf": true,

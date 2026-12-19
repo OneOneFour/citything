@@ -4,6 +4,8 @@
 {
   "label": "Small flats",
   "footprint": [2, 2],
+  // the zone a new one is built on: its whole lot must be zoned residential
+  "zone": "residential",
   "icon": "🏘️",
   // the whole building's upkeep a day, what it costs to build, and a full repair from 0% condition
   "upkeep":    {"poor": 8.25, "standard": 16.5, "good": 24.75, "enhanced": 33},

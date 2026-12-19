@@ -4,6 +4,8 @@
   "label": "Logging camp",
   "rural": true,
   "footprint": [12, 12],
+  // the zone a new one is built on: its whole lot must be zoned agricultural
+  "zone": "agricultural",
   "names": ["Logging Co.", "Pine Ridge Timber", "North Woods"],
   "icons": ["🌲", "🪵", "🌳"],
   "opensBySelf": false,

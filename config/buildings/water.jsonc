@@ -3,6 +3,8 @@
 {
   "label": "Water",
   "footprint": [4, 4],
+  // the zone a new one is built on: its whole lot must be zoned industrial
+  "zone": "industrial",
   "names": ["Water Works", "Spring Water", "Lakeside Water"],
   "icons": ["💧", "🚰", "🌊"],
   "opensBySelf": true,

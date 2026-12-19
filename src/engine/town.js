@@ -19,6 +19,7 @@ import {
 } from './core/queries.js';
 import { resetFlows } from './core/ledger.js';
 import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space.js';
+import { paintZone } from './world/zones.js';
 import { estimateCost, unitCost } from './economy/pricing.js';
 import { newTripTable, writePeopleRows } from './economy/trip-table.js';
 import { travelMinutes } from './world/roadgraph.js';
@@ -287,7 +288,7 @@ function guessUtilityDemand(town) {
 
 /**
  * Puts one of a starting town's businesses or homes on the lot town.jsonc gives it, with a clear message if the lot is
- * missing or can't be used.
+ * missing or can't be used, and zones its lot for it.
  *
  * @param {Town} town - the simulation state
  * @param {Business|Home} node - the building
@@ -300,11 +301,27 @@ function placeStartingBuilding(town, node, lot, where) {
   if (!isPair) {
     throw new Error(`${where} needs a "lot": [x, y], the top-left tile it stands on`);
   }
-  const problem = lotProblem(town, lot[0], lot[1], footprintOf(node));
+  const footprint = footprintOf(node);
+  const problem = lotProblem(town, lot[0], lot[1], footprint);
   if (problem) {
     throw new Error(`${where}: ${problem}`);
   }
   placeBuilding(town, node, lot[0], lot[1]);
+  // a starting building stands on land zoned for it, whatever the town file paints
+  paintZone(town.map, lot[0], lot[1], footprint[0], footprint[1], zoneOfBuilding(node));
+}
+
+/**
+ * The zone a business or home is built on: its building file's "zone".
+ *
+ * @param {Business|Home} node - a business or home
+ * @returns {string} the zone's name
+ */
+export function zoneOfBuilding(node) {
+  if (node.kind === 'firm') {
+    return BUSINESS_TYPES[node.type].zone;
+  }
+  return HOME_TYPES[node.homeType].zone;
 }
 
 // options for newBusiness that set each of its production lines rather than the business itself

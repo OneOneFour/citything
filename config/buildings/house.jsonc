@@ -4,6 +4,8 @@
 {
   "label": "House",
   "footprint": [1, 1],
+  // the zone a new one is built on: its whole lot must be zoned residential
+  "zone": "residential",
   "icon": "🏠",
   // the whole building's upkeep a day, what it costs to build, and a full repair from 0% condition
   "upkeep":    {"poor": 2.75, "standard": 5.5,  "good": 8.25, "enhanced": 11},

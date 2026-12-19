@@ -3,6 +3,8 @@
 {
   "label": "Bistro",
   "footprint": [2, 2],
+  // the zone a new one is built on: its whole lot must be zoned commercial
+  "zone": "commercial",
   "names": ["Bistro", "Le Petit Coin", "Chez Marie"],
   "icons": ["🥖", "🍷", "🧀"],
   "opensBySelf": true,

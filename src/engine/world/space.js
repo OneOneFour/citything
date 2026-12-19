@@ -1,10 +1,11 @@
-// space.js: The town on a map. The map is a grid of tiles, about 10 m each: land, road, water or forest. Every business
-// and home stands on a LOT, a rectangle of land tiles the size of its footprint (economy.jsonc), with at least one tile
-// of its edge next to a road. The starting towns' lots are laid out by hand in town.jsonc; a new building takes the free
-// lot nearest the town centre (findLot). Where a building stands doesn't affect the economy yet.
+// space.js: The town on a map. The map is a grid of tiles, about 10 m each: land, road, water or forest, each with a
+// zone (zones.js). Every business and home stands on a LOT, a rectangle of land tiles the size of its footprint
+// (economy.jsonc), with at least one tile of its edge next to a road. The starting towns' lots are laid out by hand in
+// town.jsonc; a new building takes the free lot of its zone nearest the town centre (findLot).
 
 import { BUSINESS_TYPES, HOME_TYPES } from '../core/config.js';
 import { businesses, cachedQuery, residences } from '../core/queries.js';
+import { addZoneLayer, paintZone, wholeLotInZone, zoneCode } from './zones.js';
 
 /**
  * The town's map, made by createMap() from the town's "map" in town.jsonc.
@@ -13,6 +14,7 @@ import { businesses, cachedQuery, residences } from '../core/queries.js';
  * @property {number} width - tiles across
  * @property {number} height - tiles down
  * @property {Uint8Array} tiles - each tile's kind (a TILES code), row by row: tile (x, y) is tiles[y * width + x]
+ * @property {Uint8Array} zones - each tile's zone (a ZONES code, zones.js), in the same order
  * @property {{x: number, y: number}} outside - the edge tile where the road to the outside world leaves the map
  * @property {{x: number, y: number}} centre - the town centre, which new buildings go as near to as they can
  * @property {Array<string|null>} buildingIds - the id of the building covering each tile (null for none), in the same
@@ -174,7 +176,8 @@ export function roadsChanged(map, tiles) {
  *
  * @param {object} mapConfig - the town's map: size [width, height]; centre [x, y] (the middle of the map if not
  *   given); water and forest, lists of [x, y, w, h] rectangles; roads, a list of straight [x1, y1, x2, y2] segments;
- *   outside [x, y], the road's tile at the map's edge where it leaves for the outside world
+ *   zones, lists of [x, y, w, h] rectangles by zone name (painted last); outside [x, y], the road's tile at the map's
+ *   edge where it leaves for the outside world
  * @param {string} where - which town, for error messages
  * @returns {TownMap} the map, with no buildings on it yet
  */
@@ -193,6 +196,7 @@ export function createMap(mapConfig, where) {
     buildingIds: new Array(width * height).fill(null),
     roadsVersion: 0,
   };
+  addZoneLayer(map);
   for (const rectangle of mapConfig.water || []) {
     paintRectangle(map, rectangle, TILES.water, `${where}, map water`);
   }
@@ -201,6 +205,13 @@ export function createMap(mapConfig, where) {
   }
   for (const segment of mapConfig.roads || []) {
     paintRoad(map, segment, `${where}, map roads`);
+  }
+  for (const zoneName in mapConfig.zones || {}) {
+    zoneCode(zoneName, `${where}, map zones`);
+    for (const rectangle of mapConfig.zones[zoneName]) {
+      checkWholeNumbers(rectangle, 4, `${where}, map zones, ${zoneName}`);
+      paintZone(map, rectangle[0], rectangle[1], rectangle[2], rectangle[3], zoneName);
+    }
   }
 
   checkWholeNumbers(mapConfig.outside, 2, `${where}, map outside`);
@@ -271,15 +282,16 @@ export function touchesRoad(map, left, top, w, h) {
 
 /**
  * Why a building of a footprint can't stand with its top-left tile at a position, or null if it can: every tile must
- * be on the map, land and free of other buildings, and a road must touch its edge.
+ * be on the map, land, free of other buildings and (when a zone is given) in that zone, and a road must touch its edge.
  *
  * @param {Town} town - the simulation state
  * @param {number} left - the column of its top-left tile
  * @param {number} top - the row of its top-left tile
  * @param {number[]} footprint - [w, h]
+ * @param {string} [zone] - the zone every tile must be in (any zone if not given)
  * @returns {string|null} what's wrong, in plain words, or null if the lot is fine
  */
-export function lotProblem(town, left, top, footprint) {
+export function lotProblem(town, left, top, footprint, zone) {
   const map = town.map;
   const [w, h] = footprint;
   if (!isOnMap(map, left, top) || !isOnMap(map, left + w - 1, top + h - 1)) {
@@ -295,6 +307,9 @@ export function lotProblem(town, left, top, footprint) {
         return `its ${w}×${h} lot overlaps ${town.byId[map.buildingIds[index]].name} at [${x}, ${y}]`;
       }
     }
+  }
+  if (zone && !wholeLotInZone(map, left, top, w, h, zone)) {
+    return `its ${w}×${h} lot at [${left}, ${top}] isn't all zoned ${zone}`;
   }
   if (!touchesRoad(map, left, top, w, h)) {
     return `no road touches its ${w}×${h} lot at [${left}, ${top}]`;
@@ -381,33 +396,34 @@ export function buildings(town) {
 }
 
 /**
- * The free lot for a new building of this footprint: on land, clear of other buildings, inside the map and with at
- * least one edge tile next to a road. Deterministic (no random numbers); ties go to the top row, then the left.
- *   'centre' (the default): the free lot nearest the village centre.
- *   'edge': the free lot nearest the centre that lies wholly outside the village's built-up area (the furthest any
- *           non-rural building reaches from the centre), so farms and logging camps go to the edge of town.
+ * The free lot for a new building of this footprint: on land, clear of other buildings, inside the map, with at least
+ * one edge tile next to a road, and (when a zone is given) wholly on tiles of that zone. The one nearest the town
+ * centre wins. Deterministic (no random numbers); ties go to the top row, then the left.
  *
  * @param {Town} town - the simulation state
  * @param {Array<number>} footprint - [w, h] in tiles
- * @param {string} [placement] - 'centre' or 'edge'
+ * @param {string} [zone] - the zone the lot must be in (a building file's "zone"); any land if not given (debug tools)
  * @returns {{x: number, y: number}|null} the top-left tile of the lot, or null if there's no room
  */
-export function findLot(town, footprint, placement) {
+export function findLot(town, footprint, zone) {
   const map = town.map;
   const [w, h] = footprint;
   const centreX = map.centre.x + 0.5;
   const centreY = map.centre.y + 0.5;
-  const halfDiagonal = Math.sqrt(w * w + h * h) / 2;
-  let innerLimit = 0;
-  if (placement === 'edge') innerLimit = builtUpRadius(town) + halfDiagonal;
+  let zoneCodeWanted = null;
+  if (zone) {
+    zoneCodeWanted = zoneCode(zone);
+  }
   const candidates = [];
   for (let y = 0; y + h <= map.height; y++) {
     for (let x = 0; x + w <= map.width; x++) {
+      // a quick look at the top-left tile first: most of the map isn't the zone wanted, or isn't free land
+      const index = y * map.width + x;
+      if (zoneCodeWanted !== null && map.zones[index] !== zoneCodeWanted) continue;
+      if (map.tiles[index] !== TILES.land || map.buildingIds[index] !== null) continue;
       const across = x + w / 2 - centreX;
       const down = y + h / 2 - centreY;
-      const distance = Math.sqrt(across * across + down * down);
-      if (distance < innerLimit) continue;
-      candidates.push({ x, y, distance });
+      candidates.push({ x, y, distance: Math.sqrt(across * across + down * down) });
     }
   }
   candidates.sort(function (a, b) {
@@ -420,36 +436,11 @@ export function findLot(town, footprint, placement) {
     return a.x - b.x;
   });
   for (const candidate of candidates) {
-    if (lotProblem(town, candidate.x, candidate.y, footprint) === null) {
+    if (lotProblem(town, candidate.x, candidate.y, footprint, zone) === null) {
       return { x: candidate.x, y: candidate.y };
     }
   }
   return null;
-}
-
-/**
- * How far the village's built-up area reaches from its centre: the furthest corner of any building that isn't a rural
- * business (farms and logging camps sit outside the village, so they don't count).
- *
- * @param {Town} town - the simulation state
- * @returns {number} the distance in tiles
- */
-function builtUpRadius(town) {
-  const centreX = town.map.centre.x + 0.5;
-  const centreY = town.map.centre.y + 0.5;
-  let furthest = 0;
-  for (const node of buildings(town)) {
-    if (node.kind === 'firm' && BUSINESS_TYPES[node.type].rural) continue;
-    const lot = node.lot;
-    for (const cornerX of [lot.x, lot.x + lot.w]) {
-      for (const cornerY of [lot.y, lot.y + lot.h]) {
-        const across = cornerX - centreX;
-        const down = cornerY - centreY;
-        furthest = Math.max(furthest, Math.sqrt(across * across + down * down));
-      }
-    }
-  }
-  return furthest;
 }
 
 // how many tiles across the graph view stands for, when a new building is given a place in it from its lot

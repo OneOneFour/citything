@@ -163,9 +163,26 @@ function checkFootprint(footprint, where) {
   }
 }
 
-// every business and home type takes a lot of the map: its footprint
+// the zones a building file may name (world/zones.js has the same list; the config is read before the world)
+const ZONE_NAMES_IN_CONFIG = ['residential', 'commercial', 'industrial', 'agricultural'];
+
+/**
+ * Checks a building file's zone: the zone a new one of it is built on.
+ *
+ * @param {*} zone - the zone as written in the file
+ * @param {string} where - which file, for the error message
+ * @returns {void}
+ */
+function checkZone(zone, where) {
+  if (!ZONE_NAMES_IN_CONFIG.includes(zone)) {
+    throw new Error(`${where}: "zone" must be one of ${ZONE_NAMES_IN_CONFIG.join(', ')}, not ${JSON.stringify(zone)}`);
+  }
+}
+
+// every business and home type takes a lot of the map (its footprint) in its zone
 for (const type in BUSINESS_TYPES) {
   checkFootprint(BUSINESS_TYPES[type].footprint, `Business "${type}" (config/buildings/${type}.jsonc)`);
+  checkZone(BUSINESS_TYPES[type].zone, `Business "${type}" (config/buildings/${type}.jsonc)`);
 }
 
 /**
@@ -208,6 +225,7 @@ for (const homeType in HOME_TYPES) {
   const typeEntry = HOME_TYPES[homeType];
   const where = `Home type "${homeType}" (config/buildings/${homeType}.jsonc)`;
   checkFootprint(typeEntry.footprint, where);
+  checkZone(typeEntry.zone, where);
   checkAmountByQuality(typeEntry.upkeep, `${where}, upkeep`);
   checkAmountByQuality(typeEntry.buildCost, `${where}, buildCost`);
   checkAmountByQuality(typeEntry.repairCost, `${where}, repairCost`);

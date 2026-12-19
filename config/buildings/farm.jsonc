@@ -4,6 +4,8 @@
   "label": "Farm",
   "rural": true,
   "footprint": [12, 12],
+  // the zone a new one is built on: its whole lot must be zoned agricultural
+  "zone": "agricultural",
   "names": ["Hill Farm", "River Farm", "Orchard", "Market garden"],
   "icons": ["🌾", "🚜", "🍎", "🥬"],
   "opensBySelf": true,

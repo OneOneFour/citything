@@ -4,6 +4,8 @@
 {
   "label": "Diner",
   "footprint": [2, 3],
+  // the zone a new one is built on: its whole lot must be zoned commercial
+  "zone": "commercial",
   "names": ["Diner", "Grill", "Canteen", "Taco stand", "Pizzeria"],
   "icons": ["🍔", "🥩", "🥘", "🌮", "🍕"],
   "opensBySelf": true,

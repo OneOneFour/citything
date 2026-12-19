@@ -5,6 +5,8 @@
 {
   "label": "Grocery",
   "footprint": [3, 3],
+  // the zone a new one is built on: its whole lot must be zoned commercial
+  "zone": "commercial",
   "names": ["Grocery", "Corner shop", "Market hall", "Food co-op"],
   "icons": ["🛒", "🏪", "🧺", "🏬"],
   "opensBySelf": true,
