@@ -3,6 +3,7 @@
 // income is its members' wages. Decisions about a person's job are written to their household's decision log, under
 // the person's name. The household's review (household-review.js) calls these in order, once a round.
 
+import { writePeopleRows } from './trip-table.js';
 import { formatPrice } from '../core/util.js';
 import { HOMES, SETTINGS, qualityGoodLabel, qualityLabel, satisfaction } from '../core/config.js';
 import { hasRoomFor } from './needs.js';
@@ -525,6 +526,8 @@ function arriveOne(town) {
   const home = place.home;
   const newcomer = newHousehold(town, home.id, employer.id, 0, makeup, place.unit.index);
   pay(town, 'world', newcomer.id, migration.arriveCash, 'arrives');
+  // their home and work in the trip table now, so their first street day has its commute
+  writePeopleRows(town, newcomer, []);
   decide(town, newcomer, `Moved to ${placeName(home, place.unit)} from outside for a job at ${employer.name}`);
   log(town, `${newcomer.name} moves into ${home.name} for a job at ${employer.name}.`, 'good');
   return newcomer;

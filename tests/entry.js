@@ -1,4 +1,5 @@
-// Building by itself (stage 3): developers build homes only when homes are short; a must-meet need nobody sells (food)
+// Building by itself (stage 3, 3b): the early game's settlers build their own houses while work is in prospect, and
+// a new business opens with a whole crew, at once in the early game; developers build homes only when homes are short; a must-meet need nobody sells (food)
 // makes the town want a grocery as soon as households are here or on their way; every want is recorded for the "What
 // the town wants" panel, with "no zoned land" when that is what stops it; and an exporter opens on the empty map when
 // exporting pays.
@@ -49,6 +50,9 @@ function streetTown(seed, zones) {
  * @returns {void}
  */
 function checkDevelopers() {
+  // developers build once the early game is over: here, from the first household
+  const early = C.SETTINGS.earlyGame.untilHouseholds;
+  C.SETTINGS.earlyGame.untilHouseholds = 0;
   const town = streetTown(5, ['residential', 'industrial']);
   const workshop = C.openBusiness(town, 'workshop', 'for the test', 'standard');
   workshop.lines[0].wanted = 2;
@@ -69,6 +73,53 @@ function checkDevelopers() {
   C.developHomes(noLand);
   check(noLand.wants.homes && noLand.wants.homes.noLand === 'residential', 'with no residential land, homes are wanted but stopped by no zoned land');
   check(noLand.log.some(entry => /no free residential land/.test(entry.msg || entry.text || '')), 'the news says so');
+  C.SETTINGS.earlyGame.untilHouseholds = early;
+}
+
+/**
+ * Rule (the early game's settlers): with work in prospect and free residential land, settlers arrive at the next
+ * check-in, each building its own house for the starter price and owning it; with no work in prospect none come;
+ * developers build nothing while the early game lasts.
+ *
+ * @returns {void}
+ */
+function checkSettlers() {
+  const town = streetTown(5, ['residential', 'industrial']);
+  const workshop = C.openBusiness(town, 'workshop', 'for the test', 'standard');
+  workshop.lines[0].wanted = 3;
+  C.startWants(town);
+  const came = C.settle(town);
+  check(came.length >= 1, 'with 3 jobs open, settlers came at the next check-in');
+  const stopped = came.length === C.SETTINGS.earlyGame.settlersPerCheckIn || C.outOfWorkCount(town) >= C.jobsInProspect(town);
+  check(stopped, 'they came until the check-in\'s limit, or until as many people were looking for work as there were jobs');
+  for (const settler of came) {
+    const home = town.byId[settler.home];
+    check(home.homeType === 'house' && home.tenure === 'own' && home.landlord === settler.id, `${settler.name} owns the house they built`);
+    check(Math.abs(settler.cash - (C.SETTINGS.migration.arriveCash - C.SETTINGS.earlyGame.housePrice)) < 1e-9,
+      `${settler.name} paid the starter price from their arrival cash`);
+  }
+  check(C.developHomes(town).length === 0, 'developers build nothing in the early game');
+  C.startWants(town);
+  const more = C.settle(town);
+  check(more.length === 0, `with every job taken and no business wanted, no more settlers come (got ${more.length})`);
+}
+
+/**
+ * Rule (whole crews, eager businesses): a new exporter opens wanting the crew that reaches its output cap, and in the
+ * early game a wanted business with a lot opens at the next check-in.
+ *
+ * @returns {void}
+ */
+function checkCrewsAndEagerness() {
+  const town = streetTown(5, ['residential', 'agricultural']);
+  C.startWants(town);
+  C.openNewBusinesses(town);
+  const opened = C.businesses(town);
+  check(opened.length > 0, `in the early game a wanted exporter opens at the first check-in (wants: ${Object.keys(town.wants).join(', ')})`);
+  for (const business of opened) {
+    const line = business.lines[0];
+    check(line.wanted > 1, `${business.name} opens wanting a whole crew (wants ${line.wanted})`);
+  }
 }
 
 /**
@@ -113,6 +164,8 @@ function checkExportersFirst() {
 }
 
 checkDevelopers();
+checkSettlers();
+checkCrewsAndEagerness();
 checkFoodWanted();
 checkExportersFirst();
 

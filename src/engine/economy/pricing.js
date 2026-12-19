@@ -6,7 +6,7 @@ import { formatPrice, percent, sum } from '../core/util.js';
 import {
   BUSINESS_TYPES, GOODS, lineAdds, LOCAL_MATERIALS, RECIPES, SETTINGS, buildingUpkeep, canExport, inputYield,
   isExporter, isMaterial, isUtilityGood, ingredientsOf, productOf, materialOf, propertiesKey, qualityIndex,
-  qualityRecipe, recipeOf, satisfaction, selfOpeningQualities,
+  qualityRecipe, recipeOf, satisfaction, selfOpeningQualities, STARTING_WELLBEING,
 } from '../core/config.js';
 import { SHOP_GOODS, STAPLE_GOODS } from './needs.js';
 import { exportPrice, importPrice } from './market.js';
@@ -191,8 +191,8 @@ export function setPrice(town, seller) {
 // number of staff at 100% speed, and what each line would sell
 
 /**
- * What a production line that doesn't exist yet would pay per unit, and charge, at a quality: staff at 100% speed, the
- * town's typical wage, and the best material sources it would find.
+ * What a production line that doesn't exist yet would pay per unit, and charge, at a quality: staff at a newcomer's
+ * speed (STARTING_WELLBEING), the town's typical wage, and the best material sources it would find.
  *
  * @param {Town} town - the simulation state
  * @param {string} recipeKey - the recipe it would work to, e.g. 'meal'
@@ -205,7 +205,9 @@ export function setPrice(town, seller) {
  */
 export function estimateCost(town, recipeKey, quality, profile, workers) {
   const recipe = qualityRecipe(recipeKey, quality);
-  const probe = { wage: expectedWage(town, profile), quality, speed: 1 };
+  // its staff are estimated at a newcomer's speed (their wellbeing), not at full speed (stage 3b: a business opened on
+  // full-speed figures found its real workers made less)
+  const probe = { wage: expectedWage(town, profile), quality, speed: STARTING_WELLBEING };
   const material = materialOf(recipe);
   const labour100 = labourCostAtFullEfficiency(probe, recipe);
   const other = otherInputsPerUnit(town, recipe);
@@ -261,8 +263,14 @@ export function expectedLineProfit(town, profile, quality) {
     units = Math.min(maxUnits, materialDemandAt(town, makes, quality, estimate.price));
   }
   const workers = Math.max(1, Math.ceil(units / estimate.perWorker - 1e-9));
-  const profit = units * (estimate.price - nonLabour) - workers * expectedWage(town, profile);
-  return { units, price: estimate.price, workers, profit };
+  // an exporter sells what it makes at the gateway, so it earns the export price for it (stage 3b: valuing it at its
+  // own cost-plus price let a business open on a profit that its layoff rule then found wasn't there)
+  let earns = estimate.price;
+  if (canExport(makes, quality) && !isUtilityGood(makes)) {
+    earns = exportPrice(town, makes, quality);
+  }
+  const profit = units * (earns - nonLabour) - workers * expectedWage(town, profile);
+  return { units, price: earns, workers, profit };
 }
 
 /**

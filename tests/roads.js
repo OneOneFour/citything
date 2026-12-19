@@ -79,13 +79,16 @@ function checkCutOff() {
   const staff = C.staffOf(town, diner);
   check(!C.isCutOff(town, diner) && staff.length > 0, 'the diner starts on the road, with staff');
   const before = C.buildings(town).filter(building => C.isCutOff(town, building)).length;
+  // (settlers' houses may stand by the same tiles; the check below is about the starting buildings)
   check(before === 0, `${before} buildings start cut off`);
 
   C.removeRoad(town, 53, 60);
   C.removeRoad(town, 54, 60);
   check(C.isCutOff(town, diner), 'with its road gone, the diner is cut off');
-  const cut = C.buildings(town).filter(building => C.isCutOff(town, building));
-  check(cut.length === 1, `only the diner is cut off (got ${cut.map(building => building.name).join(', ')})`);
+  // of the starting buildings, only the diner is cut off (a settler's new house beside the same tiles may be too)
+  const starting = new Set(town.town.firms.map(firm => firm.lot.join(',')).concat(town.town.homes.map(home => home.lot.join(','))));
+  const cut = C.buildings(town).filter(building => C.isCutOff(town, building) && starting.has(building.lot.x + ',' + building.lot.y));
+  check(cut.length === 1 && cut[0] === diner, `of the starting buildings, only the diner is cut off (got ${cut.map(building => building.name).join(', ')})`);
   const reachers = C.households(town).filter(household => C.isReachable(town, household.id, diner.id));
   check(reachers.length === 0, `${reachers.length} households can still reach the diner`);
   check(staff.every(person => C.lateness(town, person) === 0), 'its workers add nothing (they can\'t get to work)');

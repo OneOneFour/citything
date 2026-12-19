@@ -1,4 +1,12 @@
-// developers.js: The town building by itself (stage 3), and the record of what the town wants.
+// developers.js: The town building by itself (stage 3), the early game's settlers (stage 3b), and the record of what
+// the town wants.
+//
+// THE EARLY GAME (stage 3b): while the town has fewer than earlyGame.untilHouseholds households, newcomers and
+// businesses are artificially eager. SETTLERS arrive at each check-in (up to earlyGame.settlersPerCheckIn) while there
+// is free residential land with a road and work in prospect (fewer people out of work than the jobs open plus the jobs
+// of the businesses the town wanted at its last check-in); each builds its own house on the free residential lot
+// nearest the centre, for earlyGame.housePrice, and owns it. They take the best-paid open job, or look for work like
+// anyone else. Developers wait for the early game to end.
 //
 // DEVELOPERS build homes on residential land: when homes are short (a job is open and every rented home is full), one
 // home building goes up at a check-in (developers.mostPerCheckIn), the biggest home type that a free residential lot
@@ -10,10 +18,12 @@
 // what stopped it was having no zoned land to build on. The "What the town wants" panel and the alerts read it.
 
 import { BUSINESS_TYPES, HOME_TYPES, SETTINGS } from '../core/config.js';
-import { decide, localInvestor, log, openJobCount, roomForNewcomers } from '../core/queries.js';
-import { spend } from '../core/ledger.js';
-import { newHome } from '../town.js';
+import { bestPaid } from './households.js';
+import { decide, households, localInvestor, log, openJobCount, outOfWorkCount, roomForNewcomers, vacancies } from '../core/queries.js';
+import { pay, spend } from '../core/ledger.js';
+import { newHome, newHousehold } from '../town.js';
 import { unitCost } from './pricing.js';
+import { writePeopleRows } from './trip-table.js';
 import { findLot, graphPosition, placeBuilding } from '../world/space.js';
 import { ZONE_LABELS } from '../world/zones.js';
 import { buildingValue } from './treasury.js';
@@ -93,13 +103,22 @@ export function nextHomeType(town) {
 }
 
 /**
- * How many households developers could house next: the homes in the building they would build, or 0 with no free
- * residential lot. Business entry counts it as room for newcomers.
+ * How many households could be housed next: in the early game, the settlers the early game still has room for (if a
+ * house lot is free); after it, the homes in the building developers would build. 0 with no free residential lot.
+ * Business entry counts it as room for newcomers.
  *
  * @param {Town} town - the simulation state
  * @returns {number} homes
  */
 export function developerRoom(town) {
+  if (isEarlyGame(town)) {
+    // settlers build their own houses: as many households as the early game still has room for, if a lot is free
+    const house = HOME_TYPES[SETTINGS.earlyGame.houseType];
+    if (!findLot(town, house.footprint, house.zone)) {
+      return 0;
+    }
+    return SETTINGS.earlyGame.untilHouseholds - households(town).length;
+  }
   const homeType = nextHomeType(town);
   if (!homeType) {
     return 0;
@@ -108,8 +127,9 @@ export function developerRoom(town) {
 }
 
 /**
- * Developers at a check-in: while a job is open and every rented home is full, build the biggest home building a
- * free residential lot fits (up to developers.mostPerCheckIn of them). Records what the town wants of homes.
+ * Developers at a check-in, once the early game is over: while a job is open and every rented home is full, build the
+ * biggest home building a free residential lot fits (up to developers.mostPerCheckIn of them). Records what the town
+ * wants of homes.
  *
  * @param {Town} town - the simulation state
  * @returns {Array<Home>} the buildings built
@@ -117,6 +137,9 @@ export function developerRoom(town) {
 export function developHomes(town) {
   const settings = SETTINGS.developers;
   const built = [];
+  if (isEarlyGame(town)) {
+    return built;
+  }
   for (let count = 0; count < settings.mostPerCheckIn; count++) {
     const openJobs = openJobCount(town);
     if (openJobs === 0 || roomForNewcomers(town) > 0) {
@@ -131,6 +154,100 @@ export function developHomes(town) {
     built.push(buildHomeBuilding(town, homeType, settings.quality, HOME_TYPES[homeType].zone, settings.investorWealthMultiple));
   }
   return built;
+}
+
+/**
+ * Whether the town is in its early game: fewer than earlyGame.untilHouseholds households.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {boolean} true in the early game
+ */
+export function isEarlyGame(town) {
+  return households(town).length < SETTINGS.earlyGame.untilHouseholds;
+}
+
+/**
+ * The jobs in prospect: the jobs open now plus the jobs of the businesses the town wanted at its last check-in that had
+ * a lot to go on.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {number} jobs
+ */
+export function jobsInProspect(town) {
+  let jobs = openJobCount(town);
+  const wanted = town.wantsBefore || {};
+  for (const key in wanted) {
+    if (key !== 'homes' && !wanted[key].noLand) {
+      jobs += wanted[key].jobs || 0;
+    }
+  }
+  return jobs;
+}
+
+/**
+ * The early game's settlers at a check-in (see the top of this file): while there is free residential land with a road
+ * and work in prospect, up to earlyGame.settlersPerCheckIn households arrive, each building its own house.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {Array<Household>} the settlers who came
+ */
+export function settle(town) {
+  const early = SETTINGS.earlyGame;
+  const came = [];
+  for (let count = 0; count < early.settlersPerCheckIn; count++) {
+    if (!isEarlyGame(town) || outOfWorkCount(town) >= jobsInProspect(town)) {
+      break;
+    }
+    const house = HOME_TYPES[early.houseType];
+    const spot = findLot(town, house.footprint, house.zone);
+    if (!spot) {
+      recordWant(town, 'homes', 'settlers would come for the work in prospect', house.zone);
+      break;
+    }
+    came.push(settleOne(town, spot));
+  }
+  return came;
+}
+
+/**
+ * One settler household: arrives with migration.arriveCash, builds a house on the lot for earlyGame.housePrice and owns
+ * it, and takes the best-paid open job if there is one.
+ *
+ * @param {Town} town - the simulation state
+ * @param {{x: number, y: number}} spot - the house's lot
+ * @returns {Household} the settler
+ */
+function settleOne(town, spot) {
+  const early = SETTINGS.earlyGame;
+  const house = HOME_TYPES[early.houseType];
+  town.homeBuildings = (town.homeBuildings || 0) + 1;
+  const place = graphPosition(town, spot.x, spot.y, house.footprint);
+  const home = newHome(town, {
+    name: 'New house ' + town.homeBuildings, homeType: early.houseType, x: place.x, y: place.y, tenure: 'own',
+    built: early.houseQuality, condition: 1,
+  });
+  placeBuilding(town, home, spot.x, spot.y);
+  const openJobs = vacancies(town);
+  let jobId = null;
+  if (openJobs.length) {
+    jobId = bestPaid(openJobs).id;
+  }
+  const settler = newHousehold(town, home.id, jobId, 0);
+  home.landlord = settler.id;
+  home.name = `${settler.name}'s house`;
+  // what living there costs, as for any home (an owner pays no rent, but the figure is its cost for the cards)
+  const cost = unitCost(town, home).total * (1 + home.profile.markup);
+  home.priceLogged = cost;
+  home.price = cost;
+  // their home and work in the trip table now, so their first street day has its commute
+  writePeopleRows(town, settler, []);
+  pay(town, 'world', settler.id, SETTINGS.migration.arriveCash, 'arrives');
+  pay(town, settler.id, 'world', early.housePrice, 'construction');
+  const workText = jobId ? `for a job at ${town.byId[jobId].name}` : 'to look for work';
+  decide(town, settler, `Settled in town ${workText}, and built ${home.name} for $${early.housePrice}`);
+  decide(town, home, `Built by ${settler.name}, who lives in it`);
+  log(town, `${settler.name} settles in town ${workText}, and builds a house.`, 'good');
+  return settler;
 }
 
 /**
@@ -153,13 +270,14 @@ export function startWants(town) {
  * @param {string} key - 'homes', or a kind of business (its catalogue key)
  * @param {string} why - why it's wanted, in plain words
  * @param {string|null} noLandZone - the zone it found no lot in, or null if it found one
+ * @param {number} [jobs] - for a business, the jobs it would bring (its expected crew)
  * @returns {void}
  */
-export function recordWant(town, key, why, noLandZone) {
+export function recordWant(town, key, why, noLandZone, jobs) {
   if (!town.wants) {
     town.wants = {};
   }
-  town.wants[key] = { why, noLand: noLandZone };
+  town.wants[key] = { why, noLand: noLandZone, jobs: jobs || 0 };
   const before = town.wantsBefore && town.wantsBefore[key];
   if (noLandZone && !(before && before.noLand)) {
     const what = key === 'homes' ? 'New homes are' : `A new ${labelOf(key)} is`;

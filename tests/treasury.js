@@ -61,6 +61,8 @@ function taxDue(town, rate) {
     // a business that opened at the end of the round (the town's review) hasn't had a review yet, so hasn't paid
     if (building.kind === 'firm' && (!building.open || !building.age)) continue;
     if (building.kind === 'residence' && (!building.landlord || town.byId[building.landlord].gone)) continue;
+    // a home built at the end of the round (a settler's house, at the town's review) hasn't had a review yet either
+    if (building.kind === 'residence' && !building.days) continue;
     total += rate * C.buildingValue(building) * C.dayShare();
   }
   return total;

@@ -18,7 +18,7 @@ import { arrivals } from './households.js';
 import { closedBusinessRound, openNewBusinesses } from './business.js';
 import { recordHistory } from './history.js';
 import { reviewTreasury } from './treasury.js';
-import { developHomes, startWants } from './developers.js';
+import { developHomes, settle, startWants } from './developers.js';
 import { checkInOfDay, checkInsInDays, checkInsPerDay, dayShare } from '../core/time.js';
 import { CULTURE } from './needs.js';
 
@@ -46,6 +46,7 @@ export function reviewTown(town, roadTiles) {
 
   // 2. homes and newcomers (what the town wants is recorded afresh at each check-in, from here and the entry rules)
   startWants(town);
+  settle(town);
   developHomes(town);
   arrivals(town);
 

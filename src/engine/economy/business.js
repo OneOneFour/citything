@@ -6,7 +6,8 @@
 
 import { formatPrice, percent } from '../core/util.js';
 import {
-  BUSINESS_TYPES, GOODS, RECIPES, ROLES, SETTINGS, educationOf, isExporter, maxWorkersOf, productOf, qualityLabel,
+  BUSINESS_TYPES, GOODS, RECIPES, ROLES, SETTINGS, canExport, educationOf, isExporter, isUtilityGood, maxWorkersOf,
+  productOf, qualityLabel,
   recipeOf, selfOpeningQualities, typeMakesLabel, typeProducts, typeQualities,
 } from '../core/config.js';
 import { exportPrice } from './market.js';
@@ -18,7 +19,7 @@ import {
 import { averagingCheckIns, pay, spend } from '../core/ledger.js';
 import { chanceThisCheckIn, checkInsIn, checkInsInDays, checkInsPerDay } from '../core/time.js';
 import { NEED_BY_KEY, SHOP_NEEDS, countsInWords, goodsCountedBy, needPhrase } from './needs.js';
-import { developerRoom, recordWant } from './developers.js';
+import { developerRoom, isEarlyGame, recordWant } from './developers.js';
 import { bestQuality, expectedLineProfit, expectedProfit } from './pricing.js';
 import { clearLot, findLot, graphPosition, placeBuilding } from '../world/space.js';
 import { goodsHeld, listByQuality } from './inventory.js';
@@ -197,6 +198,11 @@ export function affordableWage(town, line, workerCount) {
  */
 export function setWage(town, line, staff) {
   const wages = SETTINGS.wages;
+  // a new business's opening crew is still on its way in its first day: its offer isn't raised for jobs open that long
+  const newlyOpened = (line.business.age || 0) <= checkInsPerDay();
+  if (line.wanted > staff.length && newlyOpened) {
+    return;
+  }
   if (line.wanted > staff.length) {
     // vacantRounds counts the check-ins a job has stayed open
     line.vacantRounds = (line.vacantRounds || 0) + 1;
@@ -251,7 +257,9 @@ export function decideStaff(town, line) {
   }
   const staff = staffOf(town, line);
   considerHiring(town, line, staff);
-  if (staff.length === 0) {
+  // a line with nobody wants one worker; a new business keeps its opening crew through its first day, while it comes
+  const newlyOpened = (line.business.age || 0) <= checkInsPerDay();
+  if (staff.length === 0 && !newlyOpened) {
     line.wanted = 1;
   }
   considerMakingLess(town, line, staff);
@@ -679,25 +687,64 @@ export function openNewBusinesses(town) {
 }
 
 /**
- * Records that the town wants a kind of business, and opens one now and then: if a free lot of its zone has a road
- * beside it, with chancePerDay (a check-in's share of it). Without a lot, the want is recorded as stopped by no zoned
- * land.
+ * Records that the town wants a kind of business (with the jobs it would bring), and opens one now and then: if a free
+ * lot of its zone has a road beside it, with chancePerDay (a check-in's share of it); in the early game at once (the
+ * owner wants businesses artificially eager then). Without a lot, the want is recorded as stopped by no zoned land.
  *
  * @param {Town} town - the simulation state
  * @param {string} type - the kind of business
  * @param {string|null} quality - the quality it would make
  * @param {string} why - why it's wanted ("because ..."), for the panel, the news and its decision log
  * @param {number} chancePerDay - the chance a day that one opens while it's wanted
+ * @param {object} [estimate] - its expectedProfit, if the rule worked it out already
  * @returns {Business|null} the new business, if one opened
  */
-function wantAndMaybeOpen(town, type, quality, why, chancePerDay) {
+function wantAndMaybeOpen(town, type, quality, why, chancePerDay, estimate) {
   const typeEntry = BUSINESS_TYPES[type];
   const hasLot = findLot(town, typeEntry.footprint, typeEntry.zone) !== null;
-  recordWant(town, type, why, hasLot ? null : typeEntry.zone);
-  if (!hasLot || town.rng() >= chanceThisCheckIn(chancePerDay)) {
+  const expected = estimate || expectedProfit(town, type, quality);
+  recordWant(town, type, why, hasLot ? null : typeEntry.zone, crewOf(expected));
+  let chance = chanceThisCheckIn(chancePerDay);
+  if (isEarlyGame(town)) {
+    chance = 1;
+  }
+  if (!hasLot || town.rng() >= chance) {
     return null;
   }
   return openBusiness(town, type, why, quality);
+}
+
+/**
+ * The crew a would-be business expects to need: its lines' expected staff added up (lineCrew).
+ *
+ * @param {object} estimate - an expectedProfit result
+ * @returns {number} workers
+ */
+export function crewOf(estimate) {
+  let workers = 0;
+  for (const lineSetup of BUSINESS_TYPES[estimate.type].lines) {
+    workers += lineCrew(estimate, lineSetup);
+  }
+  return workers;
+}
+
+/**
+ * The staff one line of a would-be business expects to need. A line selling in town: what its expected sales need. An
+ * exporter (it sells everything it makes at the gateway) whose one worker would make a profit: enough to reach its
+ * output cap, within its crew cap.
+ *
+ * @param {object} estimate - an expectedProfit result
+ * @param {object} lineSetup - the line's set-up in the business catalogue
+ * @returns {number} workers, at least 1
+ */
+export function lineCrew(estimate, lineSetup) {
+  const lineEstimate = estimate.lines[lineSetup.key];
+  const product = RECIPES[lineSetup.recipe].makes;
+  const exporter = canExport(product, estimate.quality) && !isUtilityGood(product);
+  if (exporter && lineEstimate.profit > 0 && lineEstimate.units > 0) {
+    return Math.max(1, Math.min(lineSetup.maxCrew, Math.ceil(lineSetup.maxOutput / lineEstimate.units - 1e-9)));
+  }
+  return Math.max(1, Math.min(lineSetup.maxCrew, lineEstimate.workers || 1));
 }
 
 /**
@@ -732,7 +779,7 @@ function openWhereNeedUnsold(town, need) {
   const best = estimates.sort((a, b) => b.profit - a.profit)[0];
   const householdsText = comingOrHere === 1 ? '1 household is' : `${comingOrHere} households are`;
   const why = `because nobody in town sells ${countsInWords(need)}, and ${householdsText} here or on the way`;
-  wantAndMaybeOpen(town, best.type, best.quality, why, entry.noneChancePerDay);
+  wantAndMaybeOpen(town, best.type, best.quality, why, entry.noneChancePerDay, best);
 }
 
 /**
@@ -784,7 +831,7 @@ function openMoreExporters(town, type, existing) {
     const firstLine = BUSINESS_TYPES[type].lines[0];
     if (estimate.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, firstLine)) {
       const why = `because the existing ones are fully staffed and exporting still pays: ${expectedSalesText(estimate)}`;
-      wantAndMaybeOpen(town, type, quality, why, entry.chancePerDay);
+      wantAndMaybeOpen(town, type, quality, why, entry.chancePerDay, estimate);
     }
   }
 }
@@ -815,7 +862,7 @@ function openMissingKind(town, good) {
   if (best.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, firstLine)) {
     const why = wantReason(town, best.type) ||
       `because no one in town makes ${typeMakesLabel(best.type, best.quality)}: ${expectedSalesText(best)} would sell`;
-    wantAndMaybeOpen(town, best.type, best.quality, why, entry.newQualityChancePerDay);
+    wantAndMaybeOpen(town, best.type, best.quality, why, entry.newQualityChancePerDay, best);
   }
 }
 
@@ -938,6 +985,9 @@ export function openBusiness(town, type, why, quality) {
     line.price = openingPrice(town, line);
     line.priceLogged = line.price;
     line.expectUnits = estimate.lines[line.key].units;
+    // it opens wanting the whole crew its expected sales need (stage 3b), not one worker at a time
+    const lineSetup = BUSINESS_TYPES[type].lines.find(setup => setup.key === line.key);
+    line.wanted = Math.max(1, Math.min(maxWorkersOf(line), lineCrew(estimate, lineSetup)));
   }
 
   // it opens with closing.openingStakeDays of what it expects a day to cost
