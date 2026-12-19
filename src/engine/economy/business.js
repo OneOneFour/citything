@@ -582,6 +582,24 @@ export function closedBusinessRound(town, business) {
 }
 
 /**
+ * A business demolished (by the player's bulldozer): it closes if it is open (its staff lose their jobs), any money
+ * left with it goes to its owner (a debt is written off), and it is gone, its lot free.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business} business - the business
+ * @param {string} why - what happened, in plain words, for its decision log
+ * @returns {void}
+ */
+export function demolishBusiness(town, business, why) {
+  if (business.open) {
+    closeBusiness(town, business, why);
+  }
+  settleLeftoverCash(town, business);
+  business.gone = true;
+  clearLot(town, business);
+}
+
+/**
  * A closed business that is about to disappear hands over any money left with it: to its owner, or the outside world;
  * a debt is written off by the outside world. Without this the money would vanish with it and the money check would
  * fail.

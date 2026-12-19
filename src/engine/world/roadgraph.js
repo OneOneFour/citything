@@ -656,6 +656,18 @@ export function placeTile(town, placeId) {
   return entranceOf(town, building);
 }
 
+/**
+ * Whether a building is cut off: no road touches its lot, or its road doesn't lead to the road out of town. Nobody can
+ * get to a cut-off building from the rest of town and no goods reach it (the free-flow estimate finds no route).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business|Home} building - a building with a lot
+ * @returns {boolean} true if it is cut off
+ */
+export function isCutOff(town, building) {
+  return stepsBetweenPlaces(town, building.id, OUTSIDE_PLACE) === null;
+}
+
 // --- shortest paths
 
 /**

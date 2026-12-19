@@ -171,6 +171,92 @@ export function roadsChanged(map, tiles) {
 }
 
 /**
+ * Why a road can't be laid on a tile, or null if it can: the tile must be on the map, not a road already, not water
+ * (no bridges yet: road types come in stage 5) and not under a building. A road through forest clears it.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} x - the tile's column
+ * @param {number} y - the tile's row
+ * @returns {string|null} what's wrong, in plain words, or null if a road can go there
+ */
+export function addRoadProblem(town, x, y) {
+  const map = town.map;
+  if (!isOnMap(map, x, y)) {
+    return 'off the map';
+  }
+  const code = tileCodeAt(map, x, y);
+  if (code === TILES.road) {
+    return 'already a road';
+  }
+  if (code === TILES.water) {
+    return 'water (no bridges yet)';
+  }
+  const id = map.buildingIds[y * map.width + x];
+  if (id !== null) {
+    return `${town.byId[id].name} stands there`;
+  }
+  return null;
+}
+
+/**
+ * Why a road tile can't be removed, or null if it can: it must be a road, and not the road out at the edge of the map
+ * (the town's way to the outside world).
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} x - the tile's column
+ * @param {number} y - the tile's row
+ * @returns {string|null} what's wrong, in plain words, or null if it can be removed
+ */
+export function removeRoadProblem(town, x, y) {
+  const map = town.map;
+  if (tileCodeAt(map, x, y) !== TILES.road || !isOnMap(map, x, y)) {
+    return 'not a road';
+  }
+  if (x === map.outside.x && y === map.outside.y) {
+    return 'the road out of town can\'t be removed';
+  }
+  return null;
+}
+
+/**
+ * Lays a road on a tile (see addRoadProblem) and has the road graph rebuilt around it.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} x - the tile's column
+ * @param {number} y - the tile's row
+ * @returns {void}
+ * @throws {Error} if a road can't go there
+ */
+export function buildRoad(town, x, y) {
+  const problem = addRoadProblem(town, x, y);
+  if (problem) {
+    throw new Error(`No road at [${x}, ${y}]: ${problem}`);
+  }
+  town.map.tiles[y * town.map.width + x] = TILES.road;
+  roadsChanged(town.map, [{ x, y }]);
+}
+
+/**
+ * Takes up the road on a tile, leaving land (its zone, if any, is still there), and has the road graph rebuilt around
+ * it. A building whose lot no longer touches a road, or whose road no longer leads out of town, is cut off
+ * (roadgraph.js isCutOff).
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} x - the tile's column
+ * @param {number} y - the tile's row
+ * @returns {void}
+ * @throws {Error} if the tile can't be removed (see removeRoadProblem)
+ */
+export function removeRoad(town, x, y) {
+  const problem = removeRoadProblem(town, x, y);
+  if (problem) {
+    throw new Error(`Can't remove the road at [${x}, ${y}]: ${problem}`);
+  }
+  town.map.tiles[y * town.map.width + x] = TILES.land;
+  roadsChanged(town.map, [{ x, y }]);
+}
+
+/**
  * Builds a town's map from its "map" in town.jsonc: all land, then its water, forest and roads painted on in that
  * order, so a road over water is a bridge and a road through forest clears its way.
  *
