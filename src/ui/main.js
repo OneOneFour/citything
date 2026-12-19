@@ -4,19 +4,20 @@
 // reviews), and the fraction left over is kept for drawing, so movers glide between minutes. At 1× a street minute
 // passes each real second: a day takes 24 real minutes and the town takes stock (a check-in, 360 street minutes) every
 // 6; at 3×, a day in 8 minutes. At Very fast the clock and the economy run alone (runEconomyOnly, a chunk of street
-// minutes at a time) for as long as each frame allows, and the streets are paused. The active view draws every frame,
-// and the numbers, card and panels refresh four times a second.
+// minutes at a time) for as long as each frame allows, and the streets are paused. While build mode is open
+// (build-mode.js) nothing runs: the street clock and the reviews wait until it closes. The active view draws every
+// frame, and the numbers, card and panels refresh four times a second.
 
 import {
   SETTINGS, actions, advanceStreet, createTown, reviewsLeftInRound, roundFinished, runEconomyOnly, runReviews,
-  runRound, streetOf, trucksToday,
+  runRound, streetOf, trucksToday, zoneAt,
 } from '../engine/index.js';
 import { createSyntheticTown } from '../engine/synthetic-town.js';
 import { app, readColors, streetsRunning } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
   anchorRect, cameraVersion, drawMap, drawnPeople, drawnTrucks, frameVillage, initMap, isFramed, panToNode,
-  resetMapView, updateMap, zoomBy,
+  resetMapView, tileClientPoint, updateMap, zoomBy,
 } from './map.js';
 import { drawGraph, graphAnchorRect, graphVersion, initGraph, resetGraph, spawnGraphGood, updateGraph } from './graph.js';
 import { initCard, isBottomSheet, positionCard, refreshCard, showCard } from './card.js';
@@ -26,6 +27,9 @@ import {
 } from './controls.js';
 import { initRecipeBook, renderChart, renderLog, renderRecipes, renderTownPrices } from './panels.js';
 import { isSelectable } from './relations.js';
+import { currentBill, currentDraft, initBuildMode, redo, resetBuildMode, undo } from './build-mode.js';
+import { initZoneTool } from './zone-tool.js';
+import { initTreasuryPanel, renderTreasuryPanel } from './treasury-panel.js';
 
 // how often the numbers, the card and the panels refresh, in seconds
 const REFRESH_SECONDS = 0.25;
@@ -94,6 +98,7 @@ function useTown(town) {
   app.streetTime = streetOf(app.town).minute;
   loop.lastDrawnTime = app.streetTime;
   app.following = null;
+  resetBuildMode();
   resetMapView();
   resetGraph();
   selectNode(null);
@@ -203,6 +208,7 @@ function refreshPanels() {
     positionCard();
   }
   renderDebugTool();
+  renderTreasuryPanel();
   const nodeCount = town.nodes.length;
   if (nodeCount !== loop.seenNodes) {
     loop.seenNodes = nodeCount;
@@ -226,7 +232,9 @@ function refreshPanels() {
  */
 function runTown(seconds) {
   const town = app.town;
-  if (app.playing && !streetsRunning()) {
+  if (app.buildMode) {
+    // build mode pauses the town: no street minutes are owed while it is open
+  } else if (app.playing && !streetsRunning()) {
     // at most veryFastMinutesPerSecond (if set), and no more than the frame has time for
     const limit = SETTINGS.time.veryFastMinutesPerSecond;
     let minutesLeft = Infinity;
@@ -384,6 +392,9 @@ function start() {
     onView: onViewChange,
   });
   initRecipeBook();
+  initBuildMode({ afterBuild: refreshPanels });
+  initZoneTool({ afterPaint: refreshPanels });
+  initTreasuryPanel({ onAction: refreshPanels });
   onSelect(onSelectionChange);
   document.addEventListener('keydown', onKeyDown);
   document.querySelector('#zoom-in').addEventListener('click', () => zoomBy(1.5));
@@ -393,9 +404,12 @@ function start() {
   // for the smoke test and the browser console: the page's state, where a node is on the screen, and the actions
   // (debug ones too, such as actions.changeQuality(app.town, businessId, 'good'))
   // (the street: skipStreet(minutes) moves it on at once; drawnPeople() lists the walkers drawn in the last frame)
+  // (build mode: currentDraft(), currentBill(), undo(), redo(); tileClientPoint(x, y) is where a tile is on the screen;
+  // zoneAt(app.town.map, x, y) reads a tile's zone)
   window.tinyTown = {
     app, anchorRect, selectNode, setSpeed, runReviews, runRound, roundFinished, reviewsLeftInRound, actions, skipStreet,
-    drawnPeople, drawnTrucks, loadSyntheticTown, zoomBy, frameVillage, showView,
+    drawnPeople, drawnTrucks, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft, currentBill, undo, redo,
+    tileClientPoint, zoneAt,
   };
   startOver();
   requestAnimationFrame(function (time) {

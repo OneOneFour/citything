@@ -19,7 +19,7 @@ import {
   isExporter, isStorable, isUtilityGood, leaveChance, linesMaking, listByQuality, livingCost, maxWorkersOf,
   membersOf, outOfWorkCount, productOf, qualityIndex, recipeOf, repairCost, residentOf, residentsOf, staffOf,
   staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth, isMaterial,
-  isUtility, lateness, materialOf, staffWork, stopsToday,
+  isUtility, lateness, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
 } from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
 import {
@@ -39,6 +39,31 @@ const NEW_FOR_DAYS = 1;
 let earlierOpen = false;
 
 // ----- Shared pieces ---------------------------------------------------------------------------------------------------
+
+/**
+ * A building's warning when no road leads from it to the road out ('' when one does).
+ *
+ * @param {Business|Home} building - a business or home building
+ * @returns {string} the HTML
+ */
+function cutOffWarning(building) {
+  if (!building.lot || building.gone || !isCutOff(app.town, building)) {
+    return '';
+  }
+  return statusLine('bad', 'Cut off: no road leads from here to the road out, so nobody can get here and nothing is delivered.');
+}
+
+/**
+ * A building's value and the property tax its owner pays on it a day, to the town.
+ *
+ * @param {Business|Home} building - a business or home building
+ * @returns {string} the sentence
+ */
+function propertyTaxText(building) {
+  const town = app.town;
+  const rate = taxRate(town);
+  return `Worth ${money(buildingValue(building))}; property tax ${priceText(propertyTaxPerDay(town, building))} a day (${percentPrecise(rate)} of its value), paid by its owner to the town`;
+}
 
 /**
  * A node's recent decisions as a list. A run of price changes for the same unit folds into one line; older decisions
@@ -545,7 +570,7 @@ function businessOverview(business) {
     return `<section class="lineblock">${lineHeading(line)}${facts([sold, ...soldOutLines(line)])}${statusLine(lineTone, lineText)}</section>`;
   }).join('');
   const decisions = decisionList(business, 4) || '<p class="facts">None yet.</p>';
-  return keyNumbers + statusLine(tone, text) + statuses + '<h3>Recent decisions</h3>' + decisions + debugButtons(business);
+  return keyNumbers + cutOffWarning(business) + statusLine(tone, text) + statuses + '<h3>Recent decisions</h3>' + decisions + debugButtons(business);
 }
 
 /**
@@ -1312,6 +1337,7 @@ function moneyBlock(business) {
   if (business.profitEMA < 0) {
     lines.push(`<span class="bad">${lossText(business)}.</span> It has ${money(business.cash)} in cash and ${money(business.inputStockValue || 0)} of inputs held (at what they cost).`);
   }
+  lines.push(propertyTaxText(business) + '.');
   lines.push(`Costs about ${money(runningCost)} a day to run. It opened with ${money(business.openingCost || 0)} (${SETTINGS.closing.openingStakeDays} days of the running costs it expected).`);
   lines.push(`Keeps ${money(business.reserve || 0)} (${dividends.reserveDays} days of running costs) before paying its owner (${owner}) ${percentPrecise(dividends.sharePerDay)} a day of the cash above that.`);
   lines.push(`It closes when its money (cash and inputs held) is gone and it has lost money on average over the last ${daysText(SETTINGS.closing.lossDays)}. Inputs bought and not used yet count as stock, not cost.`);
@@ -2213,6 +2239,7 @@ function homeCostBlock(home) {
   const town = app.town;
   const lines = [
     `Upkeep ${priceText(buildingUpkeep(home))} a day for the building (by the quality it was built to, ${qualityName(home.built)})`,
+    propertyTaxText(home),
     `A repair back to 100% would cost ${money(repairCost(home))} now`,
   ];
   if (home.landlord === 'world') {
@@ -2312,7 +2339,7 @@ function renderHome(home) {
       key: 'overview',
       label: 'Overview',
       render: function () {
-        return keyNumbers + statusLine(tone, `${occupancyText} ${text}`.trim()) + (decisionList(home) || '<p class="facts">No decisions yet.</p>');
+        return keyNumbers + cutOffWarning(home) + statusLine(tone, `${occupancyText} ${text}`.trim()) + (decisionList(home) || '<p class="facts">No decisions yet.</p>');
       },
     },
     {

@@ -22,6 +22,7 @@
   --map-label:#1F2633; --map-label-halo:rgba(255,255,255,.88); --map-select:#E0601E; --map-night:rgba(18,30,78,.3);
   --person-towork:#1F5FD0; --person-working:#24894F; --person-lunch:#E07A10; --person-shopping:#9B3FC4;
   --person-walking:#D2304A; --person-home:#667185; --person-edge:#FFFFFF;
+  --zone-residential:#1E9E50; --zone-commercial:#2F6FD6; --zone-industrial:#E09A12; --zone-agricultural:#8E5B2C;
   --shadow:0 10px 30px rgba(20,30,50,.18);
   --hand:"Patrick Hand","Comic Sans MS",cursive; --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
   box-sizing:border-box;
@@ -40,6 +41,7 @@
     --map-label:#E8EDF5; --map-label-halo:rgba(14,23,38,.9); --map-select:#FFB052; --map-night:rgba(2,6,20,.38);
     --person-towork:#7FB0FF; --person-working:#5FD08F; --person-lunch:#FFB052; --person-shopping:#D3A6FF;
     --person-walking:#FF8A9A; --person-home:#8E9BB0; --person-edge:#0E1726;
+    --zone-residential:#4FD685; --zone-commercial:#6FA3FF; --zone-industrial:#FFC24A; --zone-agricultural:#D19A62;
     --shadow:0 10px 30px rgba(0,0,0,.5);
   }
 }
@@ -56,6 +58,7 @@
   --map-label:#E8EDF5; --map-label-halo:rgba(14,23,38,.9); --map-select:#FFB052; --map-night:rgba(2,6,20,.38);
   --person-towork:#7FB0FF; --person-working:#5FD08F; --person-lunch:#FFB052; --person-shopping:#D3A6FF;
   --person-walking:#FF8A9A; --person-home:#8E9BB0; --person-edge:#0E1726;
+  --zone-residential:#4FD685; --zone-commercial:#6FA3FF; --zone-industrial:#FFC24A; --zone-agricultural:#D19A62;
   --shadow:0 10px 30px rgba(0,0,0,.5);
 }
 *,*::before,*::after{box-sizing:inherit}
@@ -91,6 +94,8 @@ input[type=range]{accent-color:var(--ink);width:110px}
 .stat b{font:400 1.35rem/1.05 var(--hand);color:var(--ink);font-variant-numeric:tabular-nums}
 .stat span{font-size:.72rem;color:var(--muted);white-space:nowrap}
 .stat.alarm b{color:var(--bad)}
+button.stat{border:0;background:none;padding:0;border-radius:6px;text-align:left;color:inherit;font:inherit}
+button.stat:hover b{text-decoration:underline;text-underline-offset:3px}
 
 /* tabs */
 .tabs{flex:none;display:flex;gap:2px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
@@ -140,6 +145,35 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:manipulation}
 .news-strip .d{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:4px}
 .news-strip .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--muted);margin-right:6px;vertical-align:1px}
 .news-strip .dot.t-good{background:var(--good)} .news-strip .dot.t-bad{background:var(--bad)} .news-strip .dot.t-warn{background:var(--warn)}
+
+/* the player's tools: build mode (and its bill), zones, the treasury */
+#fly-build,#fly-treasury{width:min(340px,calc(100vw - 112px));max-height:calc(100% - 16px);overflow-y:auto}
+.flyout .note{font-size:.8rem;color:var(--muted);margin:4px 0 8px}
+.choices{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 6px}
+.choices button{display:inline-flex;align-items:center;gap:5px;font-size:.82rem;padding:3px 9px;border:1.4px solid var(--line);border-radius:12px;background:var(--sheet);color:var(--text)}
+.choices button:hover{border-color:var(--ink);color:var(--ink)}
+.choices button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--sheet);font-weight:700}
+.choices .zs{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--zc);border:1.4px solid color-mix(in srgb,var(--zc) 70%,var(--text))}
+.choices .zs.clear{background:repeating-linear-gradient(-45deg,var(--line) 0 2px,transparent 2px 5px)}
+.flyout .row button.small{font-size:.82rem;padding:3px 9px}
+table.bill{margin:4px 0 6px}
+table.bill td{border-bottom:1px dashed var(--line);font-size:.86rem;padding:3px 4px 3px 0}
+table.bill tr.tot td{font-weight:700;border-top:1.5px solid var(--text);border-bottom:0}
+table.bill tr.sub td{font-size:.8rem;color:var(--muted);padding-top:1px;padding-bottom:1px}
+table.bill tr.sub td:first-child{padding-left:1.2em}
+#treasury-numbers .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+table.bill td.none{color:var(--muted)}
+.bill-list{list-style:none;margin:2px 0 6px;padding:0;font-size:.84rem}
+.bill-list li{padding:2px 0 2px 10px;border-left:3px solid var(--line);margin:3px 0}
+.bill-list li.bad{border-left-color:var(--bad);color:var(--text)}
+.bill-list li.warn{border-left-color:var(--warn)}
+.flyout h4{font:700 .9rem var(--body);color:var(--text);margin:10px 0 2px}
+.why-not{font-size:.85rem;border-left:3px solid var(--bad);padding-left:8px;margin:6px 0}
+.build-actions{position:sticky;bottom:-12px;display:flex;flex-wrap:wrap;gap:8px;margin:8px -14px -12px;padding:10px 14px 12px;align-items:center;background:var(--panel);border-top:1px solid var(--line)}
+.tax-control{display:flex;align-items:center;gap:6px;margin:4px 0 6px;font-size:.88rem}
+.tax-control input{width:6em;font:inherit;font-size:.95rem;padding:4px 6px;border:1.6px solid var(--ink);border-radius:8px;background:var(--sheet);color:var(--text);font-variant-numeric:tabular-nums}
+.tax-control button{padding:2px 10px}
+.build-banner{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);margin:0;font-size:.82rem;color:var(--text);background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--ink);border-radius:8px;padding:3px 10px;z-index:3;max-width:calc(100% - 24px);text-align:center}
 
 /* the floating inspector card */
 .card{position:fixed;z-index:20;left:0;top:0;width:min(400px,calc(100vw - 24px));max-height:80vh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
@@ -413,6 +447,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   .tool .ti{font-size:1.2rem}
   .flyout,#fly-debug{left:8px;right:8px;top:70px !important;width:auto}
   #fly-debug{max-height:calc(100% - 78px)}
+  #fly-build,#fly-treasury{width:auto}
+  #fly-build{max-height:48%}
   .card{left:0 !important;right:0;top:auto !important;bottom:0;width:auto;max-height:58vh !important;border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom,0px)}
   .card-body{border-radius:16px 16px 0 0}
   .map-legend{display:none}
@@ -433,6 +469,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     <div class="stat"><b id="s-pop">0</b><span>Households</span></div>
     <div class="stat"><b id="s-people">0</b><span>People</span></div>
     <div class="stat"><b id="s-unemp">0</b><span>Out of work</span></div>
+    <button class="stat" id="s-fund-box" title="The town's own money. Opens the treasury."><b id="s-fund">$0</b><span>Town fund</span></button>
     <div class="stat"><b id="s-money">$0</b><span>Money in town</span></div>
     <div class="stat"><b id="s-net">$0</b><span>Net from outside, a day</span></div>
     <div class="stat"><b id="s-wb">0%</b><span>Average wellbeing</span></div>
@@ -450,11 +487,46 @@ ul.workers span{color:var(--muted);font-size:.8rem}
 <main class="views">
   <div id="workspace" class="workspace">
     <nav class="palette" aria-label="Tools">
+      <button class="tool" aria-expanded="false" aria-controls="fly-build"><span class="ti" aria-hidden="true">🚧</span><span class="tl">Build</span></button>
+      <button class="tool" aria-expanded="false" aria-controls="fly-zones"><span class="ti" aria-hidden="true">🖌️</span><span class="tl">Zones</span></button>
+      <button class="tool" aria-expanded="false" aria-controls="fly-treasury"><span class="ti" aria-hidden="true">🏛️</span><span class="tl">Treasury</span></button>
       <button class="tool" aria-expanded="false" aria-controls="fly-find"><span class="ti" aria-hidden="true">🔍</span><span class="tl">Find</span></button>
       <button class="tool" aria-expanded="false" aria-controls="fly-new-game"><span class="ti" aria-hidden="true">🗺️</span><span class="tl">New game</span></button>
       <button class="tool" aria-expanded="false" aria-controls="fly-debug"><span class="ti" aria-hidden="true">🐞</span><span class="tl">Debug</span></button>
     </nav>
 
+    <section class="flyout" id="fly-build" aria-label="Build mode" data-sticky hidden>
+      <h3>Build mode</h3>
+      <p class="note">The town is paused while you draft. Nothing is paid until you press Build.</p>
+      <div class="choices" id="build-tools" role="group" aria-label="Build tool">
+        <button data-build-tool="road" aria-pressed="true">🛣️ Road</button>
+        <button data-build-tool="removeRoad" aria-pressed="false">✂️ Remove road</button>
+        <button data-build-tool="bulldoze" aria-pressed="false">🚜 Bulldozer</button>
+        <button data-build-tool="move" aria-pressed="false">✋ Move</button>
+        <button data-build-tool="erase" aria-pressed="false">🧽 Eraser</button>
+      </div>
+      <p class="note" id="build-hint"></p>
+      <div class="row">
+        <button class="small" id="build-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+        <button class="small" id="build-redo" title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
+        <button class="small" id="build-discard">Discard draft</button>
+      </div>
+      <div id="build-bill"></div>
+      <div class="build-actions">
+        <button class="primary" id="build-commit">Build</button>
+        <button id="build-leave">Leave build mode</button>
+      </div>
+    </section>
+    <section class="flyout" id="fly-zones" aria-label="Zones" data-sticky hidden>
+      <h3>Zones</h3>
+      <p class="note">Drag a rectangle on the map to paint it. Zoning is free and takes effect at once, with the town running: new buildings go up only on land zoned for their kind.</p>
+      <div class="choices" id="zone-choices" role="group" aria-label="Zone to paint"></div>
+      <p class="facts" id="zone-note"></p>
+    </section>
+    <section class="flyout" id="fly-treasury" aria-label="Treasury" hidden>
+      <h3>Treasury</h3>
+      <div id="treasury-body"></div>
+    </section>
     <section class="flyout" id="fly-find" aria-label="Find" hidden>
       <h3>Find</h3>
       <label>Any business, home or household <select id="find"></select></label>
@@ -507,6 +579,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       <div id="view-map" class="view-map" role="tabpanel" aria-labelledby="tab-map">
         <canvas id="map" tabindex="0" aria-label="Town map. Drag or use the arrow keys to pan; scroll, pinch or press + and − to zoom; 0 fits the village. Click a building to open its card. The Find tool lists everything."></canvas>
         <p id="news-strip" class="news-strip"></p>
+        <p id="build-banner" class="build-banner" hidden>Build mode: the town is paused. Drag with the right button or use the arrow keys to move the map.</p>
         <p id="street-paused" class="street-paused" hidden>Streets paused at Very fast: the days run as fast as they can, and nobody walks.</p>
         <div class="map-zoom">
           <button id="zoom-in" aria-label="Zoom in">+</button>

@@ -6,7 +6,10 @@
 // (and N is the street day + 1); the word "round" appears nowhere a player can see (the debug tool aside); none of the
 // removed screens can be reached (no "How it works" tab, no price board, no shocks tool, no Tiny in the town picker);
 // the Economy graph and Recipe book tabs draw; and the Town tab shows its charts, news and prices without "undefined"
-// or "NaN".
+// or "NaN". Then build mode, on the empty town: a short road drafted with the mouse next to the road out shows the
+// right count and cost on the bill (no "undefined" or "NaN"), undo and redo change the draft, Build lays the road and
+// takes the bill from the fund, the street clock stands still while build mode is open and runs again after; the zone
+// tool paints a dragged rectangle (read back with zoneAt); and the treasury panel shows its numbers.
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
 
@@ -322,6 +325,175 @@ async function checkTabs(client) {
   return JSON.parse(read.result.value);
 }
 
+// Presses the left button on one tile, drags to another and lets go, as a mouse would.
+async function dragTiles(client, from, to) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `JSON.stringify([window.tinyTown.tileClientPoint(${from.x}, ${from.y}), window.tinyTown.tileClientPoint(${to.x}, ${to.y})])`,
+    returnByValue: true,
+  });
+  const [start, end] = JSON.parse(read.result.value);
+  await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x, y: start.y, button: 'none', buttons: 0 });
+  await client.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: start.x, y: start.y, button: 'left', buttons: 1, clickCount: 1 });
+  const steps = 4;
+  for (let step = 1; step <= steps; step++) {
+    const x = start.x + (end.x - start.x) * step / steps;
+    const y = start.y + (end.y - start.y) * step / steps;
+    await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', buttons: 1 });
+  }
+  await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: end.x, y: end.y, button: 'left', buttons: 0, clickCount: 1 });
+  await sleep(150);
+}
+
+// Starts the empty town, finds a place beside the road out that the map shows (not under a flyout), and returns the
+// tiles to use: a short road running south from the road out, and a rectangle to zone beside it.
+async function startEmptyTown(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      page.showView('map');
+      const picker = document.querySelector('#town');
+      picker.value = 'empty';
+      picker.dispatchEvent(new Event('change'));
+      await wait(400);
+      page.setSpeed(1);
+      page.zoomBy(2);
+      await wait(200);
+      document.querySelector('.tool[aria-controls="fly-build"]').click();
+      await wait(300);
+      const map = page.app.town.map;
+      const canvas = document.querySelector('#map');
+      const shows = (x, y) => {
+        const point = page.tileClientPoint(x, y);
+        return document.elementFromPoint(point.x, point.y) === canvas;
+      };
+      let found = null;
+      const roadY = map.outside.y;
+      for (let x = map.centre.x; x < map.outside.x - 6 && !found; x++) {
+        if (map.tiles[roadY * map.width + x] !== 1) continue;
+        let clear = true;
+        for (let dy = 1; dy <= 4; dy++) {
+          for (let dx = 0; dx <= 3; dx++) {
+            const index = (roadY + dy) * map.width + x + dx;
+            if (map.tiles[index] !== 0 || !shows(x + dx, roadY + dy)) clear = false;
+          }
+        }
+        if (clear) found = { x, y: roadY };
+      }
+      document.querySelector('#build-leave').click();
+      await wait(200);
+      return JSON.stringify({ town: page.app.town.name || picker.value, found, fund: page.app.town.byId.town.cash });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
+// Build mode on the empty town: enter it (the clock stops), draft three tiles of road south of the road out with the
+// mouse, read the bill, undo and redo, press Build, then leave (the clock runs again).
+async function checkBuildMode(client, place) {
+  const evaluate = async expression => {
+    const result = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    return JSON.parse(result.result.value);
+  };
+  const before = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    document.querySelector('.tool[aria-controls="fly-build"]').click();
+    await new Promise(resolve => setTimeout(resolve, 200));
+    return JSON.stringify({ minute: page.app.town.street.minute, fund: page.app.town.byId.town.cash,
+                            buildMode: page.app.buildMode, flyout: !document.querySelector('#fly-build').hidden });
+  })()`);
+  const x = place.x;
+  const firstY = place.y + 1;
+  const lastY = place.y + 3;
+  await dragTiles(client, { x, y: firstY }, { x, y: lastY });
+  const drafted = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const bill = page.currentBill();
+    const text = document.querySelector('#build-bill').textContent;
+    const items = page.currentDraft().items.length;
+    document.querySelector('#build-undo').click();
+    await wait(100);
+    const afterUndo = page.currentDraft().items.length;
+    document.querySelector('#build-redo').click();
+    await wait(100);
+    const afterRedo = page.currentDraft().items.length;
+    await wait(1500);
+    return JSON.stringify({ items, afterUndo, afterRedo, total: bill.total, rows: bill.rows, canCommit: bill.canCommit,
+                            hasRow: text.includes('Road, 3 tiles') && text.includes('$300'), bad: /undefined|NaN/.test(text),
+                            text: text.slice(0, 300), minute: page.app.town.street.minute,
+                            commitEnabled: !document.querySelector('#build-commit').disabled });
+  })()`);
+  const built = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const town = page.app.town;
+    const fundBefore = town.byId.town.cash;
+    document.querySelector('#build-commit').click();
+    await wait(200);
+    const map = town.map;
+    const roads = [];
+    for (let y = ${firstY}; y <= ${lastY}; y++) roads.push(map.tiles[y * map.width + ${x}] === 1);
+    const fundAfter = town.byId.town.cash;
+    const itemsAfter = page.currentDraft().items.length;
+    const minute = town.street.minute;
+    document.querySelector('#build-leave').click();
+    await wait(1500);
+    return JSON.stringify({ roads, fall: fundBefore - fundAfter, itemsAfter, minuteInBuild: minute,
+                            minuteAfterLeaving: town.street.minute, buildMode: page.app.buildMode,
+                            flyout: !document.querySelector('#fly-build').hidden });
+  })()`);
+  return { before, drafted, built };
+}
+
+// The zone tool: open it, choose commercial, drag a rectangle beside the new road, and read the tiles' zones back.
+async function checkZoneTool(client, place) {
+  await client.send('Runtime.evaluate', {
+    expression: `document.querySelector('.tool[aria-controls="fly-zones"]').click();
+                 document.querySelector('[data-zone="commercial"]').click();`,
+  });
+  await sleep(200);
+  const from = { x: place.x + 1, y: place.y + 1 };
+  const to = { x: place.x + 3, y: place.y + 3 };
+  await dragTiles(client, from, to);
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(() => {
+      const page = window.tinyTown;
+      const zones = [];
+      for (let y = ${from.y}; y <= ${to.y}; y++) {
+        for (let x = ${from.x}; x <= ${to.x}; x++) zones.push(page.zoneAt(page.app.town.map, x, y));
+      }
+      const outside = page.zoneAt(page.app.town.map, ${to.x + 1}, ${to.y});
+      const running = !page.app.buildMode;
+      document.querySelector('.tool[aria-controls="fly-zones"]').click();
+      return JSON.stringify({ zones, outside, running, closed: document.querySelector('#fly-zones').hidden });
+    })()`,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
+// The treasury: opened from the top bar's "Town fund", it shows the fund, road upkeep and the tax rate as a percent.
+async function checkTreasury(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      document.querySelector('#s-fund-box').click();
+      await new Promise(resolve => setTimeout(resolve, 400));
+      const flyout = document.querySelector('#fly-treasury');
+      const text = flyout.textContent;
+      const result = { open: !flyout.hidden, rate: document.querySelector('#tax-rate').value,
+                       upkeep: text.includes('road upkeep a day'), bad: /undefined|NaN/.test(text) };
+      document.querySelector('.tool[aria-controls="fly-treasury"]').click();
+      return JSON.stringify(result);
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
 const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'city-game-exp-chrome-'));
 const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', `--remote-debugging-port=${PORT}`,
   `--user-data-dir=${profileDir}`, 'about:blank'], { stdio: 'ignore' });
@@ -388,6 +560,18 @@ try {
   });
   const speeds = JSON.parse(speedRead.result.value);
   console.log('speeds:', speeds);
+  const empty = await startEmptyTown(client);
+  console.log('empty town:', empty);
+  let building = null;
+  let zoning = null;
+  if (empty.found) {
+    building = await checkBuildMode(client, empty.found);
+    console.log('build mode:', JSON.stringify(building));
+    zoning = await checkZoneTool(client, empty.found);
+    console.log('zone tool:', zoning);
+  }
+  const treasury = await checkTreasury(client);
+  console.log('treasury:', treasury);
   client.close();
   const badTabs = tabs.filter(tab => tab.bad);
   const kindsChecked = new Set(tabs.map(tab => tab.kind));
@@ -429,8 +613,36 @@ try {
   } else if (speeds.labels.join(' ') !== '½× 1× 3× 5× Very fast' || speeds.speed !== 5) {
     console.log('The speed buttons are not time.speeds then Very fast, or 5× did not set the speed.');
     process.exitCode = 1;
+  } else if (!empty.found) {
+    console.log('No clear place beside the empty town’s road out was found on the screen for the build mode check.');
+    process.exitCode = 1;
+  } else if (!building.before.buildMode || !building.before.flyout) {
+    console.log('The Build tool did not open build mode.');
+    process.exitCode = 1;
+  } else if (building.drafted.items !== 3 || building.drafted.total !== 300 || !building.drafted.hasRow
+    || building.drafted.bad || !building.drafted.canCommit || !building.drafted.commitEnabled) {
+    console.log('Dragging a 3-tile road did not show "Road, 3 tiles" and $300 on the bill, ready to build, without undefined or NaN.');
+    process.exitCode = 1;
+  } else if (building.drafted.afterUndo !== 0 || building.drafted.afterRedo !== 3) {
+    console.log('Undo and redo did not change the draft’s item count (the drag is one step: 3 → 0 → 3).');
+    process.exitCode = 1;
+  } else if (building.drafted.minute !== building.before.minute || building.built.minuteInBuild !== building.before.minute) {
+    console.log('The street clock moved while build mode was open.');
+    process.exitCode = 1;
+  } else if (!building.built.roads.every(Boolean) || Math.abs(building.built.fall - 300) > 1e-6 || building.built.itemsAfter !== 0) {
+    console.log('Build did not lay the 3 road tiles, take $300 from the fund and empty the draft.');
+    process.exitCode = 1;
+  } else if (building.built.buildMode || building.built.flyout || !(building.built.minuteAfterLeaving > building.built.minuteInBuild)) {
+    console.log('Leaving build mode did not let the street clock run again.');
+    process.exitCode = 1;
+  } else if (!zoning.zones.every(zone => zone === 'commercial') || zoning.outside !== 'none' || !zoning.running || !zoning.closed) {
+    console.log('The zone tool did not paint the dragged rectangle commercial (and only it), with the town running.');
+    process.exitCode = 1;
+  } else if (!treasury.open || treasury.bad || !treasury.upkeep || treasury.rate !== '0.1') {
+    console.log('The treasury panel did not open from the top bar with the fund, road upkeep and a 0.1% tax rate.');
+    process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}.`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; the treasury shows a ${treasury.rate}% tax rate.`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end
