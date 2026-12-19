@@ -406,7 +406,8 @@ function built(node) {
 }
 
 /**
- * Sets up the debug tool's "Open a business": every kind in the catalogue, at any quality all its lines have recipes for (or the best).
+ * Sets up the debug tool's "Open a business": every kind in the catalogue, at any quality all its lines have recipes
+ * for (or the best).
  *
  * @returns {void}
  */
@@ -726,7 +727,8 @@ export function renderDebugTool() {
 }
 
 /**
- * Enables or disables the buttons that depend on the town: the debug tool's "Open it" needs room for one more business.
+ * Enables or disables the buttons that depend on the town: the debug tool's "Open it" needs room for one more
+ * business.
  *
  * @returns {void}
  */

@@ -419,7 +419,7 @@ export function initRecipeBook() {
   });
 }
 
-// ----- Today's prices (the Town panel): every good, quality by quality ---------------------------------------------------
+// ----- Today's prices (the Town panel): every good, quality by quality -------------------------------------------
 // The cheapest seller in town, and what the town pays to import a unit and gets to export one at the road out.
 
 /**
