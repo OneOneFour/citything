@@ -196,8 +196,10 @@ export function businessProblems(town, business) {
       wanted += line.wanted || 0;
     }
     let text = 'No staff: it has let everyone go, so it makes nothing.';
-    if (wanted > 0) {
-      text = `No staff: none of its ${wanted} job${wanted === 1 ? ' is' : 's are'} filled, so it makes nothing.`;
+    if (wanted === 1) {
+      text = 'No staff: its one job isn’t filled, so it makes nothing.';
+    } else if (wanted > 1) {
+      text = `No staff: none of its ${wanted} jobs are filled, so it makes nothing.`;
     }
     problems.push({ key: 'struggle', icon: problemKind('struggle').icon, text });
   } else if (reviewed >= checkInsInDays(LOSING_FROM_DAYS) && (business.profitEMA || 0) < 0) {
@@ -241,7 +243,10 @@ export function transformerIdleText(town, transformer) {
   if (transformer.lines.length) {
     wage = ` (open at ${money(transformer.lines[0].wage)} a day, paid from the town fund)`;
   }
-  return `Brings no power: none of its ${transformer.jobs} operator job${transformer.jobs === 1 ? ' is' : 's are'} filled yet${wage}.`;
+  if (transformer.jobs === 1) {
+    return `Brings no power: its operator’s job isn’t filled yet${wage}.`;
+  }
+  return `Brings no power: none of its ${transformer.jobs} operators’ jobs are filled yet${wage}.`;
 }
 
 /**
