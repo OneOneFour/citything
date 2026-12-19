@@ -25,9 +25,9 @@ import {
 } from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
 import {
-  checkInsText, daysText, face, facts, goodBadge, goodIcon, goodIconWithMark, goodName, hourText, hoursPerCheckIn,
-  hoursText, link, minutesText, money, nameOf, needBar, percentPrecise, percentText, plural, priceText, qualityChip,
-  qualityName, shareColor, shortNumber, signedMoney, statusLine, tiles, unitsOf, whenText,
+  checkInsText, daysText, face, facts, goodBadge, goodIcon, goodIconWithMark, goodName, homeKindsText, hourText,
+  hoursPerCheckIn, hoursText, link, minutesText, money, nameOf, needBar, percentPrecise, percentText, plural, priceText,
+  qualityChip, qualityName, shareColor, shortNumber, signedMoney, staffCountText, statusLine, tiles, unitsOf, whenText,
 } from './format.js';
 import { isVisible } from './relations.js';
 import { selectById } from './selection.js';
@@ -619,6 +619,21 @@ function townOwnedBlock(business) {
 }
 
 /**
+ * A staff count for a key-number tile: the count big, and the rest (the crew cap, who is being hired or let go) small
+ * under it, so it fits the tile. Its text is the same as the count's.
+ *
+ * @param {string} text - from staffCountText, e.g. "1/2 (3 max) · hiring 1"
+ * @returns {string} the HTML
+ */
+function staffTileText(text) {
+  const firstSpace = text.indexOf(' ');
+  if (firstSpace < 0) {
+    return text;
+  }
+  return `${text.slice(0, firstSpace)} <small>${text.slice(firstSpace + 1)}</small>`;
+}
+
+/**
  * A business's Overview: its why line, key numbers, its status, each line's status, and its decisions. (When the why
  * line already says the business is cut off from the road, the cut-off warning isn't repeated.)
  *
@@ -628,10 +643,13 @@ function townOwnedBlock(business) {
 function businessOverview(business) {
   const town = app.town;
   const [tone, text] = businessStatus(business);
-  const staff = staffOf(town, business).length;
+  let staff = 0;
   let wanted = 0;
+  let crewCap = 0;
   for (const line of business.lines) {
+    staff += staffOf(town, line).length;
     wanted += line.wanted || 0;
+    crewCap += maxWorkersOf(line);
   }
   let cashTone = '';
   if (business.cash < 0) {
@@ -648,7 +666,7 @@ function businessOverview(business) {
   const keyNumbers = tiles([
     [money(business.cash), 'cash', cashTone],
     [signedMoney(business.profitEMA || 0), 'profit a day', profitTone],
-    [`${staff}/${Math.max(staff, wanted)}`, 'staff / wanted'],
+    [staffTileText(staffCountText(staff, wanted, crewCap)), 'staff'],
     [insideCount, 'inside now'],
   ]);
   const statuses = business.lines.map(function (line) {
@@ -795,12 +813,9 @@ function staffBlock(line) {
   if (rows || hiringRows.length) {
     list = `<ul class="wk">${rows}${hiringRows.join('')}</ul>`;
   }
-  let slotsTitle = `${staff.length} of ${crewCap} possible`;
-  if (wanted > staff.length) {
-    slotsTitle += `; hiring ${wanted - staff.length}`;
-  }
+  const staffText = staffCountText(staff.length, line.wanted || 0, crewCap);
   const wage = facts([`Wage ${money(line.wage)} a day · crew cap ${crewCap}`]);
-  return `<div class="staff"><span class="lab">👷 ${roleTitle(line)}</span><span class="slots" title="${slotsTitle}">${slots.join('')}</span><b>${staff.length}/${crewCap}</b></div>${wage}${list}${perWorkerText}`;
+  return `<div class="staff"><span class="lab">👷 ${roleTitle(line)}</span><span class="slots" title="staff ${staffText}">${slots.join('')}</span><b>${staffText}</b></div>${wage}${list}${perWorkerText}`;
 }
 
 /**
@@ -2456,11 +2471,11 @@ function renderHome(home) {
   } else if (home.landlord) {
     landlord = link(home.landlord);
   }
-  const kinds = HOME_TYPES[home.homeType].units.map(unitKind => `${unitKind.count} of ${unitKind.bedrooms} bedroom${unitKind.bedrooms === 1 ? '' : 's'}`);
+  const kinds = homeKindsText(HOME_TYPES[home.homeType]);
   if (home.tenure === 'own') {
-    header += `<p class="sub">${HOME_TYPES[home.homeType].label}: ${kinds.join(' and ')} · lived in by its owner</p>`;
+    header += `<p class="sub">${kinds} · lived in by its owner</p>`;
   } else {
-    header += `<p class="sub">${flatsText(home.cap)}: ${kinds.join(' and ')} · owned by ${landlord}</p>`;
+    header += `<p class="sub">${kinds} · owned by ${landlord}</p>`;
   }
   header += builtLine(home);
   let conditionTone = '';

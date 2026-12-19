@@ -1,8 +1,10 @@
 // Saying why (stage 3b): each reason the cards and the "What the town wants" panel give is true. A business that is
 // cut off says so; one losing money on low sales names the sales and the capacity its averages hold; a closed one gives
-// its closing reason; the town names no zoned land, no work in prospect and nowhere to live when those hold.
+// its closing reason; the town names no zoned land, no work in prospect and nowhere to live when those hold. Counts say
+// what they count (stage 3e): a crew as staff / jobs wanted (crew cap), and homes by their bedrooms.
 //   node tests/why.js
 import * as C from '../src/engine-node.js';
+import { homeKindsText, staffCountText } from '../src/ui/format.js';
 
 let failures = 0;
 
@@ -95,12 +97,31 @@ function checkConsidered() {
   check(seen > 0, 'over 40 days Riverside considers at least one kind that would not pay');
 }
 
+/**
+ * Rule: a crew count says staff / jobs wanted, the crew cap when it is more than the jobs wanted, and who is being
+ * hired or let go; homes are counted by their bedrooms, as flats, or as a house when the type has a single home.
+ *
+ * @returns {void}
+ */
+function checkCounts() {
+  check(staffCountText(1, 1, 3) === '1/1 (3 max)', `a full crew under its cap: ${staffCountText(1, 1, 3)}`);
+  check(staffCountText(1, 2, 3) === '1/2 (3 max) · hiring 1', `while hiring: ${staffCountText(1, 2, 3)}`);
+  check(staffCountText(2, 2, 2) === '2/2', `no "(max)" when the cap is the jobs wanted: ${staffCountText(2, 2, 2)}`);
+  check(staffCountText(2, 1, 3) === '2/1 (3 max) · 1 leaving', `more staff than jobs: ${staffCountText(2, 1, 3)}`);
+  const mixed = { homes: 6, units: [{ count: 4, bedrooms: 2 }, { count: 2, bedrooms: 1 }] };
+  check(homeKindsText(mixed) === '4 two-bedroom flats and 2 one-bedroom flats', `mixed flats: ${homeKindsText(mixed)}`);
+  check(homeKindsText(C.HOME_TYPES.house) === '1 three-bedroom house', `a house: ${homeKindsText(C.HOME_TYPES.house)}`);
+  const big = { homes: 1, units: [{ count: 1, bedrooms: 7 }] };
+  check(homeKindsText(big) === '1 7-bedroom house', `over five bedrooms in digits: ${homeKindsText(big)}`);
+}
+
 checkBusinessWhy();
 checkTownWhy();
 checkConsidered();
+checkCounts();
 
 if (failures) {
   console.log(`${failures} why checks failed`);
   process.exit(1);
 }
-console.log('OK: a business\'s line and the town\'s reasons are true: losses, sales and capacity are its averages, cut off and closed say so, and no zoned land and no work in prospect are named when they hold.');
+console.log('OK: a business\'s line and the town\'s reasons are true: losses, sales and capacity are its averages, cut off and closed say so, and no zoned land and no work in prospect are named when they hold; crews read as 1/1 (3 max) and homes by their bedrooms.');

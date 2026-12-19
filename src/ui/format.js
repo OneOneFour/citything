@@ -572,3 +572,52 @@ export function whenText(round) {
 export function dayNumber(round) {
   return dayOfRound(round) + 1;
 }
+
+/**
+ * A crew count that says what it counts: staff / the jobs it wants filled, with the crew cap when it is more than that,
+ * and who is being hired or let go. "1/1 (3 max)"; while hiring "1/2 (3 max) · hiring 1"; with no "(max)" when the cap
+ * is the jobs wanted, "2/2"; with more staff than jobs (someone about to be let go), "2/1 (3 max) · 1 leaving".
+ *
+ * @param {number} filled - staff now
+ * @param {number} open - the jobs it wants filled (a line's `wanted`)
+ * @param {number} max - the most staff it can take (its crew cap)
+ * @returns {string} the text
+ */
+export function staffCountText(filled, open, max) {
+  let text = `${filled}/${open}`;
+  if (max !== open) {
+    text += ` (${max} max)`;
+  }
+  if (filled < open) {
+    text += ` · hiring ${open - filled}`;
+  } else if (filled > open) {
+    text += ` · ${filled - open} leaving`;
+  }
+  return text;
+}
+
+// bedroom counts said in words, up to five
+const BEDROOM_WORDS = { 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five' };
+
+/**
+ * The kinds of home in a home type, in words: "4 two-bedroom flats and 2 one-bedroom flats", or "1 three-bedroom
+ * house" for a type with a single home (a house, as the developers call it).
+ *
+ * @param {object} homeType - an entry of HOME_TYPES (its file in config/buildings)
+ * @returns {string} the text
+ */
+export function homeKindsText(homeType) {
+  let homeWord = 'flat';
+  if (homeType.homes === 1) {
+    homeWord = 'house';
+  }
+  const parts = homeType.units.map(function (unitKind) {
+    const bedrooms = BEDROOM_WORDS[unitKind.bedrooms] || String(unitKind.bedrooms);
+    let word = homeWord;
+    if (unitKind.count !== 1) {
+      word = plural(homeWord);
+    }
+    return `${unitKind.count} ${bedrooms}-bedroom ${word}`;
+  });
+  return parts.join(' and ');
+}

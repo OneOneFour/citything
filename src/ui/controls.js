@@ -17,7 +17,7 @@ import {
 } from '../engine/index.js';
 import { VERY_FAST, app, streetsRunning } from './state.js';
 import { clockText } from './street-view.js';
-import { hourText, hoursPerCheckIn, money, percentText, priceText, qualityName } from './format.js';
+import { homeKindsText, hourText, hoursPerCheckIn, money, percentText, priceText, qualityName } from './format.js';
 import { isVisible } from './relations.js';
 import { outsideMarketHtml, renderSettings, setHtml } from './panels.js';
 import { selectNode } from './selection.js';
@@ -529,23 +529,6 @@ function fillQualities() {
 }
 
 /**
- * The kinds of unit in a home type, in words: how many of each and their bedrooms.
- *
- * @param {object} homeType - an entry of HOME_TYPES (its file in config/buildings)
- * @returns {string} e.g. '8 of 1 bedroom', or '6 of 1 bedroom and 2 of 2 bedrooms'
- */
-function unitKindsText(homeType) {
-  const parts = homeType.units.map(function (unitKind) {
-    let bedroomsWord = 'bedrooms';
-    if (unitKind.bedrooms === 1) {
-      bedroomsWord = 'bedroom';
-    }
-    return `${unitKind.count} of ${unitKind.bedrooms} ${bedroomsWord}`;
-  });
-  return parts.join(' and ');
-}
-
-/**
  * Sets up the debug tool's "Build homes": a home type and a quality, priced as the building's build cost.
  *
  * @returns {void}
@@ -558,11 +541,7 @@ function initBuildTool() {
     if (key === 'smallFlats') {
       selected = ' selected';
     }
-    let homesWord = 'homes';
-    if (homeType.homes === 1) {
-      homesWord = 'home';
-    }
-    const size = `${homeType.homes} ${homesWord}: ${unitKindsText(homeType)}, ${homeType.footprint[0]}×${homeType.footprint[1]}`;
+    const size = `${homeKindsText(homeType)}, ${homeType.footprint[0]}×${homeType.footprint[1]}`;
     options += `<option value="${key}"${selected}>${homeType.icon} ${homeType.label} (${size})</option>`;
   }
   typeSelect.innerHTML = options;

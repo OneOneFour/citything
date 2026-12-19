@@ -483,10 +483,10 @@ function turnedAwayLocally(town, good, units, key) {
  * Each grid's figures, for the page (the Power overlay and the cards): one entry per power grid that has any building,
  * plus the water network. For each: its key and size in tiles; its buildings, plants and transformers; the most it can
  * supply in a day (plants at full output + transformers' capacity) and what it can supply now; for each plant and
- * transformer, why it supplies what it does (plantRows: crew, output a day, the most a day, price, sold today, whether
- * it went without power or water); its share; today's and
- * yesterday's counts of asks added up (asked, refused, local, imported, ranOut, cantPay, cost); and unit costs (the
- * cheapest local price, the import price for power, the average paid yesterday).
+ * transformer, why it supplies what it does (plantRows: crew, the jobs it wants filled, crew cap, output a day, the
+ * most a day, price, sold today, whether it went without power or water); its share; today's and yesterday's counts
+ * of asks added up (asked, refused, local, imported, ranOut, cantPay, cost); and unit costs (the cheapest local price,
+ * the import price for power, the average paid yesterday).
  *
  * @param {Town} town - the simulation state
  * @returns {Array<object>} the grids, power grids in number order then water
@@ -527,7 +527,8 @@ export function gridReport(town) {
       entry.mostADay += line.profile.maxOutput;
       entry.supplyADay += plantADay(line);
       entry.plantRows.push({
-        id: line.business.id, name: line.business.name, crew: staffCount(town, line), maxCrew: line.profile.maxCrew,
+        id: line.business.id, name: line.business.name, crew: staffCount(town, line), wanted: line.wanted || 0,
+        maxCrew: line.profile.maxCrew,
         aDay: plantADay(line), mostADay: line.profile.maxOutput, price: line.price, soldToday: line.servedToday || 0,
         wentWithout: line.gridShort || null,
       });
@@ -542,11 +543,13 @@ export function gridReport(town) {
     entry.mostADay += transformer.capacity;
     entry.supplyADay += transformerCapacity(town, transformer);
     let crew = 0;
+    let wanted = 0;
     if (transformer.lines.length) {
       crew = staffCount(town, transformer.lines[0]);
+      wanted = transformer.lines[0].wanted || 0;
     }
     entry.plantRows.push({
-      id: transformer.id, name: transformer.name, crew, maxCrew: transformer.jobs || 0,
+      id: transformer.id, name: transformer.name, crew, wanted, maxCrew: transformer.jobs || 0,
       aDay: transformerCapacity(town, transformer), mostADay: transformer.capacity, price: importPrice(town, 'power'),
       soldToday: transformer.usedToday || 0, wentWithout: null,
     });
