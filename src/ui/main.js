@@ -30,7 +30,8 @@ import {
 import { initRecipeBook, renderChart, renderLog, renderRecipes, renderTownPrices } from './panels.js';
 import { isSelectable } from './relations.js';
 import { currentBill, currentDraft, initBuildMode, redo, resetBuildMode, undo } from './build-mode.js';
-import { initZoneTool } from './zone-tool.js';
+import { initZoneTool, renderZoneTool } from './zone-tool.js';
+import { noteZonesPainted } from './zone-reach.js';
 import { initTreasuryPanel, renderTreasuryPanel } from './treasury-panel.js';
 import { chooseOverlay, initOverlays, refreshOverlay } from './overlays.js';
 import { initWantsPanel, renderWantsPanel } from './wants-panel.js';
@@ -123,6 +124,24 @@ function townInProgress() {
 function playerActed() {
   app.townTouched = true;
   refreshPanels();
+}
+
+/**
+ * Paints a rectangle of zones at once, for the smoke test and the browser console (as the zone tool does, so the map's
+ * no-road hatch is worked out again).
+ *
+ * @param {TownMap} map - the town's map
+ * @param {number} x - the column of its top-left tile
+ * @param {number} y - the row of its top-left tile
+ * @param {number} w - tiles across
+ * @param {number} h - tiles down
+ * @param {string} zone - the zone's name, or 'none' to clear
+ * @returns {number} how many tiles changed
+ */
+function paintZoneFromConsole(map, x, y, w, h, zone) {
+  const changed = paintZone(map, x, y, w, h, zone);
+  noteZonesPainted();
+  return changed;
 }
 
 /**
@@ -313,6 +332,7 @@ function refreshPanels() {
   renderDebugTool();
   renderTreasuryPanel();
   renderWantsPanel();
+  renderZoneTool();
   renderAlerts();
   refreshOverlay();
   checkAutosave();
@@ -524,7 +544,7 @@ function start() {
   window.tinyTown = {
     app, anchorRect, selectNode, setSpeed, runReviews, runRound, roundFinished, reviewsLeftInRound, actions, skipStreet,
     drawnPeople, drawnTrucks, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft, currentBill, undo, redo,
-    tileClientPoint, zoneAt, paintZone, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
+    tileClientPoint, zoneAt, paintZone: paintZoneFromConsole, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
     autosaveSettled, continued,
   };
   openFirstTown().then(function () {
