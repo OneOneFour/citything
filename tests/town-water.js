@@ -274,7 +274,28 @@ function checkCountsForMore() {
   check(town.wants.water && /uses about/.test(town.wants.water.why), 'a town using more than it can make wants a private one too');
 }
 
+/**
+ * A town saved and loaded keeps its town water works, the price the player set, and carries on exactly.
+ *
+ * @returns {void}
+ */
+function checkSaved() {
+  const town = C.createTown(5, 'riverside');
+  const spot = C.findLot(town, C.BUSINESS_TYPES.townWater.footprint, undefined, true);
+  check(spot !== null, 'Riverside has a lot beside fresh water and a road for a town water works');
+  C.addTownWater(town, spot.x, spot.y);
+  C.setTownWaterPrice(town, 1.7);
+  C.runRounds(town, 6);
+  const loaded = C.loadTown(C.saveTown(town));
+  check(C.townWaterPrice(loaded) === 1.7 && C.townWaterWorks(loaded).length === 1, 'the loaded town has its town water works and its price');
+  check(C.isTownOwned(C.townWaterWorks(loaded)[0]), 'still owned by the town');
+  C.runRounds(town, 6);
+  C.runRounds(loaded, 6);
+  check(C.fingerprintOf(town) === C.fingerprintOf(loaded), 'and carries on exactly as the town it was saved from');
+}
+
 checkFreshWater();
+checkSaved();
 checkPrivateWaterWorks();
 checkDrafting();
 checkPriceLever();
