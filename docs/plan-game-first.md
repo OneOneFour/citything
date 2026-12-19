@@ -2,7 +2,7 @@
 
 Written 18 December 2026. This is the project's one plan. It is meant to be read on its own, by a person or an AI coding session with no other context. It says what the project is, what state the code is in, what was found wrong with the earlier direction, what to build, how to run the work, and (section 11) what happens to each file of the existing code.
 
-**Status.** Stages 1, 2 and 2b are built and accepted (see each document's hand-off); the rest is not. The plan mixes three kinds of statement, and the appendix "Who decided what" lists which is which:
+**Status.** Stages 1, 2 and 2b are built and accepted, and stage 3 is built (see each document's hand-off); the rest is not. The plan mixes three kinds of statement, and the appendix "Who decided what" lists which is which:
 - **Decided:** the owner chose it on 18 Dec 2026, in their own words or by picking an option.
 - **Design:** the plan author's way of carrying a decision out. The owner has read it but not confirmed it line by line. The larger ones are each a question at the start of the stage that builds them.
 - ***Proposed:*** the plan author's recommendation on something the owner hasn't decided; marked where it appears. (After the owner's answers of 18 Dec, none remain in the plan; the stage documents still have their own questions.)
@@ -14,7 +14,7 @@ Written 18 December 2026. This is the project's one plan. It is meant to be read
 | 1. The round economy | `docs/stages/stage-1-round-economy.md` | built and accepted 18 Dec 2026 |
 | 2. The street day | `docs/stages/stage-2-street-day.md` | built 18 Dec 2026, accepted 19 Dec 2026 |
 | 2b. Real days | `docs/stages/stage-2b-real-days.md` | built 18–19 Dec 2026, accepted 19 Dec 2026 (merged with stage 2) |
-| 3. Build mode and zoning | `docs/stages/stage-3-build-mode-and-zoning.md` | not started |
+| 3. Build mode and zoning | `docs/stages/stage-3-build-mode-and-zoning.md` | built 19 Dec 2026, waiting for the owner's play-test |
 | 4. Traffic lab | `docs/stages/stage-4-traffic-lab.md` | not started |
 | 5. Traffic in town | `docs/stages/stage-5-traffic-in-town.md` | not started |
 | 6. Construction | `docs/stages/stage-6-construction.md` | not started |
