@@ -42,7 +42,7 @@ for (const name in PLANS) {
   if (only && name !== only) {
     continue;
   }
-  const town = C.createTown(seed);
+  const town = C.createTown(seed, 'riverside');
   for (let round = 0; round < ROUNDS; round++) {
     const action = PLANS[name][round];
     if (action) {

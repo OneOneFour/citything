@@ -201,7 +201,7 @@ for (const testCase of COUPLE_CASES) {
 // ----- 4. in a real town: the record names who went without --------------------------------------------------------
 
 {
-  const town = C.createTown(5);
+  const town = C.createTown(5, 'riverside');
   C.runRound(town);
   const couple = C.households(town).find(household => household.members.length === 2);
   const [first, second] = C.membersOf(town, couple);
@@ -244,7 +244,7 @@ for (const testCase of COUPLE_CASES) {
 // ----- 5. attitudes are each person's own --------------------------------------------------------------------------
 
 {
-  const town = C.createTown(9);
+  const town = C.createTown(9, 'riverside');
   C.runRounds(town, 120);
   const couples = C.households(town).filter(household => household.members.length === 2);
   check(couples.length > 3, 'too few couples to compare attitudes');

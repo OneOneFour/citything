@@ -73,7 +73,7 @@ function isWhole(value) {
 
 // a person's own wants, worked out a check-in at a time in a real town, add up to their daily rates
 {
-  const town = C.createTown(13);
+  const town = C.createTown(13, 'riverside');
   C.runRound(town);
   const household = C.households(town).find(candidate => candidate.members.length === 1);
   const rates = C.todaysWants(town, household).map(function (row) {
