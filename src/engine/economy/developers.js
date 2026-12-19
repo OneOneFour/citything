@@ -254,8 +254,9 @@ function settleOne(town, spot) {
 
 /**
  * What is holding the town back, in plain sentences, the most pressing first (stage 3b): no power at all (stage 3c), no
- * zoned land where something is wanted, no newcomers for want of work, jobs open with nowhere to live, people out of
- * work, power or water short (stage 3c), the fund below zero.
+ * zoned land where something is wanted (for a water works, no industrial land beside the river or the lake: stage 3d),
+ * no newcomers for want of work, jobs open with nowhere to live, people out of work, power or water short (stage 3c),
+ * the fund below zero.
  * From the town's state and its last record of wants; an empty list when nothing is.
  *
  * @param {Town} town - the simulation state
