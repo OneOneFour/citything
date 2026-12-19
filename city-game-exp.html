@@ -308,6 +308,7 @@ button.lnk{border:0;background:none;padding:0;color:var(--ink);text-decoration:u
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(62px,1fr));gap:4px 10px;margin:6px 0 8px}
 .tile b{display:block;font:400 1.4rem/1.05 var(--hand);color:var(--ink);font-variant-numeric:tabular-nums}
 .tile > span{font-size:.75rem;color:var(--muted)}
+.tile b small{display:block;font:400 .75rem/1.2 var(--body);color:var(--muted)}
 .tile.bad b{color:var(--bad)} .tile.good b{color:var(--good)}
 .why-line{margin:8px 0 6px;padding:5px 9px;border-radius:6px;font-weight:700;font-size:.95rem;line-height:1.35;background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--text);border-left:4px solid var(--ink)}
 .why-line.bad{background:color-mix(in srgb,var(--bad) 13%,transparent);color:var(--bad);border-left:4px solid var(--bad)}
@@ -8608,6 +8609,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           id: line.business.id,
           name: line.business.name,
           crew: staffCount(town, line),
+          wanted: line.wanted || 0,
           maxCrew: line.profile.maxCrew,
           aDay: plantADay(line),
           mostADay: line.profile.maxOutput,
@@ -8626,13 +8628,16 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       entry.mostADay += transformer.capacity;
       entry.supplyADay += transformerCapacity(town, transformer);
       let crew = 0;
+      let wanted = 0;
       if (transformer.lines.length) {
         crew = staffCount(town, transformer.lines[0]);
+        wanted = transformer.lines[0].wanted || 0;
       }
       entry.plantRows.push({
         id: transformer.id,
         name: transformer.name,
         crew,
+        wanted,
         maxCrew: transformer.jobs || 0,
         aDay: transformerCapacity(town, transformer),
         mostADay: transformer.capacity,
@@ -12168,6 +12173,34 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return `Day ${dayOfRound(round) + 1} ${part}`;
   }
+  function staffCountText(filled, open, max) {
+    let text = `${filled}/${open}`;
+    if (max !== open) {
+      text += ` (${max} max)`;
+    }
+    if (filled < open) {
+      text += ` · hiring ${open - filled}`;
+    } else if (filled > open) {
+      text += ` · ${filled - open} leaving`;
+    }
+    return text;
+  }
+  var BEDROOM_WORDS = { 1: "one", 2: "two", 3: "three", 4: "four", 5: "five" };
+  function homeKindsText(homeType) {
+    let homeWord = "flat";
+    if (homeType.homes === 1) {
+      homeWord = "house";
+    }
+    const parts = homeType.units.map(function(unitKind) {
+      const bedrooms = BEDROOM_WORDS[unitKind.bedrooms] || String(unitKind.bedrooms);
+      let word = homeWord;
+      if (unitKind.count !== 1) {
+        word = plural(homeWord);
+      }
+      return `${unitKind.count} ${bedrooms}-bedroom ${word}`;
+    });
+    return parts.join(" and ");
+  }
 
   // src/ui/canvas-kit.js
   var QUALITY_STYLE = {
@@ -13446,7 +13479,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const isTransformer = isTransformerNode(node);
     let crew = "no staff needed";
     if (row.maxCrew > 0) {
-      crew = `${row.crew} of ${row.maxCrew} ${roleWord(town, row, good)}`;
+      crew = `${roleWord(town, row, good)} ${staffCountText(row.crew, row.wanted, row.maxCrew)}`;
     }
     let tone = "";
     if (row.maxCrew > 0 && row.crew < row.maxCrew) {
@@ -16713,13 +16746,23 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return facts(lines);
   }
+  function staffTileText(text) {
+    const firstSpace = text.indexOf(" ");
+    if (firstSpace < 0) {
+      return text;
+    }
+    return `${text.slice(0, firstSpace)} <small>${text.slice(firstSpace + 1)}</small>`;
+  }
   function businessOverview(business) {
     const town = app.town;
     const [tone, text] = businessStatus(business);
-    const staff = staffOf(town, business).length;
+    let staff = 0;
     let wanted = 0;
+    let crewCap = 0;
     for (const line of business.lines) {
+      staff += staffOf(town, line).length;
       wanted += line.wanted || 0;
+      crewCap += maxWorkersOf(line);
     }
     let cashTone = "";
     if (business.cash < 0) {
@@ -16736,7 +16779,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const keyNumbers = tiles([
       [money(business.cash), "cash", cashTone],
       [signedMoney(business.profitEMA || 0), "profit a day", profitTone],
-      [`${staff}/${Math.max(staff, wanted)}`, "staff / wanted"],
+      [staffTileText(staffCountText(staff, wanted, crewCap)), "staff"],
       [insideCount, "inside now"]
     ]);
     const statuses = business.lines.map(function(line) {
@@ -16845,12 +16888,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (rows || hiringRows.length) {
       list = `<ul class="wk">${rows}${hiringRows.join("")}</ul>`;
     }
-    let slotsTitle = `${staff.length} of ${crewCap} possible`;
-    if (wanted > staff.length) {
-      slotsTitle += `; hiring ${wanted - staff.length}`;
-    }
+    const staffText = staffCountText(staff.length, line.wanted || 0, crewCap);
     const wage = facts([`Wage ${money(line.wage)} a day · crew cap ${crewCap}`]);
-    return `<div class="staff"><span class="lab">👷 ${roleTitle(line)}</span><span class="slots" title="${slotsTitle}">${slots.join("")}</span><b>${staff.length}/${crewCap}</b></div>${wage}${list}${perWorkerText}`;
+    return `<div class="staff"><span class="lab">👷 ${roleTitle(line)}</span><span class="slots" title="staff ${staffText}">${slots.join("")}</span><b>${staffText}</b></div>${wage}${list}${perWorkerText}`;
   }
   function lineVisitors(line) {
     const town = app.town;
@@ -18104,11 +18144,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     } else if (home.landlord) {
       landlord = link(home.landlord);
     }
-    const kinds = HOME_TYPES[home.homeType].units.map((unitKind) => `${unitKind.count} of ${unitKind.bedrooms} bedroom${unitKind.bedrooms === 1 ? "" : "s"}`);
+    const kinds = homeKindsText(HOME_TYPES[home.homeType]);
     if (home.tenure === "own") {
-      header += `<p class="sub">${HOME_TYPES[home.homeType].label}: ${kinds.join(" and ")} · lived in by its owner</p>`;
+      header += `<p class="sub">${kinds} · lived in by its owner</p>`;
     } else {
-      header += `<p class="sub">${flatsText(home.cap)}: ${kinds.join(" and ")} · owned by ${landlord}</p>`;
+      header += `<p class="sub">${kinds} · owned by ${landlord}</p>`;
     }
     header += builtLine(home);
     let conditionTone = "";
@@ -20036,16 +20076,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const stakeDays = SETTINGS.closing.openingStakeDays;
     element2("#open-note").textContent = `Opens with ${stakeDays} days of what it expects to cost to run, from a local investor or an outside company${size}. It goes on the free lot nearest the village centre.`;
   }
-  function unitKindsText(homeType) {
-    const parts = homeType.units.map(function(unitKind) {
-      let bedroomsWord = "bedrooms";
-      if (unitKind.bedrooms === 1) {
-        bedroomsWord = "bedroom";
-      }
-      return `${unitKind.count} of ${unitKind.bedrooms} ${bedroomsWord}`;
-    });
-    return parts.join(" and ");
-  }
   function initBuildTool() {
     const typeSelect = element2("#build-type");
     let options = "";
@@ -20054,11 +20084,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (key === "smallFlats") {
         selected = " selected";
       }
-      let homesWord = "homes";
-      if (homeType.homes === 1) {
-        homesWord = "home";
-      }
-      const size = `${homeType.homes} ${homesWord}: ${unitKindsText(homeType)}, ${homeType.footprint[0]}×${homeType.footprint[1]}`;
+      const size = `${homeKindsText(homeType)}, ${homeType.footprint[0]}×${homeType.footprint[1]}`;
       options += `<option value="${key}"${selected}>${homeType.icon} ${homeType.label} (${size})</option>`;
     }
     typeSelect.innerHTML = options;

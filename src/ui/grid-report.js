@@ -14,7 +14,7 @@
 import {
   CIVIC_TYPES, ROLES, SETTINGS, checkInsPerDay, gridKeyOf, gridMap, gridReport, transformersOn,
 } from '../engine/index.js';
-import { link, plural, priceText, shortNumber } from './format.js';
+import { link, plural, priceText, shortNumber, staffCountText } from './format.js';
 import { transformerIdleText } from './problems.js';
 
 /** How many grid colours the page has (--grid-1 … --grid-6); grid numbers beyond that reuse them in turn. */
@@ -265,7 +265,7 @@ function plantRowHtml(town, row, good) {
   const isTransformer = isTransformerNode(node);
   let crew = 'no staff needed';
   if (row.maxCrew > 0) {
-    crew = `${row.crew} of ${row.maxCrew} ${roleWord(town, row, good)}`;
+    crew = `${roleWord(town, row, good)} ${staffCountText(row.crew, row.wanted, row.maxCrew)}`;
   }
   let tone = '';
   if (row.maxCrew > 0 && row.crew < row.maxCrew) {
