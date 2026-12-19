@@ -66,6 +66,7 @@ export function createTown(seed, townKey) {
   town.index = new TownIndex();
   town.index.byId = town.byId;
   town.travelInbox = {};
+  town.streetInbox = {};
   town.tripTable = newTripTable();
   attachTownFunctions(town);
   town.add({ id: 'world', kind: 'world', name: 'Outside world', emoji: '🌍', x: 0.93, y: 0.5, cash: Infinity });

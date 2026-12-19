@@ -78,8 +78,8 @@ function insidePosition(town, placeId, purpose, stop) {
     centre = { x: building.lot.x + building.lot.w / 2, y: building.lot.y + building.lot.h / 2 };
   }
   return {
-    x: centre.x, y: centre.y, moving: false, place: placeId, from: null, purpose, activity: activityOf(purpose, false),
-    headingX: 0, headingY: 0, stop,
+    x: centre.x, y: centre.y, moving: false, place: placeId, from: null, purpose,
+    activity: activityOf(purpose, false), headingX: 0, headingY: 0, stop,
   };
 }
 
@@ -131,7 +131,8 @@ export function personPosition(town, person, time) {
       const share = (time - stop.setOffAt) / (stop.arriveAt - stop.setOffAt);
       const where = alongRoute(route, share);
       return {
-        x: where.x, y: where.y, moving: true, place: stop.place, from: stop.from, purpose: stop.purpose,
+        x: where.x, y: where.y, moving: true, place: stop.place, from: stop.from,
+        purpose: stop.purpose,
         activity: activityOf(stop.purpose, true), headingX: where.headingX, headingY: where.headingY, stop,
       };
     }

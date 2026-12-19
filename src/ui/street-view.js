@@ -159,6 +159,9 @@ export function stayText(purpose) {
 export function doingText(position, placeText) {
   const purpose = position.purpose;
   if (position.moving) {
+    if (isRoadOut(app.town, position.from)) {
+      return `arriving in town, walking in from the road out to their new home, ${placeText(position.place)}`;
+    }
     if (purpose === 'home') {
       return 'walking home';
     }

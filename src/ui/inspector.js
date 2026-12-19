@@ -20,7 +20,7 @@ import {
   membersOf, outOfWorkCount, productOf, qualityIndex, recipeOf, repairCost, residentOf, residentsOf, staffOf,
   staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth, isMaterial,
   isUtility, lateness, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
-  businessWhy, gridCapacity, gridOf, supplyADay, transformerCapacity, transformers,
+  businessWhy, gridCapacity, gridOf, supplyADay, transformerCapacity, transformers, isRoadOut,
 } from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
 import {
@@ -1542,7 +1542,10 @@ function placeLink(placeId) {
  */
 function stopPurposeText(stop) {
   const words = { work: 'work', lunch: 'lunch', groceries: 'groceries', coffee: 'a coffee', shopping: 'shopping', home: 'home for the night' };
-  const what = words[stop.purpose] || stop.purpose;
+  let what = words[stop.purpose] || stop.purpose;
+  if (isRoadOut(app.town, stop.from)) {
+    what = 'moves in';
+  }
   if (stop.leaveAt == null) {
     return what;
   }
@@ -1572,7 +1575,10 @@ function stopsTable(person) {
     } else if (now >= stop.setOffAt) {
       state = 'now';
     }
-    const walk = `sets off ${clockText(stop.setOffAt)}, a ${minutesText(stop.minutes)} walk`;
+    let walk = `sets off ${clockText(stop.setOffAt)}, a ${minutesText(stop.minutes)} walk`;
+    if (isRoadOut(app.town, stop.from)) {
+      walk = `walks in from the road out at ${clockText(stop.setOffAt)}, ${minutesText(stop.minutes)}`;
+    }
     return `<tr class="${state}"><td class="t" title="${walk}">${clockText(stop.arriveAt)}</td><td>${placeLink(stop.place)}</td><td class="muted">${stopPurposeText(stop)}</td></tr>`;
   }).join('');
   return `<table class="stops">${rows}</table>`;

@@ -219,8 +219,99 @@ function checkGatewayTrucks() {
   check(!C.trucksAt(town, imported.backAt + 1).some(position => position.truck === imported), 'once back it should leave the map');
 }
 
+/**
+ * Rule: someone hired in the middle of the day goes to work at once if their shift has time left, and someone who
+ * loses their job mid-shift walks home: the economy's notice makes traffic work out the rest of their day again.
+ *
+ * @returns {void}
+ */
+function checkHiredMidday() {
+  const town = settledTown();
+  const day = 3;
+  const noon = day * C.MINUTES_PER_DAY + 12 * 60;
+  // a worker whose shift runs well past noon, with a short walk to work
+  const worker = C.people(town).find(function (person) {
+    if (!person.job) return false;
+    const row = town.tripTable.people[person.id];
+    const hours = row && row.work && row.work.hours;
+    return hours && hours[1] * 60 > 12 * 60 + 120 &&
+      C.travelMinutes(town, row.home, row.work.place, C.SETTINGS.traffic.walkKmPerHour) < 60;
+  });
+  if (!worker) {
+    check(false, 'Riverside should have a worker whose shift runs past 2 pm with a short walk');
+    return;
+  }
+  const household = town.byId[worker.household];
+  const job = worker.job;
+  // out of work at midnight: no walk to work today
+  worker.job = null;
+  C.updateHomeAndWork(town, household);
+  C.stepTraffic(town, day * C.MINUTES_PER_DAY);
+  check(!C.stopsToday(town, worker.id).some(stop => stop.purpose === 'work'), 'out of work, they shouldn\'t walk to work');
+  // hired at noon
+  worker.job = job;
+  C.updateHomeAndWork(town, household);
+  C.stepTraffic(town, noon);
+  const toWork = C.stopsToday(town, worker.id).find(stop => stop.purpose === 'work');
+  check(Boolean(toWork) && toWork.setOffAt >= noon && toWork.setOffAt < noon + 60,
+    'hired at noon, they should set off for work within the hour');
+  // and let go at 2 pm, while at work
+  const two = noon + 120;
+  for (let minute = noon + 1; minute <= two; minute++) {
+    C.stepTraffic(town, minute);
+  }
+  worker.job = null;
+  C.updateHomeAndWork(town, household);
+  C.stepTraffic(town, two);
+  const stops = C.stopsToday(town, worker.id);
+  const after = stops.filter(stop => stop.setOffAt >= two);
+  check(after.length > 0 && after[0].purpose === 'home' && after[0].setOffAt < two + 2,
+    'let go at 2 pm, they should walk home at once');
+  check(!after.some(stop => stop.purpose === 'work'), 'and not walk back to work');
+  console.log(`hired at noon: ${worker.name} sets off for work at ${(toWork.setOffAt % 1440 / 60).toFixed(2)} h`);
+}
+
+/**
+ * Rule: a newcomer walks in from the road out to their new home when they arrive, as a walker on the map; the walk's
+ * travel message leaves their household's figures as they were.
+ *
+ * @returns {void}
+ */
+function checkNewcomerWalksIn() {
+  const town = settledTown();
+  const day = 3;
+  const ten = day * C.MINUTES_PER_DAY + 10 * 60;
+  C.stepTraffic(town, day * C.MINUTES_PER_DAY);
+  const household = C.households(town)[0];
+  const person = town.byId[household.members[0]];
+  // as though they had just arrived: no stops today, and their row is new
+  delete C.trafficOf(town).stops[person.id];
+  C.removePeopleRows(town, household);
+  C.writePeopleRows(town, household, []);
+  C.stepTraffic(town, ten);
+  const first = C.stopsToday(town, person.id)[0];
+  check(Boolean(first) && C.isRoadOut(town, first.from) && first.place === household.home,
+    'a newcomer\'s first stop should be the walk in from the road out to their home');
+  if (!first) return;
+  const halfway = C.personPosition(town, person, (first.setOffAt + first.arriveAt) / 2);
+  check(halfway.moving && C.isRoadOut(town, halfway.from), 'halfway there, they should be walking in, on the map');
+  const before = JSON.stringify(household.tripMinutes || {});
+  for (let minute = ten + 1; minute <= Math.ceil(first.arriveAt) + 1; minute++) {
+    for (const message of C.stepTraffic(town, minute)) {
+      if (message.who === person.id && C.isRoadOut(town, message.from)) {
+        C.sendTravelMessage(town, household.id, message);
+      }
+    }
+  }
+  C.foldTravelMessages(town, household);
+  check(JSON.stringify(household.tripMinutes || {}) === before, 'the walk in should leave the household\'s trip figures as they were');
+  console.log(`newcomer: ${person.name} walks in from the road out in ${first.minutes.toFixed(0)} minutes`);
+}
+
 checkHomeAtEnd();
 checkOnTheRoad();
+checkHiredMidday();
+checkNewcomerWalksIn();
 checkMessageMinutes();
 checkInboxes();
 checkTruckCounts();
@@ -232,4 +323,5 @@ if (failures) {
 }
 console.log(`OK: ${checks} mover checks: everyone walks their stops on the road and is home at the end of the day; ` +
   'each arrival writes a message with free-flow minutes to the right inbox; trucks come one per truckload, at least one ' +
-  'a pair, and enter and leave by the gateway.');
+  'a pair, and enter and leave by the gateway; someone hired at noon goes to work at once, someone let go walks ' +
+  'home, and a newcomer walks in from the road out.');

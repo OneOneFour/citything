@@ -15,7 +15,7 @@
 
 import { BEHAVIOUR, BUSINESS_TYPES, SETTINGS } from '../core/config.js';
 import { hashText } from '../core/util.js';
-import { travelMinutes } from '../world/roadgraph.js';
+import { OUTSIDE_PLACE, travelMinutes } from '../world/roadgraph.js';
 
 // a street day, in street minutes
 const DAY_MINUTES = 1440;
@@ -177,6 +177,15 @@ function momentIn(range, key) {
 }
 
 /**
+ * Where and when someone's day (or the rest of it) starts, and the visits they've already made today.
+ *
+ * @typedef {object} DayStart
+ * @property {string} place - where they are (a building's id)
+ * @property {number} minute - from when they're free, in street minutes from the start of the day
+ * @property {Object<string, number>} done - visits already made today, by 'place|purpose'
+ */
+
+/**
  * A person's stops for one street day (see the top of this file).
  *
  * @param {Town} town - the simulation state
@@ -189,24 +198,79 @@ export function planStreetDay(town, personId, day) {
   if (!row || !town.byId[row.home]) {
     return [];
   }
+  return planRestOfDay(town, personId, day, { place: row.home, minute: 0, done: {} });
+}
+
+/**
+ * A person's stops for the rest of a street day, from where they are and when they're free: to work if they have a
+ * job whose shift isn't over, the day's visits they haven't made yet, and home at the end.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} personId - the person
+ * @param {number} day - the street day
+ * @param {DayStart} start - where and when they start, and what they've done today
+ * @returns {Array<Stop>} their stops in order (empty if they stay where they are, at home)
+ */
+export function planRestOfDay(town, personId, day, start) {
+  const row = town.tripTable.people[personId];
+  if (!row || !town.byId[row.home] || !town.byId[start.place]) {
+    return [];
+  }
   const home = row.home;
-  // the visits happening today, one entry a trip, in a fixed order
+  // the visits still to happen today, one entry a trip, in a fixed order
   const trips = [];
   for (const visit of row.visits) {
     if (!town.byId[visit.place]) continue;
-    const count = visitsToday(personId, day, visit);
+    const count = visitsToday(personId, day, visit) - (start.done[visit.place + '|' + visit.purpose] || 0);
     for (let n = 0; n < count; n++) {
       trips.push({ place: visit.place, purpose: visit.purpose, n });
     }
   }
   let commute = null;
   if (row.work && town.byId[row.work.place]) {
-    commute = walk(town, home, row.work.place);
+    commute = walk(town, start.place, row.work.place);
   }
   if (commute !== null) {
-    return workerDay(town, personId, day, row, trips, commute);
+    const close = (row.work.hours || DEFAULT_HOURS)[1] * 60;
+    const setOffAt = Math.max(start.minute, workSetOff(row, commute));
+    if (setOffAt + commute < close) {
+      return workerDay(town, personId, day, row, trips, commute, start);
+    }
   }
-  return dayOff(town, personId, day, home, trips);
+  return dayOff(town, personId, day, home, trips, start);
+}
+
+/**
+ * When a worker sets off for work on an ordinary day: to arrive work.arriveEarlyMinutes before their line opens (and
+ * not before midnight).
+ *
+ * @param {object} row - their trip table row
+ * @param {number} commute - minutes to work
+ * @returns {number} street minutes from the start of the day
+ */
+function workSetOff(row, commute) {
+  const open = (row.work.hours || DEFAULT_HOURS)[0] * 60;
+  return Math.max(0, open - BEHAVIOUR.work.arriveEarlyMinutes - commute);
+}
+
+/**
+ * A newcomer's walk in from the road out to their new home, setting off now: an ordinary walk home that starts at the
+ * road out (its travel message changes nothing, as the economy's figures are the minutes from home).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} home - their home's id
+ * @param {number} minute - when they set off, in street minutes from the start of the day
+ * @returns {Stop|null} the stop, or null if no road reaches the home
+ */
+export function arrivalStop(town, home, minute) {
+  const minutes = walk(town, OUTSIDE_PLACE, home);
+  if (minutes === null) {
+    return null;
+  }
+  return {
+    from: OUTSIDE_PLACE, place: home, purpose: HOME_PURPOSE, setOffAt: minute, arriveAt: minute + minutes,
+    leaveAt: null, minutes,
+  };
 }
 
 /**
@@ -217,20 +281,21 @@ export function planStreetDay(town, personId, day) {
  * @param {number} day - the street day
  * @param {object} row - their trip table row
  * @param {Array<{place: string, purpose: string, n: number}>} trips - today's visits
- * @param {number} commute - minutes from home to work
+ * @param {number} commute - minutes from where they start to work
+ * @param {DayStart} start - where and when they start
  * @returns {Array<Stop>} their stops
  */
-function workerDay(town, personId, day, row, trips, commute) {
+function workerDay(town, personId, day, row, trips, commute, start) {
   const home = row.home;
   const work = row.work.place;
   const hours = row.work.hours || DEFAULT_HOURS;
   const open = hours[0] * 60;
   const close = hours[1] * 60;
-  const arriveAt = open - BEHAVIOUR.work.arriveEarlyMinutes;
   const stops = [];
+  const setOffAt = Math.max(start.minute, workSetOff(row, commute));
   let workStop = {
-    from: home, place: work, purpose: WORK_PURPOSE, setOffAt: Math.max(0, arriveAt - commute),
-    arriveAt: Math.max(0, arriveAt - commute) + commute, leaveAt: close, minutes: commute,
+    from: start.place, place: work, purpose: WORK_PURPOSE, setOffAt, arriveAt: setOffAt + commute, leaveAt: close,
+    minutes: commute,
   };
   stops.push(workStop);
 
@@ -287,17 +352,18 @@ function workerDay(town, personId, day, row, trips, commute) {
 }
 
 /**
- * The day of someone not working: each visit a round trip from home, in its activity's window, in the order of the
- * windows, each starting after they're back from the last.
+ * The day of someone not working: home first if they're somewhere else, then each visit a round trip from home, in
+ * its activity's window, in the order of the windows, each starting after they're back from the last.
  *
  * @param {Town} town - the simulation state
  * @param {string} personId - the person
  * @param {number} day - the street day
  * @param {string} home - their home's id
  * @param {Array<{place: string, purpose: string, n: number}>} trips - today's visits
+ * @param {DayStart} start - where and when they start
  * @returns {Array<Stop>} their stops
  */
-function dayOff(town, personId, day, home, trips) {
+function dayOff(town, personId, day, home, trips, start) {
   const placed = trips.map(trip => ({ trip, window: activityWindow(town, trip.purpose, trip.place) }));
   placed.sort(function (a, b) {
     if (a.window.from !== b.window.from) {
@@ -306,7 +372,18 @@ function dayOff(town, personId, day, home, trips) {
     return 0;
   });
   const stops = [];
-  let freeFrom = 0;
+  let freeFrom = start.minute;
+  if (start.place !== home) {
+    const back = walk(town, start.place, home);
+    if (back === null) {
+      return stops;
+    }
+    stops.push({
+      from: start.place, place: home, purpose: HOME_PURPOSE, setOffAt: start.minute, arriveAt: start.minute + back,
+      leaveAt: null, minutes: back,
+    });
+    freeFrom = start.minute + back;
+  }
   for (const entry of placed) {
     const trip = entry.trip;
     const there = walk(town, home, trip.place);

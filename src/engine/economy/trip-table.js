@@ -7,6 +7,12 @@
 // review writes its freight rows after buying its inputs (its deliveries in) and exporting (its exports out), each a
 // day's worth averaged over its last few days.
 // Leaving town and closing remove the rows.
+//
+// The street plans each person's day once, at midnight, from their row. So that a change can't wait for the next day,
+// a row whose home or work changes (a new job, a lost job, a move) or that is new (someone just arrived) leaves a
+// notice for traffic in town.streetInbox, by person id: 'arrived' for a newcomer, 'changed' otherwise. Traffic
+// re-plans the rest of that person's day when it reads the notice (traffic/trips.js). A change to visits alone leaves
+// no notice: the next day's plan has it.
 
 import { BEHAVIOUR, SETTINGS } from '../core/config.js';
 import { averagingCheckIns, movingAverage } from '../core/ledger.js';
@@ -19,6 +25,58 @@ import { dayShare } from '../core/time.js';
  */
 export function newTripTable() {
   return { people: {}, freight: {} };
+}
+
+/**
+ * A row's work, from a person's job: the place, the line and its hours, or null without a job.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Person} person - the person
+ * @returns {{place: string, line: string, hours: Array<number>|null}|null} the work
+ */
+function workOf(town, person) {
+  if (!person.job) {
+    return null;
+  }
+  const line = town.byId[person.job];
+  return { place: line.business.id, line: line.id, hours: line.profile.hours || null };
+}
+
+/**
+ * Whether two rows send someone to the same home and the same work.
+ *
+ * @param {object|undefined} before - the row before (undefined if there was none)
+ * @param {string} home - the home now
+ * @param {object|null} work - the work now
+ * @returns {boolean} true if nothing about home or work changed
+ */
+function sameHomeAndWork(before, home, work) {
+  if (!before || before.home !== home) {
+    return false;
+  }
+  if (before.work === null || work === null) {
+    return before.work === work;
+  }
+  return before.work.line === work.line && before.work.place === work.place;
+}
+
+/**
+ * Leaves a notice for traffic that a person's home or work changed, or that they just arrived (see the top of this
+ * file). An 'arrived' notice stays 'arrived' if the row changes again before traffic reads it.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} personId - the person
+ * @param {string} what - 'arrived' or 'changed'
+ * @returns {void}
+ */
+function noticeForStreet(town, personId, what) {
+  if (!town.streetInbox) {
+    town.streetInbox = {};
+  }
+  if (town.streetInbox[personId] === 'arrived') {
+    return;
+  }
+  town.streetInbox[personId] = what;
 }
 
 /**
@@ -56,11 +114,7 @@ export function writePeopleRows(town, household, purchases) {
   const firstMember = household.members[0];
   for (const personId of household.members) {
     const person = town.byId[personId];
-    let work = null;
-    if (person.job) {
-      const line = town.byId[person.job];
-      work = { place: line.business.id, line: line.id, hours: line.profile.hours || null };
-    }
+    const work = workOf(town, person);
     const visits = [];
     for (const purchase of purchases) {
       const purpose = purposeOfGood(purchase.good);
@@ -83,13 +137,20 @@ export function writePeopleRows(town, household, purchases) {
         visits.push({ place, purpose, perDay: count });
       }
     }
+    const before = town.tripTable.people[personId];
+    if (!before) {
+      noticeForStreet(town, personId, 'arrived');
+    } else if (!sameHomeAndWork(before, household.home, work)) {
+      noticeForStreet(town, personId, 'changed');
+    }
     town.tripTable.people[personId] = { home: household.home, work, visits };
   }
 }
 
 /**
  * Keeps a household's rows up to date with where its people live and work, between the day's writes of their visits
- * (a move or a new job shows in the next street day's plans). People without a row yet are left for writePeopleRows.
+ * (a move or a new job leaves a notice for traffic, which re-plans the rest of their day). People without a row yet are
+ * left for writePeopleRows.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household, after its review's decisions
@@ -102,12 +163,12 @@ export function updateHomeAndWork(town, household) {
       continue;
     }
     const person = town.byId[personId];
-    row.home = household.home;
-    row.work = null;
-    if (person.job) {
-      const line = town.byId[person.job];
-      row.work = { place: line.business.id, line: line.id, hours: line.profile.hours || null };
+    const work = workOf(town, person);
+    if (!sameHomeAndWork(row, household.home, work)) {
+      noticeForStreet(town, personId, 'changed');
     }
+    row.home = household.home;
+    row.work = work;
   }
 }
 
@@ -121,6 +182,9 @@ export function updateHomeAndWork(town, household) {
 export function removePeopleRows(town, household) {
   for (const personId of household.members) {
     delete town.tripTable.people[personId];
+    if (town.streetInbox) {
+      delete town.streetInbox[personId];
+    }
   }
 }
 
