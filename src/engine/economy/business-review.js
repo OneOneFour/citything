@@ -1,6 +1,7 @@
 // business-review.js: A business's review, at each check-in (a round: round.js). In order:
 //   1. close the books on the check-in just ended: power and water billed, what the town left unsold exported (if
-//      exporting pays and the gateway's trucks have room), stocks kept within their caps, and the check-in folded into
+//      exporting pays and the gateway's trucks have room; a service's allowance only at the day's end), stocks kept
+//      within their caps overnight (at the day's end), and the check-in folded into
 //      the averages, per day (inputs bought and not yet used count as stock, not as a cost); a day's tallies become
 //      yesterday's (line.lastRound) when its last check-in is folded;
 //   2. set each line's price and wage (one rule each);
@@ -49,7 +50,7 @@ export function reviewBusiness(town, business) {
   if (business.reviewed) {
     billMeters(town, business);
     for (const line of business.lines) {
-      for (const shipment of exportLeftover(town, line)) {
+      for (const shipment of exportLeftover(town, line, endOfDay)) {
         shipments.push(shipment);
       }
       // a service's allowance left unsold is lost only when the day ends
@@ -58,7 +59,10 @@ export function reviewBusiness(town, business) {
         line.unsoldT = line.onSale || 0;
       }
       line.onSale = 0;
-      trimStocks(town, line);
+      // storage caps are what it keeps overnight: through the day it holds what it bought for the day
+      if (endOfDay) {
+        trimStocks(town, line);
+      }
     }
     updateAverages(town, business);
     for (const line of business.lines) {

@@ -8,6 +8,7 @@
 
 import { BUSINESS_TYPES, HOME_TYPES, SETTINGS } from './core/config.js';
 import { runningCostPerDay } from './economy/business.js';
+import { writePeopleRows } from './economy/trip-table.js';
 import { createTown, newBusiness, newHome, newHousehold, openingPrice } from './town.js';
 import { placeBuilding } from './world/space.js';
 import { unitCost } from './economy/pricing.js';
@@ -223,5 +224,9 @@ export function createSyntheticTown(seed, people) {
     home.priceLogged = home.price;
   }
   updateUtilityPrices(town);
+  // everyone's home and work in the trip table from the start (as in createTown)
+  for (const household of town.nodes.filter(node => node.kind === 'household')) {
+    writePeopleRows(town, household, []);
+  }
   return town;
 }

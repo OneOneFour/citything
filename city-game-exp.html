@@ -3112,9 +3112,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     line.exportPays = pays;
     line.exportInputs = inputs;
   }
-  function exportLeftover(town, line) {
+  function exportLeftover(town, line, endOfDay) {
     const good = productOf(line);
     if (!isExporter(line)) {
+      return [];
+    }
+    if (!isStorable(good) && !endOfDay) {
       return [];
     }
     noteExportPays(town, line);
@@ -6396,6 +6399,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       home.price = price;
     }
     updateUtilityPrices(town);
+    for (const household of startingHouseholds) {
+      writePeopleRows(town, household, []);
+    }
     log(town, townConfig.welcome || "Welcome to town.");
     return town;
   }
@@ -7720,7 +7726,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (business.reviewed) {
       billMeters(town, business);
       for (const line of business.lines) {
-        for (const shipment of exportLeftover(town, line)) {
+        for (const shipment of exportLeftover(town, line, endOfDay)) {
           shipments.push(shipment);
         }
         line.unsoldT = 0;
@@ -7728,7 +7734,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           line.unsoldT = line.onSale || 0;
         }
         line.onSale = 0;
-        trimStocks(town, line);
+        if (endOfDay) {
+          trimStocks(town, line);
+        }
       }
       updateAverages(town, business);
       for (const line of business.lines) {
@@ -8820,6 +8828,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       home.priceLogged = home.price;
     }
     updateUtilityPrices(town);
+    for (const household of town.nodes.filter((node) => node.kind === "household")) {
+      writePeopleRows(town, household, []);
+    }
     return town;
   }
 
@@ -14277,7 +14288,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function useTown(town) {
     app.town = town;
-    runRound(app.town);
     loop.minutesOwed = 0;
     app.streetTime = streetOf(app.town).minute;
     loop.lastDrawnTime = app.streetTime;

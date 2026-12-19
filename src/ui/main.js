@@ -82,16 +82,14 @@ function loadSyntheticTown(size) {
 }
 
 /**
- * Makes a town the one on the page: runs its first check-in at once (06:00 to 12:00 of day 1, headless: so every card
- * has figures to show and everyone has trips to make today), and resets the views, the selection and the following.
- * The clock then starts at 12:00.
+ * Makes a town the one on the page, its clock at 06:00 of day 1 (the starting town's workers already have their
+ * commutes in the trip table), and resets the views, the selection and the following.
  *
  * @param {Town} town - the new town
  * @returns {void}
  */
 function useTown(town) {
   app.town = town;
-  runRound(app.town);
   loop.minutesOwed = 0;
   app.streetTime = streetOf(app.town).minute;
   loop.lastDrawnTime = app.streetTime;

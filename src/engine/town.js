@@ -20,7 +20,7 @@ import {
 import { resetFlows } from './core/ledger.js';
 import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space.js';
 import { estimateCost, unitCost } from './economy/pricing.js';
-import { newTripTable } from './economy/trip-table.js';
+import { newTripTable, writePeopleRows } from './economy/trip-table.js';
 import { travelMinutes } from './world/roadgraph.js';
 import { checkInsPerDay, firstRound } from './core/time.js';
 
@@ -197,6 +197,11 @@ export function createTown(seed, townKey) {
     home.price = price;
   }
   updateUtilityPrices(town);
+  // everyone's home and work in the trip table from the start, so the first street day has its commutes (the day's
+  // visits come once households have shopped)
+  for (const household of startingHouseholds) {
+    writePeopleRows(town, household, []);
+  }
   log(town, townConfig.welcome || 'Welcome to town.');
   return town;
 }

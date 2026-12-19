@@ -1027,17 +1027,21 @@ export function noteExportPays(town, line) {
 
 /**
  * At a line's review, what the town left unsold goes abroad, if the line can export and exporting pays: a storable
- * good's stock, as many as the gateway's trucks have room for this round (the exporter pays local haulage to the
- * gateway); a utility's unsold units through the network (made now, using their inputs, as far as they go). The rest
- * stays in stock.
+ * good's stock, as many as the gateway's trucks have room for today (the exporter pays local haulage to the gateway);
+ * a utility's unsold units through the network (made now, using their inputs, as far as they go), but only when the
+ * day is over, since until then the town can still buy what's left of the day's allowance. The rest stays in stock.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the line
+ * @param {boolean} endOfDay - whether the check-in just ended was the day's last
  * @returns {Array<{from: string, to: string, good: string, units: number}>} what went out
  */
-export function exportLeftover(town, line) {
+export function exportLeftover(town, line, endOfDay) {
   const good = productOf(line);
   if (!isExporter(line)) {
+    return [];
+  }
+  if (!isStorable(good) && !endOfDay) {
     return [];
   }
   noteExportPays(town, line);
