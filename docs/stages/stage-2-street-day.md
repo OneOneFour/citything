@@ -167,3 +167,7 @@ Stage 1 was accepted at the same time, and `stage-2` was branched from `game-fir
 8. **Scale:** Debug tool → load a 5,000-person synthetic town, and read the frame rate at 1× and 3×; try 20,000 at 1×.
 9. **The Economy graph tab:** dots now move along the edges, one per truck trip.
 10. Without the page: `node tests/big-town.js` for the speed figures; `node tests/street.js` for headless = street.
+
+### Accepted (owner, 19 Dec 2026)
+
+Accepted together with stage 2b (real days), which changed how the economy's time relates to the street day; both were merged into `game-first` from `stage-2`. The worker's name on a business card now opens the person's card (owner's play-test).

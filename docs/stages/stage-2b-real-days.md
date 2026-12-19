@@ -363,3 +363,7 @@ This stage is on branch `stage-2b`, in its own folder, so `stage-2` stays playab
 
   The fingerprint baseline was reset for the first of these.
 - **Changing `timeAcceleration`** changes how long trips take in clock time. Four travel settings are tuned to today's 10 and would want rescaling with it (the `time` section's comment names them).
+
+### Accepted (owner, 19 Dec 2026)
+
+Accepted, with the 5× speed and the `time` section added after the hand-off. Merged into `stage-2`, then with stage 2 into `game-first`. The `stage-2b` worktree and branch were removed. Found while merging: the worktree's `node_modules` link had been committed, which replaced the main checkout's packages on the merge; the link is untracked again, `.gitignore` ignores `node_modules` as a link too, and the packages were reinstalled with `npm ci`.
