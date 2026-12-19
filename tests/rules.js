@@ -191,6 +191,37 @@ function checkSoldOutSendsToNext() {
 }
 
 /**
+ * Rule (rents, stage 3b): a full home with people waiting raises its rent only while no rented home of its quality is
+ * free in town; with one free, the waiting list doesn't count.
+ *
+ * @returns {void}
+ */
+function checkWaitingListRule() {
+  const town = settledTown();
+  const home = C.rentals(town).find(each => C.freeHomes(town).every(free => free.quality !== each.quality)) || C.rentals(town)[0];
+  home.capEMA = 8;
+  home.servedEMA = 8;
+  home.unmetEMA = 5;
+  const priceBefore = home.price;
+  const sameQualityFree = C.freeHomes(town).some(free => free.quality === home.quality);
+  C.setPrice(town, home);
+  if (sameQualityFree) {
+    check(home.price <= priceBefore + 1e-9, 'a waiting list doesn\'t raise the rent while a home of its quality is free');
+  } else {
+    check(home.price > priceBefore, 'a full home with people waiting, and none of its quality free, raises its rent');
+  }
+  // now free one of its quality: the same waiting list no longer raises the rent
+  const other = C.rentals(town).find(each => each !== home && each.quality === home.quality && C.residentsOf(town, each).length);
+  if (other) {
+    for (const household of C.residentsOf(town, other)) C.leaveTown(town, household, 'for the test', 'for the test');
+    home.unmetEMA = 5;
+    const priceNow = home.price;
+    C.setPrice(town, home);
+    check(home.price <= priceNow + 1e-9, 'with a home of its quality free, the waiting list no longer raises the rent');
+  }
+}
+
+/**
  * Rule (homes): an owner who can pay the upkeep keeps the condition; one who can't lets it fall by decayPerRound; an
  * outside owner spends only what the building has earned; an owner with the cash repairs below the threshold.
  *
@@ -363,6 +394,7 @@ checkPartUnitsCarryOver();
 checkClosingRule();
 checkSoldOutSendsToNext();
 checkHomeRules();
+checkWaitingListRule();
 checkNewcomerRule();
 checkExportRule();
 checkStockTarget();

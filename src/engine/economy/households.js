@@ -471,6 +471,14 @@ export function valueForMoney(town, place) {
  * @returns {Household|null} the newcomer, if one came
  */
 export function arrivals(town) {
+  // jobs open and every rented home full: landlords see it as fullHomesUnmet nights a day of unmet demand, this pass's
+  // share of it, once a pass however many newcomers would have tried (stage 3b: it was added in full at every try)
+  if (vacancies(town).length && !freeHomes(town).length) {
+    const share = dayShare() / SETTINGS.time.buildPassesPerCheckIn;
+    for (const rental of rentals(town)) {
+      rental.unmetT = (rental.unmetT || 0) + SETTINGS.migration.fullHomesUnmet * share;
+    }
+  }
   let last = null;
   for (let tries = 0; tries < SETTINGS.migration.mostPerPass; tries++) {
     const newcomer = arriveOne(town);
@@ -496,9 +504,6 @@ function arriveOne(town) {
   }
   const emptyHomes = freeHomes(town);
   if (!emptyHomes.length) {
-    for (const rental of rentals(town)) {
-      rental.unmetT = (rental.unmetT || 0) + migration.fullHomesUnmet;
-    }
     return null;
   }
   let jobCount = 0;

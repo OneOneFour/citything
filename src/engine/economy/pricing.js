@@ -10,7 +10,7 @@ import {
 } from '../core/config.js';
 import { SHOP_GOODS, STAPLE_GOODS } from './needs.js';
 import { exportPrice, importPrice } from './market.js';
-import { decide, households, inputPrice, isUtility, linesMaking, rentals, staffOf } from '../core/queries.js';
+import { decide, freeHomes, households, inputPrice, isUtility, linesMaking, rentals, staffOf } from '../core/queries.js';
 import { bestMaterial, labourCostAtFullEfficiency, materialSources, otherInputsPerUnit } from './production.js';
 import { moneyValueToday, mustMeetAmounts, planShopping, shopOptions } from './shopping.js';
 import { propertyTaxPerDay } from './treasury.js';
@@ -145,7 +145,10 @@ export function setPrice(town, seller) {
 
   let next;
   let why;
-  if (util !== null && seller.unmetEMA > pricing.soldOutAbove * seller.capEMA) {
+  // a home's waiting list raises its rent only while no rented home of its quality stands empty in town (those waiting
+  // would move there instead): empty homes keep rents down (stage 3b)
+  const waitingCounts = seller.kind !== 'residence' || !freeRentalAtQuality(town, seller.quality);
+  if (util !== null && seller.unmetEMA > pricing.soldOutAbove * seller.capEMA && waitingCounts) {
     next = seller.price * (1 + step);
     if (seller.kind === 'residence') {
       why = `Full, with people wanting to move in, so raising the rent`;
@@ -189,6 +192,22 @@ export function setPrice(town, seller) {
 
 // --- estimates for a business that doesn't exist yet: each of its lines' cost and price at a quality, with a given
 // number of staff at 100% speed, and what each line would sell
+
+/**
+ * Whether a rented home of a quality has room for another household somewhere in town (it stops at the first).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} quality - the home quality, e.g. 'standard'
+ * @returns {boolean} true if one is free
+ */
+function freeRentalAtQuality(town, quality) {
+  for (const home of freeHomes(town)) {
+    if (home.quality === quality) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * What a production line that doesn't exist yet would pay per unit, and charge, at a quality: staff at a newcomer's
