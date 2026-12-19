@@ -137,7 +137,7 @@ export function renderWantsPanel() {
   }
   const town = app.town;
   if (!town.wants) {
-    setHtml(element('#wants-body'), '<p class="facts">The town takes stock every six hours on the clock; what it wants shows after the first time.</p>');
+    setHtml(element('#wants-body'), '<p class="facts">The town looks at what to build every hour on the clock; what it wants shows after the first time.</p>');
     return;
   }
   const heldBack = holdingBackHtml(town);
