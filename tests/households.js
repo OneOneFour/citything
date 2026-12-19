@@ -68,8 +68,9 @@ function checkJobChangeBetweenReviews() {
   const worker = C.people(town).find(person => person.job);
   const household = town.byId[worker.household];
   const oldLine = town.byId[worker.job];
-  // a line making money, which wants one more worker, so nothing else moves the worker on
-  const newLine = C.productionLines(town).find(line => line.open && line.business !== oldLine.business && line.profitEMA > 0);
+  // a line making good money (more than a wage a day), which wants one more worker, so nothing else moves the worker on
+  const newLine = C.productionLines(town).find(line => line.open && line.business !== oldLine.business &&
+    line.profitEMA > line.wage);
   newLine.wanted = C.staffCount(town, newLine) + 1;
   C.startRound(town);
   // the change happens before the household's review this round
@@ -93,8 +94,9 @@ function checkJobChangeDuringReview() {
   const worker = C.people(town).find(person => person.job);
   const household = town.byId[worker.household];
   const oldLine = town.byId[worker.job];
-  // a line making money, which wants one more worker, so nothing else moves the worker on
-  const newLine = C.productionLines(town).find(line => line.open && line.business !== oldLine.business && line.profitEMA > 0);
+  // a line making good money (more than a wage a day), which wants one more worker, so nothing else moves the worker on
+  const newLine = C.productionLines(town).find(line => line.open && line.business !== oldLine.business &&
+    line.profitEMA > line.wage);
   newLine.wanted = C.staffCount(town, newLine) + 1;
   C.startRound(town);
   // run up to and including the household's review, then change job as its decisions would

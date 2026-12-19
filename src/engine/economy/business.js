@@ -28,6 +28,7 @@ import { removeFreightRows } from './trip-table.js';
 import { wealth } from '../core/queries.js';
 import { coverFromTownFund, isTownOwned } from './town-water.js';
 import { gridCapacity, tradesOutside } from './grid.js';
+import { townDemand } from './production.js';
 
 // --- wages
 
@@ -73,18 +74,46 @@ export function medianWage(town, education) {
 }
 
 /**
- * What a new production line offers at first: startBelowMedian under the median wage paid in town to workers whose
- * role needs the same education. When people are out of work those jobs fill at that offer, so wages drift down; when
- * nobody takes them, the offer rises in steps. Pay cuts stop at the same offer.
+ * The outside wage for a line's job: what the same job pays in the next town, after the commute
+ * (wages.outsideShareOfBaseWage of its catalogue base wage). Nobody in town works for less, as no good sells for less
+ * than its export price.
+ *
+ * @param {ProductionLine|object} line - the production line (or anything with its catalogue profile)
+ * @returns {number} $ a day
+ */
+export function outsideWage(line) {
+  return SETTINGS.wages.outsideShareOfBaseWage * line.profile.baseWage;
+}
+
+/**
+ * Is anyone in town out of work and looking? While someone is, a job fills at a lower offer and a losing line can cut
+ * its wage; with nobody looking, its staff would leave instead. (Everyone has the same education for now, so it is one
+ * count for every job.)
  *
  * @param {Town} town - the simulation state
- * @param {number} education - the education level its role needs (0 = no qualifications)
- * @returns {number|null} the starting wage a round, in $, or null if nobody at that level works here yet
+ * @returns {boolean} true if someone is out of work
  */
-export function startingOffer(town, education) {
-  const median = medianWage(town, education);
+export function someoneLookingForWork(town) {
+  return outOfWorkCount(town) > 0;
+}
+
+/**
+ * What a new production line offers at first: the median wage paid in town to workers whose role needs the same
+ * education, or startBelowMedian under it while someone is out of work (they'd take it); never under the outside wage.
+ * When nobody takes the job, the offer rises in steps.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the new line
+ * @returns {number|null} the starting wage a day, in $, or null if nobody at that level works here yet
+ */
+export function startingOffer(town, line) {
+  const median = medianWage(town, educationOf(line));
   if (median == null) return null;
-  return median * (1 - SETTINGS.wages.startBelowMedian);
+  let offer = median;
+  if (someoneLookingForWork(town)) {
+    offer = median * (1 - SETTINGS.wages.startBelowMedian);
+  }
+  return Math.max(outsideWage(line), offer);
 }
 
 /**
@@ -99,9 +128,9 @@ export function educationLabel(education) {
 }
 
 /**
- * Sets a new production line's first wage offer and records why: the starting offer (startBelowMedian under the median
- * wage paid in town to workers with its role's education), or, if nobody at that level works here, its base wage from
- * the catalogue.
+ * Sets a new production line's first wage offer and records why: the starting offer (startingOffer: the median wage
+ * paid in town to workers with its role's education, less startBelowMedian while someone is out of work, never under the
+ * outside wage), or, if nobody at that level works here, its base wage from the catalogue.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the new line
@@ -109,7 +138,7 @@ export function educationLabel(education) {
  */
 export function setFirstOffer(town, line) {
   const education = educationOf(line);
-  const offer = startingOffer(town, education);
+  const offer = startingOffer(town, line);
   const workers = `workers with ${educationLabel(education)}`;
   const role = ROLES[line.profile.role].label.toLowerCase();
   if (offer == null) {
@@ -120,8 +149,16 @@ export function setFirstOffer(town, line) {
   }
   line.wage = offer;
   const median = Math.round(medianWage(town, education));
-  decide(town, line, `${line.profile.label}: offers a ${role} $${Math.round(offer)} a day, ` +
-    `${percent(SETTINGS.wages.startBelowMedian)} under the median wage paid in town to ${workers} ($${median})`);
+  let why;
+  if (offer === outsideWage(line)) {
+    why = `the outside wage: what a ${role} earns in the next town, after the commute`;
+  } else if (someoneLookingForWork(town)) {
+    why = `${percent(SETTINGS.wages.startBelowMedian)} under the median wage paid in town to ${workers} ($${median}), ` +
+      'since people are out of work';
+  } else {
+    why = `the median wage paid in town to ${workers}, since nobody is out of work`;
+  }
+  decide(town, line, `${line.profile.label}: offers a ${role} $${Math.round(offer)} a day, ${why}`);
 }
 
 /**
@@ -173,7 +210,7 @@ export function affordableWage(town, line, workerCount) {
     sells = canMake;
     price = Math.min(line.price, exportPrice(town, productOf(line), line.quality) ?? line.price);
   } else {
-    const customersWant = (line.servedEMA || 0) + (line.unmetEMA || 0);
+    const customersWant = townDemand(line);
     const isNew = (line.days || 0) < averagingCheckIns();
     if (isNew) {
       sells = Math.min(canMake, Math.max(customersWant, line.expectUnits || 0));
@@ -202,12 +239,15 @@ function highestOffer(town, line) {
 }
 
 /**
- * The wage rule, in one sentence: raise while a job stays open, cut while losing money.
+ * The wage rule, in one sentence: raise while a job stays open; cut only while someone is out of work and the line is
+ * losing money; never below the outside wage.
+ *   - A wage under the outside wage (a save from before stage 3e) goes up to it: nobody works for less.
  *   - While the line wants more staff than it has, every raiseAfterVacantHours it raises its offer by raiseStep, but
  *     never above what it can afford (affordableWage); a line with some staff withdraws a job nobody takes for
  *     giveUpAfterHours.
  *   - With all the staff it wants, a line losing money (on its average) cuts its wage by cutShare, at most once every
- *     cutEveryHours and never below the starting offer.
+ *     cutEveryHours, only while someone in town is out of work (with nobody looking, its staff would leave: it lays off
+ *     or closes instead), and never below the outside wage.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line
@@ -216,6 +256,13 @@ function highestOffer(town, line) {
  */
 export function setWage(town, line, staff) {
   const wages = SETTINGS.wages;
+  const outside = outsideWage(line);
+  if (line.wage < outside) {
+    const oldWage = line.wage;
+    line.wage = outside;
+    decide(town, line, `Raised the wage $${oldWage.toFixed(2)} → $${outside.toFixed(0)} a day: nobody works for less ` +
+      'than the outside wage (what the job pays in the next town, after the commute)');
+  }
   // a new business's opening crew is still on its way in its first day: its offer isn't raised for jobs open that long
   const newlyOpened = (line.business.age || 0) <= checkInsPerDay();
   if (line.wanted > staff.length && newlyOpened) {
@@ -240,15 +287,15 @@ export function setWage(town, line, staff) {
     return;
   }
   line.vacantRounds = 0;
-  const floor = startingOffer(town, educationOf(line)) ?? 0;
   if (
+    someoneLookingForWork(town) &&
     !shortOfPowerOrWaterLately(town, line) &&
     !isTownOwned(line) &&
     staff.length &&
     (line.days || 0) > averagingCheckIns() &&
     line.profitEMA < 0 &&
     town.round - (line.lastCut ?? -1e9) >= checkInsIn(wages.cutEveryHours) &&
-    line.wage * (1 - wages.cutShare) >= floor
+    line.wage * (1 - wages.cutShare) >= outside
   ) {
     const oldWage = line.wage;
     line.wage *= 1 - wages.cutShare;
@@ -345,7 +392,7 @@ function considerHiring(town, line, staff) {
 function reasonToMakeLess(town, line, staff) {
   const recipe = recipeOf(line);
   const perWorker = recipe.labour > 0 ? (line.eff || line.speed || 1) / recipe.labour : 0;
-  const townBuys = Math.max(0, (line.servedEMA || 0) - (line.exportEMA || 0)) + (line.unmetEMA || 0);
+  const townBuys = townDemand(line);
   const fewerCanCover = (staff.length - 1) * perWorker >= townBuys * (1 + SETTINGS.layoffs.spareShare);
   if (!(perWorker && staff.length > 1 && line.wanted <= staff.length && fewerCanCover)) return null;
   if (!isExporter(line) || !tradesOutside(town, line)) {

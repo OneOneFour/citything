@@ -6,13 +6,13 @@ import { formatPrice, percent, sum } from '../core/util.js';
 import {
   BUSINESS_TYPES, GOODS, lineAdds, LOCAL_MATERIALS, RECIPES, SETTINGS, buildingUpkeep, canExport, inputYield,
   isExporter, isMaterial, isUtilityGood, ingredientsOf, productOf, materialOf, propertiesKey, qualityIndex,
-  qualityRecipe, recipeOf, satisfaction, selfOpeningQualities, STARTING_WELLBEING,
+  qualityRecipe, recipeOf, satisfaction, selfOpeningQualities, staffSpeed, STARTING_WELLBEING,
 } from '../core/config.js';
 import { SHOP_GOODS, STAPLE_GOODS } from './needs.js';
 import { exportPrice, importPrice } from './market.js';
 import { decide, freeHomes, households, inputPrice, isUtility, linesMaking, rentals, staffOf } from '../core/queries.js';
 import { tradesOutside } from './grid.js';
-import { bestMaterial, labourCostAtFullEfficiency, materialSources, otherInputsPerUnit } from './production.js';
+import { bestMaterial, inputFactor, labourCostAtFullEfficiency, materialSources, otherInputsPerUnit } from './production.js';
 import { moneyValueToday, mustMeetAmounts, planShopping, shopOptions } from './shopping.js';
 import { propertyTaxPerDay } from './treasury.js';
 import { expectedWage, qualitiesOpenNow } from './business.js';
@@ -40,7 +40,7 @@ export function unitCost(town, seller) {
   } else {
     const recipe = recipeOf(seller);
     const eff = seller.eff || seller.speed || 1;
-    // labour: the recipe's worker-rounds at its wage, divided by efficiency like every other input. A utility also
+    // labour: the recipe's worker-rounds at its wage, divided by efficiency (staff speed × input quality). A utility also
     // counts idle staff time: it can't hire part of a worker, so one worker covering a small town's demand must be
     // paid for in full.
     const staffNumber = staffOf(town, seller).length;
@@ -57,7 +57,8 @@ export function unitCost(town, seller) {
       if (isMaterial(input)) {
         parts[input] = materialCostPerUnit(town, seller, recipe, input);
       } else {
-        parts[input] = recipe.inputs[input] * inputPrice(town, input) / eff;
+        // other inputs are divided by the input quality factor only: a slow worker uses the same power and water
+        parts[input] = recipe.inputs[input] * inputPrice(town, input) / inputFactor(seller);
       }
     }
   }
@@ -238,23 +239,26 @@ function freeRentalAtQuality(town, quality) {
  */
 export function estimateCost(town, recipeKey, quality, profile, workers) {
   const recipe = qualityRecipe(recipeKey, quality);
-  // its staff are estimated at a newcomer's speed (their wellbeing), not at full speed (stage 3b: a business opened on
-  // full-speed figures found its real workers made less)
-  const probe = { wage: expectedWage(town, profile), quality, speed: STARTING_WELLBEING };
+  // its staff are estimated at a newcomer's speed (from their wellbeing), not at full speed (stage 3b: a business opened
+  // on full-speed figures found its real workers made less)
+  const speed = staffSpeed(STARTING_WELLBEING);
+  const probe = { wage: expectedWage(town, profile), quality, speed };
   const material = materialOf(recipe);
   const labour100 = labourCostAtFullEfficiency(probe, recipe);
   const other = otherInputsPerUnit(town, recipe);
-  let eff = 1;
+  let factor = 1;
   let materialCost = 0;
   if (material) {
-    const best = bestMaterial(town, recipe, material, 1, labour100, other);
+    const best = bestMaterial(town, recipe, material, speed, labour100, other);
     if (best) {
-      eff = best.eff;
+      factor = best.F;
       materialCost = best.perUnit;
     }
   }
+  // speed divides the labour only; the input quality factor divides every input
+  const eff = speed * factor;
   const labour = labour100 / eff;
-  const variable = labour + other / eff + materialCost;
+  const variable = labour + other / factor + materialCost;
   const perWorker = eff / recipe.labour;
   const capacity = Math.min(profile.maxOutput, workers * perWorker);
   const unit = variable;
@@ -409,10 +413,12 @@ export function materialDemandAt(town, material, quality, price) {
       const expect = ingredient.quality;
       const need = ingredient.amount;
       const qualityYield = inputYield(qualityIndex(quality) - qualityIndex(expect));
-      const effectiveYield = speed * (severalIngredients ? Math.min(1, qualityYield) : qualityYield);
+      const countedYield = severalIngredients ? Math.min(1, qualityYield) : qualityYield;
       const best = materialSources(town, material, expect, speed, labour, other, need, severalIngredients, true)[0];
-      if (qualityYield > 0 && (!best || (labour + other + need * price) / effectiveYield < best.unitCost)) {
-        demand += units * need / Math.max(1e-9, buyer.eff || speed);
+      // labour is divided by speed and the quality yield; materials and other inputs by the quality yield only
+      const unitCost = labour / (speed * countedYield) + (other + need * price) / countedYield;
+      if (qualityYield > 0 && (!best || unitCost < best.unitCost)) {
+        demand += units * need / inputFactor(buyer);
       }
     }
   }

@@ -39,6 +39,17 @@ import { addUnits, dropEmpty, goodTotal, listByQuality, removeUnits, setUnits, t
 // --- staff and capacity
 
 /**
+ * What a line's inputs other than labour are divided by: its input quality factor (better ingredients go further).
+ * Staff speed divides only the labour in a unit (stage 3e).
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {number} the input quality factor, above 0
+ */
+export function inputFactor(line) {
+  return Math.max(1e-9, line.qualityF || 1);
+}
+
+/**
  * What a line's staff get done in a round: each worker's speed (their wellbeing) × the share of the day they work
  * after a long commute (lateness), added up; and their average speed.
  *
@@ -198,7 +209,8 @@ export function materialSources(town, good, expect, speed, labour, other, need, 
     let countedYield = source.qualityYield;
     if (capAt1) countedYield = Math.min(1, source.qualityYield);
     source.yield = (speed || 1) * source.qualityYield;
-    source.unitCost = (labour + other + need * (source.price + haulage)) / ((speed || 1) * countedYield);
+    // labour is divided by speed and the quality yield; materials and other inputs by the quality yield only
+    source.unitCost = labour / ((speed || 1) * countedYield) + (other + need * (source.price + haulage)) / countedYield;
     return source;
   });
   return sources.filter(source => source.yield > 0).sort((a, b) => a.unitCost - b.unitCost);
@@ -260,7 +272,8 @@ export function bestMaterial(town, recipe, good, speed, labour, other) {
   const factor = worstIngredient(best.map(source => source.qualityYield));
   const eff = (speed || 1) * factor;
   const materialCost = entries.reduce((total, entry, i) => total + entry.ingredient.amount * best[i].price, 0);
-  return { F: factor, eff: eff, perUnit: materialCost / eff, best: best };
+  // materials are divided by the input quality factor only: speed divides labour
+  return { F: factor, eff: eff, perUnit: materialCost / Math.max(1e-9, factor), best: best };
 }
 
 // --- stock
@@ -419,7 +432,7 @@ export function stockQualityFactor(town, line, units) {
  */
 export function unitsInputsSupport(line) {
   const recipe = recipeOf(line);
-  const eff = Math.max(1e-9, line.eff || 1);
+  const factor = inputFactor(line);
   let supported = Infinity;
   for (const good in recipe.inputs) {
     if (isUtilityGood(good) || !isStorable(good)) {
@@ -428,10 +441,10 @@ export function unitsInputsSupport(line) {
     if (isMaterial(good)) {
       for (const ingredient of ingredientsOf(recipe, good)) {
         const usable = usableHeld(line, ingredient);
-        supported = Math.min(supported, usable / (ingredient.amount / eff));
+        supported = Math.min(supported, usable / (ingredient.amount / factor));
       }
     } else {
-      supported = Math.min(supported, unitsHeld(line.inputStock, good, null) / (recipe.inputs[good] / eff));
+      supported = Math.min(supported, unitsHeld(line.inputStock, good, null) / (recipe.inputs[good] / factor));
     }
   }
   return supported;
@@ -463,7 +476,8 @@ function usableHeld(line, ingredient) {
 
 /**
  * Uses the inputs for some units of output: each storable input from the input stock, and power and water on the
- * building's meter (billed at the business's next review). Every input is divided by the line's efficiency.
+ * building's meter (billed at the business's next review). Every input is divided by the line's input quality factor
+ * (inputFactor); staff speed doesn't change how much of an input a unit takes.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line
@@ -475,17 +489,17 @@ export function useInputs(town, line, units) {
     return;
   }
   const recipe = recipeOf(line);
-  const eff = Math.max(1e-9, line.eff || 1);
+  const factor = inputFactor(line);
   for (const good in recipe.inputs) {
     if (isUtilityGood(good)) {
-      meterUse(line, good, units * recipe.inputs[good] / eff);
+      meterUse(line, good, units * recipe.inputs[good] / factor);
     } else if (isMaterial(good)) {
       const ingredients = ingredientsOf(recipe, good);
       for (const ingredient of ingredients) {
-        takeIngredient(town, line, ingredient, units * ingredient.amount / eff, ingredients.length > 1, true);
+        takeIngredient(town, line, ingredient, units * ingredient.amount / factor, ingredients.length > 1, true);
       }
     } else if (isStorable(good)) {
-      const used = removeUnits(line.inputStock, good, null, units * recipe.inputs[good] / eff);
+      const used = removeUnits(line.inputStock, good, null, units * recipe.inputs[good] / factor);
       noteStockValue(line, -used * paidPrice(town, line, good, null));
     }
   }
@@ -495,9 +509,21 @@ export function useInputs(town, line, units) {
 // --- planning and buying inputs
 
 /**
- * What a line expects to sell in town a round: its customers (served, less what it exported, plus those it turned
- * away while sold out), averaged; a line with no rounds of its own yet goes by what it expected when it opened (or
- * 60% of what it can make).
+ * What a line's customers in town want a round, by its averages: those it served (less what it exported) and every
+ * customer it turned away, whatever it was offering (askedEMA). One sentence: a line plans for everyone who asked.
+ * (A save from before stage 3e has no askedEMA yet; its "sold out" average stands in until it has one.)
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {number} units a round
+ */
+export function townDemand(line) {
+  const asked = line.askedEMA ?? line.unmetEMA ?? 0;
+  return Math.max(0, (line.servedEMA || 0) - (line.exportEMA || 0)) + asked;
+}
+
+/**
+ * What a line expects to sell in town a round: its customers' demand (townDemand); a line with no rounds of its own
+ * yet goes by what it expected when it opened (or 60% of what it can make).
  *
  * @param {ProductionLine} line - the production line
  * @returns {number} units a round
@@ -506,7 +532,7 @@ export function expectedSales(line) {
   if (!(line.days > 0)) {
     return line.expectUnits ?? (line.capDay || 0) * 0.6;
   }
-  return Math.max(0, (line.servedEMA || 0) - (line.exportEMA || 0)) + (line.unmetEMA || 0);
+  return townDemand(line);
 }
 
 /**
@@ -547,7 +573,7 @@ export function planOutput(line) {
  */
 function inputTargets(line) {
   const recipe = recipeOf(line);
-  const eff = Math.max(1e-9, line.eff || 1);
+  const factor = inputFactor(line);
   const targets = [];
   for (const good in recipe.inputs) {
     if (isUtilityGood(good) || !isStorable(good)) {
@@ -557,13 +583,13 @@ function inputTargets(line) {
     if (isMaterial(good)) {
       const totalAmount = ingredientTotal(recipe, good);
       for (const ingredient of ingredientsOf(recipe, good)) {
-        const use = line.plan * ingredient.amount / eff;
+        const use = line.plan * ingredient.amount / factor;
         const share = ingredient.amount / totalAmount;
         const target = use + cap * share;
         targets.push({ good, ingredient, use, target });
       }
     } else {
-      const use = line.plan * recipe.inputs[good] / eff;
+      const use = line.plan * recipe.inputs[good] / factor;
       targets.push({ good, ingredient: null, use, target: use + cap });
     }
   }
@@ -665,7 +691,7 @@ function noteSupply(town, line) {
   }
   const ingredients = ingredientsOf(recipe, material);
   for (const ingredient of ingredients) {
-    const units = Math.max(1, line.plan) * ingredient.amount / Math.max(1e-9, line.eff || 1);
+    const units = Math.max(1, line.plan) * ingredient.amount / inputFactor(line);
     const taken = takeIngredient(town, line, ingredient, units, ingredients.length > 1, false);
     line.ingredientFactors.push({ expected: ingredient.quality, mostly: taken.mostly, factor: taken.factor });
   }

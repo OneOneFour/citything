@@ -119,15 +119,22 @@
     "averagingDays": 2
   },
 
-  // THE WAGE RULE (one sentence: raise while a job stays open, cut while losing money). A new line offers
-  // startBelowMedian under the median wage paid in town to workers with its role's education (its baseWage while nobody
-  // at that level works here). Every raiseAfterVacantHours nobody takes a job, it raises its offer by raiseStep, but
-  // never above (1 − keepShare) of what each worker brings in. A job unfilled for giveUpAfterHours is withdrawn from a
-  // line that has some staff. A line that's losing money cuts its wage by cutShare at most once every cutEveryHours,
-  // never below the starting offer.
+  // A WORKER'S SPEED (stage 3e): a straight line from speedAtWorstWellbeing (at 0% wellbeing) to speedAtBestWellbeing
+  // (at 100%). Speed divides the labour in a unit only: a slow chef takes longer, but uses the same produce.
+  "staff": {"speedAtWorstWellbeing": 0.5, "speedAtBestWellbeing": 1.25},
+
+  // THE WAGE RULE (one sentence: raise while a job stays open; cut only while someone is out of work and the line is
+  // losing money; never below the outside wage). The OUTSIDE WAGE is what the same job pays in the next town, after the
+  // commute: outsideShareOfBaseWage of the line's baseWage. Nobody works for less, as no good sells for less than its
+  // export price (stage 3e). A new line offers the median wage paid in town to workers with its role's education, or
+  // startBelowMedian under it while someone is out of work (its baseWage while nobody at that level works here), never
+  // under the outside wage. Every raiseAfterVacantHours nobody takes a job, it raises its offer by raiseStep, but never
+  // above (1 − keepShare) of what each worker brings in. A job unfilled for giveUpAfterHours is withdrawn from a line
+  // that has some staff. While someone in town is out of work, a line that's losing money cuts its wage by cutShare at
+  // most once every cutEveryHours; with nobody looking it can't (its staff would leave), so it lays off or closes.
   "wages": {
-    "startBelowMedian": 0.25, "raiseStep": 0.1, "raiseAfterVacantHours": 6, "cutShare": 0.1, "cutEveryHours": 12,
-    "giveUpAfterHours": 24, "keepShare": 0.15
+    "outsideShareOfBaseWage": 0.6, "startBelowMedian": 0.25, "raiseStep": 0.1, "raiseAfterVacantHours": 6,
+    "cutShare": 0.1, "cutEveryHours": 12, "giveUpAfterHours": 24, "keepShare": 0.15
   },
 
   // A business hires (chancePerDay, one job at a time) when its staff are the limit, it isn't losing money, it has at

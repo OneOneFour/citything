@@ -272,7 +272,8 @@ function checkCountsForMore() {
   C.startWants(town);
   C.openNewBusinesses(town);
   check(!town.wants.water, 'a town using half the town water works\' capacity wants no private water works');
-  town.svcDemand.water = 3 * capacity;
+  // three times what it could make even fully staffed (a works with room for staff counts its full output)
+  town.svcDemand.water = 3 * line.profile.maxOutput;
   C.startWants(town);
   C.openNewBusinesses(town);
   check(town.wants.water && /uses about/.test(town.wants.water.why), 'a town using more than it can make wants a private one too');

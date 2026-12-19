@@ -777,21 +777,26 @@ export function isExporter(node) {
   return node.kind === 'firm' && Boolean(node.recipeKey) && canExport(productOf(node), node.quality);
 }
 
-// --- a worker's speed is simply their wellbeing: at 86% wellbeing they get 86% of a worker-round's work done
+// --- a worker's speed follows their wellbeing, on a straight line from settings staff.speedAtWorstWellbeing (50%) to
+// staff.speedAtBestWellbeing (125%): at 85% wellbeing they get 114% of a worker-day's work done
 export const STARTING_WELLBEING = 0.85;                   // a starting household's wellbeing
 
 /**
- * How fast a worker works: simply their wellbeing.
+ * How fast a worker works: a straight line from staff.speedAtWorstWellbeing at 0% wellbeing to
+ * staff.speedAtBestWellbeing at 100%.
  *
  * @param {number} wellbeing - the worker's wellbeing, 0 to 1
- * @returns {number} the share of a worker-round's work they get done in a round
+ * @returns {number} the share of a worker-day's work they get done in a day (0.5 to 1.25 by default)
  */
 export function staffSpeed(wellbeing) {
-  return wellbeing;
+  const worst = SETTINGS.staff.speedAtWorstWellbeing;
+  const best = SETTINGS.staff.speedAtBestWellbeing;
+  return worst + (best - worst) * wellbeing;
 }
 
-// --- EFFICIENCY = staff wellbeing (their speed) × the input quality factor (inputYield). Every input of the recipe,
-// labour included, is divided by it. There are no economies of scale for now.
+// --- EFFICIENCY = staff speed × the input quality factor (inputYield). The labour in a unit is divided by it; every
+// other input only by the input quality factor (stage 3e: a slow worker takes longer, but uses the same materials).
+// There are no economies of scale for now.
 // --- CAPS: each production line has a crew cap (the most staff it hires) and an output cap (the most it makes a round),
 // both set in the business catalogue.
 

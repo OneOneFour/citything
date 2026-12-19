@@ -328,5 +328,7 @@ function averageSales(seller, rounds) {
   // sold out = customers turned away while offering all it could make (a line short of the inputs it planned isn't)
   const soldOut = seller.atCap !== false ? (seller.unmetT || 0) : 0;
   seller.unmetEMA = movingAverage(seller.unmetEMA || 0, soldOut / unitShare, rounds);
+  // asked = every customer turned away, whatever it was offering: what it plans for (expectedSales), not "sold out"
+  seller.askedEMA = movingAverage(seller.askedEMA || 0, (seller.unmetT || 0) / unitShare, rounds);
   seller.wasteEMA = movingAverage(seller.wasteEMA || 0, (seller.wasteT || 0) / unitShare, rounds);
 }

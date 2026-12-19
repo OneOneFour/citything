@@ -458,7 +458,7 @@ export function newBusiness(town, type, options) {
     addProductionLine(town, business, lineSetup.key, {
       recipeKey: lineSetup.recipe, adds: lineAdds(lineSetup), addsKey: propertiesKey(lineAdds(lineSetup)),
       wanted: 0, price: null, wage: lineSetup.baseWage,
-      profitEMA: 0, revEMA: 0, vacantRounds: 0, servedEMA: 0, capEMA: 0, unmetEMA: 0, made: 0, onSale: 0,
+      profitEMA: 0, revEMA: 0, vacantRounds: 0, servedEMA: 0, capEMA: 0, unmetEMA: 0, askedEMA: 0, made: 0, onSale: 0,
       ...lineOptions, profile: lineSetup, speed: 1, eff: 1, qualityF: 1, inputScale: 1,
       priceLogged: lineOptions.price ?? null,
     });
@@ -551,7 +551,7 @@ export function newHome(town, details) {
     kind: 'residence', built: 'standard', emoji: homeType.icon,
     ...fields, cap, units, condition: startingCondition, balance: 0, landlord: null, price: null, priceLogged: null,
     profile: { homes: cap, markup: flat ? HOMES.markupFlat : HOMES.markupHouse },
-    profitEMA: 0, servedEMA: 0, capEMA: cap, unmetEMA: 0, revEMA: 0,
+    profitEMA: 0, servedEMA: 0, capEMA: cap, unmetEMA: 0, askedEMA: 0, revEMA: 0,
   });
   setHomeQuality(home);
   return home;
