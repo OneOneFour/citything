@@ -87,17 +87,84 @@ function initClock() {
     play.querySelector('.pi').textContent = icon;
     play.setAttribute('aria-pressed', String(!app.playing));
   });
+  buildSpeedButtons();
   for (const button of document.querySelectorAll('.speeds button')) {
     button.addEventListener('click', function () {
       setSpeed(button.dataset.speed);
     });
   }
+  setSpeed(SETTINGS.street.standardSpeed);
+}
+
+/**
+ * A speed's label: ½× for a half, 3× for three.
+ *
+ * @param {number} speed - a multiple of the standard speed
+ * @returns {string} the label
+ */
+function speedLabel(speed) {
+  if (speed === 0.5) {
+    return '½×';
+  }
+  if (speed === 0.25) {
+    return '¼×';
+  }
+  return speed + '×';
+}
+
+/**
+ * Real minutes, in plain words: "24 minutes", "4.8 minutes", "36 seconds".
+ *
+ * @param {number} minutes - real minutes
+ * @returns {string} the text
+ */
+function realTimeText(minutes) {
+  if (minutes < 1) {
+    return Math.round(minutes * 60) + ' seconds';
+  }
+  if (Number.isInteger(minutes)) {
+    return minutes + ' minutes';
+  }
+  return minutes.toFixed(1) + ' minutes';
+}
+
+/**
+ * Puts the speed buttons in the top bar: one for each of settings.jsonc street.speeds, then Very fast, each with a
+ * tooltip saying how long a day and a check-in take at it.
+ *
+ * @returns {void}
+ */
+function buildSpeedButtons() {
+  const group = element('.speeds');
+  const street = SETTINGS.street;
+  const checkInMinutes = SETTINGS.economy.roundStreetMinutes;
+  const checkInHours = checkInMinutes / 60;
+  const buttons = [];
+  for (const speed of street.speeds) {
+    const minutesPerSecond = speed * street.minutesPerSecond;
+    const day = realTimeText(1440 / minutesPerSecond / 60);
+    const checkIn = realTimeText(checkInMinutes / minutesPerSecond / 60);
+    let name = `${speedLabel(speed)} the standard speed`;
+    if (speed === street.standardSpeed) {
+      name = 'Standard speed';
+    }
+    const title = `${name}: a day in ${day} real time; the town takes stock every ${checkIn} (every ${checkInHours} ` +
+      'hours on the clock)';
+    buttons.push(`<button data-speed="${speed}" aria-pressed="false" title="${title}">${speedLabel(speed)}</button>`);
+  }
+  let veryFastTitle = 'As many days a second as it can manage: the clock and the town race on, and nobody walks the streets';
+  if (street.veryFastMinutesPerSecond) {
+    const day = realTimeText(1440 / street.veryFastMinutesPerSecond / 60);
+    veryFastTitle = `A day in ${day} at most: the clock and the town race on, and nobody walks the streets`;
+  }
+  buttons.push(`<button data-speed="${VERY_FAST}" aria-pressed="false" title="${veryFastTitle}">Very fast</button>`);
+  group.innerHTML = buttons.join('');
 }
 
 /**
  * Sets the speed and shows which speed button is pressed.
  *
- * @param {string|number} speed - '0.5', '1', '3' (multiples of the standard speed) or 'veryFast'
+ * @param {string|number} speed - a multiple of the standard speed (one of street.speeds), or 'veryFast'
  * @returns {void}
  */
 export function setSpeed(speed) {

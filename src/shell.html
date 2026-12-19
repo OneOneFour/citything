@@ -428,12 +428,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   <h1 class="brand">city-game-exp</h1>
   <div class="clock">
     <button id="play" class="primary" aria-pressed="false"><span class="pi" aria-hidden="true">⏸</span><span class="pl">Pause</span></button>
-    <div class="speeds" role="group" aria-label="Speed">
-      <button data-speed="0.5" aria-pressed="false" title="Half speed: a day in 48 real minutes; the town takes stock every 12 minutes">½×</button>
-      <button data-speed="1" aria-pressed="true" title="Standard speed: a day in 24 real minutes; the town takes stock every 6 minutes (every 6 hours on the clock)">1×</button>
-      <button data-speed="3" aria-pressed="false" title="Three times the standard speed: a day in 8 real minutes; the town takes stock every 2 minutes">3×</button>
-      <button data-speed="veryFast" aria-pressed="false" title="As many days a second as it can manage: the clock and the town race on, and nobody walks the streets">Very fast</button>
-    </div>
+    <!-- the speed buttons come from settings.jsonc street.speeds (controls.js), then Very fast -->
+    <div class="speeds" role="group" aria-label="Speed"></div>
     <div class="time" title="The day and the time on the clock. There is one kind of day: every amount in the town (a wage, a rent, a meal) is per day. Every 6 hours every business, home and household takes stock: four times a day."><b id="s-time">Day 1 · 06:00</b><span id="s-time-note">on the streets</span></div>
   </div>
   <div class="stats" aria-label="The town today">

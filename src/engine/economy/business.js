@@ -850,7 +850,8 @@ export function openBusiness(town, type, why, quality) {
 
   // it opens with closing.openingStakeDays of what it expects a day to cost
   business.expectedCost = expectedDailyCost(estimate);
-  const capital = Math.max(100, Math.round(SETTINGS.closing.openingStakeDays * business.expectedCost / 10) * 10);
+  const closing = SETTINGS.closing;
+  const capital = Math.max(closing.openingStakeAtLeast, Math.round(closing.openingStakeDays * business.expectedCost / 10) * 10);
   business.openingCost = capital;
   const what = `making ${typeMakesLabel(type, business.quality)}`;
   const plan = `Expected ${expectedSalesText(estimate)}, $${Math.round(estimate.profit)} a day after costs`;

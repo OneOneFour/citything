@@ -6,7 +6,7 @@
 //   4. the round's history is recorded and the money check run (history.js).
 // It is the one review that looks over the whole town (the money check adds up every node's cash), once a check-in.
 
-import { UTILITIES } from '../core/config.js';
+import { SETTINGS, UTILITIES } from '../core/config.js';
 import { businesses } from '../core/queries.js';
 import { movingAverage } from '../core/ledger.js';
 import { updateCulture } from '../town.js';
@@ -15,11 +15,8 @@ import { updateUtilityPrices } from './production.js';
 import { arrivals } from './households.js';
 import { closedBusinessRound, openNewBusinesses } from './business.js';
 import { recordHistory } from './history.js';
-import { checkInOfDay, checkInsPerDay, dayShare } from '../core/time.js';
-
-// the outside culture drifts once a day, this many steps' worth at once (needs.jsonc culture: a step's drift each; the
-// pace of the stage 1 rounds, 12 a street day)
-export const CULTURE_STEPS_A_DAY = 12;
+import { checkInOfDay, checkInsInDays, checkInsPerDay, dayShare } from '../core/time.js';
+import { CULTURE } from './needs.js';
 
 /**
  * The town's review for the round (see the top of this file).
@@ -32,13 +29,14 @@ export function reviewTown(town) {
   updateWorld(town);
   maybeWorldEvent(town);
   if (checkInOfDay(town.round) === checkInsPerDay() - 1) {
-    updateCulture(town, CULTURE_STEPS_A_DAY);
+    updateCulture(town, CULTURE.stepsADay);
   }
   updateUtilityPrices(town);
   // utility demand a day
   for (const good of UTILITIES) {
     const boughtADay = (town.utilityBoughtThisRound[good] || 0) / dayShare();
-    town.svcDemand[good] = movingAverage(town.svcDemand[good] || 0, boughtADay, checkInsPerDay());
+    const window = checkInsInDays(SETTINGS.production.utilityDemandAveragingDays);
+    town.svcDemand[good] = movingAverage(town.svcDemand[good] || 0, boughtADay, window);
   }
 
   // 2. newcomers

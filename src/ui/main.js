@@ -228,11 +228,23 @@ function refreshPanels() {
 function runTown(seconds) {
   const town = app.town;
   if (app.playing && !streetsRunning()) {
-    const started = performance.now();
-    while (performance.now() - started < VERY_FAST_FRAME_BUDGET_MS) {
-      runEconomyOnly(town, VERY_FAST_CHUNK_MINUTES);
+    // at most veryFastMinutesPerSecond (if set), and no more than the frame has time for
+    const limit = SETTINGS.street.veryFastMinutesPerSecond;
+    let minutesLeft = Infinity;
+    if (limit) {
+      loop.minutesOwed += seconds * limit;
+      minutesLeft = Math.floor(loop.minutesOwed);
+      loop.minutesOwed -= minutesLeft;
     }
-    loop.minutesOwed = 0;
+    const started = performance.now();
+    while (minutesLeft > 0 && performance.now() - started < VERY_FAST_FRAME_BUDGET_MS) {
+      const chunk = Math.min(VERY_FAST_CHUNK_MINUTES, minutesLeft);
+      runEconomyOnly(town, chunk);
+      minutesLeft -= chunk;
+    }
+    if (!limit) {
+      loop.minutesOwed = 0;
+    }
   } else if (app.playing) {
     loop.minutesOwed += seconds * app.speed * SETTINGS.street.minutesPerSecond;
     const whole = Math.floor(loop.minutesOwed);

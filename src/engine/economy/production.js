@@ -783,9 +783,6 @@ export function takeSold(town, line, units) {
   }
 }
 
-// how many days of a service's selling out its card shows
-const SOLD_OUT_DAYS_KEPT = 5;
-
 /**
  * Keeps the record of the day just ended for a service: the check-in by which its day's allowance was used up (null if
  * it never was), the last few days of it (line.soldOutDays, newest last).
@@ -801,7 +798,7 @@ function noteSoldOutDay(line) {
     line.soldOutDays = [];
   }
   line.soldOutDays.push(line.soldOutCheckIn ?? null);
-  if (line.soldOutDays.length > SOLD_OUT_DAYS_KEPT) {
+  if (line.soldOutDays.length > SETTINGS.production.soldOutDaysKept) {
     line.soldOutDays.shift();
   }
 }

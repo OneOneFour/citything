@@ -249,8 +249,8 @@ function scoreRound(town, household, amounts, met, shopping) {
 
 /**
  * A need scored over the last day rather than one check-in: the units due (amount) and had (got, n) at each check-in
- * are folded into averages over a day's check-ins kept on the person (person.needDay), and the need is scored on a
- * day's worth of each. A check-in where nothing was due isn't a short one; one where something due went unbought is.
+ * are folded into averages over wellbeing.needsOverDays of check-ins kept on the person (person.needDay), and the need
+ * is scored on a day's worth of each. A check-in where nothing was due isn't a short one; one where something due went unbought is.
  * With nothing due all day the need counts as met.
  *
  * @param {Person} person - the person
@@ -262,15 +262,16 @@ function overTheDay(person, entry) {
     person.needDay = {};
   }
   const perDay = checkInsPerDay();
+  const window = checkInsInDays(SETTINGS.wellbeing.needsOverDays);
   const before = person.needDay[entry.key];
   let averages;
   if (!before) {
     averages = { amount: entry.amount, got: entry.got, n: entry.n };
   } else {
     averages = {
-      amount: movingAverage(before.amount, entry.amount, perDay),
-      got: movingAverage(before.got, entry.got, perDay),
-      n: movingAverage(before.n, entry.n, perDay),
+      amount: movingAverage(before.amount, entry.amount, window),
+      got: movingAverage(before.got, entry.got, window),
+      n: movingAverage(before.n, entry.n, window),
     };
   }
   person.needDay[entry.key] = averages;

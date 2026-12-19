@@ -13,8 +13,17 @@
 
   // THE STREET CLOCK (src/engine/street.js): the streets show one typical day, on a loop. At 1× the page moves it on
   // minutesPerSecond street minutes each real second, so a street day takes 24 real minutes and a check-in 6. A new
-  // town's street clock starts at startHour (on a check-in: a multiple of 6).
-  "street": {"minutesPerSecond": 1, "startHour": 6},
+  // town's street clock starts at startHour (on a check-in: a multiple of 6). speeds = the speed buttons, as multiples
+  // of that (the page adds Very fast after them); the button marked standard is the one the page starts on. At Very
+  // fast the streets pause and the clock and economy run as fast as the page can manage, or at most
+  // veryFastMinutesPerSecond street minutes a real second (null: no limit; 1440 is a day a second).
+  "street": {
+    "minutesPerSecond": 1,
+    "startHour": 6,
+    "speeds": [0.5, 1, 3, 5],
+    "standardSpeed": 1,
+    "veryFastMinutesPerSecond": null
+  },
 
   // SHOPPING: what households buy each day (food, coffee; see config/needs.jsonc for what they want), only from
   // shops in town. A day's budget = what it takes to meet the must-meet needs in full the cheapest way (each need's
@@ -33,9 +42,9 @@
   "savings": {"bankAbove": 1500, "bankSharePerDay": 0.2, "cashInHand": 150},
   // Wellbeing (a worker's speed) = (1 − contentmentShare) × basic wellbeing (the needs that feed "basic" in needs.jsonc:
   // shelter, food portions × quality, power, water) + contentmentShare × contentment (how well the needs that feed
-  // "contentment" are met), each need judged over the last day (its units due and had), and wellbeing smoothed over
-  // smoothingDays.
-  "wellbeing": {"smoothingDays": 1, "contentmentShare": 0.15},
+  // "contentment" are met), each need judged over the last needsOverDays (its units due and had, averaged over that
+  // many days' check-ins), and wellbeing smoothed over smoothingDays.
+  "wellbeing": {"smoothingDays": 1, "needsOverDays": 1, "contentmentShare": 0.15},
 
   // appeal = −priceWeight·log(price) + satisfactionWeight·satisfaction + tastes − busyWeight·(how often it was sold out
   // when they came to buy) − travel.appealWeight·(1 − how trips there feel; see travel). A place must beat the current
@@ -97,7 +106,8 @@
   // lossDays, having been open at least that long: no chance involved, and a run of bad days with cash in hand never
   // closes it. A closed business is gone after goneAfterDays (a closed logging camp can reopen instead; see
   // world.loggingReopen).
-  "closing": {"openingStakeDays": 2, "lossDays": 2, "goneAfterDays": 1},
+  // (openingStakeAtLeast: the least any new business opens with, in $.)
+  "closing": {"openingStakeDays": 2, "openingStakeAtLeast": 100, "lossDays": 2, "goneAfterDays": 1},
   // An owner is paid sharePerDay of the cash above reserveDays of running costs, a day (a check-in's share at each
   // check-in): a healthy business builds a cushion first, then pays out.
   "dividends": {"reserveDays": 5, "sharePerDay": 0.5},
@@ -107,7 +117,9 @@
   // cap); one selling a service (meals, coffee, power, water) its expected sales and planMargin more, as far as it can.
   // It buys its inputs for that plan and fills its store of each input: what's left after the day's use is its
   // building's storage cap (config/buildings, "storage").
-  "production": {"planMargin": 0.25},
+  // The town's demand for power and water (what a new utility expects to sell) is averaged over
+  // utilityDemandAveragingDays. A service's card shows whether it sold out on each of its last soldOutDaysKept days.
+  "production": {"planMargin": 0.25, "utilityDemandAveragingDays": 1, "soldOutDaysKept": 5},
 
   // HOMES. Each home building has one condition, from 0 to 1. At each check-in its owner pays its share of the
   // building's daily upkeep if it has the cash; unpaid upkeep lowers the condition by its share of decayPerDay. Below each threshold in economy.jsonc homes.qualityDrops

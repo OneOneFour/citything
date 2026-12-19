@@ -290,6 +290,21 @@ try {
   console.log('days:', days);
   const rounds = await findRound(client);
   console.log('"round" on the page:', rounds.length ? rounds : 'none');
+  // the speed buttons are settings.jsonc street.speeds, then Very fast; pressing 5× runs at 5×
+  const speedRead = await client.send('Runtime.evaluate', {
+    expression: `(function () {
+      const labels = [...document.querySelectorAll('.speeds button')].map(button => button.textContent);
+      const five = [...document.querySelectorAll('.speeds button')].find(button => button.dataset.speed === '5');
+      if (five) five.click();
+      const speed = window.tinyTown.app.speed;
+      const standard = [...document.querySelectorAll('.speeds button')].find(button => button.dataset.speed === '1');
+      if (standard) standard.click();
+      return JSON.stringify({ labels, speed });
+    })()`,
+    returnByValue: true,
+  });
+  const speeds = JSON.parse(speedRead.result.value);
+  console.log('speeds:', speeds);
   client.close();
   const badTabs = tabs.filter(tab => tab.bad);
   const kindsChecked = new Set(tabs.map(tab => tab.kind));
@@ -315,8 +330,11 @@ try {
   } else if (rounds.length) {
     console.log('The word "round" shows on the page.');
     process.exitCode = 1;
+  } else if (speeds.labels.join(' ') !== '½× 1× 3× 5× Very fast' || speeds.speed !== 5) {
+    console.log('The speed buttons are not street.speeds then Very fast, or 5× did not set the speed.');
+    process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), and no "round" on the page.`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, and the speeds are ${speeds.labels.join(' ')}.`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

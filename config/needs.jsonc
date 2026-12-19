@@ -121,7 +121,9 @@
   // residents (residentsPull), in logit terms (the average logit liking over everyone living in town). The outside
   // culture random-walks slowly: each day its logit moves by drift × a standard normal, and is pulled back towards its
   // starting mean by revert of the gap. So the town's attitudes shift only as people come and go.
-  "culture": {"residentsPull": 0.5, "drift": 0.006, "revert": 0.0005},
+  // The steps happen stepsADay at a time, once a day (12: the pace of stage 1, when a step came every round and a
+  // street day held 12 rounds).
+  "culture": {"residentsPull": 0.5, "drift": 0.006, "revert": 0.0005, "stepsADay": 12},
 
   "unlocking": {
     // the always-on needs on the levels below an unlockable one count as met when their smoothed fill (units had ÷

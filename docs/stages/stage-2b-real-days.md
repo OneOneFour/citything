@@ -324,3 +324,26 @@ This stage is on branch `stage-2b`, in its own folder, so `stage-2` stays playab
 5. **Money in days:** a business's Finances tab shows what it opened with (2 days of running costs), the reserve it keeps (5 days), and when it's losing money, how many days it has left: "Losing $60 a day: $917 left to draw on, about 15 days".
 6. **Failure in days:** open a business with the debug tool somewhere nobody needs it, and watch it close within about a week of the clock (a couple of minutes at Very fast), with the reason on its card.
 7. **Does it feel right?** Do prices, hiring, openings and closings move often enough at 3×, and is a week too slow or fast for a bad business to go? The numbers are in `config/settings.jsonc` (`closing`, `dividends`, `pricing.stepPerDay`, `entry`, `migration.arriveChancePerDay`), all per day.
+
+### Change after the hand-off (owner, 19 Dec 2026)
+
+- **A 5× speed.** The speed buttons now come from `settings.jsonc` `street.speeds` (½×, 1×, 3×, 5×), with Very fast after them. At 5× a day takes 4.8 real minutes and the town takes stock about every minute. The streets are still simulated at 5× (the plan said up to 3×). A street minute at 5,000 people averages about 1.2 ms, so 5× costs about 6 ms a real second. Stage 5's lane traffic will have to hold 5× too.
+- **Every timing number of this stage is in the config files**, so it can be rebalanced without code:
+  - `settings.jsonc`:
+    - `economy.roundStreetMinutes`: how often the town takes stock (360 = every 6 hours; start hours must fall on a check-in).
+    - `street`: `minutesPerSecond`, `startHour`, `speeds`, `standardSpeed`, and `veryFastMinutesPerSecond` (a limit on Very fast, null for none; 1440 is a day a second).
+    - `pricing`: `stepPerDay`, `belowCostStepPerDay`, `averagingDays`.
+    - `wages`: `raiseAfterVacantHours`, `cutEveryHours`, `giveUpAfterHours`.
+    - `hiring.chancePerDay`, `hiring.minCashDays`, `layoffs.chancePerDay`.
+    - `closing`: `openingStakeDays`, `openingStakeAtLeast`, `lossDays`, `goneAfterDays`.
+    - `dividends`: `reserveDays`, `sharePerDay`.
+    - `wellbeing`: `smoothingDays`, `needsOverDays`.
+    - `choice.reconsiderChancePerDay`.
+    - `migration`: `jobFindChancePerDay`, `arriveChancePerDay`, `mostPerCheckIn`, and in `leaving`: `graceHours`, `chancePerDay`, `minChancePerDay`, `cushionDays`.
+    - `entry`: `noneChancePerDay`, `chancePerDay`, `newQualityChancePerDay`.
+    - `homes.decayPerDay`.
+    - `savings.bankSharePerDay`, `shopping.budgetShareOfSavingsPerDay`.
+    - `production`: `utilityDemandAveragingDays`, `soldOutDaysKept`.
+    - `world`: `recoverDays`, `revertPerDay`, `noisePerDay`, `eventChancePerDay`, and `loggingReopen.afterClosedDays` / `chancePerDay`.
+  - `needs.jsonc`: `culture.stepsADay` and `unlock.afterDays`; `economy.jsonc` `world.gateways.trucksPerDay`.
+  - Three values that had been written into the code moved to config at their old values (the culture's 12 steps a day, the $100 least opening stake, 5 days of selling out kept), and so did two windows that were a day (needs judged over, utility demand averaged over). The fingerprint is unchanged.
