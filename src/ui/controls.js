@@ -1,7 +1,8 @@
 // controls.js: The top bar (play and pause, the speeds, the street clock's day and time, the town's key numbers), the
-// tabs, and the tool palette docked beside the map: open a business, build homes, shocks, find anything, the town
-// picker and the debug tool (debug actions, the frame rate, the economy's check-in counter, and a big synthetic town to
-// measure it on). Each tool opens a small panel (a flyout) next to the palette. There is one kind of day, the street
+// tabs, and the tool palette docked beside the map: find anything, the new-game picker and the debug tool. The debug
+// tool holds the frame rate, the economy's check-in counter, a big synthetic town to measure it on, actions on the
+// selected business, opening a business, building homes, triggers for the world events, the outside market and "All
+// the numbers". Each tool opens a small panel (a flyout) next to the palette. There is one kind of day, the street
 // clock's; the economy takes stock (a check-in, a "round" in the code) four times in it, which only the debug tool
 // shows.
 
@@ -14,10 +15,10 @@ import { VERY_FAST, app, streetsRunning } from './state.js';
 import { clockText } from './street-view.js';
 import { hourText, hoursPerCheckIn, money, percentText, priceText, qualityName } from './format.js';
 import { isVisible } from './relations.js';
-import { outsideMarketHtml, setHtml } from './panels.js';
+import { outsideMarketHtml, renderSettings, setHtml } from './panels.js';
 import { selectNode } from './selection.js';
 
-// the most businesses the player can have in town at once (as before: the three utilities and twelve more)
+// the most businesses the debug tool lets the town have at once (as before: the three utilities and twelve more)
 const MOST_BUSINESSES = 15;
 
 const hooks = {
@@ -60,8 +61,8 @@ export function initControls(options) {
   initPalette();
   initOpenTool();
   initBuildTool();
-  initShocksTool();
-  initTownTool();
+  initWorldEventsTool();
+  initNewGameTool();
   initFindTool();
   initDebugTool();
 }
@@ -288,7 +289,7 @@ function initTabs() {
 /**
  * Shows one tab: the map and the graph share the workspace (with the palette); the other tabs are pages.
  *
- * @param {string} view - 'map', 'graph', 'prices', 'numbers' or 'how'
+ * @param {string} view - 'map', 'graph', 'recipes' or 'town'
  * @returns {void}
  */
 export function showView(view) {
@@ -405,7 +406,7 @@ function built(node) {
 }
 
 /**
- * Sets up "Open a business": every kind in the catalogue, at any quality all its lines have recipes for (or the best).
+ * Sets up the debug tool's "Open a business": every kind in the catalogue, at any quality all its lines have recipes for (or the best).
  *
  * @returns {void}
  */
@@ -471,7 +472,7 @@ function unitKindsText(homeType) {
 }
 
 /**
- * Sets up "Build homes": a home type and a quality, priced as the building's build cost.
+ * Sets up the debug tool's "Build homes": a home type and a quality, priced as the building's build cost.
  *
  * @returns {void}
  */
@@ -546,11 +547,12 @@ function describeBuild() {
 }
 
 /**
- * Sets up the shocks: timber prices crash, oil prices spike.
+ * Sets up the debug tool's triggers for the two world events (which also happen by themselves now and then): timber
+ * prices crash, oil prices spike.
  *
  * @returns {void}
  */
-function initShocksTool() {
+function initWorldEventsTool() {
   element('#a-crash').addEventListener('click', function () {
     actions.crash(app.town);
     hooks.onAction();
@@ -561,15 +563,22 @@ function initShocksTool() {
   });
 }
 
+// starting towns kept in config/town.jsonc for the tests but not offered on the page
+const TOWNS_NOT_OFFERED = ['tiny'];
+
 /**
- * Sets up the town picker and "Start over".
+ * Sets up the new-game picker (every starting town in config/town.jsonc but the ones kept for the tests) and "Start
+ * over".
  *
  * @returns {void}
  */
-function initTownTool() {
+function initNewGameTool() {
   const select = element('#town');
   let options = '';
   for (const [key, town] of Object.entries(STARTING_TOWNS.towns)) {
+    if (TOWNS_NOT_OFFERED.includes(key)) {
+      continue;
+    }
     let selected = '';
     if (key === STARTING_TOWNS.default) {
       selected = ' selected';
@@ -588,7 +597,7 @@ function initTownTool() {
 }
 
 /**
- * The starting town chosen in the town picker.
+ * The starting town chosen in the new-game picker.
  *
  * @returns {string|undefined} its key
  */
@@ -648,8 +657,9 @@ export function syncFind() {
 }
 
 /**
- * Sets up the debug tool: the actions on the selected business (force it closed, or bring in a worker), and loading a
- * synthetic town of a chosen size. Building a big one takes a few seconds, so the note says so first.
+ * Sets up the debug tool: the actions on the selected business (force it closed, or bring in a worker), loading a
+ * synthetic town of a chosen size (building a big one takes a few seconds, so the note says so first), and "All the
+ * numbers", drawn the first time it is opened.
  *
  * @returns {void}
  */
@@ -661,7 +671,7 @@ function initDebugTool() {
     // let the note show before the page is busy building
     setTimeout(function () {
       hooks.onSynthetic(size);
-      note.textContent = `Loaded a synthetic town of ${people(app.town).length.toLocaleString('en')} people. Start over from the Town tool to go back.`;
+      note.textContent = `Loaded a synthetic town of ${people(app.town).length.toLocaleString('en')} people. Start over from the New game tool to go back.`;
     }, 50);
   });
   for (const button of document.querySelectorAll('#fly-debug [data-debug]')) {
@@ -675,6 +685,7 @@ function initDebugTool() {
       renderDebugTool();
     });
   }
+  element('#debug-numbers').addEventListener('toggle', renderSettings);
 }
 
 /**
@@ -715,7 +726,7 @@ export function renderDebugTool() {
 }
 
 /**
- * Enables or disables the buttons that depend on the town: opening a business needs room for one more.
+ * Enables or disables the buttons that depend on the town: the debug tool's "Open it" needs room for one more business.
  *
  * @returns {void}
  */

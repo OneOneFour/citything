@@ -24,7 +24,7 @@ import {
   chosenTown, closeFlyout, initControls, renderClock, renderDebugTool, renderStats, setSpeed, showView, syncFind,
   updateButtons,
 } from './controls.js';
-import { initRecipeBook, renderChart, renderLog, renderPriceBoard, renderRecipes, renderSettings } from './panels.js';
+import { initRecipeBook, renderChart, renderLog, renderRecipes, renderTownPrices } from './panels.js';
 import { isSelectable } from './relations.js';
 
 // how often the numbers, the card and the panels refresh, in seconds
@@ -208,12 +208,11 @@ function refreshPanels() {
     loop.seenNodes = nodeCount;
     syncFind();
   }
-  if (app.view === 'prices') {
-    renderPriceBoard();
+  if (app.view === 'recipes') {
     renderRecipes();
-  } else if (app.view === 'numbers') {
+  } else if (app.view === 'town') {
     renderChart();
-    renderSettings();
+    renderTownPrices();
   }
 }
 
