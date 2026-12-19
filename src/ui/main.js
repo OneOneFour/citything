@@ -1,12 +1,14 @@
-// main.js: The page's entry point (build.js bundles from here). Starts a town, wires the views to the selection, and
-// runs the loop. Each frame the street clock is owed the real time since the last frame × the speed ×
+// main.js: The page's entry point (build.js bundles from here). Opens the town (the automatic save if the browser
+// has one, saving.js; otherwise the default starting town, the empty map), wires the views to the selection, and runs
+// the loop. Each frame the street clock is owed the real time since the last frame × the speed ×
 // time.streetMinutesPerSecond street minutes; advanceStreet runs the whole ones (the movers and the economy's share of
 // reviews), and the fraction left over is kept for drawing, so movers glide between minutes. At 1× a street minute
 // passes each real second: a day takes 24 real minutes and the town takes stock (a check-in, 360 street minutes) every
 // 6; at 3×, a day in 8 minutes. At Very fast the clock and the economy run alone (runEconomyOnly, a chunk of street
 // minutes at a time) for as long as each frame allows, and the streets are paused. While build mode is open
 // (build-mode.js) nothing runs: the street clock and the reviews wait until it closes. The active view draws every
-// frame, and the numbers, card and panels refresh four times a second.
+// frame, and the numbers, card, panels, overlay, alerts and the automatic save's count of check-ins refresh four
+// times a second.
 
 import {
   STARTING_TOWNS, SETTINGS, actions, advanceStreet, createTown, households, loadTown, reviewsLeftInRound,

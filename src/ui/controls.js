@@ -1,9 +1,11 @@
 // controls.js: The top bar (play and pause, the speeds, the street clock's day and time, the town's key numbers), the
-// tabs, and the tool palette docked beside the map: find anything, the new-game picker and the debug tool. The debug
+// tabs, and the tool palette docked beside the map: find anything, the new game (the empty map first, then the test
+// towns; it asks first when a town is in progress, and its flyout also holds Download and Load from file, which
+// saving.js runs) and the debug tool. The debug
 // tool holds the frame rate, the economy's check-in counter, a big synthetic town to measure it on, actions on the
 // selected business, opening a business, building homes, triggers for the world events, the outside market and "All
 // the numbers". Each tool opens a small panel (a flyout) next to the palette. The player's tools (build mode, zones,
-// the treasury) live in files of their own and are told when their flyout opens and closes (onFlyout); a flyout marked
+// the treasury, what the town wants) live in files of their own and are told when their flyout opens and closes (onFlyout); a flyout marked
 // data-sticky stays open while the map is clicked, since its tool works on the map. There is one kind of day, the
 // street clock's; the economy takes stock (a check-in, a "round" in the code) four times in it, which only the debug
 // tool shows.

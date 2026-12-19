@@ -41,7 +41,7 @@ const PRICE_HIGH_BAND = 0.3;
 // the shop prices band for a shop that is the only one selling what it sells
 const ONLY_SELLER_BAND = 4;
 // rent's three bands are shades of the rent colour, from light to strong
-const RENT_SHADES = [0.32, 0.58, 0.88];
+const RENT_SHADES = [0.25, 0.55, 0.95];
 // how strongly an overlay's colour covers a building, and how faded a building it doesn't measure is
 const MARK_ALPHA = 0.72;
 const UNMEASURED_ALPHA = 0.3;
