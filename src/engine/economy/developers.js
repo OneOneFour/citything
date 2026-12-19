@@ -2,14 +2,14 @@
 // the town wants.
 //
 // THE EARLY GAME (stage 3b): while the town has fewer than earlyGame.untilHouseholds households, newcomers and
-// businesses are artificially eager. SETTLERS arrive at each check-in (up to earlyGame.settlersPerCheckIn) while there
+// businesses are artificially eager. SETTLERS arrive at each of the town's building passes (up to earlyGame.settlersPerPass) while there
 // is free residential land with a road and work in prospect (fewer people out of work than the jobs open plus the jobs
 // of the businesses the town wanted at its last check-in); each builds its own house on the free residential lot
 // nearest the centre, for earlyGame.housePrice, and owns it. They take the best-paid open job, or look for work like
 // anyone else. Developers wait for the early game to end.
 //
 // DEVELOPERS build homes on residential land: when homes are short (a job is open and every rented home is full), one
-// home building goes up at a check-in (developers.mostPerCheckIn), the biggest home type that a free residential lot
+// home building goes up at a building pass (developers.mostPerPass), the biggest home type that a free residential lot
 // fits, at developers.quality, to be let. A local household with developers.investorWealthMultiple × its value pays and
 // becomes the landlord; otherwise an outside developer pays and the rent leaves town. Lots are free until stage 9.
 //
@@ -127,8 +127,8 @@ export function developerRoom(town) {
 }
 
 /**
- * Developers at a check-in, once the early game is over: while a job is open and every rented home is full, build the
- * biggest home building a free residential lot fits (up to developers.mostPerCheckIn of them). Records what the town
+ * Developers at a building pass, once the early game is over: while a job is open and every rented home is full, build the
+ * biggest home building a free residential lot fits (up to developers.mostPerPass of them). Records what the town
  * wants of homes.
  *
  * @param {Town} town - the simulation state
@@ -140,7 +140,7 @@ export function developHomes(town) {
   if (isEarlyGame(town)) {
     return built;
   }
-  for (let count = 0; count < settings.mostPerCheckIn; count++) {
+  for (let count = 0; count < settings.mostPerPass; count++) {
     const openJobs = openJobCount(town);
     if (openJobs === 0 || roomForNewcomers(town) > 0) {
       break;
@@ -185,8 +185,8 @@ export function jobsInProspect(town) {
 }
 
 /**
- * The early game's settlers at a check-in (see the top of this file): while there is free residential land with a road
- * and work in prospect, up to earlyGame.settlersPerCheckIn households arrive, each building its own house.
+ * The early game's settlers at a building pass (see the top of this file): while there is free residential land with a road
+ * and work in prospect, up to earlyGame.settlersPerPass households arrive, each building its own house.
  *
  * @param {Town} town - the simulation state
  * @returns {Array<Household>} the settlers who came
@@ -194,7 +194,7 @@ export function jobsInProspect(town) {
 export function settle(town) {
   const early = SETTINGS.earlyGame;
   const came = [];
-  for (let count = 0; count < early.settlersPerCheckIn; count++) {
+  for (let count = 0; count < early.settlersPerPass; count++) {
     if (!isEarlyGame(town) || outOfWorkCount(town) >= jobsInProspect(town)) {
       break;
     }

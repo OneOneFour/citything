@@ -20,13 +20,17 @@ export const DAY_MINUTES = 1440;
  * Checks the check-in's length when the config is read: it must divide a day into whole check-ins.
  *
  * @returns {void}
- * @throws {Error} if time.checkInMinutes doesn't divide 1,440
+ * @throws {Error} if time.checkInMinutes doesn't divide 1,440, or time.buildPassesPerCheckIn isn't a whole number
  */
 function checkCheckInLength() {
   const minutes = SETTINGS.time.checkInMinutes;
   if (!(minutes > 0) || DAY_MINUTES % minutes !== 0) {
     throw new Error(`settings.jsonc: time.checkInMinutes (${minutes}) must divide a day (1,440 minutes) into ` +
       'whole check-ins, e.g. 60, 120, 180, 240, 360, 480, 720 or 1440');
+  }
+  const passes = SETTINGS.time.buildPassesPerCheckIn;
+  if (!Number.isInteger(passes) || passes < 1) {
+    throw new Error(`settings.jsonc: time.buildPassesPerCheckIn (${passes}) must be a whole number, 1 or more`);
   }
 }
 checkCheckInLength();
@@ -96,6 +100,29 @@ export function chanceThisCheckIn(chancePerDay) {
     return 1;
   }
   return 1 - Math.pow(1 - chancePerDay, dayShare());
+}
+
+/**
+ * How many times a day the town looks at what to build (settlers, developers, newcomers, new businesses): its building
+ * passes, time.buildPassesPerCheckIn at each check-in (round.js puts them in the queue).
+ *
+ * @returns {number} building passes a day
+ */
+export function buildPassesPerDay() {
+  return checkInsPerDay() * SETTINGS.time.buildPassesPerCheckIn;
+}
+
+/**
+ * A chance per day as a chance per building pass: the chance that makes it happen with that chance over a whole day.
+ *
+ * @param {number} chancePerDay - from 0 to 1
+ * @returns {number} the chance per pass: 1 − (1 − p)^(1 ÷ buildPassesPerDay)
+ */
+export function chanceThisBuildPass(chancePerDay) {
+  if (chancePerDay >= 1) {
+    return 1;
+  }
+  return 1 - Math.pow(1 - chancePerDay, 1 / buildPassesPerDay());
 }
 
 /**

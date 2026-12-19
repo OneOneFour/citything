@@ -17,7 +17,7 @@ import {
   outOfWorkCount, people, roomForNewcomers, roundCached, staffCount, staffOf,
 } from '../core/queries.js';
 import { averagingCheckIns, pay, spend } from '../core/ledger.js';
-import { chanceThisCheckIn, checkInsIn, checkInsInDays, checkInsPerDay } from '../core/time.js';
+import { chanceThisBuildPass, chanceThisCheckIn, checkInsIn, checkInsInDays, checkInsPerDay } from '../core/time.js';
 import { NEED_BY_KEY, SHOP_NEEDS, countsInWords, goodsCountedBy, needPhrase } from './needs.js';
 import { developerRoom, isEarlyGame, recordWant } from './developers.js';
 import { isReachable } from './travel.js';
@@ -770,7 +770,7 @@ export function openNewBusinesses(town) {
 
 /**
  * Records that the town wants a kind of business (with the jobs it would bring), and opens one now and then: if a free
- * lot of its zone has a road beside it, with chancePerDay (a check-in's share of it); in the early game at once (the
+ * lot of its zone has a road beside it, with chancePerDay (a building pass's share of it: round.js); in the early game at once (the
  * owner wants businesses artificially eager then). Without a lot, the want is recorded as stopped by no zoned land.
  *
  * @param {Town} town - the simulation state
@@ -786,7 +786,7 @@ function wantAndMaybeOpen(town, type, quality, why, chancePerDay, estimate) {
   const hasLot = findLot(town, typeEntry.footprint, typeEntry.zone) !== null;
   const expected = estimate || expectedProfit(town, type, quality);
   recordWant(town, type, why, hasLot ? null : typeEntry.zone, crewOf(expected));
-  let chance = chanceThisCheckIn(chancePerDay);
+  let chance = chanceThisBuildPass(chancePerDay);
   if (isEarlyGame(town)) {
     chance = 1;
   }

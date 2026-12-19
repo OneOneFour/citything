@@ -15,18 +15,23 @@
 // has gone by the time its turn comes is skipped.
 
 import { hashText } from './core/util.js';
-import { BUSINESS_TYPES, RECIPES } from './core/config.js';
+import { BUSINESS_TYPES, RECIPES, SETTINGS } from './core/config.js';
 import { businesses, households, residences, townMoney } from './core/queries.js';
 import { resetFlows } from './core/ledger.js';
 import { reviewBusiness } from './economy/business-review.js';
 import { reviewHome } from './economy/home-review.js';
 import { reviewHousehold } from './economy/household-review.js';
-import { reviewTown } from './economy/town-review.js';
+import { buildPass, reviewTown } from './economy/town-review.js';
 import { countRoadTiles } from './world/space.js';
 import { checkInOfDay } from './core/time.js';
 
 /** The id the town's own review is queued under. */
 export const TOWN_AGENT = 'town';
+
+// the queue's entries for the town's extra building passes between its reviews (stage 3b): settlers, developers,
+// newcomers and new businesses, time.buildPassesPerCheckIn − 1 of them spread evenly through the queue (the town's own
+// review, last, makes the last pass)
+export const BUILD_PASS_AGENT = 'town:build';
 
 /**
  * Each good made in town by some line of the business catalogue, with the goods made in town that its recipes use.
@@ -191,7 +196,8 @@ function compareKeys(keyA, keyB, idA, idB) {
 
 /**
  * The ids of the agents to review this round, in the queue's order: open businesses (supply-chain step, then the
- * round's shuffle), home buildings (by id), households (the round's shuffle), then the town.
+ * round's shuffle), home buildings (by id), households (the round's shuffle), then the town; with the town's building
+ * passes (BUILD_PASS_AGENT) spread evenly among them.
  *
  * @param {Town} town - the simulation state (its round is the one being queued)
  * @returns {Array<string>} the ids, 'town' last
@@ -218,15 +224,28 @@ export function buildQueue(town) {
   });
   householdOrder.sort((a, b) => compareKeys(a.key, b.key, a.id, b.id));
 
-  const queue = [];
+  const agents = [];
   for (const entry of businessOrder) {
-    queue.push(entry.id);
+    agents.push(entry.id);
   }
   for (const id of homeOrder) {
-    queue.push(id);
+    agents.push(id);
   }
   for (const entry of householdOrder) {
-    queue.push(entry.id);
+    agents.push(entry.id);
+  }
+  // the town's building passes, spread evenly: pass k (1 to passes − 1) comes after floor(k × agents ÷ passes) agents
+  const passes = SETTINGS.time.buildPassesPerCheckIn;
+  const queue = [];
+  let passesPlaced = 0;
+  for (let index = 0; index <= agents.length; index++) {
+    while (passesPlaced < passes - 1 && Math.floor((passesPlaced + 1) * agents.length / passes) === index) {
+      queue.push(BUILD_PASS_AGENT);
+      passesPlaced++;
+    }
+    if (index < agents.length) {
+      queue.push(agents[index]);
+    }
   }
   queue.push(TOWN_AGENT);
   return queue;
@@ -281,6 +300,10 @@ export function startRound(town) {
  * @returns {void}
  */
 function runReview(town, id) {
+  if (id === BUILD_PASS_AGENT) {
+    buildPass(town);
+    return;
+  }
   if (id === TOWN_AGENT) {
     // the economy never reads the map: the town's review is handed the count of road tiles, for their upkeep
     reviewTown(town, countRoadTiles(town.map));
