@@ -189,7 +189,8 @@
   //   - a quality of a kind nobody runs would make more than newQualityMinProfitShareOfWage × its wage a day, its lines'
   //     expected profits summed: the most profitable opens, newQualityChancePerDay (a roll for each product).
   // localInvestorWealthMultiple: a household with this multiple of the opening stake invests, otherwise an outside
-  // company does.
+  // company does. qualityFromHouseholds: a business opens by itself at a quality only once the town has this many
+  // households (owner, 19 Dec 2026: better qualities come later, as the town grows; a starting town keeps what it has).
   "entry": {
     "noneChancePerDay": 0.97,
     "chancePerDay": 0.63,
@@ -197,7 +198,8 @@
     "newQualityChancePerDay": 0.39,
     "newQualityMinProfitShareOfWage": 0.25,
     "localInvestorWealthMultiple": 1.2,
-    "minHouseholds": 1
+    "minHouseholds": 1,
+    "qualityFromHouseholds": {"poor": 0, "standard": 0, "good": 30, "enhanced": 80}
   },
 
   // THE OUTSIDE WORLD's prices drift: each index moves randomly (noisePerDay: how far it wanders in a day) and is
@@ -219,9 +221,11 @@
   // people out of work than the jobs open plus the jobs of the businesses the town wants); each builds its own house
   // (houseType, at houseQuality) on the free residential lot nearest the centre for housePrice, paid to the outside
   // world, and owns it (the price stands in for construction until stage 6; the house is worth its full value for tax
-  // and demolition). A business the town wants opens at the next check-in when it has a lot. Developers build flats to
+  // and demolition). A business the town wants opens at the next check-in when it has a lot, and a kind nobody runs
+  // opens on any expected profit (minProfitShareOfWage, against entry.newQualityMinProfitShareOfWage later). Developers build flats to
   // let only once the early game is over.
-  "earlyGame": {"untilHouseholds": 30, "settlersPerPass": 3, "housePrice": 200, "houseType": "house", "houseQuality": "standard"},
+  "earlyGame": {"untilHouseholds": 30, "settlersPerPass": 3, "housePrice": 200, "houseType": "house", "houseQuality": "standard",
+                "minProfitShareOfWage": 0},
 
   // DEVELOPERS (economy/developers.js): while a job is open and every rented home is full, developers build the
   // biggest home type a free residential lot fits, at most mostPerPass buildings at each of the town's building passes, built to quality, to

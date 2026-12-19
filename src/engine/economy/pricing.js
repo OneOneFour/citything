@@ -14,7 +14,7 @@ import { decide, freeHomes, households, inputPrice, isUtility, linesMaking, rent
 import { bestMaterial, labourCostAtFullEfficiency, materialSources, otherInputsPerUnit } from './production.js';
 import { moneyValueToday, mustMeetAmounts, planShopping, shopOptions } from './shopping.js';
 import { propertyTaxPerDay } from './treasury.js';
-import { expectedWage } from './business.js';
+import { expectedWage, qualitiesOpenNow } from './business.js';
 
 // --- unit cost
 
@@ -406,13 +406,15 @@ export function materialDemandAt(town, material, quality, price) {
 }
 
 /**
- * The most profitable quality for a new business of this kind (expectedProfit at each quality it opens at by itself).
+ * The most profitable quality for a new business of this kind (expectedProfit at each quality it can open at by itself
+ * now: qualitiesOpenNow; all its qualities if the town is too small for any, as for the debug tool).
  *
  * @param {Town} town - the simulation state
  * @param {string} type - its entry in the business catalogue
  * @returns {object} the best expectedProfit result ({type, quality, profit, lines})
  */
 export function bestQuality(town, type) {
-  const estimates = selfOpeningQualities(type).map(quality => expectedProfit(town, type, quality));
+  const open = qualitiesOpenNow(town, type);
+  const estimates = (open.length ? open : selfOpeningQualities(type)).map(quality => expectedProfit(town, type, quality));
   return estimates.sort((a, b) => b.profit - a.profit)[0];
 }

@@ -43,6 +43,24 @@ function streetTown(seed, zones) {
 }
 
 /**
+ * Rule (qualities come with size): a business opens by itself only at the qualities the town is big enough for: Poor
+ * and Standard at first, Good from entry.qualityFromHouseholds.good households, Enhanced from .enhanced.
+ *
+ * @returns {void}
+ */
+function checkQualityGate() {
+  const thresholds = C.SETTINGS.entry.qualityFromHouseholds;
+  const small = C.createTown(5, 'empty');
+  check(C.qualitiesOpenNow(small, 'farm').join() === 'standard', `an empty town opens farms at Standard only (got ${C.qualitiesOpenNow(small, 'farm').join()})`);
+  check(C.qualitiesOpenNow(small, 'diner').length === 0, 'an empty town opens no diner (it comes only at Good or Enhanced)');
+  const big = C.createTown(5, 'millbrook');
+  const count = C.households(big).length;
+  check(count >= thresholds.good, 'Millbrook starts big enough for Good');
+  check(C.qualitiesOpenNow(big, 'farm').includes('good'), 'a town of enough households opens Good farms');
+  check(C.qualitiesOpenNow(big, 'farm').includes('enhanced') === (count >= thresholds.enhanced), 'Enhanced comes at its own threshold');
+}
+
+/**
  * Rule (developers): while a job is open and every rented home is full, one home building goes up on residential land
  * (the biggest type that fits); with a free home, or no open job, none does; with no residential land, the want is
  * recorded as stopped by no zoned land.
@@ -163,6 +181,7 @@ function checkExportersFirst() {
   check(C.businesses(bare).length === 0, 'with only residential land, nothing opens');
 }
 
+checkQualityGate();
 checkDevelopers();
 checkSettlers();
 checkCrewsAndEagerness();

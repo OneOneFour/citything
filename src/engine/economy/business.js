@@ -769,6 +769,37 @@ export function openNewBusinesses(town) {
 }
 
 /**
+ * How much a would-be business must expect to make a day, as a share of a worker's wage, to open where nobody runs its
+ * kind (or as another fully staffed exporter): entry.newQualityMinProfitShareOfWage, or in the early game
+ * earlyGame.minProfitShareOfWage (0: any profit will do; businesses are eager then).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {number} the share
+ */
+function minProfitShareToOpen(town) {
+  if (isEarlyGame(town)) {
+    return SETTINGS.earlyGame.minProfitShareOfWage;
+  }
+  return SETTINGS.entry.newQualityMinProfitShareOfWage;
+}
+
+/**
+ * The qualities a kind of business can open at by itself now: those it opens at (its file's qualities) that the town
+ * is big enough for (entry.qualityFromHouseholds: Good from 30 households, Enhanced from 80).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} type - the kind of business
+ * @returns {Array<string|null>} the qualities (null for a business without one)
+ */
+export function qualitiesOpenNow(town, type) {
+  const thresholds = SETTINGS.entry.qualityFromHouseholds;
+  const householdCount = households(town).length;
+  return selfOpeningQualities(type).filter(function (quality) {
+    return quality === null || householdCount >= (thresholds[quality] ?? 0);
+  });
+}
+
+/**
  * Records that the town wants a kind of business (with the jobs it would bring), and opens one now and then: if a free
  * lot of its zone has a road beside it, with chancePerDay (a building pass's share of it: round.js); in the early game at once (the
  * owner wants businesses artificially eager then). Without a lot, the want is recorded as stopped by no zoned land.
@@ -853,7 +884,7 @@ function openWhereNeedUnsold(town, need) {
   const estimates = [];
   for (const type of SELF_OPENING_TYPES) {
     if (!typeProducts(type).some(good => goods.includes(good))) continue;
-    for (const quality of selfOpeningQualities(type)) {
+    for (const quality of qualitiesOpenNow(town, type)) {
       estimates.push(expectedProfit(town, type, quality));
     }
   }
@@ -911,7 +942,7 @@ function openMoreExporters(town, type, existing) {
     if (!fullCrews) continue;
     const estimate = expectedProfit(town, type, quality);
     const firstLine = BUSINESS_TYPES[type].lines[0];
-    if (estimate.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, firstLine)) {
+    if (estimate.profit > minProfitShareToOpen(town) * expectedWage(town, firstLine)) {
       const why = `because the existing ones are fully staffed and exporting still pays: ${expectedSalesText(estimate)}`;
       wantAndMaybeOpen(town, type, quality, why, entry.chancePerDay, estimate);
     }
@@ -932,7 +963,7 @@ function openMissingKind(town, good) {
   const missing = [];
   for (const type of SELF_OPENING_TYPES) {
     if (!typeProducts(type).includes(good)) continue;
-    for (const quality of selfOpeningQualities(type)) {
+    for (const quality of qualitiesOpenNow(town, type)) {
       const running = businesses(town).some(business => business.open && business.type === type && business.quality === quality);
       if (!running) missing.push({ type, quality });
     }
@@ -941,7 +972,7 @@ function openMissingKind(town, good) {
   const estimates = missing.map(kind => expectedProfit(town, kind.type, kind.quality));
   const best = estimates.sort((a, b) => b.profit - a.profit)[0];
   const firstLine = BUSINESS_TYPES[best.type].lines[0];
-  if (best.profit > entry.newQualityMinProfitShareOfWage * expectedWage(town, firstLine)) {
+  if (best.profit > minProfitShareToOpen(town) * expectedWage(town, firstLine)) {
     const why = wantReason(town, best.type) ||
       `because no one in town makes ${typeMakesLabel(best.type, best.quality)}: ${expectedSalesText(best)} would sell`;
     wantAndMaybeOpen(town, best.type, best.quality, why, entry.newQualityChancePerDay, best);
