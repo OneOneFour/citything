@@ -5,14 +5,14 @@
 //   wellbeing    each home by its households' average wellbeing (household.wb), in the bands the cards' faces use
 //   out of work  each home by the share of its people without a job
 //   rent         each rented home by its rent a day (home.price), against the town's middle rent
-//   shop prices  each shop (a business on commercial land) by its price against the usual price for the same good and
-//                quality: the middle price of every seller in town, or, for the only seller, the price to bring it
-//                in at the road out
+//   shop prices  each shop (a business on commercial land) by its price against the usual price for the same good,
+//                quality and cuisine: the middle price of every shop in town selling it (a shop that is the only one
+//                selling what it sells has a band of its own)
 // Buildings an overlay doesn't measure are faded, so the coloured ones stand out. The figures are worked out again
 // whenever the page refreshes its numbers (refreshOverlay), not every frame.
 
 import {
-  BUSINESS_TYPES, ZONE_LABELS, ZONE_NAMES, importPrice, linesMaking, membersOf, productOf, rentals, residences,
+  BUSINESS_TYPES, ZONE_LABELS, ZONE_NAMES, linesOfKind, membersOf, productOf, rentals, residences,
   residentsOf, zoneCounts,
 } from '../engine/index.js';
 import { app } from './state.js';
@@ -38,6 +38,8 @@ const RENT_BAND = 0.15;
 // shop prices: a price this far under or over the usual is cheaper or dearer, and this far over is much dearer
 const PRICE_BAND = 0.1;
 const PRICE_HIGH_BAND = 0.3;
+// the shop prices band for a shop that is the only one selling what it sells
+const ONLY_SELLER_BAND = 4;
 // rent's three bands are shades of the rent colour, from light to strong
 const RENT_SHADES = [0.32, 0.58, 0.88];
 // how strongly an overlay's colour covers a building, and how faded a building it doesn't measure is
@@ -323,23 +325,19 @@ function measureRent() {
 }
 
 /**
- * The usual price of one good at one quality: the middle price of every open seller of it in town, or for the only
- * seller, the price to bring it in at the road out (null if it can't be brought in).
+ * The usual price of what a line sells: the middle price of every open line in town selling the same kind (the same
+ * good, quality and properties, such as a cuisine), or null when this line is the only one.
  *
- * @param {string} good - the good's key
- * @param {string|null} quality - its quality
- * @returns {{price: number, from: string}|null} the price and where it comes from ('town' or 'import'), or null
+ * @param {ProductionLine} line - a shop's line
+ * @returns {number|null} the usual price, or null
  */
-function usualPrice(good, quality) {
-  const prices = linesMaking(app.town, good).filter(line => line.quality === quality).map(line => line.price);
-  if (prices.length >= 2) {
-    return { price: median(prices), from: 'town' };
+function usualPrice(line) {
+  const same = linesOfKind(app.town, productOf(line), line.quality, line.addsKey || '');
+  const prices = same.filter(other => other.price > 0).map(other => other.price);
+  if (prices.length < 2) {
+    return null;
   }
-  const imported = importPrice(app.town, good, quality);
-  if (imported) {
-    return { price: imported, from: 'import' };
-  }
-  return null;
+  return median(prices);
 }
 
 /**
@@ -360,20 +358,21 @@ function differenceText(ratio) {
 }
 
 /**
- * Shop prices: each open shop (a business on commercial land) by its price against the usual for the same good and
- * quality (for a business with several lines, the average of its lines').
+ * Shop prices: each open shop (a business on commercial land) by its price against the usual for the same kind of
+ * thing (for a business with several lines, the average of its lines' that have others to compare with); a shop that
+ * is the only one selling what it sells has its own band.
  *
  * @returns {void}
  */
 function measurePrices() {
-  overlay.title = 'Shop prices: each shop against the usual price for the same good and quality';
+  overlay.title = 'Shop prices: each shop against the usual price for the same thing';
   overlay.bands = [
     band(`over ${percentText(PRICE_BAND)} cheaper`, 'good'),
-    band(`within ${percentText(PRICE_BAND)} of the usual`, 'muted'),
+    band(`within ${percentText(PRICE_BAND)} of the usual`, 'c-move'),
     band(`${percentText(PRICE_BAND)} to ${percentText(PRICE_HIGH_BAND)} dearer`, 'warn'),
     band(`over ${percentText(PRICE_HIGH_BAND)} dearer`, 'bad'),
+    band('the only shop selling it', 'c-dividends'),
   ];
-  let fromImport = false;
   for (const business of app.town.nodes) {
     if (business.kind !== 'firm' || business.gone || !business.open) {
       continue;
@@ -384,21 +383,23 @@ function measurePrices() {
     }
     let total = 0;
     let counted = 0;
+    let selling = 0;
     for (const line of business.lines) {
       if (!line.recipeKey || !(line.price > 0)) {
         continue;
       }
-      const usual = usualPrice(productOf(line), line.quality);
-      if (!usual) {
-        continue;
+      selling++;
+      const usual = usualPrice(line);
+      if (usual) {
+        total += line.price / usual;
+        counted++;
       }
-      if (usual.from === 'import') {
-        fromImport = true;
-      }
-      total += line.price / usual.price;
-      counted++;
+    }
+    if (!selling) {
+      continue;
     }
     if (!counted) {
+      mark(business, ONLY_SELLER_BAND, 'only one');
       continue;
     }
     const ratio = total / counted;
@@ -412,11 +413,8 @@ function measurePrices() {
     }
     mark(business, bandIndex, differenceText(ratio));
   }
-  overlay.note = 'The usual price is the middle price of every shop in town selling the same thing.';
-  if (fromImport) {
-    overlay.note += ' For the only seller of something, it is the price to bring it in at the road out.';
-  }
-  overlay.note += ' Homes and other businesses are faded.';
+  overlay.note = 'The usual price is the middle price of every shop in town selling the same good at the same quality ' +
+    '(and the same cuisine). Homes and other businesses are faded.';
 }
 
 /**

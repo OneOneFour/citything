@@ -154,7 +154,7 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:manipulation}
 .overlay-bar button{font-size:.78rem;padding:2px 8px;border:0;border-radius:7px;background:none;color:var(--text);white-space:nowrap}
 .overlay-bar button:hover{background:var(--paper);color:var(--ink)}
 .overlay-bar button[aria-pressed="true"]{background:var(--ink);color:var(--sheet);font-weight:700}
-.overlay-key{position:absolute;left:10px;bottom:10px;z-index:3;width:min(300px,calc(100% - 90px));font-size:.76rem;color:var(--text);background:color-mix(in srgb,var(--panel) 94%,transparent);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.overlay-key{position:absolute;left:10px;bottom:10px;z-index:3;width:min(340px,calc(100% - 90px));font-size:.76rem;color:var(--text);background:color-mix(in srgb,var(--panel) 94%,transparent);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
 .overlay-key .ok-title{margin:0 0 4px;font-weight:700}
 .overlay-key ul{list-style:none;margin:0;padding:0}
 .overlay-key li{display:flex;align-items:center;gap:6px;padding:1px 0}
@@ -175,9 +175,10 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:manipulation}
 .wants .wi{font-size:1.1rem}
 .wants .why{margin:2px 0 0;font-size:.84rem}
 .wants .facts{margin:2px 0 0}
-.noland{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:4px 0 0;padding:3px 6px;font-size:.82rem;font-weight:700;color:var(--text);border-left:4px solid var(--zc);background:color-mix(in srgb,var(--zc) 14%,transparent);border-radius:0 6px 6px 0}
-.noland .zs{display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--zc)}
-.noland button.small{font-size:.78rem;padding:1px 8px;margin-left:auto;border-color:var(--zc);font-weight:400}
+.noland{margin:4px 0 0;padding:4px 8px;font-size:.82rem;color:var(--text);border-left:4px solid var(--zc);background:color-mix(in srgb,var(--zc) 14%,transparent);border-radius:0 6px 6px 0}
+.noland p{margin:0;font-weight:700}
+.noland .zs{display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--zc);margin-right:5px;vertical-align:-1px}
+.noland button{font-size:.78rem;padding:1px 9px;margin-top:4px;border-color:var(--zc);color:var(--text)}
 #fly-wants,#fly-new-game{max-height:calc(100% - 16px);overflow-y:auto}
 /* the player's tools: build mode (and its bill), zones, the treasury */
 #fly-build,#fly-treasury{width:min(340px,calc(100vw - 112px));max-height:calc(100% - 16px);overflow-y:auto}
@@ -567,7 +568,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     </section>
     <section class="flyout" id="fly-wants" aria-label="What the town wants" hidden>
       <h3>What the town wants</h3>
-      <p class="note">What the town would build next and why, as it found when it last took stock. Developers and new businesses build by themselves, on free land zoned for them beside a road.</p>
+      <p class="note">What would be built next, and why, as the town found when it last took stock (every six hours). It builds by itself on free zoned land beside a road.</p>
       <div id="wants-body"></div>
     </section>
     <section class="flyout" id="fly-find" aria-label="Find" hidden>
@@ -582,11 +583,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       <button id="a-reset">Start a new game</button>
       <div id="new-game-confirm" hidden>
         <p class="status" style="--tone:var(--warn)" id="new-game-question"></p>
-        <div class="row"><button class="primary" id="a-reset-yes">Start the new game</button><button id="a-reset-no">Keep playing</button></div>
+        <div class="row"><button class="primary small" id="a-reset-yes">Start the new game</button><button class="small" id="a-reset-no">Keep playing</button></div>
       </div>
       <h4>Save and load</h4>
       <p class="facts" id="save-status"></p>
-      <div class="row"><button id="a-download">⬇️ Download</button><button id="a-load">📂 Load from file</button></div>
+      <div class="row"><button class="small" id="a-download">⬇️ Download</button><button class="small" id="a-load">📂 Load from file</button></div>
       <input type="file" id="load-file" accept=".json,application/json" hidden>
       <p class="status" id="load-message" hidden></p>
     </section>

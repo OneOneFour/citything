@@ -394,14 +394,7 @@ export function openTool(flyoutId) {
 function openFlyout(button, flyout) {
   button.setAttribute('aria-expanded', 'true');
   flyout.hidden = false;
-  const workspace = element('#workspace').getBoundingClientRect();
-  const buttonBox = button.getBoundingClientRect();
-  if (window.matchMedia('(max-width: 720px)').matches) {
-    flyout.style.top = '';
-  } else {
-    const top = Math.min(buttonBox.top - workspace.top, workspace.height - flyout.offsetHeight - 8);
-    flyout.style.top = Math.max(8, top) + 'px';
-  }
+  placeFlyout(flyout);
   if (flyout.id === 'fly-debug') {
     renderDebugTool();
   }
@@ -415,6 +408,25 @@ function openFlyout(button, flyout) {
   const first = flyout.querySelector('select, button, input');
   if (first) {
     first.focus();
+  }
+}
+
+/**
+ * Puts an open flyout beside its tool's button, moved up as far as it needs to fit in the workspace (on a phone, the
+ * page's CSS places it). Called again when a flyout grows (the new game's question).
+ *
+ * @param {HTMLElement} flyout - the open flyout
+ * @returns {void}
+ */
+export function placeFlyout(flyout) {
+  const button = element(`.tool[aria-controls="${flyout.id}"]`);
+  const workspace = element('#workspace').getBoundingClientRect();
+  const buttonBox = button.getBoundingClientRect();
+  if (window.matchMedia('(max-width: 720px)').matches) {
+    flyout.style.top = '';
+  } else {
+    const top = Math.min(buttonBox.top - workspace.top, workspace.height - flyout.offsetHeight - 8);
+    flyout.style.top = Math.max(8, top) + 'px';
   }
 }
 
@@ -654,6 +666,7 @@ function initNewGameTool() {
     }
     element('#new-game-question').textContent = newGameQuestion();
     element('#new-game-confirm').hidden = false;
+    placeFlyout(element('#fly-new-game'));
     element('#a-reset-no').focus();
   });
   element('#a-reset-yes').addEventListener('click', startNewGame);

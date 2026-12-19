@@ -103,9 +103,9 @@ function sentence(text) {
  */
 export function noLandNote(zone) {
   const label = ZONE_LABELS[zone];
-  return `<p class="noland" style="--zc:var(--zone-${zone})"><span class="zs" aria-hidden="true"></span>` +
-    `<span>No free ${label.toLowerCase()} land with a road: zone some.</span>` +
-    `<button class="small" data-zone-some="${zone}">Zone ${label.toLowerCase()}</button></p>`;
+  return `<div class="noland" style="--zc:var(--zone-${zone})"><p><span class="zs" aria-hidden="true"></span>` +
+    `No free ${label.toLowerCase()} land with a road: zone some.</p>` +
+    `<button data-zone-some="${zone}">Zone ${label.toLowerCase()} land</button></div>`;
 }
 
 /**

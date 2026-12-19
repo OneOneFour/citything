@@ -1,15 +1,21 @@
-// Page smoke test: opens city-game-exp.html in headless Chrome at 1400×900, lets it run for a few seconds, and checks:
-// the page loads with no JavaScript errors; people walk at 1× (the street is moved on to a time when walkers are drawn,
-// and at least one of them is somewhere else a couple of seconds later); clicking a building on the map opens its
-// card; every tab of a business, a household, a person and a home card renders without "undefined" or "NaN"; a
-// person's card lists their stops today; the top bar's "Day N · hh:mm" goes up by one at midnight on the street clock
-// (and N is the street day + 1); the word "round" appears nowhere a player can see (the debug tool aside); none of the
-// removed screens can be reached (no "How it works" tab, no price board, no shocks tool, no Tiny in the town picker);
-// the Economy graph and Recipe book tabs draw; and the Town tab shows its charts, news and prices without "undefined"
-// or "NaN". Then build mode, on the empty town: a short road drafted with the mouse next to the road out shows the
-// right count and cost on the bill (no "undefined" or "NaN"), undo and redo change the draft, Build lays the road and
-// takes the bill from the fund, the street clock stands still while build mode is open and runs again after; the zone
-// tool paints a dragged rectangle (read back with zoneAt); and the treasury panel shows its numbers.
+// Page smoke test: opens city-game-exp.html in headless Chrome at 1400×900 (a fresh Chrome profile each run, so the
+// browser's storage starts empty), lets it run for a few seconds, and checks: the page loads with no JavaScript errors
+// and opens on the empty map; then, on Riverside (started from the page's newGame helper): people walk at 1× (the
+// street is moved on to a time when walkers are drawn, and at least one of them is somewhere else a couple of seconds
+// later); clicking a building on the map opens its card; every tab of a business, a household, a person and a home card
+// renders without "undefined" or "NaN"; a person's card lists their stops today; the top bar's "Day N · hh:mm" goes up
+// by one at midnight on the street clock (and N is the street day + 1); the word "round" appears nowhere a player can
+// see (the debug tool aside); none of the removed screens can be reached (no "How it works" tab, no price board, no
+// shocks tool, no Tiny in the town picker); the Economy graph and Recipe book tabs draw; and the Town tab shows its
+// charts, news and prices without "undefined" or "NaN". Stage 3 task 9, still on Riverside: each map overlay draws and
+// its key shows no "undefined" or "NaN"; "What the town wants" renders the same way; taking up the one road tile
+// beside a building in build mode puts it in the alerts as cut off; Download gives a text loadTown accepts; a file
+// with a wrong format number is refused with its message and the town is kept; and after the automatic save (on
+// leaving build mode) a reload finds the town as it was (the same street minute and households). Then build mode, on
+// the empty town: a short road drafted with the mouse next to the road out shows the right count and cost on the bill
+// (no "undefined" or "NaN"), undo and redo change the draft, Build lays the road and takes the bill from the fund, the
+// street clock stands still while build mode is open and runs again after; the zone tool paints a dragged rectangle
+// (read back with zoneAt); and the treasury panel shows its numbers.
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
 
@@ -352,9 +358,7 @@ async function startEmptyTown(client) {
       const page = window.tinyTown;
       const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       page.showView('map');
-      const picker = document.querySelector('#town');
-      picker.value = 'empty';
-      picker.dispatchEvent(new Event('change'));
+      page.newGame('empty');
       await wait(400);
       page.setSpeed(1);
       page.zoomBy(2);
@@ -382,7 +386,7 @@ async function startEmptyTown(client) {
       }
       document.querySelector('#build-leave').click();
       await wait(200);
-      return JSON.stringify({ town: page.app.town.name || picker.value, found, fund: page.app.town.byId.town.cash });
+      return JSON.stringify({ town: document.querySelector('#town').value, found, fund: page.app.town.byId.town.cash });
     })()`,
     awaitPromise: true,
     returnByValue: true,
@@ -494,6 +498,222 @@ async function checkTreasury(client) {
   return JSON.parse(read.result.value);
 }
 
+// Starts a new game on a starting town at once (the page's newGame helper, which doesn't ask), and waits a moment.
+async function startTown(client, key) {
+  await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      window.tinyTown.showView('map');
+      window.tinyTown.newGame(${JSON.stringify(key)});
+      await new Promise(resolve => setTimeout(resolve, 600));
+    })()`,
+    awaitPromise: true,
+  });
+}
+
+// Chooses each overlay from the map's button row in turn and reads its key: none may show "undefined" or "NaN", and
+// each but "None" shows a key with some text in it.
+async function checkOverlays(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      window.tinyTown.showView('map');
+      window.tinyTown.frameVillage();
+      const results = [];
+      for (const button of document.querySelectorAll('[data-overlay]')) {
+        button.click();
+        await wait(350);
+        const key = document.querySelector('#overlay-key');
+        const text = key.hidden ? '' : key.textContent;
+        const kind = button.dataset.overlay;
+        const bad = /undefined|NaN/.test(text) || (kind !== 'none' && text.trim().length < 20) || button.getAttribute('aria-pressed') !== 'true';
+        results.push({ kind, bad, legendHidden: document.querySelector('.map-legend').classList.contains('covered'), sample: text.slice(0, 160) });
+      }
+      document.querySelector('[data-overlay="none"]').click();
+      return JSON.stringify(results);
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
+// Opens "What the town wants" and reads it (after a day or more of a test town, something is usually wanted).
+async function checkWants(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      document.querySelector('.tool[aria-controls="fly-wants"]').click();
+      await new Promise(resolve => setTimeout(resolve, 400));
+      const flyout = document.querySelector('#fly-wants');
+      const text = document.querySelector('#wants-body').textContent;
+      const result = { open: !flyout.hidden, rows: document.querySelectorAll('#wants-body .wants li').length,
+                       wants: Object.keys(window.tinyTown.app.town.wants || {}), bad: /undefined|NaN/.test(text),
+                       length: text.trim().length, sample: text.slice(0, 200) };
+      document.querySelector('.tool[aria-controls="fly-wants"]').click();
+      return JSON.stringify(result);
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
+// Build mode on a test town: finds a building that touches the road at one tile only (shown on the screen, not under
+// the build flyout), drafts taking that tile up with the mouse, builds it and leaves build mode; the building should
+// then be in the alerts as cut off.
+async function checkCutOffAlert(client) {
+  const evaluate = async expression => {
+    const result = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    return JSON.parse(result.result.value);
+  };
+  const target = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    page.frameVillage();
+    document.querySelector('.tool[aria-controls="fly-build"]').click();
+    await wait(300);
+    document.querySelector('[data-build-tool="removeRoad"]').click();
+    const town = page.app.town;
+    const map = town.map;
+    const canvas = document.querySelector('#map');
+    const shows = (x, y) => {
+      const point = page.tileClientPoint(x, y);
+      return document.elementFromPoint(point.x, point.y) === canvas;
+    };
+    const isRoad = (x, y) => x >= 0 && y >= 0 && x < map.width && y < map.height && map.tiles[y * map.width + x] === 1;
+    for (const building of town.nodes) {
+      if (!building.lot || building.gone || (building.kind !== 'residence' && building.kind !== 'firm')) continue;
+      const lot = building.lot;
+      const touching = [];
+      for (let x = lot.x; x < lot.x + lot.w; x++) {
+        if (isRoad(x, lot.y - 1)) touching.push({ x, y: lot.y - 1 });
+        if (isRoad(x, lot.y + lot.h)) touching.push({ x, y: lot.y + lot.h });
+      }
+      for (let y = lot.y; y < lot.y + lot.h; y++) {
+        if (isRoad(lot.x - 1, y)) touching.push({ x: lot.x - 1, y });
+        if (isRoad(lot.x + lot.w, y)) touching.push({ x: lot.x + lot.w, y });
+      }
+      const tile = touching[0];
+      if (touching.length === 1 && !(tile.x === map.outside.x && tile.y === map.outside.y) && shows(tile.x, tile.y)
+          && !page.cutOffBuildings().includes(building)) {
+        return JSON.stringify({ id: building.id, name: building.name, tile });
+      }
+    }
+    return JSON.stringify(null);
+  })()`);
+  if (!target) {
+    await evaluate(`(() => { document.querySelector('#build-leave').click(); return '""'; })()`);
+    return { target: null };
+  }
+  await dragTiles(client, target.tile, target.tile);
+  const result = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const bill = page.currentBill();
+    const items = page.currentDraft().items.length;
+    document.querySelector('#build-commit').click();
+    await wait(200);
+    document.querySelector('#build-leave').click();
+    await wait(600);
+    const alerts = document.querySelector('#alerts');
+    const button = alerts.querySelector('button[data-id="${target.id}"]');
+    const text = alerts.textContent;
+    let selected = null;
+    if (button) {
+      button.click();
+      await wait(300);
+      selected = page.app.selected && page.app.selected.id;
+      page.selectNode(null);
+    }
+    return JSON.stringify({ items, canCommit: bill && bill.canCommit, alert: Boolean(button), selected,
+                            mentions: text.includes(${JSON.stringify(target.name)}) && text.includes('cut off'),
+                            bad: /undefined|NaN/.test(text), text: text.slice(0, 300) });
+  })()`);
+  return Object.assign({ target }, result);
+}
+
+// Download: clicks the button (catching the file it would save), reads the file back and checks loadTown accepts it.
+// Then the same save with a wrong format number, given to "Load from file", should be refused with loadTown's message,
+// keeping the town on the page.
+async function checkDownloadAndLoad(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      document.querySelector('.tool[aria-controls="fly-new-game"]').click();
+      await wait(300);
+      const caught = [];
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () { caught.push({ href: this.href, name: this.download }); };
+      document.querySelector('#a-download').click();
+      HTMLAnchorElement.prototype.click = click;
+      const file = caught[0];
+      let text = '';
+      let accepted = false;
+      let households = null;
+      if (file) {
+        text = await (await fetch(file.href)).text();
+        try {
+          const loaded = page.loadTown(text);
+          accepted = true;
+          households = loaded.nodes.filter(node => node.kind === 'household' && !node.gone).length;
+        } catch (error) {
+          accepted = 'refused: ' + error.message;
+        }
+      }
+      const townBefore = page.app.town;
+      const saved = JSON.parse(text);
+      saved.format = 999;
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([JSON.stringify(saved)], 'wrong-format.json', { type: 'application/json' }));
+      const input = document.querySelector('#load-file');
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change'));
+      await wait(800);
+      const message = document.querySelector('#load-message');
+      const result = { name: file && file.name, length: text.length, accepted, households,
+                       townHouseholds: townBefore.nodes.filter(node => node.kind === 'household' && !node.gone).length,
+                       refusal: message.hidden ? '' : message.textContent, kept: page.app.town === townBefore };
+      document.querySelector('.tool[aria-controls="fly-new-game"]').click();
+      return JSON.stringify(result);
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
+// The automatic save: pauses the town, opens and leaves build mode (which writes the save), waits for it to be
+// written, reloads the page and reads the town it continued.
+async function checkReload(client) {
+  const before = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      if (page.app.playing) document.querySelector('#play').click();
+      document.querySelector('.tool[aria-controls="fly-build"]').click();
+      await wait(200);
+      document.querySelector('#build-leave').click();
+      const written = await page.autosaveSettled();
+      const town = page.app.town;
+      return JSON.stringify({ written, minute: town.street.minute, day: document.querySelector('#s-time').textContent.split(' · ')[0],
+                              households: town.nodes.filter(node => node.kind === 'household' && !node.gone).length });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  const saved = JSON.parse(before.result.value);
+  await client.send('Page.reload');
+  await sleep(3000);
+  const after = await client.send('Runtime.evaluate', {
+    expression: `JSON.stringify({ continued: window.tinyTown.continued,
+                                  households: window.tinyTown.app.town.nodes.filter(node => node.kind === 'household' && !node.gone).length,
+                                  day: document.querySelector('#s-time').textContent.split(' · ')[0],
+                                  notice: document.querySelector('#alerts .notice')?.textContent || '' })`,
+    returnByValue: true,
+  });
+  return { saved, after: JSON.parse(after.result.value) };
+}
+
 const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'city-game-exp-chrome-'));
 const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', `--remote-debugging-port=${PORT}`,
   `--user-data-dir=${profileDir}`, 'about:blank'], { stdio: 'ignore' });
@@ -522,10 +742,18 @@ try {
     returnByValue: true,
   });
   const numbers = JSON.parse(read.result.value);
-  console.log('page:', numbers);
+  const opening = await client.send('Runtime.evaluate', {
+    expression: `JSON.stringify({ picker: document.querySelector('#town').value,
+                                  households: window.tinyTown.app.town.nodes.filter(node => node.kind === 'household').length,
+                                  firstTown: document.querySelector('#town option')?.value })`,
+    returnByValue: true,
+  });
+  const opened = JSON.parse(opening.result.value);
+  console.log('page:', numbers, 'opened on:', opened);
   if (errors.length) {
     console.log('errors so far:', errors.slice(0, 3).join(' | '));
   }
+  await startTown(client, 'riverside');
   const walking = await watchPeople(client);
   console.log('people:', walking);
   const card = await clickABuilding(client);
@@ -545,6 +773,18 @@ try {
     '· towns:', removed.towns.join(', '));
   const views = await checkTabs(client);
   console.log('tabs:', views);
+  const overlays = await checkOverlays(client);
+  for (const overlay of overlays) {
+    console.log(`overlay: ${overlay.kind}${overlay.bad ? ' BAD: ' + overlay.sample : ''}`);
+  }
+  const wants = await checkWants(client);
+  console.log('wants:', wants);
+  const cutOff = await checkCutOffAlert(client);
+  console.log('cut-off alert:', cutOff);
+  const files = await checkDownloadAndLoad(client);
+  console.log('download and load:', files);
+  const reload = await checkReload(client);
+  console.log('reload:', JSON.stringify(reload));
   // the speed buttons are settings.jsonc time.speeds, then Very fast; pressing 5× runs at 5×
   const speedRead = await client.send('Runtime.evaluate', {
     expression: `(function () {
@@ -578,6 +818,9 @@ try {
   if (errors.length) {
     console.log('JavaScript errors:\n  ' + errors.join('\n  '));
     process.exitCode = 1;
+  } else if (opened.picker !== 'empty' || opened.households !== 0 || opened.firstTown !== 'empty') {
+    console.log('The page did not open on the empty map, or the New game picker does not offer it first.');
+    process.exitCode = 1;
   } else if (!walking.walkersFirst || !walking.moved) {
     console.log('Nobody walked on the map at 1× (no walkers drawn, or none moved in a couple of seconds).');
     process.exitCode = 1;
@@ -609,6 +852,30 @@ try {
   } else if (!views.tools.open || views.tools.bad || !views.tools.openBusiness || !views.tools.buildHomes
     || !views.tools.worldEvents || views.tools.numbersLength < 1000) {
     console.log('The debug tool is missing "Open a business", "Build homes", the world events or "All the numbers".');
+    process.exitCode = 1;
+  } else if (overlays.length !== 6 || overlays.some(overlay => overlay.bad)) {
+    console.log('An overlay did not show its key, or its key showed "undefined" or "NaN".');
+    process.exitCode = 1;
+  } else if (!wants.open || wants.bad || wants.length < 20 || (wants.wants.length && wants.rows !== wants.wants.length)) {
+    console.log('"What the town wants" did not render one row per want without "undefined" or "NaN".');
+    process.exitCode = 1;
+  } else if (!cutOff.target) {
+    console.log('No building touching the road at one tile only was found on screen for the cut-off alert check.');
+    process.exitCode = 1;
+  } else if (cutOff.items !== 1 || !cutOff.canCommit || !cutOff.alert || !cutOff.mentions || cutOff.bad
+    || cutOff.selected !== cutOff.target.id) {
+    console.log('Taking up the road by a building in build mode did not put it in the alerts as cut off (selectable).');
+    process.exitCode = 1;
+  } else if (files.accepted !== true || !/-day-\d+\.json$/.test(files.name || '') || files.households !== files.townHouseholds) {
+    console.log('Download did not give a file named after the town and day that loadTown accepts with the same households.');
+    process.exitCode = 1;
+  } else if (!files.kept || !files.refusal.includes('save format 999') || !files.refusal.includes('Your town is still here')) {
+    console.log('A file with a wrong format number was not refused with its message, or the town was not kept.');
+    process.exitCode = 1;
+  } else if (!reload.saved.written || reload.after.continued.minute !== reload.saved.minute
+    || reload.after.continued.households !== reload.saved.households || reload.after.day !== reload.saved.day
+    || !reload.after.notice.includes('Continued your saved town from day')) {
+    console.log('After the automatic save, reloading the page did not continue the town as it was.');
     process.exitCode = 1;
   } else if (speeds.labels.join(' ') !== '½× 1× 3× 5× Very fast' || speeds.speed !== 5) {
     console.log('The speed buttons are not time.speeds then Very fast, or 5× did not set the speed.');
@@ -642,7 +909,7 @@ try {
     console.log('The treasury panel did not open from the top bar with the fund, road upkeep and a 0.1% tax rate.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; the treasury shows a ${treasury.rate}% tax rate.`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; the treasury shows a ${treasury.rate}% tax rate.`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end
