@@ -1,5 +1,5 @@
 // The bot: a scripted player for the play-through checks (plan, section 10). A script is a list of steps, each on a
-// day: roads to draft and commit (straight segments, tile by tile, through build mode's draft and bill), zones to paint
+// day: roads and pylons to draft and commit (straight segments, through build mode's draft and bill), zones to paint
 // (a live tool) and a tax rate to set. The checks come in pairs, on one seed, at the end of a stage (not in npm test):
 //   1. the village script grows a village on the empty map; the same map with no player stays empty;
 //   2. the village script with a zero tax rate runs the fund below zero;
@@ -34,11 +34,14 @@ function check(condition, message) {
 // The village script: a main street west from where the road out ends, a transformer by it (the town's power), three
 // cross streets with homes, shops on the main street, workshops by the road out and farmland to the west; then, as the town wants more land for exporters
 // (its "What the town wants" panel says "no zoned land"), farm lanes south with more farmland and more industrial land;
-// then more homes and shops to the north and south.
+// then more homes and shops to the north and south. Pylons go along the main street (every 4th tile), joining the
+// cross streets into one power grid (stage 3d: power flows across developed land and along pylons); buildings close
+// together along a street are joined by their own cover.
 const VILLAGE = [
   {
     day: 0,
     roads: [[40, 60, 63, 60], [44, 44, 44, 76], [52, 44, 52, 76], [60, 44, 60, 76]],
+    pylons: [[40, 60, 63, 60]],
     // the town's first link to outside power (stage 3c: there is none until the player builds one)
     transformers: [[61, 58]],
     zones: [
@@ -98,6 +101,28 @@ function roadItems(town, segment) {
 }
 
 /**
+ * The draft items for pylons along a straight segment: one on every 4th tile and the last, where there isn't one.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number[]} segment - [x1, y1, x2, y2], across or down
+ * @returns {Array<object>} draft items
+ */
+function pylonItems(town, segment) {
+  const [x1, y1, x2, y2] = segment;
+  const length = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1));
+  const stepX = Math.sign(x2 - x1);
+  const stepY = Math.sign(y2 - y1);
+  const items = [];
+  for (let along = 0; along <= length; along++) {
+    if (along % 4 !== 0 && along !== length) continue;
+    const x = x1 + stepX * along;
+    const y = y1 + stepY * along;
+    if (!C.hasPylon(town.map, x, y)) items.push({ kind: 'addPylon', x, y });
+  }
+  return items;
+}
+
+/**
  * Plays a script on a new empty town for a number of days: from each step's day, its roads are drafted and committed
  * (through the bill), then its zones painted and its tax rate set; a step the fund can't pay for yet waits, and is tried
  * again each day. Returns the town and a line a day of its figures.
@@ -130,6 +155,13 @@ function play(script, options) {
           draft.items.push(item);
         }
       }
+      for (const segment of step.pylons || []) {
+        for (const item of pylonItems(town, segment)) {
+          if (drafted.has('pylon ' + item.x + ',' + item.y)) continue;
+          drafted.add('pylon ' + item.x + ',' + item.y);
+          draft.items.push(item);
+        }
+      }
       for (const [x, y] of step.transformers || []) {
         draft.items.push({ kind: 'transformer', x, y });
       }
@@ -156,6 +188,7 @@ function play(script, options) {
       day: day + 1, households: C.households(town).length, people: C.people(town).length,
       businesses: C.businesses(town).filter(business => business.open).length, fund: C.townFund(town).cash,
       tax: money.income['property tax'] || 0, upkeep: money.spending['road upkeep'] || 0,
+      grids: C.gridReport(town).filter(entry => entry.good === 'power' && entry.buildings.length).length,
     });
   }
   return { town, days, refused, built, waiting };
@@ -169,7 +202,8 @@ function play(script, options) {
  */
 function figuresText(figures) {
   return `day ${figures.day}: ${figures.households} households, ${figures.people} people, ${figures.businesses} businesses, ` +
-    `fund $${Math.round(figures.fund)}, tax $${figures.tax.toFixed(0)} and road upkeep $${figures.upkeep.toFixed(0)} a day`;
+    `fund $${Math.round(figures.fund)}, tax $${figures.tax.toFixed(0)} and road upkeep $${figures.upkeep.toFixed(0)} a day, ` +
+    `${figures.grids} power grid${figures.grids === 1 ? '' : 's'}`;
 }
 
 /**
