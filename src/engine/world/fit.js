@@ -9,21 +9,45 @@
 // a corner); and, for a kind that needs fresh water, the river or a lake touches a side too (space.js lotProblem says
 // the same for one lot, with the reason).
 //
+// Power: once the town has power somewhere (a power plant or a transformer on a grid), a kind of business that uses
+// power fits only where a powered grid would reach it: its lot's cover (coverage.js: coverTiles around it) must touch a
+// tile a powered grid covers. Otherwise it would open, pay its staff and make nothing (found in stage 3e: two logging
+// camps opened deep in the woods and closed two days later). The sentence then says to lay pylons, and Show me frames
+// the lot. Before the town has any power, nothing is held back for it (the town's reasons say to build a transformer).
+//
 // How it is fast: one pass over the map builds running totals (a 2D running total of blocked tiles, and running totals
 // of road and of water tiles along each row and each column). Then "is this w×h block clear, and does an edge touch a
 // road (and water)?" takes a handful of lookups for any block, so every place on the map can be tried.
 
-import { BUSINESS_TYPES, HOME_TYPES } from '../core/config.js';
+import { BUSINESS_TYPES, HOME_TYPES, RECIPES } from '../core/config.js';
+import { linesMaking } from '../core/queries.js';
 import { TILES } from './space.js';
 import { ZONE_LABELS, zoneCode } from './zones.js';
+import { coverTiles, gridMap, gridOfPlace } from './coverage.js';
+import { transformers } from '../economy/grid.js';
+
+/**
+ * Whether a recipe uses power, at any of its qualities.
+ *
+ * @param {string} recipeKey - a recipe, e.g. 'timber'
+ * @returns {boolean} true if power is one of its inputs
+ */
+function recipeUsesPower(recipeKey) {
+  const recipe = RECIPES[recipeKey];
+  if (recipe.inputs && recipe.inputs.power) return true;
+  for (const quality in recipe.qualities || {}) {
+    if (recipe.qualities[quality].inputs.power) return true;
+  }
+  return false;
+}
 
 /**
  * What a kind of building needs of its lot, from its building file: its footprint, its zone, whether it needs fresh
- * water beside it, and whether it may stand in forest.
+ * water beside it, whether it may stand in forest, and (for a business) whether it uses power.
  *
  * @param {string} kind - a business or home type, e.g. 'grocery' or 'house'
  * @returns {{kind: string, label: string, footprint: number[], zone: (string|undefined), needsFreshWater: boolean,
- *   standsInForest: boolean}} its lot rules
+ *   standsInForest: boolean, needsPower: boolean}} its lot rules
  */
 export function lotRules(kind) {
   const entry = BUSINESS_TYPES[kind] || HOME_TYPES[kind];
@@ -37,7 +61,73 @@ export function lotRules(kind) {
     zone: entry.zone,
     needsFreshWater: Boolean(entry.needsFreshWater),
     standsInForest: Boolean(entry.standsInForest),
+    needsPower: Boolean(BUSINESS_TYPES[kind] && entry.lines.some(line => recipeUsesPower(line.recipe))),
   };
+}
+
+/**
+ * Where a powered grid would reach a new lot, as a 2D running total over the map: a tile counts when a grid with
+ * power (a power plant or a transformer on it) covers it, or covers a tile beside it (side by side), since a new lot's
+ * cover joins any grid it touches. Null when the town has no power anywhere yet (nothing is held back then), or for a
+ * town with no buildings list (a hand-made map in the tests).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {{totals: Int32Array, reach: number}|null} the running total ((width + 1) × (height + 1)) and how far a
+ *   lot's cover reaches, or null
+ */
+export function poweredReach(town) {
+  if (!town.nodes) return null;
+  const powered = new Set();
+  for (const line of linesMaking(town, 'power')) {
+    powered.add(gridOfPlace(town, line.business.id));
+  }
+  for (const transformer of transformers(town)) {
+    powered.add(gridOfPlace(town, transformer.id));
+  }
+  powered.delete(-1);
+  if (!powered.size) return null;
+  const map = town.map;
+  const width = map.width;
+  const height = map.height;
+  const grids = gridMap(town).gridOfTile;
+  const stride = width + 1;
+  const totals = new Int32Array(stride * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let inRow = 0;
+    for (let x = 0; x < width; x++) {
+      const index = y * width + x;
+      let near = powered.has(grids[index]);
+      if (!near && x > 0) near = powered.has(grids[index - 1]);
+      if (!near && x < width - 1) near = powered.has(grids[index + 1]);
+      if (!near && y > 0) near = powered.has(grids[index - width]);
+      if (!near && y < height - 1) near = powered.has(grids[index + width]);
+      if (near) inRow++;
+      totals[(y + 1) * stride + (x + 1)] = totals[y * stride + (x + 1)] + inRow;
+    }
+  }
+  return { totals, reach: coverTiles() };
+}
+
+/**
+ * Whether a powered grid would reach a lot: some tile within its cover (the lot widened by the cover's reach, kept on
+ * the map) is powered or beside a powered tile (poweredReach).
+ *
+ * @param {object} map - the map (for its size)
+ * @param {{totals: Int32Array, reach: number}} power - from poweredReach
+ * @param {number} left - the lot's left column
+ * @param {number} top - its top row
+ * @param {number} w - tiles across
+ * @param {number} h - tiles down
+ * @returns {boolean} true if it would get power
+ */
+function powerReaches(map, power, left, top, w, h) {
+  const stride = map.width + 1;
+  const x0 = Math.max(0, left - power.reach);
+  const y0 = Math.max(0, top - power.reach);
+  const x1 = Math.min(map.width, left + w + power.reach);
+  const y1 = Math.min(map.height, top + h + power.reach);
+  const totals = power.totals;
+  return totals[y1 * stride + x1] - totals[y0 * stride + x1] - totals[y1 * stride + x0] + totals[y0 * stride + x0] > 0;
 }
 
 /**
@@ -197,9 +287,10 @@ export function blockFits(totals, left, top, w, h, needsFreshWater) {
  * @param {number} w - tiles across
  * @param {number} h - tiles down
  * @param {boolean} needsFreshWater - whether water must touch it too
+ * @param {object|null} [power] - if given (poweredReach), only lots a powered grid would reach count
  * @returns {{x: number, y: number}|null} the lot's top-left tile, or null if none fits
  */
-export function nearestFittingBlock(map, totals, w, h, needsFreshWater) {
+export function nearestFittingBlock(map, totals, w, h, needsFreshWater, power) {
   const centreX = map.centre.x + 0.5;
   const centreY = map.centre.y + 0.5;
   let best = null;
@@ -207,6 +298,7 @@ export function nearestFittingBlock(map, totals, w, h, needsFreshWater) {
   for (let y = 0; y + h <= map.height; y++) {
     for (let x = 0; x + w <= map.width; x++) {
       if (!blockFits(totals, x, y, w, h, needsFreshWater)) continue;
+      if (power && !powerReaches(map, power, x, y, w, h)) continue;
       const across = x + w / 2 - centreX;
       const down = y + h / 2 - centreY;
       const distance = Math.sqrt(across * across + down * down);
@@ -314,7 +406,7 @@ function zoneHasTiles(map, zone) {
  * @param {object} [map] - a view of the map to ask about instead of the town's (the zone tool's ghost: the zones as
  *   they would be after painting); the town's map if not given
  * @returns {{fits: boolean, place: ({x: number, y: number, w: number, h: number}|null), largest: (object|null),
- *   text: string}} the answer
+ *   text: string, unpowered: (boolean|undefined)}} the answer (unpowered: a lot fits, but no powered grid reaches it)
  */
 export function fitFor(town, kind, map) {
   const view = map || town.map;
@@ -324,7 +416,19 @@ export function fitFor(town, kind, map) {
   const spot = nearestFittingBlock(view, totals, w, h, rules.needsFreshWater);
   const name = rules.label.toLowerCase();
   if (spot) {
-    return { fits: true, place: { x: spot.x, y: spot.y, w, h }, largest: null, text: `fits a ${name}` };
+    // a business that uses power waits for land a powered grid reaches, once the town has power somewhere
+    const power = rules.needsPower ? poweredReach(town) : null;
+    if (!power) {
+      return { fits: true, place: { x: spot.x, y: spot.y, w, h }, largest: null, text: `fits a ${name}` };
+    }
+    const powered = nearestFittingBlock(view, totals, w, h, rules.needsFreshWater, power);
+    if (powered) {
+      return { fits: true, place: { x: powered.x, y: powered.y, w, h }, largest: null, text: `fits a ${name}` };
+    }
+    return {
+      fits: false, place: { x: spot.x, y: spot.y, w, h }, largest: null, unpowered: true,
+      text: `A ${name} would fit, but no power reaches the land: lay pylons to it from a powered grid (Build)`,
+    };
   }
   const largest = largestFittingSquare(view, totals, Math.max(w, h), rules.needsFreshWater);
   const zoneName = rules.zone ? ZONE_LABELS[rules.zone].toLowerCase() : 'free';

@@ -269,6 +269,36 @@ function checkSentences(towns) {
   check(shop.place && shop.place.w === 2 && shop.place.h === 2, `and where it is, for Show me: ${JSON.stringify(shop.place)}`);
 }
 
+/**
+ * Power (found in stage 3e): with no power anywhere nothing is held back; once the town has a transformer, a café on
+ * commercial land no powered grid reaches doesn't fit, says to lay pylons and frames the lot; with pylons laid to it,
+ * it fits.
+ *
+ * @returns {void}
+ */
+function checkPower() {
+  const town = C.createTown(5, 'empty');
+  for (let x = 40; x <= 100; x++) {
+    if (C.tileAt(town, x, 60) !== 'road') C.buildRoad(town, x, 60);
+  }
+  C.paintZone(town.map, 95, 61, 2, 2, 'commercial');
+  check(C.fitFor(town, 'cafe').fits, 'with no power anywhere, a café isn\'t held back for it');
+  const transformer = C.newDraft();
+  transformer.items.push({ kind: 'transformer', x: 56, y: 61 });
+  check(C.commitDraft(town, transformer).ok, 'set-up: a transformer is built');
+  const far = C.fitFor(town, 'cafe');
+  check(!far.fits && far.unpowered && /would fit, but no power reaches the land: lay pylons/.test(far.text),
+    `a café where no powered grid reaches waits, and says so: ${far.text}`);
+  check(far.place && far.place.x === 95 && far.place.y === 61, `and Show me frames its lot: ${JSON.stringify(far.place)}`);
+  check(C.openBusiness(town, 'cafe', 'for the test', 'standard') === null, 'and none opens there');
+  check(C.lotRules('house').needsPower === false && C.lotRules('cafe').needsPower === true, 'homes are not held back for power; a café is');
+  const pylons = C.newDraft();
+  for (let x = 60; x <= 92; x += 4) pylons.items.push({ kind: 'addPylon', x, y: 60 });
+  check(C.commitDraft(town, pylons).ok, 'set-up: pylons are laid out to it');
+  const near = C.fitFor(town, 'cafe');
+  check(near.fits && near.place.x === 95, `with pylons to it, the café fits: ${near.text}`);
+}
+
 const towns = handMadeTowns();
 let cases = 0;
 const flagged = [];
@@ -278,9 +308,10 @@ for (const name in towns) {
   flagged.push(`${name} ${checkHatchAgrees(name, towns[name])}`);
 }
 checkSentences(towns);
+checkPower();
 
 if (failures) {
   console.log(`${failures} of ${checks} fit checks failed`);
   process.exit(1);
 }
-console.log(`OK: ${checks} fit checks: findLot agrees with a brute-force search in ${cases} cases (every size to 13×13, every zone, with and without fresh water and forest, on an L shape, a strip, a block cut by a road, land beside water and forest under a zone); fitFor's fits, place and largest square agree too; the hatch flags exactly the tiles no lot covers (${flagged.join(', ')}); a farm on forest, a water works away from water and an unzoned grocery each say why, and a logging camp stands in forest.`);
+console.log(`OK: ${checks} fit checks: findLot agrees with a brute-force search in ${cases} cases (every size to 13×13, every zone, with and without fresh water and forest, on an L shape, a strip, a block cut by a road, land beside water and forest under a zone); fitFor's fits, place and largest square agree too; the hatch flags exactly the tiles no lot covers (${flagged.join(', ')}); a farm on forest, a water works away from water and an unzoned grocery each say why, and a logging camp stands in forest; a business that uses power waits for land a powered grid reaches (once the town has power), and fits once pylons reach it.`);

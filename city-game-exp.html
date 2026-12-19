@@ -5295,7 +5295,151 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return Math.max(0, line.wanted - staffCount(town, line));
   }
 
+  // src/engine/world/coverage.js
+  var GRID_CACHE = /* @__PURE__ */ new WeakMap();
+  function coverTiles() {
+    return SETTINGS.grid.coverTiles;
+  }
+  function hasPylon(map, x, y) {
+    if (!map.pylons || !isOnMap(map, x, y)) {
+      return false;
+    }
+    return map.pylons[y * map.width + x] === 1;
+  }
+  function addPylonProblem(town, x, y) {
+    const map = town.map;
+    if (!isOnMap(map, x, y)) {
+      return "off the map";
+    }
+    if (tileCodeAt(map, x, y) === TILES.water) {
+      return "water";
+    }
+    const id = map.buildingIds[y * map.width + x];
+    if (id !== null) {
+      const other = town.byId[id];
+      return `${other ? other.name : "something drafted"} stands there`;
+    }
+    if (hasPylon(map, x, y)) {
+      return "already a pylon";
+    }
+    return null;
+  }
+  function removePylonProblem(town, x, y) {
+    if (!hasPylon(town.map, x, y)) {
+      return "no pylon there";
+    }
+    return null;
+  }
+  function setPylon(map, x, y, present) {
+    if (!map.pylons) {
+      map.pylons = new Uint8Array(map.width * map.height);
+    }
+    map.pylons[y * map.width + x] = present ? 1 : 0;
+    layoutChanged(map);
+  }
+  function countPylons(map) {
+    let count = 0;
+    if (!map.pylons) {
+      return 0;
+    }
+    for (let index = 0; index < map.pylons.length; index++) {
+      count += map.pylons[index];
+    }
+    return count;
+  }
+  function coverAround(map, covered, x, y, reach) {
+    const left = Math.max(0, x - reach);
+    const right = Math.min(map.width - 1, x + reach);
+    const top = Math.max(0, y - reach);
+    const bottom = Math.min(map.height - 1, y + reach);
+    for (let row = top; row <= bottom; row++) {
+      for (let column = left; column <= right; column++) {
+        covered[row * map.width + column] = 1;
+      }
+    }
+  }
+  function coveredTiles(map) {
+    const covered = new Uint8Array(map.width * map.height);
+    const reach = coverTiles();
+    for (let y = 0; y < map.height; y++) {
+      for (let x = 0; x < map.width; x++) {
+        const index = y * map.width + x;
+        const developed = map.buildingIds[index] !== null;
+        const pylon = map.pylons && map.pylons[index] === 1;
+        if (developed || pylon) {
+          coverAround(map, covered, x, y, reach);
+        }
+      }
+    }
+    return covered;
+  }
+  function gridMap(town) {
+    const map = town.map;
+    const version = map.layoutVersion || 0;
+    const cached = GRID_CACHE.get(map);
+    if (cached && cached.version === version) {
+      return cached;
+    }
+    const covered = coveredTiles(map);
+    const gridOfTile2 = new Int32Array(map.width * map.height).fill(-1);
+    const tiles2 = [];
+    let count = 0;
+    const queue = [];
+    for (let start2 = 0; start2 < covered.length; start2++) {
+      if (!covered[start2] || gridOfTile2[start2] !== -1) continue;
+      const grid = count;
+      count++;
+      let size = 0;
+      gridOfTile2[start2] = grid;
+      queue.length = 0;
+      queue.push(start2);
+      while (queue.length) {
+        const index = queue.pop();
+        size++;
+        const x = index % map.width;
+        const y = (index - x) / map.width;
+        const neighbours = [];
+        if (x > 0) neighbours.push(index - 1);
+        if (x < map.width - 1) neighbours.push(index + 1);
+        if (y > 0) neighbours.push(index - map.width);
+        if (y < map.height - 1) neighbours.push(index + map.width);
+        for (const next of neighbours) {
+          if (covered[next] && gridOfTile2[next] === -1) {
+            gridOfTile2[next] = grid;
+            queue.push(next);
+          }
+        }
+      }
+      tiles2.push(size);
+    }
+    const result = { version, gridOfTile: gridOfTile2, count, tiles: tiles2 };
+    GRID_CACHE.set(map, result);
+    return result;
+  }
+  function gridOfPlace(town, placeId) {
+    const building = town.byId[placeId];
+    if (!building || !building.lot) {
+      return -1;
+    }
+    const map = town.map;
+    return gridMap(town).gridOfTile[building.lot.y * map.width + building.lot.x];
+  }
+  function gridOfTile(town, x, y) {
+    if (!isOnMap(town.map, x, y)) {
+      return -1;
+    }
+    return gridMap(town).gridOfTile[y * town.map.width + x];
+  }
+
   // src/engine/world/fit.js
+  function recipeUsesPower(recipeKey) {
+    const recipe = RECIPES[recipeKey];
+    if (recipe.inputs && recipe.inputs.power) return true;
+    for (const quality in recipe.qualities || {}) {
+      if (recipe.qualities[quality].inputs.power) return true;
+    }
+    return false;
+  }
   function lotRules(kind) {
     const entry = BUSINESS_TYPES[kind] || HOME_TYPES[kind];
     if (!entry) {
@@ -5307,8 +5451,50 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       footprint: entry.footprint,
       zone: entry.zone,
       needsFreshWater: Boolean(entry.needsFreshWater),
-      standsInForest: Boolean(entry.standsInForest)
+      standsInForest: Boolean(entry.standsInForest),
+      needsPower: Boolean(BUSINESS_TYPES[kind] && entry.lines.some((line) => recipeUsesPower(line.recipe)))
     };
+  }
+  function poweredReach(town) {
+    if (!town.nodes) return null;
+    const powered = /* @__PURE__ */ new Set();
+    for (const line of linesMaking(town, "power")) {
+      powered.add(gridOfPlace(town, line.business.id));
+    }
+    for (const transformer of transformers(town)) {
+      powered.add(gridOfPlace(town, transformer.id));
+    }
+    powered.delete(-1);
+    if (!powered.size) return null;
+    const map = town.map;
+    const width = map.width;
+    const height = map.height;
+    const grids = gridMap(town).gridOfTile;
+    const stride = width + 1;
+    const totals = new Int32Array(stride * (height + 1));
+    for (let y = 0; y < height; y++) {
+      let inRow = 0;
+      for (let x = 0; x < width; x++) {
+        const index = y * width + x;
+        let near = powered.has(grids[index]);
+        if (!near && x > 0) near = powered.has(grids[index - 1]);
+        if (!near && x < width - 1) near = powered.has(grids[index + 1]);
+        if (!near && y > 0) near = powered.has(grids[index - width]);
+        if (!near && y < height - 1) near = powered.has(grids[index + width]);
+        if (near) inRow++;
+        totals[(y + 1) * stride + (x + 1)] = totals[y * stride + (x + 1)] + inRow;
+      }
+    }
+    return { totals, reach: coverTiles() };
+  }
+  function powerReaches(map, power, left, top, w, h) {
+    const stride = map.width + 1;
+    const x0 = Math.max(0, left - power.reach);
+    const y0 = Math.max(0, top - power.reach);
+    const x1 = Math.min(map.width, left + w + power.reach);
+    const y1 = Math.min(map.height, top + h + power.reach);
+    const totals = power.totals;
+    return totals[y1 * stride + x1] - totals[y0 * stride + x1] - totals[y1 * stride + x0] + totals[y0 * stride + x0] > 0;
   }
   function kindsByZone() {
     const byZone = {};
@@ -5384,7 +5570,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return true;
   }
-  function nearestFittingBlock(map, totals, w, h, needsFreshWater) {
+  function nearestFittingBlock(map, totals, w, h, needsFreshWater, power) {
     const centreX = map.centre.x + 0.5;
     const centreY = map.centre.y + 0.5;
     let best = null;
@@ -5392,6 +5578,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     for (let y = 0; y + h <= map.height; y++) {
       for (let x = 0; x + w <= map.width; x++) {
         if (!blockFits(totals, x, y, w, h, needsFreshWater)) continue;
+        if (power && !powerReaches(map, power, x, y, w, h)) continue;
         const across = x + w / 2 - centreX;
         const down = y + h / 2 - centreY;
         const distance = Math.sqrt(across * across + down * down);
@@ -5450,7 +5637,21 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const spot = nearestFittingBlock(view2, totals, w, h, rules.needsFreshWater);
     const name = rules.label.toLowerCase();
     if (spot) {
-      return { fits: true, place: { x: spot.x, y: spot.y, w, h }, largest: null, text: `fits a ${name}` };
+      const power = rules.needsPower ? poweredReach(town) : null;
+      if (!power) {
+        return { fits: true, place: { x: spot.x, y: spot.y, w, h }, largest: null, text: `fits a ${name}` };
+      }
+      const powered = nearestFittingBlock(view2, totals, w, h, rules.needsFreshWater, power);
+      if (powered) {
+        return { fits: true, place: { x: powered.x, y: powered.y, w, h }, largest: null, text: `fits a ${name}` };
+      }
+      return {
+        fits: false,
+        place: { x: spot.x, y: spot.y, w, h },
+        largest: null,
+        unpowered: true,
+        text: `A ${name} would fit, but no power reaches the land: lay pylons to it from a powered grid (Build)`
+      };
     }
     const largest = largestFittingSquare(view2, totals, Math.max(w, h), rules.needsFreshWater);
     const zoneName = rules.zone ? ZONE_LABELS[rules.zone].toLowerCase() : "free";
@@ -6576,13 +6777,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function openBusiness(town, type, why, quality) {
     const footprint = BUSINESS_TYPES[type].footprint;
-    const spot = findLot(
-      town,
-      footprint,
-      BUSINESS_TYPES[type].zone,
-      BUSINESS_TYPES[type].needsFreshWater,
-      BUSINESS_TYPES[type].standsInForest
-    );
+    const fit = fitFor(town, type);
+    const spot = fit.fits ? fit.place : null;
     if (!spot) {
       recordWant(town, type, why, BUSINESS_TYPES[type].zone);
       return null;
@@ -8170,142 +8366,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     household.name = householdName(members);
     household.traits = combinedTraits(members);
     return household;
-  }
-
-  // src/engine/world/coverage.js
-  var GRID_CACHE = /* @__PURE__ */ new WeakMap();
-  function coverTiles() {
-    return SETTINGS.grid.coverTiles;
-  }
-  function hasPylon(map, x, y) {
-    if (!map.pylons || !isOnMap(map, x, y)) {
-      return false;
-    }
-    return map.pylons[y * map.width + x] === 1;
-  }
-  function addPylonProblem(town, x, y) {
-    const map = town.map;
-    if (!isOnMap(map, x, y)) {
-      return "off the map";
-    }
-    if (tileCodeAt(map, x, y) === TILES.water) {
-      return "water";
-    }
-    const id = map.buildingIds[y * map.width + x];
-    if (id !== null) {
-      const other = town.byId[id];
-      return `${other ? other.name : "something drafted"} stands there`;
-    }
-    if (hasPylon(map, x, y)) {
-      return "already a pylon";
-    }
-    return null;
-  }
-  function removePylonProblem(town, x, y) {
-    if (!hasPylon(town.map, x, y)) {
-      return "no pylon there";
-    }
-    return null;
-  }
-  function setPylon(map, x, y, present) {
-    if (!map.pylons) {
-      map.pylons = new Uint8Array(map.width * map.height);
-    }
-    map.pylons[y * map.width + x] = present ? 1 : 0;
-    layoutChanged(map);
-  }
-  function countPylons(map) {
-    let count = 0;
-    if (!map.pylons) {
-      return 0;
-    }
-    for (let index = 0; index < map.pylons.length; index++) {
-      count += map.pylons[index];
-    }
-    return count;
-  }
-  function coverAround(map, covered, x, y, reach) {
-    const left = Math.max(0, x - reach);
-    const right = Math.min(map.width - 1, x + reach);
-    const top = Math.max(0, y - reach);
-    const bottom = Math.min(map.height - 1, y + reach);
-    for (let row = top; row <= bottom; row++) {
-      for (let column = left; column <= right; column++) {
-        covered[row * map.width + column] = 1;
-      }
-    }
-  }
-  function coveredTiles(map) {
-    const covered = new Uint8Array(map.width * map.height);
-    const reach = coverTiles();
-    for (let y = 0; y < map.height; y++) {
-      for (let x = 0; x < map.width; x++) {
-        const index = y * map.width + x;
-        const developed = map.buildingIds[index] !== null;
-        const pylon = map.pylons && map.pylons[index] === 1;
-        if (developed || pylon) {
-          coverAround(map, covered, x, y, reach);
-        }
-      }
-    }
-    return covered;
-  }
-  function gridMap(town) {
-    const map = town.map;
-    const version = map.layoutVersion || 0;
-    const cached = GRID_CACHE.get(map);
-    if (cached && cached.version === version) {
-      return cached;
-    }
-    const covered = coveredTiles(map);
-    const gridOfTile2 = new Int32Array(map.width * map.height).fill(-1);
-    const tiles2 = [];
-    let count = 0;
-    const queue = [];
-    for (let start2 = 0; start2 < covered.length; start2++) {
-      if (!covered[start2] || gridOfTile2[start2] !== -1) continue;
-      const grid = count;
-      count++;
-      let size = 0;
-      gridOfTile2[start2] = grid;
-      queue.length = 0;
-      queue.push(start2);
-      while (queue.length) {
-        const index = queue.pop();
-        size++;
-        const x = index % map.width;
-        const y = (index - x) / map.width;
-        const neighbours = [];
-        if (x > 0) neighbours.push(index - 1);
-        if (x < map.width - 1) neighbours.push(index + 1);
-        if (y > 0) neighbours.push(index - map.width);
-        if (y < map.height - 1) neighbours.push(index + map.width);
-        for (const next of neighbours) {
-          if (covered[next] && gridOfTile2[next] === -1) {
-            gridOfTile2[next] = grid;
-            queue.push(next);
-          }
-        }
-      }
-      tiles2.push(size);
-    }
-    const result = { version, gridOfTile: gridOfTile2, count, tiles: tiles2 };
-    GRID_CACHE.set(map, result);
-    return result;
-  }
-  function gridOfPlace(town, placeId) {
-    const building = town.byId[placeId];
-    if (!building || !building.lot) {
-      return -1;
-    }
-    const map = town.map;
-    return gridMap(town).gridOfTile[building.lot.y * map.width + building.lot.x];
-  }
-  function gridOfTile(town, x, y) {
-    if (!isOnMap(town.map, x, y)) {
-      return -1;
-    }
-    return gridMap(town).gridOfTile[y * town.map.width + x];
   }
 
   // src/engine/economy/grid.js

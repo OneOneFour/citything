@@ -23,7 +23,7 @@ import { developerRoom, isEarlyGame, recordWant } from './developers.js';
 import { isReachable } from './travel.js';
 import { bestQuality, expectedLineProfit, expectedProfit } from './pricing.js';
 import { clearLot, graphPosition, placeBuilding } from '../world/space.js';
-import { findLot, fitFor } from '../world/fit.js';
+import { fitFor } from '../world/fit.js';
 import { goodsHeld, listByQuality } from './inventory.js';
 import { removeFreightRows } from './trip-table.js';
 import { wealth } from '../core/queries.js';
@@ -1314,8 +1314,9 @@ export function closeBusiness(town, business, why) {
 
 /**
  * Opens a new business of one kind (with a production line for each line of its catalogue entry) on the free lot
- * nearest the town centre that fits its footprint (findLot). A local household invests the entry's opening cost if one is rich enough; otherwise an outside company
- * does, and the profits leave town. Unless told, a new business picks the quality with the best expected profit.
+ * nearest the town centre that fits its footprint (fit.js fitFor, which also asks for power once the town has some).
+ * A local household invests the entry's opening cost if one is rich enough; otherwise an outside company does, and the
+ * profits leave town. Unless told, a new business picks the quality with the best expected profit.
  *
  * @param {Town} town - the simulation state
  * @param {string} type - its entry in the business catalogue, e.g. 'cafe'
@@ -1326,8 +1327,9 @@ export function closeBusiness(town, business, why) {
  */
 export function openBusiness(town, type, why, quality) {
   const footprint = BUSINESS_TYPES[type].footprint;
-  const spot = findLot(town, footprint, BUSINESS_TYPES[type].zone, BUSINESS_TYPES[type].needsFreshWater,
-    BUSINESS_TYPES[type].standsInForest);
+  // the fit check's lot (fit.js): its zone, a road, fresh water if needed, and power once the town has some
+  const fit = fitFor(town, type);
+  const spot = fit.fits ? fit.place : null;
   if (!spot) {
     recordWant(town, type, why, BUSINESS_TYPES[type].zone);
     return null;
