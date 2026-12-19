@@ -142,8 +142,9 @@ export function renderWantsPanel() {
   }
   const heldBack = holdingBackHtml(town);
   const rows = wantRows(town);
+  const considered = consideredHtml(town);
   if (!rows.length) {
-    setHtml(element('#wants-body'), heldBack + '<p class="status">Nothing is wanted right now: every job has a home, and no new business would pay its way.</p>');
+    setHtml(element('#wants-body'), heldBack + '<p class="status">Nothing is wanted right now: every job has a home, and no new business would pay its way.</p>' + considered);
     return;
   }
   let html = heldBack + '<ul class="wants">';
@@ -160,5 +161,27 @@ export function renderWantsPanel() {
       `<p class="why">${sentence(row.why)}.</p>${after}</li>`;
   }
   html += '</ul>';
-  setHtml(element('#wants-body'), html);
+  setHtml(element('#wants-body'), html + considered);
+}
+
+/**
+ * The kinds of business the town considered but that wouldn't pay enough to open (town.considered: each one's
+ * expected profit a day against what it needs), so a kind that is missing says why. Empty when there are none.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {string} the HTML
+ */
+function consideredHtml(town) {
+  const considered = town.considered || {};
+  const keys = Object.keys(considered).filter(key => BUSINESS_TYPES[key]);
+  if (!keys.length) {
+    return '';
+  }
+  let html = '<h4>Considered, but wouldn’t pay</h4><ul class="wants considered">';
+  for (const key of keys) {
+    const entry = BUSINESS_TYPES[key];
+    html += `<li><p class="wl"><span class="wi" aria-hidden="true">${entry.icons[0]}</span><b>${entry.label}</b></p>` +
+      `<p class="why">${sentence(considered[key].why)}.</p></li>`;
+  }
+  return html + '</ul>';
 }

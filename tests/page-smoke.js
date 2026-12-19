@@ -778,7 +778,7 @@ async function checkWants(client) {
       const flyout = document.querySelector('#fly-wants');
       const text = document.querySelector('#wants-body').textContent;
       const heldBack = document.querySelector('#wants-body .held-back');
-      const result = { open: !flyout.hidden, rows: document.querySelectorAll('#wants-body .wants li').length,
+      const result = { open: !flyout.hidden, rows: document.querySelectorAll('#wants-body .wants:not(.considered) li').length,
                        heldBack: heldBack ? heldBack.textContent.slice(0, 160) : null,
                        wants: Object.keys(window.tinyTown.app.town.wants || {}), bad: /undefined|NaN/.test(text),
                        length: text.trim().length, sample: text.slice(0, 200) };

@@ -72,8 +72,28 @@ function checkTownWhy() {
   }
 }
 
+/**
+ * Explanation test: a kind the town considered but that wouldn't pay names its expected profit and what it needs, and
+ * the profit really is short of it.
+ *
+ * @returns {void}
+ */
+function checkConsidered() {
+  const town = C.createTown(5, 'riverside');
+  C.runRounds(town, 40);
+  const considered = town.considered || {};
+  check(Object.keys(considered).length > 0, 'Riverside considers at least one kind that would not pay');
+  for (const key in considered) {
+    const entry = considered[key];
+    check(!(entry.profit > entry.needed), `${key}: considered only when its profit is short of what it needs`);
+    const neededText = '$' + Math.round(entry.needed);
+    check(entry.why.includes(neededText) && !/undefined|NaN/.test(entry.why), `${key}: its line names the numbers (${entry.why})`);
+  }
+}
+
 checkBusinessWhy();
 checkTownWhy();
+checkConsidered();
 
 if (failures) {
   console.log(`${failures} why checks failed`);

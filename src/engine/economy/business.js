@@ -769,6 +769,30 @@ export function openNewBusinesses(town) {
 }
 
 /**
+ * Records a kind of business the town considered but that wouldn't pay enough to open (for the "What the town wants"
+ * panel, so a kind that is missing says why): its expected profit a day against what it needs.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} estimate - its expectedProfit result
+ * @param {number} needed - the profit a day it would need, in $
+ * @param {string} situation - why it was considered, e.g. 'nobody in town runs one'
+ * @returns {void}
+ */
+function recordConsidered(town, estimate, needed, situation) {
+  if (!town.considered) {
+    town.considered = {};
+  }
+  const label = BUSINESS_TYPES[estimate.type].label;
+  const what = estimate.quality ? `${qualityLabel(estimate.quality)} ${label.toLowerCase()}` : label.toLowerCase();
+  const expects = estimate.profit >= 0 ? `would make about $${Math.round(estimate.profit)} a day` :
+    `would lose about $${Math.round(-estimate.profit)} a day`;
+  town.considered[estimate.type] = {
+    quality: estimate.quality, profit: estimate.profit, needed,
+    why: `A ${what} ${expects} (${expectedSalesText(estimate)}); it needs $${Math.round(needed)} to open. Considered because ${situation}`,
+  };
+}
+
+/**
  * How much a would-be business must expect to make a day, as a share of a worker's wage, to open where nobody runs its
  * kind (or as another fully staffed exporter): entry.newQualityMinProfitShareOfWage, or in the early game
  * earlyGame.minProfitShareOfWage (0: any profit will do; businesses are eager then).
@@ -942,7 +966,11 @@ function openMoreExporters(town, type, existing) {
     if (!fullCrews) continue;
     const estimate = expectedProfit(town, type, quality);
     const firstLine = BUSINESS_TYPES[type].lines[0];
-    if (estimate.profit > minProfitShareToOpen(town) * expectedWage(town, firstLine)) {
+    const needed = minProfitShareToOpen(town) * expectedWage(town, firstLine);
+    if (!(estimate.profit > needed)) {
+      recordConsidered(town, estimate, needed, 'the existing ones are fully staffed');
+    }
+    if (estimate.profit > needed) {
       const why = `because the existing ones are fully staffed and exporting still pays: ${expectedSalesText(estimate)}`;
       wantAndMaybeOpen(town, type, quality, why, entry.chancePerDay, estimate);
     }
@@ -972,7 +1000,11 @@ function openMissingKind(town, good) {
   const estimates = missing.map(kind => expectedProfit(town, kind.type, kind.quality));
   const best = estimates.sort((a, b) => b.profit - a.profit)[0];
   const firstLine = BUSINESS_TYPES[best.type].lines[0];
-  if (best.profit > minProfitShareToOpen(town) * expectedWage(town, firstLine)) {
+  const needed = minProfitShareToOpen(town) * expectedWage(town, firstLine);
+  if (!(best.profit > needed)) {
+    recordConsidered(town, best, needed, `no one in town makes ${typeMakesLabel(best.type, best.quality)}`);
+  }
+  if (best.profit > needed) {
     const why = wantReason(town, best.type) ||
       `because no one in town makes ${typeMakesLabel(best.type, best.quality)}: ${expectedSalesText(best)} would sell`;
     wantAndMaybeOpen(town, best.type, best.quality, why, entry.newQualityChancePerDay, best);

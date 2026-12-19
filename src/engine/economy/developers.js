@@ -312,6 +312,8 @@ function capitalise(text) {
 export function startWants(town) {
   town.wantsBefore = town.wants || {};
   town.wants = {};
+  // kinds considered but that wouldn't pay enough to open (business.js recordConsidered), afresh too
+  town.considered = {};
 }
 
 /**
