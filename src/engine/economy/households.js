@@ -17,7 +17,7 @@ import { appeal, choose } from './choice.js';
 import { affordableHomes, distinctPlaces, homeCostARound, roomyPlaces } from './homes.js';
 import { removePeopleRows } from './trip-table.js';
 import { tripFeel } from './travel.js';
-import { chanceThisCheckIn, checkInsIn, checkInsPerDay, dayShare } from '../core/time.js';
+import { chanceThisBuildPass, chanceThisCheckIn, checkInsIn, checkInsPerDay, dayShare } from '../core/time.js';
 
 // --- the cost of living, and leaving town
 
@@ -462,7 +462,7 @@ export function valueForMoney(town, place) {
 /**
  * Newcomers: jobs pull people in, at most one household a round (a single or a couple, drawn from the mix), and only
  * when there is both an open job and a free home. Each open job has arriveChancePerDay of drawing one in (its share at
- * each check-in), up to mostPerCheckIn newcomers at a check-in. It moves
+ * each building pass: round.js), up to mostPerPass newcomers at a pass. It moves
  * into the empty unit with enough bedrooms and the best quality for what it costs (rent + bills), among those its new
  * wage can afford; one adult takes the best-paid open job, a second looks for work like anyone else. If every home is
  * full while there are jobs, landlords see that as unmet demand.
@@ -472,7 +472,7 @@ export function valueForMoney(town, place) {
  */
 export function arrivals(town) {
   let last = null;
-  for (let tries = 0; tries < SETTINGS.migration.mostPerCheckIn; tries++) {
+  for (let tries = 0; tries < SETTINGS.migration.mostPerPass; tries++) {
     const newcomer = arriveOne(town);
     if (!newcomer) {
       break;
@@ -505,7 +505,7 @@ function arriveOne(town) {
   for (const line of openJobs) {
     jobCount += openJobsOn(town, line);
   }
-  if (town.rng() >= 1 - Math.pow(1 - chanceThisCheckIn(migration.arriveChancePerDay), jobCount)) {
+  if (town.rng() >= 1 - Math.pow(1 - chanceThisBuildPass(migration.arriveChancePerDay), jobCount)) {
     return null;
   }
   const makeup = drawHouseholdMakeup(town);

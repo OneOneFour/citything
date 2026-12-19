@@ -90,7 +90,7 @@ function checkSettlers() {
   C.startWants(town);
   const came = C.settle(town);
   check(came.length >= 1, 'with 3 jobs open, settlers came at the next check-in');
-  const stopped = came.length === C.SETTINGS.earlyGame.settlersPerCheckIn || C.outOfWorkCount(town) >= C.jobsInProspect(town);
+  const stopped = came.length === C.SETTINGS.earlyGame.settlersPerPass || C.outOfWorkCount(town) >= C.jobsInProspect(town);
   check(stopped, 'they came until the check-in\'s limit, or until as many people were looking for work as there were jobs');
   for (const settler of came) {
     const home = town.byId[settler.home];

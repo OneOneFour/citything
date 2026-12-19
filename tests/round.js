@@ -46,16 +46,30 @@ function checkSupplyChain() {
 /**
  * Rule: the queue has its four parts in order (open businesses in supply-chain order, home buildings by id,
  * households, the town last), each agent once, and is the same for the same town, seed and round; the households'
- * order changes from round to round.
+ * order changes from round to round; and the town's building passes are spread evenly through it.
  *
  * @param {string} townKey - which starting town
  * @returns {void}
  */
 function checkQueueOrder(townKey) {
   const town = C.createTown(5, townKey);
-  const queue = C.buildQueue(town);
+  const fullQueue = C.buildQueue(town);
+  // the town's building passes (stage 3b): buildPassesPerCheckIn − 1 of them, spread evenly; the rest of the checks
+  // are about the agents
+  const passes = C.SETTINGS.time.buildPassesPerCheckIn;
+  const passPositions = [];
+  fullQueue.forEach(function (id, index) {
+    if (id === C.BUILD_PASS_AGENT) passPositions.push(index);
+  });
+  check(passPositions.length === passes - 1, `${townKey}: ${passes - 1} building passes in the queue (got ${passPositions.length})`);
+  const agentsCount = fullQueue.length - passPositions.length - 1;
+  passPositions.forEach(function (position, k) {
+    const agentsBefore = position - k;
+    check(agentsBefore === Math.floor((k + 1) * agentsCount / passes), `${townKey}: building pass ${k + 1} comes after its share of the agents`);
+  });
+  const queue = fullQueue.filter(id => id !== C.BUILD_PASS_AGENT);
   const again = C.buildQueue(C.createTown(5, townKey));
-  check(queue.join() === again.join(), `${townKey}: the same town and seed should give the same queue`);
+  check(fullQueue.join() === again.join(), `${townKey}: the same town and seed should give the same queue`);
   check(queue[queue.length - 1] === C.TOWN_AGENT, `${townKey}: the town's review should come last`);
   check(new Set(queue).size === queue.length, `${townKey}: no agent should be queued twice`);
 

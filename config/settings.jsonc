@@ -21,6 +21,10 @@
   //   veryFastMinutesPerSecond at Very fast the streets pause and the clock and the economy run as fast as the page can
   //                            manage, or at most this many street minutes a real second (null: no limit; 1440 is a
   //                            day a second).
+  //   buildPassesPerCheckIn    how many times between check-ins the town looks at what to build (stage 3b): settlers,
+  //                            developers, newcomers and new businesses. 6 with 6-hour check-ins is every street hour,
+  //                            20 real seconds at 3×. The town's per-day chances are shared out over the passes, so
+  //                            this changes how soon the town reacts, not how much it grows in a day.
   //   timeAcceleration         how many times faster the clock runs than people and trucks move on it: at 10 a 10 m
   //                            tile is about 1.7 street minutes on foot. Lower it and trips take less of the day (and
   //                            look slower on screen); travel.normalCommuteMinutes, workMinutes, walkFreeMinutes and
@@ -33,6 +37,7 @@
     "speeds": [0.5, 1, 3, 5],
     "standardSpeed": 1,
     "veryFastMinutesPerSecond": null,
+    "buildPassesPerCheckIn": 6,
     "timeAcceleration": 10
   },
 
@@ -163,10 +168,10 @@
     // less than minChancePerDay: so the chance stays small while savings last and rises quickly as they run out. A
     // discontented household (contentment under 50%) is up to discontentBoost more likely to go.
     "leaving": {"graceHours": 18, "chancePerDay": 0.3, "minChancePerDay": 0.006, "cushionDays": 3, "discontentBoost": 0.5, "power": 2},
-    // when a home is free, each open job has this chance a day of drawing a newcomer in (at most mostPerCheckIn
-    // households at a check-in)
+    // when a home is free, each open job has this chance a day of drawing a newcomer in (at most mostPerPass
+    // households at each of the town's building passes)
     "arriveChancePerDay": 0.63,
-    "mostPerCheckIn": 3,
+    "mostPerPass": 3,
     "arriveCash": 250,
     // nights a day of unmet demand each rental sees when jobs are free but every home is full
     "fullHomesUnmet": 0.1
@@ -210,20 +215,19 @@
   // the world events (and their debug triggers): a crash multiplies the timber price level, a spike the oil (energy) level
   "shocks": {"timberCrash": 0.35, "oilSpike": 2.5, "oilSpikeCap": 3},
   // THE EARLY GAME (stage 3b, owner 19 Dec 2026: newcomers and businesses are artificially eager to come at first). The
-  // town is in its early game while it has fewer than untilHouseholds households. Then: SETTLERS arrive at each
-  // check-in (up to settlersPerCheckIn) while there is free residential land with a road and work in prospect (fewer
+  // town is in its early game while it has fewer than untilHouseholds households. Then: SETTLERS arrive (up to settlersPerPass at each of the town's building passes) while there is free residential land with a road and work in prospect (fewer
   // people out of work than the jobs open plus the jobs of the businesses the town wants); each builds its own house
   // (houseType, at houseQuality) on the free residential lot nearest the centre for housePrice, paid to the outside
   // world, and owns it (the price stands in for construction until stage 6; the house is worth its full value for tax
   // and demolition). A business the town wants opens at the next check-in when it has a lot. Developers build flats to
   // let only once the early game is over.
-  "earlyGame": {"untilHouseholds": 30, "settlersPerCheckIn": 3, "housePrice": 200, "houseType": "house", "houseQuality": "standard"},
+  "earlyGame": {"untilHouseholds": 30, "settlersPerPass": 3, "housePrice": 200, "houseType": "house", "houseQuality": "standard"},
 
   // DEVELOPERS (economy/developers.js): while a job is open and every rented home is full, developers build the
-  // biggest home type a free residential lot fits, at most mostPerCheckIn buildings a check-in, built to quality, to
+  // biggest home type a free residential lot fits, at most mostPerPass buildings at each of the town's building passes, built to quality, to
   // let. A local household with investorWealthMultiple × the building's value pays and is the landlord; otherwise an
   // outside developer pays and the rent leaves town.
-  "developers": {"mostPerCheckIn": 1, "quality": "standard", "investorWealthMultiple": 1.2},
+  "developers": {"mostPerPass": 1, "quality": "standard", "investorWealthMultiple": 1.2},
   // Build homes (a debug action): the player picks a home type (a home file in config/buildings) and a quality, costing
   // its build cost. A local investor pays (and becomes the landlord) if they have this multiple of the cost.
   "housingAction": {"investorWealthMultiple": 1.2},
