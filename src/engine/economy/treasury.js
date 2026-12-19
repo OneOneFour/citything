@@ -172,17 +172,36 @@ export function payRoadUpkeep(town, roadTiles) {
 }
 
 /**
- * The town's review of its fund, at the end of each check-in: road upkeep is paid, the transformers' upkeep and
+ * The town pays the check-in's share of a day's pylon upkeep to the outside world: every pylon × settings.jsonc
+ * grid.pylonUpkeepPerDay. Called at the town's review; round.js hands over the count.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} pylons - how many pylons the town has
+ * @returns {number} the upkeep paid, in $
+ */
+export function payPylonUpkeep(town, pylons) {
+  town.treasury.pylons = pylons;
+  const upkeep = pylons * SETTINGS.grid.pylonUpkeepPerDay * dayShare();
+  if (upkeep > 0) {
+    pay(town, TOWN_FUND_ID, 'world', upkeep, 'pylon upkeep');
+  }
+  return upkeep;
+}
+
+/**
+ * The town's review of its fund, at the end of each check-in: road and pylon upkeep are paid, the transformers' upkeep and
  * operators' wages (grid.js), the fund's flows fold into its
  * averages and yesterday's totals (for the treasury panel), and the news says when the fund goes below zero.
  *
  * @param {Town} town - the simulation state
  * @param {number} roadTiles - how many road tiles the town has
+ * @param {number} [pylons] - how many pylons it has
  * @returns {void}
  */
-export function reviewTreasury(town, roadTiles) {
+export function reviewTreasury(town, roadTiles, pylons) {
   const fund = townFund(town);
   payRoadUpkeep(town, roadTiles);
+  payPylonUpkeep(town, pylons || 0);
   reviewTransformers(town);
   updateAverages(town, fund);
   if (fund.cash < 0 && town.treasury.wentBelowZeroRound === null) {

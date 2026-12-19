@@ -55,6 +55,17 @@
     "roadUpkeepPerTilePerDay": 0.5
   },
 
+  // POWER GRIDS (stage 3d, owner 19 Dec 2026): power flows across developed land and along pylons. A tile within
+  // coverTiles of a building's lot or a pylon (across or down, whichever is more) is covered; a joined-up area of
+  // covered tiles is a grid, and power stays within its grid. A pylon costs pylonCost to lay and pylonUpkeepPerDay a
+  // day from the town fund; taking one up costs pylonRemoveCost. Water is still one town-wide network.
+  "grid": {
+    "coverTiles": 2,
+    "pylonCost": 40,
+    "pylonRemoveCost": 0,
+    "pylonUpkeepPerDay": 0.1
+  },
+
   // SHOPPING: what households buy each day (food, coffee; see config/needs.jsonc for what they want), only from
   // shops in town. A day's budget = what it takes to meet the must-meet needs in full the cheapest way (each need's
   // budgetFloor) + budgetShareOfSpare of the income left after rent, utilities and that + budgetShareOfSavings of

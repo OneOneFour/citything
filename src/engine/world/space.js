@@ -147,6 +147,17 @@ function paintRoad(map, segment, where) {
 }
 
 /**
+ * Notes that a map's layout changed (a building placed or cleared, a pylon laid or taken up), so its power grids
+ * (coverage.js) are worked out again the next time they're asked for.
+ *
+ * @param {TownMap} map - the map
+ * @returns {void}
+ */
+export function layoutChanged(map) {
+  map.layoutVersion = (map.layoutVersion || 0) + 1;
+}
+
+/**
  * Notes that a map's roads changed, so the road graph (roadgraph.js) is rebuilt around the changed tiles the next time
  * it is asked for, and every cached route and entrance is worked out afresh. Anything that lays or removes a road
  * calls it.
@@ -279,8 +290,9 @@ export function removeRoad(town, x, y) {
  *
  * @param {object} mapConfig - the town's map: size [width, height]; centre [x, y] (the middle of the map if not
  *   given); water and forest, lists of [x, y, w, h] rectangles; roads, a list of straight [x1, y1, x2, y2] segments;
- *   zones, lists of [x, y, w, h] rectangles by zone name (painted last); outside [x, y], the road's tile at the map's
- *   edge where it leaves for the outside world
+ *   zones, lists of [x, y, w, h] rectangles by zone name (painted last); pylons, a list of [x, y] tiles (stage 3d:
+ *   they carry power between areas apart); outside [x, y], the road's tile at the map's edge where it leaves for the
+ *   outside world
  * @param {string} where - which town, for error messages
  * @returns {TownMap} the map, with no buildings on it yet
  */
@@ -297,7 +309,9 @@ export function createMap(mapConfig, where) {
     outside: null,
     centre: { x: Math.floor(width / 2), y: Math.floor(height / 2) },
     buildingIds: new Array(width * height).fill(null),
+    pylons: new Uint8Array(width * height),
     roadsVersion: 0,
+    layoutVersion: 0,
   };
   addZoneLayer(map);
   for (const rectangle of mapConfig.water || []) {
@@ -315,6 +329,14 @@ export function createMap(mapConfig, where) {
       checkWholeNumbers(rectangle, 4, `${where}, map zones, ${zoneName}`);
       paintZone(map, rectangle[0], rectangle[1], rectangle[2], rectangle[3], zoneName);
     }
+  }
+
+  for (const tile of mapConfig.pylons || []) {
+    checkWholeNumbers(tile, 2, `${where}, map pylons`);
+    if (!isOnMap(map, tile[0], tile[1]) || tileCodeAt(map, tile[0], tile[1]) === TILES.water) {
+      throw new Error(`${where}: map pylon [${tile[0]}, ${tile[1]}] must be on the map, not on water`);
+    }
+    map.pylons[tile[1] * width + tile[0]] = 1;
   }
 
   checkWholeNumbers(mapConfig.outside, 2, `${where}, map outside`);
@@ -448,6 +470,7 @@ export function placeBuilding(town, node, left, top) {
       town.map.buildingIds[y * town.map.width + x] = node.id;
     }
   }
+  layoutChanged(town.map);
 }
 
 /**
@@ -470,6 +493,7 @@ export function clearLot(town, node) {
       }
     }
   }
+  layoutChanged(town.map);
 }
 
 /**

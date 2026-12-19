@@ -15,8 +15,9 @@ import { demolishHome } from './economy/homes.js';
 import { rehouseOrLeave } from './economy/households.js';
 import { TOWN_FUND_ID, buildingValue, townFund } from './economy/treasury.js';
 import { DRAFT_KINDS, applyRoadItem, checkDraft } from './world/draft.js';
-import { addTransformer, removeTransformer, transformerTier, transformers } from './economy/grid.js';
+import { addTransformer, refreshGridShare, removeTransformer, transformerTier, transformers } from './economy/grid.js';
 import { countRoadTiles } from './world/space.js';
+import { countPylons } from './world/coverage.js';
 
 /**
  * What one draft item costs now and what it changes the town's upkeep by, at this stage's fixed prices.
@@ -38,6 +39,12 @@ export function estimateItem(town, item, transformersBefore) {
   if (item.kind === 'removeRoad') {
     return { cost: prices.roadRemovePerTile, upkeepPerDay: -prices.roadUpkeepPerTilePerDay };
   }
+  if (item.kind === 'addPylon') {
+    return { cost: SETTINGS.grid.pylonCost, upkeepPerDay: SETTINGS.grid.pylonUpkeepPerDay };
+  }
+  if (item.kind === 'removePylon') {
+    return { cost: SETTINGS.grid.pylonRemoveCost, upkeepPerDay: -SETTINGS.grid.pylonUpkeepPerDay };
+  }
   if (item.kind === 'demolish') {
     const building = town.byId[item.buildingId];
     // a building the town owns (a transformer) costs it nothing to take down
@@ -50,8 +57,8 @@ export function estimateItem(town, item, transformersBefore) {
 }
 
 /**
- * The bill for a draft, as the bill panel shows it: one row per kind of item (count and cost), the town's road upkeep a
- * day before and after, what it would cut off or demolish, the fund now and after, each item's problem, and whether it
+ * The bill for a draft, as the bill panel shows it: one row per kind of item (count and cost), the town's road and
+ * pylon upkeep a day before and after, what it would cut off or demolish, the fund now and after, each item's problem, and whether it
  * can be committed (and if not, why).
  *
  * @param {Town} town - the simulation state
@@ -84,8 +91,9 @@ export function estimateDraft(town, draft) {
   });
 
   const upkeepRate = SETTINGS.treasury.roadUpkeepPerTilePerDay;
-  const upkeepBefore = countRoadTiles(town.map) * upkeepRate;
-  const upkeepAfter = countRoadTiles(checked.view.map) * upkeepRate;
+  const pylonRate = SETTINGS.grid.pylonUpkeepPerDay;
+  const upkeepBefore = countRoadTiles(town.map) * upkeepRate + countPylons(town.map) * pylonRate;
+  const upkeepAfter = countRoadTiles(checked.view.map) * upkeepRate + countPylons(checked.view.map) * pylonRate;
   const fundNow = townFund(town).cash;
 
   let households = 0;
@@ -149,10 +157,14 @@ export function commitDraft(town, draft) {
       pay(town, TOWN_FUND_ID, 'world', price.cost, 'transformer');
       addTransformer(town, item.x, item.y);
     } else {
-      pay(town, TOWN_FUND_ID, 'world', price.cost, item.kind === 'addRoad' ? 'road building' : 'road removal');
+      const labels = { addRoad: 'road building', removeRoad: 'road removal', addPylon: 'pylons', removePylon: 'pylon removal' };
+      if (price.cost > 0) {
+        pay(town, TOWN_FUND_ID, 'world', price.cost, labels[item.kind]);
+      }
       applyRoadItem(town, item);
     }
   }
+  refreshGridShare(town);
   const parts = bill.rows.map(row => `${row.label.toLowerCase()} ×${row.count}`);
   decide(town, townFund(town), `Built ${parts.join(', ')} for $${Math.round(bill.total)}`);
   for (const name of bill.consequences.cutOff) {

@@ -71,9 +71,9 @@ export function reviewHousehold(town, household) {
     } else if (need.buying === 'utility') {
       const good = need.goods[0];
       const wanted = unitsDue(dayAmounts[need.key], town.round, household.id + '|' + good);
-      // its turn (grid.js: shared out at random when the town is short); without it, it goes without this time
+      // its turn (grid.js: shared out at random when its grid is short); without it, it goes without this time
       let bought = { units: 0, cost: 0 };
-      const turn = wanted <= 0 || askGrid(town, good, wanted);
+      const turn = wanted <= 0 || askGrid(town, good, wanted, household.id);
       // whether it went without, kept from the last check-in it asked (so a check-in with nothing due doesn't clear it)
       if (!household.gridShort) household.gridShort = {};
       if (wanted > 0) {

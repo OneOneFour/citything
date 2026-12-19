@@ -43,9 +43,10 @@ export function buildPass(town) {
  *
  * @param {Town} town - the simulation state
  * @param {number} [roadTiles] - how many road tiles the town has (round.js counts them; 0 if not given)
+ * @param {number} [pylons] - how many pylons it has (likewise)
  * @returns {void}
  */
-export function reviewTown(town, roadTiles) {
+export function reviewTown(town, roadTiles, pylons) {
   // 1. the outside world
   updateWorld(town);
   maybeWorldEvent(town);
@@ -67,7 +68,7 @@ export function reviewTown(town, roadTiles) {
   buildPass(town);
 
   // 4. the treasury
-  reviewTreasury(town, roadTiles || 0);
+  reviewTreasury(town, roadTiles || 0, pylons || 0);
 
   // 5. history and the money check; at the day's last check-in, the day's prices for the trends
   recordHistory(town, town.moneyAtRoundStart);

@@ -137,7 +137,7 @@ export function reviewBusiness(town, business) {
 
 /**
  * A business's turn for power and water at its review: for each one its lines' recipes use, it asks the grid for about
- * what it used at its last check-in (its meter), and gets it with the town's share as the chance (grid.js).
+ * what it used at its last check-in (its meter), and gets it with its grid's share as the chance (grid.js).
  *
  * @param {Town} town - the simulation state
  * @param {Business} business - the business
@@ -149,7 +149,7 @@ function gridTurn(town, business) {
     const uses = business.lines.some(line => good in (recipeOf(line).inputs || {}));
     if (!uses) continue;
     const lastUse = business.lastMeter && business.lastMeter[good] ? business.lastMeter[good].used : 0;
-    if (!askGrid(town, good, Math.max(1, Math.round(lastUse)))) {
+    if (!askGrid(town, good, Math.max(1, Math.round(lastUse)), business.id)) {
       short.push(good);
     }
   }

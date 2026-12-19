@@ -20,7 +20,7 @@
 // The outside prices drift at each check-in (a check-in's share of a day's drift), and now and then a world event (a
 // timber crash, an oil spike) moves a level.
 
-import { gridRoomToday } from './grid.js';
+import { gridKeyOf, gridRoomToday } from './grid.js';
 import { SETTINGS, WORLD, isUtilityGood, truckSpaceOf } from '../core/config.js';
 import { log } from '../core/queries.js';
 import { pay, trade } from '../core/ledger.js';
@@ -261,7 +261,7 @@ export function importGoods(town, buyerId, good, quality, units) {
 
 /**
  * Room through a gateway to export a good today, in whole units (power: through the transformers, what's left of their
- * allowance today; water: none).
+ * allowance today on the seller's grid; water: none).
  *
  * @param {Town} town - the simulation state
  * @param {string} sellerId - the exporting production line
@@ -270,7 +270,7 @@ export function importGoods(town, buyerId, good, quality, units) {
  */
 export function exportRoom(town, sellerId, good) {
   if (good === 'power') {
-    return { units: gridRoomToday(town), gateway: null };
+    return { units: gridRoomToday(town, gridKeyOf(town, good, sellerId)), gateway: null };
   }
   if (isUtilityGood(good)) {
     return { units: 0, gateway: null };

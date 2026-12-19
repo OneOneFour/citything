@@ -22,7 +22,7 @@
 // Not to be confused with a recipe's INGREDIENTS (ingredientsOf in config.js): one good at one quality, e.g. "6
 // Standard baskets", each sourced on its own.
 
-import { gridRoomToday, useGrid } from './grid.js';
+import { countPurchase, gridKeyOf, gridRoomToday, useGrid } from './grid.js';
 import {
   inputYield, isExporter, isMaterial, isStorable, isUtilityGood, ingredientsOf, productOf, materialOf, qualityIndex,
   recipeOf, staffSpeed, storageCap, truckSpaceOf, SETTINGS, UTILITIES,
@@ -908,10 +908,17 @@ export function buyService(town, buyerId, good, units) {
   const buyer = town.byId[buyerId];
   const networkPrice = importPrice(town, good) ?? Infinity;
   const isHousehold = buyer.kind === 'household';
-  const local = linesMaking(town, good).slice().sort((a, b) => a.price - b.price || (a.id < b.id ? -1 : 1));
+  // power only from plants on the buyer's grid (grid.js); water from any
+  const key = gridKeyOf(town, good, buyerId);
+  const local = linesMaking(town, good)
+    .filter(line => good !== 'power' || gridKeyOf(town, good, line.business.id) === key)
+    .slice().sort((a, b) => a.price - b.price || (a.id < b.id ? -1 : 1));
   let want = units;
   let got = 0;
   let cost = 0;
+  let fromLocal = 0;
+  let imported = 0;
+  let cantPay = 0;
 
   /**
    * How many units the buyer takes of an offer: no more than it still wants and, for a household, can pay for.
@@ -928,6 +935,21 @@ export function buyService(town, buyerId, good, units) {
     return Math.max(0, Math.floor(amount + 1e-9));
   }
 
+  /**
+   * Notes the units on offer that a household didn't take because it couldn't pay for them (added up over the offers,
+   * and at most what it went without, at the end).
+   *
+   * @param {number} offered - units on offer
+   * @param {number} taken - units it took
+   * @returns {void}
+   */
+  function noteCantPay(offered, taken) {
+    const couldHave = Math.max(0, Math.floor(Math.min(offered, want) + 1e-9));
+    if (couldHave > taken) {
+      cantPay += couldHave - taken;
+    }
+  }
+
   for (const seller of local) {
     if (seller.price > networkPrice || want <= 0) {
       continue;
@@ -937,23 +959,28 @@ export function buyService(town, buyerId, good, units) {
     if (amount < Math.min(want, amountToTake(Infinity, seller.price))) {
       noteTurnedAway(seller, Math.min(want, amountToTake(Infinity, seller.price)) - amount);
     }
+    noteCantPay(onSale, amount);
     if (amount > 0) {
       sell(town, seller, buyerId, good, amount, seller.price, null);
       takeSold(town, seller, amount);
       want -= amount;
       got += amount;
+      fromLocal += amount;
       cost += amount * seller.price;
     }
   }
-  // from outside: power only, and only through the town's transformers, within what's left of their allowance today
-  // (grid.js); water never comes from outside
+  // from outside: power only, and only through the transformers on the buyer's grid, within what's left of their
+  // allowance today (grid.js); water never comes from outside
   if (want > 0 && good === 'power' && Number.isFinite(networkPrice)) {
-    const amount = Math.min(amountToTake(want, networkPrice), gridRoomToday(town));
+    const room = gridRoomToday(town, key);
+    const amount = Math.min(amountToTake(want, networkPrice), room);
+    noteCantPay(room, amount);
     if (amount > 0) {
       trade(town, 'world', buyerId, good, amount, networkPrice, null);
-      useGrid(town, amount);
+      useGrid(town, key, amount);
       want -= amount;
       got += amount;
+      imported += amount;
       cost += amount * networkPrice;
     }
   }
@@ -961,15 +988,19 @@ export function buyService(town, buyerId, good, units) {
     if (seller.price <= networkPrice || want <= 0) {
       continue;
     }
-    const amount = amountToTake(unitsOnSale(seller), seller.price);
+    const onSale = unitsOnSale(seller);
+    const amount = amountToTake(onSale, seller.price);
+    noteCantPay(onSale, amount);
     if (amount > 0) {
       sell(town, seller, buyerId, good, amount, seller.price, null);
       takeSold(town, seller, amount);
       want -= amount;
       got += amount;
+      fromLocal += amount;
       cost += amount * seller.price;
     }
   }
+  countPurchase(town, buyerId, good, { wanted: units, local: fromLocal, imported, cantPay: Math.min(cantPay, units - got), cost });
   if (!town.utilityBoughtThisRound) {
     town.utilityBoughtThisRound = {};
   }
@@ -1069,7 +1100,7 @@ export function exportLeftover(town, line, endOfDay) {
   sell(town, line, 'world', good, units, price, line.quality);
   line.exportT = (line.exportT || 0) + units;
   if (good === 'power') {
-    useGrid(town, units);
+    useGrid(town, gridKeyOf(town, good, line.id), units);
   }
   if (isStorable(good)) {
     removeUnits(line.outputStock, good, line.quality, units);

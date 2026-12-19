@@ -23,7 +23,8 @@ import { reviewHome } from './economy/home-review.js';
 import { reviewHousehold } from './economy/household-review.js';
 import { buildPass, reviewTown } from './economy/town-review.js';
 import { countRoadTiles } from './world/space.js';
-import { startGridDay } from './economy/grid.js';
+import { refreshGridShare, startGridDay } from './economy/grid.js';
+import { countPylons } from './world/coverage.js';
 import { checkInOfDay } from './core/time.js';
 
 /** The id the town's own review is queued under. */
@@ -283,13 +284,16 @@ export function startRound(town) {
   town.utilityBoughtThisRound = {};
   town.utilityAskedThisRound = {};
   resetFlows(town.byId.world);
-  // a gateway's trucks are a day's allowance, and so are the transformers' (grid.js): they start again at midnight,
-  // and the town's share of power and water for the day is worked out from yesterday's asks
+  // a gateway's trucks are a day's allowance, and so are the transformers' (grid.js): they start again at midnight;
+  // each grid's share of power and water is worked out again at every check-in, from its supply now and the last
+  // day's asks
   if (checkInOfDay(town.round) === 0) {
     for (const gateway of town.gateways) {
       gateway.spacesUsed = 0;
     }
     startGridDay(town);
+  } else {
+    refreshGridShare(town);
   }
   town.moneyAtRoundStart = townMoney(town);
   town.queue = { round: town.round, ids: buildQueue(town), next: 0 };
@@ -309,8 +313,8 @@ function runReview(town, id) {
     return;
   }
   if (id === TOWN_AGENT) {
-    // the economy never reads the map: the town's review is handed the count of road tiles, for their upkeep
-    reviewTown(town, countRoadTiles(town.map));
+    // the economy never reads the map: the town's review is handed the count of road tiles and pylons, for their upkeep
+    reviewTown(town, countRoadTiles(town.map), countPylons(town.map));
     return;
   }
   const node = town.byId[id];

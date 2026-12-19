@@ -5,6 +5,8 @@
 //   {kind: 'removeRoad', x, y}     take up a road tile
 //   {kind: 'demolish', buildingId} knock a building down
 //   {kind: 'transformer', x, y}    place a transformer (stage 3c) with its top-left tile there
+//   {kind: 'addPylon', x, y}       lay a pylon on a tile (stage 3d: it carries power, coverage.js)
+//   {kind: 'removePylon', x, y}    take up a pylon
 // (Zoning is a live tool, not drafted: it takes effect at once and costs nothing; owner, 19 Dec 2026.) Stages 5, 6
 // and 8 add kinds (road type, junction control, civic building): each kind is registered in DRAFT_KINDS with
 //   problem(town, map, item)  why it can't be done on the map as the draft leaves it so far, or null
@@ -19,6 +21,7 @@
 import { TILES, addRoadProblem, lotProblem, removeRoadProblem, roadsChanged, tileCodeAt, touchesRoad } from './space.js';
 import { CIVIC_TYPES } from '../core/config.js';
 import { isCutOff } from './roadgraph.js';
+import { addPylonProblem, removePylonProblem, setPylon } from './coverage.js';
 
 /**
  * A new, empty draft.
@@ -47,7 +50,9 @@ export function draftView(town) {
     outside: real.outside,
     centre: real.centre,
     buildingIds: real.buildingIds.slice(),
+    pylons: real.pylons ? real.pylons.slice() : new Uint8Array(real.width * real.height),
     roadsVersion: 0,
+    layoutVersion: 0,
   };
   return { map, byId: town.byId, gateways: town.gateways, demolished: new Set() };
 }
@@ -91,6 +96,24 @@ export const DRAFT_KINDS = {
     apply(view, item) {
       view.map.tiles[item.y * view.map.width + item.x] = TILES.land;
       roadsChanged(view.map, [{ x: item.x, y: item.y }]);
+    },
+  },
+  addPylon: {
+    label: 'Pylon',
+    problem(view, item) {
+      return addPylonProblem(view, item.x, item.y);
+    },
+    apply(view, item) {
+      setPylon(view.map, item.x, item.y, true);
+    },
+  },
+  removePylon: {
+    label: 'Pylon taken up',
+    problem(view, item) {
+      return removePylonProblem(view, item.x, item.y);
+    },
+    apply(view, item) {
+      setPylon(view.map, item.x, item.y, false);
     },
   },
   transformer: {
@@ -145,7 +168,7 @@ function formProblem(item) {
     return 'no transformer file in config/buildings';
   }
   if (!Number.isInteger(item.x) || !Number.isInteger(item.y)) {
-    return 'a road item needs whole-number x and y';
+    return 'a road or pylon item needs whole-number x and y';
   }
   return null;
 }
@@ -255,11 +278,11 @@ function zonedTilesLosingRoad(before, after, changedTiles) {
 }
 
 /**
- * Applies a road item to the town's own map (a committed draft: build.js). Demolition isn't applied here: the economy
- * has to close the business or move the households out first (build.js does both).
+ * Applies a road or pylon item to the town's own map (a committed draft: build.js). Demolition isn't applied here: the
+ * economy has to close the business or move the households out first (build.js does both).
  *
  * @param {Town} town - the simulation state
- * @param {object} item - an 'addRoad' or 'removeRoad' item
+ * @param {object} item - an 'addRoad', 'removeRoad', 'addPylon' or 'removePylon' item
  * @returns {void}
  */
 export function applyRoadItem(town, item) {

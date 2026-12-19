@@ -134,17 +134,21 @@ function checkStaffedTransformer() {
  */
 function checkRandomShare() {
   const town = C.createTown(5, 'riverside');
-  C.gridOf(town).share.power = 0.7;
+  const household = C.households(town)[0];
+  C.refreshGridShare(town);
+  const shares = C.gridOf(town).shares.power;
+  const key = C.gridKeyOf(town, 'power', household.id);
+  shares[key] = 0.7;
   let granted = 0;
   const asks = 4000;
   for (let ask = 0; ask < asks; ask++) {
-    if (C.askGrid(town, 'power', 1)) granted++;
+    if (C.askGrid(town, 'power', 1, household.id)) granted++;
   }
   check(Math.abs(granted / asks - 0.7) < 0.03, `about 70% of requests are granted at a share of 0.7 (got ${(100 * granted / asks).toFixed(1)}%)`);
-  C.gridOf(town).share.power = 1;
-  check(C.askGrid(town, 'power', 1), 'at a share of 1 a request is always granted');
-  C.gridOf(town).share.power = 0;
-  check(!C.askGrid(town, 'power', 1), 'at a share of 0 never');
+  shares[key] = 1;
+  check(C.askGrid(town, 'power', 1, household.id), 'at a share of 1 a request is always granted');
+  shares[key] = 0;
+  check(!C.askGrid(town, 'power', 1, household.id), 'at a share of 0 never');
 }
 
 checkNoLinkNoPower();
