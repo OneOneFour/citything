@@ -280,7 +280,7 @@ function runRoundWatching(town, milestones) {
     for (const household of C.households(town)) {
       for (const good of C.UTILITIES) {
         const tally = household.gridTally && household.gridTally[good];
-        if (tally && tally.today.refused + tally.today.ranOut > 0) note('shortage', `${good} short at a home`);
+        if (tally && tally.today.short > 0) note('shortage', `${good} short at a home`);
       }
     }
   }

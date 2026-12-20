@@ -44,9 +44,10 @@ export function unitCost(town, seller) {
     const eff = seller.eff || seller.speed || 1;
     // labour: the recipe's worker-rounds at its wage, divided by efficiency (staff speed × input quality). A utility also
     // counts idle staff time: it can't hire part of a worker, so one worker covering a small town's demand must be
-    // paid for in full.
+    // paid for in full (its sales counted as at least utilities.idleSalesFloorShare of what its staff can make)
     const staffNumber = staffOf(town, seller).length;
-    const sold = Math.max(seller.servedEMA || 0, 0.5 * (seller.staffCap || 0), 1e-9);
+    const floorShare = SETTINGS.utilities.idleSalesFloorShare;
+    const sold = Math.max(seller.servedEMA || 0, floorShare * (seller.staffCap || 0), 1e-9);
     if (recipe.labour > 0) {
       let idleWorkerRounds = 0;
       if (isUtility(seller) && staffNumber > 0 && seller.servedEMA > 0) idleWorkerRounds = staffNumber / sold;

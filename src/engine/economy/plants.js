@@ -4,9 +4,10 @@
 //     staff set how much it makes, not when). No wage cuts for losses;
 //   - LAY OFF one worker at a time while losing money and not used to the full at the busiest hour;
 //   - A NEW PRIVATE PLANT opens on a grid only when every plant on it is fully staffed and either yesterday's hours
-//     would have paid a new one entryMargin over its costs (offering at cost plus its markup, at the town's actual
-//     staff speed, behind the cheaper offers), or the grid's busiest hour was short peakShortDays days running and a
-//     new one would at least cover its costs. At most one opening of a kind per grid every daysBetweenOpenings days
+//     would have paid a new one entryMargin over its costs (offering at the price the pricing rule would set it, at the
+//     town's actual staff speed, behind the cheaper offers), or the grid's busiest hour was short peakShortDays days
+//     running and a new one would at least cover its costs (a water network with no works at all: whatever its costs,
+//     since water comes from nowhere else). At most one opening of a kind per grid every daysBetweenOpenings days
 //     (kept by place, since grid numbers change with the layout);
 //   - CLOSE after closeAfterDays days running at a loss, never in the first graceDays days (laying its staff off).
 // The flows note each grid's and each plant's busiest hour of the day (notePeaks).
@@ -215,9 +216,12 @@ export function townStaffSpeed(town) {
 
 /**
  * What a new private plant of a kind would have earned on a grid over yesterday's hours (the grid's record): staff at
- * the town's actual speed and wage, offering a 24th of its day each hour at cost plus its markup, behind the cheaper
- * offers on the grid now (plants, and for power the transformers' kW when importing is cheaper). The crew from 1 to
- * its crew cap that would have made the most. Null before the grid has a record.
+ * the town's actual speed and wage, offering a 24th of its day each hour behind the cheaper offers on the grid now
+ * (plants, and for power the transformers' kW when importing is cheaper), at the price the pricing rule would set it:
+ * cost plus its markup, its labour a unit counting idle staff as a utility's does (pricing.js unitCost: its staff over
+ * what it sells, never fewer units than utilities.idleSalesFloorShare of what they can make). The price and what it sells settle in a few rounds
+ * (a dearer price can put imports ahead of it). The crew from 1 to its crew cap that would have made the most. Null
+ * before the grid has a record.
  *
  * @param {Town} town - the simulation state
  * @param {string} type - the kind of plant ('power' or 'water')
@@ -236,27 +240,45 @@ export function entryEstimate(town, type, key) {
   const speed = townStaffSpeed(town);
   const wage = expectedWage(town, lineSetup);
   const nonLabour = otherInputsPerUnit(town, recipe);
-  const labourPerUnit = wage * recipe.labour / speed;
-  const price = (labourPerUnit + nonLabour) * (1 + lineSetup.markup);
-  let cheaper = 0;
-  for (const line of plantsOn(town, good, key)) {
-    if (line.price < price) {
-      cheaper += plantPerHour(line) * flowHours();
-    }
-  }
-  if (good === 'power' && importPrice(town, good) < price) {
-    cheaper += gridCapacity(town, key) * flowHours();
-  }
   const perWorker = speed / recipe.labour;
   const scale = 24 / (hours.length * flowHours());
-  let best = null;
-  for (let crew = 1; crew <= lineSetup.maxCrew; crew++) {
-    const perFlow = Math.min(lineSetup.maxOutput, crew * perWorker) / 24 * flowHours();
+
+  /**
+   * What the plant would sell a day at a price, with a crew's capacity, behind the cheaper offers.
+   *
+   * @param {number} price - its price, $ a unit
+   * @param {number} perFlow - what it offers in a flow
+   * @returns {number} units a day
+   */
+  function unitsAt(price, perFlow) {
+    let cheaper = 0;
+    for (const line of plantsOn(town, good, key)) {
+      if (line.price < price) {
+        cheaper += plantPerHour(line) * flowHours();
+      }
+    }
+    if (good === 'power' && importPrice(town, good) < price) {
+      cheaper += gridCapacity(town, key) * flowHours();
+    }
     let units = 0;
     for (const hour of hours) {
       units += Math.max(0, Math.min(perFlow, hour.asked - cheaper));
     }
-    units *= scale;
+    return units * scale;
+  }
+
+  let best = null;
+  for (let crew = 1; crew <= lineSetup.maxCrew; crew++) {
+    const capacity = Math.min(lineSetup.maxOutput, crew * perWorker);
+    const perFlow = capacity / 24 * flowHours();
+    let price = (wage * recipe.labour / speed + nonLabour) * (1 + lineSetup.markup);
+    let units = unitsAt(price, perFlow);
+    for (let round = 0; round < 3; round++) {
+      const floor = SETTINGS.utilities.idleSalesFloorShare * capacity;
+      const labourPerUnit = wage * Math.max(recipe.labour / speed, crew / Math.max(units, floor, 1e-9));
+      price = (labourPerUnit + nonLabour) * (1 + lineSetup.markup);
+      units = unitsAt(price, perFlow);
+    }
     const revenue = units * price;
     const cost = crew * wage + units * nonLabour;
     if (!best || revenue - cost > best.revenue - best.cost) {
@@ -339,7 +361,11 @@ export function gridsWantingPlant(town, type) {
     const peak = grid.peaks && grid.peaks[good] && grid.peaks[good][key];
     const peakShort = Boolean(peak) && peak.shortDays >= rules.peakShortDays;
     const pays = estimate.revenue >= (1 + rules.entryMargin) * estimate.cost;
-    const covers = estimate.revenue >= estimate.cost;
+    // a water network with no works at all can get water nowhere else (it never comes from outside), so its first
+    // works opens once it has been short 2 days, before it would pay: its first days' grace (graceDays) is for the
+    // town to grow into it; anywhere else a shortage wants a plant that would at least cover its costs
+    const nothingElse = good === 'water' && plants.length === 0;
+    const covers = estimate.revenue >= estimate.cost || nothingElse;
     if (pays || (peakShort && covers)) {
       wanting.push({ key, estimate, peakShort });
     }
