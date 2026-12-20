@@ -1,0 +1,98 @@
+// traffic.jsonc: The traffic engine's numbers (stage 4, the traffic lab). Distances are metres, times seconds of
+// movement time (the street clock runs 10× faster than the movement in it: time.timeAcceleration in settings.jsonc).
+// The engine reads only this file; it never reads the economy.
+{
+  // which side of the road vehicles drive on: "right" or "left" (owner, 20 Dec 2026: right for now, but a setting)
+  "drivingSide": "right",
+
+  // the engine moves everything in fixed steps of this many seconds of movement time
+  "stepSeconds": 0.25,
+
+  // a map tile is this many metres across; a tile holds two 3 m lanes and two 2 m pavements
+  "tileMetres": 10,
+  "laneWidth": 3,
+  "pavementWidth": 2,
+
+  // the kinds of road. tiles: how many tiles wide it is (an avenue takes two side by side);
+  // lanesEachWay: lanes in each direction (a one-way street has its lanes in one direction only);
+  // speedKmh: the speed limit; pavements: whether it has a pavement on each side (walkers can use it);
+  // rank: which road is the main road where two meet at a priority junction (higher wins)
+  "roadTypes": {
+    "street":  { "tiles": 1, "lanesEachWay": 1, "oneWay": false, "speedKmh": 30, "pavements": true,  "rank": 1 },
+    "oneWay":  { "tiles": 1, "lanesEachWay": 2, "oneWay": true,  "speedKmh": 30, "pavements": true,  "rank": 1 },
+    "avenue":  { "tiles": 2, "lanesEachWay": 2, "oneWay": false, "speedKmh": 50, "pavements": true,  "rank": 2 },
+    "highway": { "tiles": 2, "lanesEachWay": 2, "oneWay": false, "speedKmh": 80, "pavements": false, "rank": 3 }
+  },
+
+  // the kinds of vehicle, for the Intelligent Driver Model (each one follows the vehicle ahead):
+  // length: bumper to bumper; maxAcceleration and comfortableBraking in m/s²; timeHeadway: the seconds kept behind
+  // the vehicle ahead; minimumGap: the gap left when stopped behind something; speedFactor: the share of the speed
+  // limit it aims for
+  "vehicles": {
+    "car":   { "length": 4.5, "maxAcceleration": 1.5, "comfortableBraking": 2.0, "timeHeadway": 1.2, "minimumGap": 2, "speedFactor": 1.0 },
+    "truck": { "length": 10,  "maxAcceleration": 0.8, "comfortableBraking": 1.5, "timeHeadway": 1.6, "minimumGap": 2, "speedFactor": 0.9 }
+  },
+
+  "junctions": {
+    // two movements through a junction conflict when their centre lines come closer than this. In a junction of two
+    // streets, opposing turns across traffic pass 1.1 m apart, as cars do in a small junction, so they don't conflict
+    "conflictClearance": 1.0,
+    // the speed limit on a turn through a junction (going straight keeps the road's limit)
+    "turnSpeedKmh": 15,
+    // a vehicle counts as having reached a stop line when its front is within this of it. It must be more than a
+    // vehicle's minimumGap, because a vehicle braking for the line comes to rest that gap short of it
+    "arrivedDistance": 3.5,
+    // a vehicle counts as stopped below this speed (m/s)
+    "stoppedSpeed": 0.3,
+    // a vehicle giving way (a yield sign, or a turn across oncoming traffic on a permissive green) goes only if no
+    // vehicle it gives way to will reach the junction within this many seconds
+    "gapSeconds": 4,
+    // what a turn adds to a route's cost, in seconds, on top of the time to drive it: routes prefer going straight
+    "turnPenaltySeconds": { "straight": 0, "near": 2, "across": 6, "uTurn": 30 },
+    // the control a junction of three or more roads gets when it is built from the map's tiles:
+    // "priority", "allWayStop" or "signal"
+    "defaultControl": "allWayStop"
+  },
+
+  // fixed-time traffic lights. Each phase shows green for its seconds, then amber, then all red
+  "signal": {
+    "throughGreenSeconds": 20,
+    "turnGreenSeconds": 8,
+    "amberSeconds": 3,
+    "allRedSeconds": 2,
+    // how cars turn across oncoming traffic at a signal, unless the junction is set otherwise:
+    // "protected" (the turn gets its own green, no gap judging), "permissive" (it shares the green and waits for a
+    // gap), or "both" (its own green first, then it may also go in a gap on the through green)
+    "turnsAcross": "protected"
+  },
+
+  "walking": {
+    // a walker's steady speed, m/s
+    "speed": 1.4,
+    // a walker at a crossing with no marked crosswalk waits for a gap: no car will reach it for the time it takes
+    // to cross plus this many seconds
+    "gapMarginSeconds": 2
+  },
+
+  "routing": {
+    // with a snapshot of how full each lane is (0 empty to 1 full), a lane's driving time is multiplied by
+    // 1 + fullnessWeight × fullness, so routes go round full lanes
+    "fullnessWeight": 4
+  },
+
+  // the traffic lab tab (a debug tab: its own small simulation, not the town)
+  "lab": {
+    // the demand levels it offers: vehicles an hour leaving each road out, and walkers an hour starting at each
+    // pavement corner
+    "demandLevels": [
+      { "name": "Light",  "vehiclesPerHourPerTerminal": 60,  "walkersPerHourPerCorner": 2 },
+      { "name": "Medium", "vehiclesPerHourPerTerminal": 180, "walkersPerHourPerCorner": 6 },
+      { "name": "Heavy",  "vehiclesPerHourPerTerminal": 360, "walkersPerHourPerCorner": 12 },
+      { "name": "Jam",    "vehiclesPerHourPerTerminal": 900, "walkersPerHourPerCorner": 12 }
+    ],
+    // the share of vehicles that are trucks
+    "truckShare": 0.1,
+    // a vehicle still on the road this long after it set off is taken off and its trip reported as failed
+    "giveUpSeconds": 3600
+  }
+}
