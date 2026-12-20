@@ -3,14 +3,25 @@
 // homes or for each kind of business wanted, with the reason in the town's own words and, when what stops it is having
 // no free zoned land beside a road, a note in that zone's colour with a button to zone some. The alerts (alerts.js)
 // list the same land-stopped wants. At the top, "What's holding the town back" (stage 3b, engine developers.js
-// whatHoldsTownBack): the town's reasons in plain sentences, the most pressing first.
+// whatHoldsTownBack): the town's reasons in plain sentences, the most pressing first. Each want is an icon and one line
+// (stage 3f), with Show me where it has a place. Under the wants, "Needs attention" (stage 3f): each power grid with no
+// supply or gone short, and each business something stops working (a red cause, status-view.js), one line each with
+// a Show me that frames the grid or the business's lot.
 
-import { BUSINESS_TYPES, ZONE_LABELS, whatHoldsTownBack } from '../engine/index.js';
+import {
+  BUSINESS_TYPES, ZONE_LABELS, businesses, causeText, gridReport, mainCause, whatHoldsTownBack,
+} from '../engine/index.js';
 import { app } from './state.js';
 import { onFlyout } from './controls.js';
 import { setHtml } from './panels.js';
 import { openZoneTool } from './zone-tool.js';
 import { showPlace } from './map.js';
+import { CAUSE_ICONS, causesNow } from './status-view.js';
+import { gridBoxes, gridFigures, gridHeadline, gridName, gridNumberOf } from './grid-report.js';
+import { showGrid } from './overlays.js';
+
+// how many businesses "Needs attention" names before "and N more"
+const ATTENTION_SHOWN = 6;
 
 /**
  * Finds an element by CSS selector.
@@ -36,6 +47,9 @@ export function initWantsPanel() {
     }
     const show = event.target.closest('[data-show-place]');
     if (show) {
+      if (show.dataset.grid) {
+        showGrid(show.dataset.grid);
+      }
       showPlace(JSON.parse(show.dataset.showPlace));
     }
   });
@@ -178,16 +192,66 @@ export function renderWantsPanel() {
     let after = '';
     if (row.noLand) {
       after = noLandNote(row.noLand, row.freshWater, row.landText, row.place);
-    } else if (row.key === 'homes') {
-      after = '<p class="facts">Developers are building them on free residential land.</p>';
-    } else {
-      after = '<p class="facts">There is a free lot for it, so one may open soon.</p>';
     }
-    html += `<li><p class="wl"><span class="wi" aria-hidden="true">${row.icon}</span><b>${row.label}</b></p>` +
-      `<p class="why">${sentence(row.why)}.</p>${after}</li>`;
+    html += `<li><p class="wl"><span class="wi" aria-hidden="true">${row.icon}</span><span><b>${row.label}</b>: ${row.why}</span></p>${after}</li>`;
   }
   html += '</ul>';
-  setHtml(element('#wants-body'), html + considered);
+  setHtml(element('#wants-body'), html + attentionHtml(town) + considered);
+}
+
+/**
+ * One line of "Needs attention": an icon, a sentence and a Show me that frames a place on the map.
+ *
+ * @param {string} icon - the icon
+ * @param {string} text - the line
+ * @param {object} place - {x, y, w, h} in tiles
+ * @param {string} [gridKey] - a grid's key, to show it on the Power overlay too
+ * @returns {string} the HTML
+ */
+function attentionRow(icon, text, place, gridKey) {
+  let grid = '';
+  if (gridKey) {
+    grid = ` data-grid="${gridKey}"`;
+  }
+  return `<li><p class="wl"><span class="wi" aria-hidden="true">${icon}</span><span>${text}</span>` +
+    `<button class="small" data-show-place='${JSON.stringify(place)}'${grid}>Show me</button></p></li>`;
+}
+
+/**
+ * "Needs attention": each power grid with no supply or gone short in the last 6 hours, then each open business whose
+ * main cause stops it working (red), one line each with Show me. '' when nothing needs attention.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {string} the HTML
+ */
+function attentionHtml(town) {
+  const rows = [];
+  const boxes = gridBoxes(town);
+  for (const entry of gridReport(town)) {
+    const number = gridNumberOf(entry.key);
+    if (entry.good !== 'power' || number < 0 || !entry.buildings.length) {
+      continue;
+    }
+    const headline = gridHeadline(gridFigures(town, entry));
+    if (headline.tone === 'bad') {
+      rows.push(attentionRow('⚡', `<b>${gridName(town, entry)}</b>: ${headline.big.toLowerCase()}`, boxes[number], entry.key));
+    }
+  }
+  const stopped = businesses(town).filter(function (business) {
+    const main = mainCause(causesNow(business));
+    return business.open && main && main.severity === 'block';
+  });
+  for (const business of stopped.slice(0, ATTENTION_SHOWN)) {
+    const main = mainCause(causesNow(business));
+    rows.push(attentionRow(CAUSE_ICONS[main.cause], `<b>${business.name}</b>: ${causeText(main)}`, business.lot));
+  }
+  if (stopped.length > ATTENTION_SHOWN) {
+    rows.push(`<li><p class="facts">and ${stopped.length - ATTENTION_SHOWN} more businesses</p></li>`);
+  }
+  if (!rows.length) {
+    return '';
+  }
+  return `<h4>Needs attention</h4><ul class="wants attention">${rows.join('')}</ul>`;
 }
 
 /**

@@ -577,11 +577,11 @@ export function causeText(found) {
   }
   if (found.cause === 'cantAfford') {
     const goods = numbers.goods.join(' and ');
-    let who = 'Couldn’t pay';
     if (numbers.of > 1) {
-      who = `${numbers.households} of ${numbers.of} households couldn’t pay`;
+      return `Can’t afford power or water: ${numbers.households} of ${numbers.of} households couldn’t pay for all the ` +
+        `${goods} they asked for`;
     }
-    return `Can’t afford power or water: ${who} for some ${goods} since yesterday`;
+    return `Can’t afford power or water: the household couldn’t pay for all the ${goods} it asked for`;
   }
   if (found.cause === 'noStaff') {
     let wage = '';
@@ -683,7 +683,7 @@ function utilityShortText(numbers) {
     label = 'Water short';
   }
   return `${label}: ${utilityAmountText(good, numbers.short)} of the ${utilityAmountText(good, numbers.asked)} asked ` +
-    `since yesterday went without (${why})`;
+    `went without (${why})`;
 }
 
 /**

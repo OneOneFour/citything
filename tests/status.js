@@ -254,7 +254,7 @@ function checkSentences() {
     for (const found of C.causesOf(town, building)) {
       const text = C.causeText(found);
       check(typeof text === 'string' && text.length > 4 && !/undefined|NaN|null/.test(text), `${building.name}: a plain sentence (${text})`);
-      check(!/check-in|wellbeing/i.test(text), `${building.name}: no "check-in" or "wellbeing" (${text})`);
+      check(!/check-in|wellbeing|yesterday/i.test(text), `${building.name}: no "check-in", "wellbeing" or "yesterday" (${text})`);
       if (found.cause === 'losingMoney') {
         const named = Number(text.match(/^Losing \$([\d,]+) a day/)[1].replace(/,/g, ''));
         check(Math.abs(named + building.profitEMA) < 1, `${building.name}: the loss it names is its average loss`);
@@ -352,6 +352,33 @@ function checkStepRecord() {
   }
 }
 
+/**
+ * Rule (the top bar, stage 3f): out of work is a rate, people out of work ÷ people of working age; the average wage is
+ * over the people in work.
+ *
+ * @returns {void}
+ */
+function checkTopBarFigures() {
+  const town = riverside();
+  const everyone = C.people(town);
+  const without = everyone.filter(person => !person.job).length;
+  check(C.peopleOfWorkingAge(town) === everyone.length, 'everyone is of working age until children come');
+  check(Math.abs(C.outOfWorkRate(town) - C.outOfWorkCount(town) / C.peopleOfWorkingAge(town)) < 1e-12, 'out of work % = out of work ÷ working-age people');
+  check(C.outOfWorkCount(town) === without, `the out-of-work count is the people with no job (${C.outOfWorkCount(town)} against ${without})`);
+  let total = 0;
+  let working = 0;
+  for (const person of everyone) {
+    if (person.job) {
+      total += town.byId[person.job].wage;
+      working++;
+    }
+  }
+  check(Math.abs(C.averageWage(town) - total / working) < 1e-9, 'the average wage is over the people in work');
+  const empty = C.createTown(5, 'empty');
+  check(C.outOfWorkRate(empty) === 0 && C.averageWage(empty) === null, 'a town with nobody: 0% out of work and no average wage');
+}
+
+checkTopBarFigures();
 checkBusinessCauses();
 checkPriority();
 checkCafeAtNight();
@@ -366,4 +393,4 @@ if (failures) {
   console.log(`${failures} status checks failed`);
   process.exit(1);
 }
-console.log('OK: each cause fires from its own state and not otherwise, in priority order (water before no staff; selling out last and never the main cause); a café busy by day shows no "few customers" at night; homes, households and transformers have their own causes; every sentence names the town\'s figures, power in kWh and water in litres, and a grid with no supply by its number; a line short of inputs says so, and keeps its last steps.');
+console.log('OK: the top bar\'s out of work is out of work ÷ working-age people, and its wage the average of those in work; each cause fires from its own state and not otherwise, in priority order (water before no staff; selling out last and never the main cause); a café busy by day shows no "few customers" at night; homes, households and transformers have their own causes; every sentence names the town\'s figures, power in kWh and water in litres, and a grid with no supply by its number; a line short of inputs says so, and keeps its last steps.');

@@ -563,6 +563,54 @@ export function outOfWorkCount(town) {
 }
 
 /**
+ * How many people in town are of working age: everyone, until children and seniors come (a later stage; until then
+ * every person is an adult).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {number} people
+ */
+export function peopleOfWorkingAge(town) {
+  return people(town).length;
+}
+
+/**
+ * The share of people of working age who are out of work (the top bar's rate): people without a job ÷ people of
+ * working age; 0 in a town with nobody.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {number} from 0 to 1
+ */
+export function outOfWorkRate(town) {
+  const workingAge = peopleOfWorkingAge(town);
+  if (!workingAge) {
+    return 0;
+  }
+  return outOfWorkCount(town) / workingAge;
+}
+
+/**
+ * The average wage a day of the people in work (each at their line's wage), or null with nobody working.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {number|null} $ a day
+ */
+export function averageWage(town) {
+  let total = 0;
+  let working = 0;
+  for (const person of people(town)) {
+    const line = person.job && town.byId[person.job];
+    if (line) {
+      total += line.wage;
+      working++;
+    }
+  }
+  if (!working) {
+    return null;
+  }
+  return total / working;
+}
+
+/**
  * The households in town where nobody has a job (for the town's history: it scans every household).
  *
  * @param {Town} town - the simulation state

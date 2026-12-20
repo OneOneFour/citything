@@ -5,6 +5,8 @@
 //     only when the roads or the buildings change (map.roadsVersion, and the town's list of buildings);
 //   - each private power plant or water works charging more than utilities.warnAboveCostShare × its cost (engine
 //     overchargingLines, stage 3e): selects it on the map;
+//   - each power grid with homes or businesses on it and nothing able to supply it (stage 3f: a grid with no supply is
+//     never silent; grid-report.js gridsWithoutSupply): Show me frames the grid on the Power overlay;
 //   - the wants stopped by no free zoned land (town.wants, as the "What the town wants" panel shows), one line for each
 //     zone they need: opens the zone tool with that zone chosen;
 //   - the first of what's holding the town back (engine whatHoldsTownBack, stage 3b), when it isn't one of the alerts
@@ -23,9 +25,12 @@ import { selectNode } from './selection.js';
 import { wantRows } from './wants-panel.js';
 import { openZoneTool } from './zone-tool.js';
 import { showPlace } from './map.js';
+import { gridsWithoutSupply } from './grid-report.js';
+import { showGrid } from './overlays.js';
 
-// how many cut-off buildings are named one by one before "and N more"
+// how many cut-off buildings, and grids with no supply, are named one by one before "and N more"
 const CUT_OFF_SHOWN = 3;
+const GRIDS_SHOWN = 3;
 // how long a passing notice shows, in milliseconds
 const NOTICE_MS = 30000;
 
@@ -71,6 +76,9 @@ export function initAlerts() {
       if (button.dataset.place) {
         showPlace(JSON.parse(button.dataset.place));
       }
+    } else if (kind === 'grid') {
+      showGrid(button.dataset.grid);
+      showPlace(JSON.parse(button.dataset.place));
     } else if (kind === 'wants') {
       openTool('fly-wants');
     } else if (kind === 'dismiss') {
@@ -128,14 +136,18 @@ function alertItem(tone, text, data) {
  * @param {Town} town - the simulation state
  * @param {boolean} landShown - whether a land-stopped want is in the alerts
  * @param {boolean} fundShown - whether the fund below zero is in the alerts
+ * @param {boolean} gridShown - whether a grid with no power is in the alerts (then a reason about power isn't added)
  * @returns {string|null} the reason, or null when there is none to add (also before the town's first check-in)
  */
-function firstReasonNotShown(town, landShown, fundShown) {
+function firstReasonNotShown(town, landShown, fundShown, gridShown) {
   if (!town.wants || landShown) {
     return null;
   }
   const reasons = whatHoldsTownBack(town);
   if (!reasons.length) {
+    return null;
+  }
+  if (gridShown && /power/i.test(reasons[0])) {
     return null;
   }
   if (fundShown && reasons.length === 1) {
@@ -178,6 +190,13 @@ export function renderAlerts() {
     }
     html += alertItem('bad', text, `data-alert="select" data-id="${cutOff[CUT_OFF_SHOWN].id}"`);
   }
+  const unsupplied = gridsWithoutSupply(town);
+  for (const grid of unsupplied.slice(0, GRIDS_SHOWN)) {
+    html += alertItem('bad', `⚡ ${grid.name} has no power: ${grid.who}. Show me`, `data-alert="grid" data-grid="${grid.key}" data-place='${JSON.stringify(grid.box)}'`);
+  }
+  if (unsupplied.length > GRIDS_SHOWN) {
+    html += alertItem('bad', `⚡ and ${unsupplied.length - GRIDS_SHOWN} more grids with no power`, `data-alert="grid" data-grid="${unsupplied[GRIDS_SHOWN].key}" data-place='${JSON.stringify(unsupplied[GRIDS_SHOWN].box)}'`);
+  }
   for (const line of overchargingLines(town)) {
     const text = `💸 ${line.business.name} is overcharging. ${overchargeText(town, line)}. Show me`;
     html += alertItem('warn', text, `data-alert="select" data-id="${line.business.id}"`);
@@ -216,7 +235,7 @@ export function renderAlerts() {
     }
     html += alertItem(`zone-${zone}`, `${icons} ${what}, but there’s no free ${land} land ${where}`, `data-alert="zone" data-zone="${zone}"`);
   }
-  const holding = firstReasonNotShown(town, Object.keys(wantedByZone).length > 0, fund < 0);
+  const holding = firstReasonNotShown(town, Object.keys(wantedByZone).length > 0, fund < 0, unsupplied.length > 0);
   if (holding) {
     html += alertItem('warn', `🔎 ${holding}`, 'data-alert="wants"');
   }

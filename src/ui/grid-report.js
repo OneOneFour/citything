@@ -1,24 +1,27 @@
-// grid-report.js: Each power grid's figures, and the water network's, in plain words with numbers first (stage 3d; the
-// owner, 19 Dec 2026: "it's really hard to debug why power or water aren't working when there is capacity"). The
-// figures come from the engine's gridReport (economy/grid.js): one entry per power grid that has a building, plus the
-// water network. This file turns an entry into:
-//   - the report the Power overlay's key shows (overlays.js): the most it could supply in a day against what it can
-//     supply now, yesterday's asks and why any went short, where its power came from, the unit costs, and a row per
-//     plant and transformer saying why it supplies what it does ("1 of 4 operators, about 80 a day of its 400");
-//   - a short line for a building's card ("On the grid around Power Co.: 27 buildings, 2 plants, 1 transformer; 94% of
-//     the power asked was supplied yesterday");
-//   - a short summary for the treasury panel and the map's hover label.
-// A grid is named after a landmark on it (its first plant, else its first transformer, else its first business or
-// home) and drawn in one of GRID_COLOR_COUNT colours by its number (the page's --grid-1 … --grid-6 tokens).
+// grid-report.js: Each power grid's figures, and the water network's, as pictures and numbers (stage 3d; reworked in
+// stage 3f: "power and water in kW and litres, never percentages", and a dial in place of the paragraph). The figures
+// come from the engine's gridReport (economy/grid.js): one entry per power grid that has a building, plus the water
+// network. This file turns an entry into:
+//   - its figures in units people feel (gridFigures): power in kW, water in litres an hour. Until stage 3h's hourly
+//     clock, "in use" is what the grid delivered in the last 6 hours ÷ 6 (town.grid.step), and "can supply" is a day's
+//     supply ÷ 24, local plants and imports (through transformers) apart;
+//   - a dial (dialSvg): in use against what can be supplied, local plants and imports as bands and the transformers'
+//     limit as a tick; and a small ring for the map's grid chips and the key's list (ringSvg);
+//   - the report the Power and Water overlays' key shows: the dial, "using 19.4 of 20.4 kW" or "short by 1 kW", the
+//     price a kWh, and a row per plant and transformer;
+//   - a short line for a building's card and the treasury, and a chip's text for the map ("Grid 2 · 19 of 23 kW").
+// A power grid is named by its number ("Grid 2"; numbers follow the map's reading order and can change when the layout
+// does) and drawn in one of GRID_COLOR_COUNT colours (the page's --grid-1 … --grid-6 tokens).
 
-import {
-  CIVIC_TYPES, ROLES, SETTINGS, checkInsPerDay, gridKeyOf, gridMap, gridReport, transformersOn,
-} from '../engine/index.js';
-import { link, plural, priceText, shortNumber, staffCountText } from './format.js';
-import { transformerIdleText } from './problems.js';
+import { SETTINGS, buildingCountWords, gridKeyOf, gridMap, gridReport, transformersOn } from '../engine/index.js';
+import { hoursPerCheckIn, link, priceText, shortNumber, staffCountText } from './format.js';
 
 /** How many grid colours the page has (--grid-1 … --grid-6); grid numbers beyond that reuse them in turn. */
 export const GRID_COLOR_COUNT = 6;
+// hours in a day: a day's supply ÷ this is what can be supplied an hour
+const HOURS_A_DAY = 24;
+// the dial's scale reaches this far past the largest figure it shows, so the needle never sits on the end stop
+const DIAL_HEADROOM = 1.15;
 
 /**
  * A power grid's number from its key ('g3' → 3), or −1 for the water network or a place on no grid.
@@ -61,93 +64,32 @@ export function gridSwatch(number) {
  * A count with its word: "1 plant", "3 plants", "no plant".
  *
  * @param {number} count - how many
- * @param {string} word - the word for one
- * @param {string} [many] - the word for more than one, when it isn't the usual plural ("water works")
+ * @param {string} one - the word for one
+ * @param {string} many - the word for more than one
  * @returns {string} the text
  */
-function countText(count, word, many) {
+function countText(count, one, many) {
   if (count === 0) {
-    return `no ${word}`;
+    return `no ${one}`;
   }
   if (count === 1) {
-    return `1 ${word}`;
+    return `1 ${one}`;
   }
-  if (many) {
-    return `${count} ${many}`;
-  }
-  return `${count} ${plural(word)}`;
+  return `${count} ${many}`;
 }
 
 /**
- * The building a power grid is named after: its first plant, else its first transformer, else its first business,
- * else its first building.
+ * A grid's name: "Grid 2", or "Water" for the water network.
  *
- * @param {Town} town - the simulation state
- * @param {object} entry - a power grid's entry from gridReport
- * @returns {object|null} the building, or null for a grid with none
- */
-function landmarkOf(town, entry) {
-  for (const row of entry.plantRows) {
-    const node = town.byId[row.id];
-    if (node && node.kind === 'firm') {
-      return node;
-    }
-  }
-  if (entry.transformers.length) {
-    return town.byId[entry.transformers[0]];
-  }
-  let first = null;
-  for (const id of entry.buildings) {
-    const node = town.byId[id];
-    if (!node) {
-      continue;
-    }
-    if (node.kind === 'firm') {
-      return node;
-    }
-    if (!first) {
-      first = node;
-    }
-  }
-  return first;
-}
-
-/**
- * A grid's name: "the grid around Power Co.", or "the water network" for water.
- *
- * @param {Town} town - the simulation state
+ * @param {Town} town - the simulation state (unused; kept so every name is asked for the same way)
  * @param {object} entry - an entry from gridReport
- * @returns {string} the name, in lower case to follow other words
+ * @returns {string} the name
  */
 export function gridName(town, entry) {
   if (entry.good === 'water') {
-    return 'the water network';
+    return 'Water';
   }
-  const landmark = landmarkOf(town, entry);
-  if (!landmark) {
-    return `grid ${gridNumberOf(entry.key) + 1}`;
-  }
-  return `the grid around ${landmark.name}`;
-}
-
-/**
- * A name with its first letter in capitals, to start a line.
- *
- * @param {string} text - the text
- * @returns {string} the text with a capital first letter
- */
-function capitalised(text) {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-/**
- * Units got from a day's count of asks: from local plants and imported.
- *
- * @param {{local: number, imported: number}} tally - a day's count
- * @returns {number} units
- */
-function gotOf(tally) {
-  return tally.local + tally.imported;
+  return `Grid ${gridNumberOf(entry.key) + 1}`;
 }
 
 /**
@@ -180,352 +122,458 @@ export function largestPowerGrid(report) {
   return best;
 }
 
+// each map's power grids' boxes, worked out once per layout: {grids, boxes}
+let gridBoxCache = { grids: null, boxes: [] };
+
 /**
- * A grid in a few words, for the key's list, the treasury and the map's hover label: "can supply 469 of 880 a day".
+ * Each power grid's box on the map: its leftmost column, topmost row, and its width and height in tiles, by grid number
+ * (for the map's chips and Show me). Worked out again only when the grids change.
  *
- * @param {object} entry - an entry from gridReport
+ * @param {Town} town - the simulation state
+ * @returns {Array<{x: number, y: number, w: number, h: number}>} by grid number
+ */
+export function gridBoxes(town) {
+  const grids = gridMap(town);
+  if (gridBoxCache.grids === grids) {
+    return gridBoxCache.boxes;
+  }
+  const width = town.map.width;
+  const edges = [];
+  for (let number = 0; number < grids.count; number++) {
+    edges.push({ left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity });
+  }
+  for (let index = 0; index < grids.gridOfTile.length; index++) {
+    const grid = grids.gridOfTile[index];
+    if (grid < 0) {
+      continue;
+    }
+    const x = index % width;
+    const y = (index - x) / width;
+    const edge = edges[grid];
+    edge.left = Math.min(edge.left, x);
+    edge.top = Math.min(edge.top, y);
+    edge.right = Math.max(edge.right, x);
+    edge.bottom = Math.max(edge.bottom, y);
+  }
+  const boxes = edges.map(function (edge) {
+    return { x: edge.left, y: edge.top, w: edge.right - edge.left + 1, h: edge.bottom - edge.top + 1 };
+  });
+  gridBoxCache = { grids, boxes };
+  return boxes;
+}
+
+/**
+ * The power grids with homes or open businesses on them and nothing able to supply them, for the standing alerts
+ * (stage 3f: a grid with no supply is never silent): each one's key, name, who is on it in words ("14 homes and 3
+ * businesses") and its box on the map.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Array<object>} [report] - gridReport's entries (worked out if not given)
+ * @returns {Array<{key: string, name: string, who: string, box: object}>} the grids
+ */
+export function gridsWithoutSupply(town, report) {
+  const entries = report || gridReport(town);
+  const found = [];
+  const boxes = gridBoxes(town);
+  for (const entry of entries) {
+    const number = gridNumberOf(entry.key);
+    if (entry.good !== 'power' || number < 0 || entry.supplyADay > 0) {
+      continue;
+    }
+    const standing = entry.buildings.map(id => town.byId[id]).filter(function (node) {
+      return node && (node.kind === 'residence' || (node.kind === 'firm' && node.open));
+    });
+    if (!standing.length) {
+      continue;
+    }
+    found.push({ key: entry.key, name: gridName(town, entry), who: buildingCountWords(standing), box: boxes[number] });
+  }
+  return found;
+}
+
+// ----- units ----------------------------------------------------------------------------------------------------------
+
+/**
+ * What one unit of a utility is in the units shown: kWh for power, litres for water (settings.jsonc display).
+ *
+ * @param {string} good - 'power' or 'water'
+ * @returns {number} kWh or litres a unit
+ */
+function displayPerUnit(good) {
+  if (good === 'power') {
+    return SETTINGS.display.kWhPerPowerUnit;
+  }
+  return SETTINGS.display.litresPerWaterUnit;
+}
+
+/**
+ * Units a day as a rate an hour in the units shown: kW for power, litres an hour for water.
+ *
+ * @param {string} good - 'power' or 'water'
+ * @param {number} unitsADay - units a day
+ * @returns {number} kW or L/h
+ */
+export function ratePerHour(good, unitsADay) {
+  return unitsADay / HOURS_A_DAY * displayPerUnit(good);
+}
+
+/**
+ * Units in one 6-hour step as a rate an hour in the units shown.
+ *
+ * @param {string} good - 'power' or 'water'
+ * @param {number} units - units in the step
+ * @returns {number} kW or L/h
+ */
+function stepRate(good, units) {
+  return units / hoursPerCheckIn() * displayPerUnit(good);
+}
+
+/**
+ * A rate an hour in words: "19.4 kW", "1,200 L/h".
+ *
+ * @param {string} good - 'power' or 'water'
+ * @param {number} rate - kW or L/h
  * @returns {string} the text
  */
-export function supplySummary(entry) {
-  return `can supply ${shortNumber(entry.supplyADay)} of ${shortNumber(entry.mostADay)} a day`;
+export function rateText(good, rate) {
+  if (good === 'power') {
+    return `${shortNumber(rate)} kW`;
+  }
+  return `${Math.round(rate).toLocaleString('en-US')} L/h`;
 }
 
 /**
- * What a grid got of what was asked yesterday, in a few words: "got 262 of 279 asked yesterday (94%)", or today's so
- * far when nothing was asked yesterday.
+ * An amount in words: "40 kWh", "6,000 L".
  *
- * @param {object} entry - an entry from gridReport
- * @returns {string} the text, or '' when nothing has been asked
- */
-export function gotSummary(entry) {
-  let tally = entry.yesterday;
-  let when = 'yesterday';
-  if (!tally.asked) {
-    tally = entry.today;
-    when = 'today so far';
-  }
-  if (!tally.asked) {
-    return '';
-  }
-  const share = Math.round(gotOf(tally) / tally.asked * 100);
-  return `got ${shortNumber(gotOf(tally))} of ${shortNumber(tally.asked)} asked ${when} (${share}%)`;
-}
-
-/**
- * The name of a plant's or transformer's staff role, plural when there is room for more than one: "operators".
- *
- * @param {Town} town - the simulation state
- * @param {object} row - a row from an entry's plantRows
  * @param {string} good - 'power' or 'water'
- * @returns {string} the role, in lower case
+ * @param {number} units - units
+ * @returns {string} the text
  */
-function roleWord(town, row, good) {
-  const node = town.byId[row.id];
-  let roleKey = null;
-  if (node && node.kind === 'civic' && CIVIC_TYPES[node.type] && CIVIC_TYPES[node.type].operators) {
-    roleKey = CIVIC_TYPES[node.type].operators.role;
-  } else if (node && node.lines) {
-    const line = node.lines.find(candidate => candidate.recipeKey === good) || node.lines[0];
-    if (line && line.profile) {
-      roleKey = line.profile.role;
-    }
+export function amountText(good, units) {
+  const shown = units * displayPerUnit(good);
+  if (good === 'power') {
+    return `${shortNumber(shown)} kWh`;
   }
-  let word = 'worker';
-  if (roleKey && ROLES[roleKey]) {
-    word = ROLES[roleKey].label.toLowerCase();
-  }
-  if (row.maxCrew === 1) {
-    return word;
-  }
-  return plural(word);
+  return `${Math.round(shown).toLocaleString('en-US')} L`;
 }
 
 /**
- * Whether a node is a transformer (the town's link to the outside power grid).
+ * A unit price in the units shown: "$0.47 a kWh", "$1.85 per 100 L".
  *
- * @param {object|undefined} node - a node
- * @returns {boolean} true for a transformer
- */
-function isTransformerNode(node) {
-  return Boolean(node && node.kind === 'civic' && node.type === 'transformer');
-}
-
-/**
- * One plant's or transformer's row in a grid's report: what it supplies a day of the most it could, why (its crew, or
- * for a transformer with no road out, that), what it sold today and its price. In amber when short of staff, in red when
- * it supplies nothing or went without power or water itself.
- *
- * @param {Town} town - the simulation state
- * @param {object} row - a row from an entry's plantRows
  * @param {string} good - 'power' or 'water'
- * @returns {string} the HTML
+ * @param {number} price - $ a unit
+ * @returns {string} the text
  */
-function plantRowHtml(town, row, good) {
-  const node = town.byId[row.id];
-  const isTransformer = isTransformerNode(node);
-  let crew = 'no staff needed';
-  if (row.maxCrew > 0) {
-    crew = `${roleWord(town, row, good)} ${staffCountText(row.crew, row.wanted, row.maxCrew)}`;
+export function unitPriceText(good, price) {
+  if (good === 'power') {
+    return `${priceText(price / SETTINGS.display.kWhPerPowerUnit)} a kWh`;
   }
-  let tone = '';
-  if (row.maxCrew > 0 && row.crew < row.maxCrew) {
-    tone = 'warn';
-  }
-  let text = '';
-  if (isTransformer) {
-    text = `<b>${link(row.id)}</b>: brings about <b>${shortNumber(row.aDay)}</b> a day of its ${shortNumber(row.mostADay)}, ${crew}; ${shortNumber(row.soldToday)} used today (in and out together); imports at ${priceText(row.price)}`;
-    if (row.aDay <= 0) {
-      tone = 'bad';
-      text += `. ${transformerIdleText(town, node)}`;
-    }
-  } else {
-    text = `<b>${link(row.id)}</b>: makes about <b>${shortNumber(row.aDay)}</b> a day of its ${shortNumber(row.mostADay)}, with ${crew}`;
-    if (node && (node.days || 0) < checkInsPerDay()) {
-      text += ' (its first day: counted at its full output while its crew comes)';
-    }
-    text += `; sold ${shortNumber(row.soldToday)} today at ${priceText(row.price)}`;
-    if (row.aDay > 0 && row.soldToday >= row.aDay - 0.5) {
-      text += ' (about a day’s output already)';
-    }
-    if (row.aDay <= 0) {
-      tone = 'bad';
-    }
-    if (row.wentWithout) {
-      tone = 'bad';
-      text += `; it had no ${row.wentWithout} at its last check-in, so it made nothing then`;
-    }
-  }
-  let toneClass = '';
-  if (tone) {
-    toneClass = ` class="${tone}"`;
-  }
-  return `<li${toneClass}>${text}</li>`;
+  return `${priceText(price)} per ${SETTINGS.display.litresPerWaterUnit} L`;
 }
 
+// ----- figures --------------------------------------------------------------------------------------------------------
+
 /**
- * What a grid's plants and transformers add up to: the most a day and what they supply now, plants and transformers
- * apart.
+ * A grid's figures in the units shown (kW or L/h): in use and gone short over the last 6 hours, what it can supply now
+ * (local plants and imports apart), the most it could, the transformers' limit (plants + imports: where supply runs
+ * out), the price people pay a unit, and whether it has no supply at all.
  *
  * @param {Town} town - the simulation state
  * @param {object} entry - an entry from gridReport
- * @returns {{plantsMost: number, plantsNow: number, transformersMost: number, transformersNow: number,
- *   staffGap: number}} units a day; staffGap is what those short of staff would add with full crews
+ * @returns {{good: string, inUse: number, short: number, supply: number, plants: number, imports: number,
+ *   most: number, limit: number, price: (number|null), noSupply: boolean}} the figures
  */
-function supplyParts(town, entry) {
-  const parts = { plantsMost: 0, plantsNow: 0, transformersMost: 0, transformersNow: 0, staffGap: 0 };
+export function gridFigures(town, entry) {
+  const good = entry.good;
+  let plantsADay = 0;
+  let importsADay = 0;
   for (const row of entry.plantRows) {
     const node = town.byId[row.id];
-    if (isTransformerNode(node)) {
-      parts.transformersMost += row.mostADay;
-      parts.transformersNow += row.aDay;
+    if (node && node.kind === 'civic') {
+      importsADay += row.aDay;
     } else {
-      parts.plantsMost += row.mostADay;
-      parts.plantsNow += row.aDay;
-    }
-    if (row.maxCrew > 0 && row.crew < row.maxCrew) {
-      parts.staffGap += Math.max(0, row.mostADay - row.aDay);
+      plantsADay += row.aDay;
     }
   }
-  return parts;
+  const step = (town.grid && town.grid.step && town.grid.step.last[good] && town.grid.step.last[good][entry.key]) || { got: 0, short: 0 };
+  let price = entry.averagePaid;
+  if (price === null) {
+    price = entry.cheapestLocal;
+  }
+  if (price === null && entry.transformers.length) {
+    price = entry.importPrice;
+  }
+  const plants = ratePerHour(good, plantsADay);
+  const imports = ratePerHour(good, importsADay);
+  return {
+    good, inUse: stepRate(good, step.got), short: stepRate(good, step.short), supply: plants + imports, plants, imports,
+    most: ratePerHour(good, entry.mostADay), limit: plants + imports, price, noSupply: entry.supplyADay <= 0,
+  };
 }
 
 /**
- * A day's asks and what became of them: "Yesterday: asked 279, got 262: 0 refused (the grid was short), 17 ran out
- * (plants sold out, transformers full), 0 couldn't pay". With brief, only the reasons that happened are named.
+ * A grid's state in a few words, for the key's headline and the map's chip: no supply, short by some kW, or enough;
+ * with its colour token.
  *
- * @param {object} tally - a day's count from gridReport
- * @param {string} when - 'yesterday' or 'today so far'
+ * @param {object} figures - from gridFigures
+ * @returns {{tone: string, big: string, small: string}} big: "Enough", "Short by 1.2 kW" or "No supply"; small: "using
+ *   19.4 of 20.4 kW"
+ */
+export function gridHeadline(figures) {
+  const small = `using ${rateText(figures.good, figures.inUse)} of ${rateText(figures.good, figures.supply)}`;
+  if (figures.noSupply) {
+    return { tone: 'bad', big: 'No supply', small: `nothing on it can supply ${figures.good}` };
+  }
+  if (figures.short >= shortestShown(figures.good)) {
+    return { tone: 'bad', big: `Short by ${rateText(figures.good, figures.short)}`, small };
+  }
+  return { tone: 'good', big: 'Enough', small };
+}
+
+/**
+ * The least shortage worth saying, in the units shown: a tenth of a unit an hour (0.1 kW, or 10 L/h).
+ *
  * @param {string} good - 'power' or 'water'
- * @param {boolean} [brief] - name only the reasons that happened
- * @returns {string} the HTML
+ * @returns {number} kW or L/h
  */
-function asksText(tally, when, good, brief) {
-  const label = capitalised(when);
-  if (!tally.asked) {
-    return `${label}: nothing asked.`;
-  }
-  let short = 'the grid was short';
-  let ranOut = 'plants sold out, transformers full';
-  if (good === 'water') {
-    short = 'the town was short';
-    ranOut = 'the water works sold out';
-  }
-  const got = gotOf(tally);
-  const reasons = [
-    { units: tally.refused, text: `refused (${short})` },
-    { units: tally.ranOut, text: `ran out (${ranOut})` },
-    { units: tally.cantPay, text: 'couldn’t pay' },
-  ];
-  // a business asks for what it used at its last check-in, and buys only what it needs once its turn comes
-  const unused = tally.asked - got - tally.refused - tally.ranOut - tally.cantPay;
-  if (unused >= 1) {
-    reasons.push({ units: unused, text: 'granted but not needed in the end' });
-  }
-  let named = reasons;
-  if (brief) {
-    named = reasons.filter(reason => reason.units >= 0.5);
-  }
-  let text = `${label}: asked <b>${shortNumber(tally.asked)}</b>, got <b>${shortNumber(got)}</b>`;
-  if (named.length) {
-    text += ': ' + named.map(reason => `${shortNumber(reason.units)} ${reason.text}`).join(', ');
-  }
-  return text + '.';
+function shortestShown(good) {
+  return displayPerUnit(good) / 10;
 }
 
 /**
- * The unit costs on a grid: "Price: cheapest local $2.64, import $2.72, paid on average $2.48".
- *
- * @param {object} entry - an entry from gridReport
- * @returns {string} the HTML
- */
-function priceLine(entry) {
-  const parts = [];
-  if (entry.cheapestLocal === null) {
-    if (entry.good === 'water') {
-      parts.push('no water works');
-    } else {
-      parts.push('no local plant');
-    }
-  } else {
-    parts.push(`cheapest local <b>${priceText(entry.cheapestLocal)}</b>`);
-  }
-  if (entry.good === 'power') {
-    if (entry.transformers.length) {
-      parts.push(`import <b>${priceText(entry.importPrice)}</b>`);
-    } else {
-      parts.push('no imports (no transformer on this grid)');
-    }
-  }
-  if (entry.averagePaid === null) {
-    parts.push('nothing bought yesterday');
-  } else {
-    parts.push(`paid on average <b>${priceText(entry.averagePaid)}</b> yesterday`);
-  }
-  return `Price: ${parts.join(', ')}.`;
-}
-
-/**
- * The share now, and what it means: "Share now: 63%: asks are turned away at random when short".
- *
- * @param {object} entry - an entry from gridReport
- * @returns {string} the HTML
- */
-function shareLine(entry) {
-  const percent = Math.round(entry.share * 100);
-  if (entry.share >= 1) {
-    return `Share now: <b>${percent}%</b>: every ask gets its turn.`;
-  }
-  if (entry.share <= 0) {
-    return `Share now: <b>${percent}%</b>: nothing to supply, so every ask is turned away.`;
-  }
-  return `Share now: <b>${percent}%</b> (what it can supply ÷ what was asked in the last day): the rest of the asks are turned away, at random.`;
-}
-
-/**
- * What would help a grid that is short, in one line with numbers, or '' when it can supply what was asked.
- *
- * @param {Town} town - the simulation state
- * @param {object} entry - an entry from gridReport
- * @returns {string} the HTML, or ''
- */
-function helpLine(town, entry) {
-  const isWater = entry.good === 'water';
-  if (entry.supplyADay <= 0) {
-    if (isWater) {
-      return '<p class="gr-help" style="--tone:var(--bad)">Nothing supplies water: zone industrial land beside the river or the lake for a water works.</p>';
-    }
-    return '<p class="gr-help" style="--tone:var(--bad)">Nothing supplies this grid: lay pylons (Build) to join it to a grid with a plant or a transformer, or build a transformer on it.</p>';
-  }
-  let asked = entry.yesterday.asked;
-  if (!asked) {
-    asked = entry.today.asked;
-  }
-  const short = asked - entry.supplyADay;
-  if (short < 1) {
-    return '';
-  }
-  const parts = supplyParts(town, entry);
-  let text = `Short by about <b>${shortNumber(short)}</b> a day.`;
-  if (parts.staffGap >= 1) {
-    text += ` Those short of staff could supply about ${shortNumber(parts.staffGap)} more a day with full crews.`;
-  }
-  if (parts.staffGap < short) {
-    if (isWater) {
-      text += ' The town needs another water works (beside the river or the lake).';
-    } else {
-      text += ' It needs another plant or transformer, or pylons to a grid with some to spare.';
-    }
-  }
-  return `<p class="gr-help" style="--tone:var(--warn)">${text}</p>`;
-}
-
-/**
- * The full report of one power grid, for the Power overlay's key.
+ * A power grid's chip on the map: "Grid 2 · 19 of 23 kW", or "Grid 2 · no supply", or "Grid 2 · short by 1 kW".
  *
  * @param {Town} town - the simulation state
  * @param {object} entry - a power grid's entry from gridReport
- * @returns {string} the HTML
+ * @returns {{text: string, tone: string, share: number}} the text, its tone, and how full its ring is (in use ÷ what
+ *   can be supplied, at most 1)
  */
-function powerReportHtml(town, entry) {
-  const number = gridNumberOf(entry.key);
-  const parts = supplyParts(town, entry);
-  const lines = [];
-  lines.push(`<p class="gr-title">${gridSwatch(number)}${capitalised(gridName(town, entry))}</p>`);
-  lines.push(`<p class="gr-sub">${countText(entry.buildings.length, 'building')} · ${countText(entry.plants.length, 'plant')} · ${countText(entry.transformers.length, 'transformer')} · ${shortNumber(entry.tiles)} tiles</p>`);
-  if (entry.mostADay > 0) {
-    lines.push(`<p>Most a day: <b>${shortNumber(entry.mostADay)}</b> (plants with full crews ${shortNumber(parts.plantsMost)}, transformers ${shortNumber(parts.transformersMost)})</p>`);
-    lines.push(`<p>Can supply now: <b>${shortNumber(entry.supplyADay)}</b> a day (plants ${shortNumber(parts.plantsNow)}, transformers ${shortNumber(parts.transformersNow)})</p>`);
-  } else {
-    lines.push('<p>Most a day: <b>0</b>: no plant or transformer on this grid.</p>');
+export function gridChip(town, entry) {
+  const figures = gridFigures(town, entry);
+  const headline = gridHeadline(figures);
+  const name = gridName(town, entry);
+  let share = 0;
+  if (figures.supply > 0) {
+    share = Math.min(1, figures.inUse / figures.supply);
   }
-  lines.push(`<p>${asksText(entry.yesterday, 'yesterday', 'power')}</p>`);
-  if (entry.today.asked) {
-    lines.push(`<p>${asksText(entry.today, 'today so far', 'power', true)}</p>`);
+  if (figures.noSupply) {
+    return { text: `${name} · no supply`, tone: 'bad', share: 0 };
   }
-  lines.push(`<p>From local plants <b>${shortNumber(entry.yesterday.local)}</b>, imported <b>${shortNumber(entry.yesterday.imported)}</b>, yesterday.</p>`);
-  lines.push(`<p>${priceLine(entry)}</p>`);
-  lines.push(`<p>${shareLine(entry)}</p>`);
-  lines.push(helpLine(town, entry));
-  if (entry.plantRows.length) {
-    lines.push('<p class="gr-h">Plants and transformers</p>');
-    lines.push(`<ul>${entry.plantRows.map(row => plantRowHtml(town, row, 'power')).join('')}</ul>`);
+  if (headline.tone === 'bad') {
+    return { text: `${name} · ${headline.big.toLowerCase()}`, tone: 'bad', share: 1 };
   }
-  return lines.join('');
+  let unit = 'L/h';
+  if (figures.good === 'power') {
+    unit = 'kW';
+  }
+  return { text: `${name} · ${shortNumber(figures.inUse)} of ${shortNumber(figures.supply)} ${unit}`, tone: 'good', share };
 }
 
 /**
- * The full report of the water network, for the Power overlay's key.
+ * The whole town's power and water in use against what can be supplied, for the top bar's chips: power summed over
+ * every grid, water from its one network; and whether any grid with buildings is short or has no supply.
  *
  * @param {Town} town - the simulation state
- * @param {object} entry - the water network's entry from gridReport
+ * @param {Array<object>} [report] - gridReport's entries (worked out if not given)
+ * @returns {{power: {inUse: number, supply: number, tone: string}, water: {inUse: number, supply: number,
+ *   tone: string}}} kW and L/h, and a tone: '' when all is well, 'warn' when some grid went short, 'bad' when one with
+ *   buildings has no supply
+ */
+export function townUtilityTotals(town, report) {
+  const entries = report || gridReport(town);
+  const totals = { power: { inUse: 0, supply: 0, tone: '' }, water: { inUse: 0, supply: 0, tone: '' } };
+  for (const entry of entries) {
+    if (entry.good === 'power' && gridNumberOf(entry.key) < 0) {
+      continue;
+    }
+    const figures = gridFigures(town, entry);
+    const total = totals[entry.good];
+    total.inUse += figures.inUse;
+    total.supply += figures.supply;
+    const asked = entry.today.asked + entry.yesterday.asked;
+    const someoneThere = asked > 0 || (entry.good === 'power' && entry.buildings.length > 0);
+    if (figures.noSupply && someoneThere) {
+      total.tone = 'bad';
+    } else if (figures.short >= shortestShown(entry.good) && total.tone !== 'bad') {
+      total.tone = 'warn';
+    }
+  }
+  return totals;
+}
+
+// ----- pictures -------------------------------------------------------------------------------------------------------
+
+/**
+ * A point on the dial's half circle, for a value on its scale.
+ *
+ * @param {number} value - the value
+ * @param {number} scale - the value at the dial's right-hand end
+ * @param {number} radius - the distance from the centre, in pixels
+ * @returns {{x: number, y: number}} the point, in the SVG's coordinates (centre at 70, 66)
+ */
+function dialPoint(value, scale, radius) {
+  const angle = Math.PI - Math.PI * Math.min(Math.max(value, 0), scale) / scale;
+  return { x: 70 + radius * Math.cos(angle), y: 66 - radius * Math.sin(angle) };
+}
+
+/**
+ * An arc of the dial between two values.
+ *
+ * @param {number} from - where it starts
+ * @param {number} to - where it ends
+ * @param {number} scale - the value at the right-hand end
+ * @returns {string} an SVG path
+ */
+function dialArc(from, to, scale) {
+  const radius = 54;
+  const start = dialPoint(from, scale, radius);
+  const end = dialPoint(to, scale, radius);
+  return `M ${start.x.toFixed(1)} ${start.y.toFixed(1)} A ${radius} ${radius} 0 0 1 ${end.x.toFixed(1)} ${end.y.toFixed(1)}`;
+}
+
+/**
+ * A grid's dial: a half circle whose scale reaches past the largest of in use and the most it could supply; local
+ * plants (green) and imports (blue) as bands up to what can be supplied now, the transformers' limit as a tick where
+ * supply runs out, and a needle at what is in use (red when short).
+ *
+ * @param {object} figures - from gridFigures
+ * @returns {string} the SVG
+ */
+export function dialSvg(figures) {
+  const scale = Math.max(figures.most, figures.supply, figures.inUse + figures.short, shortestShown(figures.good)) * DIAL_HEADROOM;
+  const needle = dialPoint(figures.inUse + figures.short, scale, 42);
+  const tickInner = dialPoint(figures.limit, scale, 44);
+  const tickOuter = dialPoint(figures.limit, scale, 64);
+  let needleColor = 'var(--ink)';
+  if (figures.short >= shortestShown(figures.good) || figures.noSupply) {
+    needleColor = 'var(--bad)';
+  }
+  const parts = [`<path d="${dialArc(0, scale, scale)}" fill="none" stroke="var(--line)" stroke-width="12"/>`];
+  if (figures.plants > 0) {
+    parts.push(`<path d="${dialArc(0, figures.plants, scale)}" fill="none" stroke="var(--good)" stroke-width="12"/>`);
+  }
+  if (figures.imports > 0) {
+    parts.push(`<path d="${dialArc(figures.plants, figures.plants + figures.imports, scale)}" fill="none" stroke="var(--c-wages)" stroke-width="12"/>`);
+  }
+  if (figures.imports > 0) {
+    parts.push(`<line x1="${tickInner.x.toFixed(1)}" y1="${tickInner.y.toFixed(1)}" x2="${tickOuter.x.toFixed(1)}" y2="${tickOuter.y.toFixed(1)}" stroke="var(--warn)" stroke-width="3"/>`);
+  }
+  parts.push(`<line x1="70" y1="66" x2="${needle.x.toFixed(1)}" y2="${needle.y.toFixed(1)}" stroke="${needleColor}" stroke-width="3" stroke-linecap="round"/>`);
+  parts.push(`<circle cx="70" cy="66" r="4.5" fill="${needleColor}"/>`);
+  const label = `${gridHeadline(figures).small}`;
+  return `<svg class="dial" viewBox="0 0 140 74" role="img" aria-label="${label}">${parts.join('')}</svg>`;
+}
+
+/**
+ * A small ring, filled to a share, in a tone's colour (the map's grid chips draw the same on the canvas).
+ *
+ * @param {number} share - from 0 to 1
+ * @param {string} tone - a colour token: 'good', 'warn' or 'bad'
+ * @returns {string} the SVG
+ */
+export function ringSvg(share, tone) {
+  const radius = 7;
+  const around = 2 * Math.PI * radius;
+  const filled = Math.max(0, Math.min(1, share)) * around;
+  return `<svg class="ring" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="${radius}" fill="none" stroke="var(--line)" stroke-width="3.5"/><circle cx="10" cy="10" r="${radius}" fill="none" stroke="var(--${tone})" stroke-width="3.5" stroke-dasharray="${filled.toFixed(1)} ${around.toFixed(1)}" transform="rotate(-90 10 10)"/></svg>`;
+}
+
+// ----- the report -----------------------------------------------------------------------------------------------------
+
+/**
+ * One plant's or transformer's row in a grid's report: its name (a link to its card), what it supplies now of the most
+ * it could, and its staff. In red when it supplies nothing.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} row - a row from an entry's plantRows
+ * @param {string} good - 'power' or 'water'
  * @returns {string} the HTML
  */
-function waterReportHtml(town, entry) {
+function sourceRowHtml(town, row, good) {
+  const node = town.byId[row.id];
+  let icon = '🏭';
+  if (node && node.kind === 'civic') {
+    icon = '🔌';
+  } else if (good === 'water') {
+    icon = '💧';
+  }
+  let staff = '';
+  if (row.maxCrew > 0) {
+    staff = `<small>staff ${staffCountText(row.crew, row.wanted, row.maxCrew)}</small>`;
+  }
+  let tone = '';
+  if (row.aDay <= 0) {
+    tone = ' class="bad"';
+  }
+  return `<li${tone}><span aria-hidden="true">${icon}</span>${link(row.id)}<b>${rateText(good, ratePerHour(good, row.aDay))}</b><small>of ${rateText(good, ratePerHour(good, row.mostADay))}</small>${staff}</li>`;
+}
+
+/**
+ * What would help a grid, in one short line, or '' when it has enough.
+ *
+ * @param {object} entry - an entry from gridReport
+ * @param {object} figures - from gridFigures
+ * @returns {string} the HTML, or ''
+ */
+function helpLine(entry, figures) {
+  if (figures.noSupply) {
+    if (entry.good === 'water') {
+      return '<p class="gr-help bad">Zone industrial land beside the river or the lake for a water works.</p>';
+    }
+    return '<p class="gr-help bad">Lay pylons (Build) to a powered grid, or build a transformer on it.</p>';
+  }
+  if (figures.short < shortestShown(figures.good)) {
+    return '';
+  }
+  if (entry.good === 'water') {
+    return '<p class="gr-help warn">Another water works, or full crews at the ones there are.</p>';
+  }
+  return '<p class="gr-help warn">Another plant or transformer, full crews, or pylons to a grid with some to spare.</p>';
+}
+
+/**
+ * The report of one grid, for the Power or Water overlay's key: its name and size, its dial with the headline and the
+ * price, the bands' key, and a row per plant and transformer.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} entry - an entry from gridReport
+ * @returns {string} the HTML
+ */
+function reportHtml(town, entry) {
+  const figures = gridFigures(town, entry);
+  const headline = gridHeadline(figures);
+  const good = entry.good;
   const lines = [];
-  lines.push('<p class="gr-title">💧 Water: one network for the whole town</p>');
-  lines.push(`<p class="gr-sub">${countText(entry.plants.length, 'water works', 'water works')} · no pipes needed · water never comes from outside</p>`);
-  if (entry.mostADay > 0) {
-    lines.push(`<p>Most a day: <b>${shortNumber(entry.mostADay)}</b> (water works with full crews)</p>`);
-    lines.push(`<p>Can supply now: <b>${shortNumber(entry.supplyADay)}</b> a day</p>`);
-  } else {
-    lines.push('<p>Most a day: <b>0</b>: no water works yet.</p>');
+  let title = `${gridSwatch(gridNumberOf(entry.key))}${gridName(town, entry)}`;
+  let sub = `${countText(entry.buildings.length, 'building', 'buildings')} · ${countText(entry.plants.length, 'plant', 'plants')} · ${countText(entry.transformers.length, 'transformer', 'transformers')}`;
+  if (good === 'water') {
+    title = '💧 Water, the whole town';
+    sub = `${countText(entry.plants.length, 'water works', 'water works')} · one network, no pipes`;
   }
-  lines.push(`<p>${asksText(entry.yesterday, 'yesterday', 'water')}</p>`);
-  if (entry.today.asked) {
-    lines.push(`<p>${asksText(entry.today, 'today so far', 'water', true)}</p>`);
+  lines.push(`<p class="gr-title">${title}</p><p class="gr-sub">${sub}</p>`);
+  let price = '';
+  if (figures.price !== null) {
+    price = `<span class="gr-num"><b>${unitPriceText(good, figures.price)}</b><small>paid on average</small></span>`;
   }
-  lines.push(`<p>${priceLine(entry)}</p>`);
-  lines.push(`<p>${shareLine(entry)}</p>`);
-  lines.push(helpLine(town, entry));
+  lines.push(`<div class="gr-dial">${dialSvg(figures)}<div><span class="gr-num ${headline.tone}"><b>${headline.big}</b><small>${headline.small}</small></span>${price}</div></div>`);
+  const bands = [];
+  if (figures.plants > 0) {
+    bands.push(`<span><i style="background:var(--good)"></i>local ${rateText(good, figures.plants)}</span>`);
+  }
+  if (figures.imports > 0) {
+    bands.push(`<span><i style="background:var(--c-wages)"></i>imports ${rateText(good, figures.imports)}</span>`);
+  }
+  bands.push(`<span><i class="nd"></i>in use ${rateText(good, figures.inUse)}</span>`);
+  lines.push(`<p class="gr-bands">${bands.join('')}</p>`);
+  lines.push(helpLine(entry, figures));
   if (entry.plantRows.length) {
-    lines.push('<p class="gr-h">Water works</p>');
-    lines.push(`<ul>${entry.plantRows.map(row => plantRowHtml(town, row, 'water')).join('')}</ul>`);
+    lines.push(`<ul class="gr-sources">${entry.plantRows.map(row => sourceRowHtml(town, row, good)).join('')}</ul>`);
   }
   return lines.join('');
 }
 
 /**
- * The report of a grid that has only pylons on it, no buildings: nothing asks for power on it, and nothing supplies it.
+ * The report of a grid that has only pylons on it, no buildings.
  *
  * @param {Town} town - the simulation state
  * @param {number} number - the grid's number
@@ -533,7 +581,7 @@ function waterReportHtml(town, entry) {
  */
 function pylonsOnlyHtml(town, number) {
   const tiles = gridMap(town).tiles[number] || 0;
-  return `<p class="gr-title">${gridSwatch(number)}Pylons only</p><p class="gr-sub">${shortNumber(tiles)} tiles · no buildings yet</p><p>Land here carries power, but nothing on it supplies or asks for any yet. Lay more pylons (Build) to join it to a grid.</p>`;
+  return `<p class="gr-title">${gridSwatch(number)}Grid ${number + 1}: pylons only</p><p class="gr-sub">${shortNumber(tiles)} tiles · no buildings yet</p>`;
 }
 
 /**
@@ -546,11 +594,8 @@ function pylonsOnlyHtml(town, number) {
  */
 export function gridReportHtml(town, report, key) {
   const entry = entryOf(report, key);
-  if (entry && entry.good === 'water') {
-    return waterReportHtml(town, entry);
-  }
   if (entry) {
-    return powerReportHtml(town, entry);
+    return reportHtml(town, entry);
   }
   const number = gridNumberOf(key);
   if (number >= 0 && number < gridMap(town).count) {
@@ -560,8 +605,24 @@ export function gridReportHtml(town, report, key) {
 }
 
 /**
- * The line a building's card shows about its power grid: "On the grid around Power Co.: 27 buildings, 2 plants, 1
- * transformer; 94% of the power asked on it was supplied yesterday (262 of 279)."
+ * What a grid can supply, in a few words, for the map's hover label and the treasury: "using 19.4 of 20.4 kW", "short
+ * by 1 kW", or "no supply".
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} entry - an entry from gridReport
+ * @returns {string} the text
+ */
+export function supplySummary(town, entry) {
+  const headline = gridHeadline(gridFigures(town, entry));
+  if (headline.tone === 'bad') {
+    return headline.big.toLowerCase();
+  }
+  return headline.small;
+}
+
+/**
+ * The line a building's card shows about its power grid: "On grid 2 (27 buildings, 1 plant, 1 transformer): using 19.4
+ * of 20.4 kW. Show → Power."
  *
  * @param {Town} town - the simulation state
  * @param {object} building - a business, home or transformer with a lot
@@ -577,26 +638,13 @@ export function buildingGridLine(town, building, report) {
   if (!entry || gridNumberOf(entry.key) < 0) {
     return '';
   }
-  let text = `On ${gridName(town, entry)}: ${countText(entry.buildings.length, 'building')}, ${countText(entry.plants.length, 'plant')}, ${countText(entry.transformers.length, 'transformer')}`;
-  let tally = entry.yesterday;
-  let when = 'yesterday';
-  if (!tally.asked) {
-    tally = entry.today;
-    when = 'today so far';
-  }
-  if (tally.asked) {
-    const share = Math.round(gotOf(tally) / tally.asked * 100);
-    text += `; ${share}% of the power asked on it was supplied ${when} (${shortNumber(gotOf(tally))} of ${shortNumber(tally.asked)})`;
-  } else {
-    text += '; nothing asked on it yet';
-  }
-  text += `. It can supply ${shortNumber(entry.supplyADay)} a day now, of the most ${shortNumber(entry.mostADay)}. See it on the map: Show → Power.`;
-  return text;
+  const size = `${countText(entry.buildings.length, 'building', 'buildings')}, ${countText(entry.plants.length, 'plant', 'plants')}, ${countText(entry.transformers.length, 'transformer', 'transformers')}`;
+  return `On ${gridName(town, entry).toLowerCase()} (${size}): ${supplySummary(town, entry)}. Show → Power.`;
 }
 
 /**
- * A transformer's allowance used today, for its card: "Used today: 40 of its 100 (imports and exports together); the
- * allowance starts again at midnight. The other transformers on its grid: …".
+ * A transformer's allowance used today, for its card: "Used today: 40 kWh of its 100 kWh a day (imports and exports
+ * together); it starts again at midnight."
  *
  * @param {Town} town - the simulation state
  * @param {object} transformer - a transformer node
@@ -605,7 +653,7 @@ export function buildingGridLine(town, building, report) {
 export function transformerUseLine(town, transformer) {
   const key = gridKeyOf(town, 'power', transformer.id);
   const others = transformersOn(town, key).filter(other => other.id !== transformer.id);
-  let text = `Used today: <b>${shortNumber(transformer.usedToday || 0)}</b> of its ${shortNumber(transformer.capacity)} (imports and exports together); the allowance starts again at midnight.`;
+  let text = `Used today: <b>${amountText('power', transformer.usedToday || 0)}</b> of its ${amountText('power', transformer.capacity)} a day (imports and exports together); it starts again at midnight.`;
   if (others.length) {
     let used = 0;
     let capacity = 0;
@@ -613,7 +661,7 @@ export function transformerUseLine(town, transformer) {
       used += other.usedToday || 0;
       capacity += other.capacity;
     }
-    text += ` The other ${countText(others.length, 'transformer')} on its grid: ${shortNumber(used)} of ${shortNumber(capacity)} used today.`;
+    text += ` The other ${countText(others.length, 'transformer', 'transformers')} on its grid: ${amountText('power', used)} of ${amountText('power', capacity)} used today.`;
   }
   return text;
 }
@@ -625,5 +673,5 @@ export function transformerUseLine(town, transformer) {
  */
 export function coverText() {
   const reach = SETTINGS.grid.coverTiles;
-  return `Land within ${reach} tiles of a building or a pylon carries power; a joined-up area of it is a grid, and power stays within its grid.`;
+  return `Land within ${reach} tiles of a building, a pylon or a closed building’s zoned lot carries power; a joined-up area of it is a grid, and power stays within its grid.`;
 }

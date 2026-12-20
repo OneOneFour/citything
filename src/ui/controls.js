@@ -12,12 +12,15 @@
 
 import {
   BUSINESS_TYPES, HOME_TYPES, NEED_BY_KEY, QUALITY_KEYS, SETTINGS, STARTING_TOWNS, actions, buildCost, businesses,
-  unitSpecAmounts, checkInOfDay, checkInsPerDay, households, outOfWorkCount, people, reviewsLeftInRound,
-  streetDayOf, streetOf, townFund, townMoney, typeQualities,
+  averageWage, unitSpecAmounts, checkInOfDay, checkInsPerDay, households, outOfWorkRate, people,
+  reviewsLeftInRound, streetDayOf, streetOf, townFund, townMoney, typeQualities,
 } from '../engine/index.js';
 import { VERY_FAST, app, streetsRunning } from './state.js';
 import { clockText } from './street-view.js';
-import { homeKindsText, hourText, hoursPerCheckIn, money, percentText, priceText, qualityName } from './format.js';
+import {
+  homeKindsText, hourText, hoursPerCheckIn, money, percentText, priceText, qualityName, shortNumber, tiles,
+} from './format.js';
+import { rateText, townUtilityTotals } from './grid-report.js';
 import { isVisible } from './relations.js';
 import { outsideMarketHtml, renderSettings, setHtml } from './panels.js';
 import { selectNode } from './selection.js';
@@ -225,14 +228,16 @@ export function renderClock() {
 }
 
 /**
- * Shows the town's key numbers in the top bar: households, people, people out of work, money in town, net from
- * outside a day (over the last two days of check-ins) and average wellbeing, and a warning if the money check failed.
+ * Shows the town's key numbers in the top bar, the economy first (stage 3f, the owner): people, out of work as a rate
+ * (out of work ÷ people of working age), the average wage a day, happiness (average wellbeing over the last two days of
+ * check-ins, out of 100) and the town fund; then two small chips, power in use against what can be supplied (kW, over
+ * every grid) and water in use (litres an hour), amber or red only when some grid is short. Households, money in town
+ * and net from outside go to the Town tab. A warning shows if the money check failed.
  *
  * @returns {void}
  */
 export function renderStats() {
   const town = app.town;
-  const all = households(town);
   // the history has a row a check-in: the last two days' worth
   const recent = town.history.slice(-2 * checkInsPerDay());
   /**
@@ -249,22 +254,61 @@ export function renderStats() {
     return total / Math.max(1, recent.length);
   }
   renderClock();
-  element('#s-pop').textContent = all.length;
-  element('#s-people').textContent = people(town).length;
-  element('#s-unemp').textContent = outOfWorkCount(town);
-  element('#s-money').textContent = money(townMoney(town));
+  setText('#s-people', String(people(town).length));
+  const rate = outOfWorkRate(town);
+  setText('#s-unemp', percentText(rate));
+  let rateTone = '';
+  if (rate > 0) {
+    rateTone = 'warn';
+  }
+  element('#s-unemp').className = rateTone;
+  const wage = averageWage(town);
+  let wageText = '—';
+  if (wage !== null) {
+    wageText = money(wage);
+  }
+  setText('#s-wage', wageText);
+  const happiness = Math.round(average('wb') * 100);
+  setText('#s-happy', String(happiness));
   const fund = townFund(town).cash;
-  element('#s-fund').textContent = money(fund);
+  setText('#s-fund', money(fund));
   element('#s-fund-box').classList.toggle('alarm', fund < 0);
+  const totals = townUtilityTotals(town);
+  setText('#s-power-text', `${shortNumber(totals.power.inUse)} of ${rateText('power', totals.power.supply)}`);
+  element('#s-power').className = `chip ${totals.power.tone}`;
+  setText('#s-water-text', rateText('water', totals.water.inUse));
+  element('#s-water').className = `chip ${totals.water.tone}`;
+  element('#s-check-box').hidden = Math.abs(town.conservationError || 0) < 1e-6;
+  renderTownFigures(average);
+}
+
+/**
+ * The Town tab's figures (moved from the top bar in stage 3f): households, money in town, and net from outside a day
+ * over the last two days of check-ins.
+ *
+ * @param {function(string): number} average - the average of a history column over the last two days
+ * @returns {void}
+ */
+function renderTownFigures(average) {
+  const target = element('#town-figures');
+  if (!target || app.view !== 'town') {
+    return;
+  }
+  const town = app.town;
   // a row's money in and out is a check-in's: a day is checkInsPerDay of them
   const net = (average('wIn') - average('wOut')) * checkInsPerDay();
   let sign = '+';
   if (net < 0) {
     sign = '−';
   }
-  element('#s-net').textContent = sign + money(Math.abs(net));
-  element('#s-wb').textContent = percentText(average('wb'));
-  element('#s-check-box').hidden = Math.abs(town.conservationError || 0) < 1e-6;
+  const html = tiles([
+    [String(households(town).length), 'households'],
+    [money(townMoney(town)), 'money in town'],
+    [sign + money(Math.abs(net)), 'net from outside, a day'],
+  ]);
+  if (target.innerHTML !== html) {
+    target.innerHTML = html;
+  }
 }
 
 // ----- Tabs -------------------------------------------------------------------------------------------------------------
@@ -844,7 +888,7 @@ export function renderDebugTool() {
   const ofDay = checkInOfDay(town.round);
   const from = hourText(ofDay * hoursPerCheckIn());
   const to = hourText((ofDay + 1) * hoursPerCheckIn());
-  setText('#debug-checkin', `Check-in ${town.round} since the town began (town.round) · check-in ${ofDay + 1} of ${checkInsPerDay()} today, ${from}–${to} · ${reviewsLeftInRound(town)} reviews still to run in it`);
+  setText('#debug-checkin', `(the code's word) check-in ${town.round} since the town began (town.round) · check-in ${ofDay + 1} of ${checkInsPerDay()} today, ${from}–${to} · ${reviewsLeftInRound(town)} reviews still to run in it`);
   const selected = app.selected;
   const isBusiness = Boolean(selected && selected.kind === 'firm' && selected.open);
   let target = 'Select an open business on the map to use these.';

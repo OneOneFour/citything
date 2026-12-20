@@ -10,16 +10,20 @@
 // zone tints showing (the zone tool or the zones overlay), zoned land no lot could use for want of a road near enough
 // (zone-hatch.js) is hatched red under the buildings. A building the page has just seen go up shows as a building site
 // for its first few street hours (construction.js), the finished building easing in over it.
-// The town's transformers (stage 3c, civic buildings the town owns) are drawn and clicked like any other building. A
-// building with a problem (problems.js: no power, no water, out of work, struggling) wears a small badge for each on
-// its top edge, drawn over the night tint so it reads at any hour.
-// Stage 3d: pylons are always drawn, a small tower on their tile with wires to the pylons beside it. With the Power
-// overlay (or the pylon tools, which show the draft's grids), each power grid's land is tinted in its own colour and
-// outlined where it ends; the grid whose report the key shows is drawn stronger.
+// The town's transformers (stage 3c, civic buildings the town owns) are drawn and clicked like any other building.
+// Stage 3f: a building held back by something wears ONE status disc on its top edge, the icon of its main cause
+// (status-view.js, from the engine's causesOf): red when the cause stops it working, amber when it holds it back; a
+// business selling out wears a small green arrow at its corner, a sign of opportunity. Both are drawn over the night
+// tint so they read at any hour. While any overlay is on, each business has an activity bar under its block: how busy
+// it is (line.util, smoothed, so a café shut for the night doesn't go grey).
+// Stage 3d: pylons are always drawn, a small tower on their tile with wires to the pylons beside it. With the pylon
+// tools, each power grid of the draft's map is tinted in its own colour and outlined where it ends. With the Power
+// overlay (stage 3f), each grid is outlined thinly in its colour over a faint tint (the grid whose report the key shows a
+// little stronger), with a chip at its top-left corner: a small ring and "Grid 2 · 19 of 23 kW".
 
 import {
-  ZONE_NAMES, buildingAt, buildings, gridMap, households, minuteOfDay, qualityIndex, residentOf, tileAt, transformers,
-  trucksAt,
+  CAUSES, ZONE_NAMES, buildingAt, buildings, gridMap, households, mainCause, minuteOfDay, qualityIndex, residentOf,
+  tileAt, transformers, trucksAt,
 } from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
 import { EDGE_COLOR, edges, isVisible } from './relations.js';
@@ -28,13 +32,13 @@ import { goodName, qualityMarkOf } from './format.js';
 import { selectNode } from './selection.js';
 import { doingText, placeName, positionOfPerson, positionsNow } from './street-view.js';
 import {
-  clickOverlayTile, hoverOverlayTile, overlayGridShown, overlayHoverText, overlayMark, overlayShowsPower,
-  overlayShowsZones, unmeasuredAlpha,
+  clickOverlayTile, currentOverlay, hoverOverlayTile, overlayGridChips, overlayGridShown, overlayHoverText, overlayMark,
+  overlayShowsPower, overlayShowsZones, unmeasuredAlpha,
 } from './overlays.js';
-import { gridColorToken } from './grid-report.js';
+import { gridBoxes, gridColorToken } from './grid-report.js';
 import { unusableFlags } from './zone-hatch.js';
 import { builtShare, constructionProgress, noteBuildings } from './construction.js';
-import { buildingProblems, ownerIds, problemKind } from './problems.js';
+import { CAUSE_ICONS, causesNow, severityTone } from './status-view.js';
 
 // pixels per tile: the camera's zoom range
 const MIN_SCALE = 3;
@@ -52,18 +56,31 @@ const PAN_SECONDS = 0.35;
 const PEOPLE_FROM_SCALE = 4;
 // a building shows the count of people inside once its block is at least this many pixels across
 const INSIDE_BADGE_FROM_PIXELS = 34;
-// a problem badge's size on the screen, in pixels: it grows with the zoom between these, so it reads at village zoom
+// a status disc's size on the screen, in pixels: it grows with the zoom between these, so it reads at village zoom
 // and doesn't swamp a house close up; a block smaller than BADGES_FROM_PIXELS shows none
-const BADGE_MIN_PIXELS = 16;
-const BADGE_MAX_PIXELS = 20;
+const BADGE_MIN_PIXELS = 19;
+const BADGE_MAX_PIXELS = 24;
 const BADGES_FROM_PIXELS = 6;
+// a business's activity bar (while an overlay is on): its height and gap under the block, in pixels, and the share busy
+// from which it is drawn green (under it, grey)
+const ACTIVITY_BAR_PIXELS = 4;
+const ACTIVITY_BAR_GAP = 2;
+const ACTIVITY_GOOD_FROM = 0.5;
 // an overlay's number is drawn on a building once its block is at least this many pixels across
 const OVERLAY_LABEL_FROM_PIXELS = 22;
 // pylons are drawn as a small tower from this zoom (pixels per tile), and as a dot below it
 const PYLON_TOWER_FROM_SCALE = 7;
-// how strongly a power grid's land is tinted, and the grid the key shows
+// how strongly a power grid's land is tinted, and the grid the key shows: with the pylon tools, and (fainter) with the
+// Power overlay, which outlines each grid thinly instead
 const GRID_TINT_ALPHA = 0.32;
 const GRID_SHOWN_ALPHA = 0.5;
+const OVERLAY_TINT_ALPHA = 0.07;
+const OVERLAY_SHOWN_ALPHA = 0.16;
+// a grid chip's text size and padding, in pixels, and how far below the top of the map it is kept (clear of the news
+// strip and the overlay buttons)
+const CHIP_FONT_PIXELS = 12;
+const CHIP_PADDING = 5;
+const CHIP_TOP_MARGIN = 76;
 // walkers and trucks keep to the right-hand side of the road, this far from its middle, in tiles
 const KEEP_RIGHT = 0.2;
 // each activity's colour token, for walkers
@@ -103,9 +120,14 @@ const view = {
   // the trucks drawn in the last frame, with where on the screen: [{truck, loaded, x, y, radius}]; and the one under the
   // pointer
   drawnTrucks: [],
-  // the problem badges drawn in the last frame: [{id, keys, all, x, y}] (keys: the problems.js keys shown, all: every
-  // one the building has; x and y the row's centre, in canvas pixels)
-  drawnBadges: [],
+  // the status discs drawn in the last frame: [{id, cause, severity, all, opportunity, x, y}] (cause: the main cause
+  // shown, all: every cause the building has, opportunity: whether it wears the selling-out arrow; x and y the disc's
+  // centre, in canvas pixels)
+  drawnStatus: [],
+  // the activity bars drawn in the last frame: [{id, util}]
+  drawnActivity: [],
+  // the Power overlay's grid chips drawn in the last frame: [{key, text, x, y, width, height}] (canvas pixels)
+  drawnChips: [],
   // the ids of the town's own buildings (transformers) drawn in the last frame
   drawnCivic: [],
   // the pylons drawn in the last frame: [{x, y}] (tiles)
@@ -859,9 +881,9 @@ export function drawMap() {
     scene = mapTool.scene();
   }
   if (scene && scene.powerGrids) {
-    drawGridTints(range, scene.powerGrids, -1);
+    drawGridTints(range, scene.powerGrids, -1, false);
   } else if (overlayShowsPower()) {
-    drawGridTints(range, gridMap(town), overlayGridShown().number);
+    drawGridTints(range, gridMap(town), overlayGridShown().number, true);
   }
   if ((scene && scene.zoneTints) || overlayShowsZones()) {
     drawZoneTints(range);
@@ -877,9 +899,10 @@ export function drawMap() {
   const occupancy = occupancyByHome();
   const positions = positionsNow();
   const badges = [];
-  const owners = ownerIds(town);
-  const problemBadges = [];
+  const statusDiscs = [];
   view.drawnCivic = [];
+  view.drawnActivity = [];
+  const showActivity = currentOverlay() !== 'none';
   for (const building of buildings(town).concat(transformers(town))) {
     const block = drawBuilding(building, related, occupancy, positions.inside, badges);
     if (!block) {
@@ -888,18 +911,25 @@ export function drawMap() {
     if (building.kind === 'civic') {
       view.drawnCivic.push(building.id);
     }
-    const problems = buildingProblems(town, building, owners);
-    if (problems.length) {
-      problemBadges.push({ building, block, problems });
+    if (showActivity && building.kind === 'firm' && building.open) {
+      drawActivityBar(building, block);
+    }
+    const causes = causesNow(building);
+    if (causes.length) {
+      statusDiscs.push({ building, block, causes });
     }
   }
   drawNightTint();
   for (const badge of badges) {
     drawInsideBadge(badge.count, badge.block);
   }
-  view.drawnBadges = [];
-  for (const entry of problemBadges) {
-    drawProblemBadges(entry);
+  view.drawnStatus = [];
+  for (const entry of statusDiscs) {
+    drawStatusDisc(entry);
+  }
+  view.drawnChips = [];
+  if (overlayShowsPower() && !(scene && scene.powerGrids)) {
+    drawGridChips();
   }
   drawTrucks();
   drawPeople(positions.walkers);
@@ -1151,17 +1181,30 @@ export function drawnTrucks() {
 }
 
 /**
- * The problem badges drawn in the last frame, each building's row with where it is on the screen (for the smoke test
- * and the browser console).
+ * The status discs drawn in the last frame, each building's with where it is on the screen (for the smoke test and the
+ * browser console).
  *
- * @returns {Array<{id: string, keys: Array<string>, all: Array<string>, x: number, y: number}>} one entry per building
- *   with badges: the keys of the badges shown and of all its problems; x and y in client pixels
+ * @returns {Array<{id: string, cause: (string|null), severity: (string|null), all: Array<string>, opportunity: boolean,
+ *   x: number, y: number}>} one entry per building with a disc or the selling-out arrow: its main cause (null with only
+ *   the arrow), every cause it has, and x and y in client pixels
  */
-export function drawnBadges() {
+export function drawnStatus() {
   const box = view.canvas.getBoundingClientRect();
-  return view.drawnBadges.map(function (drawn) {
-    return { id: drawn.id, keys: drawn.keys.slice(), all: drawn.all.slice(), x: box.left + drawn.x, y: box.top + drawn.y };
+  return view.drawnStatus.map(function (drawn) {
+    return {
+      id: drawn.id, cause: drawn.cause, severity: drawn.severity, all: drawn.all.slice(), opportunity: drawn.opportunity,
+      x: box.left + drawn.x, y: box.top + drawn.y,
+    };
   });
+}
+
+/**
+ * The activity bars drawn in the last frame (for the smoke test).
+ *
+ * @returns {Array<{id: string, util: number}>} each business's id and the share busy its bar shows
+ */
+export function drawnActivity() {
+  return view.drawnActivity.slice();
 }
 
 /**
@@ -1499,64 +1542,128 @@ function drawBuilding(building, related, occupancy, inside, badges) {
 }
 
 /**
- * A building's problem badges (problems.js), in a row centred on its block's top edge: a round badge for each, in the
- * panel colour with a red ring (amber for out of work) and the problem's icon, struck through for a utility gone
- * without. As many as fit across the block (at least the first, the most pressing: the card lists them all), so
- * neighbours' badges don't pile up. Drawn over the night tint. Notes where it drew them, for the smoke test
- * (drawnBadges).
+ * How busy a business is, from its lines' smoothed share busy (line.util; an exporter that sells all it makes counts as
+ * busy): the average over its lines that have a figure, or null with none yet.
  *
- * @param {{building: object, block: object, problems: Array<{key: string}>}} entry - the building, its block on the
- *   screen and its problems
+ * @param {Business} business - the business
+ * @returns {number|null} from 0 up (1 = all it could make), or null
+ */
+function activityOf(business) {
+  let total = 0;
+  let counted = 0;
+  for (const line of business.lines) {
+    if (line.util != null && Number.isFinite(line.util)) {
+      total += Math.min(1, line.util);
+      counted++;
+    }
+  }
+  if (!counted) {
+    return null;
+  }
+  return total / counted;
+}
+
+/**
+ * A business's activity bar, under its block while an overlay is on: a thin track filled to its share busy, green from
+ * ACTIVITY_GOOD_FROM and grey under it. Notes it for the smoke test (drawnActivity).
+ *
+ * @param {Business} business - the business
+ * @param {{left: number, top: number, width: number, height: number}} block - its block on the screen
  * @returns {void}
  */
-function drawProblemBadges(entry) {
+function drawActivityBar(business, block) {
+  const util = activityOf(business);
+  if (util === null || block.width < BADGES_FROM_PIXELS) {
+    return;
+  }
+  const context = view.context;
+  const colors = app.colors;
+  const top = block.top + block.height + ACTIVITY_BAR_GAP;
+  context.save();
+  context.globalAlpha = 1;
+  context.fillStyle = colors.line;
+  context.beginPath();
+  context.roundRect(block.left, top, block.width, ACTIVITY_BAR_PIXELS, ACTIVITY_BAR_PIXELS / 2);
+  context.fill();
+  context.fillStyle = colors.muted;
+  if (util >= ACTIVITY_GOOD_FROM) {
+    context.fillStyle = colors.good;
+  }
+  context.beginPath();
+  context.roundRect(block.left, top, Math.max(ACTIVITY_BAR_PIXELS, block.width * util), ACTIVITY_BAR_PIXELS, ACTIVITY_BAR_PIXELS / 2);
+  context.fill();
+  context.restore();
+  view.drawnActivity.push({ id: business.id, util });
+}
+
+/**
+ * A building's status disc (status-view.js), centred on its block's top edge: a round disc in its main cause's colour
+ * (red when it stops the building working, amber when it holds it back) with the cause's icon; and, for a business
+ * selling out, a small green arrow at its top-right corner. Drawn over the night tint. Notes where it drew them, for the
+ * smoke test (drawnStatus).
+ *
+ * @param {{building: object, block: object, causes: Array<{cause: string, severity: string}>}} entry - the building,
+ *   its block on the screen and its causes
+ * @returns {void}
+ */
+function drawStatusDisc(entry) {
   const block = entry.block;
   if (Math.min(block.width, block.height) < BADGES_FROM_PIXELS) {
     return;
   }
   const context = view.context;
   const colors = app.colors;
-  const size = Math.max(BADGE_MIN_PIXELS, Math.min(BADGE_MAX_PIXELS, view.camera.scale * 0.6));
+  const size = Math.max(BADGE_MIN_PIXELS, Math.min(BADGE_MAX_PIXELS, view.camera.scale * 0.7));
   const radius = size / 2;
-  const gap = 2;
-  const fits = Math.max(1, Math.floor((block.width + gap) / (size + gap)));
-  const shown = entry.problems.slice(0, fits);
-  const rowWidth = shown.length * size + (shown.length - 1) * gap;
+  const main = mainCause(entry.causes);
+  const opportunity = entry.causes.some(found => found.cause === 'sellingOut');
+  const centreX = block.left + block.width / 2;
   const centreY = block.top + 1;
-  let centreX = block.left + block.width / 2 - rowWidth / 2 + radius;
   context.save();
   context.globalAlpha = 1;
-  for (const problem of shown) {
-    const kind = problemKind(problem.key);
-    let ring = colors.bad;
-    if (problem.key === 'work') {
-      ring = colors.warn;
-    }
+  if (main) {
     context.beginPath();
     context.arc(centreX, centreY, radius, 0, Math.PI * 2);
-    context.fillStyle = colors.panel;
+    context.fillStyle = colors[severityTone(main.severity)];
     context.fill();
     context.lineWidth = Math.max(1.5, size * 0.1);
-    context.strokeStyle = ring;
+    context.strokeStyle = colors.panel;
     context.stroke();
-    context.fillStyle = colors.text;
-    drawEmoji(context, kind.icon, centreX, centreY, size * 0.62);
-    if (kind.crossed) {
-      // struck through: gone without
-      const reach = radius * 0.62;
-      context.beginPath();
-      context.moveTo(centreX - reach, centreY - reach);
-      context.lineTo(centreX + reach, centreY + reach);
-      context.lineWidth = Math.max(1.5, size * 0.11);
-      context.strokeStyle = colors.bad;
-      context.stroke();
-    }
-    centreX += size + gap;
+    drawEmoji(context, CAUSE_ICONS[main.cause], centreX, centreY, size * 0.64);
+  }
+  if (opportunity) {
+    const arrowSize = size * 0.7;
+    const arrowX = block.left + block.width - arrowSize * 0.3;
+    const arrowY = block.top + arrowSize * 0.3;
+    context.beginPath();
+    context.arc(arrowX, arrowY, arrowSize / 2, 0, Math.PI * 2);
+    context.fillStyle = colors.good;
+    context.fill();
+    context.strokeStyle = colors.panel;
+    context.lineWidth = Math.max(1, arrowSize * 0.1);
+    context.stroke();
+    context.beginPath();
+    context.moveTo(arrowX, arrowY - arrowSize * 0.28);
+    context.lineTo(arrowX + arrowSize * 0.22, arrowY + arrowSize * 0.05);
+    context.lineTo(arrowX - arrowSize * 0.22, arrowY + arrowSize * 0.05);
+    context.closePath();
+    context.moveTo(arrowX - arrowSize * 0.07, arrowY + arrowSize * 0.05);
+    context.lineTo(arrowX - arrowSize * 0.07, arrowY + arrowSize * 0.26);
+    context.lineTo(arrowX + arrowSize * 0.07, arrowY + arrowSize * 0.26);
+    context.lineTo(arrowX + arrowSize * 0.07, arrowY + arrowSize * 0.05);
+    context.fillStyle = colors.panel;
+    context.fill();
   }
   context.restore();
-  view.drawnBadges.push({
-    id: entry.building.id, keys: shown.map(problem => problem.key), all: entry.problems.map(problem => problem.key),
-    x: block.left + block.width / 2, y: centreY,
+  let cause = null;
+  let severity = null;
+  if (main) {
+    cause = main.cause;
+    severity = main.severity;
+  }
+  view.drawnStatus.push({
+    id: entry.building.id, cause, severity, all: entry.causes.map(found => found.cause), opportunity,
+    x: centreX, y: centreY,
   });
 }
 
@@ -2201,9 +2308,11 @@ function drawHoverLabel() {
   } else if (view.hoverTruck) {
     text = truckText(view.hoverTruck);
   } else if (hover && hover.kind !== 'world' && hover !== app.selected) {
+    // its name and its main cause in a few words (status-view.js), so the map alone says why
     text = hover.name;
-    if (hover.kind === 'firm' && !hover.open) {
-      text += ' · closed';
+    const main = mainCause(causesNow(hover));
+    if (main) {
+      text += ` · ${CAUSES[main.cause].label}`;
     }
   } else if (!hover && !mapTool) {
     // the Power overlay names the grid under the pointer
@@ -2276,14 +2385,16 @@ function drawZoneTints(range) {
 
 /**
  * Tints every visible tile of a power grid in its grid's colour (by its number, grid-report.js), stronger for the grid
- * the key shows, and outlines each grid where its land ends, so separate grids read apart even side by side.
+ * the key shows, and outlines each grid where its land ends, so separate grids read apart even side by side. For the
+ * Power overlay the tint is faint and the outline thin and dashed, so the buildings' own tints read first.
  *
  * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
  * @param {{gridOfTile: Int32Array}} grids - each tile's grid number, −1 for none (engine gridMap)
  * @param {number} shownNumber - the grid drawn stronger, or −1
+ * @param {boolean} thin - the Power overlay's look: a faint tint and a thin dashed outline
  * @returns {void}
  */
-function drawGridTints(range, grids, shownNumber) {
+function drawGridTints(range, grids, shownNumber, thin) {
   const map = app.town.map;
   const context = view.context;
   const scale = view.camera.scale;
@@ -2333,21 +2444,110 @@ function drawGridTints(range, grids, shownNumber) {
     }
   }
   context.save();
+  let tint = GRID_TINT_ALPHA;
+  let shownTint = GRID_SHOWN_ALPHA;
+  if (thin) {
+    tint = OVERLAY_TINT_ALPHA;
+    shownTint = OVERLAY_SHOWN_ALPHA;
+  }
   for (const fill of fills.values()) {
-    context.globalAlpha = GRID_TINT_ALPHA;
+    context.globalAlpha = tint;
     if (fill.shown) {
-      context.globalAlpha = GRID_SHOWN_ALPHA;
+      context.globalAlpha = shownTint;
     }
     context.fillStyle = app.colors[fill.token];
     context.fill(fill.path);
   }
   context.globalAlpha = 0.95;
   context.lineWidth = Math.max(1.25, Math.min(2.5, scale * 0.12));
+  if (thin) {
+    context.lineWidth = 1.5;
+    context.setLineDash([6, 4]);
+  }
   for (const [token, path] of edges) {
     context.strokeStyle = app.colors[token];
     context.stroke(path);
   }
   context.restore();
+}
+
+/**
+ * The Power overlay's chips (overlays.js overlayGridChips), one per grid with buildings, at its top-left corner (kept
+ * on the screen): a panel-coloured pill outlined in the grid's colour (red when it has no supply or is short), a small
+ * ring filled to its use, and its text. Notes them for the smoke test and for clicks (drawnChips).
+ *
+ * @returns {void}
+ */
+function drawGridChips() {
+  const chips = overlayGridChips();
+  if (!chips.length) {
+    return;
+  }
+  const corners = gridBoxes(app.town);
+  const context = view.context;
+  const colors = app.colors;
+  context.save();
+  context.font = `700 ${CHIP_FONT_PIXELS}px ${BODY_FONT}`;
+  context.textBaseline = 'middle';
+  const ringSize = CHIP_FONT_PIXELS + 2;
+  const height = CHIP_FONT_PIXELS + CHIP_PADDING * 2;
+  for (const chip of chips) {
+    const corner = corners[chip.number];
+    if (!corner || !Number.isFinite(corner.x)) {
+      continue;
+    }
+    const width = context.measureText(chip.text).width + ringSize + CHIP_PADDING * 3;
+    const left = Math.max(4, Math.min(view.width - width - 4, screenX(corner.x) + 4));
+    const top = Math.max(CHIP_TOP_MARGIN, Math.min(view.height - height - 4, screenY(corner.y) + 4));
+    if (screenX(corner.x) > view.width || screenY(corner.y) > view.height) {
+      continue;
+    }
+    let edge = colors[gridColorToken(chip.number)];
+    if (chip.tone === 'bad') {
+      edge = colors.bad;
+    }
+    context.globalAlpha = 0.94;
+    context.fillStyle = colors.panel;
+    context.beginPath();
+    context.roundRect(left, top, width, height, height / 2);
+    context.fill();
+    context.globalAlpha = 1;
+    context.lineWidth = 1.5;
+    context.strokeStyle = edge;
+    context.stroke();
+    const ringX = left + CHIP_PADDING + ringSize / 2;
+    const ringY = top + height / 2;
+    context.lineWidth = 3;
+    context.strokeStyle = colors.line;
+    context.beginPath();
+    context.arc(ringX, ringY, ringSize / 2 - 2, 0, Math.PI * 2);
+    context.stroke();
+    if (chip.share > 0) {
+      context.strokeStyle = colors[chip.tone];
+      context.beginPath();
+      context.arc(ringX, ringY, ringSize / 2 - 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * chip.share);
+      context.stroke();
+    }
+    context.fillStyle = colors.text;
+    if (chip.tone === 'bad') {
+      context.fillStyle = colors.bad;
+    }
+    context.textAlign = 'left';
+    context.fillText(chip.text, left + CHIP_PADDING * 2 + ringSize, ringY);
+    view.drawnChips.push({ key: chip.key, text: chip.text, x: left, y: top, width, height });
+  }
+  context.restore();
+}
+
+/**
+ * The Power overlay's chips drawn in the last frame (for the smoke test and the console).
+ *
+ * @returns {Array<{key: string, text: string}>} each chip's grid key and text
+ */
+export function drawnChips() {
+  return view.drawnChips.map(function (chip) {
+    return { key: chip.key, text: chip.text };
+  });
 }
 
 /**

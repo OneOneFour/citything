@@ -20,7 +20,7 @@ import {
   membersOf, outOfWorkCount, productOf, qualityIndex, recipeOf, repairCost, residentOf, residentsOf, staffOf,
   staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth, isMaterial,
   isUtility, lateness, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
-  businessWhy, gridKeyOf, gridReport, transformerCapacity, isRoadOut,
+  causeText, gridKeyOf, gridReport, minuteOfDay, transformerCapacity, isRoadOut,
   isTownOwned, townBusinessYesterday, townWaterPrice,
 } from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
@@ -35,8 +35,8 @@ import { bindTabs, tabbedCard } from './tabs.js';
 import { sparklineSvg } from './sparkline.js';
 import { builtText } from './construction.js';
 import { clockText, doingText, insidePlaceNow, placeName, positionOfPerson, stayText } from './street-view.js';
-import { businessProblems, homeProblems, householdProblems, ownerIds, shareNow, transformerIdleText } from './problems.js';
-import { buildingGridLine, entryOf, gridName, transformerUseLine } from './grid-report.js';
+import { causeList, causesNow, householdCausesNow, otherCauses, statusPill } from './status-view.js';
+import { amountText, buildingGridLine, entryOf, ratePerHour, rateText, transformerUseLine, unitPriceText } from './grid-report.js';
 
 // a worker is "new" for this many days after starting
 const NEW_FOR_DAYS = 1;
@@ -45,36 +45,6 @@ const NEW_FOR_DAYS = 1;
 let earlierOpen = false;
 
 // ----- Shared pieces ---------------------------------------------------------------------------------------------------
-
-/**
- * A building's warning when no road leads from it to the road out ('' when one does).
- *
- * @param {Business|Home} building - a business or home building
- * @returns {string} the HTML
- */
-function cutOffWarning(building) {
-  if (!building.lot || building.gone || !isCutOff(app.town, building)) {
-    return '';
-  }
-  return statusLine('bad', 'Cut off: no road leads from here to the road out, so nobody can get here and nothing is delivered.');
-}
-
-/**
- * The lines that say why a building wears a badge on the map (problems.js), each with its badge's icon, in red (amber
- * for out of work).
- *
- * @param {Array<{key: string, icon: string, text: string}>} problems - the building's or household's problems
- * @returns {string} the HTML, or '' with none
- */
-function problemLines(problems) {
-  return problems.map(function (problem) {
-    let tone = 'bad';
-    if (problem.key === 'work') {
-      tone = 'warn';
-    }
-    return statusLine(tone, `${problem.icon} ${problem.text}`);
-  }).join('');
-}
 
 /**
  * When the page saw a building go up, as a line under its card's subtitle ('' for one standing from the start).
@@ -417,37 +387,6 @@ function yesterdayOf(line) {
 }
 
 /**
- * The business's status sentence: closed and why, or what it makes or loses a day, and, while losing, how long its
- * money lasts.
- *
- * @param {Business} business - the business
- * @returns {Array<string>} [tone, text]: tone is 'good' or 'bad'
- */
-function businessStatus(business) {
-  const town = app.town;
-  if (!business.open) {
-    const closed = business.decisions.find(decision => /^Closed/.test(decision.text)) || {};
-    let when = '';
-    if (closed.round != null) {
-      when = `${whenText(closed.round)}: `;
-    }
-    return ['bad', `${when}${closed.text || 'Closed'}.`];
-  }
-  let tone = 'good';
-  let text = `Making ${money(business.profitEMA || 0)} a day (recent average)`;
-  if (business.profitEMA < 0) {
-    tone = 'bad';
-    text = lossText(business);
-  }
-  const idle = business.lines.filter(line => !staffOf(town, line).length);
-  if (idle.length === business.lines.length) {
-    tone = 'bad';
-    text += '. No staff, so it makes nothing';
-  }
-  return [tone, text + '.'];
-}
-
-/**
  * How long a losing business's money lasts, in plain numbers: "Losing $40 a day: $120 left to draw on, about 3 days",
  * or, with nothing left, when it closes (business.js shouldClose: its money is gone and it has lost money on average
  * over the last closing.lossDays, having been open that long).
@@ -474,70 +413,35 @@ function lossText(business) {
 }
 
 /**
- * A production line's status sentence: paused, idle, hiring, not exporting, or what its price is doing.
+ * A line's hiring, for its Workers tab: paused, hiring (at what wage), or wanting staff with nobody free; and, for an
+ * exporter, that it isn't exporting when the gateway pays less than a unit's inputs. ('' when there's nothing to say.)
  *
  * @param {ProductionLine} line - the production line
- * @returns {Array<string>} [tone, text]: tone is 'good' or 'bad'
+ * @returns {string} the HTML
  */
-function lineStatus(line) {
+function lineStatusFacts(line) {
   const town = app.town;
   const staffCount = staffOf(town, line).length;
-  const roles = plural(roleName(line));
+  const lines = [];
   if (line.paused) {
-    return ['bad', `Paused: it let its last ${roleName(line)} go while losing money. It reopens when one would pay for themselves.`];
-  }
-  if (!staffCount) {
-    const most = affordableWage(town, line);
-    let affordText = '';
-    if (isFinite(most)) {
-      affordText = `, and can afford up to ${money(most)}`;
-    }
-    return ['bad', `Idle: no ${roles}. Offers ${money(line.wage)} a day${affordText}; it keeps the job open.`];
-  }
-  let tone = 'good';
-  if (line.profitEMA < 0) {
-    tone = 'bad';
-  }
-  let profitText = '';
-  if (line.business.lines.length > 1) {
-    if (line.profitEMA < 0) {
-      profitText = `Losing ${money(-line.profitEMA)} a day.`;
-    } else {
-      profitText = `Making ${money(line.profitEMA)} a day.`;
-    }
-  }
-  let action = '';
-  const someoneFree = outOfWorkCount(town) > 0 || freeHomes(town).length;
-  const wages = SETTINGS.wages;
-  const product = productOf(line);
-  if (line.wanted > staffCount) {
+    lines.push(`Paused: it let its last ${roleName(line)} go while losing money. It reopens when one would pay for themselves.`);
+  } else if ((line.wanted || 0) > staffCount) {
     const open = line.wanted - staffCount;
+    const someoneFree = outOfWorkCount(town) > 0 || freeHomes(town).length;
     if (someoneFree) {
-      let unfilled = '';
-      if ((line.vacantRounds || 0) >= checkInsIn(wages.raiseAfterVacantHours)) {
-        unfilled = ` (unfilled for ${checkInsText(line.vacantRounds)}; the offer rises ${percentPrecise(wages.raiseStep)} every ${hoursText(wages.raiseAfterVacantHours)} nobody takes it)`;
-      }
-      action = `Hiring ${open} at ${money(line.wage)} a day${unfilled}.`;
+      lines.push(`Hiring ${open} at ${money(line.wage)} a day.`);
     } else {
       let who = roleName(line);
       if (open > 1) {
-        who = roles;
+        who = plural(roleName(line));
       }
-      action = `Wants ${open} more ${who}, but no one is free.`;
-    }
-  } else if (isExporter(line) && line.exportPays === false) {
-    action = `Not exporting: the gateway pays ${priceText(exportPrice(town, product, line.quality))}, less than a unit's inputs (${priceText(line.exportInputs || 0)}), so it makes only what the town buys.`;
-  } else if (!isExporter(line)) {
-    const rivals = linesMaking(town, product).filter(other => other.business !== line.business && other.quality === line.quality).length;
-    if (isSoldOut(line)) {
-      action = `Sold out by about ${shortNumber(line.unmetEMA)} a day, so raising its price.`;
-    } else if (line.util != null && line.util < SETTINGS.pricing.underUsedBelow && rivals) {
-      action = `Only ${percentText(line.util)} busy, so cutting its price.`;
-    } else if (line.target && Math.abs(line.price / line.target - 1) > 0.01) {
-      action = 'Moving its price towards cost + markup.';
+      lines.push(`Wants ${open} more ${who}, but nobody is free.`);
     }
   }
-  return [tone, `${profitText} ${action}`.trim()];
+  if (isExporter(line) && line.exportPays === false) {
+    lines.push(`Not exporting: the road out pays ${priceText(exportPrice(town, productOf(line), line.quality))}, less than a unit's inputs (${priceText(line.exportInputs || 0)}), so it makes only what the town buys.`);
+  }
+  return facts(lines);
 }
 
 /**
@@ -565,46 +469,34 @@ function lineSections(business, renderLine) {
 }
 
 /**
- * A business's why line, for the top of its Overview (engine businessWhy): in red when it is closed, cut off from the
- * road or losing money (after its first day), plain otherwise.
- *
- * @param {Business} business - the business
- * @returns {string} the HTML
- */
-function businessWhyLine(business) {
-  const town = app.town;
-  let text = businessWhy(town, business);
-  if (!text.endsWith('.')) {
-    text += '.';
-  }
-  let tone = 'plain';
-  if (!business.open || isCutOff(town, business)) {
-    tone = 'bad';
-  } else if ((business.days || 0) >= checkInsPerDay() && (business.profitEMA || 0) < 0) {
-    tone = 'bad';
-  }
-  return `<p class="why-line ${tone}">${text}</p>`;
-}
-
-/**
- * A town-owned business's lines for its card (stage 3d: the town water works): that the town owns it, the price the
- * player sets against its cost price, and what the fund took of its profit or covered of its losses yesterday.
+ * A town-owned business's price lever, for its Overview (stage 3d: the town water works): that the town owns it, and the
+ * price the player sets (in the Treasury) against what a unit costs it to make.
  *
  * @param {Business} business - a business the town owns
  * @returns {string} the HTML
  */
-function townOwnedBlock(business) {
+function townPriceLever(business) {
   const line = business.lines[0];
-  const lines = [];
+  const good = productOf(line);
   let price = line.price;
   if (townWaterPrice(app.town) !== null) {
     price = townWaterPrice(app.town);
   }
   let costText = '';
   if (line.cost) {
-    costText = `; a unit costs it ${priceText(line.cost.total)} to make now`;
+    costText = `; it costs ${unitPriceText(good, line.cost.total)} to make`;
   }
-  lines.push(`🏛️ <b>Owned by the town.</b> You set its price: <b>${priceText(price)} a unit</b> (Treasury, Power and water)${costText}.`);
+  return facts([`🏛️ <b>Owned by the town.</b> You set its price: <b>${unitPriceText(good, price)}</b> (Treasury → Power and water)${costText}.`]);
+}
+
+/**
+ * What the town fund took of a town-owned business's profit, or covered of its losses, yesterday (for its Finances).
+ *
+ * @param {Business} business - a business the town owns
+ * @returns {string} the HTML
+ */
+function townFundBlock(business) {
+  const lines = [];
   const yesterday = townBusinessYesterday(business);
   if (!business.yIn && !business.yOut) {
     lines.push('Its profit goes to the town fund, and the fund covers its losses, so it never closes. Yesterday’s figures come at midnight.');
@@ -634,15 +526,161 @@ function staffTileText(text) {
 }
 
 /**
- * A business's Overview: its why line, key numbers, its status, each line's status, and its decisions. (When the why
- * line already says the business is cut off from the road, the cut-off warning isn't repeated.)
+ * Whether a production line is open at an hour of the day (its building file's hours).
+ *
+ * @param {ProductionLine} line - the line
+ * @param {number} hour - hours after midnight
+ * @returns {boolean} true if open then
+ */
+function openAt(line, hour) {
+  const hours = line.profile.hours;
+  if (!hours) {
+    return false;
+  }
+  return hour >= hours[0] && hour < hours[1];
+}
+
+/**
+ * The time a line's record of recent steps reaches back to: the hour its business's last review began, for "since
+ * 18:00".
+ *
+ * @param {Business} business - the business
+ * @returns {string} the time, e.g. "18:00"
+ */
+function sinceText(business) {
+  let round = app.town.round;
+  if (business.lastReviewRound != null) {
+    round = business.lastReviewRound;
+  }
+  return hourText(checkInOfDay(round) * hoursPerCheckIn());
+}
+
+/**
+ * Bars for a line's last steps (line.steps: what it made and sold in each 6 hours, stage 3f; stage 3h makes them
+ * hourly) and what it has sold since its last review, a bar each, with the number over it and the time under it. A
+ * storable good shows what was made as a paler bar behind what was sold.
+ *
+ * @param {ProductionLine} line - the line
+ * @returns {string} the HTML (an SVG), or '' before its first step
+ */
+function stepBars(line) {
+  const business = line.business;
+  const good = productOf(line);
+  const steps = (line.steps || []).slice();
+  steps.push({ round: business.lastReviewRound ?? app.town.round, made: line.made || 0, sold: line.servedT || 0, now: true });
+  if (steps.length < 2) {
+    return '';
+  }
+  const storable = isStorable(good);
+  let most = 1;
+  for (const step of steps) {
+    most = Math.max(most, step.sold, storable ? step.made : 0);
+  }
+  const width = 280;
+  const barArea = 58;
+  const top = 14;
+  const slot = width / steps.length;
+  const parts = [];
+  steps.forEach(function (step, index) {
+    const x = index * slot + slot * 0.18;
+    const barWidth = slot * 0.64;
+    if (storable && step.made > 0) {
+      const madeHeight = Math.max(2, step.made / most * barArea);
+      parts.push(`<rect x="${x.toFixed(1)}" y="${(top + barArea - madeHeight).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${madeHeight.toFixed(1)}" rx="3" fill="var(--line)"/>`);
+    }
+    const soldHeight = Math.max(2, step.sold / most * barArea);
+    let fill = 'var(--c-wages)';
+    if (step.now) {
+      fill = 'var(--ink)';
+    }
+    parts.push(`<rect x="${(x + barWidth * 0.15).toFixed(1)}" y="${(top + barArea - soldHeight).toFixed(1)}" width="${(barWidth * 0.7).toFixed(1)}" height="${soldHeight.toFixed(1)}" rx="3" fill="${fill}"/>`);
+    parts.push(`<text x="${(x + barWidth / 2).toFixed(1)}" y="${(top + barArea - soldHeight - 3).toFixed(1)}" text-anchor="middle" class="bv">${shortNumber(step.sold)}</text>`);
+    let label = hourText(checkInOfDay(step.round) * hoursPerCheckIn());
+    if (step.now) {
+      label = 'now';
+    }
+    parts.push(`<text x="${(x + barWidth / 2).toFixed(1)}" y="${top + barArea + 13}" text-anchor="middle" class="bl">${label}</text>`);
+  });
+  let key = `${plural(GOODS[good].unit)} sold in each 6 hours from`;
+  if (storable) {
+    key = `${plural(GOODS[good].unit)} sold (and made, pale) in each 6 hours from`;
+  }
+  return `<div class="bars"><p class="bars-title">${key}</p><svg viewBox="0 0 ${width} ${top + barArea + 18}" role="img" aria-label="${GOODS[good].unit}s sold in each of its last 6-hour steps">${parts.join('')}</svg></div>`;
+}
+
+/**
+ * The tile saying whether a business is open now and how many staff are on shift: "Open", "08:00–20:00 · 1 on shift".
+ *
+ * @param {Business} business - the business
+ * @returns {Array<string>} [big, small, tone] for tiles()
+ */
+function openNowTile(business) {
+  const town = app.town;
+  const hour = minuteOfDay(app.streetTime) / 60;
+  let onShift = 0;
+  let open = false;
+  const hours = [];
+  for (const line of business.lines) {
+    const lineHours = line.profile.hours;
+    if (lineHours) {
+      hours.push(`${hourText(lineHours[0])}–${hourText(lineHours[1])}`);
+    }
+    if (openAt(line, hour)) {
+      open = true;
+      onShift += staffOf(town, line).length;
+    }
+  }
+  const hoursText = [...new Set(hours)].join(', ');
+  if (!open) {
+    return ['Closed', `now · opens ${hoursText}`, 'muted'];
+  }
+  return ['Open', `${hoursText} · ${onShift} on shift`, 'good'];
+}
+
+/**
+ * The tile for what a line has sold since its last review: "3 bags", "sold since 18:00", with what it made when that
+ * differs (a storable good).
+ *
+ * @param {ProductionLine} line - the line
+ * @returns {Array<string>} [big, small] for tiles()
+ */
+function soldSinceTile(line) {
+  const good = productOf(line);
+  const sold = line.servedT || 0;
+  let small = `sold since ${sinceText(line.business)}`;
+  if (isStorable(good) && (line.made || 0) > 0) {
+    small += ` · made ${shortNumber(line.made)}`;
+  }
+  return [unitsOf(sold, good), small];
+}
+
+/**
+ * A tile for power or water gone short, from the building's "power short" or "water short" cause, in kWh or litres.
+ *
+ * @param {object} found - the cause (powerShort or waterShort)
+ * @returns {Array<string>} [big, small, tone] for tiles()
+ */
+function shortTile(found) {
+  const good = found.numbers.good;
+  if (found.numbers.noSupply) {
+    return ['none', `${good}: no supply`, 'bad'];
+  }
+  return [amountText(good, found.numbers.short), `${good} gone short lately`, 'bad'];
+}
+
+/**
+ * A business's Overview, now first (stage 3f): its status pill (its main cause, or "Running well"); a strip of big
+ * numbers (open or closed now and staff on shift, what each line has sold since its last review, staff as 1/1 (3 max),
+ * profit a day, and power or water only when short); bars for each line's last steps; its other causes; for the town's
+ * works its price lever; and its latest decisions. Who is inside now is on Workers + Visitors; yesterday's totals on
+ * Finances.
  *
  * @param {Business} business - the business
  * @returns {string} the HTML
  */
 function businessOverview(business) {
   const town = app.town;
-  const [tone, text] = businessStatus(business);
+  const causes = causesNow(business);
   let staff = 0;
   let wanted = 0;
   let crewCap = 0;
@@ -651,44 +689,28 @@ function businessOverview(business) {
     wanted += line.wanted || 0;
     crewCap += maxWorkersOf(line);
   }
-  let cashTone = '';
-  if (business.cash < 0) {
-    cashTone = 'bad';
-  }
   let profitTone = 'good';
   if ((business.profitEMA || 0) < 0) {
     profitTone = 'bad';
   }
-  let insideCount = '—';
-  if (streetsRunning()) {
-    insideCount = String(insidePlaceNow(business.id).length);
+  const numbers = [openNowTile(business)];
+  for (const line of business.lines.slice(0, 2)) {
+    numbers.push(soldSinceTile(line));
   }
-  const keyNumbers = tiles([
-    [money(business.cash), 'cash', cashTone],
-    [signedMoney(business.profitEMA || 0), 'profit a day', profitTone],
-    [staffTileText(staffCountText(staff, wanted, crewCap)), 'staff'],
-    [insideCount, 'inside now'],
-  ]);
-  const statuses = business.lines.map(function (line) {
-    const [lineTone, lineText] = lineStatus(line);
-    const last = yesterdayOf(line);
-    const good = productOf(line);
-    let sold = `Sells at ${priceText(line.price)}; no whole day yet`;
-    if (line.lastRound) {
-      sold = `${unitsOf(last.servedT || 0, good)} sold yesterday; now ${priceText(line.price)} each`;
+  numbers.push([staffTileText(staffCountText(staff, wanted, crewCap)), 'staff']);
+  numbers.push([signedMoney(business.profitEMA || 0), 'profit a day', profitTone]);
+  for (const found of causes) {
+    if (found.cause === 'powerShort' || found.cause === 'waterShort') {
+      numbers.push(shortTile(found));
     }
-    return `<section class="lineblock">${lineHeading(line)}${facts([sold, ...soldOutLines(line)])}${statusLine(lineTone, lineText)}</section>`;
-  }).join('');
-  const decisions = decisionList(business, 4) || '<p class="facts">None yet.</p>';
-  let cutOff = cutOffWarning(business);
-  if (businessWhy(town, business).startsWith('Cut off')) {
-    cutOff = '';
   }
+  const bars = business.lines.slice(0, 2).map(stepBars).join('');
   let townOwned = '';
   if (isTownOwned(business)) {
-    townOwned = townOwnedBlock(business);
+    townOwned = townPriceLever(business);
   }
-  return businessWhyLine(business) + townOwned + keyNumbers + cutOff + problemLines(businessProblems(town, business)) + statusLine(tone, text) + gridFacts(business) + statuses + '<h3>Recent decisions</h3>' + decisions + debugButtons(business);
+  const decisions = decisionList(business, 3) || '<p class="facts">None yet.</p>';
+  return statusPill(causes) + tiles(numbers, 'now') + bars + otherCauses(causes) + townOwned + '<h3>Latest decisions</h3>' + decisions + debugButtons(business);
 }
 
 /**
@@ -794,7 +816,7 @@ function staffBlock(line) {
         commuteText += `, ${percentText(1 - onTime)} of the day lost`;
       }
     }
-    return `<li><span class="face" title="wellbeing ${percentText(worker.wb)}">${face(worker.wb)}</span><span class="nm">${link(worker.id)}${newTag}</span><span class="muted">of ${nameOf(worker.household)} · speed ${percentText(staffSpeed(worker.wb))} · ${commuteText}</span></li>`;
+    return `<li><span class="face" title="happiness ${percentText(worker.wb)}">${face(worker.wb)}</span><span class="nm">${link(worker.id)}${newTag}</span><span class="muted">of ${nameOf(worker.household)} · speed ${percentText(staffSpeed(worker.wb))} · ${commuteText}</span></li>`;
   }).join('');
   const hiringRows = [];
   for (let i = staff.length; i < wanted; i++) {
@@ -1501,7 +1523,7 @@ function moneyBlock(business) {
   }
   lines.push(`Keeps ${money(business.reserve || 0)} (${dividends.reserveDays} days of running costs) before paying its owner (${owner}) ${percentPrecise(dividends.sharePerDay)} a day of the cash above that.`);
   if (townOwned) {
-    lines.push('It never closes: when its cash is below zero at a check-in, the town fund tops it back up to zero.');
+    lines.push('It never closes: whenever its cash is below zero, the town fund tops it back up to zero.');
   } else {
     lines.push(`It closes when its money (cash and inputs held) is gone and it has lost money on average over the last ${daysText(SETTINGS.closing.lossDays)}. Inputs bought and not used yet count as stock, not cost.`);
   }
@@ -1539,8 +1561,7 @@ function renderBusiness(business) {
   header += `<p class="sub">${entry.label} · owned by ${owner} · ${openText} · ${openedWith}</p>`;
   header += builtLine(business);
   if (!business.open) {
-    const [tone, text] = businessStatus(business);
-    return header + statusLine(tone, text) + '<h3>Log</h3>' + decisionList(business);
+    return header + statusPill(causesNow(business)) + '<h3>Log</h3>' + decisionList(business);
   }
   return tabbedCard('business', header, [
     {
@@ -1554,7 +1575,7 @@ function renderBusiness(business) {
       key: 'people',
       label: 'Workers + Visitors',
       render: function () {
-        return insideNowBlock(business.id) + lineSections(business, line => lineWorkers(line) + lineVisitors(line));
+        return insideNowBlock(business.id) + lineSections(business, line => lineWorkers(line) + lineVisitors(line) + lineStatusFacts(line));
       },
     },
     {
@@ -1568,7 +1589,11 @@ function renderBusiness(business) {
       key: 'finances',
       label: 'Finances',
       render: function () {
-        return moneyBlock(business) + lineSections(business, lineFinances);
+        let fund = '';
+        if (isTownOwned(business)) {
+          fund = townFundBlock(business);
+        }
+        return moneyBlock(business) + fund + gridFacts(business) + lineSections(business, lineFinances);
       },
     },
     {
@@ -1774,7 +1799,7 @@ function renderPerson(person) {
     wellbeingTone = '';
   }
   const keyNumbers = tiles([
-    [percentText(person.wb ?? 1), 'wellbeing', wellbeingTone],
+    [percentText(person.wb ?? 1), 'happiness', wellbeingTone],
     [percentText(person.contentmentToday ?? 1), 'contentment'],
     wageTile,
     commuteTile,
@@ -1964,12 +1989,16 @@ function homeNeedRows(household) {
         note = 'couldn’t pay the rent';
       }
     } else if (entry.n < entry.amount * 0.95) {
-      note = 'couldn’t afford it all';
+      note = 'went short';
     } else {
-      note = `${priceText(town.svcPrice[need.goods[0]] || 0)} each`;
+      note = unitPriceText(need.goods[0], town.svcPrice[need.goods[0]] || 0);
+    }
+    let amount = `${shortNumber(entry.amount)} a day`;
+    if (need.buying === 'utility') {
+      amount = `${amountText(need.goods[0], entry.amount)} a day`;
     }
     const [markClass, mark] = wantMark(entry);
-    return `<tr><td title="${amountInWords(need)}">${need.icon || ''} ${entry.label}</td><td>${shortNumber(entry.amount)} a day</td><td class="${markClass}">${mark}</td><td class="muted">${note}</td></tr>`;
+    return `<tr><td title="${amountInWords(need)}">${need.icon || ''} ${entry.label}</td><td>${amount}</td><td class="${markClass}">${mark}</td><td class="muted">${note}</td></tr>`;
   }).join('');
 }
 
@@ -2168,11 +2197,12 @@ function basicNeedBars(household, basics) {
       }
       html += needBar(need.icon || '', need.label, basicLevel(entry), `${hadText}${lastBought}`);
     } else if (need.buying === 'utility') {
-      let note = `${hadText} units`;
+      const good = need.goods[0];
+      let note = `had ${amountText(good, entry.n)} of ${amountText(good, entry.amount)} in the last day`;
       if (entry.n < entry.amount - 0.05) {
-        note += ': couldn’t afford it all';
+        note += ': it went short';
       }
-      html += needBar(need.icon || goodIcon(need.goods[0]), need.label, basicLevel(entry), note);
+      html += needBar(need.icon || goodIcon(good), need.label, basicLevel(entry), note, amountText(good, entry.n));
     }
   }
   return html;
@@ -2198,7 +2228,7 @@ function membersBlock(household) {
       }
       work = `${roleName(line)} at ${link(line.business.id)} · ${money(line.wage)} a day · ${commuteText}`;
     }
-    return `<li><span class="face" title="wellbeing ${percentText(person.wb)}">${face(person.wb)}</span><span class="nm">${link(person.id)}</span><span class="muted">${work} · wellbeing ${percentText(person.wb)}</span></li>`;
+    return `<li><span class="face" title="happiness ${percentText(person.wb)}">${face(person.wb)}</span><span class="nm">${link(person.id)}</span><span class="muted">${work} · happiness ${percentText(person.wb)}</span></li>`;
   }).join('');
   const places = [];
   for (const id of Object.values(household.usedMost || {})) {
@@ -2287,7 +2317,7 @@ function renderHousehold(household) {
     savingsLabel = `incl. ${money(household.bank)} in bank`;
   }
   const keyNumbers = tiles([
-    [percentText(household.wb), 'wellbeing', wellbeingTone],
+    [percentText(household.wb), 'happiness', wellbeingTone],
     [percentText(contentment), 'contentment', contentmentTone],
     wageTile,
     [money(wealth(household)), savingsLabel],
@@ -2299,7 +2329,7 @@ function renderHousehold(household) {
       label: 'Overview',
       render: function () {
         const decisions = decisionList(household, 6) || '<p class="facts">None yet.</p>';
-        return keyNumbers + problemLines(householdProblems(town, household)) + statusLine(tone, text) + facts([wentWithoutText(household)]) + basicNeedBars(household, basics) + '<h3>Recent decisions</h3>' + decisions;
+        return keyNumbers + causeList(householdCausesNow(household)) + statusLine(tone, text) + facts([wentWithoutText(household)]) + basicNeedBars(household, basics) + '<h3>Recent decisions</h3>' + decisions;
       },
     },
     {
@@ -2515,7 +2545,7 @@ function renderHome(home) {
       key: 'overview',
       label: 'Overview',
       render: function () {
-        return keyNumbers + cutOffWarning(home) + problemLines(homeProblems(town, home, ownerIds(town))) + statusLine(tone, `${occupancyText} ${text}`.trim()) + gridFacts(home) + (decisionList(home) || '<p class="facts">No decisions yet.</p>');
+        return keyNumbers + causeList(causesNow(home)) + statusLine(tone, `${occupancyText} ${text}`.trim()) + gridFacts(home) + (decisionList(home) || '<p class="facts">No decisions yet.</p>');
       },
     },
     {
@@ -2541,6 +2571,16 @@ function renderHome(home) {
 // paid from the fund.
 
 /**
+ * Power units a day as kW, in words: "4.2 kW" (grid-report.js).
+ *
+ * @param {number} unitsADay - power units a day
+ * @returns {string} the text
+ */
+function kw(unitsADay) {
+  return rateText('power', ratePerHour('power', unitsADay));
+}
+
+/**
  * A transformer's status sentence: what it brings now and why, when that's less than its capacity.
  *
  * @param {object} transformer - the transformer node
@@ -2550,11 +2590,15 @@ function transformerStatus(transformer) {
   const town = app.town;
   const bringing = transformerCapacity(town, transformer);
   if (bringing <= 0) {
-    return ['bad', transformerIdleText(town, transformer)];
+    const causes = causesNow(transformer);
+    if (causes.length) {
+      return ['bad', causeText(causes[0]) + '.'];
+    }
+    return ['bad', 'Brings no power now.'];
   }
   if (bringing < transformer.capacity - 1e-9) {
     const staffed = staffOf(town, transformer.lines[0]).length;
-    return ['warn', `Brings ${shortNumber(bringing)} of its ${transformer.capacity} power a day: ${staffed} of its ${transformer.jobs} operators are at work, and it brings that share of its capacity.`];
+    return ['warn', `Brings ${kw(bringing)} of its ${kw(transformer.capacity)}: ${staffed} of its ${transformer.jobs} operators are at work, and it brings that share of its capacity.`];
   }
   let staffText = 'no staff needed';
   if (transformer.jobs === 1) {
@@ -2562,7 +2606,7 @@ function transformerStatus(transformer) {
   } else if (transformer.jobs) {
     staffText = `all ${transformer.jobs} of its operators at work`;
   }
-  return ['good', `Brings up to ${transformer.capacity} power a day from outside; ${staffText}.`];
+  return ['good', `Brings up to ${kw(transformer.capacity)} from outside; ${staffText}.`];
 }
 
 /**
@@ -2603,7 +2647,7 @@ function transformerGridFacts(transformer) {
   const entry = entryOf(report, gridKeyOf(town, 'power', transformer.id));
   const lines = [transformerUseLine(town, transformer), buildingGridLine(town, transformer, report)];
   if (entry) {
-    lines.push(`Each ask on ${gridName(town, entry)} gets its turn ${percentText(shareNow(town, 'power', transformer.id))} of the time now (shared out at random when short).`);
+    lines.push('When its grid is short, what there is goes to those who ask on it, at random.');
   }
   return facts(lines);
 }
@@ -2638,11 +2682,11 @@ function renderTransformer(transformer) {
     if (staffed < transformer.jobs) {
       tone = 'bad';
     }
-    operatorsTile = [`${staffed}/${transformer.jobs}`, 'operators', tone];
+    operatorsTile = [staffCountText(staffed, transformer.jobs, transformer.jobs), 'operators', tone];
   }
   const keyNumbers = tiles([
-    [shortNumber(bringing), 'brings a day', bringingTone],
-    [String(transformer.capacity), 'capacity a day'],
+    [kw(bringing), 'brings now', bringingTone],
+    [kw(transformer.capacity), 'at most'],
     operatorsTile,
     [priceText(transformer.upkeep), 'upkeep a day'],
   ]);

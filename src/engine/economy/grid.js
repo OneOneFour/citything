@@ -31,7 +31,7 @@
 // staffed transformer brings in its capacity × the share of its operators at work; one with no route to the road out
 // brings nothing. Each keeps its own allowance used today.
 
-import { CIVIC_TYPES, UTILITIES, isUtilityGood, productOf } from '../core/config.js';
+import { CIVIC_TYPES, SETTINGS, UTILITIES, isUtilityGood, productOf } from '../core/config.js';
 import { decide, linesMaking, log, staffCount, staffOf } from '../core/queries.js';
 import { addProductionLine } from '../town.js';
 import { clearLot, graphPosition, placeBuilding } from '../world/space.js';
@@ -486,20 +486,24 @@ function noteSupplyLost(town, onGrid, supply) {
     }
     const lost = onGrid[key].filter(node => before.has(node.id));
     if (lost.length) {
-      log(town, `Grid ${Number(key.slice(1)) + 1} lost its power: ${buildingCountText(onGrid[key])} cut off from ` +
-        'supply. Lay pylons to a powered grid, or build a transformer.', 'bad');
+      let verb = 'are';
+      if (onGrid[key].length === 1) {
+        verb = 'is';
+      }
+      log(town, `Grid ${Number(key.slice(1)) + 1} lost its power: ${buildingCountWords(onGrid[key])} ${verb} cut off ` +
+        'from supply. Lay pylons to a powered grid, or build a transformer.', 'bad');
     }
   }
   grid.supplied = now;
 }
 
 /**
- * Homes and businesses counted in words, with the verb that follows: "14 homes and 3 businesses are", "1 home is".
+ * Homes and businesses counted in words: "14 homes and 3 businesses", "1 home".
  *
  * @param {Array<object>} nodes - homes and businesses
  * @returns {string} the text
  */
-export function buildingCountText(nodes) {
+export function buildingCountWords(nodes) {
   let homes = 0;
   let firms = 0;
   for (const node of nodes) {
@@ -520,11 +524,7 @@ export function buildingCountText(nodes) {
   } else if (firms > 1) {
     parts.push(`${firms} businesses`);
   }
-  let verb = 'are';
-  if (homes + firms === 1) {
-    verb = 'is';
-  }
-  return `${parts.join(' and ')} ${verb}`;
+  return parts.join(' and ');
 }
 
 /**
@@ -790,8 +790,9 @@ export function addTransformer(town, x, y) {
   }
   refreshGridShare(town);
   const staffText = tier.jobs ? `, run by ${tier.jobs} operator${tier.jobs === 1 ? '' : 's'}` : '';
-  decide(town, transformer, `Built: brings up to ${tier.capacity} power a day from outside${staffText}`);
-  log(town, `${transformer.name} is built: up to ${tier.capacity} power a day from outside${staffText}.`, 'good');
+  const most = `${tier.capacity * SETTINGS.display.kWhPerPowerUnit} kWh a day`;
+  decide(town, transformer, `Built: brings up to ${most} from outside${staffText}`);
+  log(town, `${transformer.name} is built: up to ${most} from outside${staffText}.`, 'good');
   return transformer;
 }
 

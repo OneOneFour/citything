@@ -8,13 +8,14 @@
 // their household.
 
 import {
-  GOODS, hasWork, households, isRoadOut, productOf, qualityLabel, residentsOf, staffOf, transformerCapacity,
+  CAUSES, GOODS, hasWork, households, isRoadOut, mainCause, productOf, qualityLabel, residentsOf, staffOf,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { EDGE_COLOR, edges, isVisible, mapNode, relatedIds } from './relations.js';
 import { QUALITY_STYLE, BODY_FONT, drawEmoji, drawGoodBadge } from './canvas-kit.js';
-import { plural, priceText, qualityMarkOf } from './format.js';
-import { roleName } from './inspector.js';
+import { priceText, qualityMarkOf } from './format.js';
+import { causesNow } from './status-view.js';
+import { ratePerHour, rateText } from './grid-report.js';
 import { selectNode } from './selection.js';
 import { MIN_GAP, createLayout, layoutBounds, layoutPlace, settleLayout, smallestGap, syncLayout } from './graph-layout.js';
 
@@ -969,7 +970,8 @@ function drawLabel(text, x, y, size, color) {
 
 /**
  * The lines under a business's, home's or transformer's name: what it charges and its staff (a transformer: its
- * capacity), and a warning if something's wrong.
+ * capacity), and a warning when something holds it back: its main cause, in a few words (status-view.js, the same the
+ * map's icon and the card show).
  *
  * @param {object} node - a business, home, transformer or the outside world
  * @returns {{sub: string, warn: string}} the two lines ('' for none)
@@ -988,20 +990,14 @@ function nodeCaption(node) {
       qualityText = qualityLabel(node.quality) + ' ';
     }
     sub = `${staffOf(town, node).length} staff, ${qualityText}${prices}`;
-    const idle = node.lines.filter(line => !staffOf(town, line).length);
-    const short = node.lines.find(line => line.limitBy && !['labour', 'outputCap'].includes(line.limitBy));
-    if (idle.length === node.lines.length) {
-      warn = 'no staff: can’t make anything';
-    } else if (idle.length) {
-      warn = idle.map(line => `no ${plural(roleName(line))}`).join(', ');
-    } else if (short) {
-      warn = `short of ${short.limitBy}`;
-    }
   }
   if (node.kind === 'civic') {
-    sub = `up to ${node.capacity} power a day`;
-    if (transformerCapacity(town, node) <= 0) {
-      warn = 'brings no power';
+    sub = `up to ${rateText('power', ratePerHour('power', node.capacity))}`;
+  }
+  if (node.kind === 'firm' || node.kind === 'civic') {
+    const main = mainCause(causesNow(node));
+    if (main) {
+      warn = CAUSES[main.cause].label;
     }
   }
   if (node.kind === 'residence') {

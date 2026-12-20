@@ -327,9 +327,10 @@ export function payees(flows, category) {
  * A row of key-number tiles: a big number with a small label under it.
  *
  * @param {Array<Array<string>|null|false>} list - each tile as [big, small, tone]; falsy entries are skipped
+ * @param {string} [look] - a class for a different look ('now': the business Overview's boxed strip, two across)
  * @returns {string} the HTML
  */
-export function tiles(list) {
+export function tiles(list, look) {
   const shown = list.filter(Boolean).map(function ([big, small, tone]) {
     let toneClass = '';
     if (tone) {
@@ -337,7 +338,11 @@ export function tiles(list) {
     }
     return `<div class="tile${toneClass}"><b>${big}</b><span>${small}</span></div>`;
   });
-  return `<div class="tiles">${shown.join('')}</div>`;
+  let classes = 'tiles';
+  if (look) {
+    classes += ' ' + look;
+  }
+  return `<div class="${classes}">${shown.join('')}</div>`;
 }
 
 /**
@@ -388,9 +393,11 @@ export function shareColor(share, amberFrom) {
  * @param {string} label - the need
  * @param {number|null} value - how much of it is met, 1 = all
  * @param {string} [note] - a line under the bar
+ * @param {string} [shown] - what the bar's number says, in place of the percent (power and water: "5 kWh", never a
+ *   percentage)
  * @returns {string} the HTML, or '' with no value
  */
-export function needBar(icon, label, value, note) {
+export function needBar(icon, label, value, note, shown) {
   if (value == null) {
     return '';
   }
@@ -399,7 +406,11 @@ export function needBar(icon, label, value, note) {
   if (note) {
     noteHtml = `<small>${note}</small>`;
   }
-  return `<div class="need"><span class="ni" aria-hidden="true">${icon}</span><span>${label}</span><span class="track"><span style="width:${width}%;background:${shareColor(value, 0.5)}"></span></span><span class="v">${percentText(value)}</span>${noteHtml}</div>`;
+  let valueText = percentText(value);
+  if (shown) {
+    valueText = shown;
+  }
+  return `<div class="need"><span class="ni" aria-hidden="true">${icon}</span><span>${label}</span><span class="track"><span style="width:${width}%;background:${shareColor(value, 0.5)}"></span></span><span class="v">${valueText}</span>${noteHtml}</div>`;
 }
 
 /**

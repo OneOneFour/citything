@@ -249,7 +249,8 @@ async function watchDays(client) {
   return JSON.parse(read.result.value);
 }
 
-// Shows every page tab in turn and lists any visible text, tooltip or label (the debug tool aside) that says "round".
+// Shows every page tab in turn and lists any visible text, tooltip or label (the debug tool aside) that says "round",
+// "check-in" or "wellbeing" (stage 3f: the page says clock time and "happiness").
 async function findRound(client) {
   const read = await client.send('Runtime.evaluate', {
     expression: `(async () => {
@@ -265,7 +266,7 @@ async function findRound(client) {
           const own = [...element.childNodes].filter(node => node.nodeType === 3).map(node => node.textContent).join(' ');
           const texts = [own, element.getAttribute('title') || '', element.getAttribute('aria-label') || ''];
           for (const text of texts) {
-            if (/\\bround/i.test(text) && !found.includes(text.trim().slice(0, 160))) found.push(text.trim().slice(0, 160));
+            if (/\\bround|check-in|wellbeing/i.test(text) && !found.includes(text.trim().slice(0, 160))) found.push(text.trim().slice(0, 160));
           }
         }
       }
@@ -650,9 +651,10 @@ function firstNumber(text) {
   return match ? Number(match[1]) : null;
 }
 
-// Saying why and the price trends (stage 3b), on a test town: each open business's Overview starts with its why line
-// (no "undefined" or "NaN"); then Very fast for a moment until the town has kept a few days of prices, and every row
-// of the Town tab's price table has a trend line.
+// Saying why and the price trends (stage 3b), on a test town: each open business's Overview starts with its status
+// pill (stage 3f: its main cause, or "Running well"; no "undefined" or "NaN"), shows about six big numbers (4 to 8
+// tiles), and says nothing about "yesterday" (now first); then Very fast for a moment until the town has kept a few days
+// of prices, and every row of the Town tab's price table has a trend line.
 async function checkWhyAndTrends(client) {
   const read = await client.send('Runtime.evaluate', {
     expression: `(async () => {
@@ -669,8 +671,11 @@ async function checkWhyAndTrends(client) {
         const panel = document.querySelector('#card .card-panel');
         const first = panel && panel.firstElementChild;
         const text = first ? first.textContent : '';
-        why.push({ name: firm.name, first: Boolean(first && first.classList.contains('why-line')), text,
-                   bad: /undefined|NaN/.test(text) || text.trim().length < 5 });
+        const whole = panel ? panel.textContent : '';
+        const bigNumbers = panel ? panel.querySelectorAll('.tiles .tile').length : 0;
+        why.push({ name: firm.name, first: Boolean(first && first.classList.contains('pill')), text, bigNumbers,
+                   yesterday: /yesterday/i.test(whole),
+                   bad: /undefined|NaN/.test(whole) || text.trim().length < 5 });
       }
       page.selectNode(null);
       const buttons = [...document.querySelectorAll('.speeds button')];
@@ -847,7 +852,7 @@ async function checkTreasury(client) {
 
 // Starts a new game on a starting town at once (the page's newGame helper, which doesn't ask), and waits a moment.
 // Stage 3c on the empty town, after checkGrowth (homes and farmland zoned, no transformer yet): a settler's home whose
-// household went without power at its last check-in shows the no-power badge; then a transformer drafted in build mode
+// household went without power shows the "power short" status disc (stage 3f); then a transformer drafted in build mode
 // with the mouse bills $500 ("Transformer" on the bill, without "undefined" or "NaN"), is built for $500, draws on the
 // map, and a click on it opens its card (without "undefined" or "NaN"); and the day after, the town's share of power
 // is above 0.
@@ -865,7 +870,7 @@ async function checkTransformer(client) {
     await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', buttons: 0, clickCount: 1 });
     await sleep(200);
   };
-  // 1. a settler's home with the no-power badge (no transformer: the town's share of power is 0)
+  // 1. a settler's home with the "power short" disc (no transformer: the town's share of power is 0)
   const before = await evaluate(`(async () => {
     const page = window.tinyTown;
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -883,10 +888,13 @@ async function checkTransformer(client) {
     page.frameVillage();
     await wait(500);
     const homes = shortOfPower().map(household => household.home);
-    const badges = page.drawnBadges().filter(badge => homes.includes(badge.id));
+    const discs = page.drawnStatus().filter(disc => homes.includes(disc.id));
+    // a grid with homes on it and no supply is never silent (stage 3f): a standing alert names it, with Show me
+    const alert = [...document.querySelectorAll('#alerts button[data-alert="grid"]')].map(button => button.textContent);
     return JSON.stringify({ transformers: town.nodes.filter(node => node.kind === 'civic' && !node.gone).length,
                             share: town.grid.share.power, homes: homes.length,
-                            withBadge: badges.filter(badge => badge.keys.includes('power')).length });
+                            withBadge: discs.filter(disc => disc.cause === 'powerShort').length,
+                            alert: alert[0] || '' });
   })()`);
   // 2. a free 2×2 lot beside the road out, shown on the screen beside the build flyout
   const spot = await evaluate(`(async () => {
@@ -932,7 +940,7 @@ async function checkTransformer(client) {
     document.querySelector('#build-leave').click();
     await wait(600);
     return JSON.stringify({ items: items.map(item => item.kind), total: bill.total, canCommit: bill.canCommit,
-                            hasRow: text.includes('Transformer') && text.includes('$500'), says: text.includes('100 power a day'),
+                            hasRow: text.includes('Transformer') && text.includes('$500'), says: text.includes('4.2 kW'),
                             bad: /undefined|NaN/.test(text), text: text.slice(0, 300), fall: fundBefore - town.byId.town.cash,
                             built: built.map(node => ({ id: node.id, name: node.name })) });
   })()`);
@@ -1108,7 +1116,9 @@ async function checkTownWater(client) {
 }
 
 // Stage 3d on Riverside: the Power overlay draws its key; the pointer over a grid's land (a tile no building stands on,
-// shown on the screen) makes the key show that grid's report, with its numbers.
+// shown on the screen) makes the key show that grid's report. Stage 3f: the report is a dial in kW whose numbers are
+// the engine's gridReport's (in use in the last 6 hours, what can be supplied now), with the price a kWh and a row per
+// source, and no percentage; the map draws a chip for each grid; the Water overlay shows one dial in litres an hour.
 async function checkPowerOverlay(client) {
   const evaluate = async expression => {
     const result = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -1153,15 +1163,24 @@ async function checkPowerOverlay(client) {
   await sleep(400);
   const hovered = await evaluate(`(async () => {
     const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     const text = document.querySelector('#overlay-key .grid-report')?.textContent || '';
     const shown = page.overlayGridShown();
-    const number = label => {
-      const match = text.match(new RegExp(label + ':? (?:asked )?([0-9][0-9,.]*)'));
-      return match ? Number(match[1].replace(/,/g, '')) : null;
-    };
-    const result = { shown, most: number('Most a day'), now: number('Can supply now'), asked: number('Yesterday'),
-                     price: /Price: .*[$][0-9]/.test(text), plantRow: /makes about [0-9]+ a day of its [0-9]+/.test(text),
-                     bad: /undefined|NaN/.test(text), sample: text.slice(0, 240) };
+    const figures = page.gridFiguresOf(shown.key);
+    const using = text.match(/using ([0-9][0-9.,]*) kW of ([0-9][0-9.,]*) kW/);
+    const near = (shownNumber, value) => Math.abs(shownNumber - value) <= (value >= 10 ? 0.5 : 0.051);
+    const result = { shown, figures,
+                     using: using ? [Number(using[1]), Number(using[2])] : null,
+                     dial: Boolean(document.querySelector('#overlay-key svg.dial')),
+                     percent: /%/.test(text), price: /[$][0-9.]+ a kWh/.test(text),
+                     sources: document.querySelectorAll('#overlay-key .gr-sources li').length,
+                     chips: page.drawnChips(), bad: /undefined|NaN/.test(text), sample: text.slice(0, 240) };
+    result.matches = Boolean(using && figures && near(result.using[0], figures.inUse) && near(result.using[1], figures.supply));
+    document.querySelector('[data-overlay="water"]').click();
+    await wait(400);
+    const water = document.querySelector('#overlay-key .grid-report')?.textContent || '';
+    result.water = { dial: Boolean(document.querySelector('#overlay-key svg.dial')), litres: /L\\/h/.test(water),
+                     percent: /%/.test(water), bad: /undefined|NaN/.test(water), sample: water.slice(0, 160) };
     document.querySelector('[data-overlay="none"]').click();
     return JSON.stringify(result);
   })()`);
@@ -1261,11 +1280,13 @@ async function checkPylons(client) {
   return { spot, drafted, built };
 }
 
-// Stage 3c on Riverside, after a few days: the struggling and out-of-work badges draw where the engine's own figures
-// say they should, on every building in view: a business open at least 2 days (8 check-ins) losing money on its
-// average, or open a day (4) with nobody on its staff; a home where a household (not an owner living off profits or
-// rent) has had nobody in work for 8 check-ins or more. One struggling business's and one out-of-work home's card say
-// why, without "undefined" or "NaN".
+// Stage 3f on Riverside, after a few days (drawnStatus, in place of stage 3c's badges): every building in view wears
+// the status disc the engine's own figures say it should, worked out here from the raw state for three causes: a
+// business open at least 2 days (8 check-ins) losing money on its average shows "losing money" among its causes; an
+// open business with nobody on its staff shows "no staff"; a home where a household (not an owner living off profits
+// or rent) has had nobody in work for 8 check-ins or more shows "out of work". Each disc shows the building's first
+// cause that isn't selling out. One such business's and one such home's card say it with the cause's icon, without
+// "undefined" or "NaN".
 async function checkRiversideBadges(client) {
   const read = await client.send('Runtime.evaluate', {
     expression: `(async () => {
@@ -1292,25 +1313,38 @@ async function checkRiversideBadges(client) {
         if (node.kind === 'person' && node.job && town.byId[node.job]) staffed.add(town.byId[node.job].business.id);
       }
       const expected = { struggle: new Set(), work: new Set() };
+      const expectedCause = {};
       for (const node of town.nodes) {
         if (node.gone) continue;
         if (node.kind === 'firm' && node.open && inView(node)) {
-          const days = node.days || 0;
-          if ((days >= 8 && node.profitEMA < 0) || (days >= 4 && !staffed.has(node.id))) expected.struggle.add(node.id);
+          if (!staffed.has(node.id)) {
+            expected.struggle.add(node.id);
+            expectedCause[node.id] = 'noStaff';
+          } else if ((node.days || 0) >= 8 && node.profitEMA < 0) {
+            expected.struggle.add(node.id);
+            expectedCause[node.id] = 'losingMoney';
+          }
         }
         if (node.kind === 'household' && node.home && (node.unempRounds || 0) >= 8 && !owners.has(node.id)) {
           const home = town.byId[node.home];
-          if (home && inView(home)) expected.work.add(home.id);
+          if (home && inView(home)) {
+            expected.work.add(home.id);
+            expectedCause[home.id] = 'outOfWork';
+          }
         }
       }
       const drawn = { struggle: new Set(), work: new Set() };
-      for (const badge of page.drawnBadges()) {
-        const node = town.byId[badge.id];
+      let mainWrong = [];
+      for (const disc of page.drawnStatus()) {
+        const node = town.byId[disc.id];
         if (!inView(node)) continue;
-        if (node.kind === 'firm' && badge.all.includes('struggle')) drawn.struggle.add(node.id);
-        if (node.kind === 'residence' && badge.all.includes('work')) drawn.work.add(node.id);
+        const first = disc.all.find(cause => cause !== 'sellingOut') || null;
+        if (first !== disc.cause) mainWrong.push(node.name);
+        if (node.kind === 'firm' && (disc.all.includes('noStaff') || disc.all.includes('losingMoney'))) drawn.struggle.add(node.id);
+        if (node.kind === 'residence' && disc.all.includes('outOfWork')) drawn.work.add(node.id);
       }
       const differ = (a, b) => [...a].filter(id => !b.has(id)).map(id => town.byId[id].name);
+      const icons = { noStaff: '👷', losingMoney: '💸', outOfWork: '💼' };
       const cards = [];
       for (const id of [[...expected.struggle][0], [...expected.work][0]]) {
         if (!id) continue;
@@ -1319,12 +1353,12 @@ async function checkRiversideBadges(client) {
         page.selectNode(town.byId[id]);
         await wait(250);
         const text = document.querySelector('#card .card-body').textContent;
-        cards.push({ name: town.byId[id].name, says: /⚠️ (Losing|No staff)|💼 /.test(text), bad: /undefined|NaN/.test(text) });
+        cards.push({ name: town.byId[id].name, says: text.includes(icons[expectedCause[id]]), bad: /undefined|NaN/.test(text) });
       }
       page.selectNode(null);
       if (wasPlaying) document.querySelector('#play').click();
       return JSON.stringify({
-        struggle: expected.struggle.size, work: expected.work.size,
+        struggle: expected.struggle.size, work: expected.work.size, discs: page.drawnStatus().length, mainWrong,
         missing: differ(expected.struggle, drawn.struggle).concat(differ(expected.work, drawn.work)),
         extra: differ(drawn.struggle, expected.struggle).concat(differ(drawn.work, expected.work)),
         cards,
@@ -1335,6 +1369,8 @@ async function checkRiversideBadges(client) {
   });
   return JSON.parse(read.result.value);
 }
+
+// Starts a new game on a starting town at once (the page's newGame helper, which doesn't ask), and waits a moment.
 async function startTown(client, key) {
   await client.send('Runtime.evaluate', {
     expression: `(async () => {
@@ -1574,7 +1610,7 @@ try {
   await sleep(SECONDS * 1000);
   const read = await client.send('Runtime.evaluate', {
     expression: `JSON.stringify({ clock: document.querySelector('#s-time')?.textContent,
-                                  households: document.querySelector('#s-pop')?.textContent,
+                                  unemployed: document.querySelector('#s-unemp')?.textContent,
                                   people: document.querySelector('#s-people')?.textContent,
                                   title: document.title })`,
     returnByValue: true,
@@ -1605,7 +1641,7 @@ try {
   const days = await watchDays(client);
   console.log('days:', days);
   const rounds = await findRound(client);
-  console.log('"round" on the page:', rounds.length ? rounds : 'none');
+  console.log('"round", "check-in" or "wellbeing" on the page:', rounds.length ? rounds : 'none');
   const removed = await findRemovedScreens(client);
   console.log('removed screens:', removed.found.length ? removed.found : 'none found', '· tabs:', removed.tabs.join(', '),
     '· towns:', removed.towns.join(', '));
@@ -1706,7 +1742,7 @@ try {
     console.log('The top bar’s day did not go up by one at midnight, or did not show the street day + 1.');
     process.exitCode = 1;
   } else if (rounds.length) {
-    console.log('The word "round" shows on the page.');
+    console.log('The word "round", "check-in" or "wellbeing" shows on the page.');
     process.exitCode = 1;
   } else if (removed.found.length) {
     console.log('A removed screen can still be reached: ' + removed.found.join('; '));
@@ -1740,7 +1776,11 @@ try {
     console.log('The debug tool is missing "Open a business", "Build homes", the world events or "All the numbers".');
     process.exitCode = 1;
   } else if (!whyAndTrends.why.length || whyAndTrends.why.some(entry => !entry.first || entry.bad)) {
-    console.log('A business card’s Overview did not start with its why line, or the line showed "undefined" or "NaN".');
+    console.log('A business card’s Overview did not start with its status pill, or it showed "undefined" or "NaN".');
+    process.exitCode = 1;
+  } else if (whyAndTrends.why.some(entry => entry.yesterday || entry.bigNumbers < 4 || entry.bigNumbers > 8)) {
+    console.log('A business card’s Overview said "yesterday", or didn’t show about six big numbers: '
+      + JSON.stringify(whyAndTrends.why.map(entry => [entry.name, entry.bigNumbers, entry.yesterday])));
     process.exitCode = 1;
   } else if (whyAndTrends.days < 3 || !whyAndTrends.rows || whyAndTrends.withTrend !== whyAndTrends.rows || whyAndTrends.bad) {
     console.log('After a few days of prices, not every row of the price table had a trend line (or it showed "undefined" or "NaN").');
@@ -1748,16 +1788,17 @@ try {
   } else if (!staffText.cards.length || staffText.same !== staffText.cards.length) {
     console.log('A business card’s Overview staff tile and its Workers tab did not show the same staff text, as "1/1 (3 max)".');
     process.exitCode = 1;
-  } else if (overlays.length !== 7 || overlays.some(overlay => overlay.bad)) {
+  } else if (overlays.length !== 8 || overlays.some(overlay => overlay.bad)) {
     console.log('An overlay did not show its key, or its key showed "undefined" or "NaN".');
     process.exitCode = 1;
   } else if (!power.spot || !power.spot.point || !power.spot.keyShown) {
     console.log('On Riverside, the Power overlay did not show its key, or no grid land was found on the screen to hover over.');
     process.exitCode = 1;
-  } else if (!power.hovered.shown.hovered || power.hovered.shown.number !== power.spot.grid || !(power.hovered.most > 0)
-    || power.hovered.now === null || power.hovered.asked === null || !power.hovered.price || !power.hovered.plantRow
-    || power.hovered.bad) {
-    console.log('On Riverside, hovering over a grid did not show its report with the most a day, what it can supply now, yesterday’s asks, the prices and a plant’s row (or it showed "undefined" or "NaN").');
+  } else if (!power.hovered.shown.hovered || power.hovered.shown.number !== power.spot.grid || !power.hovered.dial
+    || !power.hovered.matches || power.hovered.percent || !power.hovered.price || !power.hovered.sources
+    || !power.hovered.chips.length || power.hovered.bad || !power.hovered.water.dial || !power.hovered.water.litres
+    || power.hovered.water.percent || power.hovered.water.bad) {
+    console.log('On Riverside, hovering over a grid did not show its dial in kW with the engine’s numbers, the price a kWh and its sources (no percentage), the map’s grid chips, or the Water overlay’s dial in litres an hour: ' + JSON.stringify(power.hovered).slice(0, 400));
     process.exitCode = 1;
   } else if (!wants.open || wants.bad || wants.length < 20 || (wants.wants.length && wants.rows !== wants.wants.length)) {
     console.log('"What the town wants" did not render one row per want without "undefined" or "NaN".');
@@ -1822,8 +1863,9 @@ try {
     console.log('No building went up on the empty town after a road and zones, even at Very fast.');
     process.exitCode = 1;
   } else if (transformer.before.transformers !== 0 || transformer.before.share !== 0 || !transformer.before.homes
-    || transformer.before.withBadge !== transformer.before.homes) {
-    console.log('Before a transformer, a settler’s home that went without power did not show the no-power badge.');
+    || transformer.before.withBadge !== transformer.before.homes
+    || !/^⚡ Grid \d+ has no power: \d+ homes?.*Show me$/.test(transformer.before.alert)) {
+    console.log('Before a transformer, a settler’s home that went without power did not show the "power short" disc, or no alert named its grid with no power: ' + JSON.stringify(transformer.before));
     process.exitCode = 1;
   } else if (!transformer.spot || transformer.spot.error) {
     console.log('No free 2×2 lot beside the empty town’s road out was found on the screen for the transformer check.');
@@ -1878,12 +1920,13 @@ try {
     || pylons.built.itemsAfter !== 0 || pylons.built.grid < 0) {
     console.log('Build did not lay the 4 pylons for $160 and cover their land, or the map did not draw them.');
     process.exitCode = 1;
-  } else if (riversideBadges.missing.length || riversideBadges.extra.length) {
-    console.log('On Riverside, the struggling or out-of-work badges did not match the engine’s figures (missing: '
-      + riversideBadges.missing.join(', ') + '; extra: ' + riversideBadges.extra.join(', ') + ').');
+  } else if (riversideBadges.missing.length || riversideBadges.extra.length || riversideBadges.mainWrong.length) {
+    console.log('On Riverside, the status discs did not match the engine’s figures (missing: '
+      + riversideBadges.missing.join(', ') + '; extra: ' + riversideBadges.extra.join(', ') + '; wrong main cause: '
+      + riversideBadges.mainWrong.join(', ') + ').');
     process.exitCode = 1;
   } else if (riversideBadges.cards.some(card => !card.says || card.bad)) {
-    console.log('On Riverside, a struggling business’s or out-of-work home’s card did not say why, or showed "undefined" or "NaN".');
+    console.log('On Riverside, a struggling business’s or out-of-work home’s card did not show its cause, or showed "undefined" or "NaN".');
     process.exitCode = 1;
   } else if (!treasury.open || treasury.bad || !treasury.upkeep || treasury.rate !== '0.1') {
     console.log('The treasury panel did not open from the top bar with the fund, road upkeep and a 0.1% tax rate.');
@@ -1892,7 +1935,7 @@ try {
     console.log('On the empty town at 3×, no building site showed within 75 seconds of zoning, or its card did not say when it was built.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their why line, after ${whyAndTrends.days} days every price row has a trend, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); a settler’s home showed the no-power badge before the town had power (${transformer.before.homes} homes short), a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after the town’s share of power was ${Math.round(transformer.after.share * 100)}%; a town water works drafted beside the river billed $8,000, was built for the town and its card said so, and the treasury’s lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and hovering over grid ${power.spot.grid + 1} showed its report (most ${power.hovered.most} a day, ${power.hovered.now} now, ${power.hovered.asked} asked yesterday); a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; on Riverside ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore their badges as the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round", "check-in" or "wellbeing" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their status pill and show ${whyAndTrends.why.map(entry => entry.bigNumbers).join('/')} big numbers and no "yesterday", after ${whyAndTrends.days} days every price row has a trend, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); a settler’s home showed the "power short" disc before the town had power (${transformer.before.homes} homes short) and an alert said “${transformer.before.alert}”, a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after the town’s share of power was ${Math.round(transformer.after.share * 100)}%; a town water works drafted beside the river billed $8,000, was built for the town and its card said so, and the treasury’s lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and ${power.hovered.chips.length} grid chips, and hovering over grid ${power.spot.grid + 1} showed its dial (“${power.hovered.chips[0] ? power.hovered.chips[0].text : ''}”, using ${power.hovered.using.join(' of ')} kW, as gridReport says), and the Water overlay its dial in litres an hour; a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; on Riverside ${riversideBadges.discs} status discs were drawn, and ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore the causes the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

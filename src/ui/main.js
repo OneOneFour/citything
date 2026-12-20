@@ -11,7 +11,7 @@
 // times a second.
 
 import {
-  STARTING_TOWNS, SETTINGS, actions, advanceStreet, buildRoad, createTown, gridOfTile, households, loadTown,
+  STARTING_TOWNS, SETTINGS, actions, advanceStreet, buildRoad, createTown, gridOfTile, gridReport, households, loadTown,
   reviewsLeftInRound, paintZone, roundFinished, runEconomyOnly, runReviews, runRound, saveTown, streetDayOf, streetOf,
   trucksToday, zoneAt,
 } from '../engine/index.js';
@@ -19,7 +19,7 @@ import { createSyntheticTown } from '../engine/synthetic-town.js';
 import { app, readColors, streetsRunning } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
-  anchorRect, cameraVersion, drawMap, drawnBadges, drawnCivic, drawnPeople, drawnPylons, drawnTrucks, frameVillage,
+  anchorRect, cameraVersion, drawMap, drawnActivity, drawnChips, drawnStatus, drawnCivic, drawnPeople, drawnPylons, drawnTrucks, frameVillage,
   initMap, isFramed, panToNode, resetMapView, showPlace, shownPlace, tileClientPoint, updateMap, zoomBy,
 } from './map.js';
 import { drawGraph, graphAnchorRect, graphVersion, initGraph, resetGraph, spawnGraphGood, updateGraph } from './graph.js';
@@ -38,6 +38,8 @@ import { initTreasuryPanel, renderTreasuryPanel } from './treasury-panel.js';
 import { chooseOverlay, initOverlays, overlayGridShown, refreshOverlay } from './overlays.js';
 import { initWantsPanel, renderWantsPanel } from './wants-panel.js';
 import { cutOffBuildings, initAlerts, renderAlerts, showNotice } from './alerts.js';
+import { refreshStatus, renderStatusLegend } from './status-view.js';
+import { entryOf, gridFigures } from './grid-report.js';
 import {
   autosaveNow, autosaveSettled, checkAutosave, continueSavedTown, initSaving, saveFileName, townStarted,
 } from './saving.js';
@@ -244,6 +246,20 @@ function skipStreet(minutes) {
 }
 
 /**
+ * A grid's figures as its dial shows them (grid-report.js gridFigures), for the smoke test and the console.
+ *
+ * @param {string} key - a grid's key ('g0', … or 'water')
+ * @returns {object|null} the figures, or null for no such grid
+ */
+function gridFiguresOf(key) {
+  const entry = entryOf(gridReport(app.town), key);
+  if (!entry) {
+    return null;
+  }
+  return gridFigures(app.town, entry);
+}
+
+/**
  * What the card sits next to: the selected node on the map or the graph, whichever is showing.
  *
  * @param {object} node - the selected node
@@ -322,6 +338,8 @@ function onViewChange() {
  */
 function refreshPanels() {
   const town = app.town;
+  refreshStatus();
+  renderStatusLegend();
   renderStats();
   renderLog();
   updateButtons();
@@ -542,19 +560,22 @@ function start() {
   // zoneAt(app.town.map, x, y) reads a tile's zone; paintZone(app.town.map, x, y, w, h, zone) paints a rectangle at once;
   // buildRoad(app.town, x, y) lays one road tile at once, free, without build mode; constructionSites() lists the
   // buildings showing as building sites now)
-  // (stage 3c: drawnBadges() lists the problem badges drawn in the last frame, drawnCivic() the transformers drawn)
+  // (stage 3f: drawnStatus() lists the status discs drawn in the last frame and drawnActivity() the activity bars;
+  // stage 3c: drawnCivic() the transformers drawn)
   // (stage 3d: drawnPylons() lists the pylons drawn in the last frame; overlayGridShown() says which grid the Power
   // overlay's key reports on, and whether it is the one under the pointer; gridOfTile(app.town, x, y) is a tile's
   // power grid, −1 for none)
+  // (stage 3f: drawnChips() lists the Power overlay's grid chips; gridFiguresOf(key) is a grid's figures in kW or L/h,
+  // as its dial shows them)
   // (new games and saving: newGame(key) starts one at once; chooseOverlay(kind); cutOffBuildings(); saveTown and
   // loadTown; autosaveNow() and autosaveSettled() write the automatic save and wait for it; continued is the town
   // continued from it on page load)
   window.tinyTown = {
     app, anchorRect, selectNode, setSpeed, runReviews, runRound, roundFinished, reviewsLeftInRound, actions, skipStreet,
-    drawnPeople, drawnTrucks, drawnBadges, drawnCivic, drawnPylons, overlayGridShown, gridOfTile, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft,
+    drawnPeople, drawnTrucks, drawnStatus, drawnActivity, drawnCivic, drawnPylons, overlayGridShown, gridOfTile, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft,
     currentBill, undo, redo,
     tileClientPoint, zoneAt, paintZone: paintZoneFromConsole, buildRoad, constructionSites, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
-    autosaveSettled, continued, zoneGhost, showPlace, shownPlace,
+    autosaveSettled, continued, zoneGhost, showPlace, shownPlace, drawnChips, gridFiguresOf,
   };
   openFirstTown().then(function () {
     requestAnimationFrame(function (time) {

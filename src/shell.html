@@ -100,6 +100,11 @@ input[type=range]{accent-color:var(--ink);width:110px}
 .stat b{font:400 1.35rem/1.05 var(--hand);color:var(--ink);font-variant-numeric:tabular-nums}
 .stat span{font-size:.72rem;color:var(--muted);white-space:nowrap}
 .stat.alarm b{color:var(--bad)}
+.stat b.good{color:var(--good)} .stat b.warn{color:var(--warn)} .stat b.bad{color:var(--bad)}
+.chips{display:flex;gap:6px;align-items:center;flex:none}
+.chip{display:inline-flex;align-items:center;gap:5px;font:600 .8rem/1 var(--body);color:var(--text);background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:5px 10px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.chip.warn{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,var(--panel));color:var(--text)}
+.chip.bad{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 14%,var(--panel));color:var(--bad)}
 button.stat{border:0;background:none;padding:0;border-radius:6px;text-align:left;color:inherit;font:inherit}
 button.stat:hover b{text-decoration:underline;text-underline-offset:3px}
 
@@ -147,10 +152,9 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .map-legend .lk{display:inline-flex;align-items:center;gap:4px}
 .map-legend .ln{display:inline-block;width:16px;height:0;border-top:2px solid}
 .map-legend .pd{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--pc);margin-left:4px}
-.map-legend .mb{position:relative;display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;border:1.5px solid var(--bad);background:var(--panel);font-size:8px;line-height:1;margin-left:4px}
-.map-legend .mb:first-child{margin-left:0}
-.map-legend .mb.w{border-color:var(--warn)}
-.map-legend .mb.x::after{content:"";position:absolute;left:50%;top:50%;width:11px;height:1.6px;background:var(--bad);transform:translate(-50%,-50%) rotate(45deg)}
+.map-legend .lk-group{display:contents}
+.map-legend .mb{display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;background:var(--bad);border:1.5px solid var(--panel);font-size:9px;line-height:1}
+.map-legend .mb.warn{background:var(--warn)} .map-legend .mb.good{background:var(--good)}
 .map-legend .py{display:inline-block;width:10px;height:12px;margin-right:3px;vertical-align:-.15em;stroke:var(--map-pylon);stroke-width:1.6;fill:none;stroke-linecap:round}
 .map-legend .vk{display:inline-block;width:12px;height:8px;border-radius:2px;background:var(--pc);margin-right:4px;vertical-align:-.05em}
 .map-top{position:absolute;left:10px;right:10px;top:8px;display:flex;align-items:flex-start;gap:10px;z-index:3;pointer-events:none}
@@ -195,7 +199,41 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .overlay-key .grid-report li{display:block;padding:1px 0 1px 8px;border-left:3px solid var(--line);margin:2px 0}
 .overlay-key .grid-report li.warn{border-left-color:var(--warn)}
 .overlay-key .grid-report li.bad{border-left-color:var(--bad)}
-.overlay-key .grid-report .gr-help{color:var(--text);border-left:3px solid var(--tone,var(--line));padding-left:6px}
+.overlay-key .grid-report .gr-help{color:var(--text);border-left:3px solid var(--line);padding-left:6px}
+.overlay-key .grid-report .gr-help.bad{border-left-color:var(--bad)} .overlay-key .grid-report .gr-help.warn{border-left-color:var(--warn)}
+/* stage 3f: the Power and Water overlays' dial (grid-report.js), its headline and sources */
+.overlay-key .gr-dial{display:flex;align-items:center;gap:12px;margin:4px 0}
+.overlay-key .dial{width:140px;height:auto;flex:none}
+.overlay-key .gr-num{display:flex;flex-direction:column;margin:2px 0}
+.overlay-key .gr-num b{font:400 1.45rem/1.05 var(--hand);color:var(--ink)}
+.overlay-key .gr-num.good b{color:var(--good)} .overlay-key .gr-num.bad b{color:var(--bad)}
+.overlay-key .gr-num small{font-size:.74rem;color:var(--muted)}
+.overlay-key .gr-bands{display:flex;flex-wrap:wrap;gap:2px 12px;color:var(--muted)}
+.overlay-key .gr-bands span{display:inline-flex;align-items:center;gap:5px}
+.overlay-key .gr-bands i{display:inline-block;width:11px;height:11px;border-radius:3px}
+.overlay-key .gr-bands i.nd{width:12px;height:3px;border-radius:1px;background:var(--ink)}
+.overlay-key .grid-report .gr-sources li{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.overlay-key .grid-report .gr-sources li b{margin-left:auto;font-variant-numeric:tabular-nums}
+.overlay-key .grid-report .gr-sources li small{color:var(--muted)}
+.overlay-key .ok-bands{margin-bottom:2px}
+.overlay-key .ring{width:16px;height:16px;flex:none}
+.overlay-key .grid-list .bad{color:var(--bad)}
+/* stage 3f: what holds a building back (status-view.js): the card's pill and its other causes */
+.pill{--tone:var(--line);display:flex;align-items:center;gap:8px;margin:8px 0 6px;padding:5px 12px 5px 5px;border-radius:999px;font-weight:700;font-size:.92rem;line-height:1.3;border:1.5px solid var(--tone);background:color-mix(in srgb,var(--tone) 12%,var(--panel));color:var(--text)}
+.pill.good{--tone:var(--good)} .pill.warn{--tone:var(--warn)} .pill.bad{--tone:var(--bad)}
+.pill .pi{flex:none;display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--tone);color:var(--panel);font-size:14px;line-height:1}
+.causes{list-style:none;margin:4px 0 8px;padding:0}
+.causes li{border-left:3px solid var(--line);padding:2px 0 2px 8px;margin:3px 0;font-size:.86rem;line-height:1.35}
+.causes li.bad{border-left-color:var(--bad)} .causes li.warn{border-left-color:var(--warn)} .causes li.good{border-left-color:var(--good)}
+/* the business Overview's now strip and bars (inspector.js) */
+.tiles.now{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.tiles.now .tile{background:var(--paper);border-radius:10px;padding:7px 10px}
+.tiles.now .tile b{font-size:1.55rem}
+.tile.muted b{color:var(--muted)} .tile.warn b{color:var(--warn)}
+.bars{margin:4px 0 8px}
+.bars-title{margin:0 0 2px;font-size:.8rem;font-weight:700;color:var(--text)}
+.bars svg{display:block;width:100%;height:auto;max-height:120px}
+.bars .bv{font:700 11px var(--body);fill:var(--text)} .bars .bl{font:400 10px var(--body);fill:var(--muted)}
 .alerts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;align-items:flex-start;gap:3px;max-width:100%}
 .alerts li{pointer-events:auto;max-width:100%;display:flex}
 .alerts button[data-alert]:not([data-alert="dismiss"]){display:block;max-width:100%;font-size:.8rem;text-align:left;padding:2px 9px;color:var(--text);background:color-mix(in srgb,var(--panel) 94%,transparent);border:1px solid var(--line);border-left:4px solid var(--tone);border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -214,6 +252,9 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .wants .wi{font-size:1.1rem}
 .wants .why{margin:2px 0 0;font-size:.84rem}
 .wants .facts{margin:2px 0 0}
+.wants.attention .wl{font-size:.86rem;align-items:flex-start}
+.wants.attention .wl span:not(.wi){flex:1}
+.wants.attention button{flex:none}
 .noland{margin:4px 0 0;padding:4px 8px;font-size:.82rem;color:var(--text);border-left:4px solid var(--zc);background:color-mix(in srgb,var(--zc) 14%,transparent);border-radius:0 6px 6px 0}
 .noland p{margin:0;font-weight:700}
 .noland .zs{display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--zc);margin-right:5px;vertical-align:-1px}
@@ -555,13 +596,15 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     <div class="time" title="The day and the time on the clock. There is one kind of day: every amount in the town (a wage, a rent, a meal) is per day. Every 6 hours every business, home and household takes stock: four times a day."><b id="s-time">Day 1 · 06:00</b><span id="s-time-note">on the streets</span></div>
   </div>
   <div class="stats" aria-label="The town today">
-    <div class="stat"><b id="s-pop">0</b><span>Households</span></div>
-    <div class="stat"><b id="s-people">0</b><span>People</span></div>
-    <div class="stat"><b id="s-unemp">0</b><span>Out of work</span></div>
-    <button class="stat" id="s-fund-box" title="The town's own money. Opens the treasury."><b id="s-fund">$0</b><span>Town fund</span></button>
-    <div class="stat"><b id="s-money">$0</b><span>Money in town</span></div>
-    <div class="stat"><b id="s-net">$0</b><span>Net from outside, a day</span></div>
-    <div class="stat"><b id="s-wb">0%</b><span>Average wellbeing</span></div>
+    <div class="stat"><b id="s-people">0</b><span>people</span></div>
+    <div class="stat" title="People without a job, of everyone of working age"><b id="s-unemp">0%</b><span>out of work</span></div>
+    <div class="stat" title="The average wage of the people in work"><b id="s-wage">—</b><span>average wage a day</span></div>
+    <div class="stat" title="Everyone's average happiness, out of 100: their needs met, and how their days feel"><b id="s-happy">0</b><span>happiness</span></div>
+    <button class="stat" id="s-fund-box" title="The town's own money. Opens the treasury."><b id="s-fund">$0</b><span>town fund</span></button>
+    <div class="chips">
+      <button class="chip" id="s-power" data-chip="power" title="Power in use against what can be supplied, over every grid. Shows the Power overlay."><span aria-hidden="true">⚡</span><span id="s-power-text">0 kW</span></button>
+      <button class="chip" id="s-water" data-chip="water" title="Water in use, litres an hour. Shows the Water overlay."><span aria-hidden="true">💧</span><span id="s-water-text">0 L/h</span></button>
+    </div>
     <div class="stat alarm" id="s-check-box" hidden><b id="s-check">error</b><span>Money check failed</span></div>
   </div>
 </header>
@@ -713,7 +756,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           <span class="lk">walking: <span class="pd" style="--pc:var(--person-towork)"></span>to work <span class="pd" style="--pc:var(--person-lunch)"></span>to eat <span class="pd" style="--pc:var(--person-shopping)"></span>to shop <span class="pd" style="--pc:var(--person-walking)"></span>home</span>
           <span class="lk"><span class="vk" style="--pc:var(--c-supplies)"></span>truck</span>
           <span class="lk"><svg class="py" viewBox="0 0 10 12" aria-hidden="true"><path d="M5 1 2 11M5 1 8 11M1 4H9M2.5 7.5H7.5"/></svg>pylon</span>
-          <span class="lk"><span class="mb x">⚡</span>no power <span class="mb x">💧</span>no water <span class="mb w">💼</span>out of work 2+ days <span class="mb">⚠️</span>losing money or no staff</span>
+          <span id="status-legend" class="lk-group"></span>
         </div>
       </div>
       <div id="view-graph" class="view-graph" role="tabpanel" aria-labelledby="tab-graph" hidden>
@@ -737,6 +780,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
 
   <section id="view-town" class="page" role="tabpanel" aria-labelledby="tab-town" hidden><div class="page-inner">
     <h2>Town</h2>
+    <div id="town-figures"></div>
     <div class="twocol">
       <div><h4>Recent days</h4><canvas id="chart"></canvas></div>
       <div><h4>Town news</h4><ul id="log"></ul></div>

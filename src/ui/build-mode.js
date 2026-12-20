@@ -36,6 +36,7 @@ import { app } from './state.js';
 import { closeFlyout, onFlyout } from './controls.js';
 import { setMapTool } from './map.js';
 import { money, plural, priceText } from './format.js';
+import { ratePerHour, rateText, unitPriceText } from './grid-report.js';
 import { setHtml } from './panels.js';
 
 // how many names a consequence lists before "and N more"
@@ -1018,21 +1019,22 @@ function draftedTiers() {
 }
 
 /**
- * What a transformer tier brings, in plain words: "brings up to 100 power a day; no staff needed", or "brings up to
- * 300 power a day; needs 1 operator (a town job paid from the fund)".
+ * What a transformer tier brings, in plain words: "brings up to 4.2 kW; no staff needed", or "brings up to 12.5 kW;
+ * needs 1 operator (a town job paid from the fund)".
  *
  * @param {{capacity: number, jobs: number}} tier - the tier
  * @returns {string} the text
  */
 function tierText(tier) {
+  const most = rateText('power', ratePerHour('power', tier.capacity));
   if (!tier.jobs) {
-    return `brings up to ${tier.capacity} power a day; no staff needed`;
+    return `brings up to ${most}; no staff needed`;
   }
   let operators = `${tier.jobs} operators (town jobs paid from the fund)`;
   if (tier.jobs === 1) {
     operators = '1 operator (a town job paid from the fund)';
   }
-  return `brings up to ${tier.capacity} power a day; needs ${operators}`;
+  return `brings up to ${most}; needs ${operators}`;
 }
 
 /**
@@ -1067,9 +1069,9 @@ function townWaterText() {
   const line = BUSINESS_TYPES.townWater.lines[0];
   let price = 'starts at its cost price';
   if (townWaterWorks(app.town).length && townWaterPrice(app.town) !== null) {
-    price = `charges the town’s price, ${priceText(townWaterPrice(app.town))} a unit`;
+    price = `charges the town’s price, ${unitPriceText('water', townWaterPrice(app.town))}`;
   }
-  return `the town owns it; up to ${line.maxOutput} water a day with ${line.maxCrew} operators; you set its price (it ${price}); its profit goes to the fund, which covers its losses`;
+  return `the town owns it; up to ${rateText('water', ratePerHour('water', line.maxOutput))} with ${line.maxCrew} operators; you set its price (it ${price}); its profit goes to the fund, which covers its losses`;
 }
 
 /**

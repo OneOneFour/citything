@@ -3,22 +3,25 @@
 // numbers, with how many buildings fall in each band:
 //   zones        every zoned tile tinted its zone's colour (map.js drawZoneTints), and zoned land no building of its zone
 //                could use hatched red (zone-hatch.js), with its count in the key
-//   wellbeing    each home by its households' average wellbeing (household.wb), in the bands the cards' faces use
+//   happiness    each home by its households' average happiness (household.wb, the engine's wellbeing), in the bands the
+//                cards' faces use
 //   out of work  each home by the share of its people without a job
 //   rent         each rented home by its rent a day (home.price), against the town's middle rent
 //   shop prices  each shop (a business on commercial land) by its price against the usual price for the same good,
 //                quality and cuisine: the middle price of every shop in town selling it (a shop that is the only one
 //                selling what it sells has a band of its own)
-//   power        (stage 3d) each power grid's land tinted in its own colour (map.js drawGridTints), buildings that went
-//                without power at their last check-in marked red; the key lists the grids and the water network, and
-//                shows one's full report (grid-report.js): the one under the pointer, else the one clicked (on the map
-//                or in the list), else the grid with the most buildings
+//   power        (stage 3d; reworked in 3f) each building tinted by its own share of the power it asked for since
+//                yesterday (engine servedShare): green from status.okShare, amber down to status.amberShareFrom, red
+//                below; each power grid outlined thinly in its own colour with a name chip on the map (map.js); the key
+//                lists the grids with a small ring each and shows one's dial in kW (grid-report.js): the one under the
+//                pointer, else the one clicked (on the map or in the list), else the grid with the most buildings
+//   water        (stage 3f) the same tints for water, and one dial in litres an hour for the town's one network
 // Buildings an overlay doesn't measure are faded, so the coloured ones stand out. The figures are worked out again
 // whenever the page refreshes its numbers (refreshOverlay), not every frame.
 
 import {
-  BUSINESS_TYPES, ZONE_LABELS, ZONE_NAMES, buildings, gridMap, gridOfTile, gridReport, linesOfKind, membersOf, productOf,
-  rentals, residences, residentsOf, zoneCounts,
+  BUSINESS_TYPES, SETTINGS, ZONE_LABELS, ZONE_NAMES, buildings, gridMap, gridOfTile, gridReport, linesOfKind, membersOf,
+  productOf, rentals, residences, residentsOf, servedShare, zoneCounts,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { percentText, priceText, shortNumber } from './format.js';
@@ -26,23 +29,23 @@ import { setHtml } from './panels.js';
 import { unusableCount } from './zone-hatch.js';
 import { selectById } from './selection.js';
 import {
-  coverText, entryOf, gridName, gridNumberOf, gridReportHtml, gridSwatch, largestPowerGrid, supplySummary,
+  entryOf, gridChip, gridName, gridNumberOf, gridReportHtml, gridSwatch, largestPowerGrid, ringSvg, supplySummary,
 } from './grid-report.js';
-import { wentWithout } from './problems.js';
 
 // the overlays, in the order of their buttons
 const OVERLAYS = [
   { key: 'none', label: 'None' },
   { key: 'zones', label: 'Zones' },
-  { key: 'wellbeing', label: 'Wellbeing' },
+  { key: 'happiness', label: 'Happiness' },
   { key: 'outOfWork', label: 'Out of work' },
   { key: 'rent', label: 'Rent' },
   { key: 'prices', label: 'Shop prices' },
   { key: 'power', label: 'Power' },
+  { key: 'water', label: 'Water' },
 ];
-// wellbeing bands: the cards' faces change at 75% (🙂) and 60% (😐)
-const WELLBEING_GOOD_FROM = 0.75;
-const WELLBEING_FAIR_FROM = 0.6;
+// happiness bands: the cards' faces change at 75% (🙂) and 60% (😐)
+const HAPPINESS_GOOD_FROM = 0.75;
+const HAPPINESS_FAIR_FROM = 0.6;
 // out of work: a home with more than this share of its people out of work is red
 const OUT_OF_WORK_HIGH_ABOVE = 1 / 3;
 // rent: a rent this far under or over the town's middle rent is cheap or dear
@@ -109,6 +112,12 @@ export function initOverlays() {
     });
   }
   element('#overlay-key').addEventListener('click', onKeyClick);
+  // the top bar's power and water chips show their overlay (stage 3f)
+  for (const chip of document.querySelectorAll('[data-chip]')) {
+    chip.addEventListener('click', function () {
+      chooseOverlay(chip.dataset.chip);
+    });
+  }
   chooseOverlay('none');
 }
 
@@ -152,6 +161,19 @@ export function chooseOverlay(kind) {
 }
 
 /**
+ * Shows the Power overlay with one grid's report in its key (a grid alert's or a want's Show me).
+ *
+ * @param {string} key - the grid's key
+ * @returns {void}
+ */
+export function showGrid(key) {
+  overlay.chosenKey = key;
+  overlay.hoverKey = null;
+  overlay.keyOpen = true;
+  chooseOverlay('power');
+}
+
+/**
  * The overlay showing.
  *
  * @returns {string} one of 'none', 'zones', 'wellbeing', 'outOfWork', 'rent', 'prices', 'power'
@@ -182,22 +204,40 @@ export function overlayMark(building) {
   }
   const mark = overlay.marks.get(building.id);
   if (!mark) {
-    if (overlay.kind === 'power') {
-      // the power overlay tints the land; only buildings that went without are marked
-      return null;
-    }
     return { faded: true };
   }
   return mark;
 }
 
 /**
- * Whether the overlay showing tints the power grids.
+ * Whether the overlay showing outlines the power grids.
  *
  * @returns {boolean} true for the power overlay
  */
 export function overlayShowsPower() {
   return overlay.kind === 'power';
+}
+
+/**
+ * The chips the power overlay puts on the map, one per power grid with buildings: its key, its text ("Grid 2 · 19 of
+ * 23 kW"), its tone and how full its ring is.
+ *
+ * @returns {Array<{key: string, number: number, text: string, tone: string, share: number}>} the chips
+ */
+export function overlayGridChips() {
+  if (overlay.kind !== 'power' || !app.town) {
+    return [];
+  }
+  const chips = [];
+  for (const entry of overlay.report) {
+    const number = gridNumberOf(entry.key);
+    if (entry.good !== 'power' || number < 0) {
+      continue;
+    }
+    const chip = gridChip(app.town, entry);
+    chips.push({ key: entry.key, number, text: chip.text, tone: chip.tone, share: chip.share });
+  }
+  return chips;
 }
 
 /**
@@ -319,8 +359,7 @@ export function overlayHoverText(tile) {
   if (!entry) {
     return 'Pylons only: no buildings on this grid yet';
   }
-  const name = gridName(app.town, entry);
-  return `${name.charAt(0).toUpperCase()}${name.slice(1)}: ${supplySummary(entry)}`;
+  return `${gridName(app.town, entry)}: ${supplySummary(app.town, entry)}`;
 }
 
 /**
@@ -343,8 +382,8 @@ export function refreshOverlay() {
   overlay.title = '';
   overlay.note = '';
   if (app.town) {
-    if (overlay.kind === 'wellbeing') {
-      measureWellbeing();
+    if (overlay.kind === 'happiness') {
+      measureHappiness();
     } else if (overlay.kind === 'outOfWork') {
       measureOutOfWork();
     } else if (overlay.kind === 'rent') {
@@ -353,8 +392,8 @@ export function refreshOverlay() {
       measurePrices();
     } else if (overlay.kind === 'zones') {
       describeZones();
-    } else if (overlay.kind === 'power') {
-      measurePower();
+    } else if (overlay.kind === 'power' || overlay.kind === 'water') {
+      measureUtility(overlay.kind);
     }
   }
   renderKey();
@@ -391,16 +430,16 @@ function mark(building, bandIndex, label) {
 }
 
 /**
- * Wellbeing: each home by its households' average wellbeing.
+ * Happiness: each home by its households' average happiness (the engine's wellbeing).
  *
  * @returns {void}
  */
-function measureWellbeing() {
-  overlay.title = 'Wellbeing: each home by its households’ average';
+function measureHappiness() {
+  overlay.title = 'Happiness: each home by its households’ average';
   overlay.bands = [
-    band(`${percentText(WELLBEING_GOOD_FROM)} and over`, 'good'),
-    band(`${percentText(WELLBEING_FAIR_FROM)} to ${percentText(WELLBEING_GOOD_FROM)}`, 'warn'),
-    band(`under ${percentText(WELLBEING_FAIR_FROM)}`, 'bad'),
+    band(`${percentText(HAPPINESS_GOOD_FROM)} and over`, 'good'),
+    band(`${percentText(HAPPINESS_FAIR_FROM)} to ${percentText(HAPPINESS_GOOD_FROM)}`, 'warn'),
+    band(`under ${percentText(HAPPINESS_FAIR_FROM)}`, 'bad'),
   ];
   for (const home of residences(app.town)) {
     const living = residentsOf(app.town, home);
@@ -413,9 +452,9 @@ function measureWellbeing() {
     }
     const average = total / living.length;
     let bandIndex = 2;
-    if (average >= WELLBEING_GOOD_FROM) {
+    if (average >= HAPPINESS_GOOD_FROM) {
       bandIndex = 0;
-    } else if (average >= WELLBEING_FAIR_FROM) {
+    } else if (average >= HAPPINESS_FAIR_FROM) {
       bandIndex = 1;
     }
     mark(home, bandIndex, percentText(average));
@@ -619,66 +658,81 @@ function describeZones() {
 }
 
 /**
- * Power: each grid's land tinted (map.js), and each home or business that went without power at its last check-in
- * marked red.
+ * Power or water: each home and business by its own share of what it asked for since yesterday (engine servedShare):
+ * green from status.okShare, amber down to status.amberShareFrom, red below; those that asked for none are faded.
+ * Power also keeps the grids' report, for the key and the map's chips.
  *
+ * @param {string} good - 'power' or 'water'
  * @returns {void}
  */
-function measurePower() {
+function measureUtility(good) {
+  const status = SETTINGS.status;
   overlay.report = gridReport(app.town);
-  overlay.title = 'Power: each grid’s land in its own colour';
-  overlay.bands = [band('Went without power at its last check-in', 'bad')];
-  for (const building of buildings(app.town)) {
-    if (wentWithout(app.town, building, 'power')) {
-      mark(building, 0, 'no power');
-    }
+  let label = 'Power';
+  if (good === 'water') {
+    label = 'Water';
   }
-  overlay.note = `${coverText()} Hover over a grid or click it for its figures; lay pylons in Build to join grids.`;
+  overlay.title = `${label}: each building by what it got of what it asked for`;
+  overlay.bands = [
+    band('got it all', 'good'),
+    band('went short now and then', 'warn'),
+    band(`got under ${percentText(status.amberShareFrom)} of it`, 'bad'),
+  ];
+  for (const building of buildings(app.town)) {
+    const share = servedShare(app.town, building, good);
+    if (share === null) {
+      continue;
+    }
+    let bandIndex = 2;
+    if (share >= status.okShare) {
+      bandIndex = 0;
+    } else if (share >= status.amberShareFrom) {
+      bandIndex = 1;
+    }
+    mark(building, bandIndex, '');
+  }
 }
 
 /**
- * The power overlay's key: a row per power grid (its colour, its name and what it can supply), the water network, the
- * count of buildings that went without power, then the full report of the grid shown (shownGridKey).
+ * The power and water overlays' key: for power, a row per grid (its colour, a small ring, its chip's text) to choose
+ * from; then the shown grid's report (its dial in kW or litres an hour, and its sources); then the buildings' bands.
  *
  * @returns {string} the HTML
  */
-function powerKeyHtml() {
+function utilityKeyHtml() {
   const town = app.town;
-  const shown = shownGridKey();
-  const rows = [];
-  for (const entry of overlay.report) {
-    const number = gridNumberOf(entry.key);
-    let swatch = gridSwatch(number);
-    let name = gridName(town, entry);
-    if (entry.good === 'water') {
-      swatch = '<span class="sw" style="--sc:var(--map-water-edge);--sa:0.6"></span>';
-      name = 'water, the whole town';
-    } else if (number < 0) {
-      continue;
-    }
-    const label = name.charAt(0).toUpperCase() + name.slice(1);
-    const pressed = String(entry.key === shown);
-    rows.push(`<li><button data-grid="${entry.key}" aria-pressed="${pressed}">${swatch}${label}<span class="ct">${shortNumber(entry.supplyADay)}/${shortNumber(entry.mostADay)} a day</span></button></li>`);
-  }
-  const without = overlay.bands[0];
-  let counted = `${without.count} buildings`;
-  if (without.count === 1) {
-    counted = '1 building';
-  }
-  rows.push(`<li><span class="sw" style="--sc:var(--bad);--sa:${without.alpha}"></span>${without.label}<span class="ct">${counted}</span></li>`);
   let toggle = 'Hide figures';
   if (!overlay.keyOpen) {
     toggle = 'Show figures';
   }
   let html = `<div class="ok-head"><p class="ok-title">${overlay.title}</p><button class="ok-toggle" data-key-toggle aria-expanded="${overlay.keyOpen}">${toggle}</button></div>`;
+  html += '<ul class="ok-bands">';
+  for (const entry of overlay.bands) {
+    html += `<li><span class="sw" style="--sc:var(--${entry.token});--sa:${entry.alpha}"></span>${entry.label}<span class="ct">${entry.count}</span></li>`;
+  }
+  html += '</ul>';
   if (!overlay.keyOpen) {
     return html;
   }
-  html += `<ul class="grid-list">${rows.join('')}</ul>`;
+  let shown = 'water';
+  if (overlay.kind === 'power') {
+    shown = shownGridKey();
+    const rows = [];
+    for (const chip of overlayGridChips()) {
+      const pressed = String(chip.key === shown);
+      let toneClass = '';
+      if (chip.tone === 'bad') {
+        toneClass = ' class="bad"';
+      }
+      rows.push(`<li><button data-grid="${chip.key}" aria-pressed="${pressed}">${gridSwatch(chip.number)}${ringSvg(chip.share, chip.tone)}<span${toneClass}>${chip.text}</span></button></li>`);
+    }
+    if (rows.length > 1) {
+      html += `<ul class="grid-list">${rows.join('')}</ul>`;
+    }
+  }
   if (shown) {
     html += `<div class="grid-report">${gridReportHtml(town, overlay.report, shown)}</div>`;
   }
-  html += `<p class="ok-note">${overlay.note}</p>`;
   return html;
 }
 
@@ -700,9 +754,9 @@ function renderKey() {
   }
   key.hidden = false;
   legend.classList.add('covered');
-  key.classList.toggle('power', overlay.kind === 'power');
-  if (overlay.kind === 'power') {
-    setHtml(key, powerKeyHtml());
+  key.classList.toggle('power', overlay.kind === 'power' || overlay.kind === 'water');
+  if (overlay.kind === 'power' || overlay.kind === 'water') {
+    setHtml(key, utilityKeyHtml());
     return;
   }
   let html = `<p class="ok-title">${overlay.title}</p><ul>`;
