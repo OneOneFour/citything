@@ -6,6 +6,13 @@
 // In this stage a committed draft is built at once at fixed prices (settings.jsonc treasury), paid from the town fund:
 // a road tile to the outside world, a demolition to the building's owner (its value). Stage 6 replaces commitDraft
 // with construction jobs that take labour, materials and time; everything else here stays.
+//
+// BUYING BACK (stage 3j, owner 20 Dec 2026: "dezoning or DEMOLISHING a private residence means we have to buy it
+// back"). Demolishing a private building, or dezoning land it stands on, means the town buys it back at its value
+// (treasury.js buildingValue), paid to its owner or landlord (ownerIdOf), with its households rehoused or leaving as any
+// demolition does. The town's own buildings (a transformer, a town water works) cost nothing to take down. The bill lists
+// each buy-back, and groups what the Demolish tool takes up: "3 road tiles, 2 pylons, 1 pipe, Hill Farm (buy back
+// $3,000)".
 
 import { BUSINESS_TYPES, SETTINGS } from './core/config.js';
 import { pay } from './core/ledger.js';
@@ -14,7 +21,8 @@ import { demolishBusiness } from './economy/business.js';
 import { demolishHome } from './economy/homes.js';
 import { rehouseOrLeave } from './economy/households.js';
 import { TOWN_FUND_ID, buildingValue, townFund } from './economy/treasury.js';
-import { DRAFT_KINDS, applyRoadItem, checkDraft } from './world/draft.js';
+import { DRAFT_KINDS, applyRoadItem, buildingsDezonedBy, checkDraft, zoneTilesChanged } from './world/draft.js';
+import { ZONES } from './world/zones.js';
 import { addTransformer, checkGridSupply, removeTransformer, transformerTier, transformers } from './economy/grid.js';
 import { addTownWater, isTownOwned } from './economy/town-water.js';
 import { countRoadTiles } from './world/space.js';
@@ -57,14 +65,99 @@ export function estimateItem(town, item, transformersBefore) {
     return { cost: SETTINGS.water.pipeRemoveCost, upkeepPerDay: -SETTINGS.water.pipeUpkeepPerDay };
   }
   if (item.kind === 'demolish') {
-    const building = town.byId[item.buildingId];
-    // a building the town owns (a transformer, a town water works) costs it nothing to take down
-    if (building.kind === 'civic' || isTownOwned(building)) {
-      return { cost: 0, upkeepPerDay: 0 };
+    return { cost: buyBackOf(town.byId[item.buildingId]), upkeepPerDay: 0 };
+  }
+  if (item.kind === 'zone') {
+    return { cost: 0, upkeepPerDay: 0 };
+  }
+  if (item.kind === 'dezone') {
+    // empty zoned land costs nothing to dezone; a private building on it is bought back (estimateDraft counts only the
+    // buildings not already demolished earlier in the draft)
+    let cost = 0;
+    for (const id of buildingsDezonedBy(town, item)) {
+      cost += buyBackOf(town.byId[id]);
     }
-    return { cost: buildingValue(building), upkeepPerDay: 0 };
+    return { cost, upkeepPerDay: 0 };
   }
   throw new Error(`"${item.kind}" has no price`);
+}
+
+/**
+ * What the town pays to take a building down (stage 3j): a private building is bought back at its value, paid to its
+ * owner; a building the town owns (a transformer, a town water works) costs nothing.
+ *
+ * @param {object} building - a business, home or civic building
+ * @returns {number} $
+ */
+export function buyBackOf(building) {
+  if (building.kind === 'civic' || isTownOwned(building)) {
+    return 0;
+  }
+  return buildingValue(building);
+}
+
+/**
+ * What the Demolish tool's items in a draft come to, grouped (stage 3j): road tiles, pylons and pipes taken up, and the
+ * buildings demolished with each one's buy-back, in words: "3 road tiles, 2 pylons, 1 pipe, Hill Farm (buy back
+ * $3,000)". Items with a problem are left out.
+ *
+ * @param {Town} town - the simulation state
+ * @param {{items: Array<object>}} draft - the draft
+ * @param {Array<string|null>} problems - each item's problem (checkDraft)
+ * @returns {{roadTiles: number, pylons: number, pipes: number, buildings: Array<{id: string, name: string,
+ *   buyBack: number}>, text: string}} the counts, the buildings and the words ('' when it takes nothing down)
+ */
+function demolitionGroup(town, draft, problems) {
+  const group = { roadTiles: 0, pylons: 0, pipes: 0, buildings: [], text: '' };
+  draft.items.forEach(function (item, index) {
+    if (problems[index]) {
+      return;
+    }
+    if (item.kind === 'removeRoad') {
+      group.roadTiles++;
+    } else if (item.kind === 'removePylon') {
+      group.pylons++;
+    } else if (item.kind === 'removePipe') {
+      group.pipes++;
+    } else if (item.kind === 'demolish') {
+      const building = town.byId[item.buildingId];
+      group.buildings.push({ id: building.id, name: building.name, buyBack: buyBackOf(building) });
+    }
+  });
+  const parts = [];
+  if (group.roadTiles) {
+    parts.push(countedWords(group.roadTiles, 'road tile', 'road tiles'));
+  }
+  if (group.pylons) {
+    parts.push(countedWords(group.pylons, 'pylon', 'pylons'));
+  }
+  if (group.pipes) {
+    parts.push(countedWords(group.pipes, 'pipe', 'pipes'));
+  }
+  for (const building of group.buildings) {
+    if (building.buyBack > 0) {
+      parts.push(`${building.name} (buy back $${Math.round(building.buyBack).toLocaleString('en-US')})`);
+    } else {
+      parts.push(`${building.name} (the town's own: free)`);
+    }
+  }
+  group.text = parts.join(', ');
+  return group;
+}
+
+/**
+ * A count with its word: "1 pylon", "3 pylons".
+ *
+ * @param {number} count - how many
+ * @param {string} one - the word for one
+ * @param {string} many - the word for more
+ * @returns {string} the words
+ */
+function countedWords(count, one, many) {
+  if (count === 1) {
+    return `1 ${one}`;
+  }
+  return `${count} ${many}`;
 }
 
 /**
@@ -74,29 +167,47 @@ export function estimateItem(town, item, transformersBefore) {
  *
  * @param {Town} town - the simulation state
  * @param {{items: Array<object>}} draft - the draft
- * @returns {object} the bill: {rows: [{kind, label, count, cost}], total, upkeepBefore, upkeepAfter, fundNow,
- *   fundAfter, problems (one per item, null for none), problemCount, consequences: {cutOff, demolished (names),
- *   households, jobs, zonedWithoutRoad, claimsCut: [{id, name, tiles, claimed, outputDrop, text}]}, canCommit, whyNot}
+ * @returns {object} the bill: {rows: [{kind, label, count, tiles, cost}], total, upkeepBefore, upkeepAfter, fundNow,
+ *   fundAfter, problems (one per item, null for none), problemCount, demolishedBy (the building ids each item
+ *   demolishes), demolition (demolitionGroup), consequences: {cutOff, demolished (names), households, jobs,
+ *   zonedWithoutRoad, claimsCut: [{id, name, tiles, claimed, outputDrop, text}], buyBacks: [{id, name, amount, by}]},
+ *   canCommit, whyNot}
  */
 export function estimateDraft(town, draft) {
   const checked = checkDraft(town, draft);
   const rowsByKind = {};
+  const buyBacks = [];
   let total = 0;
   let problemCount = 0;
   let transformersBefore = 0;
+  // zone rectangles count the tiles they change, on the map as the items before them leave it
+  const zoneTiles = zoneTilesByItem(town, draft, checked.problems);
   draft.items.forEach(function (item, index) {
     if (checked.problems[index]) {
       problemCount++;
       return;
     }
-    const price = estimateItem(town, item, transformersBefore);
+    let price = estimateItem(town, item, transformersBefore);
     if (item.kind === 'transformer') {
       transformersBefore++;
     }
+    if (item.kind === 'dezone') {
+      // only the buildings this item demolishes (not one an earlier item already takes down)
+      let cost = 0;
+      for (const id of checked.demolishedBy[index]) {
+        cost += buyBackOf(town.byId[id]);
+      }
+      price = { cost, upkeepPerDay: 0 };
+    }
+    for (const id of checked.demolishedBy[index]) {
+      const building = town.byId[id];
+      buyBacks.push({ id, name: building.name, amount: buyBackOf(building), by: item.kind });
+    }
     if (!rowsByKind[item.kind]) {
-      rowsByKind[item.kind] = { kind: item.kind, label: DRAFT_KINDS[item.kind].label, count: 0, cost: 0 };
+      rowsByKind[item.kind] = { kind: item.kind, label: DRAFT_KINDS[item.kind].label, count: 0, tiles: 0, cost: 0 };
     }
     rowsByKind[item.kind].count++;
+    rowsByKind[item.kind].tiles += zoneTiles[index];
     rowsByKind[item.kind].cost += price.cost;
     total += price.cost;
   });
@@ -135,6 +246,8 @@ export function estimateDraft(town, draft) {
         text: `cuts ${cut.tiles} ${cut.tiles === 1 ? 'tile' : 'tiles'} from ${business.name} (output −${Math.round(outputDrop * 100)}%)`,
       };
     }),
+    // what the town pays to buy back the private buildings it demolishes or dezones (stage 3j)
+    buyBacks,
   };
 
   let whyNot = null;
@@ -149,8 +262,43 @@ export function estimateDraft(town, draft) {
   }
   return {
     rows: Object.values(rowsByKind), total, upkeepBefore, upkeepAfter, fundNow, fundAfter: fundNow - total,
-    problems: checked.problems, problemCount, consequences, canCommit: whyNot === null, whyNot,
+    problems: checked.problems, problemCount, demolishedBy: checked.demolishedBy,
+    demolition: demolitionGroup(town, draft, checked.problems), consequences, canCommit: whyNot === null, whyNot,
   };
+}
+
+/**
+ * How many tiles each zone or dezone item changes, in the draft's order, on the map as the items before it leave it (0
+ * for other items and items with a problem).
+ *
+ * @param {Town} town - the simulation state
+ * @param {{items: Array<object>}} draft - the draft
+ * @param {Array<string|null>} problems - each item's problem (checkDraft)
+ * @returns {Array<number>} tiles, one per item
+ */
+function zoneTilesByItem(town, draft, problems) {
+  const counts = draft.items.map(() => 0);
+  if (!draft.items.some(item => item.kind === 'zone' || item.kind === 'dezone')) {
+    return counts;
+  }
+  const zones = town.map.zones.slice();
+  const map = { width: town.map.width, height: town.map.height, zones };
+  draft.items.forEach(function (item, index) {
+    if (problems[index] || (item.kind !== 'zone' && item.kind !== 'dezone')) {
+      return;
+    }
+    let code = ZONES.none;
+    if (item.kind === 'zone') {
+      code = ZONES[item.zone];
+    }
+    counts[index] = zoneTilesChanged(map, item, code);
+    for (let y = Math.max(0, item.y); y < Math.min(map.height, item.y + item.h); y++) {
+      for (let x = Math.max(0, item.x); x < Math.min(map.width, item.x + item.w); x++) {
+        zones[y * map.width + x] = code;
+      }
+    }
+  });
+  return counts;
 }
 
 /**
@@ -167,15 +315,17 @@ export function commitDraft(town, draft) {
   if (!bill.canCommit) {
     return { ok: false, why: bill.whyNot, bill };
   }
-  for (const item of draft.items) {
+  draft.items.forEach(function (item, index) {
     // (the transformers already built count, so the next one is the next tier)
     const price = estimateItem(town, item, 0);
     if (item.kind === 'demolish') {
-      const building = town.byId[item.buildingId];
-      if (price.cost > 0) {
-        pay(town, TOWN_FUND_ID, ownerIdOf(town, building), price.cost, 'demolition');
+      buyBackAndDemolish(town, town.byId[item.buildingId], `${town.byId[item.buildingId].name} was demolished by the town`);
+    } else if (item.kind === 'dezone') {
+      // the private buildings on the land are bought back and demolished first, then the zone comes off
+      for (const id of bill.demolishedBy[index]) {
+        buyBackAndDemolish(town, town.byId[id], `${town.byId[id].name} was bought back and demolished: its land was dezoned`);
       }
-      demolishBuilding(town, building.id, `${building.name} was demolished by the town`);
+      applyRoadItem(town, item);
     } else if (item.kind === 'transformer') {
       pay(town, TOWN_FUND_ID, 'world', price.cost, 'transformer');
       addTransformer(town, item.x, item.y);
@@ -192,7 +342,7 @@ export function commitDraft(town, draft) {
       }
       applyRoadItem(town, item);
     }
-  }
+  });
   checkGridSupply(town);
   const parts = bill.rows.map(row => `${row.label.toLowerCase()} ×${row.count}`);
   decide(town, townFund(town), `Built ${parts.join(', ')} for $${Math.round(bill.total)}`);
@@ -200,6 +350,22 @@ export function commitDraft(town, draft) {
     log(town, `${name} is cut off from the road: nobody can get there and nothing is delivered.`, 'bad');
   }
   return { ok: true, why: null, bill };
+}
+
+/**
+ * The town buys a building back (buyBackOf: its value, to its owner; nothing for its own) and demolishes it.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} building - the building
+ * @param {string} why - what happened, in plain words
+ * @returns {void}
+ */
+function buyBackAndDemolish(town, building, why) {
+  const buyBack = buyBackOf(building);
+  if (buyBack > 0) {
+    pay(town, TOWN_FUND_ID, ownerIdOf(town, building), buyBack, 'buying back');
+  }
+  demolishBuilding(town, building.id, why);
 }
 
 /**

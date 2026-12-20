@@ -146,10 +146,141 @@ function checkOrderAndProblems() {
   check(!empty.canCommit && /empty/.test(empty.whyNot), 'an empty draft can\'t be committed');
 }
 
+/**
+ * Rule (stage 3j: zones joined build mode): a zone rectangle is a draft item like any other: free, nothing changes
+ * until it is committed, then the land is that zone; painting land that is all that zone already is a problem.
+ *
+ * @returns {void}
+ */
+function checkZoneItems() {
+  const town = C.createTown(5, 'empty');
+  const draft = C.newDraft();
+  draft.items.push({ kind: 'zone', x: 41, y: 47, w: 10, h: 4, zone: 'residential' });
+  const bill = C.estimateDraft(town, draft);
+  check(bill.canCommit && bill.total === 0, `painting a zone is free (got $${bill.total}, ${bill.whyNot})`);
+  check(bill.rows.length === 1 && bill.rows[0].tiles === 40, `the bill counts the 40 tiles zoned (got ${bill.rows[0] && bill.rows[0].tiles})`);
+  check(C.zoneAt(town.map, 41, 47) === 'none', 'nothing is zoned until the draft is built');
+  check(C.commitDraft(town, draft).ok, 'the zone draft is built');
+  check(C.zoneAt(town.map, 41, 47) === 'residential' && C.zoneAt(town.map, 50, 50) === 'residential', 'then the land is residential');
+  const again = C.newDraft();
+  again.items.push({ kind: 'zone', x: 41, y: 47, w: 10, h: 4, zone: 'residential' });
+  check(/already/.test(C.estimateDraft(town, again).problems[0] || ''), 'painting land already that zone is a problem');
+}
+
+/**
+ * Rule (stage 3j): dezoning empty zoned land costs nothing and frees it; dezoning land under a private building buys
+ * it back at its value, paid to its owner, and demolishes it, its households rehoused or leaving; claimed land there
+ * is let go, and the bill says how much; money is conserved.
+ *
+ * @returns {void}
+ */
+function checkDezoneBuysBack() {
+  const town = C.createTown(5, 'riverside');
+  C.runRounds(town, 2);
+  // empty zoned land: find a zoned tile with nothing on it and nobody's claim
+  let empty = null;
+  for (let index = 0; index < town.map.zones.length && !empty; index++) {
+    if (town.map.zones[index] !== 0 && town.map.buildingIds[index] === null && town.map.claims[index] === null &&
+      town.map.tiles[index] === C.TILES.land) {
+      empty = { x: index % town.map.width, y: Math.floor(index / town.map.width) };
+    }
+  }
+  check(empty !== null, 'set-up: Riverside has an empty zoned tile');
+  const free = C.newDraft();
+  free.items.push({ kind: 'dezone', x: empty.x, y: empty.y, w: 1, h: 1 });
+  const freeBill = C.estimateDraft(town, free);
+  check(freeBill.canCommit && freeBill.total === 0 && freeBill.consequences.buyBacks.length === 0,
+    `dezoning empty land costs nothing (got $${freeBill.total})`);
+  C.commitDraft(town, free);
+  check(C.zoneAt(town.map, empty.x, empty.y) === 'none', 'and frees it');
+
+  // under a house: bought back at its value, paid to its landlord
+  const house = C.residences(town).find(home => home.name === 'House 5');
+  const value = C.buildingValue(house);
+  const owner = town.byId[house.landlord];
+  const ownerCashBefore = owner.cash;
+  const residents = C.residentsOf(town, house).length;
+  const underHouse = C.newDraft();
+  underHouse.items.push({ kind: 'dezone', x: house.lot.x, y: house.lot.y, w: 1, h: 1 });
+  const bill = C.estimateDraft(town, underHouse);
+  check(bill.total === value, `dezoning under House 5 buys it back at its value ($${value}; got $${bill.total})`);
+  check(bill.consequences.buyBacks.length === 1 && bill.consequences.buyBacks[0].name === 'House 5' &&
+    bill.consequences.buyBacks[0].amount === value, 'the bill lists the buy-back');
+  check(bill.consequences.demolished.includes('House 5'), 'and says it is demolished');
+  const fundBefore = C.townFund(town).cash;
+  check(C.commitDraft(town, underHouse).ok, 'the dezone is built');
+  check(house.gone, 'House 5 is demolished');
+  check(Math.abs(fundBefore - C.townFund(town).cash - value) < 1e-9, 'the fund paid its value');
+  check(owner.gone || owner.cash >= ownerCashBefore + value - 1e-9, 'its owner was paid');
+  check(residents === 0 || C.households(town).every(household => household.home !== house.id), 'its households moved out');
+  check(C.zoneAt(town.map, house.lot.x, house.lot.y) === 'none', 'its land is no longer zoned');
+
+  // a demolition earlier in the draft isn't bought back twice
+  const other = C.residences(town).find(home => !home.gone && home.lot && home.name !== 'House 5');
+  const twice = C.newDraft();
+  twice.items.push({ kind: 'demolish', buildingId: other.id });
+  twice.items.push({ kind: 'dezone', x: other.lot.x, y: other.lot.y, w: other.lot.w, h: other.lot.h });
+  check(C.estimateDraft(town, twice).total === C.buildingValue(other), 'a building demolished and dezoned is bought back once');
+
+  // a farm's fields: claimed land under the rectangle is let go, and the bill says how much
+  const farm = C.businesses(town).find(business => business.open && business.type === 'farm');
+  const field = farm.claim.find(([x, y]) => x > farm.lot.x + farm.lot.w + 2 || y > farm.lot.y + farm.lot.h + 2);
+  const fields = C.newDraft();
+  fields.items.push({ kind: 'dezone', x: field[0], y: field[1], w: 1, h: 1 });
+  const fieldBill = C.estimateDraft(town, fields);
+  const cut = fieldBill.consequences.claimsCut.find(each => each.id === farm.id);
+  check(Boolean(cut) && cut.tiles >= 1 && fieldBill.total === 0, `dezoning a field cuts the farm's land, free (${cut && cut.text})`);
+  // its yard: the farm is bought back
+  const yard = C.newDraft();
+  yard.items.push({ kind: 'dezone', x: farm.lot.x, y: farm.lot.y, w: 1, h: 1 });
+  check(C.estimateDraft(town, yard).consequences.buyBacks.some(each => each.id === farm.id), 'dezoning its yard buys the farm back');
+  C.runRounds(town, 4);
+  check(Math.abs(town.conservationError) < 1e-6, `money is conserved after the dezone (error ${town.conservationError})`);
+}
+
+/**
+ * Rule (stage 3j: one Demolish tool): the bill groups what is taken down: "3 road tiles, 2 pylons, 1 pipe, Hill Farm
+ * (buy back $N)"; the town's own buildings are free.
+ *
+ * @returns {void}
+ */
+function checkDemolitionGrouped() {
+  const town = C.createTown(5, 'empty');
+  for (let x = 40; x < 64; x++) C.buildRoad(town, x, 60);
+  const laying = C.newDraft();
+  laying.items.push({ kind: 'addPylon', x: 30, y: 50 }, { kind: 'addPylon', x: 31, y: 50 });
+  laying.items.push({ kind: 'addPipe', x: 39, y: 60 });
+  laying.items.push({ kind: 'transformer', x: 56, y: 61 });
+  check(C.commitDraft(town, laying).ok, 'set-up: pylons, a pipe and a transformer laid');
+  const transformer = C.transformers(town)[0];
+  const draft = C.newDraft();
+  draft.items.push({ kind: 'removeRoad', x: 61, y: 60 }, { kind: 'removeRoad', x: 62, y: 60 }, { kind: 'removeRoad', x: 63, y: 60 });
+  draft.items.push({ kind: 'removePylon', x: 30, y: 50 }, { kind: 'removePylon', x: 31, y: 50 });
+  draft.items.push({ kind: 'removePipe', x: 39, y: 60 });
+  draft.items.push({ kind: 'demolish', buildingId: transformer.id });
+  const bill = C.estimateDraft(town, draft);
+  check(bill.demolition.roadTiles === 3 && bill.demolition.pylons === 2 && bill.demolition.pipes === 1,
+    `the bill counts 3 road tiles, 2 pylons and a pipe (${bill.demolition.text})`);
+  check(/^3 road tiles, 2 pylons, 1 pipe, /.test(bill.demolition.text) && /free/.test(bill.demolition.text),
+    `the group reads "3 road tiles, 2 pylons, 1 pipe, Transformer (the town's own: free)" (${bill.demolition.text})`);
+
+  const riverside = C.createTown(5, 'riverside');
+  const farm = C.businesses(riverside).find(business => business.open && business.type === 'farm');
+  const takeDown = C.newDraft();
+  takeDown.items.push({ kind: 'demolish', buildingId: farm.id });
+  const farmBill = C.estimateDraft(riverside, takeDown);
+  const value = C.buildingValue(farm);
+  check(farmBill.demolition.text === `${farm.name} (buy back $${value.toLocaleString('en-US')})` && farmBill.total === value,
+    `demolishing ${farm.name} buys it back at its value (${farmBill.demolition.text})`);
+}
+
 checkDiscardChangesNothing();
 checkCommitEqualsApplying();
 checkCutOffReported();
 checkOrderAndProblems();
+checkZoneItems();
+checkDezoneBuysBack();
+checkDemolitionGrouped();
 
 if (failures) {
   console.log(`${failures} draft checks failed`);

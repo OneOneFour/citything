@@ -11,8 +11,10 @@
 //   {kind: 'removePipe', x, y}     take up a pipe
 //   {kind: 'townWater', x, y}      place a town water works (stage 3d) with its top-left tile there: beside a road and
 //                                  touching fresh water (the river or a lake); zoning doesn't matter
-// (Zoning is a live tool, not drafted: it takes effect at once and costs nothing; owner, 19 Dec 2026.) Stages 5, 6
-// and 8 add kinds (road type, junction control, civic building): each kind is registered in DRAFT_KINDS with
+//   {kind: 'zone', x, y, w, h, zone} paint a rectangle one zone (stage 3j: zones joined build mode; free)
+//   {kind: 'dezone', x, y, w, h}   take the zone off a rectangle (stage 3j): a private building standing on any of it
+//                                  is bought back and demolished (build.js), and claimed land there is let go
+// Stages 5, 6 and 8 add kinds (road type, junction control, civic building): each kind is registered in DRAFT_KINDS with
 //   problem(town, map, item)  why it can't be done on the map as the draft leaves it so far, or null
 //   apply(town, map, item)    what it does to a map
 // and its price in build.js. The world engine doesn't read the economy: prices and paying are build.js's.
@@ -26,7 +28,7 @@
 import {
   TILES, addRoadProblem, layoutChanged, lotProblem, removeRoadProblem, roadsChanged, tileCodeAt, touchesRoad,
 } from './space.js';
-import { takeUpWire, wireLot } from './zones.js';
+import { ZONES, ZONE_LABELS, paintZone, takeUpWire, wireLot } from './zones.js';
 import { claimCutBy, claimRules, releaseClaimTile } from './claims.js';
 import { BUSINESS_TYPES, CIVIC_TYPES } from '../core/config.js';
 import { isCutOff } from './roadgraph.js';
@@ -198,6 +200,37 @@ export const DRAFT_KINDS = {
       }
     },
   },
+  zone: {
+    label: 'Zoned',
+    problem(view, item) {
+      if (zoneTilesChanged(view.map, item, ZONES[item.zone]) === 0) {
+        return `all of it is ${ZONE_LABELS[item.zone].toLowerCase()} already`;
+      }
+      return null;
+    },
+    apply(view, item) {
+      paintZone(view.map, item.x, item.y, item.w, item.h, item.zone);
+    },
+  },
+  dezone: {
+    label: 'Dezoned',
+    problem(view, item) {
+      if (zoneTilesChanged(view.map, item, ZONES.none) === 0) {
+        return 'none of it is zoned';
+      }
+      return null;
+    },
+    apply(view, item) {
+      // a private building standing on the land is bought back and demolished with it (stage 3j)
+      for (const id of buildingsDezonedBy(view, item)) {
+        clearTilesOf(view.map, view.byId[id]);
+        if (view.demolished) {
+          view.demolished.add(id);
+        }
+      }
+      paintZone(view.map, item.x, item.y, item.w, item.h, 'none');
+    },
+  },
   demolish: {
     label: 'Demolition',
     problem(view, item) {
@@ -238,6 +271,16 @@ function formProblem(item) {
   if (item.kind === 'townWater' && !BUSINESS_TYPES.townWater) {
     return 'no town water works file in config/buildings';
   }
+  if (item.kind === 'zone' || item.kind === 'dezone') {
+    const whole = [item.x, item.y, item.w, item.h].every(Number.isInteger);
+    if (!whole || item.w < 1 || item.h < 1) {
+      return 'a zone rectangle needs whole-number x, y, w and h, at least 1 across and down';
+    }
+    if (item.kind === 'zone' && (!(item.zone in ZONES) || item.zone === 'none')) {
+      return `"${item.zone}" isn't a zone to paint (take a zone off with dezone)`;
+    }
+    return null;
+  }
   if (!Number.isInteger(item.x) || !Number.isInteger(item.y)) {
     return 'a road, pylon or pipe item needs whole-number x and y';
   }
@@ -260,19 +303,87 @@ export function checkDraft(town, draft) {
   const view = draftView(town);
   const problems = [];
   const changedTiles = [];
+  const demolishedBy = [];
+  let zonesChanged = false;
   for (const item of draft.items) {
     let problem = formProblem(item);
     if (!problem) {
       problem = DRAFT_KINDS[item.kind].problem(view, item);
     }
     problems.push(problem);
+    demolishedBy.push([]);
     if (problem) continue;
+    const before = new Set(view.demolished);
     DRAFT_KINDS[item.kind].apply(view, item);
+    demolishedBy[demolishedBy.length - 1] = [...view.demolished].filter(id => !before.has(id));
     if (item.kind === 'addRoad' || item.kind === 'removeRoad') {
       changedTiles.push({ x: item.x, y: item.y });
     }
+    if (item.kind === 'zone' || item.kind === 'dezone') {
+      zonesChanged = true;
+    }
   }
-  return { problems, view, consequences: consequencesOf(town, view, changedTiles) };
+  return { problems, view, demolishedBy, consequences: consequencesOf(town, view, changedTiles, zonesChanged) };
+}
+
+/**
+ * How many tiles of a zone rectangle (the parts on the map) aren't the zone already: what painting it would change.
+ *
+ * @param {TownMap} map - a map (the town's or a draft's copy)
+ * @param {{x: number, y: number, w: number, h: number}} item - the rectangle
+ * @param {number} code - the zone's code (ZONES)
+ * @returns {number} tiles
+ */
+export function zoneTilesChanged(map, item, code) {
+  let changed = 0;
+  for (let y = Math.max(0, item.y); y < Math.min(map.height, item.y + item.h); y++) {
+    for (let x = Math.max(0, item.x); x < Math.min(map.width, item.x + item.w); x++) {
+      if (map.zones[y * map.width + x] !== code) {
+        changed++;
+      }
+    }
+  }
+  return changed;
+}
+
+/**
+ * Whether a building needs zoned land: every building but the town's own (a transformer, a town water works), which
+ * stand on land of any zone. Dezoning land under one buys it back and demolishes it (stage 3j).
+ *
+ * @param {object} building - a business, home or civic building
+ * @returns {boolean} true if it stands on zoned land of its own zone
+ */
+export function needsZone(building) {
+  if (building.kind === 'civic') {
+    return false;
+  }
+  const entry = BUSINESS_TYPES[building.type];
+  return !(entry && entry.builtByTown);
+}
+
+/**
+ * The buildings a dezone rectangle would buy back and demolish (stage 3j): every standing building that needs zoned
+ * land (needsZone) with a tile of its lot inside the rectangle, not already being demolished, in reading order of
+ * their top-left tiles.
+ *
+ * @param {object} view - the town, or a draft's view of it ({map, byId, demolished})
+ * @param {{x: number, y: number, w: number, h: number}} item - the rectangle
+ * @returns {Array<string>} building ids
+ */
+export function buildingsDezonedBy(view, item) {
+  const map = view.map;
+  const found = [];
+  for (let y = Math.max(0, item.y); y < Math.min(map.height, item.y + item.h); y++) {
+    for (let x = Math.max(0, item.x); x < Math.min(map.width, item.x + item.w); x++) {
+      const id = map.buildingIds[y * map.width + x];
+      if (id === null || found.includes(id)) continue;
+      const building = view.byId[id];
+      if (!building || building.gone || !building.lot || !needsZone(building)) continue;
+      if (view.demolished && view.demolished.has(id)) continue;
+      found.push(id);
+    }
+  }
+  return found;
 }
 
 /**
@@ -283,9 +394,10 @@ export function checkDraft(town, draft) {
  * @param {Town} town - the simulation state
  * @param {object} view - the draft's view of the map, with every item applied
  * @param {Array<{x: number, y: number}>} changedTiles - the road tiles the draft changes
+ * @param {boolean} zonesChanged - whether the draft paints or takes off zones (claimed land may go with them)
  * @returns {{cutOff: Array<string>, demolished: Array<string>, zonedWithoutRoad: number}} the consequences
  */
-function consequencesOf(town, view, changedTiles) {
+function consequencesOf(town, view, changedTiles, zonesChanged) {
   const cutOff = [];
   if (changedTiles.length) {
     for (const id of buildingIdsOn(town.map)) {
@@ -300,23 +412,23 @@ function consequencesOf(town, view, changedTiles) {
     cutOff,
     demolished: [...view.demolished],
     zonedWithoutRoad: zonedTilesLosingRoad(town.map, view.map, changedTiles),
-    claimsCut: claimsCutBy(town, view, changedTiles),
+    claimsCut: claimsCutBy(town, view, changedTiles.length > 0 || zonesChanged),
   };
 }
 
 /**
- * The farms and logging camps whose claimed land a draft's roads would cut (stage 3g): for each with a claim (open or
- * closed, and not being demolished), the tiles it would lose (claims.js claimCutBy: under a road, or cut off from its
- * yard), in reading order of their yards.
+ * The farms and logging camps whose claimed land a draft's roads or zones would cut (stage 3g; zones since 3j): for
+ * each with a claim (open or closed, and not being demolished), the tiles it would lose (claims.js claimCutBy: under a
+ * road, no longer its zone, or cut off from its yard), in reading order of their yards.
  *
  * @param {Town} town - the simulation state
  * @param {object} view - the draft's view of the map, with every item applied
- * @param {Array<{x: number, y: number}>} changedTiles - the road tiles the draft changes
+ * @param {boolean} landChanged - whether the draft changes road tiles or zones at all
  * @returns {Array<{id: string, tiles: number, claimed: number}>} each business cut, its tiles lost and tiles claimed
  */
-function claimsCutBy(town, view, changedTiles) {
+function claimsCutBy(town, view, landChanged) {
   const cuts = [];
-  if (!changedTiles.length || !town.nodes) {
+  if (!landChanged || !town.nodes) {
     return cuts;
   }
   for (const node of town.nodes) {
@@ -378,11 +490,13 @@ function zonedTilesLosingRoad(before, after, changedTiles) {
 }
 
 /**
- * Applies a road or pylon item to the town's own map (a committed draft: build.js). Demolition isn't applied here: the
- * economy has to close the business or move the households out first (build.js does both).
+ * Applies a road, pylon, pipe or zone item to the town's own map (a committed draft: build.js). Demolition isn't
+ * applied here: the economy has to close the business or move the households out first (build.js does both, and for a
+ * dezone item before its zones are taken off).
  *
  * @param {Town} town - the simulation state
- * @param {object} item - an 'addRoad', 'removeRoad', 'addPylon' or 'removePylon' item
+ * @param {object} item - an 'addRoad', 'removeRoad', 'addPylon', 'removePylon', 'addPipe', 'removePipe', 'zone' or
+ *   'dezone' item
  * @returns {void}
  */
 export function applyRoadItem(town, item) {
