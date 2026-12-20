@@ -4,10 +4,12 @@
 // and the selected building's connections. Everyone's position comes from street-view.js, worked out once a frame.
 // The camera pans by dragging, zooms with the wheel, a pinch or a double-click (around the pointer), and can follow a
 // person (any manual pan stops it); only what is in view is drawn. Clicking a walker opens their card.
-// A MAP TOOL (build mode, the zone tool) can take over the left button and one finger (setMapTool): then a press and
-// drag on the map belongs to the tool, panning is by the right or middle button, two fingers or the arrow keys, and the
-// map draws the tool's scene over the town: zone tints, the draft's ghosts and the rectangle being painted. With the
-// zone tints showing (the zone tool or the zones overlay), zoned land no lot could use for want of a road near enough
+// A MAP TOOL (build mode) can take over the left button and one finger (setMapTool): then a press and drag on the map
+// belongs to the tool, panning is by the right or middle button, a left drag with the space bar held, two fingers or the
+// keys (arrows or WASD), the wheel still zooms, and the map draws the tool's scene over the town: zone tints, the draft's
+// ghosts and the rectangle being painted. A tool whose takesPresses() says false (build mode with no tool chosen: stage
+// 3j) only draws its scene: the map pans, zooms and selects as it does outside build mode. With the
+// zone tints showing (a zone tool or the zones overlay), zoned land no lot could use for want of a road near enough
 // (zone-hatch.js) is hatched red under the buildings. A building the page has just seen go up shows as a building site
 // for its first few street hours (construction.js), the finished building easing in over it.
 // The town's transformers (stage 3c, civic buildings the town owns) are drawn and clicked like any other building.
@@ -145,6 +147,8 @@ const view = {
   framed: false,
   // whether the pointer down now belongs to the map tool (a press and drag that paints or drafts, not a pan)
   toolPress: false,
+  // whether the space bar is held, so a left drag pans even with a map tool (stage 3j)
+  spaceHeld: false,
   // the tile under the pointer, for the map tool's hover text: {x, y}, or null
   hoverTile: null,
 };
@@ -185,6 +189,11 @@ export function initMap(canvas) {
     zoomAt(point.x, point.y, 2);
   });
   canvas.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keydown', onSpaceKey);
+  window.addEventListener('keyup', onSpaceKey);
+  window.addEventListener('blur', function () {
+    view.spaceHeld = false;
+  });
   new ResizeObserver(resizeMap).observe(canvas.parentElement);
   resizeMap();
 }
@@ -352,6 +361,63 @@ function panBy(dx, dy) {
 }
 
 /**
+ * Whether the open map tool takes the left button now: a tool is open, it takes presses (build mode with a tool
+ * chosen), and the space bar isn't held (space-drag pans).
+ *
+ * @returns {boolean} true if a left press belongs to the tool
+ */
+function toolTakesPresses() {
+  if (!mapTool || view.spaceHeld) {
+    return false;
+  }
+  if (typeof mapTool.takesPresses === 'function') {
+    return mapTool.takesPresses();
+  }
+  return true;
+}
+
+/**
+ * The pointer's look over the map: a crosshair while a tool takes presses, a grab hand otherwise (a pointing hand over
+ * something to click is set where the hover is known).
+ *
+ * @returns {string} the CSS cursor
+ */
+function restingCursor() {
+  if (toolTakesPresses()) {
+    return 'crosshair';
+  }
+  return 'grab';
+}
+
+/**
+ * Holding the space bar lets a left drag pan while a map tool is open (stage 3j). Ignored while typing in a box; while
+ * a tool takes presses, the space bar's own action (pressing a focused button, scrolling) is stopped.
+ *
+ * @param {KeyboardEvent} event - a keydown or keyup
+ * @returns {void}
+ */
+function onSpaceKey(event) {
+  if (event.key !== ' ') {
+    return;
+  }
+  const target = event.target;
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) {
+    return;
+  }
+  if (event.type === 'keyup') {
+    view.spaceHeld = false;
+  } else if (mapTool && !view.spaceHeld && toolTakesPresses()) {
+    view.spaceHeld = true;
+    event.preventDefault();
+  } else if (view.spaceHeld) {
+    event.preventDefault();
+  }
+  if (view.canvas && !view.pointers.size) {
+    view.canvas.style.cursor = restingCursor();
+  }
+}
+
+/**
  * Where a pointer event is, in CSS pixels from the canvas's top-left.
  *
  * @param {MouseEvent} event - the event
@@ -372,7 +438,7 @@ function onPointerDown(event) {
   view.canvas.setPointerCapture(event.pointerId);
   const point = canvasPoint(event);
   view.pointers.set(event.pointerId, point);
-  if (mapTool && view.pointers.size === 1 && event.button === 0) {
+  if (toolTakesPresses() && view.pointers.size === 1 && event.button === 0) {
     view.toolPress = true;
     mapTool.press(tileAtScreen(point.x, point.y));
     return;
@@ -406,13 +472,11 @@ function onPointerMove(event) {
     view.hoverPerson = personAtScreen(point.x, point.y);
     view.hover = nodeAtScreen(point.x, point.y);
     view.hoverTile = tileAtScreen(point.x, point.y);
-    if (!mapTool) {
+    if (!toolTakesPresses()) {
       hoverOverlayTile(view.hoverTile);
     }
-    let cursor = 'grab';
-    if (mapTool) {
-      cursor = 'crosshair';
-    } else if (view.hover || view.hoverPerson) {
+    let cursor = restingCursor();
+    if (cursor !== 'crosshair' && !view.spaceHeld && (view.hover || view.hoverPerson)) {
       cursor = 'pointer';
     }
     view.canvas.style.cursor = cursor;
@@ -468,7 +532,7 @@ function onPointerUp(event) {
     return;
   }
   const drag = view.drag;
-  const wasClick = drag && !drag.moved && view.pointers.size === 1 && !mapTool;
+  const wasClick = drag && !drag.moved && view.pointers.size === 1 && !toolTakesPresses() && !view.spaceHeld;
   endPointer(event);
   if (wasClick) {
     const walker = personAtScreen(point.x, point.y);
@@ -512,11 +576,7 @@ function endPointer(event) {
   }
   if (view.pointers.size === 0) {
     view.drag = null;
-    let cursor = 'grab';
-    if (mapTool) {
-      cursor = 'crosshair';
-    }
-    view.canvas.style.cursor = cursor;
+    view.canvas.style.cursor = restingCursor();
   } else if (view.pointers.size === 1) {
     const remaining = [...view.pointers.values()][0];
     view.drag = { startX: remaining.x, startY: remaining.y, lastX: remaining.x, lastY: remaining.y, moved: true };
@@ -540,17 +600,25 @@ function onWheel(event) {
 }
 
 /**
- * Keyboard control of the camera: arrows pan, + and − zoom, 0 frames the village.
+ * Keyboard control of the camera (the map must have focus): arrows or W, A, S and D pan, + and − zoom, 0 frames the
+ * village. Ctrl or ⌘ with a key is left alone (undo and redo).
  *
  * @param {KeyboardEvent} event - the event
  * @returns {void}
  */
 function onKeyDown(event) {
+  if (event.ctrlKey || event.metaKey || event.altKey) {
+    return;
+  }
   const step = 60;
-  const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
-  if (moves[event.key]) {
+  const moves = {
+    ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step],
+    a: [-step, 0], d: [step, 0], w: [0, -step], s: [0, step],
+  };
+  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  if (moves[key]) {
     event.preventDefault();
-    panBy(moves[event.key][0], moves[event.key][1]);
+    panBy(moves[key][0], moves[key][1]);
   } else if (event.key === '+' || event.key === '=') {
     event.preventDefault();
     zoomBy(1.4);
@@ -669,11 +737,14 @@ export function tileClientPoint(x, y) {
 
 /**
  * Opens a map tool, or closes it (null). While a tool is open, a left-button press (or one finger) on the map is the
- * tool's, not a pan or a click on a building, and the map draws the tool's scene. A tool is an object with:
+ * tool's, not a pan or a click on a building (unless its takesPresses() says false, or the space bar is held), and the
+ * map draws the tool's scene. A tool is an object with:
+ *   takesPresses()                         (optional) whether a left press is the tool's now; true if left out
  *   press(tile), drag(tile), release(tile)  the left button went down, moved and came up, over these tiles
  *   cancel()                               the press was taken over (a second finger, a cancelled touch)
  *   hoverText(tile)                        text for the pointer's label over a tile, or '' for the usual label
- *   scene()                                what to draw: {zoneTints: boolean, roads: [{x, y, remove, problem,
+ *   scene()                                what to draw: {zoneTints: boolean or a zone layer (one code a tile:
+ *                                          the draft's zones) to tint, roads: [{x, y, remove, problem,
  *                                          pending}], pylons: [{x, y, remove, problem, pending}], pipes: [the same],
  *                                          demolitions: [{lot, problem}], transformers: [{lot, icon, problem}],
  *                                          rectangle: {x, y, w, h, zone} or null, powerGrids: the grids to tint
@@ -691,11 +762,19 @@ export function setMapTool(tool) {
   view.toolPress = false;
   mapTool = tool;
   if (view.canvas) {
-    let cursor = 'grab';
-    if (tool) {
-      cursor = 'crosshair';
-    }
-    view.canvas.style.cursor = cursor;
+    view.canvas.style.cursor = restingCursor();
+  }
+}
+
+/**
+ * Brings the pointer's look up to date after the map tool starts or stops taking presses (build mode chose or dropped
+ * a tool).
+ *
+ * @returns {void}
+ */
+export function refreshMapCursor() {
+  if (view.canvas && !view.pointers.size) {
+    view.canvas.style.cursor = restingCursor();
   }
 }
 
@@ -908,7 +987,11 @@ export function drawMap() {
     drawGridTints(range, gridTilesOf(town, 'water'), overlayGridShown().number, 'water');
   }
   if ((scene && scene.zoneTints) || overlayShowsZones()) {
-    drawZoneTints(range);
+    let zones = town.map.zones;
+    if (scene && scene.zoneTints && scene.zoneTints !== true) {
+      zones = scene.zoneTints;
+    }
+    drawZoneTints(range, zones);
     drawUnusableHatch(range);
   }
   drawClaims(range);
@@ -2399,7 +2482,7 @@ function drawHoverLabel() {
     if (main) {
       text += ` · ${CAUSES[main.cause].label}`;
     }
-  } else if (!hover && !mapTool) {
+  } else if (!hover && !toolTakesPresses()) {
     // the Power overlay names the grid under the pointer
     text = overlayHoverText(view.hoverTile);
   }
@@ -2442,9 +2525,10 @@ export function zoneColor(zone) {
  * taken up). Buildings are drawn over the tint, so their zone shows as a rim around them.
  *
  * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
+ * @param {Uint8Array} zones - the zone layer to tint (the town's, or the draft's in build mode)
  * @returns {void}
  */
-function drawZoneTints(range) {
+function drawZoneTints(range, zones) {
   const map = app.town.map;
   const context = view.context;
   const scale = view.camera.scale;
@@ -2453,7 +2537,7 @@ function drawZoneTints(range) {
   context.globalAlpha = 0.36;
   for (let y = range.top; y <= range.bottom; y++) {
     for (let x = range.left; x <= range.right; x++) {
-      const code = map.zones[y * map.width + x];
+      const code = zones[y * map.width + x];
       if (!code) {
         continue;
       }
@@ -3228,6 +3312,10 @@ function drawPaintRectangle(rectangle) {
   // the zone tool's ghost says when the patch is too small for anything (stage 3e)
   if (rectangle.fitText && rectangle.fitText.startsWith('too small')) {
     label += ` · ${rectangle.fitText}`;
+  }
+  // the dezone tool says what it would buy back (stage 3j)
+  if (rectangle.note) {
+    label += ` · ${rectangle.note}`;
   }
   drawHaloLabel(label, left + width / 2, top - 18, 12);
 }

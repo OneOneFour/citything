@@ -1,34 +1,20 @@
-// zone-tool.js: The live zone tool (stage 3; owner, 19 Dec 2026: zoning is not part of build mode). The player picks
-// residential, commercial, industrial, agricultural or clear, and drags a rectangle on the map: it is painted at once
-// (engine zones.js paintZone), with the town running, and costs nothing. While the tool is open the map tints every
-// zoned tile its zone's colour, and the pointer's label names the zone of the tile under it. Zoned land no building of
-// its zone could use (zone-hatch.js) is hatched red on the map, and the tool counts it in a line.
-// The ghost (stage 3e): while dragging, the engine's fit check (fit.js fitFor) looks at the zone as it would be after
-// painting, in the brush's box widened by the zone's largest footprint, and the map draws the largest building of that
-// zone that would fit there, translucent, with "fits a grocery"; or the rectangle says "too small for anything yet".
+// zone-tool.js: What build mode's zone tools show (stage 3; stage 3j: zones joined build mode, so painting a rectangle
+// drafts a 'zone' or 'dezone' item, free, into the one draft and bill: build-mode.js). This file keeps two things:
+//   - the ghost (stage 3e): while a zone rectangle is being dragged, the engine's fit check (fit.js fitFor) looks at the
+//     zone as it would be after painting, in the brush's box widened by the zone's largest footprint, and the map draws
+//     the largest building of that zone that would fit there, translucent, with "fits a grocery"; or the rectangle says
+//     "too small for anything yet";
+//   - the zone notes in the build flyout while a zone tool is chosen: how much land is zoned for each kind, and how
+//     many zoned tiles no building of their zone could use (zone-hatch.js; hatched red on the map).
 
 import {
-  BUSINESS_TYPES, HOME_TYPES, ZONE_LABELS, fitFor, kindsByZone, lotRules, paintZone, zoneAt, zoneCode, zoneCounts,
+  BUSINESS_TYPES, HOME_TYPES, ZONE_LABELS, fitFor, kindsByZone, lotRules, zoneCode, zoneCounts,
 } from '../engine/index.js';
 import { app } from './state.js';
-import { onFlyout, openTool } from './controls.js';
-import { setMapTool } from './map.js';
-import { rectangleBetween } from './build-mode.js';
-import { noteZonesPainted, unusableText } from './zone-hatch.js';
+import { unusableText } from './zone-hatch.js';
 
-// the zones the tool offers, in order, then clear
-const ZONE_CHOICES = ['residential', 'commercial', 'industrial', 'agricultural', 'none'];
-
-const zoning = {
-  /** the zone being painted: a zone's name, or 'none' to clear */
-  zone: 'residential',
-  /** the press on the map in progress: {start, current}, or null */
-  press: null,
-};
-
-const hooks = {
-  afterPaint: null,
-};
+// the zones the notes count, in order
+const ZONES_COUNTED = ['residential', 'commercial', 'industrial', 'agricultural'];
 
 // the ghost worked out last, and the rectangle and zone it was for (it is worked out again only when they change)
 const ghostCache = { key: '', ghost: null };
@@ -39,19 +25,27 @@ const ghostCache = { key: '', ghost: null };
  * the zone it joins).
  *
  * @param {{x: number, y: number, w: number, h: number, zone: string}} rectangle - the rectangle being painted
+ * @param {{zones: Uint8Array, version: number}} [base] - the zones around it (build mode: the draft's, and a number
+ *   that changes when they do); the town's zones when left out
  * @returns {{lot: object, icon: string, text: string}|{lot: null, text: string}|null} the building and its lot with
  *   "fits a ...", or no lot and "too small for anything yet"; null when clearing
  */
-export function zoneGhost(rectangle) {
+export function zoneGhost(rectangle, base) {
   if (rectangle.zone === 'none') {
     return null;
   }
+  const map = app.town.map;
+  let baseZones = map.zones;
+  let baseVersion = 'town';
+  if (base && base.zones) {
+    baseZones = base.zones;
+    baseVersion = base.version;
+  }
   const key = `${app.town.id || ''}|${rectangle.x},${rectangle.y},${rectangle.w},${rectangle.h}|${rectangle.zone}|` +
-    `${app.town.map.roadsVersion}|${app.town.map.layoutVersion}`;
+    `${map.roadsVersion}|${map.layoutVersion}|${baseVersion}`;
   if (ghostCache.key === key) {
     return ghostCache.ghost;
   }
-  const map = app.town.map;
   const kinds = (kindsByZone()[rectangle.zone] || []).map(lotRules);
   // biggest first: the first that fits is the one to draw
   kinds.sort(function (a, b) {
@@ -72,7 +66,7 @@ export function zoneGhost(rectangle) {
     for (let x = left; x < right; x++) {
       const index = y * map.width + x;
       const painted = x >= rectangle.x && x < rectangle.x + rectangle.w && y >= rectangle.y && y < rectangle.y + rectangle.h;
-      zones[index] = painted ? code : map.zones[index];
+      zones[index] = painted ? code : baseZones[index];
     }
   }
   const view = { width: map.width, height: map.height, tiles: map.tiles, buildingIds: map.buildingIds, centre: map.centre, zones };
@@ -102,69 +96,8 @@ function element(selector) {
 }
 
 /**
- * Sets up the zone tool: its five choices, and its flyout opening and closing the map tool.
- *
- * @param {object} options - what the tool calls back
- * @param {function(): void} options.afterPaint - after a rectangle was painted
- * @returns {void}
- */
-export function initZoneTool(options) {
-  hooks.afterPaint = options.afterPaint;
-  const buttons = ZONE_CHOICES.map(function (zone) {
-    let swatch = `<span class="zs" style="--zc:var(--zone-${zone})"></span>`;
-    let label = ZONE_LABELS[zone];
-    if (zone === 'none') {
-      swatch = '<span class="zs clear"></span>';
-      label = 'Clear';
-    }
-    return `<button data-zone="${zone}" aria-pressed="false">${swatch}${label}</button>`;
-  });
-  element('#zone-choices').innerHTML = buttons.join('');
-  for (const button of document.querySelectorAll('[data-zone]')) {
-    button.addEventListener('click', function () {
-      chooseZone(button.dataset.zone);
-    });
-  }
-  onFlyout('fly-zones', {
-    opened: function () {
-      zoning.press = null;
-      setMapTool(zoneMapTool);
-      renderZoneNote();
-    },
-    closed: function () {
-      zoning.press = null;
-      setMapTool(null);
-    },
-  });
-  chooseZone('residential');
-}
-
-/**
- * Opens the zone tool with a zone chosen (from the "What the town wants" panel or an alert: "zone some").
- *
- * @param {string} zone - a zone's name
- * @returns {void}
- */
-export function openZoneTool(zone) {
-  openTool('fly-zones');
-  chooseZone(zone);
-}
-
-/**
- * Chooses the zone to paint (or 'none', to clear).
- *
- * @param {string} zone - a zone's name, or 'none'
- * @returns {void}
- */
-function chooseZone(zone) {
-  zoning.zone = zone;
-  for (const button of document.querySelectorAll('[data-zone]')) {
-    button.setAttribute('aria-pressed', String(button.dataset.zone === zone));
-  }
-}
-
-/**
- * Says how much land is zoned for each kind, and how many zoned tiles no building of their zone could use.
+ * Says how much land is zoned for each kind, and how many zoned tiles no building of their zone could use, in the
+ * build flyout's zone notes.
  *
  * @returns {void}
  */
@@ -173,8 +106,8 @@ function renderZoneNote() {
     return;
   }
   const counts = zoneCounts(app.town.map);
-  const parts = ZONE_CHOICES.filter(zone => zone !== 'none').map(zone => `${ZONE_LABELS[zone]} ${counts[zone]}`);
-  element('#zone-note').textContent = `Tiles zoned: ${parts.join(' · ')}.`;
+  const parts = ZONES_COUNTED.map(zone => `${ZONE_LABELS[zone]} ${counts[zone]}`);
+  element('#zone-note').textContent = `Tiles zoned now: ${parts.join(' · ')}.`;
   const warning = element('#zone-no-road');
   const text = unusableText();
   warning.textContent = text;
@@ -182,72 +115,15 @@ function renderZoneNote() {
 }
 
 /**
- * Brings the zone tool's lines up to date while it is open (the page calls this whenever it refreshes its numbers:
- * a road laid elsewhere, or a building put up, changes them).
+ * Brings the zone notes up to date while they show (a zone tool chosen in build mode); the page calls this whenever
+ * it refreshes its numbers (a road laid, a building put up, a draft built change them).
  *
  * @returns {void}
  */
 export function renderZoneTool() {
-  if (element('#fly-zones').hidden) {
+  const notes = element('#build-zone-notes');
+  if (!notes || notes.hidden) {
     return;
   }
   renderZoneNote();
 }
-
-/** The zone tool's map tool (map.js setMapTool): a drag paints a rectangle when the button comes up. */
-const zoneMapTool = {
-  press(tile) {
-    zoning.press = { start: tile, current: tile };
-  },
-  drag(tile) {
-    if (zoning.press) {
-      zoning.press.current = tile;
-    }
-  },
-  release(tile) {
-    const press = zoning.press;
-    zoning.press = null;
-    if (!press) {
-      return;
-    }
-    const rectangle = rectangleBetween(press.start, tile);
-    paintZone(app.town.map, rectangle.x, rectangle.y, rectangle.w, rectangle.h, zoning.zone);
-    noteZonesPainted();
-    renderZoneNote();
-    if (hooks.afterPaint) {
-      hooks.afterPaint();
-    }
-  },
-  cancel() {
-    zoning.press = null;
-  },
-  hoverText(tile) {
-    if (zoning.press) {
-      return '';
-    }
-    const map = app.town.map;
-    if (tile.x < 0 || tile.y < 0 || tile.x >= map.width || tile.y >= map.height) {
-      return '';
-    }
-    const zone = zoneAt(map, tile.x, tile.y);
-    if (zone === 'none') {
-      return 'Not zoned';
-    }
-    return `${ZONE_LABELS[zone]} zone`;
-  },
-  scene() {
-    let rectangle = null;
-    let zoneGhosts = [];
-    if (zoning.press) {
-      rectangle = Object.assign(rectangleBetween(zoning.press.start, zoning.press.current), { zone: zoning.zone });
-      const ghost = zoneGhost(rectangle);
-      if (ghost) {
-        rectangle.fitText = ghost.text;
-        if (ghost.lot) {
-          zoneGhosts = [{ lot: ghost.lot, icon: ghost.icon, label: ghost.text }];
-        }
-      }
-    }
-    return { zoneTints: true, rectangle, zoneGhosts };
-  },
-};

@@ -30,8 +30,8 @@ import {
 } from './controls.js';
 import { initRecipeBook, renderChart, renderLog, renderRecipes, renderTownPrices } from './panels.js';
 import { isSelectable } from './relations.js';
-import { currentBill, currentDraft, draftItems, initBuildMode, redo, resetBuildMode, undo } from './build-mode.js';
-import { initZoneTool, renderZoneTool, zoneGhost } from './zone-tool.js';
+import { currentBill, currentDraft, currentTool, draftItems, initBuildMode, redo, resetBuildMode, undo } from './build-mode.js';
+import { renderZoneTool, zoneGhost } from './zone-tool.js';
 import { noteZonesPainted } from './zone-hatch.js';
 import { constructionSites } from './construction.js';
 import { initTreasuryPanel, renderTreasuryPanel } from './treasury-panel.js';
@@ -127,8 +127,8 @@ function playerActed() {
 }
 
 /**
- * Paints a rectangle of zones at once, for the smoke test and the browser console (as the zone tool does, so the map's
- * no-road hatch is worked out again).
+ * Paints a rectangle of zones at once, for the smoke test and the browser console (not drafted: build mode's zone tools
+ * draft zones since stage 3j; the map's no-road hatch is worked out again).
  *
  * @param {TownMap} map - the town's map
  * @param {number} x - the column of its top-left tile
@@ -518,7 +518,6 @@ function start() {
   });
   initRecipeBook();
   initBuildMode({ afterBuild: playerActed, afterLeave: autosaveNow });
-  initZoneTool({ afterPaint: playerActed });
   initTreasuryPanel({ onAction: playerActed });
   initOverlays();
   initWantsPanel();
@@ -533,7 +532,8 @@ function start() {
   // for the smoke test and the browser console: the page's state, where a node is on the screen, and the actions
   // (debug ones too, such as actions.changeQuality(app.town, businessId, 'good'))
   // (the street: skipStreet(minutes) moves it on at once; drawnPeople() lists the walkers drawn in the last frame)
-  // (build mode: currentDraft(), currentBill(), undo(), redo(); tileClientPoint(x, y) is where a tile is on the screen;
+  // (build mode: currentDraft(), currentBill(), currentTool() (null with none chosen: stage 3j), undo(), redo();
+  // tileClientPoint(x, y) is where a tile is on the screen;
   // zoneAt(app.town.map, x, y) reads a tile's zone; paintZone(app.town.map, x, y, w, h, zone) paints a rectangle at once;
   // buildRoad(app.town, x, y) lays one road tile at once, free, without build mode; constructionSites() lists the
   // buildings showing as building sites now)
@@ -553,7 +553,7 @@ function start() {
   window.tinyTown = {
     app, anchorRect, selectNode, setSpeed, runReviews, runRound, roundFinished, reviewsLeftInRound, actions, skipStreet,
     drawnPeople, drawnTrucks, drawnStatus, drawnActivity, drawnCivic, drawnPylons, overlayGridShown, gridOfTile, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft,
-    currentBill, undo, redo, draftItems, drawnClaims,
+    currentBill, currentTool, undo, redo, draftItems, drawnClaims,
     tileClientPoint, zoneAt, paintZone: paintZoneFromConsole, buildRoad, constructionSites, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
     autosaveSettled, continued, zoneGhost, showPlace, shownPlace, drawnChips, gridFiguresOf, drawnPipes, gridReport,
     waterNetworkMap, flowHours, settings: SETTINGS,

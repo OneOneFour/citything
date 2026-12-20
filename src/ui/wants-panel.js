@@ -16,7 +16,7 @@ import {
 import { app } from './state.js';
 import { onFlyout } from './controls.js';
 import { setHtml } from './panels.js';
-import { openZoneTool } from './zone-tool.js';
+import { openZoneTool } from './build-mode.js';
 import { showPlace } from './map.js';
 import { CAUSE_ICONS, causesNow } from './status-view.js';
 import { gridBoxes, gridFigures, gridHeadline, gridName, gridNumberOf, lowerFirst } from './grid-report.js';
@@ -36,7 +36,7 @@ function element(selector) {
 }
 
 /**
- * Sets up the panel: drawn when its flyout opens, and its "zone some" buttons open the zone tool.
+ * Sets up the panel: drawn when its flyout opens, and its "zone some" buttons open build mode with that zone tool.
  *
  * @returns {void}
  */

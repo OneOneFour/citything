@@ -686,9 +686,9 @@ function describeZones() {
   overlay.title = 'Zones: what may be built where';
   overlay.zoneCounts = zoneCounts(app.town.map);
   overlay.unusableCount = unusableCount();
-  overlay.note = 'Paint zones with the Zones tool.';
+  overlay.note = 'Paint zones in Build mode (the Zones tray).';
   if (overlay.unusableCount) {
-    overlay.note = 'Hatched red: zoned land no building of its zone fits on beside a road. Paint zones with the Zones tool.';
+    overlay.note = 'Hatched red: zoned land no building of its zone fits on beside a road. Paint zones in Build mode (the Zones tray).';
   }
 }
 

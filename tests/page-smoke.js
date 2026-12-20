@@ -27,6 +27,10 @@
 // the day after the town's share of power is above 0. Stage 3d, on the same empty town: a town water works drafted with
 // the mouse beside the river and the road out bills $8,000 and is built, owned by the town; its card says so; and the
 // treasury's water price lever changes its price (the + button, and a price typed in).
+// Stage 3j: build mode opens with no tool chosen; with none, a drag pans the map and a click on a building opens its
+// card, with a tool the wheel still zooms, Escape drops the tool and a second Escape leaves build mode; the zone tools
+// draft zones (built with Build); one drag of the Demolish tool takes up a road and a pylon, and a click on a house
+// bills its buy-back; Dezone frees empty land for $0 and bills a buy-back under a house.
 // Also stage 3d: on Riverside, the Power overlay draws its key, and
 // hovering over a grid's land shows that grid's report with its numbers (the most a day, what it can supply now,
 // yesterday's asks, the prices and a row per plant); on the empty town, a 4-pylon line dragged with the pylon tool
@@ -503,8 +507,12 @@ async function checkBuildMode(client, place) {
     const page = window.tinyTown;
     document.querySelector('.tool[aria-controls="fly-build"]').click();
     await new Promise(resolve => setTimeout(resolve, 200));
+    const toolOnEntry = page.currentTool();
+    const toolbar = !document.querySelector('#build-toolbar').hidden;
+    document.querySelector('[data-build-tool="road"]').click();
     return JSON.stringify({ minute: page.app.town.street.minute, fund: page.app.town.byId.town.cash,
-                            buildMode: page.app.buildMode, flyout: !document.querySelector('#fly-build').hidden });
+                            buildMode: page.app.buildMode, flyout: !document.querySelector('#fly-build').hidden,
+                            toolOnEntry, toolbar, toolAfter: page.currentTool() });
   })()`);
   const x = place.x;
   const firstY = place.y + 1;
@@ -550,28 +558,40 @@ async function checkBuildMode(client, place) {
   return { before, drafted, built };
 }
 
-// The zone tool: open it, choose commercial, drag a rectangle beside the new road, and read the tiles' zones back.
+// The zone tools (stage 3j: in build mode, drafted): open build mode, open the Zones tray and choose commercial, drag a
+// rectangle beside the new road (a free 'zone' item; nothing is zoned yet), press Build, and read the tiles' zones back.
 async function checkZoneTool(client, place) {
   await client.send('Runtime.evaluate', {
-    expression: `document.querySelector('.tool[aria-controls="fly-zones"]').click();
-                 document.querySelector('[data-zone="commercial"]').click();`,
+    expression: `document.querySelector('.tool[aria-controls="fly-build"]').click();
+                 document.querySelector('[data-build-category="zones"]').click();
+                 document.querySelector('[data-build-tool="commercial"]').click();`,
   });
   await sleep(200);
   const from = { x: place.x + 1, y: place.y + 1 };
   const to = { x: place.x + 3, y: place.y + 3 };
   await dragTiles(client, from, to);
   const read = await client.send('Runtime.evaluate', {
-    expression: `(() => {
+    expression: `(async () => {
       const page = window.tinyTown;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const items = page.currentDraft().items.map(item => item.kind + ':' + (item.zone || ''));
+      const bill = page.currentBill();
+      const billText = document.querySelector('#build-bill').textContent;
+      const zonedBefore = page.zoneAt(page.app.town.map, ${from.x}, ${from.y});
+      const trayOpen = !document.querySelector('[data-build-tray="zones"]').hidden;
+      document.querySelector('#build-commit').click();
+      await wait(200);
       const zones = [];
       for (let y = ${from.y}; y <= ${to.y}; y++) {
         for (let x = ${from.x}; x <= ${to.x}; x++) zones.push(page.zoneAt(page.app.town.map, x, y));
       }
       const outside = page.zoneAt(page.app.town.map, ${to.x + 1}, ${to.y});
-      const running = !page.app.buildMode;
-      document.querySelector('.tool[aria-controls="fly-zones"]').click();
-      return JSON.stringify({ zones, outside, running, closed: document.querySelector('#fly-zones').hidden });
+      document.querySelector('#build-leave').click();
+      await wait(200);
+      return JSON.stringify({ items, total: bill.total, row: billText.includes('Zoned commercial, 9 tiles'), zonedBefore,
+                              trayOpen, zones, outside, closed: !page.app.buildMode });
     })()`,
+    awaitPromise: true,
     returnByValue: true,
   });
   return JSON.parse(read.result.value);
@@ -588,8 +608,9 @@ async function checkNoRoadWarning(client, place) {
       const town = page.app.town;
       const roadY = town.map.outside.y;
       const x = ${place.x};
-      document.querySelector('.tool[aria-controls="fly-zones"]').click();
+      document.querySelector('.tool[aria-controls="fly-build"]').click();
       await wait(200);
+      document.querySelector('[data-build-tool="residential"]').click();
       page.paintZone(town.map, x + 1, roadY - 20, 3, 4, 'residential');
       await wait(400);
       const warning = document.querySelector('#zone-no-road');
@@ -597,7 +618,8 @@ async function checkNoRoadWarning(client, place) {
       for (let y = roadY - 1; y >= roadY - 20; y--) page.buildRoad(town, x, y);
       await wait(600);
       const after = { shown: !warning.hidden, text: warning.textContent };
-      document.querySelector('.tool[aria-controls="fly-zones"]').click();
+      document.querySelector('#build-leave').click();
+      await wait(200);
       return JSON.stringify({ before, after });
     })()`,
     awaitPromise: true,
@@ -1144,7 +1166,7 @@ async function checkTownWater(client) {
     document.querySelector('#build-leave').click();
     await wait(400);
     return JSON.stringify({ items: items.map(item => item.kind), total: bill.total, canCommit: bill.canCommit,
-                            hasRow: text.includes('Town water works') && text.includes('$8,000'), says: text.includes('you set its price'),
+                            hasRow: text.includes('Town water works') && text.includes('$8,000'), says: text.includes('public utility') && text.includes('follows the market'),
                             bad: /undefined|NaN/.test(text), text: text.slice(0, 300), fall: fundBefore - town.byId.town.cash,
                             built: built.map(node => ({ id: node.id, name: node.name, owner: node.owner })) });
   })()`);
@@ -1733,8 +1755,263 @@ async function checkWants(client) {
   return JSON.parse(read.result.value);
 }
 
+// Moving in build mode (stage 3j), on Riverside: build mode opens with no tool chosen; with none, a left drag on the map
+// pans it and a click on a building opens its card; with the road tool chosen the wheel still zooms; Escape drops the
+// tool and a second Escape leaves build mode. Saves screenshots of the toolbar closed and the Zones tray open.
+async function checkMovingInBuildMode(client) {
+  const evaluate = async expression => {
+    const result = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (result.exceptionDetails) {
+      return { error: JSON.stringify(result.exceptionDetails).slice(0, 400) };
+    }
+    return JSON.parse(result.result.value);
+  };
+  const opened = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    page.selectNode(null);
+    page.frameVillage();
+    document.querySelector('.tool[aria-controls="fly-build"]').click();
+    await wait(300);
+    const canvas = document.querySelector('#map');
+    const box = canvas.getBoundingClientRect();
+    // a point on the map clear of the flyout, the toolbar and the buildings' cards
+    let start = null;
+    for (const share of [0.62, 0.7, 0.55, 0.78]) {
+      const point = { x: box.left + box.width * share, y: box.top + box.height * 0.42 };
+      if (document.elementFromPoint(point.x, point.y) === canvas) {
+        start = point;
+        break;
+      }
+    }
+    return JSON.stringify({ entered: page.app.buildMode, toolOnEntry: page.currentTool(), start,
+                            before: page.tileClientPoint(60, 60) });
+  })()`);
+  await saveShotBothThemes(client, 'build-toolbar');
+  if (!opened.start) {
+    return opened;
+  }
+  // a left drag with no tool pans the map
+  const start = opened.start;
+  await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x, y: start.y, button: 'none', buttons: 0 });
+  await client.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: start.x, y: start.y, button: 'left', buttons: 1, clickCount: 1 });
+  for (let step = 1; step <= 6; step++) {
+    await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x + step * 20, y: start.y, button: 'left', buttons: 1 });
+  }
+  await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: start.x + 120, y: start.y, button: 'left', buttons: 0, clickCount: 1 });
+  await sleep(200);
+  const panned = await evaluate(`(() => {
+    const page = window.tinyTown;
+    const after = page.tileClientPoint(60, 60);
+    const canvas = document.querySelector('#map');
+    // a business shown on the map, clear of the flyout and the toolbar, to click
+    let target = null;
+    for (const node of page.app.town.nodes) {
+      if (node.kind !== 'firm' || !node.lot || node.gone) continue;
+      const box = page.anchorRect(node);
+      if (!box) continue;
+      const point = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+      if (document.elementFromPoint(point.x, point.y) === canvas) {
+        target = { id: node.id, x: point.x, y: point.y };
+        break;
+      }
+    }
+    return JSON.stringify({ panned: after.x - ${opened.before.x}, target });
+  })()`);
+  let selected = null;
+  let cardOpen = false;
+  if (panned.target) {
+    const target = panned.target;
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+      await client.send('Input.dispatchMouseEvent', { type, x: target.x, y: target.y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+    }
+    await sleep(400);
+    const read = await evaluate(`JSON.stringify({ selected: window.tinyTown.app.selected && window.tinyTown.app.selected.id,
+                                                  cardOpen: !document.querySelector('#card').hidden })`);
+    selected = read.selected;
+    cardOpen = read.cardOpen;
+  }
+  // with the road tool, the wheel zooms: the distance between two tiles on the screen grows
+  const chosen = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    page.selectNode(null);
+    document.querySelector('[data-build-category="zones"]').click();
+    document.querySelector('[data-build-tool="residential"]').click();
+    await new Promise(resolve => setTimeout(resolve, 200));
+    return JSON.stringify({ tray: !document.querySelector('[data-build-tray="zones"]').hidden });
+  })()`);
+  await saveShotBothThemes(client, 'build-zones-tray');
+  const zoom = await evaluate(`(() => {
+    const page = window.tinyTown;
+    document.querySelector('[data-build-category="roads"]').click();
+    document.querySelector('[data-build-tool="road"]').click();
+    const first = page.tileClientPoint(60, 60);
+    const second = page.tileClientPoint(70, 60);
+    return JSON.stringify({ tool: page.currentTool(), gap: second.x - first.x });
+  })()`);
+  await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x, y: start.y, button: 'none', buttons: 0 });
+  await client.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: start.x, y: start.y, deltaX: 0, deltaY: -240 });
+  await sleep(200);
+  const zoomed = await evaluate(`(() => {
+    const page = window.tinyTown;
+    const first = page.tileClientPoint(60, 60);
+    const second = page.tileClientPoint(70, 60);
+    return JSON.stringify({ gap: second.x - first.x });
+  })()`);
+  // Escape drops the tool; a second Escape leaves build mode
+  await client.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await client.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await sleep(150);
+  const afterFirstEscape = await evaluate(`JSON.stringify({ tool: window.tinyTown.currentTool(), buildMode: window.tinyTown.app.buildMode })`);
+  await client.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await client.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await sleep(300);
+  const afterSecondEscape = await evaluate(`JSON.stringify({ buildMode: window.tinyTown.app.buildMode })`);
+  if (afterSecondEscape.buildMode) {
+    await evaluate(`(() => { document.querySelector('#build-leave').click(); return '""'; })()`);
+  }
+  return {
+    entered: opened.entered, toolOnEntry: opened.toolOnEntry, panned: panned.panned,
+    target: panned.target && panned.target.id, selected, cardOpen, tray: chosen.tray, toolChosen: zoom.tool,
+    zoomedBy: zoomed.gap / zoom.gap, afterFirstEscape, afterSecondEscape,
+  };
+}
+
+// The Demolish and Dezone tools (stage 3j), on the empty town after the pipe check. A road tile and a pylon beside it
+// are laid (drafted and built). With Dezone, a click on an empty zoned tile drafts a $0 dezone, and Build frees it.
+// With Demolish, one drag over the road and the pylon drafts taking both up ("1 road tile, 1 pylon"), and a click on a
+// house (Show me brings it into view) bills its buy-back at its value. Then, with Dezone, a click on the house's lot
+// bills its buy-back. Nothing but the dezoned tile is built.
+async function checkDemolishAndDezone(client) {
+  const evaluate = async expression => {
+    const result = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (result.exceptionDetails) {
+      return { error: JSON.stringify(result.exceptionDetails).slice(0, 400) };
+    }
+    return JSON.parse(result.result.value);
+  };
+  // whether a tile shows on the map, clear of the flyout (its bill grows as items are drafted) and the toolbar
+  const showsFunction = `const canvas = document.querySelector('#map');
+    const flyoutRight = document.querySelector('#fly-build').getBoundingClientRect().right + 40;
+    const toolbarTop = document.querySelector('#build-toolbar').getBoundingClientRect().top - 140;
+    const shows = (x, y) => {
+      const point = page.tileClientPoint(x, y);
+      return document.elementFromPoint(point.x, point.y) === canvas && point.x > flyoutRight && point.y < toolbarTop;
+    };`;
+  const spot = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    page.selectNode(null);
+    page.frameVillage();
+    document.querySelector('.tool[aria-controls="fly-build"]').click();
+    await wait(300);
+    const town = page.app.town;
+    const map = town.map;
+    ${showsFunction}
+    const at = (x, y) => y * map.width + x;
+    const clearLand = (x, y) => map.tiles[at(x, y)] === 0 && map.buildingIds[at(x, y)] === null &&
+      !(map.pylons && map.pylons[at(x, y)]) && !(map.pipes && map.pipes[at(x, y)]) && shows(x, y);
+    // two clear land tiles side by side, the first below a road
+    let pair = null;
+    for (let y = 2; y < map.height - 2 && !pair; y++) {
+      for (let x = 2; x < map.width - 3 && !pair; x++) {
+        if (map.tiles[at(x, y - 1)] === 1 && clearLand(x, y) && clearLand(x + 1, y)) pair = { x, y };
+      }
+    }
+    // an empty zoned tile shown on the map, nobody's claim
+    let zoned = null;
+    for (let index = 0; index < map.zones.length && !zoned; index++) {
+      const x = index % map.width;
+      const y = Math.floor(index / map.width);
+      if (map.zones[index] !== 0 && map.tiles[index] === 0 && map.buildingIds[index] === null &&
+        (!map.claims || map.claims[index] === null) && shows(x, y) && !(pair && y === pair.y && (x === pair.x || x === pair.x + 1))) {
+        zoned = { x, y };
+      }
+    }
+    const house = town.nodes.find(node => node.kind === 'residence' && node.lot && !node.gone);
+    if (!pair || !house || !zoned) {
+      document.querySelector('#build-leave').click();
+      return JSON.stringify({ spot: null, pair, house: Boolean(house), zoned });
+    }
+    page.draftItems([{ kind: 'addRoad', x: pair.x, y: pair.y }, { kind: 'addPylon', x: pair.x + 1, y: pair.y }]);
+    await wait(100);
+    document.querySelector('#build-commit').click();
+    await wait(200);
+    document.querySelector('[data-build-category="zones"]').click();
+    document.querySelector('[data-build-tool="dezone"]').click();
+    return JSON.stringify({ spot: pair, laid: map.tiles[at(pair.x, pair.y)] === 1 && Boolean(map.pylons[at(pair.x + 1, pair.y)]),
+                            houseId: house.id, houseTile: { x: house.lot.x, y: house.lot.y }, zoned });
+  })()`);
+  if (!spot.spot) {
+    return spot;
+  }
+  // Dezone an empty zoned tile: $0, and Build frees it
+  await dragTiles(client, spot.zoned, spot.zoned);
+  const dezoneEmpty = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const bill = page.currentBill();
+    const text = document.querySelector('#build-bill').textContent;
+    const total = bill.total;
+    document.querySelector('#build-commit').click();
+    await wait(200);
+    document.querySelector('[data-build-category="demolish"]').click();
+    return JSON.stringify({ total, row: text.includes('Dezoned, 1 tile'),
+                            after: page.zoneAt(page.app.town.map, ${spot.zoned.x}, ${spot.zoned.y}) });
+  })()`);
+  // Demolish: one drag over the road and the pylon
+  await dragTiles(client, spot.spot, { x: spot.spot.x + 1, y: spot.spot.y });
+  const removed = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const removals = page.currentDraft().items.filter(item => item.kind.startsWith('remove')).map(item => item.kind);
+    // bring the house into view, right of the flyout
+    page.showPlace(page.app.town.byId['${spot.houseId}'].lot);
+    await wait(1500);
+    ${showsFunction}
+    return JSON.stringify({ removals, houseShows: shows(${spot.houseTile.x}, ${spot.houseTile.y}) });
+  })()`);
+  await dragTiles(client, spot.houseTile, spot.houseTile);
+  const demolished = await evaluate(`(() => {
+    const page = window.tinyTown;
+    const bill = page.currentBill();
+    const house = page.app.town.byId['${spot.houseId}'];
+    const buyBack = bill.consequences.buyBacks.find(each => each.id === house.id);
+    const text = document.querySelector('#build-bill').textContent;
+    return JSON.stringify({ group: bill.demolition.text,
+                            house: { buyBack: (bill.demolition.buildings.find(each => each.id === house.id) || {}).buyBack || 0,
+                                     billed: buyBack ? buyBack.amount : 0, text: text.slice(0, 600) } });
+  })()`);
+  await saveShotBothThemes(client, 'build-demolish-bill');
+  // Dezone under the house: its buy-back
+  await evaluate(`(() => {
+    const page = window.tinyTown;
+    page.draftItems([]);
+    document.querySelector('[data-build-category="zones"]').click();
+    document.querySelector('[data-build-tool="dezone"]').click();
+    return '""';
+  })()`);
+  await dragTiles(client, spot.houseTile, spot.houseTile);
+  const dezoneHouse = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const bill = page.currentBill();
+    const text = document.querySelector('#build-bill').textContent;
+    const house = page.app.town.byId['${spot.houseId}'];
+    const buyBack = bill.consequences.buyBacks.find(each => each.id === house.id);
+    const result = { buyBack: buyBack ? buyBack.amount : 0, total: bill.total, listed: Boolean(buyBack && buyBack.by === 'dezone'),
+                     text: text.slice(0, 600) };
+    page.draftItems([]);
+    document.querySelector('#build-leave').click();
+    await wait(200);
+    return JSON.stringify(result);
+  })()`);
+  return { spot: spot.spot, laid: spot.laid, removals: removed.removals, houseShows: removed.houseShows,
+           group: demolished.group, house: demolished.house, dezoneEmpty, dezoneHouse };
+}
+
 // Build mode on a test town: finds a building that touches the road at one tile only (shown on the screen, not under
-// the build flyout), drafts taking that tile up with the mouse, builds it and leaves build mode; the building should
+// the build flyout), drafts taking that tile up with the Demolish tool (and the mouse), builds it and leaves build mode; the building should
 // then be in the alerts as cut off.
 async function checkCutOffAlert(client) {
   const evaluate = async expression => {
@@ -1747,7 +2024,7 @@ async function checkCutOffAlert(client) {
     page.frameVillage();
     document.querySelector('.tool[aria-controls="fly-build"]').click();
     await wait(300);
-    document.querySelector('[data-build-tool="removeRoad"]').click();
+    document.querySelector('[data-build-category="demolish"]').click();
     const town = page.app.town;
     const map = town.map;
     const canvas = document.querySelector('#map');
@@ -1785,7 +2062,8 @@ async function checkCutOffAlert(client) {
     const page = window.tinyTown;
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     const bill = page.currentBill();
-    const items = page.currentDraft().items.length;
+    // the Demolish tool takes up everything on the tile (a pylon or a pipe there too)
+    const items = page.currentDraft().items.filter(item => item.kind === 'removeRoad').length;
     document.querySelector('#build-commit').click();
     await wait(200);
     document.querySelector('#build-leave').click();
@@ -1969,6 +2247,8 @@ try {
   console.log('wants:', wants);
   const cutOff = await checkCutOffAlert(client);
   console.log('cut-off alert:', cutOff);
+  const moving = await checkMovingInBuildMode(client);
+  console.log('moving in build mode:', JSON.stringify(moving));
   const files = await checkDownloadAndLoad(client);
   console.log('download and load:', files);
   const reload = await checkReload(client);
@@ -2000,6 +2280,7 @@ try {
   let townWater = null;
   let pylons = null;
   let pipes = null;
+  let demolishing = null;
   if (empty.found) {
     building = await checkBuildMode(client, empty.found);
     console.log('build mode:', JSON.stringify(building));
@@ -2019,6 +2300,8 @@ try {
     console.log('pylons:', JSON.stringify(pylons));
     pipes = await checkPipes(client);
     console.log('pipes:', JSON.stringify(pipes));
+    demolishing = await checkDemolishAndDezone(client);
+    console.log('demolish and dezone:', JSON.stringify(demolishing));
   }
   const treasury = await checkTreasury(client);
   console.log('treasury:', treasury);
@@ -2148,14 +2431,27 @@ try {
     || !reload.after.notice.includes('Continued your saved town from day')) {
     console.log('After the automatic save, reloading the page did not continue the town as it was.');
     process.exitCode = 1;
+  } else if (!moving.entered || moving.toolOnEntry !== null || !(moving.panned > 60) || moving.selected !== moving.target
+    || !moving.cardOpen) {
+    console.log('With no tool in build mode, a drag did not pan the map, or a click on a building did not open its card: ' + JSON.stringify(moving));
+    process.exitCode = 1;
+  } else if (moving.toolChosen !== 'road' || !(moving.zoomedBy > 1.2)) {
+    console.log('With the road tool chosen, the wheel did not zoom the map: ' + JSON.stringify(moving));
+    process.exitCode = 1;
+  } else if (moving.afterFirstEscape.tool !== null || !moving.afterFirstEscape.buildMode || moving.afterSecondEscape.buildMode) {
+    console.log('Escape did not drop the tool first and leave build mode second: ' + JSON.stringify(moving));
+    process.exitCode = 1;
   } else if (speeds.labels.join(' ') !== '1× 2× 3× 5×' || speeds.speed !== 5) {
     console.log('The speed buttons are not exactly 1× 2× 3× 5×, or 5× did not set the speed.');
     process.exitCode = 1;
   } else if (!empty.found) {
     console.log('No clear place beside the empty town’s road out was found on the screen for the build mode check.');
     process.exitCode = 1;
-  } else if (!building.before.buildMode || !building.before.flyout) {
-    console.log('The Build tool did not open build mode.');
+  } else if (!building.before.buildMode || !building.before.flyout || !building.before.toolbar) {
+    console.log('The Build tool did not open build mode with its toolbar.');
+    process.exitCode = 1;
+  } else if (building.before.toolOnEntry !== null || building.before.toolAfter !== 'road') {
+    console.log('Build mode did not open with no tool chosen, or the Road button did not choose the road tool: ' + JSON.stringify(building.before));
     process.exitCode = 1;
   } else if (building.drafted.items !== 3 || building.drafted.total !== 300 || !building.drafted.hasRow
     || building.drafted.bad || !building.drafted.canCommit || !building.drafted.commitEnabled) {
@@ -2173,8 +2469,9 @@ try {
   } else if (building.built.buildMode || building.built.flyout || !(building.built.minuteAfterLeaving > building.built.minuteInBuild)) {
     console.log('Leaving build mode did not let the street clock run again.');
     process.exitCode = 1;
-  } else if (!zoning.zones.every(zone => zone === 'commercial') || zoning.outside !== 'none' || !zoning.running || !zoning.closed) {
-    console.log('The zone tool did not paint the dragged rectangle commercial (and only it), with the town running.');
+  } else if (zoning.items.join(',') !== 'zone:commercial' || zoning.total !== 0 || !zoning.row || zoning.zonedBefore !== 'none'
+    || !zoning.trayOpen || !zoning.zones.every(zone => zone === 'commercial') || zoning.outside !== 'none' || !zoning.closed) {
+    console.log('The commercial zone tool did not draft the dragged rectangle ("Zoned commercial, 9 tiles", $0, nothing zoned until Build) and zone it (and only it) once built: ' + JSON.stringify(zoning));
     process.exitCode = 1;
   } else if (!ghost || !ghost.spot || ghost.wide !== 'fits a café' || !ghost.inside || ghost.thin !== 'too small for anything yet' || !ghost.shown) {
     console.log('FAIL: the zone tool\'s ghost should say a 10×2 commercial strip fits a café (inside it) and a 10×1 strip is too small, and Show me should outline its place: ' + JSON.stringify(ghost));
@@ -2221,7 +2518,7 @@ try {
     process.exitCode = 1;
   } else if ((townWater.drafted.items || []).join() !== 'townWater' || townWater.drafted.total !== 8000 || !townWater.drafted.hasRow
     || !townWater.drafted.says || townWater.drafted.bad || !townWater.drafted.canCommit) {
-    console.log('Drafting a town water works with the mouse did not show "Town water works", $8,000 and who sets its price on the bill, ready to build, without undefined or NaN.');
+    console.log('Drafting a town water works with the mouse did not show "Town water works", $8,000 and that it is a public utility whose price follows the market on the bill, ready to build, without undefined or NaN.');
     process.exitCode = 1;
   } else if (townWater.drafted.built.length !== 1 || townWater.drafted.built[0].owner !== 'town' || Math.abs(townWater.drafted.fall - 8000) > 1e-6) {
     console.log('Build did not build the drafted town water works for $8,000, owned by the town.');
@@ -2266,6 +2563,24 @@ try {
     || pipes.built.drawnOnOverlay !== 3 || pipes.built.itemsAfter !== 0) {
     console.log('Build did not lay the 3 pipes for their cost and join the two stubs into one water network, or the map did not draw them in build mode and on the Water overlay: ' + JSON.stringify(pipes.built));
     process.exitCode = 1;
+  } else if (!demolishing || demolishing.error || !demolishing.spot || !demolishing.laid) {
+    console.log('The demolish and dezone check found no place to work: ' + JSON.stringify(demolishing));
+    process.exitCode = 1;
+  } else if (!demolishing.removals.includes('removeRoad') || !demolishing.removals.includes('removePylon')
+    || demolishing.removals.length !== 2 || !/1 road tile, 1 pylon/.test(demolishing.group)) {
+    console.log('One drag of the Demolish tool did not draft taking up a road and a pylon ("1 road tile, 1 pylon"): ' + JSON.stringify(demolishing));
+    process.exitCode = 1;
+  } else if (!(demolishing.house.buyBack > 0) || demolishing.house.billed !== demolishing.house.buyBack
+    || !demolishing.house.text.includes('buy back') || /undefined|NaN/.test(demolishing.house.text)) {
+    console.log('Clicking a house with the Demolish tool did not bill its buy-back: ' + JSON.stringify(demolishing.house));
+    process.exitCode = 1;
+  } else if (demolishing.dezoneEmpty.total !== 0 || !demolishing.dezoneEmpty.row || demolishing.dezoneEmpty.after !== 'none') {
+    console.log('Dezone did not free empty zoned land for $0: ' + JSON.stringify(demolishing.dezoneEmpty));
+    process.exitCode = 1;
+  } else if (!(demolishing.dezoneHouse.buyBack > 0) || demolishing.dezoneHouse.total !== demolishing.dezoneHouse.buyBack
+    || !demolishing.dezoneHouse.listed || !demolishing.dezoneHouse.text.includes('buy back')) {
+    console.log('Dezone under a house did not bill its buy-back: ' + JSON.stringify(demolishing.dezoneHouse));
+    process.exitCode = 1;
   } else if (riversideBadges.missing.length || riversideBadges.extra.length || riversideBadges.mainWrong.length) {
     console.log('On Riverside, the status discs did not match the engine’s figures (missing: '
       + riversideBadges.missing.join(', ') + '; extra: ' + riversideBadges.extra.join(', ') + '; wrong main cause: '
@@ -2281,7 +2596,7 @@ try {
     console.log('On the empty town at 3×, no building site showed within 75 seconds of zoning, or its card did not say when it was built.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round", "check-in" or "wellbeing" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their status pill and show ${whyAndTrends.why.map(entry => entry.bigNumbers).join('/')} big numbers and no "yesterday", their "last hour" changed within a street hour and the bars read “${whyAndTrends.barsTitle}”, after ${whyAndTrends.days} days every price row has a trend, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up by ${growth.when}; a settler’s home showed the "power short" disc before the town had power (${transformer.before.homes} homes short) and an alert said “${transformer.before.alert}”, a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after a grid had power in its last hour; a town water works drafted beside the river billed $8,000, was built for the town and its card said so, and the treasury’s lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and ${power.hovered.chips.length} grid chips, and hovering over grid ${power.spot.grid + 1} showed its dial (“${power.hovered.chips[0] ? power.hovered.chips[0].text : ''}”, using ${power.hovered.using.join(' of ')} kW, as gridReport says), and the Water overlay its dial in litres an hour; a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; two road stubs were ${pipes.spot.after - pipes.spot.before} more water networks until 3 pipes drafted with the mouse ($${Math.round(pipes.built.fall)}) joined them, drawn in build mode and on the Water overlay; before any water works an alert said “${transformer.before.water.alert}” and its Show me opened the Water overlay; the Power overlay’s dial read the last hour (${power.hovered.using ? power.hovered.using.join(' of ') : ''} kW), with its 24-hour chart (${power.hovered.chart} hours) and offer stack (${power.hovered.stack ? power.hovered.stack.blocks : 0} blocks); on Riverside ${riversideBadges.discs} status discs were drawn, ${claims.claimers} farms and logging camps drew their land, a click on ${claims.name}’s field opened its card (“${claims.card.landTile}”) and a road across it billed “${claims.bill.cuts[0]}”, and ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore the causes the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round", "check-in" or "wellbeing" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their status pill and show ${whyAndTrends.why.map(entry => entry.bigNumbers).join('/')} big numbers and no "yesterday", their "last hour" changed within a street hour and the bars read “${whyAndTrends.barsTitle}”, after ${whyAndTrends.days} days every price row has a trend, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; build mode opened with no tool, a drag panned the map ${Math.round(moving.panned)} px and a click opened a card, the wheel zoomed ×${moving.zoomedBy.toFixed(2)} with the road tool, and Escape dropped the tool then left; the commercial zone tool drafted ${zoning.zones.length} tiles for $0, zoned once built; one Demolish drag drafted “${demolishing.group}”, a house clicked billed its buy-back of $${demolishing.house.buyBack}, Dezone freed an empty tile for $0 and billed $${demolishing.dezoneHouse.buyBack} under a house; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up by ${growth.when}; a settler’s home showed the "power short" disc before the town had power (${transformer.before.homes} homes short) and an alert said “${transformer.before.alert}”, a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after a grid had power in its last hour; a town water works drafted beside the river billed $8,000, was built for the town and its card said so, and the treasury’s lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and ${power.hovered.chips.length} grid chips, and hovering over grid ${power.spot.grid + 1} showed its dial (“${power.hovered.chips[0] ? power.hovered.chips[0].text : ''}”, using ${power.hovered.using.join(' of ')} kW, as gridReport says), and the Water overlay its dial in litres an hour; a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; two road stubs were ${pipes.spot.after - pipes.spot.before} more water networks until 3 pipes drafted with the mouse ($${Math.round(pipes.built.fall)}) joined them, drawn in build mode and on the Water overlay; before any water works an alert said “${transformer.before.water.alert}” and its Show me opened the Water overlay; the Power overlay’s dial read the last hour (${power.hovered.using ? power.hovered.using.join(' of ') : ''} kW), with its 24-hour chart (${power.hovered.chart} hours) and offer stack (${power.hovered.stack ? power.hovered.stack.blocks : 0} blocks); on Riverside ${riversideBadges.discs} status discs were drawn, ${claims.claimers} farms and logging camps drew their land, a click on ${claims.name}’s field opened its card (“${claims.card.landTile}”) and a road across it billed “${claims.bill.cuts[0]}”, and ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore the causes the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

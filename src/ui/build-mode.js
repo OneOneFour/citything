@@ -1,66 +1,115 @@
-// build-mode.js: Build mode on the page (stage 3): the player drafts roads, road removals, transformers and
-// demolitions as ghosts on the map, sees the bill, and presses Build. Opening the Build tool pauses the town (main.js
-// runs nothing while app.buildMode is set) and leaving it lets the town run on. The draft is plain data (engine
-// world/draft.js): a list of items, {kind: 'addRoad' | 'removeRoad' | 'transformer', x, y} or {kind: 'demolish',
-// buildingId}. The bill and each item's problem come from the engine's estimateDraft, worked out again after every
-// change; Build calls commitDraft.
+// build-mode.js: Build mode on the page (stage 3; stage 3j: one toolbar, zones joined in). The player drafts roads,
+// zones, pylons, pipes, transformers, the town water works and demolitions as ghosts on the map, sees the bill, and
+// presses Build. Opening the Build tool pauses the town (main.js runs nothing while app.buildMode is set) and leaving it
+// lets the town run on. The draft is plain data (engine world/draft.js): a list of items. The bill and each item's
+// problem come from the engine's estimateDraft, worked out again after every change; Build calls commitDraft.
 //
-// The tools, each a map tool (map.js setMapTool) while chosen:
+// THE TOOLBAR (stage 3j, owner 20 Dec 2026: "like the well known CS/SimCity UI's where you can freely click between
+// different types of infrastructure"). One bar at the bottom of the map, with a category for each kind of thing
+// (TOOLBAR): Roads, Zones, Power, Water and Demolish. A category opens a small tray of its tools above the bar; picking a
+// tool in any tray switches to it. NOTHING IS CHOSEN when build mode opens: with no tool the map pans, zooms and selects
+// exactly as outside build mode (the draft's ghosts still draw). With a tool, a left press and drag on the map is the
+// tool's; the wheel zooms, and the map pans with the right or middle button, a left drag with the space bar held, or
+// the arrow or WASD keys (map.js). Escape drops the tool; a second Escape leaves build mode (the draft is kept).
+// Undo, redo, the eraser, Discard, Build and Leave stay with the bill, in the build flyout.
+//
+// The tools, each drafting while chosen:
 //   road         click a tile, or drag a straight line, to lay new road (existing road on the way is skipped); click
 //                a drafted new road to take it out of the draft
-//   remove road  the same, to take up existing road; over a drafted new road it takes that out of the draft
-//   transformer  click a tile to draft a transformer with the top-left tile of its lot there (stage 3c: the town's link
-//                to the outside power grid; each one dearer than the last); click a drafted one to take it out
-//   town water   click a tile to draft a town water works with the top-left tile of its lot there (stage 3d: beside a
-//                road and the river or a lake; the town owns it and the player sets its price); click a drafted one to
-//                take it out. The button is disabled, with the reason, when no lot on the map would do
-//   pylons       (stage 3d) click a tile, or drag a straight line, to lay a pylon on each tile (tiles with a pylon or
-//                a building already are skipped: a lot carries power itself); click a drafted pylon to take it out.
-//                While a pylon tool is chosen the map tints the power grids as they would be with the draft built, so
-//                the player sees grids join
-//   remove pylons the same, to take up pylons; over a drafted pylon it takes that out of the draft
-//   pipes        (stage 3i) the same as pylons, for water pipes: on land or forest (roads, which carry water already,
-//                and buildings are skipped; water is drafted and shown red with the reason). While a pipe tool is
-//                chosen the map tints the water networks as they would be with the draft built, so the player sees
-//                networks join; the bill says how many networks there are now and after
-//   remove pipes the same, to take up pipes
-//   bulldozer    click a building to mark it for demolition; click it again to unmark it
 //   move         drag a drafted road tile (new or to be taken up) to another tile
-//   eraser       drag a rectangle: every drafted item inside it leaves the draft
-// Undo and redo keep a history of drafts (plain copies of the items list); Discard draft empties it (and can be
-// undone).
+//   residential, commercial, industrial, agricultural
+//                drag a rectangle to zone it (a 'zone' item: free, built with the rest of the draft). The map tints
+//                the zones as the draft leaves them; while dragging, the largest building of the zone that would fit
+//                is drawn as a ghost ("fits a grocery"), or "too small for anything yet" (zone-tool.js)
+//   dezone       drag a rectangle to take its zone off (a 'dezone' item): empty land costs nothing; a private building
+//                standing on it is bought back at its value and demolished (the rectangle says which, and the bill)
+//   pylon        click a tile, or drag a straight line, to lay a pylon on each tile (tiles with a pylon or a building
+//                already are skipped: a lot carries power itself); click a drafted pylon to take it out. While it is
+//                chosen the map tints the power grids as they would be with the draft built
+//   transformer  click a tile to draft a transformer with the top-left tile of its lot there (each one dearer than the
+//                last); click a drafted one to take it out
+//   pipe         the same as pylons, for water pipes on land or forest (roads, which carry water already, and buildings
+//                are skipped); the map tints the water networks as they would be, and the bill counts them
+//   townWater    click a tile to draft a town water works there (beside a road and the river or a lake); click a
+//                drafted one to take it out. Disabled, with the reason, when no lot on the map would do
+//   demolish     one tool for everything (stage 3j): click or drag a straight line, and every road, pylon and pipe on
+//                the tiles is drafted to be taken up (a drafted new one leaves the draft instead); click a building to
+//                mark it for demolition, or unmark it. A private building is bought back at its value
+//   erase        (in the flyout) drag a rectangle: every drafted item inside it leaves the draft
+// Undo and redo keep a history of drafts (plain copies of the items list); Discard draft empties it (and can be undone).
 // The draft stays while build mode is closed and the town runs on, and is checked afresh against the town when build
-// mode opens again; a new game starts a new draft. Zoning is not here: it is a live tool (zone-tool.js).
+// mode opens again; a new game starts a new draft.
 
 import {
-  BUSINESS_TYPES, CIVIC_TYPES, SETTINGS, addPipeProblem, addPylonProblem, buildingAt, checkDraft, commitDraft,
-  estimateDraft, estimateItem, findLot, gridMap, hasPipe, hasPylon, isTownOwned, lotProblem, newDraft, tileAt,
-  townWaterPrice, townWaterWorks, transformerTier, transformers, waterNetworkMap,
+  BUSINESS_TYPES, CIVIC_TYPES, SETTINGS, ZONE_LABELS, addPipeProblem, addPylonProblem, buildingAt,
+  buildingsDezonedBy, buyBackOf, checkDraft, commitDraft, estimateDraft, findLot, gridMap, hasPipe, hasPylon,
+  lotProblem, needsZone, newDraft, tileAt, townWaterPrice, townWaterPriceMode, townWaterWorks, transformerTier,
+  transformers, waterNetworkMap, zoneAt,
 } from '../engine/index.js';
 import { app } from './state.js';
-import { closeFlyout, onFlyout } from './controls.js';
-import { setMapTool } from './map.js';
+import { closeFlyout, onFlyout, openTool } from './controls.js';
+import { refreshMapCursor, setMapTool } from './map.js';
 import { money, plural, priceText } from './format.js';
 import { hourlyRate, ratePerHour, rateText, unitPriceText } from './grid-report.js';
 import { setHtml } from './panels.js';
+import { renderZoneTool, zoneGhost } from './zone-tool.js';
+import { noteZonesPainted } from './zone-hatch.js';
 
 // how many names a consequence lists before "and N more"
 const NAMES_SHOWN = 4;
 // how many different problems the bill lists before "and N more"
 const PROBLEMS_SHOWN = 4;
+// how many buy-backs the bill lists by name before "and N more"
+const BUY_BACKS_SHOWN = 6;
+
+// the toolbar's categories, in order, and the tools in each one's tray (Demolish has one tool: no tray)
+const TOOLBAR = [
+  { key: 'roads', icon: '🛣️', label: 'Roads', tools: ['road', 'move'] },
+  { key: 'zones', icon: '🖌️', label: 'Zones', tools: ['residential', 'commercial', 'industrial', 'agricultural', 'dezone'] },
+  { key: 'power', icon: '⚡', label: 'Power', tools: ['pylon', 'transformer'] },
+  { key: 'water', icon: '💧', label: 'Water', tools: ['pipe', 'townWater'] },
+  { key: 'demolish', icon: '🚜', label: 'Demolish', tools: ['demolish'] },
+];
+
+// each tool's button: its icon and label (a zone tool shows its zone's colour instead of an icon)
+const TOOL_BUTTONS = {
+  road: { icon: '🛣️', label: 'Road' },
+  move: { icon: '✋', label: 'Move' },
+  residential: { label: 'Residential' },
+  commercial: { label: 'Commercial' },
+  industrial: { label: 'Industrial' },
+  agricultural: { label: 'Agricultural' },
+  dezone: { icon: '🧹', label: 'Dezone' },
+  pylon: { icon: '🗼', label: 'Pylons' },
+  transformer: { icon: '🔌', label: 'Transformer' },
+  pipe: { icon: '🚰', label: 'Pipes' },
+  townWater: { icon: '⛲', label: 'Town water works' },
+  demolish: { icon: '🚜', label: 'Demolish' },
+};
+
+// the zone tools: each paints its zone
+const ZONE_TOOLS = ['residential', 'commercial', 'industrial', 'agricultural'];
+
+// the draft item kinds the Demolish tool makes: the bill shows them as one row (engine bill.demolition)
+const DEMOLISH_KINDS = ['removeRoad', 'removePylon', 'removePipe', 'demolish'];
+
+// what the hint says with no tool chosen
+const NO_TOOL_HINT = 'Choose a tool from the bar at the bottom of the map. With no tool, drag to move the map and click a building to open its card.';
 
 // what each build tool's hint says
 const TOOL_HINTS = {
   road: 'Click a tile, or drag a straight line, to draft new road. Click a drafted road to take it out again.',
-  removeRoad: 'Click or drag along existing road to draft taking it up. Buildings that lose their only way out are listed below.',
-  transformer: 'Click a tile to draft a transformer: its 2×2 lot runs right and down from there and needs a road beside it. It brings power in from outside, and lets the town’s surplus out. Click a drafted one to take it out.',
-  townWater: 'Click a tile to draft a town water works: its 4×4 lot runs right and down from there, and needs a road beside it and the river or a lake beside it too (zoning doesn’t matter). The town owns it and you set its price (Treasury). Click a drafted one to take it out.',
-  pylon: 'Click a tile, or drag a straight line, to lay a pylon on each tile. Land near a pylon or a building carries power; a line of pylons joins two grids, or takes power out to new land. The map shows the grids as they would be. Click a drafted pylon to take it out.',
-  removePylon: 'Click or drag along pylons to draft taking them up. The map shows the grids as they would be.',
-  pipe: 'Click a tile, or drag a straight line, to lay a water pipe on each tile. Water flows along joined-up roads and pipes: pipes join two road networks into one water network, or bring water from one with a water works. The map shows the water networks as they would be. Click a drafted pipe to take it out.',
-  removePipe: 'Click or drag along pipes to draft taking them up. The map shows the water networks as they would be.',
-  bulldoze: 'Click a building to mark it for demolition (it costs what the building is worth, paid to its owner; the town’s own buildings cost nothing to take down). Click it again to unmark it.',
   move: 'Drag a drafted road tile to another tile.',
+  residential: 'Drag a rectangle to zone it residential: houses and flats go up on it beside a road. Zoning is free and happens when you press Build.',
+  commercial: 'Drag a rectangle to zone it commercial: shops and cafés open on it beside a road. Zoning is free and happens when you press Build.',
+  industrial: 'Drag a rectangle to zone it industrial: workshops, and power and water works by the river. Zoning is free and happens when you press Build.',
+  agricultural: 'Drag a rectangle to zone it agricultural: farms on clear land, logging camps in the woods. Zoning is free and happens when you press Build.',
+  dezone: 'Drag a rectangle to take its zone off. Empty land costs nothing; a private building on it is bought back at its value and demolished, and a farm or logging camp loses the land.',
+  pylon: 'Click a tile, or drag a straight line, to lay a pylon on each tile. Land near a pylon or a building carries power; a line of pylons joins two grids, or takes power out to new land. The map shows the grids as they would be. Click a drafted pylon to take it out.',
+  transformer: 'Click a tile to draft a transformer: its 2×2 lot runs right and down from there and needs a road beside it. It brings power in from outside, and lets the town’s surplus out. Click a drafted one to take it out.',
+  pipe: 'Click a tile, or drag a straight line, to lay a water pipe on each tile. Water flows along joined-up roads and pipes: pipes join two road networks into one water network, or bring water from one with a water works. The map shows the water networks as they would be. Click a drafted pipe to take it out.',
+  townWater: 'Click a tile to draft a town water works: its 4×4 lot runs right and down from there, and needs a road beside it and the river or a lake beside it too (zoning doesn’t matter). The town owns it as a public utility; its price follows the market unless you set one. Click a drafted one to take it out.',
+  demolish: 'Click or drag along roads, pylons and pipes to take them up; click a building to demolish it. A private building is bought back at its value, paid to its owner; the town’s own buildings cost nothing. Click a marked one again to unmark it.',
   erase: 'Drag a rectangle: every drafted item inside it leaves the draft.',
 };
 
@@ -71,23 +120,31 @@ const build = {
   undoStack: [],
   /** items lists undone, newest last, for redo */
   redoStack: [],
-  /** the chosen tool: 'road', 'removeRoad', 'transformer', 'townWater', 'bulldoze', 'move' or 'erase' */
-  tool: 'road',
+  /** the chosen tool (a key of TOOL_HINTS), or null for none: the map then moves and selects as outside build mode */
+  tool: null,
+  /** the toolbar category whose tray is open, or null */
+  category: null,
   /** the bill for the draft as it is (estimateDraft), or null before build mode first opens */
   bill: null,
   /** the press on the map in progress: {start, current, movingIndex, buildingId}, or null */
   press: null,
   /** what the last Build did, in words, shown while the draft is empty; or null */
   lastBuilt: null,
-  /** the power grids as they would be with the draft built (engine gridMap of the draft's map), worked out while a
+  /** the power grids as they would be with the draft built (engine gridMap of the draft's map), worked out while the
    * pylon tool is chosen or the draft has pylons in it; or null */
   gridPreview: null,
   /** the water networks as they would be with the draft built (engine waterNetworkMap of the draft's map), worked out
-   * while a pipe tool is chosen or the draft has pipes in it; or null */
+   * while the pipe tool is chosen or the draft has pipes in it; or null */
   waterPreview: null,
+  /** the zones as they would be with the draft built (the draft's map's zone layer), worked out while a zone tool is
+   * chosen or the draft has zone items; or null */
+  zonePreview: null,
+  /** a count that goes up whenever the previews are worked out again (the zone ghost's cache key) */
+  previewVersion: 0,
 };
 
-// the tools that lay and take up something on single tiles, a line at a time: their draft item kinds
+// the tools that lay something on single tiles, a line at a time, and the Demolish tool that takes it up: their draft
+// item kinds
 const LINE_FAMILIES = {
   pylon: { add: 'addPylon', remove: 'removePylon' },
   pipe: { add: 'addPipe', remove: 'removePipe' },
@@ -109,8 +166,8 @@ function element(selector) {
 }
 
 /**
- * Sets up build mode: its flyout opens and closes it, its tool buttons, undo, redo, discard, Build and leave, and the
- * undo and redo keys.
+ * Sets up build mode: the toolbar, its flyout opening and closing it, undo, redo, the eraser, discard, Build and leave,
+ * and the keys (Escape, undo and redo).
  *
  * @param {object} options - what build mode calls back
  * @param {function(): void} options.afterBuild - after a draft was built (to refresh the numbers and the news)
@@ -121,10 +178,16 @@ function element(selector) {
 export function initBuildMode(options) {
   hooks.afterBuild = options.afterBuild;
   hooks.afterLeave = options.afterLeave;
+  renderToolbar();
   onFlyout('fly-build', { opened: enterBuildMode, closed: leaveBuildMode });
+  for (const button of document.querySelectorAll('[data-build-category]')) {
+    button.addEventListener('click', function () {
+      openCategory(button.dataset.buildCategory);
+    });
+  }
   for (const button of document.querySelectorAll('[data-build-tool]')) {
     button.addEventListener('click', function () {
-      chooseTool(button.dataset.buildTool);
+      onToolButton(button.dataset.buildTool);
     });
   }
   element('#build-undo').addEventListener('click', undo);
@@ -135,19 +198,63 @@ export function initBuildMode(options) {
     closeFlyout();
   });
   document.addEventListener('keydown', onBuildKey);
-  chooseTool('road');
+  chooseTool(null);
 }
 
 /**
- * Opens build mode: the town pauses, the map takes the build tools, and the bill is worked out afresh.
+ * Draws the toolbar's categories and a tray for each (hidden until its category opens it).
+ *
+ * @returns {void}
+ */
+function renderToolbar() {
+  const categories = TOOLBAR.map(function (category) {
+    let expanded = '';
+    if (category.tools.length > 1) {
+      expanded = ' aria-expanded="false"';
+    }
+    return `<button data-build-category="${category.key}"${expanded} aria-pressed="false">` +
+      `<span class="ti" aria-hidden="true">${category.icon}</span><span class="tl">${category.label}</span></button>`;
+  });
+  element('#build-categories').innerHTML = categories.join('');
+  const trays = TOOLBAR.filter(category => category.tools.length > 1).map(function (category) {
+    const buttons = category.tools.map(toolButtonHtml);
+    return `<div class="build-tray" data-build-tray="${category.key}" role="group" aria-label="${category.label}" hidden>` +
+      `${buttons.join('')}</div>`;
+  });
+  element('#build-trays').innerHTML = trays.join('');
+}
+
+/**
+ * One tool's button in a tray: its icon (or its zone's colour) and label.
+ *
+ * @param {string} tool - the tool
+ * @returns {string} the HTML
+ */
+function toolButtonHtml(tool) {
+  const look = TOOL_BUTTONS[tool];
+  let mark = `<span class="ti" aria-hidden="true">${look.icon}</span>`;
+  if (ZONE_TOOLS.includes(tool)) {
+    mark = `<span class="zs" style="--zc:var(--zone-${tool})" aria-hidden="true"></span>`;
+  }
+  return `<button data-build-tool="${tool}" aria-pressed="false">${mark}${look.label}</button>`;
+}
+
+/**
+ * Opens build mode: the town pauses, no tool is chosen (the map moves and selects as usual), the toolbar shows, and the
+ * bill is worked out afresh.
  *
  * @returns {void}
  */
 function enterBuildMode() {
   app.buildMode = true;
   build.press = null;
+  build.category = null;
+  chooseTool(null);
   setMapTool(buildMapTool);
   element('#build-banner').hidden = false;
+  element('#build-toolbar').hidden = false;
+  element('#view-map').classList.add('building');
+  showTrays();
   checkTownWaterTool();
   draftChanged();
 }
@@ -167,28 +274,50 @@ function checkTownWaterTool() {
   const spot = findLot(app.town, BUSINESS_TYPES.townWater.footprint, undefined, true);
   if (spot) {
     button.disabled = false;
-    button.title = 'A water works the town owns, beside the river or a lake: you set its price';
+    button.title = 'A water works the town owns as a public utility, beside the river or a lake';
     return;
   }
   button.disabled = true;
   button.title = 'No free 4×4 lot has both a road and the river or a lake beside it: lay a road along the water first';
   if (build.tool === 'townWater') {
-    chooseTool('road');
+    chooseTool(null);
   }
 }
 
 /**
- * Closes build mode: the town runs on. The draft is kept for next time.
+ * Closes build mode: the town runs on. The draft is kept for next time; the tool is dropped (none is chosen when build
+ * mode opens again).
  *
  * @returns {void}
  */
 function leaveBuildMode() {
   app.buildMode = false;
   build.press = null;
+  build.category = null;
+  chooseTool(null);
   setMapTool(null);
   element('#build-banner').hidden = true;
+  element('#build-toolbar').hidden = true;
+  element('#view-map').classList.remove('building');
+  showTrays();
   if (hooks.afterLeave) {
     hooks.afterLeave();
+  }
+}
+
+/**
+ * Opens build mode with a zone tool chosen and the Zones tray open (from the "What the town wants" panel or an alert:
+ * "zone some").
+ *
+ * @param {string} zone - a zone's name
+ * @returns {void}
+ */
+export function openZoneTool(zone) {
+  openTool('fly-build');
+  build.category = 'zones';
+  showTrays();
+  if (ZONE_TOOLS.includes(zone)) {
+    chooseTool(zone);
   }
 }
 
@@ -228,10 +357,94 @@ export function currentBill() {
 }
 
 /**
- * Chooses a build tool and shows its hint.
+ * The tool chosen now, or null (for the smoke test and the console).
  *
- * @param {string} tool - 'road', 'removeRoad', 'transformer', 'townWater', 'pylon', 'removePylon', 'pipe', 'removePipe',
- *   'bulldoze', 'move' or 'erase'
+ * @returns {string|null} the tool
+ */
+export function currentTool() {
+  return build.tool;
+}
+
+// ----- The toolbar and the chosen tool ----------------------------------------------------------------------------------
+
+/**
+ * A toolbar category was clicked: Demolish (one tool) is chosen at once, or dropped if chosen; another category opens
+ * its tray, or closes it if it was open.
+ *
+ * @param {string} key - the category's key
+ * @returns {void}
+ */
+function openCategory(key) {
+  const category = TOOLBAR.find(each => each.key === key);
+  if (category.tools.length === 1) {
+    build.category = null;
+    showTrays();
+    onToolButton(category.tools[0]);
+    return;
+  }
+  if (build.category === key) {
+    build.category = null;
+  } else {
+    build.category = key;
+  }
+  showTrays();
+}
+
+/**
+ * Shows the open category's tray (and only it), and marks which category is open.
+ *
+ * @returns {void}
+ */
+function showTrays() {
+  for (const tray of document.querySelectorAll('[data-build-tray]')) {
+    tray.hidden = tray.dataset.buildTray !== build.category;
+  }
+  for (const button of document.querySelectorAll('[data-build-category]')) {
+    if (button.hasAttribute('aria-expanded')) {
+      button.setAttribute('aria-expanded', String(button.dataset.buildCategory === build.category));
+    }
+  }
+}
+
+/**
+ * A tool's button was clicked: it is chosen (and the map takes the keys, so arrows and WASD pan it), or dropped if it
+ * was chosen already.
+ *
+ * @param {string} tool - the tool
+ * @returns {void}
+ */
+function onToolButton(tool) {
+  if (build.tool === tool) {
+    chooseTool(null);
+    return;
+  }
+  chooseTool(tool);
+  const canvas = element('#map');
+  if (canvas && app.buildMode) {
+    canvas.focus({ preventScroll: true });
+  }
+}
+
+/**
+ * The toolbar category a tool belongs to, or null (the eraser, in the flyout).
+ *
+ * @param {string|null} tool - the tool
+ * @returns {string|null} the category's key
+ */
+function categoryOfTool(tool) {
+  for (const category of TOOLBAR) {
+    if (category.tools.includes(tool)) {
+      return category.key;
+    }
+  }
+  return null;
+}
+
+/**
+ * Chooses a build tool (or none, with null), marks it and its category, and shows its hint and, for a zone tool, the
+ * zone notes.
+ *
+ * @param {string|null} tool - a key of TOOL_HINTS, or null
  * @returns {void}
  */
 function chooseTool(tool) {
@@ -240,43 +453,70 @@ function chooseTool(tool) {
   for (const button of document.querySelectorAll('[data-build-tool]')) {
     button.setAttribute('aria-pressed', String(button.dataset.buildTool === tool));
   }
-  element('#build-hint').textContent = TOOL_HINTS[tool];
-  if (app.town && lineFamilyOfTool()) {
-    refreshGridPreview();
+  const category = categoryOfTool(tool);
+  for (const button of document.querySelectorAll('[data-build-category]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.buildCategory === category));
+  }
+  let hint = NO_TOOL_HINT;
+  if (tool) {
+    hint = TOOL_HINTS[tool];
+  }
+  element('#build-hint').textContent = hint;
+  const zoneNotes = element('#build-zone-notes');
+  if (zoneNotes) {
+    zoneNotes.hidden = !isZoneTool();
+    renderZoneTool();
+  }
+  refreshMapCursor();
+  if (app.town && app.buildMode) {
+    refreshPreviews();
   }
 }
 
 /**
- * The line family of the chosen tool: 'pylon' for the pylon tools, 'pipe' for the pipe tools, or null.
+ * The zone the chosen tool paints, or null (not a zone tool).
+ *
+ * @returns {string|null} the zone's name
+ */
+function zoneOfTool() {
+  if (ZONE_TOOLS.includes(build.tool)) {
+    return build.tool;
+  }
+  return null;
+}
+
+/**
+ * Whether the chosen tool paints zones or takes them off.
+ *
+ * @returns {boolean} true for a zone tool or dezone
+ */
+function isZoneTool() {
+  return zoneOfTool() !== null || build.tool === 'dezone';
+}
+
+/**
+ * The line family of the chosen tool: 'pylon' for the pylon tool, 'pipe' for the pipe tool, or null.
  *
  * @returns {string|null} the family
  */
 function lineFamilyOfTool() {
-  if (build.tool === 'pylon' || build.tool === 'removePylon') {
+  if (build.tool === 'pylon') {
     return 'pylon';
   }
-  if (build.tool === 'pipe' || build.tool === 'removePipe') {
+  if (build.tool === 'pipe') {
     return 'pipe';
   }
   return null;
 }
 
 /**
- * Whether the chosen tool takes something up (road, pylons or pipes) rather than laying it.
+ * Whether the draft has any item of some kinds.
  *
- * @returns {boolean} true for the remove tools
+ * @param {Array<string>} kinds - draft item kinds
+ * @returns {boolean} true if it has one
  */
-function isRemoveTool() {
-  return build.tool === 'removeRoad' || build.tool === 'removePylon' || build.tool === 'removePipe';
-}
-
-/**
- * Whether the chosen tool lays or takes up pipes.
- *
- * @returns {boolean} true for the pipe tools
- */
-function isPipeTool() {
-  return lineFamilyOfTool() === 'pipe';
+function draftHas(kinds) {
+  return build.draft.items.some(item => kinds.includes(item.kind));
 }
 
 /**
@@ -285,16 +525,7 @@ function isPipeTool() {
  * @returns {boolean} true if it has a pipe item
  */
 function draftHasPipes() {
-  return build.draft.items.some(item => item.kind === 'addPipe' || item.kind === 'removePipe');
-}
-
-/**
- * Whether the chosen tool lays or takes up pylons.
- *
- * @returns {boolean} true for the pylon tools
- */
-function isPylonTool() {
-  return lineFamilyOfTool() === 'pylon';
+  return draftHas(['addPipe', 'removePipe']);
 }
 
 /**
@@ -303,22 +534,34 @@ function isPylonTool() {
  * @returns {boolean} true if it has a pylon item
  */
 function draftHasPylons() {
-  return build.draft.items.some(item => item.kind === 'addPylon' || item.kind === 'removePylon');
+  return draftHas(['addPylon', 'removePylon']);
 }
 
 /**
- * Works out the power grids as they would be with the draft built (for the map's tints and the bill's count of grids),
- * while a pylon tool is chosen or the draft has pylons, and the water networks the same way for pipes; otherwise
- * forgets them.
+ * Whether the draft paints or takes off any zone.
+ *
+ * @returns {boolean} true if it has a zone item
+ */
+function draftHasZones() {
+  return draftHas(['zone', 'dezone']);
+}
+
+/**
+ * Works out what the draft would leave, for the map: the power grids (while the pylon tool is chosen or the draft has
+ * pylons), the water networks (the same for pipes) and the zones (while a zone tool is chosen or the draft has zone
+ * items); otherwise forgets them.
  *
  * @returns {void}
  */
-function refreshGridPreview() {
-  const wantsGrids = isPylonTool() || draftHasPylons();
-  const wantsNetworks = isPipeTool() || draftHasPipes();
+function refreshPreviews() {
+  const wantsGrids = build.tool === 'pylon' || draftHasPylons();
+  const wantsNetworks = build.tool === 'pipe' || draftHasPipes();
+  const wantsZones = isZoneTool() || draftHasZones();
   build.gridPreview = null;
   build.waterPreview = null;
-  if (!wantsGrids && !wantsNetworks) {
+  build.zonePreview = null;
+  build.previewVersion++;
+  if (!wantsGrids && !wantsNetworks && !wantsZones) {
     return;
   }
   const checked = checkDraft(app.town, build.draft);
@@ -329,20 +572,36 @@ function refreshGridPreview() {
     const networks = waterNetworkMap({ map: checked.view.map });
     build.waterPreview = { gridOfTile: networks.networkOfTile, count: networks.count };
   }
+  if (wantsZones) {
+    build.zonePreview = checked.view.map.zones;
+  }
 }
 
 /**
- * Undo with Ctrl+Z (⌘Z), redo with Ctrl+Shift+Z or Ctrl+Y, while build mode is open and focus isn't in a text box.
+ * Build mode's keys, while it is open and focus isn't in a text box: Escape drops the chosen tool (a second Escape,
+ * with no tool, leaves build mode: main.js closes the flyout); undo with Ctrl+Z (⌘Z), redo with Ctrl+Shift+Z or
+ * Ctrl+Y.
  *
  * @param {KeyboardEvent} event - the event
  * @returns {void}
  */
 function onBuildKey(event) {
-  if (!app.buildMode || !(event.ctrlKey || event.metaKey)) {
+  if (!app.buildMode) {
     return;
   }
   const target = event.target;
   if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) {
+    return;
+  }
+  if (event.key === 'Escape') {
+    if (build.tool) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      chooseTool(null);
+    }
+    return;
+  }
+  if (!(event.ctrlKey || event.metaKey)) {
     return;
   }
   const key = event.key.toLowerCase();
@@ -437,7 +696,7 @@ function discardDraft() {
 }
 
 /**
- * Works out the bill again and redraws the build flyout.
+ * Works out the bill and the previews again and redraws the build flyout.
  *
  * @returns {void}
  */
@@ -446,7 +705,7 @@ function draftChanged() {
     return;
   }
   build.bill = estimateDraft(app.town, build.draft);
-  refreshGridPreview();
+  refreshPreviews();
   renderBuildPanel();
 }
 
@@ -457,12 +716,16 @@ function draftChanged() {
  * @returns {void}
  */
 function commit() {
+  const zonesChanged = draftHasZones();
   const result = commitDraft(app.town, build.draft);
   if (!result.ok) {
     draftChanged();
     return;
   }
-  const parts = result.bill.rows.map(row => `${row.label.toLowerCase()} × ${row.count}`);
+  if (zonesChanged) {
+    noteZonesPainted();
+  }
+  const parts = result.bill.rows.map(builtText);
   build.lastBuilt = `Built ${parts.join(', ')} for ${money(result.bill.total)}.`;
   build.draft = newDraft();
   build.undoStack = [];
@@ -472,6 +735,19 @@ function commit() {
   if (hooks.afterBuild) {
     hooks.afterBuild();
   }
+}
+
+/**
+ * One row of a built bill in a few words, for the line after Build: "road × 3", "zoned 40 tiles".
+ *
+ * @param {{kind: string, label: string, count: number, tiles: number}} row - the bill's row
+ * @returns {string} the words
+ */
+function builtText(row) {
+  if (row.kind === 'zone' || row.kind === 'dezone') {
+    return `${row.label.toLowerCase()} ${countText(row.tiles, 'tile')}`;
+  }
+  return `${row.label.toLowerCase()} × ${row.count}`;
 }
 
 /**
@@ -504,6 +780,16 @@ function roadItemAt(items, x, y, kind) {
  */
 function isLotItem(item) {
   return item.kind === 'transformer' || item.kind === 'townWater';
+}
+
+/**
+ * Whether a draft item is a zone rectangle (painting a zone or taking it off).
+ *
+ * @param {object} item - a draft item
+ * @returns {boolean} true for one
+ */
+function isZoneItem(item) {
+  return item.kind === 'zone' || item.kind === 'dezone';
 }
 
 /**
@@ -605,6 +891,36 @@ export function rectangleBetween(first, second) {
 }
 
 /**
+ * The part of a rectangle on the map, or null when none of it is.
+ *
+ * @param {{x: number, y: number, w: number, h: number}} rectangle - in tiles
+ * @returns {{x: number, y: number, w: number, h: number}|null} the part on the map
+ */
+function onMap(rectangle) {
+  const map = app.town.map;
+  const left = Math.max(0, rectangle.x);
+  const top = Math.max(0, rectangle.y);
+  const right = Math.min(map.width, rectangle.x + rectangle.w);
+  const bottom = Math.min(map.height, rectangle.y + rectangle.h);
+  if (right <= left || bottom <= top) {
+    return null;
+  }
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/**
+ * Whether two rectangles of tiles overlap.
+ *
+ * @param {{x: number, y: number, w: number, h: number}} first - one rectangle
+ * @param {{x: number, y: number, w: number, h: number}} second - the other
+ * @returns {boolean} true if they share a tile
+ */
+function overlaps(first, second) {
+  return first.x < second.x + second.w && first.x + first.w > second.x &&
+    first.y < second.y + second.h && first.y + first.h > second.y;
+}
+
+/**
  * Whether a tile is a road on the town's map now.
  *
  * @param {{x: number, y: number}} tile - the tile
@@ -655,42 +971,6 @@ function draftRoads(tiles) {
 }
 
 /**
- * The remove-road tool's release: a click on a drafted removal takes it out; otherwise a drafted new road on the line
- * leaves the draft, and each existing road tile not already drafted becomes a removal item.
- *
- * @param {Array<{x: number, y: number}>} tiles - the line
- * @returns {void}
- */
-function draftRemovals(tiles) {
-  const items = copyItems(build.draft.items);
-  if (tiles.length === 1) {
-    const drafted = roadItemAt(items, tiles[0].x, tiles[0].y, 'removeRoad');
-    if (drafted >= 0) {
-      items.splice(drafted, 1);
-      changeDraft(items);
-      return;
-    }
-  }
-  let changed = false;
-  for (const tile of tiles) {
-    const added = roadItemAt(items, tile.x, tile.y, 'addRoad');
-    if (added >= 0) {
-      items.splice(added, 1);
-      changed = true;
-      continue;
-    }
-    if (!isRoadNow(tile) || roadItemAt(items, tile.x, tile.y, 'removeRoad') >= 0) {
-      continue;
-    }
-    items.push({ kind: 'removeRoad', x: tile.x, y: tile.y });
-    changed = true;
-  }
-  if (changed) {
-    changeDraft(items);
-  }
-}
-
-/**
  * The index of the last drafted item of a line family (laid or taken up) on a tile, or −1.
  *
  * @param {Array<object>} items - the draft's items
@@ -729,6 +1009,20 @@ function standsOn(family, tile) {
 }
 
 /**
+ * The standing building on a tile now, or null.
+ *
+ * @param {{x: number, y: number}} tile - the tile
+ * @returns {object|null} the building
+ */
+function standingBuildingAt(tile) {
+  const building = buildingAt(app.town, tile.x, tile.y);
+  if (building && !building.gone) {
+    return building;
+  }
+  return null;
+}
+
+/**
  * Whether laying a line family's thing skips a tile: a building's (its lot carries power itself, and water reaches it
  * from the road beside it), and for pipes a road (it carries water already).
  *
@@ -737,21 +1031,10 @@ function standsOn(family, tile) {
  * @returns {boolean} true if the tile is skipped
  */
 function layingSkips(family, tile) {
-  if (isBuiltOn(tile)) {
+  if (standingBuildingAt(tile) !== null) {
     return true;
   }
   return family === 'pipe' && isRoadNow(tile);
-}
-
-/**
- * Whether a building stands on a tile now (its lot carries power itself, so the pylon tool skips it).
- *
- * @param {{x: number, y: number}} tile - the tile
- * @returns {boolean} true if a building stands there
- */
-function isBuiltOn(tile) {
-  const building = buildingAt(app.town, tile.x, tile.y);
-  return Boolean(building && !building.gone);
 }
 
 /**
@@ -797,41 +1080,113 @@ function draftLine(tiles, family) {
 }
 
 /**
- * The remove-pylons (remove-pipes) tool's release: a click on a drafted removal takes it out; otherwise a drafted
- * pylon (pipe) on the line leaves the draft, and each one standing that isn't drafted already becomes a removal item.
+ * The indexes of the drafted items on a tile of some kinds, highest first (so they can be taken out in turn).
  *
- * @param {Array<{x: number, y: number}>} tiles - the line
- * @param {string} family - 'pylon' or 'pipe'
+ * @param {Array<object>} items - the draft's items
+ * @param {{x: number, y: number}} tile - the tile
+ * @param {Array<string>} kinds - draft item kinds with x and y
+ * @returns {Array<number>} the indexes
+ */
+function itemIndexesAt(items, tile, kinds) {
+  const found = [];
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index];
+    if (kinds.includes(item.kind) && item.x === tile.x && item.y === tile.y) {
+      found.push(index);
+    }
+  }
+  return found;
+}
+
+/**
+ * What the Demolish tool would take up on a tile now: road, a pylon and a pipe, for each that stands there and isn't
+ * drafted to be taken up already.
+ *
+ * @param {Array<object>} items - the draft's items
+ * @param {{x: number, y: number}} tile - the tile
+ * @returns {Array<string>} draft item kinds: 'removeRoad', 'removePylon', 'removePipe'
+ */
+function removalsOn(items, tile) {
+  const kinds = [];
+  if (isRoadNow(tile) && roadItemAt(items, tile.x, tile.y, 'removeRoad') < 0) {
+    kinds.push('removeRoad');
+  }
+  if (standsOn('pylon', tile) && lineItemAt(items, tile.x, tile.y, 'pylon', 'removePylon') < 0) {
+    kinds.push('removePylon');
+  }
+  if (standsOn('pipe', tile) && lineItemAt(items, tile.x, tile.y, 'pipe', 'removePipe') < 0) {
+    kinds.push('removePipe');
+  }
+  return kinds;
+}
+
+/**
+ * The Demolish tool's release (stage 3j: one tool for everything). A click on a tile with drafted removals takes them
+ * out; a click on a building marks it for demolition, or unmarks it. Otherwise, on every tile of the line, a drafted
+ * new road, pylon or pipe leaves the draft, and every road, pylon and pipe standing there is drafted to be taken up.
+ *
+ * @param {{start: object, current: object, buildingId: (string|null)}} press - the press, from its first tile to its
+ *   last
  * @returns {void}
  */
-function draftLineRemovals(tiles, family) {
-  const kinds = LINE_FAMILIES[family];
+function draftDemolition(press) {
+  const tiles = lineTiles(press.start, press.current);
   const items = copyItems(build.draft.items);
   if (tiles.length === 1) {
-    const drafted = lineItemAt(items, tiles[0].x, tiles[0].y, family, kinds.remove);
-    if (drafted >= 0) {
-      items.splice(drafted, 1);
+    const tile = tiles[0];
+    const drafted = itemIndexesAt(items, tile, ['removeRoad', 'removePylon', 'removePipe']);
+    if (drafted.length) {
+      for (const index of drafted) {
+        items.splice(index, 1);
+      }
       changeDraft(items);
+      return;
+    }
+    const building = standingBuildingAt(tile);
+    if (press.buildingId && building && building.id === press.buildingId) {
+      toggleDemolition(building.id);
       return;
     }
   }
   let changed = false;
   for (const tile of tiles) {
-    const added = lineItemAt(items, tile.x, tile.y, family, kinds.add);
-    if (added >= 0) {
-      items.splice(added, 1);
+    const added = itemIndexesAt(items, tile, ['addRoad', 'addPylon', 'addPipe']);
+    if (added.length) {
+      for (const index of added) {
+        items.splice(index, 1);
+      }
       changed = true;
       continue;
     }
-    if (!standsOn(family, tile) || lineItemAt(items, tile.x, tile.y, family, kinds.remove) >= 0) {
-      continue;
+    for (const kind of removalsOn(items, tile)) {
+      items.push({ kind, x: tile.x, y: tile.y });
+      changed = true;
     }
-    items.push({ kind: kinds.remove, x: tile.x, y: tile.y });
-    changed = true;
   }
   if (changed) {
     changeDraft(items);
   }
+}
+
+/**
+ * A zone tool's release: the rectangle dragged (its part on the map) becomes a 'zone' item of the tool's zone, or a
+ * 'dezone' item.
+ *
+ * @param {{x: number, y: number, w: number, h: number}} rectangle - in tiles
+ * @returns {void}
+ */
+function draftZone(rectangle) {
+  const area = onMap(rectangle);
+  if (!area) {
+    return;
+  }
+  const items = copyItems(build.draft.items);
+  if (build.tool === 'dezone') {
+    items.push({ kind: 'dezone', x: area.x, y: area.y, w: area.w, h: area.h });
+  } else {
+    items.push({ kind: 'zone', x: area.x, y: area.y, w: area.w, h: area.h, zone: zoneOfTool() });
+  }
+  changeDraft(items);
 }
 
 /**
@@ -854,7 +1209,7 @@ function toggleTransformer(tile, kind) {
 }
 
 /**
- * The bulldozer's click: marks a building for demolition, or unmarks one already marked.
+ * Marks a building for demolition, or unmarks one already marked (the Demolish tool's click on a building).
  *
  * @param {string} buildingId - the building's id
  * @returns {void}
@@ -872,38 +1227,27 @@ function toggleDemolition(buildingId) {
 
 /**
  * The eraser's release: every drafted item inside a rectangle leaves the draft (a demolition or a transformer if any
- * tile of its lot is inside).
+ * tile of its lot is inside, a zone rectangle if it overlaps).
  *
  * @param {{x: number, y: number, w: number, h: number}} rectangle - in tiles
  * @returns {void}
  */
 function eraseInside(rectangle) {
-  /**
-   * Whether a tile is inside the rectangle.
-   *
-   * @param {number} x - the tile's column
-   * @param {number} y - the tile's row
-   * @returns {boolean} true if inside
-   */
-  function inside(x, y) {
-    return x >= rectangle.x && y >= rectangle.y && x < rectangle.x + rectangle.w && y < rectangle.y + rectangle.h;
-  }
   const kept = build.draft.items.filter(function (item) {
-    if (item.kind !== 'demolish' && !isLotItem(item)) {
-      return !inside(item.x, item.y);
-    }
-    let lot = null;
-    if (isLotItem(item)) {
-      lot = transformerLot(item);
+    let area = null;
+    if (isZoneItem(item)) {
+      area = item;
+    } else if (isLotItem(item)) {
+      area = transformerLot(item);
+    } else if (item.kind === 'demolish') {
+      area = lotOfBuilding(item.buildingId);
+      if (!area) {
+        return true;
+      }
     } else {
-      lot = lotOfBuilding(item.buildingId);
+      area = { x: item.x, y: item.y, w: 1, h: 1 };
     }
-    if (!lot) {
-      return true;
-    }
-    const overlaps = lot.x < rectangle.x + rectangle.w && lot.x + lot.w > rectangle.x &&
-      lot.y < rectangle.y + rectangle.h && lot.y + lot.h > rectangle.y;
-    return !overlaps;
+    return !overlaps(area, rectangle);
   });
   if (kept.length !== build.draft.items.length) {
     changeDraft(copyItems(kept));
@@ -960,15 +1304,19 @@ function itemProblems() {
 
 // ----- The map tool -----------------------------------------------------------------------------------------------------
 
-/** Build mode's map tool (map.js setMapTool): presses on the map draft items with the chosen tool. */
+/** Build mode's map tool (map.js setMapTool): presses on the map draft items with the chosen tool; with none chosen the
+ * map moves and selects as usual and only the draft's ghosts are drawn. */
 const buildMapTool = {
+  takesPresses() {
+    return build.tool !== null;
+  },
   press(tile) {
     build.press = { start: tile, current: tile, movingIndex: -1, buildingId: null };
     if (build.tool === 'move') {
       build.press.movingIndex = roadItemAt(build.draft.items, tile.x, tile.y);
-    } else if (build.tool === 'bulldoze') {
-      const building = buildingAt(app.town, tile.x, tile.y);
-      if (building && !building.gone) {
+    } else if (build.tool === 'demolish') {
+      const building = standingBuildingAt(tile);
+      if (building) {
         build.press.buildingId = building.id;
       }
     }
@@ -985,31 +1333,25 @@ const buildMapTool = {
       return;
     }
     press.current = tile;
+    const clicked = press.start.x === tile.x && press.start.y === tile.y;
     if (build.tool === 'road') {
       draftRoads(lineTiles(press.start, press.current));
-    } else if (build.tool === 'removeRoad') {
-      draftRemovals(lineTiles(press.start, press.current));
     } else if (build.tool === 'pylon') {
       draftLine(lineTiles(press.start, press.current), 'pylon');
-    } else if (build.tool === 'removePylon') {
-      draftLineRemovals(lineTiles(press.start, press.current), 'pylon');
     } else if (build.tool === 'pipe') {
       draftLine(lineTiles(press.start, press.current), 'pipe');
-    } else if (build.tool === 'removePipe') {
-      draftLineRemovals(lineTiles(press.start, press.current), 'pipe');
     } else if (build.tool === 'transformer') {
-      if (press.start.x === tile.x && press.start.y === tile.y) {
+      if (clicked) {
         toggleTransformer(tile);
       }
     } else if (build.tool === 'townWater') {
-      if (press.start.x === tile.x && press.start.y === tile.y) {
+      if (clicked) {
         toggleTransformer(tile, 'townWater');
       }
-    } else if (build.tool === 'bulldoze') {
-      const building = buildingAt(app.town, tile.x, tile.y);
-      if (press.buildingId && building && building.id === press.buildingId) {
-        toggleDemolition(press.buildingId);
-      }
+    } else if (build.tool === 'demolish') {
+      draftDemolition(press);
+    } else if (isZoneTool()) {
+      draftZone(rectangleBetween(press.start, press.current));
     } else if (build.tool === 'move') {
       if (press.movingIndex >= 0) {
         moveItem(press.movingIndex, press.current);
@@ -1031,8 +1373,9 @@ const buildMapTool = {
 
 /**
  * What the pointer's label says over a tile in build mode: a drafted item's problem, or what it is and costs; with the
- * bulldozer over a building, what demolishing it would cost; with the transformer tool over empty land, what one there
- * would cost and bring. Empty for the map's usual label.
+ * Demolish tool over a building, what taking it down would cost (its buy-back); with the transformer tool over empty
+ * land, what one there would cost and bring; with a zone tool, the tile's zone as the draft leaves it. Empty for the
+ * map's usual label (always, with no tool, unless a drafted item is there).
  *
  * @param {{x: number, y: number}} tile - the tile
  * @returns {string} the text, or ''
@@ -1066,7 +1409,7 @@ function buildHoverText(tile) {
     return `Transformer (drafted): ${money(tier.cost)}, ${tierText(tier)}`;
   }
   const pipeIndex = lineItemAt(items, tile.x, tile.y, 'pipe');
-  if (pipeIndex >= 0 && (isPipeTool() || lineItemAt(items, tile.x, tile.y, 'pylon') < 0)) {
+  if (pipeIndex >= 0 && (build.tool === 'pipe' || lineItemAt(items, tile.x, tile.y, 'pylon') < 0)) {
     if (problems[pipeIndex]) {
       return `Can't lay a pipe here: ${problems[pipeIndex]}`;
     }
@@ -1085,47 +1428,115 @@ function buildHoverText(tile) {
     }
     return 'Pylon to be taken up (drafted)';
   }
-  if (isPylonTool()) {
+  if (build.tool === 'pylon') {
     return pylonHereText(tile);
   }
-  if (isPipeTool()) {
+  if (build.tool === 'pipe') {
     return pipeHereText(tile);
   }
-  const building = buildingAt(app.town, tile.x, tile.y);
-  if (!building || building.gone) {
-    if (build.tool === 'transformer') {
-      return transformerHereText(tile);
+  const building = standingBuildingAt(tile);
+  if (building) {
+    const demolition = demolitionOf(items, building.id);
+    if (demolition >= 0) {
+      if (problems[demolition]) {
+        return `Can't demolish ${building.name}: ${problems[demolition]}`;
+      }
+      return `${building.name}: to be demolished; it ${buyBackText(building)}`;
     }
-    if (build.tool === 'townWater') {
-      return townWaterHereText(tile);
+    if (build.tool === 'demolish') {
+      return `${building.name}: demolishing it ${buyBackText(building)}`;
     }
-    return '';
+    if (build.tool === 'dezone' && needsZone(building)) {
+      return `${building.name}: dezoning its land ${buyBackText(building)}`;
+    }
   }
-  const demolition = demolitionOf(items, building.id);
-  if (demolition >= 0) {
-    if (problems[demolition]) {
-      return `Can't demolish ${building.name}: ${problems[demolition]}`;
-    }
-    return `${building.name}: to be demolished for ${money(demolitionCost(building))}`;
+  if (isZoneTool()) {
+    return zoneHereText(tile);
   }
-  if (build.tool === 'bulldoze') {
-    if (building.kind === 'civic' || isTownOwned(building)) {
-      return `${building.name}: the town owns it, so taking it down costs nothing`;
-    }
-    return `${building.name}: demolishing it costs ${money(demolitionCost(building))}`;
+  if (build.tool === 'demolish') {
+    return demolishHereText(tile);
+  }
+  if (!building && build.tool === 'transformer') {
+    return transformerHereText(tile);
+  }
+  if (!building && build.tool === 'townWater') {
+    return townWaterHereText(tile);
   }
   return '';
 }
 
 /**
- * What demolishing a building costs now (engine estimateItem: its value, paid to its owner; nothing for one the town
- * owns).
+ * What taking a building down costs, in words (engine buyBackOf): "buys it back for $1,400" for a private building,
+ * "costs nothing (the town owns it)" for the town's own.
  *
  * @param {object} building - a business, home or civic building
- * @returns {number} $
+ * @returns {string} the words
  */
-function demolitionCost(building) {
-  return estimateItem(app.town, { kind: 'demolish', buildingId: building.id }).cost;
+function buyBackText(building) {
+  const buyBack = buyBackOf(building);
+  if (buyBack > 0) {
+    return `buys it back for ${money(buyBack)}`;
+  }
+  return 'costs nothing (the town owns it)';
+}
+
+/**
+ * A zone tool's label over a tile: its zone as the draft leaves it, and whether that is drafted.
+ *
+ * @param {{x: number, y: number}} tile - the tile under the pointer
+ * @returns {string} the text
+ */
+function zoneHereText(tile) {
+  const map = app.town.map;
+  if (tile.x < 0 || tile.y < 0 || tile.x >= map.width || tile.y >= map.height) {
+    return '';
+  }
+  const now = zoneAt(map, tile.x, tile.y);
+  let after = now;
+  if (build.zonePreview) {
+    after = zoneAt({ width: map.width, height: map.height, zones: build.zonePreview }, tile.x, tile.y);
+  }
+  if (after !== now) {
+    if (after === 'none') {
+      return `${ZONE_LABELS[now]} zone, to be dezoned (drafted)`;
+    }
+    return `${ZONE_LABELS[after]} zone (drafted; ${ZONE_LABELS[now].toLowerCase()} now)`;
+  }
+  if (now === 'none') {
+    return 'Not zoned';
+  }
+  return `${ZONE_LABELS[now]} zone`;
+}
+
+/**
+ * The Demolish tool's label over a tile with no building: what taking up its road, pylon and pipe would cost.
+ *
+ * @param {{x: number, y: number}} tile - the tile under the pointer
+ * @returns {string} the text, or '' with nothing to take up
+ */
+function demolishHereText(tile) {
+  const parts = [];
+  let cost = 0;
+  if (isRoadNow(tile)) {
+    parts.push('road');
+    cost += SETTINGS.treasury.roadRemovePerTile;
+  }
+  if (standsOn('pylon', tile)) {
+    parts.push('a pylon');
+    cost += SETTINGS.grid.pylonRemoveCost;
+  }
+  if (standsOn('pipe', tile)) {
+    parts.push('a pipe');
+    cost += SETTINGS.water.pipeRemoveCost;
+  }
+  if (!parts.length) {
+    return '';
+  }
+  let costText = 'costs nothing';
+  if (cost > 0) {
+    costText = `costs ${money(cost)}`;
+  }
+  return `Taking up ${parts.join(' and ')} here ${costText}`;
 }
 
 /**
@@ -1149,7 +1560,7 @@ function draftedTiers() {
 }
 
 /**
- * What a transformer tier brings, in plain words: "brings up to 4.2 kW; no staff needed", or "brings up to 12.5 kW;
+ * What a transformer tier brings, in plain words: "brings up to 10 kW; no staff needed", or "brings up to 25 kW;
  * needs 1 operator (a town job paid from the fund)".
  *
  * @param {{capacity: number, jobs: number}} tier - the tier
@@ -1190,18 +1601,18 @@ function transformerHereText(tile) {
 }
 
 /**
- * What a town water works is, in plain words, for the labels and the bill: who owns it, who sets its price and what
- * happens to its profit or loss.
+ * What a town water works is, in plain words, for the labels and the bill: a public utility (stage 3j), how much it can
+ * pump, and how its price is set.
  *
  * @returns {string} the text
  */
 function townWaterText() {
   const line = BUSINESS_TYPES.townWater.lines[0];
-  let price = 'starts at its cost price';
-  if (townWaterWorks(app.town).length && townWaterPrice(app.town) !== null) {
-    price = `charges the town’s price, ${unitPriceText('water', townWaterPrice(app.town))}`;
+  let price = 'its price follows the market (the rule private works use) unless you set one on its card or the Town screen';
+  if (townWaterWorks(app.town).length && townWaterPriceMode(app.town) === 'set' && townWaterPrice(app.town) !== null) {
+    price = `it charges the price you set, ${unitPriceText('water', townWaterPrice(app.town))}`;
   }
-  return `the town owns it; up to ${rateText('water', ratePerHour('water', line.maxOutput))} with ${line.maxCrew} operators; you set its price (it ${price}); its profit goes to the fund, which covers its losses`;
+  return `the town owns it as a public utility (no cash of its own: its takings go to the fund and its costs come from it; it never closes); up to ${rateText('water', ratePerHour('water', line.maxOutput))} with ${line.maxCrew} operators; ${price}`;
 }
 
 /**
@@ -1221,26 +1632,17 @@ function townWaterHereText(tile) {
 }
 
 /**
- * The pylon tools' label over a tile with nothing drafted on it: what a pylon there would cost, or why it can't go
- * there, or (to take up) what taking the pylon there up costs.
+ * The pylon tool's label over a tile with nothing drafted on it: what a pylon there would cost, or why it can't go
+ * there.
  *
  * @param {{x: number, y: number}} tile - the tile under the pointer
  * @returns {string} the text
  */
 function pylonHereText(tile) {
   const prices = SETTINGS.grid;
-  const building = buildingAt(app.town, tile.x, tile.y);
-  if (building && !building.gone) {
+  const building = standingBuildingAt(tile);
+  if (building) {
     return `${building.name}: its lot carries power itself`;
-  }
-  if (build.tool === 'removePylon') {
-    if (!hasPylon(app.town.map, tile.x, tile.y)) {
-      return '';
-    }
-    if (prices.pylonRemoveCost > 0) {
-      return `Pylon: taking it up costs ${money(prices.pylonRemoveCost)} and saves ${priceText(prices.pylonUpkeepPerDay)} a day`;
-    }
-    return `Pylon: taking it up costs nothing and saves ${priceText(prices.pylonUpkeepPerDay)} a day`;
   }
   if (hasPylon(app.town.map, tile.x, tile.y)) {
     return 'A pylon stands here';
@@ -1253,22 +1655,15 @@ function pylonHereText(tile) {
 }
 
 /**
- * The pipe tools' label over a tile with nothing drafted on it: what a pipe there would cost, or why it can't go there,
- * or (to take up) what taking the pipe there up costs.
+ * The pipe tool's label over a tile with nothing drafted on it: what a pipe there would cost, or why it can't go there.
  *
  * @param {{x: number, y: number}} tile - the tile under the pointer
  * @returns {string} the text
  */
 function pipeHereText(tile) {
   const prices = SETTINGS.water;
-  if (build.tool === 'removePipe') {
-    if (!hasPipe(app.town.map, tile.x, tile.y)) {
-      return '';
-    }
-    if (prices.pipeRemoveCost > 0) {
-      return `Pipe: taking it up costs ${money(prices.pipeRemoveCost)} and saves ${priceText(prices.pipeUpkeepPerDay)} a day`;
-    }
-    return `Pipe: taking it up costs nothing and saves ${priceText(prices.pipeUpkeepPerDay)} a day`;
+  if (hasPipe(app.town.map, tile.x, tile.y)) {
+    return 'A pipe is laid here';
   }
   const problem = addPipeProblem(app.town, tile.x, tile.y);
   if (problem) {
@@ -1278,8 +1673,33 @@ function pipeHereText(tile) {
 }
 
 /**
- * What the map draws in build mode: the zone tints, the pipes laid, every drafted item (red where it has a problem:
- * roads, pylons, pipes, transformers and demolitions), and the line, moved tile or eraser rectangle being dragged.
+ * The private buildings a dezone rectangle would buy back, and what that comes to (on the town's map, leaving out
+ * buildings already marked for demolition).
+ *
+ * @param {{x: number, y: number, w: number, h: number}} rectangle - in tiles
+ * @returns {{buildings: Array<object>, total: number}} the buildings and their buy-backs in all
+ */
+function dezoneBuyBacks(rectangle) {
+  const area = onMap(rectangle);
+  const found = { buildings: [], total: 0 };
+  if (!area) {
+    return found;
+  }
+  for (const id of buildingsDezonedBy(app.town, area)) {
+    if (demolitionOf(build.draft.items, id) >= 0) {
+      continue;
+    }
+    const building = app.town.byId[id];
+    found.buildings.push(building);
+    found.total += buyBackOf(building);
+  }
+  return found;
+}
+
+/**
+ * What the map draws in build mode: the zone tints (as the draft leaves them), the pipes laid, every drafted item (red
+ * where it has a problem: roads, pylons, pipes, transformers and demolitions, a dezone's buildings among them), and the
+ * line, moved tile or rectangle being dragged.
  *
  * @returns {object} the scene (map.js setMapTool)
  */
@@ -1292,6 +1712,7 @@ function buildScene() {
   const pipes = [];
   const demolitions = [];
   const ghosts = [];
+  let zoneGhosts = [];
   items.forEach(function (item, index) {
     if (press && build.tool === 'move' && press.movingIndex === index) {
       return;
@@ -1320,35 +1741,80 @@ function buildScene() {
       }
       return;
     }
+    if (isZoneItem(item)) {
+      // a dezone's buildings are bought back and demolished (the zone itself shows in the tints)
+      let demolished = [];
+      if (build.bill && build.bill.demolishedBy && build.bill.demolishedBy[index]) {
+        demolished = build.bill.demolishedBy[index];
+      }
+      for (const id of demolished) {
+        const lot = lotOfBuilding(id);
+        if (lot) {
+          demolitions.push({ lot, problem });
+        }
+      }
+      return;
+    }
     roads.push({ x: item.x, y: item.y, remove: item.kind === 'removeRoad', problem, pending: false });
   });
   let rectangle = null;
-  if (press && (build.tool === 'road' || build.tool === 'removeRoad')) {
+  if (press && build.tool === 'road') {
     for (const tile of lineTiles(press.start, press.current)) {
-      if (build.tool === 'road' && isRoadNow(tile)) {
+      if (isRoadNow(tile)) {
         continue;
       }
-      if (build.tool === 'removeRoad' && !isRoadNow(tile)) {
-        continue;
-      }
-      roads.push({ x: tile.x, y: tile.y, remove: build.tool === 'removeRoad', problem: null, pending: true });
+      roads.push({ x: tile.x, y: tile.y, remove: false, problem: null, pending: true });
     }
   } else if (press && lineFamilyOfTool()) {
     const family = lineFamilyOfTool();
-    const remove = isRemoveTool();
-    let ghosts = pylons;
+    let pending = pylons;
     if (family === 'pipe') {
-      ghosts = pipes;
+      pending = pipes;
     }
     for (const tile of lineTiles(press.start, press.current)) {
-      const standing = standsOn(family, tile);
-      if (!remove && (standing || layingSkips(family, tile))) {
+      if (standsOn(family, tile) || layingSkips(family, tile)) {
         continue;
       }
-      if (remove && !standing) {
-        continue;
+      pending.push({ x: tile.x, y: tile.y, remove: false, problem: null, pending: true });
+    }
+  } else if (press && build.tool === 'demolish') {
+    const tiles = lineTiles(press.start, press.current);
+    for (const tile of tiles) {
+      for (const kind of removalsOn(items, tile)) {
+        const ghost = { x: tile.x, y: tile.y, remove: true, problem: null, pending: true };
+        if (kind === 'removeRoad') {
+          roads.push(ghost);
+        } else if (kind === 'removePylon') {
+          pylons.push(ghost);
+        } else {
+          pipes.push(ghost);
+        }
       }
-      ghosts.push({ x: tile.x, y: tile.y, remove, problem: null, pending: true });
+    }
+    if (tiles.length === 1 && press.buildingId) {
+      const lot = lotOfBuilding(press.buildingId);
+      if (lot) {
+        demolitions.push({ lot, problem: null });
+      }
+    }
+  } else if (press && isZoneTool()) {
+    rectangle = Object.assign(rectangleBetween(press.start, press.current), { zone: zoneOfTool() || 'none' });
+    if (build.tool === 'dezone') {
+      const buyBacks = dezoneBuyBacks(rectangle);
+      for (const building of buyBacks.buildings) {
+        demolitions.push({ lot: building.lot, problem: null });
+      }
+      if (buyBacks.buildings.length) {
+        rectangle.note = `buys back ${namesText(buyBacks.buildings.map(each => each.name))} for ${money(buyBacks.total)}`;
+      }
+    } else {
+      const ghost = zoneGhost(rectangle, { zones: build.zonePreview, version: build.previewVersion });
+      if (ghost) {
+        rectangle.fitText = ghost.text;
+        if (ghost.lot) {
+          zoneGhosts = [{ lot: ghost.lot, icon: ghost.icon, label: ghost.text }];
+        }
+      }
     }
   } else if (press && build.tool === 'move' && press.movingIndex >= 0) {
     const item = items[press.movingIndex];
@@ -1357,15 +1823,19 @@ function buildScene() {
     rectangle = Object.assign(rectangleBetween(press.start, press.current), { zone: 'none' });
   }
   let powerGrids = null;
-  if (isPylonTool()) {
+  if (build.tool === 'pylon') {
     powerGrids = build.gridPreview;
   }
   let waterNetworks = null;
-  if (isPipeTool()) {
+  if (build.tool === 'pipe') {
     waterNetworks = build.waterPreview;
   }
+  let zoneTints = !lineFamilyOfTool();
+  if (zoneTints && build.zonePreview) {
+    zoneTints = build.zonePreview;
+  }
   return {
-    zoneTints: !lineFamilyOfTool(), roads, pylons, pipes, demolitions, transformers: ghosts, rectangle, powerGrids,
+    zoneTints, roads, pylons, pipes, demolitions, transformers: ghosts, zoneGhosts, rectangle, powerGrids,
     waterNetworks, showPipes: true,
   };
 }
@@ -1415,12 +1885,60 @@ function namesText(names) {
 }
 
 /**
+ * The zone every buildable 'zone' item in the draft paints, or null when they paint different zones.
+ *
+ * @returns {string|null} the zone's name
+ */
+function draftedZoneName() {
+  const problems = itemProblems();
+  const zones = new Set();
+  build.draft.items.forEach(function (item, index) {
+    if (item.kind === 'zone' && !problems[index]) {
+      zones.add(item.zone);
+    }
+  });
+  if (zones.size === 1) {
+    return [...zones][0];
+  }
+  return null;
+}
+
+/**
+ * The bill's rows as table rows: one per kind, with what the Demolish tool takes down as one row ("Demolish: 3 road
+ * tiles, 2 pylons, 1 pipe, Hill Farm (buy back $8,000)") and zones by their tiles ("Zoned residential, 40 tiles").
+ *
+ * @param {object} bill - the bill
+ * @returns {string} the HTML rows
+ */
+function billRowsHtml(bill) {
+  const html = [];
+  let demolishCost = 0;
+  let demolishAt = -1;
+  for (const row of bill.rows) {
+    if (DEMOLISH_KINDS.includes(row.kind)) {
+      demolishCost += row.cost;
+      if (demolishAt < 0) {
+        demolishAt = html.length;
+        html.push('');
+      }
+      continue;
+    }
+    html.push(billRow(row, bill));
+  }
+  if (demolishAt >= 0) {
+    html[demolishAt] = `<tr data-bill-row="demolish"><td>Demolish: ${bill.demolition.text}</td><td class="num">${money(demolishCost)}</td></tr>`;
+  }
+  return html.join('');
+}
+
+/**
  * One row of the bill: "Road, 42 tiles" and its cost.
  *
- * @param {{kind: string, label: string, count: number, cost: number}} row - the bill's row
+ * @param {{kind: string, label: string, count: number, tiles: number, cost: number}} row - the bill's row
+ * @param {object} bill - the bill (for the buy-backs a dezone makes)
  * @returns {string} the HTML
  */
-function billRow(row) {
+function billRow(row, bill) {
   if (row.kind === 'transformer' || row.kind === 'townWater') {
     let label = row.label;
     if (row.count > 1) {
@@ -1428,17 +1946,27 @@ function billRow(row) {
     }
     return `<tr><td>${label}</td><td class="num">${money(row.cost)}</td></tr>`;
   }
-  const lineLabels = {
-    addPylon: 'New pylons', removePylon: 'Pylons taken up', addPipe: 'New pipes', removePipe: 'Pipes taken up',
-  };
+  if (row.kind === 'zone') {
+    let label = 'Zoned';
+    const zone = draftedZoneName();
+    if (zone) {
+      label = `Zoned ${ZONE_LABELS[zone].toLowerCase()}`;
+    }
+    return `<tr data-bill-row="zone"><td>${label}, ${countText(row.tiles, 'tile')}</td><td class="num">${money(row.cost)}</td></tr>`;
+  }
+  if (row.kind === 'dezone') {
+    const buyBacks = bill.consequences.buyBacks.filter(each => each.by === 'dezone' && each.amount > 0).length;
+    let buying = '';
+    if (buyBacks) {
+      buying = ` (buys back ${countText(buyBacks, 'building')})`;
+    }
+    return `<tr data-bill-row="dezone"><td>Dezoned, ${countText(row.tiles, 'tile')}${buying}</td><td class="num">${money(row.cost)}</td></tr>`;
+  }
+  const lineLabels = { addPylon: 'New pylons', addPipe: 'New pipes' };
   if (lineLabels[row.kind]) {
     return `<tr><td>${lineLabels[row.kind]}, ${row.count}</td><td class="num">${money(row.cost)}</td></tr>`;
   }
-  let word = 'tile';
-  if (row.kind === 'demolish') {
-    word = 'building';
-  }
-  return `<tr><td>${row.label}, ${countText(row.count, word)}</td><td class="num">${money(row.cost)}</td></tr>`;
+  return `<tr><td>${row.label}, ${countText(row.count, 'tile')}</td><td class="num">${money(row.cost)}</td></tr>`;
 }
 
 /**
@@ -1467,7 +1995,7 @@ function ordinal(count) {
 
 /**
  * What the drafted transformers would bring, one line each, and their upkeep: "The town's 1st transformer, $500:
- * brings up to 100 power a day; no staff needed."
+ * brings up to 10 kW; no staff needed."
  *
  * @returns {string} the HTML, or '' with no transformer that can be built in the draft
  */
@@ -1491,13 +2019,13 @@ function transformersHtml() {
     upkeepNow += transformer.upkeep;
   }
   let html = `<ul class="bill-list">${lines.join('')}</ul>`;
-  html += `<p class="facts">Transformers’ upkeep, from the fund: <b>${dailyText(upkeepNow)} a day</b> now → <b>${dailyText(upkeepNow + upkeepAdded)} a day</b> after. Power through them comes in, or goes out, up to their capacity a day.</p>`;
+  html += `<p class="facts">Transformers’ upkeep, from the fund: <b>${dailyText(upkeepNow)} a day</b> now → <b>${dailyText(upkeepNow + upkeepAdded)} a day</b> after. Power through them comes in, or goes out, up to their capacity.</p>`;
   return html;
 }
 
 /**
  * What the drafted town water works would be, one line for however many can be built: "Town water works, $8,000:
- * the town owns it; ...".
+ * the town owns it as a public utility ...".
  *
  * @returns {string} the HTML, or '' with none in the draft that can be built
  */
@@ -1558,7 +2086,7 @@ function pipesHtml() {
     effect = 'the pipes join networks';
   } else if (after > before) {
     effect = 'new pipes stand on their own: lay more to join them to a road';
-    if (build.draft.items.some(item => item.kind === 'removePipe')) {
+    if (draftHas(['removePipe'])) {
       effect = 'taking pipes up splits a network, or new pipes stand on their own';
     }
   }
@@ -1582,7 +2110,7 @@ function pylonsHtml() {
     effect = 'the pylons join grids';
   } else if (after > before) {
     effect = 'new pylons stand on their own: lay more to join them to a grid';
-    if (build.draft.items.some(item => item.kind === 'removePylon')) {
+    if (draftHas(['removePylon'])) {
       effect = 'taking pylons up splits a grid, or new pylons stand on their own';
     }
   }
@@ -1590,8 +2118,31 @@ function pylonsHtml() {
 }
 
 /**
+ * What the town buys back, one line a building: "House 5: buy back $1,400, paid to its owner" (the first few, then
+ * "and N more").
+ *
+ * @param {Array<{id: string, name: string, amount: number}>} buyBacks - the bill's buy-backs
+ * @returns {Array<string>} the list items' HTML
+ */
+function buyBackLines(buyBacks) {
+  const paid = buyBacks.filter(each => each.amount > 0);
+  const lines = paid.slice(0, BUY_BACKS_SHOWN).map(function (each) {
+    return `<li class="warn" data-buy-back="${each.id}">${each.name}: buy back ${money(each.amount)}, paid to its owner</li>`;
+  });
+  if (paid.length > BUY_BACKS_SHOWN) {
+    let rest = 0;
+    for (const each of paid.slice(BUY_BACKS_SHOWN)) {
+      rest += each.amount;
+    }
+    lines.push(`<li class="warn">and ${paid.length - BUY_BACKS_SHOWN} more, ${money(rest)}</li>`);
+  }
+  return lines;
+}
+
+/**
  * The draft's consequences as a list: buildings it would cut off, buildings it demolishes (and the households and jobs
- * in them), farms' and logging camps' land its roads would cut, and zoned tiles left with no road beside them.
+ * in them), what it buys back, farms' and logging camps' land it would cut, and zoned tiles left with no road beside
+ * them.
  *
  * @param {object} consequences - the bill's consequences
  * @returns {string} the HTML
@@ -1615,9 +2166,12 @@ function consequencesHtml(consequences) {
     }
     lines.push(`<li class="warn">Demolishes ${namesText(consequences.demolished)}${effectText}.</li>`);
   }
-  // a road across a farm's fields or a logging camp's woods (stage 3g): "Cuts 12 tiles from Hill Farm (output −8%)"
+  for (const line of buyBackLines(consequences.buyBacks || [])) {
+    lines.push(line);
+  }
+  // a road or a zone change across a farm's fields or a logging camp's woods: "Cuts 12 tiles from Hill Farm (output −8%)"
   for (const cut of consequences.claimsCut || []) {
-    lines.push(`<li class="warn">${cut.text.charAt(0).toUpperCase()}${cut.text.slice(1)}: its land beyond the road is let go at its next review.</li>`);
+    lines.push(`<li class="warn">${cut.text.charAt(0).toUpperCase()}${cut.text.slice(1)}: that land is let go at its next review.</li>`);
   }
   if (consequences.zonedWithoutRoad) {
     let pronoun = 'them';
@@ -1630,6 +2184,32 @@ function consequencesHtml(consequences) {
     return '<p class="facts">Cuts nothing off and demolishes nothing.</p>';
   }
   return `<ul class="bill-list">${lines.join('')}</ul>`;
+}
+
+/**
+ * What a drafted item is, in a few words, for the list of problems.
+ *
+ * @param {object} item - a draft item
+ * @returns {string} the words
+ */
+function itemWords(item) {
+  const words = {
+    addRoad: 'New road', removeRoad: 'Taking up road', addPylon: 'Pylon', removePylon: 'Taking up a pylon',
+    addPipe: 'Pipe', removePipe: 'Taking up a pipe', transformer: 'Transformer', townWater: 'Town water works',
+    dezone: 'Dezoning',
+  };
+  if (item.kind === 'zone') {
+    return `Zoning ${ZONE_LABELS[item.zone].toLowerCase()}`;
+  }
+  if (item.kind === 'demolish') {
+    const building = app.town.byId[item.buildingId];
+    let name = 'a building';
+    if (building) {
+      name = building.name;
+    }
+    return `Demolishing ${name}`;
+  }
+  return words[item.kind] || item.kind;
 }
 
 /**
@@ -1649,31 +2229,7 @@ function problemsHtml(bill) {
     if (!problem) {
       return;
     }
-    const item = items[index];
-    let what = 'New road';
-    if (item.kind === 'removeRoad') {
-      what = 'Taking up road';
-    } else if (item.kind === 'addPylon') {
-      what = 'Pylon';
-    } else if (item.kind === 'removePylon') {
-      what = 'Taking up a pylon';
-    } else if (item.kind === 'addPipe') {
-      what = 'Pipe';
-    } else if (item.kind === 'removePipe') {
-      what = 'Taking up a pipe';
-    } else if (item.kind === 'transformer') {
-      what = 'Transformer';
-    } else if (item.kind === 'townWater') {
-      what = 'Town water works';
-    } else if (item.kind === 'demolish') {
-      const building = app.town.byId[item.buildingId];
-      let name = 'a building';
-      if (building) {
-        name = building.name;
-      }
-      what = `Demolishing ${name}`;
-    }
-    const text = `${what}: ${problem}`;
+    const text = `${itemWords(items[index])}: ${problem}`;
     counts.set(text, (counts.get(text) || 0) + 1);
   });
   const lines = [];
@@ -1683,7 +2239,7 @@ function problemsHtml(bill) {
     }
     let times = '';
     if (count > 1) {
-      times = ` (${count} tiles)`;
+      times = ` (${count} times)`;
     }
     lines.push(`<li class="bad">${text}${times}</li>`);
   }
@@ -1717,14 +2273,14 @@ function renderBuildPanel() {
     if (build.lastBuilt) {
       html += `<p class="status" style="--tone:var(--good)">${build.lastBuilt}</p>`;
     }
-    html += '<p class="facts">Nothing drafted yet. Choose a tool and click or drag on the map.</p>';
+    html += '<p class="facts">Nothing drafted yet. Choose a tool from the bar at the bottom of the map, then click or drag on the map.</p>';
     html += `<p class="facts">Town fund: <b>${money(bill.fundNow)}</b> · ${upkeepLabel().toLowerCase()} <b>${dailyText(bill.upkeepBefore)} a day</b></p>`;
     setHtml(element('#build-bill'), html);
     return;
   }
   html += '<h4>The bill</h4><table class="bill">';
   if (bill.rows.length) {
-    html += bill.rows.map(billRow).join('');
+    html += billRowsHtml(bill);
   } else {
     html += '<tr><td class="none" colspan="2">Nothing in the draft can be built yet</td></tr>';
   }

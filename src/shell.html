@@ -273,16 +273,29 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .noland .zs{display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--zc);margin-right:5px;vertical-align:-1px}
 .noland button{font-size:.78rem;padding:1px 9px;margin-top:4px;border-color:var(--zc);color:var(--text)}
 #fly-wants,#fly-new-game{max-height:calc(100% - 16px);overflow-y:auto}
-/* the player's tools: build mode (and its bill), zones, the treasury */
+/* the player's tools: build mode (and its bill), the treasury */
 #fly-build,#fly-treasury{width:min(340px,calc(100vw - 112px));max-height:calc(100% - 16px);overflow-y:auto}
 .flyout .note{font-size:.8rem;color:var(--muted);margin:4px 0 8px}
-.choices{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 6px}
-.choices button{display:inline-flex;align-items:center;gap:5px;font-size:.82rem;padding:3px 9px;border:1.4px solid var(--line);border-radius:12px;background:var(--sheet);color:var(--text)}
-.choices button:hover{border-color:var(--ink);color:var(--ink)}
-.choices button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--sheet);font-weight:700}
-.choices .zs{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--zc);border:1.4px solid color-mix(in srgb,var(--zc) 70%,var(--text))}
-.choices .zs.clear{background:repeating-linear-gradient(-45deg,var(--line) 0 2px,transparent 2px 5px)}
 .flyout .row button.small{font-size:.82rem;padding:3px 9px}
+.flyout .row button.small[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--sheet)}
+/* build mode's toolbar (stage 3j): a bar of categories at the bottom of the map, the open category's tray above it */
+.build-toolbar{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:5;display:flex;flex-direction:column;align-items:center;gap:6px;width:max-content;max-width:calc(100% - 130px);pointer-events:none}
+.build-toolbar>*{pointer-events:auto}
+.build-categories{display:flex;gap:2px;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.build-categories button{display:flex;flex-direction:column;align-items:center;gap:1px;min-width:66px;padding:4px 8px;border:1.4px solid transparent;border-radius:9px;background:transparent;color:var(--text);font-size:.74rem;font-weight:600}
+.build-categories button .ti{font-size:1.25rem;line-height:1.2}
+.build-categories button:hover{border-color:var(--line)}
+.build-categories button[aria-expanded="true"]{border-color:var(--ink)}
+.build-categories button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--sheet)}
+.build-trays{display:contents}
+.build-tray{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow)}
+.build-tray[hidden]{display:none}
+.build-tray button{display:inline-flex;align-items:center;gap:5px;font-size:.82rem;padding:4px 10px;border:1.4px solid var(--line);border-radius:12px;background:var(--sheet);color:var(--text)}
+.build-tray button:hover{border-color:var(--ink);color:var(--ink)}
+.build-tray button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--sheet);font-weight:700}
+.build-tray button:disabled{opacity:.5}
+.build-tray .zs{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--zc);border:1.4px solid color-mix(in srgb,var(--zc) 70%,var(--text))}
+.view-map.building .map-legend{display:none}
 table.bill{margin:4px 0 6px}
 table.bill td{border-bottom:1px dashed var(--line);font-size:.86rem;padding:3px 4px 3px 0}
 table.bill tr.tot td{font-weight:700;border-top:1.5px solid var(--text);border-bottom:0}
@@ -300,7 +313,7 @@ table.bill td.none{color:var(--muted)}
 .tax-control{display:flex;align-items:center;gap:6px;margin:4px 0 6px;font-size:.88rem}
 .tax-control input{width:6em;font:inherit;font-size:.95rem;padding:4px 6px;border:1.6px solid var(--ink);border-radius:8px;background:var(--sheet);color:var(--text);font-variant-numeric:tabular-nums}
 .tax-control button{padding:2px 10px}
-.build-banner{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);margin:0;font-size:.82rem;color:var(--text);background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--ink);border-radius:8px;padding:3px 10px;z-index:3;max-width:calc(100% - 24px);text-align:center}
+.build-banner{margin:0;font-size:.78rem;color:var(--text);background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);border-radius:8px;padding:2px 10px;max-width:100%;text-align:center}
 
 /* the floating inspector card */
 .card{position:fixed;z-index:20;left:0;top:0;width:min(400px,calc(100vw - 24px));max-height:80vh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
@@ -587,6 +600,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   #fly-debug{max-height:calc(100% - 78px)}
   #fly-build,#fly-treasury{width:auto}
   #fly-build{max-height:48%}
+  .build-toolbar{max-width:calc(100% - 70px);left:8px;transform:none}
+  .build-categories button{min-width:52px;padding:3px 4px}
+  .build-banner{display:none}
   .card{left:0 !important;right:0;top:auto !important;bottom:0;width:auto;max-height:58vh !important;border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom,0px)}
   .card-body{border-radius:16px 16px 0 0}
   .map-legend{display:none}
@@ -633,7 +649,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   <div id="workspace" class="workspace">
     <nav class="palette" aria-label="Tools">
       <button class="tool" aria-expanded="false" aria-controls="fly-build"><span class="ti" aria-hidden="true">🚧</span><span class="tl">Build</span></button>
-      <button class="tool" aria-expanded="false" aria-controls="fly-zones"><span class="ti" aria-hidden="true">🖌️</span><span class="tl">Zones</span></button>
       <button class="tool" aria-expanded="false" aria-controls="fly-treasury"><span class="ti" aria-hidden="true">🏛️</span><span class="tl">Treasury</span></button>
       <button class="tool" aria-expanded="false" aria-controls="fly-wants"><span class="ti" aria-hidden="true">📋</span><span class="tl">Town wants</span></button>
       <button class="tool" aria-expanded="false" aria-controls="fly-find"><span class="ti" aria-hidden="true">🔍</span><span class="tl">Find</span></button>
@@ -644,23 +659,15 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     <section class="flyout" id="fly-build" aria-label="Build mode" data-sticky hidden>
       <h3>Build mode</h3>
       <p class="note">The town is paused while you draft. Nothing is paid until you press Build.</p>
-      <div class="choices" id="build-tools" role="group" aria-label="Build tool">
-        <button data-build-tool="road" aria-pressed="true">🛣️ Road</button>
-        <button data-build-tool="removeRoad" aria-pressed="false">✂️ Remove road</button>
-        <button data-build-tool="transformer" aria-pressed="false">🔌 Transformer</button>
-        <button data-build-tool="townWater" aria-pressed="false">⛲ Town water works</button>
-        <button data-build-tool="pylon" aria-pressed="false">🗼 Pylons</button>
-        <button data-build-tool="removePylon" aria-pressed="false">✂️ Remove pylons</button>
-        <button data-build-tool="pipe" aria-pressed="false">🚰 Pipes</button>
-        <button data-build-tool="removePipe" aria-pressed="false">✂️ Remove pipes</button>
-        <button data-build-tool="bulldoze" aria-pressed="false">🚜 Bulldozer</button>
-        <button data-build-tool="move" aria-pressed="false">✋ Move</button>
-        <button data-build-tool="erase" aria-pressed="false">🧽 Eraser</button>
-      </div>
       <p class="note" id="build-hint"></p>
-      <div class="row">
+      <div id="build-zone-notes" hidden>
+        <p class="facts" id="zone-note"></p>
+        <p class="status" id="zone-no-road" style="--tone:var(--bad)" hidden></p>
+      </div>
+      <div class="row build-edit">
         <button class="small" id="build-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
         <button class="small" id="build-redo" title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
+        <button class="small" data-build-tool="erase" aria-pressed="false" title="Drag a rectangle on the map to take drafted items out">🧽 Eraser</button>
         <button class="small" id="build-discard">Discard draft</button>
       </div>
       <div id="build-bill"></div>
@@ -668,13 +675,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         <button class="primary" id="build-commit">Build</button>
         <button id="build-leave">Leave build mode</button>
       </div>
-    </section>
-    <section class="flyout" id="fly-zones" aria-label="Zones" data-sticky hidden>
-      <h3>Zones</h3>
-      <p class="note">Drag a rectangle on the map to paint it. Zoning is free and takes effect at once, with the town running: new buildings go up only on land zoned for their kind.</p>
-      <div class="choices" id="zone-choices" role="group" aria-label="Zone to paint"></div>
-      <p class="facts" id="zone-note"></p>
-      <p class="status" id="zone-no-road" style="--tone:var(--bad)" hidden></p>
     </section>
     <section class="flyout" id="fly-treasury" aria-label="Treasury" hidden>
       <h3>Treasury</h3>
@@ -754,7 +754,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           <div class="overlay-bar" id="overlay-choices" role="group" aria-label="Map overlay"></div>
         </div>
         <div id="overlay-key" class="overlay-key" hidden></div>
-        <p id="build-banner" class="build-banner" hidden>Build mode: the town is paused. Drag with the right button or use the arrow keys to move the map.</p>
+        <div id="build-toolbar" class="build-toolbar" hidden>
+          <p id="build-banner" class="build-banner" hidden>The town is paused · with a tool, move the map by right-drag, space-drag or WASD · Esc drops the tool</p>
+          <div id="build-trays" class="build-trays"></div>
+          <div id="build-categories" class="build-categories" role="toolbar" aria-label="Build tools"></div>
+        </div>
         <div class="map-zoom">
           <button id="zoom-in" aria-label="Zoom in">+</button>
           <button id="zoom-out" aria-label="Zoom out">−</button>
