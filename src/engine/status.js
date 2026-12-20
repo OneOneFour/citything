@@ -433,14 +433,49 @@ function businessCauses(town, business) {
   if (!publicUtility && (business.days || 0) >= checkInsInDays(SETTINGS.status.losingDays) &&
     (business.profitEMA || 0) < 0) {
     const loss = -business.profitEMA;
+    const money = moneyADay(business);
     found.push(entry('losingMoney', {
       loss, drawOn: moneyToDrawOn(business), overDays: Math.min(business.days, averagingCheckIns()) / checkInsPerDay(),
+      sales: money.sales, biggestCost: money.biggestCost,
     }));
   }
   if (!reviewedADay) {
     found.push(entry('openedToday'));
   }
   return inPriorityOrder(onePerCause(found));
+}
+
+/**
+ * A business's money a day, on its averages (stage 3j, for "losing money" in numbers): its sales a day (money in for
+ * the goods it sells) and its biggest cost a day by what for (an input, wages, tax, power, water, haulage; never what
+ * it pays its owner).
+ *
+ * @param {Business} business - the business
+ * @returns {{sales: number, biggestCost: ({what: string, amount: number}|null)}} $ a day
+ */
+export function moneyADay(business) {
+  let sales = 0;
+  for (const key in business.inE || {}) {
+    const category = key.split('|')[0];
+    if (GOODS[category]) {
+      sales += business.inE[key];
+    }
+  }
+  const costs = {};
+  for (const key in business.outE || {}) {
+    const category = key.split('|')[0];
+    if (category === 'dividends') {
+      continue;
+    }
+    costs[category] = (costs[category] || 0) + business.outE[key];
+  }
+  let biggestCost = null;
+  for (const category in costs) {
+    if (!biggestCost || costs[category] > biggestCost.amount) {
+      biggestCost = { what: category, amount: costs[category] };
+    }
+  }
+  return { sales, biggestCost };
 }
 
 /**
@@ -717,14 +752,41 @@ function utilityShortText(numbers) {
  * @returns {string} the sentence
  */
 function losingText(numbers) {
-  const losing = `Losing ${dollars(numbers.loss)} a day`;
+  let losing = `Losing ${dollars(numbers.loss)} a day`;
+  // stage 3j: why, in figures: its biggest cost against its sales
+  const cost = numbers.biggestCost;
+  if (cost && cost.amount > 0.5) {
+    const what = costName(cost.what);
+    let verb = 'costs';
+    if (what.endsWith('s')) {
+      verb = 'cost';
+    }
+    if (numbers.sales > 0.5) {
+      losing += `: ${what} ${verb} ${dollars(cost.amount)} a day for ${dollars(numbers.sales)} of sales`;
+    } else {
+      losing += `: no sales yet, and ${what} ${verb} ${dollars(cost.amount)} a day`;
+    }
+  }
   if (numbers.drawOn > 0) {
     const days = numbers.drawOn / numbers.loss;
     let lasts = `about ${Math.round(days)} days`;
     if (days < 1.5) {
       lasts = `about ${counted(Math.max(1, Math.round(days * 24)), 'hour', 'hours')}`;
     }
-    return `${losing}: ${dollars(numbers.drawOn)} left to draw on, ${lasts}`;
+    return `${losing} (${dollars(numbers.drawOn)} left, ${lasts})`;
   }
-  return `${losing}, with no money left to draw on: it closes unless it starts making money`;
+  return `${losing}, with no money left: it closes unless it starts making money`;
+}
+
+/**
+ * What a cost is called in a sentence: a good's name in lower case ("produce"), or the ledger's word ("wages").
+ *
+ * @param {string} category - the ledger's category
+ * @returns {string} the name
+ */
+function costName(category) {
+  if (GOODS[category]) {
+    return GOODS[category].label.toLowerCase();
+  }
+  return category;
 }

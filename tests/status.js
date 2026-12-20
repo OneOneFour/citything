@@ -303,6 +303,13 @@ function checkSentences() {
       if (found.cause === 'losingMoney') {
         const named = Number(text.match(/^Losing \$([\d,]+) a day/)[1].replace(/,/g, ''));
         check(Math.abs(named + building.profitEMA) < 1, `${building.name}: the loss it names is its average loss`);
+        // stage 3j: why, in figures: its biggest cost a day against its sales a day
+        const money = C.moneyADay(building);
+        if (money.biggestCost && money.biggestCost.amount > 0.5 && money.sales > 0.5) {
+          const sales = `$${Math.round(money.sales).toLocaleString('en-US')} of sales`;
+          const cost = `$${Math.round(money.biggestCost.amount).toLocaleString('en-US')} a day`;
+          check(text.includes(sales) && text.includes(cost), `${building.name}: it names its biggest cost and its sales (${text})`);
+        }
       }
       if (found.cause === 'closed') {
         check(text.startsWith('Closed'), `${building.name}: a closed business gives its closing reason`);
