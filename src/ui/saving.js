@@ -16,7 +16,6 @@ const DATABASE_NAME = 'city-game-exp';
 const STORE_NAME = 'saves';
 const AUTOSAVE_KEY = 'automatic';
 // the automatic save is written every this many check-ins (4 a day), and no more often than every so many real seconds
-// (at Very fast, ten check-ins can pass in a moment)
 const AUTOSAVE_CHECK_INS = 10;
 const LEAST_SECONDS_BETWEEN_SAVES = 3;
 // how long the page waits for the browser's storage on load before giving up and opening a new town, in milliseconds

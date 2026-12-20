@@ -15,7 +15,7 @@ import {
   averageWage, unitSpecAmounts, checkInOfDay, checkInsPerDay, households, outOfWorkRate, people,
   reviewsLeftInRound, streetDayOf, streetOf, townFund, townMoney, typeQualities,
 } from '../engine/index.js';
-import { VERY_FAST, app, streetsRunning } from './state.js';
+import { app } from './state.js';
 import { clockText } from './street-view.js';
 import {
   homeKindsText, hourText, hoursPerCheckIn, money, percentText, priceText, qualityName, shortNumber, tiles,
@@ -84,7 +84,7 @@ export function initControls(options) {
 // ----- Top bar ----------------------------------------------------------------------------------------------------------
 
 /**
- * Sets up play and pause and the speed buttons (½×, 1× and 3× the standard speed, and Very fast).
+ * Sets up play and pause and the speed buttons (settings.jsonc time.speeds: 1×, 2×, 3× and 5×).
  *
  * @returns {void}
  */
@@ -112,18 +112,12 @@ function initClock() {
 }
 
 /**
- * A speed's label: ½× for a half, 3× for three.
+ * A speed's label: 3× for three.
  *
  * @param {number} speed - a multiple of the standard speed
  * @returns {string} the label
  */
 function speedLabel(speed) {
-  if (speed === 0.5) {
-    return '½×';
-  }
-  if (speed === 0.25) {
-    return '¼×';
-  }
   return speed + '×';
 }
 
@@ -144,8 +138,8 @@ function realTimeText(minutes) {
 }
 
 /**
- * Puts the speed buttons in the top bar: one for each of settings.jsonc time.speeds, then Very fast, each with a
- * tooltip saying how long a day and a check-in take at it.
+ * Puts the speed buttons in the top bar: one for each of settings.jsonc time.speeds, each with a tooltip saying how
+ * long a day takes at it and how often the town takes stock.
  *
  * @returns {void}
  */
@@ -167,27 +161,17 @@ function buildSpeedButtons() {
       'hours on the clock)';
     buttons.push(`<button data-speed="${speed}" aria-pressed="false" title="${title}">${speedLabel(speed)}</button>`);
   }
-  let veryFastTitle = 'As many days a second as it can manage: the clock and the town race on, and nobody walks the streets';
-  if (time.veryFastMinutesPerSecond) {
-    const day = realTimeText(1440 / time.veryFastMinutesPerSecond / 60);
-    veryFastTitle = `A day in ${day} at most: the clock and the town race on, and nobody walks the streets`;
-  }
-  buttons.push(`<button data-speed="${VERY_FAST}" aria-pressed="false" title="${veryFastTitle}">Very fast</button>`);
   group.innerHTML = buttons.join('');
 }
 
 /**
  * Sets the speed and shows which speed button is pressed.
  *
- * @param {string|number} speed - a multiple of the standard speed (one of time.speeds), or 'veryFast'
+ * @param {string|number} speed - a multiple of the standard speed (one of time.speeds)
  * @returns {void}
  */
 export function setSpeed(speed) {
-  if (String(speed) === VERY_FAST) {
-    app.speed = VERY_FAST;
-  } else {
-    app.speed = Number(speed);
-  }
+  app.speed = Number(speed);
   for (const button of document.querySelectorAll('.speeds button')) {
     button.setAttribute('aria-pressed', String(button.dataset.speed === String(speed)));
   }
@@ -208,24 +192,20 @@ function setText(selector, text) {
 }
 
 /**
- * Shows the street clock's day and time ("Day 3 · 14:20"; the page counts days from 1) every frame; at Very fast, that
- * the streets are paused.
+ * Shows the street clock's day and time ("Day 3 · 14:20"; the page counts days from 1) every frame, and that the clock
+ * is paused while build mode is open.
  *
  * @returns {void}
  */
 export function renderClock() {
   const town = app.town;
-  const running = streetsRunning();
   const day = streetDayOf(streetOf(town).minute) + 1;
   setText('#s-time', `Day ${day} · ${clockText(app.streetTime)}`);
   let timeNote = 'on the streets';
   if (app.buildMode) {
     timeNote = 'paused: build mode';
-  } else if (!running) {
-    timeNote = 'streets paused';
   }
   setText('#s-time-note', timeNote);
-  element('#street-paused').hidden = running || app.buildMode;
 }
 
 /**
@@ -877,12 +857,7 @@ export function renderDebugTool() {
   if (flyout.hidden) {
     return;
   }
-  let speedText = `${app.speed}×`;
-  if (app.speed === 0.5) {
-    speedText = '½×';
-  } else if (!streetsRunning()) {
-    speedText = 'Very fast';
-  }
+  const speedText = `${app.speed}×`;
   setText('#debug-fps', `${Math.round(app.fps)} frames a second · ${app.frameWorkMs.toFixed(1)} ms of work a frame · ${people(app.town).length.toLocaleString('en')} people · ${speedText}`);
   // the economy's check-in counter (town.round), which the rest of the page never shows
   const town = app.town;

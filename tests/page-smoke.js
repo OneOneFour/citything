@@ -18,8 +18,8 @@
 // (no "undefined" or "NaN"), undo and redo change the draft, Build lays the road and takes the bill from the fund, the
 // street clock stands still while build mode is open and runs again after; the zone tool paints a dragged rectangle
 // (read back with zoneAt); and the treasury panel shows its numbers. Stage 3b: on Riverside, each business card's
-// Overview starts with its why line, "What the town wants" shows "What's holding the town back", and after a moment
-// at Very fast every row of the price table has a trend line; on the empty town, land zoned far from any road is
+// Overview starts with its why line, "What the town wants" shows "What's holding the town back", and after a few
+// days skipped every row of the price table has a trend line; on the empty town, land zoned far from any road is
 // counted in the zone tool's warning, which clears once a road reaches it; and on a fresh empty town at 3×, a building
 // site shows soon after zoning, its card saying when it was built. Stage 3c: on Riverside, the struggling and
 // out-of-work badges on the map match the engine's figures; on the empty town, before any transformer a settler's home
@@ -653,8 +653,9 @@ function firstNumber(text) {
 
 // Saying why and the price trends (stage 3b), on a test town: each open business's Overview starts with its status
 // pill (stage 3f: its main cause, or "Running well"; no "undefined" or "NaN"), shows about six big numbers (4 to 8
-// tiles), and says nothing about "yesterday" (now first); then Very fast for a moment until the town has kept a few days
-// of prices, and every row of the Town tab's price table has a trend line.
+// tiles), and says nothing about "yesterday" (now first); stage 3h: its "last hour" tile changes from one street hour to
+// the next somewhere in town, and its bars are titled "… last 12 hours"; then the street skips on until the town has
+// kept a few days of prices, and every row of the Town tab's price table has a trend line.
 async function checkWhyAndTrends(client) {
   const read = await client.send('Runtime.evaluate', {
     expression: `(async () => {
@@ -678,11 +679,44 @@ async function checkWhyAndTrends(client) {
                    bad: /undefined|NaN/.test(whole) || text.trim().length < 5 });
       }
       page.selectNode(null);
-      const buttons = [...document.querySelectorAll('.speeds button')];
-      buttons[buttons.length - 1].click();
-      for (let tries = 0; tries < 40 && (page.app.town.priceDays || []).length < 4; tries++) await wait(250);
-      const standard = buttons.find(button => button.dataset.speed === '1');
-      if (standard) standard.click();
+      // "last hour" on the cards (stage 3h): read each business's tile, skip a street hour, read again
+      const lastHourTexts = async function () {
+        const texts = [];
+        for (const firm of firms) {
+          if (firm.gone || !firm.open) continue;
+          page.app.inspectorTabs.business = 'overview';
+          page.selectNode(firm);
+          await wait(250);
+          const tile = [...document.querySelectorAll('#card .card-panel .tile')]
+            .find(element => /sold in the last hour/.test(element.textContent));
+          texts.push(tile ? tile.textContent : '');
+          page.selectNode(null);
+        }
+        return texts;
+      };
+      let lastHourChanged = false;
+      let lastHourShown = 0;
+      let barsTitle = '';
+      for (let hour = 0; hour < 6 && !lastHourChanged; hour++) {
+        const before = await lastHourTexts();
+        page.skipStreet(60);
+        await wait(300);
+        const after = await lastHourTexts();
+        lastHourShown = after.filter(Boolean).length;
+        lastHourChanged = after.some((text, index) => text && before[index] && text !== before[index]);
+      }
+      if (firms.length) {
+        page.selectNode(firms[0]);
+        await wait(250);
+        const title = document.querySelector('#card .card-panel .bars-title');
+        barsTitle = title ? title.textContent : '';
+        page.selectNode(null);
+      }
+      // skip the street on a day at a time (with traffic) until the town has kept a few days of prices
+      for (let tries = 0; tries < 6 && (page.app.town.priceDays || []).length < 4; tries++) {
+        page.skipStreet(1440);
+        await wait(50);
+      }
       page.showView('town');
       await wait(600);
       const rows = [...document.querySelectorAll('#town-prices tr')].slice(1);
@@ -692,7 +726,8 @@ async function checkWhyAndTrends(client) {
       const text = document.querySelector('#town-prices').textContent;
       page.showView('map');
       return JSON.stringify({ why, days: (page.app.town.priceDays || []).length, rows: rows.length, withTrend,
-                              changes: changes.slice(0, 4), bad: /undefined|NaN/.test(text) });
+                              changes: changes.slice(0, 4), bad: /undefined|NaN/.test(text), lastHourChanged,
+                              lastHourShown, barsTitle });
     })()`,
     awaitPromise: true,
     returnByValue: true,
@@ -756,8 +791,8 @@ async function checkStaffText(client) {
   return { cards, same: same.length, sample: cards.length ? cards[0].overview : '' };
 }
 
-// The town builds by itself: farmland and homes zoned beside the road just built on the empty town, then Very fast until
-// the first building goes up (within about 20 real seconds), then back to 1×.
+// The town builds by itself: farmland and homes zoned beside the road just built on the empty town, then the street
+// skips on an hour at a time (at most two days) until the first building goes up.
 async function checkGrowth(client, place) {
   const read = await client.send('Runtime.evaluate', {
     expression: `(async () => {
@@ -766,24 +801,16 @@ async function checkGrowth(client, place) {
       const town = page.app.town;
       page.paintZone(town.map, ${place.x + 1}, 61, 13, 13, 'agricultural');
       page.paintZone(town.map, ${place.x + 1}, 47, 12, 13, 'residential');
-      const buttons = [...document.querySelectorAll('.speeds button')];
-      buttons[buttons.length - 1].click();
       let standing = [];
-      for (let tries = 0; tries < 40 && !standing.length; tries++) {
-        await wait(500);
+      for (let tries = 0; tries < 48 && !standing.length; tries++) {
+        page.skipStreet(60);
+        await wait(20);
         standing = page.app.town.nodes.filter(node => (node.kind === 'firm' || node.kind === 'residence') && !node.gone);
       }
-      const standard = buttons.find(button => button.dataset.speed === '1');
-      if (standard) standard.click();
-      // the day the first business opened, from its age in check-ins (4 a day): at Very fast the clock races on before
-      // the poll gets its turn, so the clock now says little
-      let openedDay = null;
-      for (const node of page.app.town.nodes) {
-        if (node.kind !== 'firm' || !node.age) continue;
-        const day = Math.floor((page.app.town.round - node.age) / 4) + 1;
-        if (openedDay === null || day < openedDay) openedDay = day;
-      }
-      return JSON.stringify({ count: standing.length, first: standing.length ? standing[0].name : null, openedDay });
+      // when the first building went up, on the clock (the street skipped an hour at a time)
+      const minute = page.app.town.street.minute;
+      const when = 'day ' + (Math.floor(minute / 1440) + 1) + ', ' + String(Math.floor((minute % 1440) / 60)).padStart(2, '0') + ':00';
+      return JSON.stringify({ count: standing.length, first: standing.length ? standing[0].name : null, when });
     })()`,
     awaitPromise: true,
     returnByValue: true,
@@ -878,12 +905,13 @@ async function checkTransformer(client) {
     page.showView('map');
     page.selectNode(null);
     if (!page.app.playing) document.querySelector('#play').click();
-    const buttons = [...document.querySelectorAll('.speeds button')];
     const shortOfPower = () => town.nodes.filter(node => node.kind === 'household' && !node.gone && node.home
       && node.gridShort && node.gridShort.power);
-    buttons[buttons.length - 1].click();
-    for (let tries = 0; tries < 80 && !shortOfPower().length; tries++) await wait(250);
-    buttons.find(button => button.dataset.speed === '1').click();
+    // the street skips on an hour at a time (at most two days) until a settler's household has gone without power
+    for (let tries = 0; tries < 48 && !shortOfPower().length; tries++) {
+      page.skipStreet(60);
+      await wait(20);
+    }
     if (page.app.playing) document.querySelector('#play').click();
     page.frameVillage();
     await wait(500);
@@ -968,11 +996,11 @@ async function checkTransformer(client) {
     const town = page.app.town;
     // four check-ins a day
     const day = Math.floor(town.round / 4);
-    const buttons = [...document.querySelectorAll('.speeds button')];
     if (!page.app.playing) document.querySelector('#play').click();
-    buttons[buttons.length - 1].click();
-    for (let tries = 0; tries < 80 && Math.floor(town.round / 4) <= day; tries++) await wait(100);
-    buttons.find(button => button.dataset.speed === '1').click();
+    for (let tries = 0; tries < 30 && Math.floor(town.round / 4) <= day; tries++) {
+      page.skipStreet(60);
+      await wait(20);
+    }
     return JSON.stringify({ dayBefore: day, dayAfter: Math.floor(town.round / 4), share: town.grid.share.power,
                             capacity: town.nodes.filter(node => node.kind === 'civic' && !node.gone).length });
   })()`);
@@ -1754,7 +1782,8 @@ try {
   console.log('download and load:', files);
   const reload = await checkReload(client);
   console.log('reload:', JSON.stringify(reload));
-  // the speed buttons are settings.jsonc time.speeds, then Very fast; pressing 5× runs at 5×
+  // the speed buttons are settings.jsonc time.speeds (1× 2× 3× 5×, owner 19 Dec 2026), and nothing else; pressing 5× runs
+  // at 5×
   const speedRead = await client.send('Runtime.evaluate', {
     expression: `(function () {
       const labels = [...document.querySelectorAll('.speeds button')].map(button => button.textContent);
@@ -1867,6 +1896,9 @@ try {
     console.log('A business card’s Overview said "yesterday", or didn’t show about six big numbers: '
       + JSON.stringify(whyAndTrends.why.map(entry => [entry.name, entry.bigNumbers, entry.yesterday])));
     process.exitCode = 1;
+  } else if (!whyAndTrends.lastHourShown || !whyAndTrends.lastHourChanged || !/sold.*last 12 hours$/.test(whyAndTrends.barsTitle)) {
+    console.log('The business cards should show "sold in the last hour", changing from one street hour to the next, and bars titled "… sold, last 12 hours": ' + JSON.stringify({ shown: whyAndTrends.lastHourShown, changed: whyAndTrends.lastHourChanged, title: whyAndTrends.barsTitle }));
+    process.exitCode = 1;
   } else if (whyAndTrends.days < 3 || !whyAndTrends.rows || whyAndTrends.withTrend !== whyAndTrends.rows || whyAndTrends.bad) {
     console.log('After a few days of prices, not every row of the price table had a trend line (or it showed "undefined" or "NaN").');
     process.exitCode = 1;
@@ -1914,8 +1946,8 @@ try {
     || !reload.after.notice.includes('Continued your saved town from day')) {
     console.log('After the automatic save, reloading the page did not continue the town as it was.');
     process.exitCode = 1;
-  } else if (speeds.labels.join(' ') !== '½× 1× 3× 5× Very fast' || speeds.speed !== 5) {
-    console.log('The speed buttons are not time.speeds then Very fast, or 5× did not set the speed.');
+  } else if (speeds.labels.join(' ') !== '1× 2× 3× 5×' || speeds.speed !== 5) {
+    console.log('The speed buttons are not exactly 1× 2× 3× 5×, or 5× did not set the speed.');
     process.exitCode = 1;
   } else if (!empty.found) {
     console.log('No clear place beside the empty town’s road out was found on the screen for the build mode check.');
@@ -1950,7 +1982,7 @@ try {
     console.log('Zoning land far from a road did not show "12 zoned tiles have no road near enough", or a road beside it did not clear it.');
     process.exitCode = 1;
   } else if (!growth || !growth.count) {
-    console.log('No building went up on the empty town after a road and zones, even at Very fast.');
+    console.log('No building went up on the empty town within two street days of a road and zones.');
     process.exitCode = 1;
   } else if (transformer.before.transformers !== 0 || transformer.before.share !== 0 || !transformer.before.homes
     || transformer.before.withBadge !== transformer.before.homes
@@ -2025,7 +2057,7 @@ try {
     console.log('On the empty town at 3×, no building site showed within 75 seconds of zoning, or its card did not say when it was built.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round", "check-in" or "wellbeing" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their status pill and show ${whyAndTrends.why.map(entry => entry.bigNumbers).join('/')} big numbers and no "yesterday", after ${whyAndTrends.days} days every price row has a trend, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); a settler’s home showed the "power short" disc before the town had power (${transformer.before.homes} homes short) and an alert said “${transformer.before.alert}”, a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after the town’s share of power was ${Math.round(transformer.after.share * 100)}%; a town water works drafted beside the river billed $8,000, was built for the town and its card said so, and the treasury’s lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and ${power.hovered.chips.length} grid chips, and hovering over grid ${power.spot.grid + 1} showed its dial (“${power.hovered.chips[0] ? power.hovered.chips[0].text : ''}”, using ${power.hovered.using.join(' of ')} kW, as gridReport says), and the Water overlay its dial in litres an hour; a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; on Riverside ${riversideBadges.discs} status discs were drawn, ${claims.claimers} farms and logging camps drew their land, a click on ${claims.name}’s field opened its card (“${claims.card.landTile}”) and a road across it billed “${claims.bill.cuts[0]}”, and ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore the causes the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round", "check-in" or "wellbeing" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their status pill and show ${whyAndTrends.why.map(entry => entry.bigNumbers).join('/')} big numbers and no "yesterday", their "last hour" changed within a street hour and the bars read “${whyAndTrends.barsTitle}”, after ${whyAndTrends.days} days every price row has a trend, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up by ${growth.when}; a settler’s home showed the "power short" disc before the town had power (${transformer.before.homes} homes short) and an alert said “${transformer.before.alert}”, a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after the town’s share of power was ${Math.round(transformer.after.share * 100)}%; a town water works drafted beside the river billed $8,000, was built for the town and its card said so, and the treasury’s lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and ${power.hovered.chips.length} grid chips, and hovering over grid ${power.spot.grid + 1} showed its dial (“${power.hovered.chips[0] ? power.hovered.chips[0].text : ''}”, using ${power.hovered.using.join(' of ')} kW, as gridReport says), and the Water overlay its dial in litres an hour; a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; on Riverside ${riversideBadges.discs} status discs were drawn, ${claims.claimers} farms and logging camps drew their land, a click on ${claims.name}’s field opened its card (“${claims.card.landTile}”) and a road across it billed “${claims.bill.cuts[0]}”, and ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore the causes the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

@@ -28,7 +28,7 @@ import {
   CAUSES, ZONE_NAMES, buildingAt, buildings, claimAt, gridMap, households, mainCause, minuteOfDay, qualityIndex,
   residentOf, tileAt, transformers, trucksAt,
 } from '../engine/index.js';
-import { app, streetsRunning } from './state.js';
+import { app } from './state.js';
 import { EDGE_COLOR, edges, isVisible } from './relations.js';
 import { BODY_FONT, QUALITY_STYLE, drawEmoji, drawQualityMark } from './canvas-kit.js';
 import { goodName, qualityMarkOf } from './format.js';
@@ -1028,12 +1028,12 @@ function drawNightTint() {
 }
 
 /**
- * Whether walkers and trucks are drawn: the streets running (not at Very fast) and zoomed in enough to see them.
+ * Whether walkers and trucks are drawn: zoomed in enough to see them.
  *
  * @returns {boolean} true to draw them
  */
 function moversShown() {
-  return streetsRunning() && view.camera.scale >= PEOPLE_FROM_SCALE;
+  return view.camera.scale >= PEOPLE_FROM_SCALE;
 }
 
 /**

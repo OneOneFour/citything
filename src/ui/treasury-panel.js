@@ -402,7 +402,7 @@ function powerAndWaterHtml() {
 /**
  * What would help with power and water, as a status line: the first reason about them that's holding the town back
  * (engine whatHoldsTownBack); else, with no transformer, building one; else, with no water works, zoning for one; else
- * the first grid that went short in the last 6 hours, by how much; else that everyone who asks gets them.
+ * the first grid that went short over the last day, by how much; else that everyone who asks gets them.
  *
  * @param {number} transformerCount - the town's transformers standing
  * @param {Array<object>} report - gridReport's entries

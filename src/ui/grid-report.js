@@ -2,8 +2,9 @@
 // stage 3f: "power and water in kW and litres, never percentages", and a dial in place of the paragraph). The figures
 // come from the engine's gridReport (economy/grid.js): one entry per power grid that has a building, plus the water
 // network. This file turns an entry into:
-//   - its figures in units people feel (gridFigures): power in kW, water in litres an hour. Until stage 3h's hourly
-//     clock, "in use" is what the grid delivered in the last 6 hours ÷ 6 (town.grid.step), and "can supply" is a day's
+//   - its figures in units people feel (gridFigures): power in kW, water in litres an hour, each an average over the
+//     last day, so in use and can supply are the same measure (stage 3h): "in use" is what the grid delivered over its
+//     hourly record (the last day of flows) ÷ the hours it covers (engine gridRecord), and "can supply" is a day's
 //     supply ÷ 24, local plants and imports (through transformers) apart;
 //   - a dial (dialSvg): in use against what can be supplied, local plants and imports as bands and the transformers'
 //     limit as a tick; and a small ring for the map's grid chips and the key's list (ringSvg);
@@ -13,8 +14,8 @@
 // A power grid is named by its number ("Grid 2"; numbers follow the map's reading order and can change when the layout
 // does) and drawn in one of GRID_COLOR_COUNT colours (the page's --grid-1 … --grid-6 tokens).
 
-import { SETTINGS, buildingCountWords, gridKeyOf, gridMap, gridReport, transformersOn } from '../engine/index.js';
-import { hoursPerCheckIn, link, priceText, shortNumber, staffCountText } from './format.js';
+import { SETTINGS, buildingCountWords, gridKeyOf, gridMap, gridRecord, gridReport, transformersOn } from '../engine/index.js';
+import { link, priceText, shortNumber, staffCountText } from './format.js';
 
 /** How many grid colours the page has (--grid-1 … --grid-6); grid numbers beyond that reuse them in turn. */
 export const GRID_COLOR_COUNT = 6;
@@ -199,7 +200,7 @@ export function gridsWithoutSupply(town, report) {
  * @param {string} good - 'power' or 'water'
  * @returns {number} kWh or litres a unit
  */
-function displayPerUnit(good) {
+export function displayPerUnit(good) {
   if (good === 'power') {
     return SETTINGS.display.kWhPerPowerUnit;
   }
@@ -218,14 +219,18 @@ export function ratePerHour(good, unitsADay) {
 }
 
 /**
- * Units in one 6-hour step as a rate an hour in the units shown.
+ * Units over some street hours as a rate an hour in the units shown.
  *
  * @param {string} good - 'power' or 'water'
- * @param {number} units - units in the step
+ * @param {number} units - units over the hours
+ * @param {number} hours - street hours (0 gives 0)
  * @returns {number} kW or L/h
  */
-function stepRate(good, units) {
-  return units / hoursPerCheckIn() * displayPerUnit(good);
+function recordRate(good, units, hours) {
+  if (!(hours > 0)) {
+    return 0;
+  }
+  return units / hours * displayPerUnit(good);
 }
 
 /**
@@ -274,7 +279,8 @@ export function unitPriceText(good, price) {
 // ----- figures --------------------------------------------------------------------------------------------------------
 
 /**
- * A grid's figures in the units shown (kW or L/h): in use and gone short over the last 6 hours, what it can supply now
+ * A grid's figures in the units shown (kW or L/h), each an average an hour over the last day: in use and gone short
+ * (its hourly record), what it can supply now
  * (local plants and imports apart), the most it could, the transformers' limit (plants + imports: where supply runs
  * out), the price people pay a unit, and whether it has no supply at all.
  *
@@ -295,7 +301,7 @@ export function gridFigures(town, entry) {
       plantsADay += row.aDay;
     }
   }
-  const step = (town.grid && town.grid.step && town.grid.step.last[good] && town.grid.step.last[good][entry.key]) || { got: 0, short: 0 };
+  const record = gridRecord(town, good, entry.key);
   let price = entry.averagePaid;
   if (price === null) {
     price = entry.cheapestLocal;
@@ -306,7 +312,8 @@ export function gridFigures(town, entry) {
   const plants = ratePerHour(good, plantsADay);
   const imports = ratePerHour(good, importsADay);
   return {
-    good, inUse: stepRate(good, step.got), short: stepRate(good, step.short), supply: plants + imports, plants, imports,
+    good, inUse: recordRate(good, record.got, record.hours), short: recordRate(good, record.short, record.hours),
+    supply: plants + imports, plants, imports,
     most: ratePerHour(good, entry.mostADay), limit: plants + imports, price, noSupply: entry.supplyADay <= 0,
   };
 }

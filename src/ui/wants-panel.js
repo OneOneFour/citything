@@ -232,7 +232,7 @@ function attentionRow(icon, text, place, gridKey) {
 }
 
 /**
- * "Needs attention": each power grid with no supply or gone short in the last 6 hours, then each open business whose
+ * "Needs attention": each power grid with no supply or gone short over the last day, then each open business whose
  * main cause stops it working (red), one line each with Show me. '' when nothing needs attention.
  *
  * @param {Town} town - the simulation state

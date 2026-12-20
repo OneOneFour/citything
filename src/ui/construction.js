@@ -6,12 +6,10 @@
 // frame (noteBuildings). Buildings that already stand when a town is created or loaded count as finished. The card
 // says when the page saw a building go up ("Built today at 14:20").
 
-import { buildings, transformers } from '../engine/index.js';
+import { SETTINGS, buildings, transformers } from '../engine/index.js';
 import { app } from './state.js';
 import { clockText } from './street-view.js';
 
-// how long a new building shows as a site, in street hours: a first guess (owner, 19 Dec 2026), to be tuned in play
-const CONSTRUCTION_HOURS = 3;
 // the share of the site's time before the finished building starts to show through
 const SHOWS_THROUGH_FROM = 0.4;
 // street minutes in a street day
@@ -83,7 +81,7 @@ export function constructionProgress(building) {
   if (minute === null) {
     return 1;
   }
-  const done = (app.town.street.minute - minute) / (CONSTRUCTION_HOURS * 60);
+  const done = (app.town.street.minute - minute) / (SETTINGS.display.constructionHours * 60);
   return Math.max(0, Math.min(1, done));
 }
 
@@ -145,7 +143,7 @@ export function builtText(building) {
   }
   let text = `Built ${when} at ${clockText(minute)}`;
   if (constructionProgress(building) < 1) {
-    text += ` · building work until ${clockText(minute + CONSTRUCTION_HOURS * 60)}`;
+    text += ` · building work until ${clockText(minute + SETTINGS.display.constructionHours * 60)}`;
   }
   return text;
 }

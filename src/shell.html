@@ -161,7 +161,6 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .map-news{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 .news-strip{pointer-events:auto;margin:0;font-size:.82rem;color:var(--text);background:color-mix(in srgb,var(--panel) 90%,transparent);border:1px solid var(--line);border-radius:8px;padding:3px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .news-strip:empty{display:none}
-.street-paused{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);margin:0;font-size:.82rem;color:var(--text);background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--warn);border-radius:8px;padding:3px 10px;z-index:3;max-width:calc(100% - 24px);text-align:center}
 .news-strip .d{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:4px}
 .news-strip .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--muted);margin-right:6px;vertical-align:1px}
 .news-strip .dot.t-good{background:var(--good)} .news-strip .dot.t-bad{background:var(--bad)} .news-strip .dot.t-warn{background:var(--warn)}
@@ -591,7 +590,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   <h1 class="brand">city-game-exp</h1>
   <div class="clock">
     <button id="play" class="primary" aria-pressed="false"><span class="pi" aria-hidden="true">⏸</span><span class="pl">Pause</span></button>
-    <!-- the speed buttons come from settings.jsonc time.speeds (controls.js), then Very fast -->
+    <!-- the speed buttons come from settings.jsonc time.speeds (controls.js) -->
     <div class="speeds" role="group" aria-label="Speed"></div>
     <div class="time" title="The day and the time on the clock. There is one kind of day: every amount in the town (a wage, a rent, a meal) is per day. Every 6 hours every business, home and household takes stock: four times a day."><b id="s-time">Day 1 · 06:00</b><span id="s-time-note">on the streets</span></div>
   </div>
@@ -740,7 +739,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         </div>
         <div id="overlay-key" class="overlay-key" hidden></div>
         <p id="build-banner" class="build-banner" hidden>Build mode: the town is paused. Drag with the right button or use the arrow keys to move the map.</p>
-        <p id="street-paused" class="street-paused" hidden>Streets paused at Very fast: the days run as fast as they can, and nobody walks.</p>
         <div class="map-zoom">
           <button id="zoom-in" aria-label="Zoom in">+</button>
           <button id="zoom-out" aria-label="Zoom out">−</button>

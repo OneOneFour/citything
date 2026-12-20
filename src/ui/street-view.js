@@ -5,7 +5,7 @@
 // street time and what people are doing, in plain words.
 
 import { isRoadOut, minuteOfDay, people, personPosition } from '../engine/index.js';
-import { app, streetsRunning } from './state.js';
+import { app } from './state.js';
 import { nameOf } from './format.js';
 
 // the positions worked out last, and for what
@@ -26,8 +26,7 @@ const cache = {
  */
 
 /**
- * Everyone's position at the moment being drawn, worked out once per moment (and again if people come or go). At the
- * Very fast speed the streets are paused, so nobody is anywhere.
+ * Everyone's position at the moment being drawn, worked out once per moment (and again if people come or go).
  *
  * @returns {StreetPositions} the positions
  */
@@ -39,15 +38,13 @@ export function positionsNow() {
     return cache.positions;
   }
   const positions = { walkers: [], inside: new Map(), byPerson: new Map() };
-  if (streetsRunning()) {
-    for (const person of everyone) {
-      const position = personPosition(town, person, time);
-      positions.byPerson.set(person.id, position);
-      if (position.moving) {
-        positions.walkers.push({ person, position });
-      } else if (position.place) {
-        positions.inside.set(position.place, (positions.inside.get(position.place) || 0) + 1);
-      }
+  for (const person of everyone) {
+    const position = personPosition(town, person, time);
+    positions.byPerson.set(person.id, position);
+    if (position.moving) {
+      positions.walkers.push({ person, position });
+    } else if (position.place) {
+      positions.inside.set(position.place, (positions.inside.get(position.place) || 0) + 1);
     }
   }
   cache.town = town;
@@ -61,7 +58,7 @@ export function positionsNow() {
  * Where one person is at the moment being drawn.
  *
  * @param {Person} person - the person
- * @returns {PersonPosition|null} where they are, or null while the streets are paused
+ * @returns {PersonPosition|null} where they are, or null for someone the street doesn't know yet
  */
 export function positionOfPerson(person) {
   return positionsNow().byPerson.get(person.id) || null;

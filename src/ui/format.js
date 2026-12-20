@@ -1,7 +1,7 @@
 // format.js: Shared formatting for the page: money, prices, percentages, quantities, goods with their quality marks,
 // links to nodes, and the small HTML pieces every view uses (number tiles, status lines, need bars).
 
-import { GOODS, QUALITIES, checkInOfDay, checkInsPerDay, dayOfRound, isService, qualityLabel } from '../engine/index.js';
+import { GOODS, QUALITIES, checkInOfDay, checkInsPerDay, dayOfRound, flowMinutes, isService, qualityLabel } from '../engine/index.js';
 import { app } from './state.js';
 
 /**
@@ -501,6 +501,23 @@ export function hourText(hours) {
  */
 export function hoursPerCheckIn() {
   return 24 / checkInsPerDay();
+}
+
+/**
+ * A flow step's length in plain words, for "last hour" (stage 3h): "hour" with an hour's flows, "2 hours" with 2,
+ * "30 minutes" with half an hour.
+ *
+ * @returns {string} the text, to follow "the last"
+ */
+export function flowStepText() {
+  const minutes = flowMinutes();
+  if (minutes === 60) {
+    return 'hour';
+  }
+  if (minutes % 60 === 0) {
+    return `${minutes / 60} hours`;
+  }
+  return `${minutes} minutes`;
 }
 
 /**

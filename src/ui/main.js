@@ -4,19 +4,19 @@
 // time.streetMinutesPerSecond street minutes; advanceStreet runs the whole ones (the movers and the economy's share of
 // reviews), and the fraction left over is kept for drawing, so movers glide between minutes. At 1× a street minute
 // passes each real second: a day takes 24 real minutes and the town takes stock (a check-in, 360 street minutes) every
-// 6; at 3×, a day in 8 minutes. At Very fast the clock and the economy run alone (runEconomyOnly, a chunk of street
-// minutes at a time) for as long as each frame allows, and the streets are paused. While build mode is open
+// 6; at 2×, a day in 12 minutes; at 3×, in 8; at 5×, in 4.8 (settings.jsonc time.speeds: every speed runs the
+// streets). While build mode is open
 // (build-mode.js) nothing runs: the street clock and the reviews wait until it closes. The active view draws every
 // frame, and the numbers, card, panels, overlay, alerts and the automatic save's count of check-ins refresh four
 // times a second.
 
 import {
   STARTING_TOWNS, SETTINGS, actions, advanceStreet, buildRoad, createTown, gridOfTile, gridReport, households, loadTown,
-  reviewsLeftInRound, paintZone, roundFinished, runEconomyOnly, runReviews, runRound, saveTown, streetDayOf, streetOf,
+  reviewsLeftInRound, paintZone, roundFinished, runReviews, runRound, saveTown, streetDayOf, streetOf,
   trucksToday, zoneAt,
 } from '../engine/index.js';
 import { createSyntheticTown } from '../engine/synthetic-town.js';
-import { app, readColors, streetsRunning } from './state.js';
+import { app, readColors } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
   anchorRect, cameraVersion, drawMap, drawnActivity, drawnChips, drawnClaims, drawnStatus, drawnCivic, drawnPeople, drawnPylons, drawnTrucks, frameVillage,
@@ -47,10 +47,6 @@ import { clockText } from './street-view.js';
 
 // how often the numbers, the card and the panels refresh, in seconds
 const REFRESH_SECONDS = 0.25;
-// at Very fast, how long each frame may spend running the town, in milliseconds (the rest of a 60 Hz frame is for
-// drawing), and how many street minutes to run between looks at the time spent
-const VERY_FAST_FRAME_BUDGET_MS = 12;
-const VERY_FAST_CHUNK_MINUTES = 60;
 // the frame rate is averaged over this many seconds
 const FPS_SECONDS = 1;
 
@@ -370,9 +366,8 @@ function refreshPanels() {
 }
 
 /**
- * Runs the town for the real time since the last frame at the chosen speed: the street clock's whole minutes owed (at
- * Very fast, the clock and the economy alone, an hour at a time, for as long as the frame allows), then sets the
- * moment to draw.
+ * Runs the town for the real time since the last frame at the chosen speed: the street clock's whole minutes owed,
+ * then sets the moment to draw.
  *
  * @param {number} seconds - real time since the last frame
  * @returns {void}
@@ -381,24 +376,6 @@ function runTown(seconds) {
   const town = app.town;
   if (app.buildMode) {
     // build mode pauses the town: no street minutes are owed while it is open
-  } else if (app.playing && !streetsRunning()) {
-    // at most veryFastMinutesPerSecond (if set), and no more than the frame has time for
-    const limit = SETTINGS.time.veryFastMinutesPerSecond;
-    let minutesLeft = Infinity;
-    if (limit) {
-      loop.minutesOwed += seconds * limit;
-      minutesLeft = Math.floor(loop.minutesOwed);
-      loop.minutesOwed -= minutesLeft;
-    }
-    const started = performance.now();
-    while (minutesLeft > 0 && performance.now() - started < VERY_FAST_FRAME_BUDGET_MS) {
-      const chunk = Math.min(VERY_FAST_CHUNK_MINUTES, minutesLeft);
-      runEconomyOnly(town, chunk);
-      minutesLeft -= chunk;
-    }
-    if (!limit) {
-      loop.minutesOwed = 0;
-    }
   } else if (app.playing) {
     loop.minutesOwed += seconds * app.speed * SETTINGS.time.streetMinutesPerSecond;
     const whole = Math.floor(loop.minutesOwed);
@@ -420,7 +397,7 @@ function sendTrucksToGraph() {
   const from = loop.lastDrawnTime;
   const to = app.streetTime;
   loop.lastDrawnTime = to;
-  if (!streetsRunning() || to <= from) {
+  if (to <= from) {
     return;
   }
   const minutesPerSecond = app.speed * SETTINGS.time.streetMinutesPerSecond;

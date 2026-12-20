@@ -22,11 +22,11 @@ import {
   staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth, isMaterial,
   isUtility, lateness, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
   causeText, gridKeyOf, gridReport, minuteOfDay, transformerCapacity, isRoadOut, claimRules,
-  isTownOwned, townBusinessYesterday, townWaterPrice,
+  isTownOwned, townBusinessYesterday, townWaterPrice, flowMinutes, flowsPerCheckIn, lastFlows,
 } from '../engine/index.js';
-import { app, streetsRunning } from './state.js';
+import { app } from './state.js';
 import {
-  checkInsText, daysText, face, facts, goodBadge, goodIcon, goodIconWithMark, goodName, homeKindsText, hourText,
+  checkInsText, daysText, face, facts, flowStepText, goodBadge, goodIcon, goodIconWithMark, goodName, homeKindsText, hourText,
   hoursPerCheckIn, hoursText, link, minutesText, money, nameOf, needBar, percentPrecise, percentText, plural, priceText,
   qualityChip, qualityName, shareColor, shortNumber, signedMoney, staffCountText, statusLine, tiles, unitsOf, whenText,
 } from './format.js';
@@ -37,7 +37,9 @@ import { sparklineSvg } from './sparkline.js';
 import { builtText } from './construction.js';
 import { clockText, doingText, insidePlaceNow, placeName, positionOfPerson, stayText } from './street-view.js';
 import { causeList, causesNow, householdCausesNow, otherCauses, statusPill } from './status-view.js';
-import { amountText, buildingGridLine, entryOf, ratePerHour, rateText, transformerUseLine, unitPriceText } from './grid-report.js';
+import {
+  amountText, buildingGridLine, displayPerUnit, entryOf, ratePerHour, rateText, transformerUseLine, unitPriceText,
+} from './grid-report.js';
 
 // a worker is "new" for this many days after starting
 const NEW_FOR_DAYS = 1;
@@ -528,71 +530,91 @@ function openAt(line, hour) {
 }
 
 /**
- * The time a line's record of recent steps reaches back to: the hour its business's last review began, for "since
- * 18:00".
- *
- * @param {Business} business - the business
- * @returns {string} the time, e.g. "18:00"
- */
-function sinceText(business) {
-  let round = app.town.round;
-  if (business.lastReviewRound != null) {
-    round = business.lastReviewRound;
-  }
-  return hourText(checkInOfDay(round) * hoursPerCheckIn());
-}
-
-/**
- * Bars for a line's last steps (line.steps: what it made and sold in each 6 hours, stage 3f; stage 3h makes them
- * hourly) and what it has sold since its last review, a bar each, with the number over it and the time under it. A
- * storable good shows what was made as a paler bar behind what was sold.
+ * Bars for a line's last hours (stage 3h: line.hours, what it made and sold in each flow; the last
+ * display.cardBarFlows of them) and the hour now running, a bar each, with the number over it and the hour it began
+ * under every third one back from now (not the first, whose label would run off the left edge). A storable good shows what was made as a paler bar behind what was sold.
  *
  * @param {ProductionLine} line - the line
- * @returns {string} the HTML (an SVG), or '' before its first step
+ * @returns {string} the HTML (an SVG), or '' before its first flow
  */
-function stepBars(line) {
-  const business = line.business;
+function hourBars(line) {
   const good = productOf(line);
-  const steps = (line.steps || []).slice();
-  steps.push({ round: business.lastReviewRound ?? app.town.round, made: line.made || 0, sold: line.servedT || 0, now: true });
-  if (steps.length < 2) {
+  const shown = SETTINGS.display.cardBarFlows;
+  const record = line.hours || [];
+  const bars = record.slice(Math.max(0, record.length - shown)).map(function (hour) {
+    return { step: hour.step, made: hour.made, sold: hour.sold };
+  });
+  if (!bars.length) {
     return '';
   }
+  bars.push({ step: bars[bars.length - 1].step + 1, made: line.madeThisHour || 0, sold: line.soldThisHour || 0, now: true });
   const storable = isStorable(good);
   let most = 1;
-  for (const step of steps) {
-    most = Math.max(most, step.sold, storable ? step.made : 0);
+  for (const bar of bars) {
+    most = Math.max(most, bar.sold, storable ? bar.made : 0);
+  }
+  // power in kWh and water in litres (the owner: units people feel)
+  let perUnit = 1;
+  if (isUtilityGood(good)) {
+    perUnit = displayPerUnit(good);
   }
   const width = 280;
   const barArea = 58;
   const top = 14;
-  const slot = width / steps.length;
+  const slot = width / bars.length;
   const parts = [];
-  steps.forEach(function (step, index) {
-    const x = index * slot + slot * 0.18;
-    const barWidth = slot * 0.64;
-    if (storable && step.made > 0) {
-      const madeHeight = Math.max(2, step.made / most * barArea);
-      parts.push(`<rect x="${x.toFixed(1)}" y="${(top + barArea - madeHeight).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${madeHeight.toFixed(1)}" rx="3" fill="var(--line)"/>`);
+  bars.forEach(function (bar, index) {
+    const x = index * slot + slot * 0.12;
+    const barWidth = slot * 0.76;
+    if (storable && bar.made > 0) {
+      const madeHeight = Math.max(2, bar.made / most * barArea);
+      parts.push(`<rect x="${x.toFixed(1)}" y="${(top + barArea - madeHeight).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${madeHeight.toFixed(1)}" rx="2" fill="var(--line)"/>`);
     }
-    const soldHeight = Math.max(2, step.sold / most * barArea);
+    const soldHeight = Math.max(2, bar.sold / most * barArea);
     let fill = 'var(--c-wages)';
-    if (step.now) {
+    if (bar.now) {
       fill = 'var(--ink)';
     }
-    parts.push(`<rect x="${(x + barWidth * 0.15).toFixed(1)}" y="${(top + barArea - soldHeight).toFixed(1)}" width="${(barWidth * 0.7).toFixed(1)}" height="${soldHeight.toFixed(1)}" rx="3" fill="${fill}"/>`);
-    parts.push(`<text x="${(x + barWidth / 2).toFixed(1)}" y="${(top + barArea - soldHeight - 3).toFixed(1)}" text-anchor="middle" class="bv">${shortNumber(step.sold)}</text>`);
-    let label = hourText(checkInOfDay(step.round) * hoursPerCheckIn());
-    if (step.now) {
-      label = 'now';
+    parts.push(`<rect x="${(x + barWidth * 0.12).toFixed(1)}" y="${(top + barArea - soldHeight).toFixed(1)}" width="${(barWidth * 0.76).toFixed(1)}" height="${soldHeight.toFixed(1)}" rx="2" fill="${fill}"/>`);
+    if (bar.sold > 0) {
+      parts.push(`<text x="${(x + barWidth / 2).toFixed(1)}" y="${(top + barArea - soldHeight - 3).toFixed(1)}" text-anchor="middle" class="bv">${shortNumber(bar.sold * perUnit)}</text>`);
     }
-    parts.push(`<text x="${(x + barWidth / 2).toFixed(1)}" y="${top + barArea + 13}" text-anchor="middle" class="bl">${label}</text>`);
+    let label = '';
+    if (bar.now) {
+      label = 'now';
+    } else if (index > 0 && (bars.length - 1 - index) % 3 === 0) {
+      label = hourText((bar.step * flowMinutes() / 60) % 24);
+    }
+    if (label) {
+      parts.push(`<text x="${(x + barWidth / 2).toFixed(1)}" y="${top + barArea + 13}" text-anchor="middle" class="bl">${label}</text>`);
+    }
   });
-  let key = `${plural(GOODS[good].unit)} sold in each 6 hours from`;
-  if (storable) {
-    key = `${plural(GOODS[good].unit)} sold (and made, pale) in each 6 hours from`;
+  const hours = Math.round((bars.length - 1) * flowMinutes() / 60);
+  let name = plural(GOODS[good].unit);
+  if (good === 'power') {
+    name = 'kWh';
+  } else if (good === 'water') {
+    name = 'litres';
   }
-  return `<div class="bars"><p class="bars-title">${key}</p><svg viewBox="0 0 ${width} ${top + barArea + 18}" role="img" aria-label="${GOODS[good].unit}s sold in each of its last 6-hour steps">${parts.join('')}</svg></div>`;
+  let title = capitalised(name);
+  if (good === 'power') {
+    title = name;
+  }
+  let key = `${title} sold, last ${hours} hours`;
+  if (storable) {
+    key = `${title} sold (and made, pale), last ${hours} hours`;
+  }
+  return `<div class="bars"><p class="bars-title">${key}</p><svg viewBox="0 0 ${width} ${top + barArea + 18}" role="img" aria-label="${name} sold in each of the last ${hours} hours">${parts.join('')}</svg></div>`;
+}
+
+/**
+ * A word with a capital first letter: "Bags".
+ *
+ * @param {string} text - the word
+ * @returns {string} the text
+ */
+function capitalised(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /**
@@ -625,20 +647,33 @@ function openNowTile(business) {
 }
 
 /**
- * The tile for what a line has sold since its last review: "3 bags", "sold since 18:00", with what it made when that
- * differs (a storable good).
+ * The tile for what a line sold in the last hour (stage 3h: the last flow of its hourly record), with what it made when
+ * that differs (a storable good) and its rate a day over the last check-in's worth of flows: "1 bag", "sold in the last
+ * hour · about 22 a day at this rate".
  *
  * @param {ProductionLine} line - the line
  * @returns {Array<string>} [big, small] for tiles()
  */
-function soldSinceTile(line) {
+function lastHourTile(line) {
   const good = productOf(line);
-  const sold = line.servedT || 0;
-  let small = `sold since ${sinceText(line.business)}`;
-  if (isStorable(good) && (line.made || 0) > 0) {
-    small += ` · made ${shortNumber(line.made)}`;
+  const last = lastFlows(line, 1);
+  let small = `sold in the last ${flowStepText()}`;
+  if (isStorable(good) && last.made > 0) {
+    small += ` · made ${shortNumber(last.made)}`;
   }
-  return [unitsOf(sold, good), small];
+  const recent = lastFlows(line, flowsPerCheckIn());
+  if (recent.flows > 0) {
+    const aDay = recent.sold / (recent.flows * flowMinutes()) * 1440;
+    let rate = shortNumber(aDay);
+    if (isUtilityGood(good)) {
+      rate = amountText(good, aDay);
+    }
+    small += ` · about ${rate} a day at this rate`;
+  }
+  if (isUtilityGood(good)) {
+    return [amountText(good, last.sold), small];
+  }
+  return [unitsOf(last.sold, good), small];
 }
 
 /**
@@ -657,8 +692,9 @@ function shortTile(found) {
 
 /**
  * A business's Overview, now first (stage 3f): its status pill (its main cause, or "Running well"); a strip of big
- * numbers (open or closed now and staff on shift, what each line has sold since its last review, staff as 1/1 (3 max),
- * a farm's or logging camp's land in tiles, profit a day, and power or water only when short); bars for each line's last steps; its other causes; for the town's
+ * numbers (open or closed now and staff on shift, what each line sold in the last hour, staff as 1/1 (3 max),
+ * a farm's or logging camp's land in tiles, profit a day, and power or water only when short); bars for each line's last
+ * hours (stage 3h); its other causes; for the town's
  * works its price lever; and its latest decisions. Who is inside now is on Workers + Visitors; yesterday's totals on
  * Finances.
  *
@@ -682,7 +718,7 @@ function businessOverview(business) {
   }
   const numbers = [openNowTile(business)];
   for (const line of business.lines.slice(0, 2)) {
-    numbers.push(soldSinceTile(line));
+    numbers.push(lastHourTile(line));
   }
   numbers.push([staffTileText(staffCountText(staff, wanted, crewCap)), 'staff']);
   // a farm's fields or a logging camp's woods (stage 3g): "112 tiles: 78% of a full farm"
@@ -698,7 +734,7 @@ function businessOverview(business) {
       numbers.push(shortTile(found));
     }
   }
-  const bars = business.lines.slice(0, 2).map(stepBars).join('');
+  const bars = business.lines.slice(0, 2).map(hourBars).join('');
   let townOwned = '';
   if (isTownOwned(business)) {
     townOwned = townPriceLever(business);
@@ -1090,9 +1126,9 @@ function capacityBar(line) {
   const every = hoursText(hoursPerCheckIn());
   let planText = `Expects to sell ${shortNumber(expectedSales(line))} a day`;
   if (isExporter(line) && !isUtility(line) && line.exportPays !== false) {
-    planText = `Makes all it can, its share of a day’s output every ${every}: exporting pays (the gateway takes what the town doesn't buy)`;
+    planText = `Makes all it can, its share of a day’s output every ${every}, a little each ${flowStepText()}: exporting pays (the gateway takes what the town doesn't buy)`;
   } else if (isStorable(product)) {
-    planText += `; keeps that and ${margin} more in store, never past its store’s ${shortNumber(storageCap(line.profile, product))}, making up to its share of a day’s output every ${every}`;
+    planText += `; keeps that and ${margin} more in store, never past its store’s ${shortNumber(storageCap(line.profile, product))}, planning up to its share of a day’s output every ${every} and making it a little each ${flowStepText()}`;
   } else if (sellsByOpeningHours(line)) {
     const hours = line.profile.hours || [0, 24];
     planText += `; ${shortNumber(unitsOnSale(line))} more on sale now, of ${shortNumber(line.capT || 0)} it can make in these ${every}. ` +
@@ -1594,9 +1630,6 @@ const INSIDE_NAMES = 12;
  */
 function insideNowBlock(placeId) {
   const heading = `<h3>Inside now <small class="muted">${clockText(app.streetTime)} on the streets</small></h3>`;
-  if (!streetsRunning()) {
-    return heading + '<p class="facts">Nobody: the streets are paused at Very fast.</p>';
-  }
   const inside = insidePlaceNow(placeId);
   if (!inside.length) {
     return heading + '<p class="facts">Nobody.</p>';
@@ -1660,9 +1693,6 @@ function stopPurposeText(stop) {
  * @returns {string} the HTML
  */
 function stopsTable(person) {
-  if (!streetsRunning()) {
-    return '<p class="facts">The streets are paused at Very fast.</p>';
-  }
   const stops = stopsToday(app.town, person.id);
   if (!stops.length) {
     return '<p class="facts">At home all day today.</p>';
@@ -1693,7 +1723,7 @@ function stopsTable(person) {
 function nowText(person) {
   const position = positionOfPerson(person);
   if (!position) {
-    return 'The streets are paused at Very fast.';
+    return 'Not on the streets yet.';
   }
   const doing = doingText(position, placeLink);
   return `${doing.charAt(0).toUpperCase()}${doing.slice(1)}.`;
