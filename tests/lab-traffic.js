@@ -9,6 +9,8 @@ import { crossSpec, gridSpec, parallelRoadsSpec, tJunctionSpec } from '../src/en
 import { addTrip, createTraffic, findOverlaps, onLane, step } from '../src/engine/traffic/lab/sim.js';
 import { addDemand } from '../src/engine/traffic/lab/demand.js';
 import { findRoute } from '../src/engine/traffic/lab/routing.js';
+import { signalState } from '../src/engine/traffic/lab/control.js';
+import { findWalk } from '../src/engine/traffic/lab/walk.js';
 import { entryLaneOf, exitLaneOf } from '../src/engine/traffic/lab/network.js';
 
 const CONFIG = readConfig().traffic;
@@ -292,7 +294,91 @@ function checkRouting() {
   check(slight.includes(fullLane), 'a lane only a little full should still be used');
 }
 
+/**
+ * Rule: at a signal a walker waits at the crosswalk until its walk shows (with time to get across), then crosses on
+ * the walk phase; walkers find paths along pavements, round corners and over crosswalks.
+ *
+ * @returns {void}
+ */
+function checkWalkerAtSignal() {
+  const network = buildNetwork(crossSpec('signal'), CONFIG);
+  const traffic = createTraffic(network, CONFIG);
+  const junction = network.junctions.get('C');
+  const plan = junction.control;
+  const crosswalk = junction.crosswalks.find(each => each.arm.startsWith('C-N'));
+  // set off when the first phase holding this crosswalk's walk has just ended, so it must wait
+  let start = 0;
+  for (let time = 0; time < plan.cycle; time += 0.25) {
+    const state = signalState(plan, time);
+    if (!plan.phases[state.phase].walk.includes(crosswalk.id) || state.stage !== 'green') {
+      start = time;
+      break;
+    }
+  }
+  addTrip(traffic, { id: 'walker', mode: 'walk', from: { kerb: crosswalk.from }, to: { kerb: crosswalk.to }, departAt: start });
+  let waited = 0;
+  let startedAt = null;
+  for (let i = 0; i < 4 * 200; i++) {
+    step(traffic, CONFIG.stepSeconds);
+    const walker = traffic.walkers[0];
+    if (walker && walker.held && walker.held.code === 'dontWalk') {
+      waited++;
+    }
+    if (walker && walker.crossing && startedAt === null) {
+      startedAt = traffic.time;
+      const state = signalState(plan, traffic.time - CONFIG.stepSeconds);
+      check(state.stage === 'green' && plan.phases[state.phase].walk.includes(crosswalk.id), 'the walker should start across only while its walk shows');
+      check(state.left >= crosswalk.length / CONFIG.walking.speed, 'the walker should start across only with time to get over before the phase ends');
+    }
+  }
+  check(waited > 0, 'the walker should wait at the crosswalk for the walk signal');
+  check(startedAt !== null, 'the walker should cross on the walk phase');
+  check(traffic.finished.some(trip => trip.id === 'walker' && trip.gotThrough), 'the walker should get to the far kerb');
+  // a path from one corner to the diagonally opposite corner crosses two crosswalks
+  const kerbs = junction.kerbs;
+  const path = findWalk(traffic.walkGraph, kerbs[0].right.id, kerbs[2].right.id);
+  const crossings = path.filter(stepOn => traffic.walkGraph.edges.get(stepOn.edgeId).kind === 'crossing').length;
+  check(crossings === 2, `a walk to the opposite corner should cross 2 crosswalks, not ${crossings}`);
+}
+
+/**
+ * Rule: at a priority junction the main road's crossing isn't marked: a walker waits for a gap in the traffic, and the
+ * main-road cars don't stop for walkers.
+ *
+ * @returns {void}
+ */
+function checkWalkerWaitsForGap() {
+  const network = buildNetwork(tJunctionSpec(), CONFIG);
+  const traffic = createTraffic(network, CONFIG);
+  const junction = network.junctions.get('C');
+  const crosswalk = junction.crosswalks.find(each => each.arm.startsWith('C-E'));
+  check(!crosswalk.marked, 'the main road\'s crossing at a priority junction should not be marked');
+  for (let i = 0; i < 15; i++) {
+    addTrip(traffic, { id: 'main' + i, mode: 'drive', from: { terminal: 'W' }, to: { terminal: 'E' }, departAt: i * 2.5 });
+  }
+  addTrip(traffic, { id: 'walker', mode: 'walk', from: { kerb: crosswalk.from }, to: { kerb: crosswalk.to }, departAt: 12 });
+  let sawGapWait = false;
+  let mainCarHeldByWalker = false;
+  for (let i = 0; i < 4 * 120; i++) {
+    step(traffic, CONFIG.stepSeconds);
+    const walker = traffic.walkers[0];
+    if (walker && walker.held && walker.held.code === 'gap') {
+      sawGapWait = true;
+    }
+    for (const vehicle of traffic.vehicles) {
+      if (vehicle.held && vehicle.held.code === 'walker') {
+        mainCarHeldByWalker = true;
+      }
+    }
+  }
+  check(sawGapWait, 'the walker should wait for a gap in the main-road traffic');
+  check(!mainCarHeldByWalker, 'main-road cars should not stop for a walker at an unmarked crossing');
+  check(traffic.finished.some(trip => trip.id === 'walker' && trip.gotThrough), 'the walker should get across in a gap');
+}
+
 checkQueueBehindStoppedLeader();
+checkWalkerAtSignal();
+checkWalkerWaitsForGap();
 checkRouting();
 checkAllWayStopOrder();
 checkNoConflictsInUse();
@@ -305,4 +391,4 @@ if (failures) {
 }
 console.log(`OK: ${checks} traffic checks: a queue behind a stopped leader that starts again; an all-way stop in the order vehicles stopped; ` +
   'no conflicting movements in use together at signals, priority and all-way stops; giving way at a yield sign; a car giving way to a walker; ' +
-  'routes round a full lane.');
+  'routes round a full lane; a walker waiting for the walk signal, and for a gap where the crossing is unmarked.');
