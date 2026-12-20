@@ -1,6 +1,7 @@
 // business-review.js: A business's review, at each check-in (a round: round.js). In order:
 //   1. close the books on the check-in just ended: power and water billed, what the town left unsold exported (if
-//      exporting pays and the gateway's trucks have room; a service's allowance only at the day's end), stocks kept
+//      exporting pays and the gateway's trucks have room; a utility's allowance only at the day's end; a meal or coffee
+//      line's unsold offer is lost at each check-in), stocks kept
 //      within their caps overnight (at the day's end), and the check-in folded into
 //      the averages, per day (inputs bought and not yet used count as stock, not as a cost); a day's tallies become
 //      yesterday's (line.lastRound) when its last check-in is folded; what each line made and sold since its last review
@@ -10,8 +11,8 @@
 //      allows), which sets its caps;
 //   3. hire or lay off (staff above a shrunk crew cap are let go); pause or resume a line;
 //   4. buy inputs for the coming check-in (its plan, plus a top-up to its stock target);
-//   5. make the check-in's output (a storable good: its share of the day's capacity) or put the rest of the day's
-//      allowance of a service on sale;
+//   5. make the check-in's output (a storable good: its share of the day's capacity), put a meal or coffee line's
+//      share of its day by its opening hours on sale, or the rest of the day's allowance of power or water;
 //   6. pay dividends from cash above its reserve; close if its cash is gone and it has been losing money.
 // A business's lines do each step in turn; they share one till.
 
@@ -22,7 +23,7 @@ import { pay, updateAverages } from '../core/ledger.js';
 import { setPrice } from './pricing.js';
 import { considerClosing, decideStaff, runningCostPerDay, setWage } from './business.js';
 import {
-  billMeters, buyInputs, exportLeftover, makeOutput, planCapacity, planOutput, trimStocks,
+  billMeters, buyInputs, exportLeftover, makeOutput, planCapacity, planOutput, sellsByOpeningHours, trimStocks,
 } from './production.js';
 import { foldTravelMessages } from './travel.js';
 import { writeFreightRows } from './trip-table.js';
@@ -62,9 +63,10 @@ export function reviewBusiness(town, business) {
       for (const shipment of exportLeftover(town, line, endOfDay)) {
         shipments.push(shipment);
       }
-      // a service's allowance left unsold is lost only when the day ends
+      // what a meal or coffee line offered and didn't sell is lost at the end of each check-in (stage 3g: by opening
+      // hours); power and water's allowance left unsold only when the day ends
       line.unsoldT = 0;
-      if (endOfDay) {
+      if (endOfDay || sellsByOpeningHours(line)) {
         line.unsoldT = line.onSale || 0;
       }
       line.onSale = 0;

@@ -16,7 +16,8 @@ import {
   amountInWords, basicLevel, buildingUpkeep, checkInOfDay, checkInsIn, checkInsInDays, checkInsPerDay, commuteMinutes,
   countsInWords, dayOfRound, educationLabel, moneyToDrawOn, runningCostPerDay,
   expectedSales, exportPrice, freeHomes, hasWork, homeAmounts, homeCostARound, householdWages, households,
-  isExporter, isStorable, isUtilityGood, leaveChance, linesMaking, listByQuality, livingCost, maxWorkersOf,
+  isExporter, isStorable, isUtilityGood, leaveChance, linesMaking, listByQuality, livingCost, maxOutputOf, maxWorkersOf,
+  sellsByOpeningHours,
   membersOf, outOfWorkCount, productOf, qualityIndex, recipeOf, repairCost, residentOf, residentsOf, staffOf,
   staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth, isMaterial,
   isUtility, lateness, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
@@ -316,20 +317,6 @@ const NO_WHOLE_DAY = 'No whole day yet: yesterday’s figures appear after midni
 function checkInHours(round) {
   const start = checkInOfDay(round) * hoursPerCheckIn();
   return `${hourText(start)}–${hourText(start + hoursPerCheckIn())}`;
-}
-
-/**
- * The time a check-in of the day ends, for "sold out by …": "12:00", or "midnight" for the day's last.
- *
- * @param {number} checkIn - which check-in of the day (0 is the one starting at midnight)
- * @returns {string} the text
- */
-function checkInEndText(checkIn) {
-  const hour = (checkIn + 1) * hoursPerCheckIn();
-  if (hour >= 24) {
-    return 'midnight';
-  }
-  return hourText(hour);
 }
 
 /**
@@ -828,7 +815,7 @@ function staffBlock(line) {
   if (staff.length && recipe.labour > 0) {
     const efficiency = line.eff ?? 1;
     const perWorker = efficiency / recipe.labour;
-    const total = Math.min(staff.length * perWorker, line.profile.maxOutput);
+    const total = Math.min(staff.length * perWorker, maxOutputOf(line));
     perWorkerText = facts([`Each makes <b>${shortNumber(perWorker)}</b> ${plural(GOODS[product].unit)} a day at ${percentText(efficiency)} efficiency (${shortNumber(1 / recipe.labour)} at 100%) · ${staff.length} × ${shortNumber(perWorker)} = <b>${shortNumber(total)}</b> a day, before lateness`]);
   }
   let list = '';
@@ -1038,7 +1025,7 @@ function capacityBar(line) {
   const recipe = recipeOf(line);
   const product = productOf(line);
   const staff = staffOf(town, line);
-  const outputCap = line.profile.maxOutput;
+  const outputCap = maxOutputOf(line);
   const today = dayOfRound(town.round);
   // a new day's first check-in hasn't reached this business yet: the day's tallies still hold yesterday's
   const newDayNotYetReviewed = checkInOfDay(town.round) === 0 && !reviewedThisCheckIn(line.business);
@@ -1046,11 +1033,14 @@ function capacityBar(line) {
   let doneWord = 'sold so far today (made to order)';
   if (isStorable(product)) {
     doneWord = 'made so far today';
-    if (!newDayNotYetReviewed) {
-      done = ((line.dayTally && line.dayTally.made) || 0) + (line.made || 0);
+  }
+  if (isUtility(line)) {
+    if (line.serviceDay === today) {
+      done = line.servedToday || 0;
     }
-  } else if (line.serviceDay === today) {
-    done = line.servedToday || 0;
+  } else if (!newDayNotYetReviewed) {
+    // made (a meal or coffee line: sold) at the day's earlier check-ins, and since its last review
+    done = ((line.dayTally && line.dayTally.made) || 0) + (line.made || 0);
   }
   const couldMake = line.capDay || 0;
   /**
@@ -1096,55 +1086,33 @@ function capacityBar(line) {
     planText = `Makes all it can, its share of a day’s output every ${every}: exporting pays (the gateway takes what the town doesn't buy)`;
   } else if (isStorable(product)) {
     planText += `; keeps that and ${margin} more in store, never past its store’s ${shortNumber(storageCap(line.profile, product))}, making up to its share of a day’s output every ${every}`;
+  } else if (sellsByOpeningHours(line)) {
+    const hours = line.profile.hours || [0, 24];
+    planText += `; ${shortNumber(unitsOnSale(line))} more on sale now, of ${shortNumber(line.capT || 0)} it can make in these ${every}. ` +
+      `Open ${hourText(hours[0])}–${hourText(hours[1])}: what it can make in a day is shared over its open hours, and what isn’t sold in them is lost`;
   } else {
     planText += `; ${shortNumber(unitsOnSale(line))} more on sale now. What it can make in a day sells first come first served, and once it’s gone it is sold out until midnight`;
   }
   return `<h4 class="lh">Today</h4><div class="cap"><div class="capbar" aria-hidden="true"><span class="now" style="width:${widthOf(couldMake)}%"></span><span class="made" style="width:${widthOf(done)}%"></span></div>
     <div class="capkey"><span><i class="sw made"></i><b>${shortNumber(done)}</b> ${doneWord}</span><span><i class="sw now"></i><b>${shortNumber(couldMake)}</b> can make in a day <small>(${staff.length} ${staffWord})</small></span><span><i class="sw max"></i><b>${shortNumber(outputCap)}</b> output cap a day</span></div>
-    ${chain}</div>${facts([planText, ...soldOutLines(line)])}`;
+    ${chain}</div>${facts([planText, ...turnedAwayLines(line)])}`;
 }
 
 /**
- * For a service (meals, coffee, power, water), when it sold out: today, and on how many of the last few days, with the
- * customers it turned away yesterday ("Sold out by 18:00 on 3 of the last 5 days: 12 customers turned away
- * yesterday").
+ * For a service (meals, coffee, power, water), the customers it turned away yesterday ("Turned away customers wanting 12
+ * meals yesterday"), if any.
  *
  * @param {ProductionLine} line - the production line
- * @returns {Array<string>} the lines (none for a storable good, or a service that hasn't had a day yet)
+ * @returns {Array<string>} the line (none for a storable good, or a service that turned nobody away)
  */
-function soldOutLines(line) {
-  const town = app.town;
+function turnedAwayLines(line) {
   if (isStorable(productOf(line))) {
     return [];
   }
-  const lines = [];
-  if (line.soldOutCheckIn != null && line.serviceDay === dayOfRound(town.round)) {
-    lines.push(`<span class="bad">Sold out today by ${checkInEndText(line.soldOutCheckIn)}</span>: all ${shortNumber(line.capDay || 0)} it can make in a day are sold`);
-  }
-  const days = line.soldOutDays || [];
-  if (!days.length) {
-    return lines;
-  }
-  const soldOut = days.filter(checkIn => checkIn != null);
-  let away = '';
   if (line.lastRound && (line.lastRound.unmetT || 0) > 0.05) {
-    away = `: turned away customers wanting ${unitsOf(line.lastRound.unmetT, productOf(line))} yesterday`;
+    return [`<span class="bad">Turned away customers wanting ${unitsOf(line.lastRound.unmetT, productOf(line))} yesterday</span>`];
   }
-  let lastDays = `the last ${days.length} days`;
-  if (days.length === 1) {
-    lastDays = 'its one whole day so far';
-  }
-  if (!soldOut.length) {
-    lines.push(`Never sold out on ${lastDays}`);
-  } else {
-    const latest = Math.max(...soldOut);
-    let howOften = `on ${soldOut.length} of ${lastDays}`;
-    if (days.length === 1) {
-      howOften = 'on its one whole day so far';
-    }
-    lines.push(`Sold out by ${checkInEndText(latest)} ${howOften}${away}`);
-  }
-  return lines;
+  return [];
 }
 
 /**
@@ -1663,7 +1631,10 @@ function placeLink(placeId) {
  * @returns {string} the text
  */
 function stopPurposeText(stop) {
-  const words = { work: 'work', lunch: 'lunch', groceries: 'groceries', coffee: 'a coffee', shopping: 'shopping', home: 'home for the night' };
+  const words = {
+    work: 'work', breakfast: 'breakfast', lunch: 'lunch', dinner: 'dinner', groceries: 'groceries', coffee: 'a coffee',
+    shopping: 'shopping', home: 'home for the night',
+  };
   let what = words[stop.purpose] || stop.purpose;
   if (isRoadOut(app.town, stop.from)) {
     what = 'moves in';

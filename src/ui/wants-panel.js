@@ -6,10 +6,12 @@
 // whatHoldsTownBack): the town's reasons in plain sentences, the most pressing first. Each want is an icon and one line
 // (stage 3f), with Show me where it has a place. Under the wants, "Needs attention" (stage 3f): each power grid with no
 // supply or gone short, and each business something stops working (a red cause, status-view.js), one line each with
-// a Show me that frames the grid or the business's lot.
+// a Show me that frames the grid or the business's lot. Stage 3g: an eating time when meals out were wanted and nowhere
+// selling meals was open is a want of its own ("Breakfast out: nowhere open"), so a café open early is worth having.
 
 import {
-  BUSINESS_TYPES, ZONE_LABELS, businesses, causeText, gridReport, mainCause, whatHoldsTownBack,
+  BUSINESS_TYPES, EATING_TIMES, ZONE_LABELS, businesses, causeText, gridReport, mainCause, mealsNowhereOpen,
+  whatHoldsTownBack,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { onFlyout } from './controls.js';
@@ -90,6 +92,17 @@ export function wantRows(town) {
   rows.sort(function (a, b) {
     return rank(a) - rank(b);
   });
+  // meals out wanted at an eating time with nowhere open (engine shopping.js mealsNowhereOpen), after the businesses
+  for (const entry of mealsNowhereOpen(town)) {
+    const time = EATING_TIMES.find(each => each.key === entry.key);
+    const label = time ? time.label : entry.key;
+    const meals = Math.round(entry.meals);
+    rows.push({
+      key: 'meal:' + entry.key, icon: '🍽️', label: `${label} out`,
+      why: `nowhere open: ${meals} ${meals === 1 ? 'meal' : 'meals'} out wanted at the last ${label.toLowerCase()}, eaten at home instead`,
+      noLand: null, freshWater: false, landText: null, place: null,
+    });
+  }
   return rows;
 }
 
@@ -187,13 +200,14 @@ export function renderWantsPanel() {
     setHtml(element('#wants-body'), heldBack + `<p class="status">${nothing}</p>` + considered);
     return;
   }
-  let html = heldBack + '<ul class="wants">';
+  // the count of rows drawn is kept on the list, so a check can compare what was drawn with what was meant to be
+  let html = heldBack + `<ul class="wants" data-want-count="${rows.length}">`;
   for (const row of rows) {
     let after = '';
     if (row.noLand) {
       after = noLandNote(row.noLand, row.freshWater, row.landText, row.place);
     }
-    html += `<li><p class="wl"><span class="wi" aria-hidden="true">${row.icon}</span><span><b>${row.label}</b>: ${row.why}</span></p>${after}</li>`;
+    html += `<li data-want="${row.key}"><p class="wl"><span class="wi" aria-hidden="true">${row.icon}</span><span><b>${row.label}</b>: ${row.why}</span></p>${after}</li>`;
   }
   html += '</ul>';
   setHtml(element('#wants-body'), html + attentionHtml(town) + considered);

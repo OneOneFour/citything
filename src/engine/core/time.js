@@ -157,23 +157,84 @@ export function checkInsInDays(days) {
 }
 
 /**
+ * The share of a day's units due by the end of a check-in of the day, for units spread over windows of the day (stage
+ * 3g: meals at the eating times; a service's capacity over its opening hours): each window's weight × the share of the
+ * window that has passed by then. The weights add up to 1, so by the end of the day's last check-in it is 1.
+ *
+ * @param {number} checkIn - which check-in of the day (0 is the one starting at midnight; −1 for the day's start)
+ * @param {Array<{from: number, to: number, weight: number}>} windows - hours of the day (0 to 24), and each one's share
+ * @returns {number} the share, 0 to 1
+ */
+export function dueShareByEndOf(checkIn, windows) {
+  const perDay = checkInsPerDay();
+  if (checkIn < 0) {
+    return 0;
+  }
+  if (checkIn >= perDay - 1) {
+    return 1;
+  }
+  const endHour = (checkIn + 1) * SETTINGS.time.checkInMinutes / 60;
+  let share = 0;
+  for (const window of windows) {
+    const length = window.to - window.from;
+    if (!(length > 0)) {
+      continue;
+    }
+    const passed = Math.max(0, Math.min(window.to, endHour) - window.from);
+    share += window.weight * passed / length;
+  }
+  return Math.min(1, share);
+}
+
+/**
  * THE DUE RULE: how many whole units of a daily rate fall due at a check-in. Units due by the end of check-in s are
  * floor(rate × (s + 1) ÷ S + offset), where S is checkInsPerDay and offset (0 to 1) comes from a hash of the key, so
  * each person or building has its own timing; the units due at s are that less the units due by the end of s − 1. Over
  * any run of check-ins they add up to the rate over the run to within one unit, and over the days exactly.
+ * With windows (stage 3g: meals at the eating times), (s + 1) ÷ S becomes the share of the day due by the end of s
+ * (dueShareByEndOf), so units due by the end of check-in s of day d are floor(rate × (d + that share) + offset): the
+ * same rule, weighted, and still exact over the days.
  *
  * @param {number} ratePerDay - units a day (0 or more)
  * @param {number} round - the check-in (round number)
  * @param {string} key - whose and what (e.g. 'n14|hunger'), for the offset
+ * @param {Array<{from: number, to: number, weight: number}>|null} [windows] - when in the day they fall (evenly if
+ *   not given)
  * @returns {number} whole units due at this check-in
  */
-export function unitsDue(ratePerDay, round, key) {
+export function unitsDue(ratePerDay, round, key, windows) {
   if (!(ratePerDay > 0)) {
     return 0;
   }
-  const perCheckIn = ratePerDay * dayShare();
   const offset = hashText(key) / 4294967296;
+  if (windows) {
+    const day = dayOfRound(round);
+    const checkIn = checkInOfDay(round);
+    const byEndOfThis = Math.floor(ratePerDay * (day + dueShareByEndOf(checkIn, windows)) + offset + 1e-9);
+    const byEndOfLast = Math.floor(ratePerDay * (day + dueShareByEndOf(checkIn - 1, windows)) + offset + 1e-9);
+    return Math.max(0, byEndOfThis - byEndOfLast);
+  }
+  const perCheckIn = ratePerDay * dayShare();
   const byEnd = Math.floor(perCheckIn * (round + 1) + offset + 1e-9);
   const byStart = Math.floor(perCheckIn * round + offset + 1e-9);
+  return Math.max(0, byEnd - byStart);
+}
+
+/**
+ * Whole units of a day's amount that fall in one check-in, spread over windows of the day with no offset: units by the
+ * end of the check-in less units by the end of the one before (a cumulative floor), so the day's units add up exactly
+ * (stage 3g: a café of 20 a day open 7 to 15 offers 12 in 06–12 and 8 in 12–18).
+ *
+ * @param {number} amount - units a day (may be fractional)
+ * @param {number} checkIn - which check-in of the day
+ * @param {Array<{from: number, to: number, weight: number}>} windows - when in the day they fall
+ * @returns {number} whole units in that check-in
+ */
+export function wholeUnitsInCheckIn(amount, checkIn, windows) {
+  if (!(amount > 0)) {
+    return 0;
+  }
+  const byEnd = Math.floor(amount * dueShareByEndOf(checkIn, windows) + 1e-9);
+  const byStart = Math.floor(amount * dueShareByEndOf(checkIn - 1, windows) + 1e-9);
   return Math.max(0, byEnd - byStart);
 }

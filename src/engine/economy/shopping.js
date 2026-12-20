@@ -2,15 +2,16 @@
 // sale, the budget, the value-per-dollar planner, shopping, and this round's points need by need. A household plans and pays
 // as one, but every unit it buys is for one of its people and counts only towards that person's needs.
 
-import { dayShare } from '../core/time.js';
+import { checkInOfDay, checkInsPerDay, dayShare } from '../core/time.js';
 import { SETTINGS, satisfaction } from '../core/config.js';
 import {
-  EXPOSURE, SHOP_GOODS, countsTowards, curveOf, drawTodaysWants, matchesCounts, needPoints, todaysWants, wantRowKey,
+  EXPOSURE, NEED_BY_KEY, SHOP_GOODS, countsTowards, curveOf, drawTodaysWants, eatingTimeOfRound, matchesCounts,
+  needPoints, todaysWants, wantRowKey,
 } from './needs.js';
 import { OPTIONS_LOOKED_AT, kindsOnSale, linesOfKind, sampleOf, unitOf, unitRent } from '../core/queries.js';
 import { sell } from '../core/ledger.js';
 import { appeal, choose, isReachableFrom, usualFirm, usualKey } from './choice.js';
-import { noteTurnedAway, takeSold, unitsOnSale } from './production.js';
+import { noteTurnedAway, servesThisCheckIn, takeSold, unitsOnSale } from './production.js';
 import { isOpen } from '../core/queries.js';
 
 // GOODS carry TAGS (economy.jsonc), and production lines add PROPERTIES to what they make (the catalogue's 'adds'):
@@ -55,7 +56,9 @@ export function slotNeedOf(option, wants) {
  * The ways to buy things this round: for each good households shop for, each quality and set of properties on sale in
  * town, from the household's usual place for it (a production line: a café's kitchen for its meals, its coffee bar
  * for its cups). Only shops in town: households can't buy at a gateway. May pick a new usual place, unless only
- * estimating.
+ * estimating. Only places serving at this check-in count (stage 3g: a café shut for the evening isn't an option for
+ * dinner); when the usual place is shut now, the most appealing place of the kind that is open stands in for it, and
+ * the usual place stays the usual one.
  *
  * @param {Town} town - the simulation state
  * @param {object} household - the household
@@ -78,6 +81,9 @@ export function shopOptions(town, household, estimating) {
       } else {
         place = usualFirm(town, household, good, kind.quality, kind.addsKey);
       }
+      if (place && !servesThisCheckIn(town, place)) {
+        place = placeServingNow(town, household, good, kind);
+      }
       if (!place || !(place.price > 0)) {
         continue;
       }
@@ -88,6 +94,82 @@ export function shopOptions(town, household, estimating) {
     }
   }
   return options;
+}
+
+/**
+ * The most appealing place of a kind that serves at this check-in and the household can reach (when its usual place is
+ * shut now), or null if none is open.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} household - the household
+ * @param {string} good - the good
+ * @param {{quality: (string|null), addsKey: string}} kind - the kind (quality and properties)
+ * @returns {ProductionLine|null} the place's line
+ */
+function placeServingNow(town, household, good, kind) {
+  let best = null;
+  let bestAppeal = -Infinity;
+  for (const line of linesOfKind(town, good, kind.quality, kind.addsKey)) {
+    if (!servesThisCheckIn(town, line) || !isReachableFrom(town, household, line)) continue;
+    const lineAppeal = appeal(town, household, line, satisfaction(kind.quality), 0, undefined, true);
+    if (lineAppeal > bestAppeal) {
+      bestAppeal = lineAppeal;
+      best = line;
+    }
+  }
+  return best;
+}
+
+/**
+ * Notes meals out wanted at a check-in when no place selling meals is open then (stage 3g: "breakfast out: nowhere
+ * open" on the wants panel), by the check-in's eating time (needs.js eatingTimeOfRound): town.mealsNowhereOpen[key] =
+ * {round, meals}, started afresh at that eating time's next check-in.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Array<object>} wants - this check-in's wants (drawTodaysWants)
+ * @param {Array<object>} options - this check-in's options (shopOptions)
+ * @returns {void}
+ */
+function noteMealsNowhereOpen(town, wants, options) {
+  const eatingOut = NEED_BY_KEY.eatingOut;
+  const eatingTime = eatingTimeOfRound(town.round);
+  if (!eatingOut || !eatingTime) return;
+  let wanted = 0;
+  for (const want of wants) {
+    if (want.key === 'eatingOut') {
+      wanted += want.amount;
+    }
+  }
+  // nobody here wants a meal out now (none fall due between midnight and 6:00): nothing to note
+  if (wanted <= 0) return;
+  if (!town.mealsNowhereOpen) {
+    town.mealsNowhereOpen = {};
+  }
+  let entry = town.mealsNowhereOpen[eatingTime.key];
+  if (!entry || entry.round !== town.round) {
+    entry = { round: town.round, meals: 0 };
+    town.mealsNowhereOpen[eatingTime.key] = entry;
+  }
+  if (options.some(option => countsTowards(option, eatingOut))) return;
+  entry.meals += wanted;
+}
+
+/**
+ * The eating times at which meals out were wanted lately with no place selling meals open (noteMealsNowhereOpen):
+ * those noted within the last day, with how many meals were wanted.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {Array<{key: string, meals: number, round: number}>} one per eating time, in the eating times' order
+ */
+export function mealsNowhereOpen(town) {
+  const found = [];
+  for (const key in town.mealsNowhereOpen || {}) {
+    const entry = town.mealsNowhereOpen[key];
+    if (entry.meals > 0 && town.round - entry.round < checkInsPerDay()) {
+      found.push({ key, meals: entry.meals, round: entry.round });
+    }
+  }
+  return found;
 }
 
 /**
@@ -843,7 +925,7 @@ export function buyFromPlaces(town, household, option, units, maxSpend) {
  * @param {Array<{good: string, amount: number}>} utilities - the utilities it buys each round, and how much (for the
  *   budget)
  * @returns {object} the round's shopping: wants (scored rows), mustMeetGot, wentWithout, budget, plan (the first),
- *   bought ({id, good, quality, units, person} per purchase) and units (bought, by option key)
+ *   bought ({id, good, quality, units, person, checkIn} per purchase) and units (bought, by option key)
  */
 export function shopForRound(town, household, home, utilities) {
   const rates = todaysWants(town, household);
@@ -851,6 +933,7 @@ export function shopForRound(town, household, home, utilities) {
   household.wantRates = rates;
   household.wantsToday = wants;
   const options = shopOptions(town, household);
+  noteMealsNowhereOpen(town, wants, options);
   const budget = shoppingBudget(town, household, home, wants, options, utilities);
   const moneyValue = moneyValueToday(household);
 
@@ -899,7 +982,11 @@ export function shopForRound(town, household, home, utilities) {
       for (const item of items) {
         if (item.got > 0) {
           for (const place of purchase.from) {
-            bought.push({ ...place, person: item.person, units: item.got * place.units / Math.max(1, purchase.bought) });
+            // the check-in of the day it was bought in, for the street's trips (stage 3g: which meal it was)
+            bought.push({
+              ...place, person: item.person, units: item.got * place.units / Math.max(1, purchase.bought),
+              checkIn: checkInOfDay(town.round),
+            });
           }
         }
       }

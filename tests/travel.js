@@ -200,15 +200,22 @@ function checkTripTable() {
   const household = town.byId[worker.household];
   const cafe = C.productionLines(town).find(line => C.productOf(line) === 'meals');
   const shop = C.productionLines(town).find(line => C.productOf(line) === 'groceries');
+  // two meals bought at 12–18 (lunch), one at 06–12 (breakfast) and one at 18–24 (dinner): stage 3g's eating times
   C.writePeopleRows(town, household, [
-    { id: cafe.id, good: 'meals', units: 2, person: worker.id },
+    { id: cafe.id, good: 'meals', units: 2, person: worker.id, checkIn: 2 },
+    { id: cafe.id, good: 'meals', units: 1, person: worker.id, checkIn: 1 },
+    { id: cafe.id, good: 'meals', units: 1, person: worker.id, checkIn: 3 },
     { id: shop.id, good: 'groceries', units: 6, person: household.members[household.members.length - 1] },
   ]);
   const row = town.tripTable.people[worker.id];
   check(row && row.home === household.home, 'a person\'s row should name their home');
   check(row && row.work && row.work.line === worker.job, 'a person\'s row should name their work');
   const lunch = row ? row.visits.find(visit => visit.purpose === 'lunch') : null;
-  check(lunch && lunch.perDay === 2, 'two meals bought for a person should be two lunch visits a round');
+  check(lunch && lunch.perDay === 2, 'two meals bought for a person at 12–18 should be two lunch visits a day');
+  const breakfast = row ? row.visits.find(visit => visit.purpose === 'breakfast') : null;
+  const dinner = row ? row.visits.find(visit => visit.purpose === 'dinner') : null;
+  check(breakfast && breakfast.perDay === 1 && dinner && dinner.perDay === 1,
+    'a meal bought at 06–12 is a breakfast visit, and one at 18–24 a dinner visit');
   const firstRow = town.tripTable.people[household.members[0]];
   const groceryRun = firstRow.visits.find(visit => visit.purpose === 'groceries');
   check(groceryRun && groceryRun.perDay === 1, 'a household\'s groceries should be one visit a round by its first member');

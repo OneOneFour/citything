@@ -7,7 +7,7 @@
 // building is placed at its entrance (moving: false); the map doesn't draw them.
 
 import { keyX, keyY, placeTile, routeKeysBetween } from '../world/roadgraph.js';
-import { HOME_PURPOSE, WORK_PURPOSE } from './demand.js';
+import { HOME_PURPOSE, WORK_PURPOSE, isMealPurpose } from './demand.js';
 import { stopsToday, trucksToday } from './trips.js';
 
 /**
@@ -19,10 +19,10 @@ import { stopsToday, trucksToday } from './trips.js';
  * @property {boolean} moving - true while walking; false inside a building
  * @property {string} place - walking: where they're going; inside: where they are
  * @property {string|null} from - walking: where they set off from; inside: null
- * @property {string} purpose - walking: what the walk is for ('work', 'lunch', 'groceries', 'coffee', 'shopping',
- *   'home'); inside: what they're there for (the purpose of the walk that brought them, or 'home')
- * @property {string} activity - the same, in the map's colour groups: 'home', 'toWork', 'working', 'lunch',
- *   'shopping' (inside a shop or on the way) and 'walking' (on the way home)
+ * @property {string} purpose - walking: what the walk is for ('work', 'breakfast', 'lunch', 'dinner', 'groceries',
+ *   'coffee', 'shopping', 'home'); inside: what they're there for (the purpose of the walk that brought them, or 'home')
+ * @property {string} activity - the same, in the map's colour groups: 'home', 'toWork', 'working', 'lunch' (eating
+ *   out: any meal, or coffee), 'shopping' (inside a shop or on the way) and 'walking' (on the way home)
  * @property {number} headingX - walking: the direction of their step across (−1, 0 or 1); otherwise 0
  * @property {number} headingY - walking: the direction of their step down (−1, 0 or 1); otherwise 0
  * @property {Stop|null} stop - walking: the stop they're walking to; inside: the stop they're at (null at home before
@@ -43,7 +43,8 @@ function activityOf(purpose, moving) {
   if (purpose === HOME_PURPOSE) {
     return moving ? 'walking' : 'home';
   }
-  if (purpose === 'lunch' || purpose === 'coffee') {
+  // meals (breakfast, lunch, dinner) and coffee share the map's colour for eating out
+  if (isMealPurpose(purpose) || purpose === 'coffee') {
     return 'lunch';
   }
   return 'shopping';

@@ -153,8 +153,9 @@ function checkDropped() {
   row.visits = [{ place: grocery.id, purpose: 'groceries', perDay: 1 }];
   const without = JSON.stringify(planStreetDay(town, worker.id, 7));
   // the farthest diner from work: too far for lunch if the walk there and back is longer than the lunch window
-  const window = C.BEHAVIOUR.activities.lunch.window;
-  const windowMinutes = (window.to - window.from) * 60;
+  // the lunch window (its eating time's hours in needs.jsonc, stage 3g), in street minutes
+  const window = C.activityWindow(town, 'lunch', grocery.id);
+  const windowMinutes = window.to - window.from;
   let farthest = null;
   let farthestMinutes = -1;
   for (const business of C.businesses(town)) {

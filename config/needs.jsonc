@@ -63,12 +63,21 @@
   //   metBy          "home": met by the home the household lives in (choosing a home is a decision of its own)
   //   budgetFloor    for a must-meet need: the day's budget always covers meeting it in full with the cheapest option
   //                  that also counts this ({"tag": "homeCooked"}), or with any option if none of those is on sale
+  //   when           when in the day its units fall due (stage 3g); without it, evenly at every check-in:
+  //                    "eatingTimes"            at the eating times below, by their shares (a portion, home cooking)
+  //                    "eatingOut"              at the eating times, by share × eatOutFactor (meals out lean to lunch
+  //                                             and dinner; a day's amount is the same, only when it falls changes)
+  //                    {"afterOpening": 2}      in the hours just after the earliest opening, among the places in town
+  //                                             selling what it counts (coffee: the first 2 hours of the coffee bars;
+  //                                             the street's coffee trips use the same window, behaviour.jsonc)
+  //                  A share of another need (a cuisine, good food) falls due with its units, so it has no "when".
   "needs": {
     "shelter":     {"label": "Shelter",      "for": "home", "icon": "🏠", "counts": {"good": "shelter"}, "amount": 1, "per": "day",
                     "level": 0, "feeds": "basic", "metBy": "home"},
     // hunger: the person's portions a day, eaten at home or out
     "hunger":      {"label": "Hunger",       "for": "person", "icon": "🍲", "unit": "portion", "counts": {"tag": "food"}, "amount": {"trait": "portions"}, "per": "day",
-                    "level": 1, "feeds": "basic", "mustMeet": true, "weight": 1.0, "curve": 0.3, "budgetFloor": {"tag": "homeCooked"}},
+                    "level": 1, "feeds": "basic", "mustMeet": true, "weight": 1.0, "curve": 0.3, "budgetFloor": {"tag": "homeCooked"},
+                    "when": "eatingTimes"},
     // power and water: what the household's unit uses a day at its quality now (better homes use more), written out in
     // its building's file (config/buildings), in the small units of economy.jsonc.
     "power":       {"label": "Power",        "for": "home", "icon": "⚡", "counts": {"tag": "power"},
@@ -77,11 +86,12 @@
                     "amount": {"fromHome": "water"}, "per": "day", "level": 0, "feeds": "basic", "mustMeet": true},
     // the portions they don't eat out, cooked at home
     "homeCooking": {"label": "Home cooking", "for": "person", "icon": "🧺", "counts": {"tag": "homeCooked"}, "amount": {"need": "hunger", "minus": "eatingOut"}, "per": "day",
-                    "level": 2, "feeds": "contentment", "weight": 0.3, "curve": 1.5},
+                    "level": 2, "feeds": "contentment", "weight": 0.3, "curve": 1.5, "when": "eatingTimes"},
     "eatingOut":   {"label": "Meals out",    "for": "person", "icon": "🍽️", "counts": {"tag": "eatenOut"}, "amount": {"trait": "mealsOut"}, "per": "day",
-                    "level": 3, "feeds": "contentment", "weight": 0.45, "curve": 1.5},
+                    "level": 3, "feeds": "contentment", "weight": 0.45, "curve": 1.5, "when": "eatingOut"},
     "coffee":      {"label": "Coffee",       "for": "person", "icon": "☕", "counts": {"tag": "coffee"}, "amount": {"attitude": "coffee", "max": 2}, "per": "day",
-                    "level": 4, "feeds": "contentment", "weight": 0.5, "curve": 1.5, "unlock": {"afterDays": 3, "minIncome": 60}},
+                    "level": 4, "feeds": "contentment", "weight": 0.5, "curve": 1.5, "unlock": {"afterDays": 3, "minIncome": 60},
+                    "when": {"afterOpening": 2}},
     // a share of their portions eaten at Good or better, anywhere
     "goodFood":    {"label": "Good food",    "for": "person", "icon": "⭐", "counts": {"tag": "food", "minQuality": "good"}, "amount": {"attitude": "goodFood", "shareOf": "hunger"}, "per": "week",
                     "level": 4, "feeds": "contentment", "weight": 0.6, "curve": 1.5, "unlock": {"afterDays": 8, "minIncome": 100}},
@@ -90,6 +100,22 @@
                     "level": 5, "feeds": "contentment", "weight": 0.65, "curve": 1.5, "unlock": {"afterDays": 5, "minIncome": 70}},
     "french":      {"label": "French food",  "phrase": "French food", "for": "person", "icon": "🥖", "counts": {"property": {"cuisine": "french"}}, "amount": {"attitude": "french", "shareOf": "eatingOut"}, "per": "week",
                     "level": 5, "feeds": "contentment", "weight": 0.7, "curve": 1.5, "unlock": {"afterDays": 10, "minIncome": 90}}
+  },
+
+  // EATING TIMES (stage 3g; owner, 19 Dec 2026: about 3 meals a day, in equal thirds, breakfast leaning towards home).
+  // A person's portions (hunger, and home cooking) fall due at these times, each in proportion to its share; their meals
+  // out in proportion to share × eatOutFactor, so breakfast (well under 1) is eaten at home more often and the cafés'
+  // and diners' rushes are at lunch and dinner. A day's portions and meals out are the same as without eating times:
+  // only when they fall changes. Groceries (food cooked at home) can stand in for any meal.
+  //   label        its name on the page and in the street's trips ("breakfast out: nowhere open")
+  //   from, to     its window, in hours of the day (0 to 24; 11.5 is 11:30)
+  //   share        its weight against the other eating times (equal thirds: 1 each)
+  //   eatOutFactor how inclined people are to eat it out, against the others (1: as inclined as for any meal)
+  // The street draws each meal out as a trip in its eating time's window (behaviour.jsonc's meal activities name it).
+  "eatingTimes": {
+    "breakfast": {"label": "Breakfast", "from": 7,    "to": 9,  "share": 1, "eatOutFactor": 0.4},
+    "lunch":     {"label": "Lunch",     "from": 11.5, "to": 14, "share": 1, "eatOutFactor": 1},
+    "dinner":    {"label": "Dinner",    "from": 18,   "to": 21, "share": 1, "eatOutFactor": 1}
   },
 
   // TRAITS: each person draws these once, when they arrive, in this order. Needs whose amount is a trait use the

@@ -6,22 +6,35 @@
 {
   // ACTIVITIES: what people go out to do, each a visit to a place that sells something. Each:
   //   for          what it's for: {"good": "meals"}, or {"stockpiled": true} for the household's groceries (one visit a
-  //                day, by its first member)
+  //                day, by its first member). A meal names its eating time too ({"good": "meals", "eatingTime":
+  //                "lunch"}): a meal bought at a check-in is a trip for that check-in's eating time (stage 3g)
   //   stayMinutes  minutes there
   //   window       when in the day: from and to are hours of the day, or "fromOpening": true and "hours" for the
-  //                place's first hours; fit says what must fall in the window: "setOff" (when they set off), "arrive"
-  //                (when they get there) or "wholeTrip" (setting off, the stay and the walk back)
+  //                place's first hours, or "eatingTime" for that eating time's hours in needs.jsonc (the economy's
+  //                meals fall due then too); fit says what must fall in the window: "setOff" (when they set off),
+  //                "arrive" (when they get there) or "wholeTrip" (setting off, the stay and the walk back)
   "activities": {
+    "breakfast": {
+      "for": {"good": "meals", "eatingTime": "breakfast"},
+      "stayMinutes": 20,
+      "window": {"eatingTime": "breakfast", "fit": "wholeTrip"}
+    },
     "lunch": {
-      "for": {"good": "meals"},
+      "for": {"good": "meals", "eatingTime": "lunch"},
       "stayMinutes": 30,
-      "window": {"from": 11.5, "to": 14, "fit": "wholeTrip"}
+      "window": {"eatingTime": "lunch", "fit": "wholeTrip"}
+    },
+    "dinner": {
+      "for": {"good": "meals", "eatingTime": "dinner"},
+      "stayMinutes": 45,
+      "window": {"eatingTime": "dinner", "fit": "wholeTrip"}
     },
     "groceries": {
       "for": {"stockpiled": true},
       "stayMinutes": 15,
       "window": {"from": 9.5, "to": 11, "fit": "setOff"}
     },
+    // the economy's coffee falls due in the same first hours (needs.jsonc coffee "when")
     "coffee": {
       "for": {"good": "coffee"},
       "stayMinutes": 5,

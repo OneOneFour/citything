@@ -17,6 +17,7 @@
 import { BEHAVIOUR, SETTINGS } from '../core/config.js';
 import { averagingCheckIns, movingAverage } from '../core/ledger.js';
 import { dayShare } from '../core/time.js';
+import { eatingTimeOfCheckIn } from './needs.js';
 
 /**
  * An empty trip table.
@@ -80,23 +81,36 @@ function noticeForStreet(town, personId, what) {
 }
 
 /**
- * The purpose of a visit to buy a good, from the activities in behaviour.jsonc ('lunch' for meals, 'coffee' for
- * coffee, 'groceries' for groceries), or 'shopping' for a good no activity names.
+ * The purpose of a visit to buy a good, from the activities in behaviour.jsonc ('breakfast', 'lunch' or 'dinner' for
+ * meals, 'coffee' for coffee, 'groceries' for groceries), or 'shopping' for a good no activity names. A meal is a trip
+ * for the eating time of the check-in it was bought in (stage 3g: needs.js eatingTimeOfCheckIn).
  *
  * @param {string} good - the good bought
+ * @param {number} [checkIn] - the check-in of the day it was bought in (meals only)
  * @returns {string} the purpose
  */
-export function purposeOfGood(good) {
+export function purposeOfGood(good, checkIn) {
+  let eatingTime = null;
+  if (checkIn !== undefined && checkIn !== null) {
+    const time = eatingTimeOfCheckIn(checkIn);
+    eatingTime = time ? time.key : null;
+  }
+  let first = null;
   for (const key in BEHAVIOUR.activities) {
     const activity = BEHAVIOUR.activities[key];
     if (activity.for && activity.for.good === good) {
-      return key;
+      if (!activity.for.eatingTime || activity.for.eatingTime === eatingTime) {
+        return key;
+      }
+      if (first === null) {
+        first = key;
+      }
     }
     if (activity.for && activity.for.stockpiled && good === 'groceries') {
       return key;
     }
   }
-  return 'shopping';
+  return first || 'shopping';
 }
 
 /**
@@ -117,7 +131,7 @@ export function writePeopleRows(town, household, purchases) {
     const work = workOf(town, person);
     const visits = [];
     for (const purchase of purchases) {
-      const purpose = purposeOfGood(purchase.good);
+      const purpose = purposeOfGood(purchase.good, purchase.checkIn);
       const place = town.byId[purchase.id].business.id;
       let visitor = purchase.person;
       let count = purchase.units;

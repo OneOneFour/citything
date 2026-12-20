@@ -205,10 +205,14 @@ for (const testCase of COUPLE_CASES) {
   C.runRound(town);
   const couple = C.households(town).find(household => household.members.length === 2);
   const [first, second] = C.membersOf(town, couple);
-  // portions a day that make exactly 1 and 4 due at every check-in
-  first.traits.portions = 1 * C.checkInsPerDay();
+  // portions a day that make exactly 1 and 4 due at this check-in: 1 and 4 ÷ the share of a day's portions that falls
+  // in it (stage 3g: at the eating times)
+  const windows = C.wantWindows(town, C.NEED_BY_KEY.hunger);
+  const checkIn = C.checkInOfDay(town.round);
+  const share = C.dueShareByEndOf(checkIn, windows) - C.dueShareByEndOf(checkIn - 1, windows);
+  first.traits.portions = 1 / share;
   first.traits.mealsOut = 0;
-  second.traits.portions = 4 * C.checkInsPerDay();
+  second.traits.portions = 4 / share;
   second.traits.mealsOut = 0;
   // work out this check-in's wants again from the new traits
   first.wantsRound = -1;

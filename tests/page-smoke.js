@@ -907,7 +907,9 @@ async function checkTransformer(client) {
     const canvas = document.querySelector('#map');
     const free = (x, y) => {
       const point = page.tileClientPoint(x, y);
+      // free of buildings and of farms' and logging camps' claimed land (stage 3g)
       return map.tiles[y * map.width + x] === 0 && map.buildingIds[y * map.width + x] === null
+        && (!map.claims || map.claims[y * map.width + x] === null)
         && document.elementFromPoint(point.x, point.y) === canvas;
     };
     const roadY = map.outside.y;
@@ -1026,6 +1028,7 @@ async function checkTownWater(client) {
       for (let y = top; y < top + 4; y++) {
         for (let x = left; x < left + 4; x++) {
           if (map.tiles[y * map.width + x] !== 0 || map.buildingIds[y * map.width + x] !== null) return false;
+          if (map.claims && map.claims[y * map.width + x] !== null) return false;
         }
       }
       return true;
@@ -1418,7 +1421,12 @@ async function checkWants(client) {
       const flyout = document.querySelector('#fly-wants');
       const text = document.querySelector('#wants-body').textContent;
       const heldBack = document.querySelector('#wants-body .held-back');
-      const result = { open: !flyout.hidden, rows: document.querySelectorAll('#wants-body .wants:not(.considered) li').length,
+      // one row per want, as the panel counted them when it drew (the town keeps running during the wait, so a want
+      // can come or go before this reads town.wants)
+      const list = document.querySelector('#wants-body ul.wants[data-want-count]');
+      const drawn = list ? list.querySelectorAll('li[data-want]').length : 0;
+      const meant = list ? Number(list.dataset.wantCount) : 0;
+      const result = { open: !flyout.hidden, rows: drawn, meant,
                        heldBack: heldBack ? heldBack.textContent.slice(0, 160) : null,
                        wants: Object.keys(window.tinyTown.app.town.wants || {}), bad: /undefined|NaN/.test(text),
                        length: text.trim().length, sample: text.slice(0, 200) };
@@ -1800,7 +1808,7 @@ try {
     || power.hovered.water.percent || power.hovered.water.bad) {
     console.log('On Riverside, hovering over a grid did not show its dial in kW with the engine’s numbers, the price a kWh and its sources (no percentage), the map’s grid chips, or the Water overlay’s dial in litres an hour: ' + JSON.stringify(power.hovered).slice(0, 400));
     process.exitCode = 1;
-  } else if (!wants.open || wants.bad || wants.length < 20 || (wants.wants.length && wants.rows !== wants.wants.length)) {
+  } else if (!wants.open || wants.bad || wants.length < 20 || wants.rows !== wants.meant) {
     console.log('"What the town wants" did not render one row per want without "undefined" or "NaN".');
     process.exitCode = 1;
   } else if (!wants.heldBack || !wants.heldBack.includes('holding the town back')) {

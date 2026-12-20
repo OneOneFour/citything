@@ -13,7 +13,7 @@
 // Times are street minutes from the start of the street day (0 is midnight). Travel minutes are the free-flow walk
 // along the road graph (world/roadgraph.js), the same figures the economy's estimate gives.
 
-import { BEHAVIOUR, BUSINESS_TYPES, SETTINGS } from '../core/config.js';
+import { BEHAVIOUR, BUSINESS_TYPES, NEEDS_CONFIG, SETTINGS } from '../core/config.js';
 import { hashText } from '../core/util.js';
 import { OUTSIDE_PLACE, travelMinutes } from '../world/roadgraph.js';
 
@@ -127,7 +127,23 @@ export function activityWindow(town, purpose, placeId) {
   if (window.fromOpening) {
     return { from: hours.open, to: hours.open + window.hours * 60, fit: window.fit, stayMinutes: activity.stayMinutes };
   }
+  if (window.eatingTime) {
+    // a meal's window is its eating time's hours in needs.jsonc (stage 3g), as the economy's meals fall due
+    const time = NEEDS_CONFIG.eatingTimes[window.eatingTime];
+    return { from: time.from * 60, to: time.to * 60, fit: window.fit, stayMinutes: activity.stayMinutes };
+  }
   return { from: window.from * 60, to: window.to * 60, fit: window.fit, stayMinutes: activity.stayMinutes };
+}
+
+/**
+ * Whether a visit's purpose is a meal (an activity for meals: breakfast, lunch or dinner).
+ *
+ * @param {string} purpose - the visit's purpose
+ * @returns {boolean} true for a meal
+ */
+export function isMealPurpose(purpose) {
+  const activity = BEHAVIOUR.activities[purpose];
+  return Boolean(activity && activity.for && activity.for.good === 'meals');
 }
 
 /**
@@ -299,11 +315,18 @@ function workerDay(town, personId, day, row, trips, commute, start) {
   };
   stops.push(workStop);
 
-  // lunch from work, for someone who works across the lunch window
+  // a meal from work, for someone who works across its window (lunch, or breakfast for an early starter); a meal whose
+  // window starts after work (dinner) is eaten out from home, after the other visits
   const afterWork = [];
+  const laterMeals = [];
   for (const trip of trips) {
     const window = activityWindow(town, trip.purpose, trip.place);
-    const acrossWindow = trip.purpose === 'lunch' && open <= window.from && close >= window.to;
+    const meal = isMealPurpose(trip.purpose);
+    const acrossWindow = meal && open <= window.from && close >= window.to;
+    if (meal && window.from >= close) {
+      laterMeals.push(trip);
+      continue;
+    }
     if (!acrossWindow) {
       afterWork.push(trip);
       continue;
@@ -347,6 +370,14 @@ function workerDay(town, personId, day, row, trips, commute, start) {
     stops.push({ from: here, place: trip.place, purpose: trip.purpose, setOffAt: freeFrom, arriveAt: arrive, leaveAt: leave, minutes: there });
     here = trip.place;
     freeFrom = leave;
+  }
+  if (laterMeals.length) {
+    // home, then out to each later meal in its window and back, as on a day off
+    const evening = dayOff(town, personId, day, home, laterMeals, { place: here, minute: freeFrom, done: start.done });
+    if (evening.length) {
+      stops[stops.length - 1].leaveAt = freeFrom;
+      return stops.concat(evening);
+    }
   }
   return endAtHome(town, stops, here, home, freeFrom);
 }

@@ -26,7 +26,8 @@ import {
   BUSINESS_TYPES, GOODS, HOME_TYPES, NEEDS_CONFIG, QUALITY_KEYS, RECIPES, isLocalOnly, isUtilityGood, lineAdds,
   propertiesLabel, qualityIndex, qualityLabel, unitSpecOf,
 } from '../core/config.js';
-import { checkInsPerDay, unitsDue } from '../core/time.js';
+import { checkInOfDay, checkInsPerDay, unitsDue } from '../core/time.js';
+import { linesMaking, roundCached } from '../core/queries.js';
 
 export const HOUSEHOLD_MIX = NEEDS_CONFIG.households.mix;
 export const HOUSEHOLD_KINDS = Object.keys(HOUSEHOLD_MIX);
@@ -178,6 +179,164 @@ export const NEEDS = Object.keys(NEEDS_CONFIG.needs).map(function (key) {
 });
 export const NEED_KEYS = NEEDS.map(need => need.key);
 export const NEED_BY_KEY = Object.fromEntries(NEEDS.map(need => [need.key, need]));
+
+// --- WHEN wants fall due in the day (stage 3g: three meals a day, coffee after opening; needs.jsonc "when")
+
+/**
+ * Checks needs.jsonc's eating times and each need's "when" when the config is read.
+ *
+ * @returns {void}
+ * @throws {Error} on an eating time with hours outside 0–24 or not in order, a share or eatOutFactor below 0, shares
+ *   that add up to nothing, or a "when" that isn't one of the forms
+ */
+function checkWhen() {
+  const times = NEEDS_CONFIG.eatingTimes || {};
+  let shares = 0;
+  let outShares = 0;
+  for (const key in times) {
+    const time = times[key];
+    const where = `needs.jsonc: eatingTimes.${key}`;
+    if (!(time.from >= 0 && time.to <= 24 && time.from < time.to)) {
+      throw new Error(`${where}: "from" and "to" must be hours of the day, from before to (0 to 24)`);
+    }
+    if (!(time.share >= 0) || !(time.eatOutFactor >= 0)) {
+      throw new Error(`${where}: "share" and "eatOutFactor" must be 0 or more`);
+    }
+    shares += time.share;
+    outShares += time.share * time.eatOutFactor;
+  }
+  for (const need of NEEDS) {
+    const when = need.when;
+    if (when === undefined) continue;
+    const where = `needs.jsonc: ${need.key}'s "when"`;
+    if (when === 'eatingTimes' || when === 'eatingOut') {
+      const total = when === 'eatingTimes' ? shares : outShares;
+      if (!(total > 0)) throw new Error(`${where}: the eating times' shares add up to nothing`);
+    } else if (!(when && typeof when === 'object' && when.afterOpening > 0)) {
+      throw new Error(`${where} must be "eatingTimes", "eatingOut" or {"afterOpening": hours}`);
+    }
+  }
+}
+
+/** The eating times (needs.jsonc), each with its key, in order. */
+export const EATING_TIMES = Object.keys(NEEDS_CONFIG.eatingTimes || {}).map(function (key) {
+  return { key, ...NEEDS_CONFIG.eatingTimes[key] };
+});
+checkWhen();
+
+/**
+ * The eating times as windows of the day for the due rule (core/time.js), each weighted by its share of the day's
+ * portions, or for meals out by its share × eatOutFactor; the weights add up to 1.
+ *
+ * @param {boolean} eatingOut - true for meals out
+ * @returns {Array<{key: string, from: number, to: number, weight: number}>} the windows
+ */
+export function eatingTimeWindows(eatingOut) {
+  let total = 0;
+  for (const time of EATING_TIMES) {
+    total += time.share * (eatingOut ? time.eatOutFactor : 1);
+  }
+  return EATING_TIMES.map(function (time) {
+    const weight = time.share * (eatingOut ? time.eatOutFactor : 1) / total;
+    return { key: time.key, from: time.from, to: time.to, weight };
+  });
+}
+
+const PORTION_WINDOWS = EATING_TIMES.length ? eatingTimeWindows(false) : null;
+const MEAL_OUT_WINDOWS = EATING_TIMES.length ? eatingTimeWindows(true) : null;
+
+/**
+ * The hour the earliest place in town selling a need's goods opens (from its line's hours), or, with none in town, the
+ * earliest any line in the business catalogue making them opens.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} need - one of NEEDS
+ * @returns {number} the hour
+ */
+function earliestOpening(town, need) {
+  return roundCached(town, 'earliestOpening|' + need.key, function () {
+    let earliest = null;
+    for (const good of need.goods) {
+      for (const line of linesMaking(town, good)) {
+        const opens = line.profile.hours ? line.profile.hours[0] : null;
+        if (opens !== null && (earliest === null || opens < earliest)) earliest = opens;
+      }
+    }
+    if (earliest === null) {
+      for (const lineSetup of CATALOGUE_LINES) {
+        const makes = RECIPES[lineSetup.recipe].makes;
+        if (need.goods.includes(makes) && lineSetup.hours && (earliest === null || lineSetup.hours[0] < earliest)) {
+          earliest = lineSetup.hours[0];
+        }
+      }
+    }
+    return earliest ?? 0;
+  });
+}
+
+/**
+ * When in the day a need's units fall due (needs.jsonc "when"), as windows for the due rule, or null for evenly at
+ * every check-in.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} need - one of NEEDS
+ * @returns {Array<{from: number, to: number, weight: number}>|null} the windows
+ */
+export function wantWindows(town, need) {
+  const when = need.when;
+  if (when === 'eatingTimes') {
+    return PORTION_WINDOWS;
+  }
+  if (when === 'eatingOut') {
+    return MEAL_OUT_WINDOWS;
+  }
+  if (when && when.afterOpening) {
+    const opens = earliestOpening(town, need);
+    return [{ from: opens, to: Math.min(24, opens + when.afterOpening), weight: 1 }];
+  }
+  return null;
+}
+
+/**
+ * The eating time a check-in is for: the one with the most of a day's meals out falling in it (so 06–12 is breakfast,
+ * 12–18 lunch, 18–24 dinner), or, for a check-in with no eating time in it, the next one.
+ *
+ * @param {number} checkIn - which check-in of the day (0 to checkInsPerDay − 1)
+ * @returns {object|null} one of EATING_TIMES, or null if there are none
+ */
+export function eatingTimeOfCheckIn(checkIn) {
+  if (!EATING_TIMES.length) {
+    return null;
+  }
+  const hours = 24 / checkInsPerDay();
+  const start = checkIn * hours;
+  const end = start + hours;
+  let best = null;
+  let bestWeight = 0;
+  for (const window of MEAL_OUT_WINDOWS) {
+    const overlap = Math.max(0, Math.min(end, window.to) - Math.max(start, window.from));
+    const weight = window.weight * overlap / (window.to - window.from);
+    if (weight > bestWeight) {
+      bestWeight = weight;
+      best = window.key;
+    }
+  }
+  if (best === null) {
+    const next = EATING_TIMES.find(time => time.from >= start) || EATING_TIMES[0];
+    return next;
+  }
+  return EATING_TIMES.find(time => time.key === best);
+}
+
+/**
+ * The eating time of the check-in a round falls in (eatingTimeOfCheckIn).
+ *
+ * @param {number} round - a round number
+ * @returns {object|null} one of EATING_TIMES
+ */
+export function eatingTimeOfRound(round) {
+  return eatingTimeOfCheckIn(checkInOfDay(round));
+}
 
 // the needs bought day to day with the planner, in order (each person's own)
 export const SHOP_NEEDS = NEEDS.filter(need => need.buying === 'shop');
@@ -847,7 +1006,7 @@ export function drawTodaysWants(town, household, rates) {
     }
     const round = town.round;
     person.wantsToday = drawPersonWants(personRates, function (key, rate) {
-      return unitsDue(rate, round, personId + '|' + key);
+      return unitsDue(rate, round, personId + '|' + key, wantWindows(town, NEED_BY_KEY[key]));
     }, town.rng);
     person.wantsRound = town.round;
   }

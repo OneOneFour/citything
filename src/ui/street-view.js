@@ -114,7 +114,9 @@ export function placeName(placeId) {
 // what each purpose is, in a few words: the walk there, and the stay
 const PURPOSE_WORDS = {
   work: { walk: 'to work', stay: 'working' },
+  breakfast: { walk: 'for breakfast', stay: 'having breakfast' },
   lunch: { walk: 'for lunch', stay: 'having lunch' },
+  dinner: { walk: 'for dinner', stay: 'having dinner' },
   groceries: { walk: 'for groceries', stay: 'buying groceries' },
   coffee: { walk: 'for a coffee', stay: 'having a coffee' },
   shopping: { walk: 'to shop', stay: 'shopping' },
@@ -124,7 +126,7 @@ const PURPOSE_WORDS = {
 /**
  * What a stop or a walk is for, in a few words: "to work", "for lunch", "home".
  *
- * @param {string} purpose - 'work', 'lunch', 'groceries', 'coffee', 'shopping' or 'home'
+ * @param {string} purpose - 'work', 'breakfast', 'lunch', 'dinner', 'groceries', 'coffee', 'shopping' or 'home'
  * @returns {string} the words
  */
 export function purposeText(purpose) {

@@ -5,10 +5,13 @@
 //
 // GOODS AND SERVICES. A line making a storable good (produce, groceries, timber, furniture) makes the check-in's share of
 // its day's capacity at its review into its output stock (a part-made unit carries over), which it sells from until it
-// runs out. A line making a service (meals, coffee, power, water) makes it to order, from a DAY'S ALLOWANCE: as many
-// units a day as its staff can make, sold first come first served at any check-in of the day while its inputs can
-// support them, each unit using its inputs when sold; what isn't sold by the end of the day is lost, and the next day's
-// allowance starts fresh.
+// runs out. A line making a service makes it to order, each unit using its inputs when sold:
+//   - meals and coffee BY OPENING HOURS (stage 3g): in each check-in it offers its day's capacity × the share of its
+//     open hours that fall in that check-in (a cumulative floor, so the day's units add up exactly: a café of 20 a day
+//     open 7–15 offers 12 in 06–12 and 8 in 12–18), and what isn't sold by the end of the check-in is lost. A place
+//     shut for a whole check-in offers nothing then, and customers don't try it;
+//   - power and water from a DAY'S ALLOWANCE (until stage 3i): as many units a day as its staff can make, sold first
+//     come first served at any check-in of the day; what isn't sold by the end of the day is lost.
 //
 // EFFICIENCY = staff speed (their wellbeing) × the input quality factor, and divides every input of the recipe, labour
 // included: at 80% efficiency a unit needs 1/0.8 of each input. An ingredient of better quality than the recipe expects
@@ -33,7 +36,7 @@ import {
   exportPrice, exportRoom, importGoods, importPrice, localHaulagePerUnit, payLocalHaulage, worldQualities,
 } from './market.js';
 import { deliveryShare, lateness } from './travel.js';
-import { checkInOfDay, dayOfRound, dayShare } from '../core/time.js';
+import { checkInOfDay, dayOfRound, dayShare, dueShareByEndOf, wholeUnitsInCheckIn } from '../core/time.js';
 import { addUnits, dropEmpty, goodTotal, listByQuality, removeUnits, setUnits, trimGoodToCap, unitsHeld } from './inventory.js';
 
 // --- staff and capacity
@@ -117,16 +120,17 @@ export function planCapacity(town, line) {
       progress = line.progress || 0;
     }
     line.capWork = line.capDay * dayShare() + progress;
-  } else {
-    // a service: a day's allowance, sold first come first served at any check-in of the day, fresh each day
+  } else if (isUtility(line)) {
+    // power and water: a day's allowance, sold first come first served at any check-in of the day, fresh each day
     const today = dayOfRound(town.round);
     if (line.serviceDay !== today) {
-      noteSoldOutDay(line);
       line.serviceDay = today;
       line.servedToday = 0;
-      line.soldOutCheckIn = null;
     }
     line.capWork = Math.max(0, line.capDay - line.servedToday);
+  } else {
+    // meals and coffee: this check-in's share of the day's capacity, by its opening hours (lost if not sold in it)
+    line.capWork = wholeUnitsInCheckIn(line.capDay, checkInOfDay(town.round), openHoursWindows(line));
   }
   // a line that went without power or water at this check-in (grid.js: shared out at random when short) makes nothing
   if (line.gridShort) {
@@ -142,6 +146,55 @@ export function planCapacity(town, line) {
   } else {
     line.limitBy = 'labour';
   }
+}
+
+/**
+ * A line's opening hours as a window of the day, for spreading its capacity over them (time.js).
+ *
+ * @param {ProductionLine|object} line - the production line (or its set-up in the business catalogue)
+ * @returns {Array<{from: number, to: number, weight: number}>} one window, weight 1 (all day without hours)
+ */
+export function openHoursWindows(line) {
+  const hours = (line.profile ? line.profile.hours : line.hours) || [0, 24];
+  return [{ from: hours[0], to: hours[1], weight: 1 }];
+}
+
+/**
+ * Whether a line sells by opening hours (stage 3g): a service that isn't a utility (meals, coffee).
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {boolean} true if it does
+ */
+export function sellsByOpeningHours(line) {
+  return !isStorable(productOf(line)) && !isUtility(line);
+}
+
+/**
+ * The share of a line's opening hours that fall in a check-in of the day (0 when it is shut through the whole
+ * check-in).
+ *
+ * @param {ProductionLine} line - the production line
+ * @param {number} checkIn - which check-in of the day
+ * @returns {number} the share, 0 to 1
+ */
+export function openShareInCheckIn(line, checkIn) {
+  const windows = openHoursWindows(line);
+  return dueShareByEndOf(checkIn, windows) - dueShareByEndOf(checkIn - 1, windows);
+}
+
+/**
+ * Whether a line serves customers at this check-in: a line selling by opening hours only when some of its hours fall
+ * in it; any other open line always (its stock or allowance is on sale until it runs out).
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the production line
+ * @returns {boolean} true if customers can buy from it now
+ */
+export function servesThisCheckIn(town, line) {
+  if (!sellsByOpeningHours(line)) {
+    return true;
+  }
+  return openShareInCheckIn(line, checkInOfDay(town.round)) > 1e-9;
 }
 
 // --- per-unit costs, and ranking a material's sources
@@ -577,7 +630,9 @@ export function expectedSales(line) {
  *   - an exporter (not a utility) for whom exporting pays: all it can;
  *   - a line selling a storable good in town (or an exporter for whom it doesn't pay): enough to hold its expected
  *     sales and planMargin more, less what it holds;
- *   - a line selling a service: its expected sales and planMargin more.
+ *   - power and water: the rest of the day's expected sales and planMargin more;
+ *   - meals and coffee: the check-in's share of the day's expected sales (and planMargin more), by its opening hours.
+ *     It only sets what inputs it buys: it offers all it can make in the check-in (makeOutput).
  * Never more than it can make, nor (for a storable good) more than its storage cap holds. Sets plan.
  *
  * @param {ProductionLine} line - the production line (its capacity planned)
@@ -592,9 +647,13 @@ export function planOutput(line) {
   } else if (isStorable(good)) {
     const target = Math.ceil(expected * (1 + SETTINGS.production.planMargin) - 1e-9);
     plan = Math.min(target, storageCap(line.profile, good)) - currentStock(line);
-  } else {
-    // a service: what's left of the day's expected sales (and the margin) after what it has served today
+  } else if (isUtility(line)) {
+    // power and water: what's left of the day's expected sales (and the margin) after what it has served today
     plan = Math.ceil(expected * (1 + SETTINGS.production.planMargin) - 1e-9) - (line.servedToday || 0);
+  } else {
+    // meals and coffee: the check-in's share of the day's expected sales (and the margin), by its opening hours
+    const share = openShareInCheckIn(line, checkInOfDay(line.business.lastReviewRound ?? 0));
+    plan = Math.ceil(expected * (1 + SETTINGS.production.planMargin) * share - 1e-9);
   }
   line.plan = Math.max(0, Math.min(line.capT, plan));
   return line.plan;
@@ -822,7 +881,13 @@ export function makeOutput(town, line) {
     line.atCap = units >= line.capT;
     return;
   }
-  const offered = wholeUnitsIn(Math.min(line.capT, line.plan, supported));
+  // power and water offer what they plan for the rest of the day; meals and coffee all the check-in's capacity their
+  // inputs support (made to order: an unsold offer costs nothing)
+  let offerUpTo = line.capT;
+  if (isUtility(line)) {
+    offerUpTo = Math.min(line.capT, line.plan);
+  }
+  const offered = wholeUnitsIn(Math.min(offerUpTo, supported));
   line.inputShort = wholeUnitsIn(supported) < wholeUnitsIn(Math.min(line.capT, line.plan));
   line.onSale = offered;
   line.offered = offered;
@@ -848,32 +913,10 @@ export function takeSold(town, line, units) {
   }
   line.onSale = Math.max(0, (line.onSale || 0) - units);
   line.made = (line.made || 0) + units;
-  line.servedToday = (line.servedToday || 0) + units;
+  if (isUtility(line)) {
+    line.servedToday = (line.servedToday || 0) + units;
+  }
   useInputs(town, line, units);
-  // the day's allowance used up: note when, for the card ("sold out by 18:00 on 3 of the last 5 days")
-  if (line.soldOutCheckIn == null && (line.capDay || 0) - line.servedToday < 1) {
-    line.soldOutCheckIn = checkInOfDay(town.round);
-  }
-}
-
-/**
- * Keeps the record of the day just ended for a service: the check-in by which its day's allowance was used up (null if
- * it never was), the last few days of it (line.soldOutDays, newest last).
- *
- * @param {ProductionLine} line - a line making a service
- * @returns {void}
- */
-function noteSoldOutDay(line) {
-  if (line.serviceDay == null) {
-    return;
-  }
-  if (!line.soldOutDays) {
-    line.soldOutDays = [];
-  }
-  line.soldOutDays.push(line.soldOutCheckIn ?? null);
-  if (line.soldOutDays.length > SETTINGS.production.soldOutDaysKept) {
-    line.soldOutDays.shift();
-  }
 }
 
 /**

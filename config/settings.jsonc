@@ -195,12 +195,14 @@
 
   // PRODUCTION. A line plans what to make at each check-in (a check-in's share of its day's capacity): an exporter for whom exporting pays all it can; one selling a
   // storable good in town (a grocery) enough to hold its expected sales and planMargin more (never past its storage
-  // cap); one selling a service (meals, coffee, power, water) its expected sales and planMargin more, as far as it can.
+  // cap); power and water the rest of the day's expected sales and planMargin more, as far as they can; meals and coffee
+  // (stage 3g: sold by opening hours) the check-in's share of the day's expected sales and planMargin more, by their
+  // opening hours, while offering all they can make in the check-in.
   // It buys its inputs for that plan and fills its store of each input: what's left after the day's use is its
   // building's storage cap (config/buildings, "storage").
   // The town's demand for power and water (what a new utility expects to sell) is averaged over
-  // utilityDemandAveragingDays. A service's card shows whether it sold out on each of its last soldOutDaysKept days.
-  "production": {"planMargin": 0.25, "utilityDemandAveragingDays": 1, "soldOutDaysKept": 5},
+  // utilityDemandAveragingDays.
+  "production": {"planMargin": 0.25, "utilityDemandAveragingDays": 1},
 
   // HOMES. Each home building has one condition, from 0 to 1. At each check-in its owner pays its share of the
   // building's daily upkeep if it has the cash; unpaid upkeep lowers the condition by its share of decayPerDay. Below each threshold in economy.jsonc homes.qualityDrops
