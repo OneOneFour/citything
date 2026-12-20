@@ -20,6 +20,7 @@ import {
 import { resetFlows } from './core/ledger.js';
 import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space.js';
 import { paintZone } from './world/zones.js';
+import { claimRules, spreadClaim } from './world/claims.js';
 import { addTownFund } from './economy/treasury.js';
 import { addTransformer, startGridDay } from './economy/grid.js';
 import { estimateCost, unitCost } from './economy/pricing.js';
@@ -91,6 +92,10 @@ export function createTown(seed, townKey) {
     const home = newHome(town, rest);
     placeStartingBuilding(town, home, lot, `${where}, home "${homeConfig.name}"`);
     homesByName[homeConfig.name] = home;
+  }
+  // farms and logging camps claim their land, in the town file's order (stage 3g)
+  for (const firmConfig of townConfig.firms) {
+    seedStartingClaim(town, firmsByRef[firmConfig.ref], `${where}, business "${firmConfig.ref}"`);
   }
 
   // each listed household is a single or a couple (drawn from the mix); a job in the town file names a business, and
@@ -340,6 +345,27 @@ function placeStartingBuilding(town, node, lot, where) {
   placeBuilding(town, node, lot[0], lot[1]);
   // a starting building stands on land zoned for it, whatever the town file paints
   paintZone(town.map, lot[0], lot[1], footprint[0], footprint[1], zoneOfBuilding(node));
+}
+
+/**
+ * A starting farm or logging camp claims its land from its yard (claims.js), with a clear message if the town file
+ * gives it too little (zone more of its kind of land beside its yard).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business} business - a starting business (nothing happens for one that claims no land)
+ * @param {string} where - which town and business, for the error message
+ * @returns {void}
+ */
+export function seedStartingClaim(town, business, where) {
+  const rules = claimRules(business.type);
+  if (!rules) {
+    return;
+  }
+  const spread = spreadClaim(town, business);
+  if (spread.after < rules.min) {
+    throw new Error(`${where}: it claims only ${spread.after} tiles of ${rules.tileName} beside its yard, and needs at ` +
+      `least ${rules.min}: zone more ${rules.zone} ${rules.tileName} joined to its yard`);
+  }
 }
 
 /**

@@ -2,7 +2,9 @@
 // block cut by a road, land beside water, forest under a zone, a lot already built on), for every footprint and zone,
 // findLot and fitFor agree with a brute-force search that asks space.js lotProblem about every place on the map; the
 // largest square agrees with the brute force too; and the hatch flags exactly the free zoned tiles that no good lot of
-// any kind of their zone covers. Also the sentences say sizes, forest and fresh water.
+// any kind of their zone covers. Also the sentences say sizes, forest and fresh water. Farms and logging camps (stage
+// 3g: a yard and claimed land) are checked against a brute force of their own: every yard spot, with the land a walk
+// from it reaches.
 //   node tests/fit.js
 import * as C from '../src/engine-node.js';
 
@@ -58,7 +60,7 @@ function handMadeTowns() {
       size: [24, 20], roads: road, outside: [0, 10], water: [[17, 0, 7, 20]],
       zones: { industrial: [[10, 11, 7, 6], [3, 11, 5, 5]] },
     }),
-    // bigger, so a 12×12 logging camp has room in the woods
+    // bigger, so a logging camp's yard has woods to claim
     'forest under a zone': smallTown({
       size: [30, 30], roads: [[0, 14, 29, 14]], outside: [0, 14], forest: [[0, 0, 30, 14], [0, 15, 24, 15]],
       zones: { agricultural: [[0, 0, 14, 14], [16, 15, 14, 13]] },
@@ -167,6 +169,10 @@ function checkFitForAgrees(name, town) {
   const byZone = C.kindsByZone();
   for (const zone in byZone) {
     for (const kind of byZone[zone]) {
+      if (C.claimRules(kind)) {
+        checkClaimFitAgrees(name, town, kind);
+        continue;
+      }
       const rules = C.lotRules(kind);
       const [w, h] = rules.footprint;
       const lots = bruteForceLots(town, w, h, rules.zone, rules.needsFreshWater, rules.standsInForest);
@@ -195,6 +201,105 @@ function checkFitForAgrees(name, town) {
 }
 
 /**
+ * The tiles a farm's or logging camp's yard at a place would reach, by a plain flood fill from the tiles beside it
+ * through tiles of its zone, of its kind (land or forest), unbuilt and unclaimed: no cap.
+ *
+ * @param {object} map - the map
+ * @param {object} claim - its claim rules (C.claimRules)
+ * @param {{x: number, y: number}} yard - the yard's top-left tile
+ * @param {number} w - tiles across
+ * @param {number} h - tiles down
+ * @returns {Set<number>} the tiles' indexes
+ */
+function bruteForceReach(map, claim, yard, w, h) {
+  const reached = new Set();
+  const stack = [];
+  const zone = C.zoneCode(claim.zone);
+  const tile = claim.tileName === 'forest' ? 3 : 0;
+  /**
+   * Adds a tile if it can be claimed and isn't under the yard.
+   *
+   * @param {number} x - its column
+   * @param {number} y - its row
+   * @returns {void}
+   */
+  function add(x, y) {
+    if (x < 0 || y < 0 || x >= map.width || y >= map.height) return;
+    if (x >= yard.x && x < yard.x + w && y >= yard.y && y < yard.y + h) return;
+    const index = y * map.width + x;
+    if (reached.has(index)) return;
+    if (map.zones[index] !== zone || map.tiles[index] !== tile || map.buildingIds[index] !== null) return;
+    if (map.claims && map.claims[index] !== null) return;
+    reached.add(index);
+    stack.push([x, y]);
+  }
+  for (let x = yard.x; x < yard.x + w; x++) {
+    add(x, yard.y - 1);
+    add(x, yard.y + h);
+  }
+  for (let y = yard.y; y < yard.y + h; y++) {
+    add(yard.x - 1, y);
+    add(yard.x + w, y);
+  }
+  while (stack.length) {
+    const [x, y] = stack.pop();
+    add(x + 1, y);
+    add(x - 1, y);
+    add(x, y + 1);
+    add(x, y - 1);
+  }
+  return reached;
+}
+
+/**
+ * Explanation test for a farm or logging camp: fitFor fits exactly when some yard spot (the brute force's lots) reaches
+ * at least minClaimTiles, its place is the spot with the most land (up to maxClaimTiles), then the nearest, with that
+ * claim; when it doesn't fit, it gives the largest patch any yard reaches, and the sentence says it.
+ *
+ * @param {string} name - the map's name
+ * @param {object} town - the town
+ * @param {string} kind - 'farm' or 'logging'
+ * @returns {void}
+ */
+function checkClaimFitAgrees(name, town, kind) {
+  const rules = C.lotRules(kind);
+  const claim = C.claimRules(kind);
+  const [w, h] = rules.footprint;
+  const lots = bruteForceLots(town, w, h, rules.zone, rules.needsFreshWater, rules.standsInForest);
+  let best = null;
+  let largest = 0;
+  for (const lot of lots) {
+    const tiles = bruteForceReach(town.map, claim, lot, w, h).size;
+    largest = Math.max(largest, tiles);
+    if (tiles < claim.min) continue;
+    const capped = Math.min(tiles, claim.max);
+    const across = lot.x + w / 2 - (town.map.centre.x + 0.5);
+    const down = lot.y + h / 2 - (town.map.centre.y + 0.5);
+    const distance = Math.sqrt(across * across + down * down);
+    if (!best || capped > best.tiles || (capped === best.tiles && distance < best.distance)) {
+      best = { x: lot.x, y: lot.y, tiles: capped, distance };
+    }
+  }
+  const fit = C.fitFor(town, kind);
+  check(fit.fits === (best !== null), `${name}: ${kind} fits is ${fit.fits}, but the brute force's best is ${JSON.stringify(best)}`);
+  if (fit.fits && best) {
+    check(fit.place.x === best.x && fit.place.y === best.y && fit.claimTiles === best.tiles,
+      `${name}: ${kind} placed at ${JSON.stringify(fit.place)} with ${fit.claimTiles} tiles, the brute force ${JSON.stringify(best)}`);
+    return;
+  }
+  const label = rules.label.toLowerCase();
+  if (!lots.length) {
+    check(new RegExp(`^A ${label} needs a ${w}×${h} yard of `).test(fit.text), `${name}: ${kind} says its yard's size: ${fit.text}`);
+    return;
+  }
+  check(fit.largest && fit.largest.tiles === largest, `${name}: ${kind}'s largest patch is ${fit.largest && fit.largest.tiles}, the brute force's ${largest}`);
+  check(fit.text.startsWith(`A ${label} needs ${claim.min} joined tiles of `), `${name}: ${kind} says how much land: ${fit.text}`);
+  if (largest > 0) {
+    check(fit.text.includes(`the largest patch has ${largest}`), `${name}: ${kind} says the largest patch: ${fit.text}`);
+  }
+}
+
+/**
  * Explanation test: the hatch flags a free zoned tile (not a road, not built on) exactly when no good lot of any kind
  * of its zone covers it, by the brute force.
  *
@@ -209,8 +314,17 @@ function checkHatchAgrees(name, town) {
   for (const zone in byZone) {
     for (const kind of byZone[zone]) {
       const rules = C.lotRules(kind);
+      const claim = C.claimRules(kind);
       const [w, h] = rules.footprint;
       for (const lot of bruteForceLots(town, w, h, rules.zone, rules.needsFreshWater, rules.standsInForest)) {
+        // a farm's or logging camp's yard counts only with enough land, and then all the land it reaches does too
+        if (claim) {
+          const reach = bruteForceReach(map, claim, lot, w, h);
+          if (reach.size < claim.min) continue;
+          for (const index of reach) {
+            covered[index] = 1;
+          }
+        }
         for (let y = lot.y; y < lot.y + h; y++) {
           for (let x = lot.x; x < lot.x + w; x++) {
             covered[y * map.width + x] = 1;
@@ -224,7 +338,7 @@ function checkHatchAgrees(name, town) {
   let wrong = 0;
   for (let index = 0; index < map.width * map.height; index++) {
     const free = map.zones[index] !== 0 && C.tileAt(town, index % map.width, Math.floor(index / map.width)) !== 'road' &&
-      map.buildingIds[index] === null;
+      map.buildingIds[index] === null && (!map.claims || map.claims[index] === null);
     const shouldFlag = free && !covered[index] ? 1 : 0;
     expected += shouldFlag;
     if (hatch.flags[index] !== shouldFlag) wrong++;
@@ -241,18 +355,23 @@ function checkHatchAgrees(name, town) {
  * @returns {void}
  */
 function checkSentences(towns) {
-  const forest = towns['forest under a zone'];
-  const farm = C.fitFor(forest, 'farm');
+  // woods zoned agricultural beside a road, and no clear land: a farm can't, a logging camp can (its yard in the woods)
+  const woods = smallTown({
+    size: [30, 30], roads: [[0, 14, 29, 14]], outside: [0, 14], forest: [[0, 0, 30, 14]],
+    zones: { agricultural: [[0, 0, 14, 14]] },
+  });
+  const farm = C.fitFor(woods, 'farm');
   check(!farm.fits && /Your agricultural zone is mostly forest; a farm needs clear land/.test(farm.text), `a farm on forest says so: ${farm.text}`);
-  const camp = C.fitFor(forest, 'logging');
-  check(camp.fits && camp.text === 'fits a logging camp', `a logging camp stands in forest: ${camp.text}`);
+  const camp = C.fitFor(woods, 'logging');
+  check(camp.fits && camp.text === `fits a logging camp (${camp.claimTiles} tiles)` && camp.claimTiles >= 48,
+    `a logging camp stands in forest: ${camp.text}`);
   let forestTiles = 0;
   for (let y = camp.place.y; y < camp.place.y + camp.place.h; y++) {
     for (let x = camp.place.x; x < camp.place.x + camp.place.w; x++) {
-      if (C.tileAt(forest, x, y) === 'forest') forestTiles++;
+      if (C.tileAt(woods, x, y) === 'forest') forestTiles++;
     }
   }
-  check(forestTiles > 0, 'the camp\'s lot is in the forest');
+  check(forestTiles > 0, 'the camp\'s yard is in the forest');
 
   const water = towns['land beside water'];
   const works = C.fitFor(water, 'water');

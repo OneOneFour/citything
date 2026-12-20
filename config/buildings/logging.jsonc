@@ -3,11 +3,16 @@
 {
   "label": "Logging camp",
   "rural": true,
-  "footprint": [12, 12],
-  // the zone a new one is built on: its whole lot must be zoned agricultural
+  // the building is a yard (stage 3g): a 3×3 lot beside a road, like any other building
+  "footprint": [3, 3],
+  // the zone a new one is built on: its whole yard must be zoned agricultural
   "zone": "agricultural",
-  // its lot may be forest as well as clear land (stage 3e: a camp works the woods; stage 3g gives it a claim of forest)
+  // its yard may stand in the woods as well as on clear land (so zoning the woods beside a road is enough)
   "standsInForest": true,
+  // the woods it works: it claims forest ("forest") of its zone joined to its yard, nearest first, at least
+  // minClaimTiles to open and at most maxClaimTiles; its output cap and crew cap are its file's × tiles claimed ÷
+  // maxClaimTiles (owner, 19 Dec 2026: 48 to 144 tiles)
+  "claims": "forest", "minClaimTiles": 48, "maxClaimTiles": 144,
   // what the building is worth, by the quality it makes ($; property tax and demolition are worked out from it)
   "value": {"poor": 3600, "standard": 6000, "good": 9000, "enhanced": 13200},
   "names": ["Logging Co.", "Pine Ridge Timber", "North Woods"],

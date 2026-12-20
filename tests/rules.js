@@ -510,8 +510,10 @@ function checkStockTarget() {
   }
   C.planCapacity(town, shop);
   shop.plan = Math.min(shop.capT, 20);
+  // its target is set at the input quality factor it buys with (better produce bought now goes further afterwards)
+  const factorWhenBuying = C.inputFactor(shop);
   C.buyInputs(town, shop);
-  const use = shop.plan * C.recipeOf(shop).inputs.produce / C.inputFactor(shop);
+  const use = shop.plan * C.recipeOf(shop).inputs.produce / factorWhenBuying;
   const held = C.goodTotal(shop.inputStock, 'produce');
   check(held >= use - 1e-6, `the shop should hold at least the round's use of produce (${use.toFixed(1)}), not ${held}`);
   const cap = C.storageCap(shop.profile, 'produce');

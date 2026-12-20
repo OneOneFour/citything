@@ -121,7 +121,8 @@ export function zoneAt(map, x, y) {
 
 /**
  * Paints one tile a zone (or clears it, with 'none'). Clearing a tile's zone takes up its wire, if it has one, and then
- * notes that the map's layout changed (as space.js layoutChanged does), so the power grids are worked out again.
+ * notes that the map's layout changed (as space.js layoutChanged does), so the power grids are worked out again. Any
+ * change of zone releases a farm's or logging camp's claim on the tile (claims.js; the farm re-spreads at its review).
  *
  * @param {TownMap} map - the town's map
  * @param {number} x - the tile's column
@@ -141,6 +142,11 @@ export function setZone(map, x, y, name) {
   map.zones[index] = code;
   if (code === ZONES.none && takeUpWire(map, x, y)) {
     map.layoutVersion = (map.layoutVersion || 0) + 1;
+  }
+  // repainting a claimed tile's zone releases it (stage 3g: a farm claims only its own zone)
+  if (map.claims && map.claims[index] !== null) {
+    map.claims[index] = null;
+    map.claimsVersion = (map.claimsVersion || 0) + 1;
   }
   return true;
 }

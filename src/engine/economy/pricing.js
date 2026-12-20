@@ -6,7 +6,7 @@ import { formatPrice, percent, sum } from '../core/util.js';
 import {
   BUSINESS_TYPES, GOODS, lineAdds, LOCAL_MATERIALS, RECIPES, SETTINGS, buildingUpkeep, canExport, inputYield,
   isExporter, isMaterial, isUtilityGood, ingredientsOf, productOf, materialOf, propertiesKey, qualityIndex,
-  qualityRecipe, recipeOf, satisfaction, selfOpeningQualities, staffSpeed, STARTING_WELLBEING,
+  qualityRecipe, recipeOf, satisfaction, scaledCaps, selfOpeningQualities, staffSpeed, STARTING_WELLBEING,
 } from '../core/config.js';
 import { SHOP_GOODS, STAPLE_GOODS } from './needs.js';
 import { exportPrice, importPrice } from './market.js';
@@ -17,6 +17,8 @@ import { moneyValueToday, mustMeetAmounts, planShopping, shopOptions } from './s
 import { propertyTaxPerDay } from './treasury.js';
 import { expectedWage, qualitiesOpenNow } from './business.js';
 import { chargeTownPrice, isTownOwned } from './town-water.js';
+import { claimRules } from '../world/claims.js';
+import { fitFor } from '../world/fit.js';
 
 // --- unit cost
 
@@ -311,23 +313,53 @@ export function expectedLineProfit(town, profile, quality) {
 }
 
 /**
- * What a would-be business of one kind would earn a round at this quality: each of its lines' expected profit
- * (expectedLineProfit), and their sum.
+ * The share of its most land a would-be farm or logging camp would claim (stage 3g): from the fit check (the yard and
+ * the claim it would get, kept through a building pass), or a whole claim where none fits yet (so the town can say
+ * what one would earn, and that land is what's missing). Undefined for a kind that claims no land.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} type - its entry in the business catalogue
+ * @returns {number|undefined} tiles it would claim ÷ maxClaimTiles
+ */
+export function wouldClaimShare(town, type) {
+  const rules = claimRules(type);
+  if (!rules) {
+    return undefined;
+  }
+  const fit = fitFor(town, type);
+  if (!fit.fits) {
+    return 1;
+  }
+  return Math.min(1, fit.claimTiles / rules.max);
+}
+
+/**
+ * What a would-be business of one kind would earn a day at this quality: each of its lines' expected profit
+ * (expectedLineProfit), and their sum. A farm's or logging camp's caps are scaled by the land it would claim.
  *
  * @param {Town} town - the simulation state
  * @param {string} type - its entry in the business catalogue, e.g. 'cafe'
  * @param {string|null} quality - the quality it would make
- * @returns {{type: string, quality: (string|null), profit: number, lines: Object<string, object>}} its profit a round in
- *   $, and each line's estimate (units, price, workers, profit) by line key
+ * @param {number} [claimShare] - for a farm or logging camp, the share of its most land it would claim (worked out by
+ *   wouldClaimShare if not given)
+ * @returns {{type: string, quality: (string|null), profit: number, lines: Object<string, object>,
+ *   claimShare: (number|undefined)}} its profit a day in $, each line's estimate (units, price, workers, profit) by line
+ *   key, and the claim share it was worked out for
  */
-export function expectedProfit(town, type, quality) {
+export function expectedProfit(town, type, quality, claimShare) {
+  const share = claimShare ?? wouldClaimShare(town, type);
   const lines = {};
   let profit = 0;
   for (const lineSetup of BUSINESS_TYPES[type].lines) {
-    lines[lineSetup.key] = expectedLineProfit(town, lineSetup, quality);
+    let profile = lineSetup;
+    if (share !== undefined) {
+      const caps = scaledCaps(lineSetup, share);
+      profile = { ...lineSetup, maxOutput: caps.maxOutput, maxCrew: caps.maxCrew };
+    }
+    lines[lineSetup.key] = expectedLineProfit(town, profile, quality);
     profit += lines[lineSetup.key].profit;
   }
-  return { type, quality, profit, lines };
+  return { type, quality, profit, lines, claimShare: share };
 }
 
 // how many households a would-be shop's demand is worked out from: a sample spread evenly over the town, scaled up, so

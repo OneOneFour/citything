@@ -6,8 +6,8 @@
 
 import { formatPrice, percent } from '../core/util.js';
 import {
-  BUSINESS_TYPES, GOODS, RECIPES, ROLES, SETTINGS, canExport, educationOf, isExporter, isUtilityGood, maxWorkersOf,
-  productOf, qualityLabel,
+  BUSINESS_TYPES, GOODS, RECIPES, ROLES, SETTINGS, canExport, educationOf, isExporter, isUtilityGood, maxOutputOf,
+  maxWorkersOf, productOf, qualityLabel, scaledCaps,
   recipeOf, selfOpeningQualities, typeMakesLabel, typeProducts, typeQualities, UTILITIES,
 } from '../core/config.js';
 import { exportPrice } from './market.js';
@@ -22,7 +22,8 @@ import { NEED_BY_KEY, SHOP_NEEDS, countsInWords, goodsCountedBy, needPhrase } fr
 import { developerRoom, isEarlyGame, recordWant } from './developers.js';
 import { bestQuality, expectedLineProfit, expectedProfit } from './pricing.js';
 import { clearLot, graphPosition, placeBuilding } from '../world/space.js';
-import { fitFor } from '../world/fit.js';
+import { endFitCache, fitFor, startFitCache } from '../world/fit.js';
+import { claimRules, spreadClaim } from '../world/claims.js';
 import { goodsHeld, listByQuality } from './inventory.js';
 import { removeFreightRows } from './trip-table.js';
 import { wealth } from '../core/queries.js';
@@ -205,7 +206,7 @@ export function affordableWage(town, line, workerCount) {
   const nonLabourCost = cost.total - (cost.parts.labour || 0);
   const perWorker = (line.eff || line.speed || 1) / recipe.labour;
   const workers = workerCount || Math.max(1, line.wanted, staffOf(town, line).length);
-  const canMake = Math.min(line.profile.maxOutput, workers * perWorker);
+  const canMake = Math.min(maxOutputOf(line), workers * perWorker);
   let sells;
   let price = line.price;
   // an exporter sells all it makes at the gateway; a power plant or water works sells to the town first, at the town's
@@ -328,6 +329,7 @@ export function decideStaff(town, line) {
     return;
   }
   const staff = staffOf(town, line);
+  considerShrinkingToCap(town, line, staff);
   considerHiring(town, line, staff);
   // a line with nobody wants one worker; a new business keeps its opening crew through its first day, while it comes
   const newlyOpened = (line.business.age || 0) <= checkInsPerDay();
@@ -336,6 +338,33 @@ export function decideStaff(town, line) {
   }
   considerMakingLess(town, line, staff);
   considerLayoff(town, line, staff);
+}
+
+/**
+ * A farm or logging camp whose claimed land shrank (a road across its fields, its zone painted away) below what its
+ * staff need: its crew cap falls with the land (config.js scaledCaps), and the staff above it are let go at once, the
+ * most recently listed first.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the production line deciding
+ * @param {Array<Person>} staff - its staff now; those let go are removed from the end
+ * @returns {void}
+ */
+function considerShrinkingToCap(town, line, staff) {
+  if (line.claimShare === undefined) {
+    return;
+  }
+  const cap = maxWorkersOf(line);
+  if (line.wanted > cap) {
+    line.wanted = cap;
+  }
+  while (staff.length > cap) {
+    const worker = letLastWorkerGo(town, line, staff);
+    line.wanted = Math.min(cap, staff.length);
+    const tiles = (line.business.claim || []).length;
+    decide(town, line, `Let ${worker.name} go: its land shrank to ${tiles} tiles, work for ${cap}`);
+    decide(town, householdOf(town, worker), `${worker.name} was let go by ${line.name}: its land shrank`);
+  }
 }
 
 /**
@@ -668,8 +697,9 @@ export function overchargeText(town, line) {
 // --- closed businesses (the town's review looks after them: they are no longer in the queue)
 
 /**
- * A closed business, at each check-in: a closed logging camp can be reopened by outside money once timber prices
- * recover; any other closed business is gone after goneAfterDays, its lot free for a new building.
+ * A closed business, at each check-in: it is gone after goneAfterDays, its lot free for a new building (a farm or
+ * logging camp keeps its claimed land until then: clearLot releases it). (Before stage 3g an outside company could
+ * reopen a closed logging camp; owner, 19 Dec 2026: no longer.)
  *
  * @param {Town} town - the simulation state
  * @param {Business} business - the closed business
@@ -677,30 +707,7 @@ export function overchargeText(town, line) {
  */
 export function closedBusinessRound(town, business) {
   business.closedRounds = (business.closedRounds || 0) + 1;
-  const reopen = SETTINGS.world.loggingReopen;
-  const logging = business.type === 'logging';
-  if (
-    logging &&
-    business.closedRounds > checkInsInDays(reopen.afterClosedDays) &&
-    town.world.idx.timber > reopen.timberIndexAbove &&
-    town.rng() < chanceThisCheckIn(reopen.chancePerDay)
-  ) {
-    business.open = true;
-    business.closedRounds = 0;
-    business.age = 0;
-    business.profitEMA = 0;
-    for (const line of business.lines) {
-      line.profitEMA = 0;
-      line.wanted = reopen.workers;
-      line.paused = false;
-    }
-    business.owner = 'world';
-    pay(town, 'world', business.id, reopen.investment, 'investment');
-    decide(town, business, 'Reopened by an outside company: timber prices have recovered');
-    log(town, 'Timber prices have recovered, and an outside company reopens the logging operation.', 'good');
-    return;
-  }
-  if (!logging && business.closedRounds > checkInsInDays(SETTINGS.closing.goneAfterDays)) {
+  if (business.closedRounds > checkInsInDays(SETTINGS.closing.goneAfterDays)) {
     settleLeftoverCash(town, business);
     business.gone = true;
     clearLot(town, business);
@@ -798,6 +805,22 @@ export function openNewBusinesses(town) {
     return;
   }
 
+  // the fit check's answers are kept through the pass, until something is built (fit.js)
+  startFitCache();
+  try {
+    openWhereWanted(town);
+  } finally {
+    endFitCache();
+  }
+}
+
+/**
+ * The entry rules, in order (see the top of this section), once someone could work at a new business.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {void}
+ */
+function openWhereWanted(town) {
   // must-meet needs nobody sells anything for (as it was before any opened in this pass)
   const unsoldNeeds = MUST_MEET_SHOP_NEEDS.filter(need => !need.goods.some(good => linesMaking(town, good).length));
   const unsoldGoods = unsoldNeeds.flatMap(need => need.goods);
@@ -936,7 +959,7 @@ export function crewOf(estimate) {
 /**
  * The staff one line of a would-be business expects to need. A line selling in town: what its expected sales need. An
  * exporter (it sells everything it makes at the gateway) whose one worker would make a profit: enough to reach its
- * output cap, within its crew cap.
+ * output cap, within its crew cap (both scaled by the land a farm or logging camp would claim).
  *
  * @param {object} estimate - an expectedProfit result
  * @param {object} lineSetup - the line's set-up in the business catalogue
@@ -946,10 +969,12 @@ export function lineCrew(estimate, lineSetup) {
   const lineEstimate = estimate.lines[lineSetup.key];
   const product = RECIPES[lineSetup.recipe].makes;
   const exporter = canExport(product, estimate.quality) && !isUtilityGood(product);
+  // a farm's or logging camp's caps follow the land it would claim (stage 3g)
+  const caps = scaledCaps(lineSetup, estimate.claimShare);
   if (exporter && lineEstimate.profit > 0 && lineEstimate.units > 0) {
-    return Math.max(1, Math.min(lineSetup.maxCrew, Math.ceil(lineSetup.maxOutput / lineEstimate.units - 1e-9)));
+    return Math.max(1, Math.min(caps.maxCrew, Math.ceil(caps.maxOutput / lineEstimate.units - 1e-9)));
   }
-  return Math.max(1, Math.min(lineSetup.maxCrew, lineEstimate.workers || 1));
+  return Math.max(1, Math.min(caps.maxCrew, lineEstimate.workers || 1));
 }
 
 /**
@@ -1073,7 +1098,7 @@ function openMoreUtilities(town, type) {
     const firstDay = (line.business.days || 0) < checkInsPerDay();
     const roomForStaff = staffCount(town, line) < maxWorkersOf(line);
     if (firstDay || roomForStaff) {
-      capacity += line.profile.maxOutput;
+      capacity += maxOutputOf(line);
     } else {
       capacity += line.capDay || 0;
     }
@@ -1247,6 +1272,10 @@ export function openBusiness(town, type, why, quality) {
     x: place.x, y: place.y, cash: 0, wanted: 1, quality: estimate.quality,
   });
   placeBuilding(town, business, spot.x, spot.y);
+  // a farm or logging camp claims its land at once (stage 3g: claims.js), which sets its caps
+  if (claimRules(type)) {
+    spreadClaim(town, business);
+  }
   for (const line of business.lines) {
     setFirstOffer(town, line);   // it starts low: below the lowest wage paid in town at its education level
     line.price = openingPrice(town, line);

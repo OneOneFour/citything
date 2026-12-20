@@ -18,7 +18,8 @@
 //   - objects shared within the state (a purchase listed in two places, a node in town.nodes and town.byId). Saved once
 //     with an id ($id) and elsewhere as {"$ref": id}, so they are still one object after loading.
 //   - the map's tile and zone layers are Uint8Arrays: saved as lists of numbers. Its road graph and routes are caches,
-//     not enumerable, so not saved; they are rebuilt when first asked for.
+//     not enumerable, so not saved; they are rebuilt when first asked for. Its claim layer (stage 3g: who claims each
+//     tile) isn't saved either: it is rebuilt from each farm's and logging camp's own list of tiles (business.claim).
 //   - figures cached for the round (town.roundCache, the median wage) are a Map: saved as {"$map": [[key, value], ...]}
 //     (and a Set as {"$set": [...]}), so a town saved part-way through a round uses the same figures after loading.
 //   - the outside world's cash is Infinity, which JSON can't write: saved as {"$num": "Infinity"}. An undefined field is
@@ -31,9 +32,10 @@ import { ENTITY_CLASSES, ProductionLine } from './core/entities.js';
 import { TownIndex } from './core/town-index.js';
 import { NEEDS } from './economy/needs.js';
 import { attachTownFunctions } from './town.js';
+import { rebuildClaimLayer } from './world/claims.js';
 
 /** The save format. Raise it whenever a town's state gains or changes a field (2: stage 3b, the price history and the settlers; 3: stage 3c, the grid and transformers; 4: stage 3d, pylons, each grid's shares, the counts of asks, and the town water works and its price; 5: stage 3e, what each line was asked for and the fit check's wants; 6: stage 3f, the wires left in the ground (map.wires), each line's recent steps, inputs running short and time lost to commutes, each grid's last 6 hours, and who was on a supplied grid). */
-export const SAVE_FORMAT = 6;
+export const SAVE_FORMAT = 7;
 
 // fields of a town that aren't data: rebuilt on load (attachTownFunctions, and the index from its own saved lists)
 const NOT_SAVED = ['rng', 'add', 'newName', 'travelEstimate', 'index'];
@@ -367,5 +369,6 @@ export function loadTown(text) {
     }
   }
   attachTownFunctions(town);
+  rebuildClaimLayer(town);
   return town;
 }

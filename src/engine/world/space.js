@@ -6,6 +6,7 @@
 import { BUSINESS_TYPES, CIVIC_TYPES, HOME_TYPES } from '../core/config.js';
 import { businesses, cachedQuery, residences } from '../core/queries.js';
 import { addWireLayer, addZoneLayer, paintZone, takeUpWire, wholeLotInZone, wireLot, zoneCode } from './zones.js';
+import { addClaimLayer, claimAt, releaseClaim, releaseClaimTile } from './claims.js';
 
 /**
  * The town's map, made by createMap() from the town's "map" in town.jsonc.
@@ -20,6 +21,9 @@ import { addWireLayer, addZoneLayer, paintZone, takeUpWire, wholeLotInZone, wire
  * @property {Array<string|null>} buildingIds - the id of the building covering each tile (null for none), in the same
  *   order as tiles: the lookup grid behind buildingAt()
  * @property {number} roadsVersion - goes up by one whenever a road is laid or removed
+ * @property {Array<string|null>} claims - the id of the farm or logging camp claiming each tile (null for none), in
+ *   the same order (claims.js; not saved: rebuilt from the businesses' lists)
+ * @property {number} claimsVersion - goes up by one whenever a claim changes
  */
 
 /**
@@ -248,7 +252,7 @@ export function countRoadTiles(map) {
 
 /**
  * Lays a road on a tile (see addRoadProblem) and has the road graph rebuilt around it. A wire left in the ground there is
- * taken up (zones.js).
+ * taken up (zones.js), and a farm's or logging camp's claim on it released (claims.js).
  *
  * @param {Town} town - the simulation state
  * @param {number} x - the tile's column
@@ -265,6 +269,8 @@ export function buildRoad(town, x, y) {
   if (takeUpWire(town.map, x, y)) {
     layoutChanged(town.map);
   }
+  // a road across a farm's fields takes the tile; the rest is re-spread at the farm's next review (claims.js)
+  releaseClaimTile(town.map, x, y);
   roadsChanged(town.map, [{ x, y }]);
 }
 
@@ -316,9 +322,11 @@ export function createMap(mapConfig, where) {
     pylons: new Uint8Array(width * height),
     roadsVersion: 0,
     layoutVersion: 0,
+    claimsVersion: 0,
   };
   addZoneLayer(map);
   addWireLayer(map);
+  addClaimLayer(map);
   for (const rectangle of mapConfig.water || []) {
     paintRectangle(map, rectangle, TILES.water, `${where}, map water`);
   }
@@ -444,7 +452,8 @@ export function touchesFreshWater(map, left, top, w, h) {
 
 /**
  * Why a building of a footprint can't stand with its top-left tile at a position, or null if it can: every tile must
- * be on the map, land (or forest, for a kind that stands in forest: a logging camp), free of other buildings and (when
+ * be on the map, land (or forest, for a kind that stands in forest: a logging camp), free of other buildings and of
+ * land a farm or logging camp claims (stage 3g), and (when
  * a zone is given) in that zone, a road must touch its edge, and (when it needs fresh water: a water works) the river
  * or a lake must touch it too. (fit.js answers the same for every place on the map at once.)
  *
@@ -474,6 +483,11 @@ export function lotProblem(town, left, top, footprint, zone, needsFreshWater, st
         const other = town.byId[map.buildingIds[index]];
         const otherName = other ? other.name : 'something drafted';
         return `its ${w}×${h} lot overlaps ${otherName} at [${x}, ${y}]`;
+      }
+      const claimedBy = claimAt(map, index);
+      if (claimedBy !== null) {
+        const owner = town.byId ? town.byId[claimedBy] : null;
+        return `its ${w}×${h} lot overlaps ${owner ? owner.name : 'a farm'}'s land at [${x}, ${y}]`;
       }
     }
   }
@@ -520,7 +534,7 @@ export function placeBuilding(town, node, left, top) {
 /**
  * Frees a building's lot in the lookup grid, for a business that has gone for good or a building demolished. It keeps
  * node.lot, for the record. The wires stay: the lot is marked in map.wires (zones.js wireLot), so it keeps carrying power
- * cover while its tiles are zoned.
+ * cover while its tiles are zoned. A farm's or logging camp's claimed land is released (it carried no wires).
  *
  * @param {Town} town - the simulation state
  * @param {Business|Home} node - the building
@@ -539,8 +553,11 @@ export function clearLot(town, node) {
       }
     }
   }
-  // the wires stay in the ground: the lot carries power cover while it is still zoned (stage 3f)
+  // the wires stay in the ground: the lot carries power cover while it is still zoned (stage 3f); claimed land
+  // around a yard never carried wires, so only the yard keeps them
   wireLot(town.map, lot);
+  // a farm's or logging camp's claim goes with it (claims.js)
+  releaseClaim(town, node);
   layoutChanged(town.map);
 }
 

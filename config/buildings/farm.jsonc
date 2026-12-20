@@ -3,9 +3,14 @@
 {
   "label": "Farm",
   "rural": true,
-  "footprint": [12, 12],
-  // the zone a new one is built on: its whole lot must be zoned agricultural
+  // the building is a yard (stage 3g): a 3×3 lot beside a road, like any other building
+  "footprint": [3, 3],
+  // the zone a new one is built on: its whole yard must be zoned agricultural
   "zone": "agricultural",
+  // its fields: it claims free clear land ("land") of its zone joined to its yard, nearest first, at least minClaimTiles
+  // to open and at most maxClaimTiles; its output cap and crew cap are its file's × tiles claimed ÷ maxClaimTiles
+  // (owner, 19 Dec 2026: 48 to 144 tiles)
+  "claims": "land", "minClaimTiles": 48, "maxClaimTiles": 144,
   // what the building is worth, by the quality it makes ($; property tax and demolition are worked out from it)
   "value": {"poor": 4800, "standard": 8000, "good": 12000, "enhanced": 17600},
   "names": ["Hill Farm", "River Farm", "Orchard", "Market garden"],

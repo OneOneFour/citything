@@ -118,7 +118,8 @@ function checkWideMap() {
   description.map.roads = description.map.roads.concat([[128, 60, 250, 60], [200, 61, 200, 80]]);
   description.map.outside = [255, 60];
   description.map.roads[0] = [28, 60, 255, 60];
-  description.map.zones = { residential: [[201, 61, 6, 6]] };
+  // only this residential zone; the farms' and logging camp's land stays theirs (stage 3g)
+  description.map.zones = { residential: [[201, 61, 6, 6]], agricultural: description.map.zones.agricultural };
   const town = C.createTown(5, description);
   check(town.map.zones.length === 256 * 128, 'the zone layer covers a 256×128 map');
   const spot = C.findLot(town, C.HOME_TYPES.house.footprint, 'residential');

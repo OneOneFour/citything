@@ -15,6 +15,12 @@
 // camps opened deep in the woods and closed two days later). The sentence then says to lay pylons, and Show me frames
 // the lot. Before the town has any power, nothing is held back for it (the town's reasons say to build a transformer).
 //
+// FARMS AND LOGGING CAMPS (stage 3g) are a 3×3 yard plus land they claim (claims.js). For them a place fits when the
+// yard fits there (as any lot) and at least minClaimTiles claimable tiles are joined to it; of those places the one
+// with the largest claim (up to maxClaimTiles) wins, then the one nearest the centre. "Largest" is then the largest
+// such patch in tiles, and the hatch marks tiles of their zone no such patch reaches. Claimed tiles count as taken for
+// every other building.
+//
 // How it is fast: one pass over the map builds running totals (a 2D running total of blocked tiles, and running totals
 // of road and of water tiles along each row and each column). Then "is this w×h block clear, and does an edge touch a
 // road (and water)?" takes a handful of lookups for any block, so every place on the map can be tried.
@@ -25,6 +31,30 @@ import { TILES } from './space.js';
 import { ZONE_LABELS, zoneCode } from './zones.js';
 import { coverTiles, gridMap, gridOfPlace } from './coverage.js';
 import { transformers } from '../economy/grid.js';
+import { claimAt, claimPatches, claimRules, yardReach } from './claims.js';
+
+// the fit check's answers for the town's own map, by kind, while a building pass runs (startFitCache): each kind is
+// worked out once a pass (claims make a farm's the dearest), and forgotten when anything is built
+let fitCache = null;
+
+/**
+ * Starts keeping fitFor's answers for the town's own map (a building pass: business.js openNewBusinesses). Every
+ * building placed, and every claim changed, forgets them (by the map's versions).
+ *
+ * @returns {void}
+ */
+export function startFitCache() {
+  fitCache = new Map();
+}
+
+/**
+ * Stops keeping fitFor's answers.
+ *
+ * @returns {void}
+ */
+export function endFitCache() {
+  fitCache = null;
+}
 
 /**
  * Whether a recipe uses power, at any of its qualities.
@@ -156,7 +186,8 @@ export function kindsByZone() {
 /**
  * The running totals for one zone and one kind of tile rule, from one pass over the map.
  *   blocked: a 2D running total, (width + 1) × (height + 1): blocked[(y) * (width + 1) + x] counts the blocked tiles
- *     above and to the left of (x, y). A tile is blocked when it is in the wrong zone, not buildable, or built on.
+ *     above and to the left of (x, y). A tile is blocked when it is in the wrong zone, not buildable, built on, or
+ *     claimed by a farm or logging camp.
  *   roadAlongRow / roadAlongColumn: running totals of road tiles along each row (width + 1 a row) and down each column
  *     (height + 1 a column); waterAlongRow / waterAlongColumn the same for water tiles.
  *
@@ -185,7 +216,7 @@ export function runningTotals(map, zone, standsInForest) {
       const tile = map.tiles[index];
       const buildable = tile === TILES.land || (standsInForest && tile === TILES.forest);
       const wrongZone = zoneWanted !== null && map.zones[index] !== zoneWanted;
-      if (!buildable || wrongZone || map.buildingIds[index] !== null) {
+      if (!buildable || wrongZone || map.buildingIds[index] !== null || claimAt(map, index) !== null) {
         blockedInRow++;
       }
       blocked[(y + 1) * stride + (x + 1)] = blocked[y * stride + (x + 1)] + blockedInRow;
@@ -400,16 +431,49 @@ function zoneHasTiles(map, zone) {
  *     1×1" (or "none is zoned yet", "all of yours is built on or can't be built on", "none of yours with a road is
  *     beside the river or a lake", "none of yours has a road beside it"), and when the zone is mostly forest, "Your
  *     agricultural zone is mostly forest; a farm needs clear land".
+ * A farm or logging camp answers in claims (claimFitFor): fits = a yard spot with at least minClaimTiles claimable
+ * tiles joined to it, claimTiles = what it would claim there; largest = the largest such patch in tiles.
+ * While a building pass runs (startFitCache), the answer for the town's own map is kept until something is built.
  *
  * @param {Town} town - the simulation state
  * @param {string} kind - a business or home type, e.g. 'grocery'
  * @param {object} [map] - a view of the map to ask about instead of the town's (the zone tool's ghost: the zones as
  *   they would be after painting); the town's map if not given
  * @returns {{fits: boolean, place: ({x: number, y: number, w: number, h: number}|null), largest: (object|null),
- *   text: string, unpowered: (boolean|undefined)}} the answer (unpowered: a lot fits, but no powered grid reaches it)
+ *   text: string, unpowered: (boolean|undefined), claimTiles: (number|undefined), patch: (object|undefined)}} the
+ *   answer (unpowered: a lot fits, but no powered grid reaches it; claimTiles: the tiles a farm or logging camp would
+ *   claim; patch: the box round its land, for Show me)
  */
 export function fitFor(town, kind, map) {
   const view = map || town.map;
+  let cacheKey = null;
+  if (!map && fitCache) {
+    cacheKey = `${kind}|${view.layoutVersion || 0}|${view.claimsVersion || 0}|${view.roadsVersion || 0}`;
+    if (fitCache.has(cacheKey)) {
+      return fitCache.get(cacheKey);
+    }
+  }
+  let answer;
+  if (claimRules(kind)) {
+    answer = claimFitFor(town, kind, view);
+  } else {
+    answer = lotFitFor(town, kind, view);
+  }
+  if (cacheKey) {
+    fitCache.set(cacheKey, answer);
+  }
+  return answer;
+}
+
+/**
+ * fitFor for a kind that stands on a lot alone (everything but farms and logging camps).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} kind - a business or home type
+ * @param {object} view - the map to ask about
+ * @returns {object} the answer (see fitFor)
+ */
+function lotFitFor(town, kind, view) {
   const rules = lotRules(kind);
   const [w, h] = rules.footprint;
   const totals = runningTotals(view, rules.zone, rules.standsInForest);
@@ -430,13 +494,30 @@ export function fitFor(town, kind, map) {
       text: `A ${name} would fit, but no power reaches the land: lay pylons to it from a powered grid (Build)`,
     };
   }
-  const largest = largestFittingSquare(view, totals, Math.max(w, h), rules.needsFreshWater);
   const zoneName = rules.zone ? ZONE_LABELS[rules.zone].toLowerCase() : 'free';
   let beside = 'beside a road';
   if (rules.needsFreshWater) {
     beside = 'beside a road and the river or a lake';
   }
-  let text = `A ${name} needs ${w}×${h} of ${zoneName} land ${beside}`;
+  return noLotAnswer(view, rules, totals, `A ${name} needs ${w}×${h} of ${zoneName} land ${beside}`);
+}
+
+/**
+ * The answer when no lot of a kind fits at all: the lead sentence, then why (none zoned, the largest square, all built
+ * on, no water, no road), and a word when its zone is mostly forest.
+ *
+ * @param {object} view - the map
+ * @param {object} rules - the kind's lot rules (lotRules)
+ * @param {object} totals - the running totals for its zone
+ * @param {string} lead - the sentence's start ("A grocery needs 3×3 of commercial land beside a road")
+ * @returns {{fits: boolean, place: (object|null), largest: (object|null), text: string}} the answer
+ */
+function noLotAnswer(view, rules, totals, lead) {
+  const [w, h] = rules.footprint;
+  const name = rules.label.toLowerCase();
+  const largest = largestFittingSquare(view, totals, Math.max(w, h), rules.needsFreshWater);
+  const zoneName = rules.zone ? ZONE_LABELS[rules.zone].toLowerCase() : 'free';
+  let text = lead;
   const counts = rules.zone ? freeZoneTiles(view, rules.zone) : { land: 0, forest: 0, water: 0 };
   const buildable = counts.land + (rules.standsInForest ? counts.forest : 0);
   if (rules.zone && !zoneHasTiles(view, rules.zone)) {
@@ -461,8 +542,117 @@ export function fitFor(town, kind, map) {
 }
 
 /**
- * The zoned tiles no new building could use: a free zoned tile (not a road, not under a building) is flagged when no
- * good lot of any kind of building of its zone covers it. For each kind, every good lot's tiles are marked through a 2D
+ * The box round a yard and the patches of land it would claim, for Show me.
+ *
+ * @param {object} patches - from claimPatches
+ * @param {Array<number>} found - the patches it reaches
+ * @param {number} left - the yard's left column
+ * @param {number} top - its top row
+ * @param {number} w - tiles across
+ * @param {number} h - tiles down
+ * @returns {{x: number, y: number, w: number, h: number}} the box
+ */
+function patchBox(patches, found, left, top, w, h) {
+  let x0 = left;
+  let y0 = top;
+  let x1 = left + w - 1;
+  let y1 = top + h - 1;
+  for (const patch of found) {
+    const box = patches.boxes[patch];
+    x0 = Math.min(x0, box.x0);
+    y0 = Math.min(y0, box.y0);
+    x1 = Math.max(x1, box.x1);
+    y1 = Math.max(y1, box.y1);
+  }
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
+/**
+ * fitFor for a farm or logging camp (stage 3g): every place its yard could stand is tried, with the land it would claim
+ * there (claims.js yardReach). It fits where the claim would be at least minClaimTiles (and, once the town has power,
+ * a powered grid reaches the yard); the largest claim (up to maxClaimTiles) wins, then the place nearest the centre.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} kind - 'farm' or 'logging'
+ * @param {object} view - the map to ask about
+ * @returns {object} the answer (see fitFor)
+ */
+function claimFitFor(town, kind, view) {
+  const rules = lotRules(kind);
+  const claim = claimRules(kind);
+  const [w, h] = rules.footprint;
+  const name = rules.label.toLowerCase();
+  const zoneName = ZONE_LABELS[rules.zone].toLowerCase();
+  let landWords = `clear ${zoneName} land`;
+  if (claim.tileName === 'forest') {
+    landWords = `${zoneName} forest`;
+  }
+  const totals = runningTotals(view, rules.zone, rules.standsInForest);
+  const patches = claimPatches(view, claim);
+  const power = rules.needsPower ? poweredReach(town) : null;
+  const centreX = view.centre.x + 0.5;
+  const centreY = view.centre.y + 0.5;
+  let best = null;
+  let largest = null;
+  let unpowered = null;
+  let anyYard = false;
+  for (let y = 0; y + h <= view.height; y++) {
+    for (let x = 0; x + w <= view.width; x++) {
+      if (!blockFits(totals, x, y, w, h, rules.needsFreshWater)) continue;
+      anyYard = true;
+      const reach = yardReach(view, patches, x, y, w, h);
+      if (!largest || reach.tiles > largest.tiles) {
+        largest = { tiles: reach.tiles, x, y, patches: reach.patches };
+      }
+      if (reach.tiles < claim.min) continue;
+      if (power && !powerReaches(view, power, x, y, w, h)) {
+        if (!unpowered) unpowered = { x, y };
+        continue;
+      }
+      const tiles = Math.min(reach.tiles, claim.max);
+      const across = x + w / 2 - centreX;
+      const down = y + h / 2 - centreY;
+      const distance = Math.sqrt(across * across + down * down);
+      if (!best || tiles > best.tiles || (tiles === best.tiles && distance < best.distance)) {
+        best = { tiles, x, y, distance, patches: reach.patches };
+      }
+    }
+  }
+  if (best) {
+    return {
+      fits: true, place: { x: best.x, y: best.y, w, h }, largest: null, claimTiles: best.tiles,
+      patch: patchBox(patches, best.patches, best.x, best.y, w, h), text: `fits a ${name} (${best.tiles} tiles)`,
+    };
+  }
+  if (unpowered) {
+    return {
+      fits: false, place: { x: unpowered.x, y: unpowered.y, w, h }, largest: null, unpowered: true,
+      text: `A ${name} would fit, but no power reaches the land: lay pylons to it from a powered grid (Build)`,
+    };
+  }
+  if (!anyYard) {
+    const lead = `A ${name} needs a ${w}×${h} yard of ${zoneName} land beside a road, with ${claim.min} joined tiles ` +
+      `of ${landWords} beside it`;
+    return noLotAnswer(view, rules, totals, lead);
+  }
+  let text = `A ${name} needs ${claim.min} joined tiles of ${landWords} beside its yard; `;
+  if (largest.tiles > 0) {
+    text += `the largest patch has ${largest.tiles}`;
+  } else {
+    text += `none is beside a place its ${w}×${h} yard could stand (by a road)`;
+  }
+  const counts = freeZoneTiles(view, rules.zone);
+  if (claim.tileName === 'land' && counts.forest > counts.land) {
+    text += `. Your ${zoneName} zone is mostly forest; a ${name} needs clear land`;
+  }
+  const box = patchBox(patches, largest.patches, largest.x, largest.y, w, h);
+  return { fits: false, place: box, largest: { tiles: largest.tiles, x: largest.x, y: largest.y }, patch: box, text };
+}
+
+/**
+ * The zoned tiles no new building could use: a free zoned tile (not a road, not under a building, not claimed) is
+ * flagged when no good lot of any kind of building of its zone covers it (for a farm or logging camp: no yard, and no
+ * patch of land a yard with enough land would claim). For each kind, every good lot's tiles are marked through a 2D
  * running total of the lots' corners, so the whole map takes one pass a kind.
  *
  * @param {object} map - the map (or a view of it)
@@ -475,13 +665,19 @@ export function unusableZonedTiles(map) {
   const byZone = kindsByZone();
   for (const zone in byZone) {
     for (const kind of byZone[zone]) {
-      markUsable(map, lotRules(kind), usable);
+      if (claimRules(kind)) {
+        markClaimUsable(map, lotRules(kind), claimRules(kind), usable);
+      } else {
+        markUsable(map, lotRules(kind), usable);
+      }
     }
   }
   const flags = new Uint8Array(width * height);
   let count = 0;
   for (let index = 0; index < width * height; index++) {
     if (map.zones[index] === 0 || map.tiles[index] === TILES.road || map.buildingIds[index] !== null) continue;
+    // land a farm or logging camp works is in use, not unusable
+    if (claimAt(map, index) !== null) continue;
     if (!usable[index]) {
       flags[index] = 1;
       count++;
@@ -527,6 +723,46 @@ function markUsable(map, rules, usable) {
       if (covered[(y + 1) * stride + (x + 1)] > 0) {
         usable[y * width + x] = 1;
       }
+    }
+  }
+}
+
+/**
+ * Marks every tile a new farm or logging camp could use (stage 3g): the yards of every place a yard fits with at least
+ * minClaimTiles joined to it, and every tile of the patches such yards would claim.
+ *
+ * @param {object} map - the map
+ * @param {object} rules - the kind's lot rules (lotRules)
+ * @param {object} claim - its claim rules (claims.js claimRules)
+ * @param {Uint8Array} usable - one flag a tile; set to 1 where it could be used
+ * @returns {void}
+ */
+function markClaimUsable(map, rules, claim, usable) {
+  const width = map.width;
+  const height = map.height;
+  const [w, h] = rules.footprint;
+  const totals = runningTotals(map, rules.zone, rules.standsInForest);
+  const patches = claimPatches(map, claim);
+  const reachedPatches = new Set();
+  for (let y = 0; y + h <= height; y++) {
+    for (let x = 0; x + w <= width; x++) {
+      if (!blockFits(totals, x, y, w, h, rules.needsFreshWater)) continue;
+      const reach = yardReach(map, patches, x, y, w, h);
+      if (reach.tiles < claim.min) continue;
+      for (let yardY = y; yardY < y + h; yardY++) {
+        for (let yardX = x; yardX < x + w; yardX++) {
+          usable[yardY * width + yardX] = 1;
+        }
+      }
+      for (const patch of reach.patches) {
+        reachedPatches.add(patch);
+      }
+    }
+  }
+  if (!reachedPatches.size) return;
+  for (let index = 0; index < width * height; index++) {
+    if (reachedPatches.has(patches.patchOf[index])) {
+      usable[index] = 1;
     }
   }
 }

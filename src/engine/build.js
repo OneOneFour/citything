@@ -69,7 +69,7 @@ export function estimateItem(town, item, transformersBefore) {
  * @param {{items: Array<object>}} draft - the draft
  * @returns {object} the bill: {rows: [{kind, label, count, cost}], total, upkeepBefore, upkeepAfter, fundNow,
  *   fundAfter, problems (one per item, null for none), problemCount, consequences: {cutOff, demolished (names),
- *   households, jobs, zonedWithoutRoad}, canCommit, whyNot}
+ *   households, jobs, zonedWithoutRoad, claimsCut: [{id, name, tiles, claimed, outputDrop, text}]}, canCommit, whyNot}
  */
 export function estimateDraft(town, draft) {
   const checked = checkDraft(town, draft);
@@ -116,6 +116,15 @@ export function estimateDraft(town, draft) {
     households,
     jobs,
     zonedWithoutRoad: checked.consequences.zonedWithoutRoad,
+    // farms' and logging camps' land its roads would cut (stage 3g): "cuts 12 tiles from Hill Farm (output −8%)"
+    claimsCut: checked.consequences.claimsCut.map(function (cut) {
+      const business = town.byId[cut.id];
+      const outputDrop = cut.tiles / Math.max(1, cut.claimed);
+      return {
+        id: cut.id, name: business.name, tiles: cut.tiles, claimed: cut.claimed, outputDrop,
+        text: `cuts ${cut.tiles} ${cut.tiles === 1 ? 'tile' : 'tiles'} from ${business.name} (output −${Math.round(outputDrop * 100)}%)`,
+      };
+    }),
   };
 
   let whyNot = null;

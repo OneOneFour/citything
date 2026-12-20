@@ -3,13 +3,14 @@
 //
 // Its map is sized to fit: a street grid (a road across every 5 rows and down every 7 columns) whose blocks of land hold
 // the businesses and blocks of flats, two lots of 3 tiles a block (or one lot of 4 for a wider building), and a band of
-// farms and logging camps along a road below it. One gateway, with trucks enough that trade isn't the limit. The
+// farms and logging camps along a road below it: each a 12×12 cell zoned agricultural (forest for a logging camp), its
+// 3×3 yard in the cell's corner by the road and the rest its claimed land (stage 3g). One gateway, with trucks enough that trade isn't the limit. The
 // economy is handed the same free-flow estimate as any town, from the road graph.
 
-import { BUSINESS_TYPES, HOME_TYPES, SETTINGS } from './core/config.js';
+import { BUSINESS_TYPES, HOME_TYPES, SETTINGS, maxWorkersOf } from './core/config.js';
 import { runningCostPerDay } from './economy/business.js';
 import { writePeopleRows } from './economy/trip-table.js';
-import { createTown, newBusiness, newHome, newHousehold, openingPrice } from './town.js';
+import { createTown, newBusiness, newHome, newHousehold, openingPrice, seedStartingClaim } from './town.js';
 import { placeBuilding } from './world/space.js';
 import { unitCost } from './economy/pricing.js';
 import { stockStartingLine, updateUtilityPrices } from './economy/production.js';
@@ -32,7 +33,7 @@ const HOUSEHOLD_CASH = 3000;
 // the street grid
 const ROAD_EVERY_DOWN = 5;
 const ROAD_EVERY_ACROSS = 7;
-// a rural lot (farm, logging camp) and the gap between them
+// a rural cell (a farm's or logging camp's yard and its land) and the gap between them
 const RURAL_SIZE = 12;
 
 /**
@@ -65,8 +66,22 @@ function isRural(type) {
 }
 
 /**
+ * The top-left tile of the nth rural cell (row by row along the rural roads).
+ *
+ * @param {number} side - the town zone's width and height, in tiles
+ * @param {number} n - which cell, from 0
+ * @returns {{x: number, y: number}} its top-left tile
+ */
+function ruralCell(side, n) {
+  const ruralPerRow = Math.floor((side - 1) / (RURAL_SIZE + 1));
+  const row = Math.floor(n / ruralPerRow);
+  const column = n % ruralPerRow;
+  return { x: 1 + column * (RURAL_SIZE + 1), y: side + row * (RURAL_SIZE + 2) + 1 };
+}
+
+/**
  * The town's description, in the form of a starting town in town.jsonc: a map sized to fit the plan, and no buildings
- * (they are placed in code).
+ * (they are placed in code). Each rural cell is zoned agricultural, and a logging camp's is forest.
  *
  * @param {object} plan - from townPlan
  * @returns {object} the description
@@ -94,10 +109,20 @@ function townDescription(plan) {
     roads.push([0, y, side - 1, y]);
     roads.push([0, side, 0, y]);
   }
+  const forest = [];
+  const agricultural = [];
+  const ruralTypes = plan.businesses.filter(entry => isRural(entry.type)).map(entry => entry.type);
+  ruralTypes.forEach(function (type, n) {
+    const cell = ruralCell(side, n);
+    agricultural.push([cell.x, cell.y, RURAL_SIZE, RURAL_SIZE]);
+    if (BUSINESS_TYPES[type].claims === 'forest') {
+      forest.push([cell.x, cell.y, RURAL_SIZE, RURAL_SIZE]);
+    }
+  });
   return {
     label: 'A synthetic town',
     welcome: 'A synthetic town, built to measure speed.',
-    map: { size: [side, height], roads, outside: [0, ROAD_EVERY_DOWN] },
+    map: { size: [side, height], roads, forest, zones: { agricultural }, outside: [0, ROAD_EVERY_DOWN] },
     gateways: [{ name: 'Road out', trucksPerDay: 1000000 }],
     firms: [],
     homes: [],
@@ -141,22 +166,22 @@ export function createSyntheticTown(seed, people) {
   const lots = streetLots(side);
   let nextLot = 0;
   let nextRural = 0;
-  const ruralPerRow = Math.floor((side - 1) / (RURAL_SIZE + 1));
 
   /**
-   * Places a building on the next lot that fits it.
+   * Places a building on the next lot that fits it (a farm or logging camp: its yard in the next rural cell, and its
+   * claim).
    *
    * @param {Business|Home} node - the building
    * @param {number[]} footprint - [w, h]
    * @returns {void}
    */
   function placeNext(node, footprint) {
-    if (footprint[0] >= RURAL_SIZE) {
-      const row = Math.floor(nextRural / ruralPerRow);
-      const column = nextRural % ruralPerRow;
+    if (node.kind === 'firm' && isRural(node.type)) {
+      // its yard in the cell's bottom-left corner, by the rural road below the cell; the rest of the cell its land
+      const cell = ruralCell(side, nextRural);
       nextRural++;
-      const y = side + row * (RURAL_SIZE + 2) + 1;
-      placeBuilding(town, node, 1 + column * (RURAL_SIZE + 1), y);
+      placeBuilding(town, node, cell.x, cell.y + RURAL_SIZE - footprint[1]);
+      seedStartingClaim(town, node, 'a synthetic town');
       return;
     }
     if (footprint[0] > 3) {
@@ -187,7 +212,7 @@ export function createSyntheticTown(seed, people) {
   const openJobs = [];
   for (const business of town.nodes.filter(node => node.kind === 'firm')) {
     for (const line of business.lines) {
-      for (let place = 0; place < line.profile.maxCrew; place++) {
+      for (let place = 0; place < maxWorkersOf(line); place++) {
         openJobs.push(line);
       }
     }

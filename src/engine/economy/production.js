@@ -24,8 +24,8 @@
 
 import { countPurchase, gridKeyOf, gridRoomToday, useGrid } from './grid.js';
 import {
-  inputYield, isExporter, isMaterial, isStorable, isUtilityGood, ingredientsOf, productOf, materialOf, qualityIndex,
-  recipeOf, staffSpeed, storageCap, truckSpaceOf, SETTINGS, UTILITIES,
+  inputYield, isExporter, isMaterial, isStorable, isUtilityGood, ingredientsOf, maxOutputOf, productOf, materialOf,
+  qualityIndex, recipeOf, staffSpeed, storageCap, truckSpaceOf, SETTINGS, UTILITIES,
 } from '../core/config.js';
 import { decide, inputPrice, isUtility, linesMaking, staffOf } from '../core/queries.js';
 import { sell, trade } from '../core/ledger.js';
@@ -109,7 +109,7 @@ export function planCapacity(town, line) {
   line.eff = line.speed * line.qualityF;
   // what its staff can make in a day, and its day's capacity (never past its output cap)
   line.staffCap = staff.work * line.qualityF / recipe.labour;
-  line.capDay = Math.min(line.profile.maxOutput, line.staffCap);
+  line.capDay = Math.min(maxOutputOf(line), line.staffCap);
   if (isStorable(productOf(line))) {
     // a storable good: the check-in's share of the day's capacity, plus the unit part-made last time
     let progress = 0;
@@ -137,7 +137,7 @@ export function planCapacity(town, line) {
     line.limitBy = line.gridShort;
   } else if (!staff.workers) {
     line.limitBy = 'labour';
-  } else if (line.profile.maxOutput < line.staffCap) {
+  } else if (maxOutputOf(line) < line.staffCap) {
     line.limitBy = 'outputCap';
   } else {
     line.limitBy = 'labour';

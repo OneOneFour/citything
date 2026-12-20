@@ -49,6 +49,7 @@ export * from './economy/town-water.js';
 
 export * from './world/space.js';
 export * from './world/fit.js';
+export * from './world/claims.js';
 export * from './world/zones.js';
 export * from './world/draft.js';
 export * from './world/roadgraph.js';

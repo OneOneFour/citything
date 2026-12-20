@@ -18,12 +18,14 @@
 // Items are checked in order against a COPY of the map with the earlier items already applied, so a road may follow
 // a demolition on the same tiles, and a tile drafted twice is a problem the second time. Checking the copy's road graph
 // against the town's gives the draft's CONSEQUENCES: buildings it would cut off from the road out, buildings it
-// demolishes, and zoned tiles it leaves with no road beside them.
+// demolishes, zoned tiles it leaves with no road beside them, and farms' and logging camps' land its roads would cut
+// (stage 3g: a road across claimed land is allowed; the bill says what it costs).
 
 import {
   TILES, addRoadProblem, layoutChanged, lotProblem, removeRoadProblem, roadsChanged, tileCodeAt, touchesRoad,
 } from './space.js';
 import { takeUpWire, wireLot } from './zones.js';
+import { claimCutBy, claimRules, releaseClaimTile } from './claims.js';
 import { BUSINESS_TYPES, CIVIC_TYPES } from '../core/config.js';
 import { isCutOff } from './roadgraph.js';
 import { addPylonProblem, removePylonProblem, setPylon } from './coverage.js';
@@ -59,7 +61,13 @@ export function draftView(town) {
     wires: real.wires ? real.wires.slice() : new Uint8Array(real.width * real.height),
     roadsVersion: 0,
     layoutVersion: 0,
+    claimsVersion: 0,
   };
+  // who claims each tile (stage 3g), so the draft's roads can cut a farm's fields without touching the town's
+  Object.defineProperty(map, 'claims', {
+    value: real.claims ? real.claims.slice() : new Array(real.width * real.height).fill(null),
+    writable: true, enumerable: false, configurable: true,
+  });
   return { map, byId: town.byId, gateways: town.gateways, demolished: new Set() };
 }
 
@@ -82,6 +90,15 @@ function clearTilesOf(map, building) {
     }
   }
   wireLot(map, lot);
+  // a farm's or logging camp's claimed land goes with it, as clearLot releases it
+  if (map.claims) {
+    for (const [x, y] of building.claim || []) {
+      const index = y * map.width + x;
+      if (map.claims[index] === building.id) {
+        map.claims[index] = null;
+      }
+    }
+  }
   layoutChanged(map);
 }
 
@@ -97,6 +114,8 @@ export const DRAFT_KINDS = {
       if (takeUpWire(view.map, item.x, item.y)) {
         layoutChanged(view.map);
       }
+      // a road across a farm's fields takes the tile (claims.js; the farm re-spreads at its next review)
+      releaseClaimTile(view.map, item.x, item.y);
       roadsChanged(view.map, [{ x: item.x, y: item.y }]);
     },
   },
@@ -210,9 +229,10 @@ function formProblem(item) {
  * @param {Town} town - the simulation state
  * @param {{items: Array<object>}} draft - the draft
  * @returns {{problems: Array<string|null>, view: object, consequences: {cutOff: Array<string>,
- *   demolished: Array<string>, zonedWithoutRoad: number}}} problems (one per item, in order: null for none), the
- *   draft's view of the map, and its consequences: the ids of buildings newly cut off and of buildings demolished, and
- *   how many zoned tiles would be left with no road beside them
+ *   demolished: Array<string>, zonedWithoutRoad: number, claimsCut: Array<{id: string, tiles: number,
+ *   claimed: number}>}}} problems (one per item, in order: null for none), the draft's view of the map, and its
+ *   consequences: the ids of buildings newly cut off and of buildings demolished, how many zoned tiles would be left
+ *   with no road beside them, and the farms and logging camps whose land it would cut (tiles lost, of tiles claimed)
  */
 export function checkDraft(town, draft) {
   const view = draftView(town);
@@ -258,7 +278,35 @@ function consequencesOf(town, view, changedTiles) {
     cutOff,
     demolished: [...view.demolished],
     zonedWithoutRoad: zonedTilesLosingRoad(town.map, view.map, changedTiles),
+    claimsCut: claimsCutBy(town, view, changedTiles),
   };
+}
+
+/**
+ * The farms and logging camps whose claimed land a draft's roads would cut (stage 3g): for each with a claim (open or
+ * closed, and not being demolished), the tiles it would lose (claims.js claimCutBy: under a road, or cut off from its
+ * yard), in reading order of their yards.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} view - the draft's view of the map, with every item applied
+ * @param {Array<{x: number, y: number}>} changedTiles - the road tiles the draft changes
+ * @returns {Array<{id: string, tiles: number, claimed: number}>} each business cut, its tiles lost and tiles claimed
+ */
+function claimsCutBy(town, view, changedTiles) {
+  const cuts = [];
+  if (!changedTiles.length || !town.nodes) {
+    return cuts;
+  }
+  for (const node of town.nodes) {
+    if (node.kind !== 'firm' || node.gone || !claimRules(node.type) || view.demolished.has(node.id)) continue;
+    const claimed = (node.claim || []).length;
+    if (!claimed) continue;
+    const tiles = claimCutBy(view, node);
+    if (tiles > 0) {
+      cuts.push({ id: node.id, tiles, claimed });
+    }
+  }
+  return cuts;
 }
 
 /**

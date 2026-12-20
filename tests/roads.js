@@ -147,7 +147,8 @@ function checkWideMap() {
   description.map.size = [256, 128];
   description.map.roads[0] = [28, 60, 255, 60];
   description.map.outside = [255, 60];
-  description.map.zones = { residential: [[201, 50, 1, 1]] };
+  // only this residential zone; the farms' and logging camp's land stays theirs (stage 3g)
+  description.map.zones = { residential: [[201, 50, 1, 1]], agricultural: description.map.zones.agricultural };
   const town = C.createTown(5, description);
   for (let y = 50; y <= 59; y++) {
     C.buildRoad(town, 200, y);

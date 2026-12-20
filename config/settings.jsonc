@@ -185,8 +185,8 @@
   // and haulage (estimated from its plan when it is new, then its own average). A new business opens with
   // openingStakeDays of running costs. It CLOSES when its cash is gone and it has lost money on average over the last
   // lossDays, having been open at least that long: no chance involved, and a run of bad days with cash in hand never
-  // closes it. A closed business is gone after goneAfterDays (a closed logging camp can reopen instead; see
-  // world.loggingReopen).
+  // closes it. A closed business is gone after goneAfterDays, its lot free (a farm or logging camp keeps its claimed
+  // land until then; stage 3g: outside companies no longer reopen closed logging camps).
   // (openingStakeAtLeast: the least any new business opens with, in $.)
   "closing": {"openingStakeDays": 2, "openingStakeAtLeast": 100, "lossDays": 2, "goneAfterDays": 1},
   // An owner is paid sharePerDay of the cash above reserveDays of running costs, a day (a check-in's share at each
@@ -261,8 +261,7 @@
     "recoverDays": 25,
     "revertPerDay": 0.22,
     "noisePerDay": 0.052,
-    "eventChancePerDay": 0.047,
-    "loggingReopen": {"afterClosedDays": 5, "timberIndexAbove": 0.85, "chancePerDay": 0.22, "investment": 2000, "workers": 2}
+    "eventChancePerDay": 0.047
   },
 
   // the world events (and their debug triggers): a crash multiplies the timber price level, a spike the oil (energy) level

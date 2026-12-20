@@ -5,8 +5,10 @@
 //      the averages, per day (inputs bought and not yet used count as stock, not as a cost); a day's tallies become
 //      yesterday's (line.lastRound) when its last check-in is folded; what each line made and sold since its last review
 //      joins its record of recent steps (line.steps, for the card's bars);
-//   2. pay the property tax on its building (treasury.js); set each line's price and wage (one rule each);
-//   3. hire or lay off; pause or resume a line;
+//   2. pay the property tax on its building (treasury.js); set each line's price and wage (one rule each); a farm's or
+//      logging camp's claimed land re-spreads from its yard (claims.js: cut-off tiles released, grown back where land
+//      allows), which sets its caps;
+//   3. hire or lay off (staff above a shrunk crew cap are let go); pause or resume a line;
 //   4. buy inputs for the coming check-in (its plan, plus a top-up to its stock target);
 //   5. make the check-in's output (a storable good: its share of the day's capacity) or put the rest of the day's
 //      allowance of a service on sale;
@@ -26,6 +28,7 @@ import { foldTravelMessages } from './travel.js';
 import { writeFreightRows } from './trip-table.js';
 import { payPropertyTax } from './treasury.js';
 import { askGrid } from './grid.js';
+import { spreadClaim } from '../world/claims.js';
 
 // a line's tallies for a check-in that add up over a day into yesterday's (line.lastRound, for the card)
 const DAY_TOTAL_FIELDS = ['servedT', 'unmetT', 'exportT', 'revT', 'wasteT', 'made', 'plan', 'unsoldT', 'profitT'];
@@ -88,8 +91,9 @@ export function reviewBusiness(town, business) {
     line.made = 0;
   }
 
-  // 2. property tax, then price and wage
+  // 2. property tax, the claimed land re-spread (a farm or logging camp), then price and wage
   payPropertyTax(town, business);
+  spreadClaim(town, business);
   for (const line of business.lines) {
     setPrice(town, line);
     if (!line.ph) {

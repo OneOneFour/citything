@@ -215,10 +215,38 @@ function checkWhereItStands(typeEntry, where) {
   }
 }
 
+/**
+ * Checks a business file's claim (stage 3g: a farm's fields, a logging camp's woods), if it has one: "claims" is
+ * "land" or "forest", and "minClaimTiles" and "maxClaimTiles" are whole numbers, 1 or more, the first no more than the
+ * second; a business that claims land names its zone.
+ *
+ * @param {object} typeEntry - the business file
+ * @param {string} where - which file, for the error message
+ * @returns {void}
+ */
+function checkClaim(typeEntry, where) {
+  if (typeEntry.claims === undefined) {
+    return;
+  }
+  if (typeEntry.claims !== 'land' && typeEntry.claims !== 'forest') {
+    throw new Error(`${where}: "claims" must be "land" or "forest", not ${JSON.stringify(typeEntry.claims)}`);
+  }
+  const least = typeEntry.minClaimTiles;
+  const most = typeEntry.maxClaimTiles;
+  if (!Number.isInteger(least) || !Number.isInteger(most) || least < 1 || least > most) {
+    throw new Error(`${where}: a business that claims land needs whole numbers "minClaimTiles" and "maxClaimTiles", ` +
+      `1 or more, the first no more than the second`);
+  }
+  if (!typeEntry.zone) {
+    throw new Error(`${where}: a business that claims land needs a "zone" (it claims tiles of that zone)`);
+  }
+}
+
 // every business and home type takes a lot of the map (its footprint), in its zone unless the town builds it
 for (const type in BUSINESS_TYPES) {
   checkFootprint(BUSINESS_TYPES[type].footprint, `Business "${type}" (config/buildings/${type}.jsonc)`);
   checkWhereItStands(BUSINESS_TYPES[type], `Business "${type}" (config/buildings/${type}.jsonc)`);
+  checkClaim(BUSINESS_TYPES[type], `Business "${type}" (config/buildings/${type}.jsonc)`);
   checkValue(BUSINESS_TYPES[type], `Business "${type}" (config/buildings/${type}.jsonc)`);
 }
 
@@ -800,17 +828,49 @@ export function staffSpeed(wellbeing) {
 // --- EFFICIENCY = staff speed × the input quality factor (inputYield). The labour in a unit is divided by it; every
 // other input only by the input quality factor (stage 3e: a slow worker takes longer, but uses the same materials).
 // There are no economies of scale for now.
-// --- CAPS: each production line has a crew cap (the most staff it hires) and an output cap (the most it makes a round),
-// both set in the business catalogue.
+// --- CAPS: each production line has a crew cap (the most staff it hires) and an output cap (the most it makes a day),
+// both set in the business catalogue, and scaled by the land a farm or logging camp claims (stage 3g).
 
 /**
- * The most workers a production line hires: its crew cap from the business catalogue.
+ * A line's caps scaled by the land its business claims (stage 3g): a farm's or logging camp's output cap is its file's
+ * × its claim's share of the most it claims, and its crew cap that share of its file's, rounded up, at least 1. A line
+ * without a claim (claimShare undefined) keeps its file's caps.
+ *
+ * @param {object} lineSetup - the line's set-up in the business catalogue (maxOutput, maxCrew)
+ * @param {number|undefined} claimShare - tiles claimed ÷ maxClaimTiles, 0 to 1 (undefined for no claim)
+ * @returns {{maxOutput: number, maxCrew: number}} the caps
+ */
+export function scaledCaps(lineSetup, claimShare) {
+  if (claimShare === undefined || claimShare === null) {
+    return { maxOutput: lineSetup.maxOutput, maxCrew: lineSetup.maxCrew };
+  }
+  const share = Math.max(0, Math.min(1, claimShare));
+  return {
+    maxOutput: lineSetup.maxOutput * share,
+    maxCrew: Math.max(1, Math.ceil(lineSetup.maxCrew * share - 1e-9)),
+  };
+}
+
+/**
+ * The most workers a production line hires: its crew cap from the business catalogue (for a farm or logging camp,
+ * scaled by the land it claims: scaledCaps).
  *
  * @param {ProductionLine} line - the production line
  * @returns {number} the most staff it hires
  */
 export function maxWorkersOf(line) {
-  return line.profile.maxCrew;
+  return scaledCaps(line.profile, line.claimShare).maxCrew;
+}
+
+/**
+ * The most a production line makes a day: its output cap from the business catalogue (for a farm or logging camp,
+ * scaled by the land it claims: scaledCaps).
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {number} units a day
+ */
+export function maxOutputOf(line) {
+  return scaledCaps(line.profile, line.claimShare).maxOutput;
 }
 
 /**
