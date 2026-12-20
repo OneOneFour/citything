@@ -23,6 +23,7 @@ Written 18 December 2026. This is the project's one plan. It is meant to be read
 | 3g. Fields, forests and mealtimes | `docs/stages/stage-3g-land-and-mealtimes.md` | built 20 Dec 2026 (see its hand-off), awaiting play-test |
 | 3h. The hourly clock | `docs/stages/stage-3h-the-hourly-clock.md` | built 20 Dec 2026 (see its hand-off), awaiting play-test |
 | 3i. Power and water, one grid each (by the hour) | `docs/stages/stage-3i-one-grid-each.md` | built 20 Dec 2026 (see its hand-off), awaiting play-test |
+| 3j. Build tools, public utilities and plain money | `docs/stages/stage-3j-tools-and-money.md` | not started; from the owner's play-test of 3i (20 Dec 2026) |
 | 4. Traffic lab | `docs/stages/stage-4-traffic-lab.md` | not started |
 | 5. Traffic in town | `docs/stages/stage-5-traffic-in-town.md` | not started |
 | 6. Construction | `docs/stages/stage-6-construction.md` | not started |
