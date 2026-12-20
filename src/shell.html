@@ -24,7 +24,7 @@
   --person-walking:#D2304A; --person-home:#667185; --person-edge:#FFFFFF;
   --zone-residential:#1E9E50; --zone-commercial:#2F6FD6; --zone-industrial:#E09A12; --zone-agricultural:#8E5B2C;
   --grid-1:#7A55C8; --grid-2:#E08A1E; --grid-3:#C2477F; --grid-4:#16929F; --grid-5:#B89200; --grid-6:#2F6FD6;
-  --map-pylon:#3E4A5E;
+  --map-pylon:#3E4A5E; --map-pipe:#1C7FA6;
   --shadow:0 10px 30px rgba(20,30,50,.18);
   --hand:"Patrick Hand","Comic Sans MS",cursive; --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
   box-sizing:border-box;
@@ -45,7 +45,7 @@
     --person-walking:#FF8A9A; --person-home:#8E9BB0; --person-edge:#0E1726;
     --zone-residential:#4FD685; --zone-commercial:#6FA3FF; --zone-industrial:#FFC24A; --zone-agricultural:#D19A62;
     --grid-1:#B597FF; --grid-2:#FFB052; --grid-3:#F07AB0; --grid-4:#4FD1DD; --grid-5:#E8C53A; --grid-6:#6FA3FF;
-    --map-pylon:#D4DCEA;
+    --map-pylon:#D4DCEA; --map-pipe:#5CC8F0;
     --shadow:0 10px 30px rgba(0,0,0,.5);
   }
 }
@@ -64,7 +64,7 @@
   --person-walking:#FF8A9A; --person-home:#8E9BB0; --person-edge:#0E1726;
   --zone-residential:#4FD685; --zone-commercial:#6FA3FF; --zone-industrial:#FFC24A; --zone-agricultural:#D19A62;
   --grid-1:#B597FF; --grid-2:#FFB052; --grid-3:#F07AB0; --grid-4:#4FD1DD; --grid-5:#E8C53A; --grid-6:#6FA3FF;
-  --map-pylon:#D4DCEA;
+  --map-pylon:#D4DCEA; --map-pipe:#5CC8F0;
   --shadow:0 10px 30px rgba(0,0,0,.5);
 }
 *,*::before,*::after{box-sizing:inherit}
@@ -171,7 +171,7 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .overlay-bar button{font-size:.78rem;padding:2px 8px;border:0;border-radius:7px;background:none;color:var(--text);white-space:nowrap}
 .overlay-bar button:hover{background:var(--paper);color:var(--ink)}
 .overlay-bar button[aria-pressed="true"]{background:var(--ink);color:var(--sheet);font-weight:700}
-.overlay-key{position:absolute;left:10px;bottom:10px;z-index:3;width:min(340px,calc(100% - 90px));font-size:.76rem;color:var(--text);background:color-mix(in srgb,var(--panel) 94%,transparent);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.overlay-key{position:absolute;left:10px;bottom:10px;z-index:3;width:min(360px,calc(100% - 90px));font-size:.76rem;color:var(--text);background:color-mix(in srgb,var(--panel) 94%,transparent);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
 .overlay-key .ok-title{margin:0 0 4px;font-weight:700}
 .overlay-key ul{list-style:none;margin:0;padding:0}
 .overlay-key li{display:flex;align-items:center;gap:6px;padding:1px 0}
@@ -217,6 +217,20 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .overlay-key .ok-bands{margin-bottom:2px}
 .overlay-key .ring{width:16px;height:16px;flex:none}
 .overlay-key .grid-list .bad{color:var(--bad)}
+/* stage 3i: the grid report's 24-hour chart and offer stack (grid-report.js), their keys, and a source's second line */
+.overlay-key .day-chart,.overlay-key .offer-stack{display:block;width:100%;height:auto;margin:2px 0 0}
+.overlay-key .day-chart .cl,.overlay-key .offer-stack .cl{font:400 9px var(--body);fill:var(--muted)}
+.overlay-key .offer-stack .cv{font:700 9px var(--body);fill:var(--text)}
+.overlay-key .offer-stack .cn{font:600 9px var(--body);fill:var(--text)}
+.overlay-key .chart-key{display:flex;flex-wrap:wrap;gap:2px 10px;color:var(--muted);margin:0 0 4px}
+.overlay-key .chart-key span{display:inline-flex;align-items:center;gap:4px}
+.overlay-key .chart-key i{display:inline-block;width:10px;height:10px;border-radius:2px}
+.overlay-key .chart-key i.dash{width:12px;height:0;border-radius:0;border-top:2px dashed var(--text)}
+.overlay-key .chart-key i.dash.bad{border-top-color:var(--bad)}
+.overlay-key .chart-key i.nd{width:3px;height:11px;border-radius:1px;background:var(--ink)}
+.overlay-key .grid-report .gr-h small{font-weight:400;color:var(--muted)}
+.overlay-key .grid-report .gr-h .bad{color:var(--bad)}
+.overlay-key .grid-report .gr-sources li small.gr-line{flex-basis:100%;margin-left:18px}
 /* stage 3f: what holds a building back (status-view.js): the card's pill and its other causes */
 .pill{--tone:var(--line);display:flex;align-items:center;gap:8px;margin:8px 0 6px;padding:5px 12px 5px 5px;border-radius:999px;font-weight:700;font-size:.92rem;line-height:1.3;border:1.5px solid var(--tone);background:color-mix(in srgb,var(--tone) 12%,var(--panel));color:var(--text)}
 .pill.good{--tone:var(--good)} .pill.warn{--tone:var(--warn)} .pill.bad{--tone:var(--bad)}
@@ -601,8 +615,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     <div class="stat" title="Everyone's average happiness, out of 100: their needs met, and how their days feel"><b id="s-happy">0</b><span>happiness</span></div>
     <button class="stat" id="s-fund-box" title="The town's own money. Opens the treasury."><b id="s-fund">$0</b><span>town fund</span></button>
     <div class="chips">
-      <button class="chip" id="s-power" data-chip="power" title="Power in use against what can be supplied, over every grid. Shows the Power overlay."><span aria-hidden="true">⚡</span><span id="s-power-text">0 kW</span></button>
-      <button class="chip" id="s-water" data-chip="water" title="Water in use, litres an hour. Shows the Water overlay."><span aria-hidden="true">💧</span><span id="s-water-text">0 L/h</span></button>
+      <button class="chip" id="s-power" data-chip="power" title="Power in use in the last hour against what could be supplied, over every grid. Shows the Power overlay."><span aria-hidden="true">⚡</span><span id="s-power-text">0 kW</span></button>
+      <button class="chip" id="s-water" data-chip="water" title="Water in use in the last hour against what could be supplied, litres an hour over every water network. Shows the Water overlay."><span aria-hidden="true">💧</span><span id="s-water-text">0 L/h</span></button>
     </div>
     <div class="stat alarm" id="s-check-box" hidden><b id="s-check">error</b><span>Money check failed</span></div>
   </div>
@@ -637,6 +651,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         <button data-build-tool="townWater" aria-pressed="false">⛲ Town water works</button>
         <button data-build-tool="pylon" aria-pressed="false">🗼 Pylons</button>
         <button data-build-tool="removePylon" aria-pressed="false">✂️ Remove pylons</button>
+        <button data-build-tool="pipe" aria-pressed="false">🚰 Pipes</button>
+        <button data-build-tool="removePipe" aria-pressed="false">✂️ Remove pipes</button>
         <button data-build-tool="bulldoze" aria-pressed="false">🚜 Bulldozer</button>
         <button data-build-tool="move" aria-pressed="false">✋ Move</button>
         <button data-build-tool="erase" aria-pressed="false">🧽 Eraser</button>

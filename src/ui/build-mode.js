@@ -19,6 +19,11 @@
 //                While a pylon tool is chosen the map tints the power grids as they would be with the draft built, so
 //                the player sees grids join
 //   remove pylons the same, to take up pylons; over a drafted pylon it takes that out of the draft
+//   pipes        (stage 3i) the same as pylons, for water pipes: on land or forest (roads, which carry water already,
+//                and buildings are skipped; water is drafted and shown red with the reason). While a pipe tool is
+//                chosen the map tints the water networks as they would be with the draft built, so the player sees
+//                networks join; the bill says how many networks there are now and after
+//   remove pipes the same, to take up pipes
 //   bulldozer    click a building to mark it for demolition; click it again to unmark it
 //   move         drag a drafted road tile (new or to be taken up) to another tile
 //   eraser       drag a rectangle: every drafted item inside it leaves the draft
@@ -28,15 +33,15 @@
 // mode opens again; a new game starts a new draft. Zoning is not here: it is a live tool (zone-tool.js).
 
 import {
-  BUSINESS_TYPES, CIVIC_TYPES, SETTINGS, addPylonProblem, buildingAt, checkDraft, commitDraft, estimateDraft,
-  estimateItem, findLot, gridMap, hasPylon, isTownOwned, lotProblem, newDraft, tileAt, townWaterPrice, townWaterWorks,
-  transformerTier, transformers,
+  BUSINESS_TYPES, CIVIC_TYPES, SETTINGS, addPipeProblem, addPylonProblem, buildingAt, checkDraft, commitDraft,
+  estimateDraft, estimateItem, findLot, gridMap, hasPipe, hasPylon, isTownOwned, lotProblem, newDraft, tileAt,
+  townWaterPrice, townWaterWorks, transformerTier, transformers, waterNetworkMap,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { closeFlyout, onFlyout } from './controls.js';
 import { setMapTool } from './map.js';
 import { money, plural, priceText } from './format.js';
-import { ratePerHour, rateText, unitPriceText } from './grid-report.js';
+import { hourlyRate, ratePerHour, rateText, unitPriceText } from './grid-report.js';
 import { setHtml } from './panels.js';
 
 // how many names a consequence lists before "and N more"
@@ -52,6 +57,8 @@ const TOOL_HINTS = {
   townWater: 'Click a tile to draft a town water works: its 4×4 lot runs right and down from there, and needs a road beside it and the river or a lake beside it too (zoning doesn’t matter). The town owns it and you set its price (Treasury). Click a drafted one to take it out.',
   pylon: 'Click a tile, or drag a straight line, to lay a pylon on each tile. Land near a pylon or a building carries power; a line of pylons joins two grids, or takes power out to new land. The map shows the grids as they would be. Click a drafted pylon to take it out.',
   removePylon: 'Click or drag along pylons to draft taking them up. The map shows the grids as they would be.',
+  pipe: 'Click a tile, or drag a straight line, to lay a water pipe on each tile. Water flows along joined-up roads and pipes: pipes join two road networks into one water network, or bring water from one with a water works. The map shows the water networks as they would be. Click a drafted pipe to take it out.',
+  removePipe: 'Click or drag along pipes to draft taking them up. The map shows the water networks as they would be.',
   bulldoze: 'Click a building to mark it for demolition (it costs what the building is worth, paid to its owner; the town’s own buildings cost nothing to take down). Click it again to unmark it.',
   move: 'Drag a drafted road tile to another tile.',
   erase: 'Drag a rectangle: every drafted item inside it leaves the draft.',
@@ -75,6 +82,15 @@ const build = {
   /** the power grids as they would be with the draft built (engine gridMap of the draft's map), worked out while a
    * pylon tool is chosen or the draft has pylons in it; or null */
   gridPreview: null,
+  /** the water networks as they would be with the draft built (engine waterNetworkMap of the draft's map), worked out
+   * while a pipe tool is chosen or the draft has pipes in it; or null */
+  waterPreview: null,
+};
+
+// the tools that lay and take up something on single tiles, a line at a time: their draft item kinds
+const LINE_FAMILIES = {
+  pylon: { add: 'addPylon', remove: 'removePylon' },
+  pipe: { add: 'addPipe', remove: 'removePipe' },
 };
 
 const hooks = {
@@ -214,8 +230,8 @@ export function currentBill() {
 /**
  * Chooses a build tool and shows its hint.
  *
- * @param {string} tool - 'road', 'removeRoad', 'transformer', 'townWater', 'pylon', 'removePylon', 'bulldoze', 'move' or
- *   'erase'
+ * @param {string} tool - 'road', 'removeRoad', 'transformer', 'townWater', 'pylon', 'removePylon', 'pipe', 'removePipe',
+ *   'bulldoze', 'move' or 'erase'
  * @returns {void}
  */
 function chooseTool(tool) {
@@ -225,9 +241,51 @@ function chooseTool(tool) {
     button.setAttribute('aria-pressed', String(button.dataset.buildTool === tool));
   }
   element('#build-hint').textContent = TOOL_HINTS[tool];
-  if (app.town && isPylonTool()) {
+  if (app.town && lineFamilyOfTool()) {
     refreshGridPreview();
   }
+}
+
+/**
+ * The line family of the chosen tool: 'pylon' for the pylon tools, 'pipe' for the pipe tools, or null.
+ *
+ * @returns {string|null} the family
+ */
+function lineFamilyOfTool() {
+  if (build.tool === 'pylon' || build.tool === 'removePylon') {
+    return 'pylon';
+  }
+  if (build.tool === 'pipe' || build.tool === 'removePipe') {
+    return 'pipe';
+  }
+  return null;
+}
+
+/**
+ * Whether the chosen tool takes something up (road, pylons or pipes) rather than laying it.
+ *
+ * @returns {boolean} true for the remove tools
+ */
+function isRemoveTool() {
+  return build.tool === 'removeRoad' || build.tool === 'removePylon' || build.tool === 'removePipe';
+}
+
+/**
+ * Whether the chosen tool lays or takes up pipes.
+ *
+ * @returns {boolean} true for the pipe tools
+ */
+function isPipeTool() {
+  return lineFamilyOfTool() === 'pipe';
+}
+
+/**
+ * Whether the draft lays or takes up any pipe.
+ *
+ * @returns {boolean} true if it has a pipe item
+ */
+function draftHasPipes() {
+  return build.draft.items.some(item => item.kind === 'addPipe' || item.kind === 'removePipe');
 }
 
 /**
@@ -236,7 +294,7 @@ function chooseTool(tool) {
  * @returns {boolean} true for the pylon tools
  */
 function isPylonTool() {
-  return build.tool === 'pylon' || build.tool === 'removePylon';
+  return lineFamilyOfTool() === 'pylon';
 }
 
 /**
@@ -250,17 +308,27 @@ function draftHasPylons() {
 
 /**
  * Works out the power grids as they would be with the draft built (for the map's tints and the bill's count of grids),
- * while a pylon tool is chosen or the draft has pylons; otherwise forgets them.
+ * while a pylon tool is chosen or the draft has pylons, and the water networks the same way for pipes; otherwise
+ * forgets them.
  *
  * @returns {void}
  */
 function refreshGridPreview() {
-  if (!isPylonTool() && !draftHasPylons()) {
-    build.gridPreview = null;
+  const wantsGrids = isPylonTool() || draftHasPylons();
+  const wantsNetworks = isPipeTool() || draftHasPipes();
+  build.gridPreview = null;
+  build.waterPreview = null;
+  if (!wantsGrids && !wantsNetworks) {
     return;
   }
   const checked = checkDraft(app.town, build.draft);
-  build.gridPreview = gridMap({ map: checked.view.map });
+  if (wantsGrids) {
+    build.gridPreview = gridMap({ map: checked.view.map });
+  }
+  if (wantsNetworks) {
+    const networks = waterNetworkMap({ map: checked.view.map });
+    build.waterPreview = { gridOfTile: networks.networkOfTile, count: networks.count };
+  }
 }
 
 /**
@@ -623,18 +691,20 @@ function draftRemovals(tiles) {
 }
 
 /**
- * The index of the last drafted pylon item (laid or taken up) on a tile, or −1.
+ * The index of the last drafted item of a line family (laid or taken up) on a tile, or −1.
  *
  * @param {Array<object>} items - the draft's items
  * @param {number} x - the tile's column
  * @param {number} y - the tile's row
- * @param {string} [kind] - only items of this kind ('addPylon' or 'removePylon')
+ * @param {string} family - 'pylon' or 'pipe'
+ * @param {string} [kind] - only items of this kind (such as 'addPylon' or 'removePipe')
  * @returns {number} the item's index, or −1
  */
-function pylonItemAt(items, x, y, kind) {
+function lineItemAt(items, x, y, family, kind) {
+  const kinds = LINE_FAMILIES[family];
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index];
-    if ((item.kind !== 'addPylon' && item.kind !== 'removePylon') || item.x !== x || item.y !== y) {
+    if ((item.kind !== kinds.add && item.kind !== kinds.remove) || item.x !== x || item.y !== y) {
       continue;
     }
     if (!kind || item.kind === kind) {
@@ -642,6 +712,35 @@ function pylonItemAt(items, x, y, kind) {
     }
   }
   return -1;
+}
+
+/**
+ * Whether a line family's thing stands on a tile now (a pylon, a pipe).
+ *
+ * @param {string} family - 'pylon' or 'pipe'
+ * @param {{x: number, y: number}} tile - the tile
+ * @returns {boolean} true if one stands there
+ */
+function standsOn(family, tile) {
+  if (family === 'pipe') {
+    return hasPipe(app.town.map, tile.x, tile.y);
+  }
+  return hasPylon(app.town.map, tile.x, tile.y);
+}
+
+/**
+ * Whether laying a line family's thing skips a tile: a building's (its lot carries power itself, and water reaches it
+ * from the road beside it), and for pipes a road (it carries water already).
+ *
+ * @param {string} family - 'pylon' or 'pipe'
+ * @param {{x: number, y: number}} tile - the tile
+ * @returns {boolean} true if the tile is skipped
+ */
+function layingSkips(family, tile) {
+  if (isBuiltOn(tile)) {
+    return true;
+  }
+  return family === 'pipe' && isRoadNow(tile);
 }
 
 /**
@@ -656,17 +755,19 @@ function isBuiltOn(tile) {
 }
 
 /**
- * The pylon tool's release: a click on a drafted pylon takes it out; otherwise each tile of the line with no pylon and
- * no building becomes a pylon item (a drafted removal on the way is taken out instead). Tiles where a pylon can't go
- * (water) are drafted anyway and shown in red with the reason.
+ * The pylon or pipe tool's release: a click on a drafted pylon (pipe) takes it out; otherwise each tile of the line
+ * with none standing that laying doesn't skip becomes an item (a drafted removal on the way is taken out instead).
+ * Tiles where one can't go (water) are drafted anyway and shown in red with the reason.
  *
  * @param {Array<{x: number, y: number}>} tiles - the line
+ * @param {string} family - 'pylon' or 'pipe'
  * @returns {void}
  */
-function draftPylons(tiles) {
+function draftLine(tiles, family) {
+  const kinds = LINE_FAMILIES[family];
   const items = copyItems(build.draft.items);
   if (tiles.length === 1) {
-    const drafted = pylonItemAt(items, tiles[0].x, tiles[0].y, 'addPylon');
+    const drafted = lineItemAt(items, tiles[0].x, tiles[0].y, family, kinds.add);
     if (drafted >= 0) {
       items.splice(drafted, 1);
       changeDraft(items);
@@ -675,19 +776,19 @@ function draftPylons(tiles) {
   }
   let changed = false;
   for (const tile of tiles) {
-    if (pylonItemAt(items, tile.x, tile.y, 'addPylon') >= 0) {
+    if (lineItemAt(items, tile.x, tile.y, family, kinds.add) >= 0) {
       continue;
     }
-    const removal = pylonItemAt(items, tile.x, tile.y, 'removePylon');
+    const removal = lineItemAt(items, tile.x, tile.y, family, kinds.remove);
     if (removal >= 0) {
       items.splice(removal, 1);
       changed = true;
       continue;
     }
-    if (hasPylon(app.town.map, tile.x, tile.y) || isBuiltOn(tile)) {
+    if (standsOn(family, tile) || layingSkips(family, tile)) {
       continue;
     }
-    items.push({ kind: 'addPylon', x: tile.x, y: tile.y });
+    items.push({ kind: kinds.add, x: tile.x, y: tile.y });
     changed = true;
   }
   if (changed) {
@@ -696,16 +797,18 @@ function draftPylons(tiles) {
 }
 
 /**
- * The remove-pylons tool's release: a click on a drafted removal takes it out; otherwise a drafted pylon on the line
- * leaves the draft, and each pylon standing that isn't drafted already becomes a removal item.
+ * The remove-pylons (remove-pipes) tool's release: a click on a drafted removal takes it out; otherwise a drafted
+ * pylon (pipe) on the line leaves the draft, and each one standing that isn't drafted already becomes a removal item.
  *
  * @param {Array<{x: number, y: number}>} tiles - the line
+ * @param {string} family - 'pylon' or 'pipe'
  * @returns {void}
  */
-function draftPylonRemovals(tiles) {
+function draftLineRemovals(tiles, family) {
+  const kinds = LINE_FAMILIES[family];
   const items = copyItems(build.draft.items);
   if (tiles.length === 1) {
-    const drafted = pylonItemAt(items, tiles[0].x, tiles[0].y, 'removePylon');
+    const drafted = lineItemAt(items, tiles[0].x, tiles[0].y, family, kinds.remove);
     if (drafted >= 0) {
       items.splice(drafted, 1);
       changeDraft(items);
@@ -714,16 +817,16 @@ function draftPylonRemovals(tiles) {
   }
   let changed = false;
   for (const tile of tiles) {
-    const added = pylonItemAt(items, tile.x, tile.y, 'addPylon');
+    const added = lineItemAt(items, tile.x, tile.y, family, kinds.add);
     if (added >= 0) {
       items.splice(added, 1);
       changed = true;
       continue;
     }
-    if (!hasPylon(app.town.map, tile.x, tile.y) || pylonItemAt(items, tile.x, tile.y, 'removePylon') >= 0) {
+    if (!standsOn(family, tile) || lineItemAt(items, tile.x, tile.y, family, kinds.remove) >= 0) {
       continue;
     }
-    items.push({ kind: 'removePylon', x: tile.x, y: tile.y });
+    items.push({ kind: kinds.remove, x: tile.x, y: tile.y });
     changed = true;
   }
   if (changed) {
@@ -887,9 +990,13 @@ const buildMapTool = {
     } else if (build.tool === 'removeRoad') {
       draftRemovals(lineTiles(press.start, press.current));
     } else if (build.tool === 'pylon') {
-      draftPylons(lineTiles(press.start, press.current));
+      draftLine(lineTiles(press.start, press.current), 'pylon');
     } else if (build.tool === 'removePylon') {
-      draftPylonRemovals(lineTiles(press.start, press.current));
+      draftLineRemovals(lineTiles(press.start, press.current), 'pylon');
+    } else if (build.tool === 'pipe') {
+      draftLine(lineTiles(press.start, press.current), 'pipe');
+    } else if (build.tool === 'removePipe') {
+      draftLineRemovals(lineTiles(press.start, press.current), 'pipe');
     } else if (build.tool === 'transformer') {
       if (press.start.x === tile.x && press.start.y === tile.y) {
         toggleTransformer(tile);
@@ -958,7 +1065,17 @@ function buildHoverText(tile) {
     const tier = draftedTiers()[transformerIndex];
     return `Transformer (drafted): ${money(tier.cost)}, ${tierText(tier)}`;
   }
-  const pylonIndex = pylonItemAt(items, tile.x, tile.y);
+  const pipeIndex = lineItemAt(items, tile.x, tile.y, 'pipe');
+  if (pipeIndex >= 0 && (isPipeTool() || lineItemAt(items, tile.x, tile.y, 'pylon') < 0)) {
+    if (problems[pipeIndex]) {
+      return `Can't lay a pipe here: ${problems[pipeIndex]}`;
+    }
+    if (items[pipeIndex].kind === 'addPipe') {
+      return `Pipe (drafted): ${money(SETTINGS.water.pipeCost)}, carries water between the roads and pipes beside it`;
+    }
+    return 'Pipe to be taken up (drafted)';
+  }
+  const pylonIndex = lineItemAt(items, tile.x, tile.y, 'pylon');
   if (pylonIndex >= 0) {
     if (problems[pylonIndex]) {
       return `Can't lay a pylon here: ${problems[pylonIndex]}`;
@@ -970,6 +1087,9 @@ function buildHoverText(tile) {
   }
   if (isPylonTool()) {
     return pylonHereText(tile);
+  }
+  if (isPipeTool()) {
+    return pipeHereText(tile);
   }
   const building = buildingAt(app.town, tile.x, tile.y);
   if (!building || building.gone) {
@@ -1036,7 +1156,7 @@ function draftedTiers() {
  * @returns {string} the text
  */
 function tierText(tier) {
-  const most = rateText('power', ratePerHour('power', tier.capacity));
+  const most = rateText('power', hourlyRate('power', tier.capacity));
   if (!tier.jobs) {
     return `brings up to ${most}; no staff needed`;
   }
@@ -1133,8 +1253,33 @@ function pylonHereText(tile) {
 }
 
 /**
- * What the map draws in build mode: the zone tints, every drafted item (red where it has a problem: roads, transformers
- * and demolitions), and the line, moved tile or eraser rectangle being dragged.
+ * The pipe tools' label over a tile with nothing drafted on it: what a pipe there would cost, or why it can't go there,
+ * or (to take up) what taking the pipe there up costs.
+ *
+ * @param {{x: number, y: number}} tile - the tile under the pointer
+ * @returns {string} the text
+ */
+function pipeHereText(tile) {
+  const prices = SETTINGS.water;
+  if (build.tool === 'removePipe') {
+    if (!hasPipe(app.town.map, tile.x, tile.y)) {
+      return '';
+    }
+    if (prices.pipeRemoveCost > 0) {
+      return `Pipe: taking it up costs ${money(prices.pipeRemoveCost)} and saves ${priceText(prices.pipeUpkeepPerDay)} a day`;
+    }
+    return `Pipe: taking it up costs nothing and saves ${priceText(prices.pipeUpkeepPerDay)} a day`;
+  }
+  const problem = addPipeProblem(app.town, tile.x, tile.y);
+  if (problem) {
+    return `Can't lay a pipe here: ${problem}`;
+  }
+  return `Pipe here: ${money(prices.pipeCost)}, and ${priceText(prices.pipeUpkeepPerDay)} a day; it carries water between the roads and pipes beside it`;
+}
+
+/**
+ * What the map draws in build mode: the zone tints, the pipes laid, every drafted item (red where it has a problem:
+ * roads, pylons, pipes, transformers and demolitions), and the line, moved tile or eraser rectangle being dragged.
  *
  * @returns {object} the scene (map.js setMapTool)
  */
@@ -1144,6 +1289,7 @@ function buildScene() {
   const press = build.press;
   const roads = [];
   const pylons = [];
+  const pipes = [];
   const demolitions = [];
   const ghosts = [];
   items.forEach(function (item, index) {
@@ -1153,6 +1299,10 @@ function buildScene() {
     const problem = problems[index] || null;
     if (item.kind === 'addPylon' || item.kind === 'removePylon') {
       pylons.push({ x: item.x, y: item.y, remove: item.kind === 'removePylon', problem, pending: false });
+      return;
+    }
+    if (item.kind === 'addPipe' || item.kind === 'removePipe') {
+      pipes.push({ x: item.x, y: item.y, remove: item.kind === 'removePipe', problem, pending: false });
       return;
     }
     if (item.kind === 'transformer') {
@@ -1183,16 +1333,22 @@ function buildScene() {
       }
       roads.push({ x: tile.x, y: tile.y, remove: build.tool === 'removeRoad', problem: null, pending: true });
     }
-  } else if (press && isPylonTool()) {
+  } else if (press && lineFamilyOfTool()) {
+    const family = lineFamilyOfTool();
+    const remove = isRemoveTool();
+    let ghosts = pylons;
+    if (family === 'pipe') {
+      ghosts = pipes;
+    }
     for (const tile of lineTiles(press.start, press.current)) {
-      const standing = hasPylon(app.town.map, tile.x, tile.y);
-      if (build.tool === 'pylon' && (standing || isBuiltOn(tile))) {
+      const standing = standsOn(family, tile);
+      if (!remove && (standing || layingSkips(family, tile))) {
         continue;
       }
-      if (build.tool === 'removePylon' && !standing) {
+      if (remove && !standing) {
         continue;
       }
-      pylons.push({ x: tile.x, y: tile.y, remove: build.tool === 'removePylon', problem: null, pending: true });
+      ghosts.push({ x: tile.x, y: tile.y, remove, problem: null, pending: true });
     }
   } else if (press && build.tool === 'move' && press.movingIndex >= 0) {
     const item = items[press.movingIndex];
@@ -1204,7 +1360,14 @@ function buildScene() {
   if (isPylonTool()) {
     powerGrids = build.gridPreview;
   }
-  return { zoneTints: !isPylonTool(), roads, pylons, demolitions, transformers: ghosts, rectangle, powerGrids };
+  let waterNetworks = null;
+  if (isPipeTool()) {
+    waterNetworks = build.waterPreview;
+  }
+  return {
+    zoneTints: !lineFamilyOfTool(), roads, pylons, pipes, demolitions, transformers: ghosts, rectangle, powerGrids,
+    waterNetworks, showPipes: true,
+  };
 }
 
 // ----- The bill panel ---------------------------------------------------------------------------------------------------
@@ -1265,12 +1428,11 @@ function billRow(row) {
     }
     return `<tr><td>${label}</td><td class="num">${money(row.cost)}</td></tr>`;
   }
-  if (row.kind === 'addPylon' || row.kind === 'removePylon') {
-    let label = `New pylons, ${row.count}`;
-    if (row.kind === 'removePylon') {
-      label = `Pylons taken up, ${row.count}`;
-    }
-    return `<tr><td>${label}</td><td class="num">${money(row.cost)}</td></tr>`;
+  const lineLabels = {
+    addPylon: 'New pylons', removePylon: 'Pylons taken up', addPipe: 'New pipes', removePipe: 'Pipes taken up',
+  };
+  if (lineLabels[row.kind]) {
+    return `<tr><td>${lineLabels[row.kind]}, ${row.count}</td><td class="num">${money(row.cost)}</td></tr>`;
   }
   let word = 'tile';
   if (row.kind === 'demolish') {
@@ -1358,18 +1520,49 @@ function townWaterBillHtml() {
 }
 
 /**
- * What the bill's upkeep covers: road upkeep, and pylons' once the town has any or the draft lays some (the engine adds
- * them together).
+ * What the bill's upkeep covers: road upkeep, and pylons' and pipes' once the town has any or the draft lays some (the
+ * engine adds them together).
  *
- * @returns {string} 'Road upkeep' or 'Road and pylon upkeep'
+ * @returns {string} 'Road upkeep', 'Road and pylon upkeep', 'Road and pipe upkeep' or 'Road, pylon and pipe upkeep'
  */
 function upkeepLabel() {
   const map = app.town.map;
-  const anyPylon = map.pylons && map.pylons.includes(1);
-  if (anyPylon || draftHasPylons()) {
+  const anyPylon = (map.pylons && map.pylons.includes(1)) || draftHasPylons();
+  const anyPipe = (map.pipes && map.pipes.includes(1)) || draftHasPipes();
+  if (anyPylon && anyPipe) {
+    return 'Road, pylon and pipe upkeep';
+  }
+  if (anyPylon) {
     return 'Road and pylon upkeep';
   }
+  if (anyPipe) {
+    return 'Road and pipe upkeep';
+  }
   return 'Road upkeep';
+}
+
+/**
+ * What the drafted pipes do to the water networks: how many there are now and would be after ("2 now → 1 after: the
+ * pipes join networks"), from the networks worked out on the draft's map.
+ *
+ * @returns {string} the HTML, or '' with no pipe in the draft
+ */
+function pipesHtml() {
+  if (!draftHasPipes() || !build.waterPreview) {
+    return '';
+  }
+  const before = waterNetworkMap(app.town).count;
+  const after = build.waterPreview.count;
+  let effect = 'no networks joined';
+  if (after < before) {
+    effect = 'the pipes join networks';
+  } else if (after > before) {
+    effect = 'new pipes stand on their own: lay more to join them to a road';
+    if (build.draft.items.some(item => item.kind === 'removePipe')) {
+      effect = 'taking pipes up splits a network, or new pipes stand on their own';
+    }
+  }
+  return `<p class="facts">Water networks: <b>${before}</b> now → <b>${after}</b> after (${effect}). Each pipe costs ${money(SETTINGS.water.pipeCost)} and ${priceText(SETTINGS.water.pipeUpkeepPerDay)} a day.</p>`;
 }
 
 /**
@@ -1464,6 +1657,10 @@ function problemsHtml(bill) {
       what = 'Pylon';
     } else if (item.kind === 'removePylon') {
       what = 'Taking up a pylon';
+    } else if (item.kind === 'addPipe') {
+      what = 'Pipe';
+    } else if (item.kind === 'removePipe') {
+      what = 'Taking up a pipe';
     } else if (item.kind === 'transformer') {
       what = 'Transformer';
     } else if (item.kind === 'townWater') {
@@ -1535,6 +1732,7 @@ function renderBuildPanel() {
   html += transformersHtml();
   html += townWaterBillHtml();
   html += pylonsHtml();
+  html += pipesHtml();
   html += `<p class="facts">${upkeepLabel()}: <b>${dailyText(bill.upkeepBefore)} a day</b> now → <b>${dailyText(bill.upkeepAfter)} a day</b> after</p>`;
   let fundAfterClass = '';
   if (bill.fundAfter < 0) {

@@ -31,8 +31,13 @@
 // hovering over a grid's land shows that grid's report with its numbers (the most a day, what it can supply now,
 // yesterday's asks, the prices and a row per plant); on the empty town, a 4-pylon line dragged with the pylon tool
 // away from the village bills $160 and adds a grid on the bill's count, Build lays the pylons, and they are drawn.
+// Stage 3i: the Power overlay's dial reads the grid's last hour, and its 24-hour chart and offer stack draw; the Water
+// overlay draws a chip per water network; before any water works an alert names a water network with no water and its
+// Show me opens the Water overlay; on the empty town, two road stubs are two water networks until pipes drafted with
+// the mouse join them (bill rows, cost, upkeep, the count of networks), and the pipes are drawn.
 //   npm run build && node tests/page-smoke.js [seconds=4]
-// With SMOKE_SHOTS set to a folder, the town water check saves screenshots of the bill and the treasury there.
+// With SMOKE_SHOTS set to a folder, some checks save screenshots there (the town water bill and treasury; stage 3i: the
+// Power and Water overlays, a pipe drafted, the water networks with pipes, in light and dark).
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
 
 import { spawn } from 'node:child_process';
@@ -905,8 +910,14 @@ async function checkTransformer(client) {
     page.showView('map');
     page.selectNode(null);
     if (!page.app.playing) document.querySelector('#play').click();
-    const shortOfPower = () => town.nodes.filter(node => node.kind === 'household' && !node.gone && node.home
-      && node.gridShort && node.gridShort.power);
+    // a household that went short of power (stage 3i: its count of what it asked for and got, today and yesterday)
+    const shortOfPower = () => town.nodes.filter(function (node) {
+      const tally = node.kind === 'household' && !node.gone && node.home && node.gridTally && node.gridTally.power;
+      return tally && tally.today.short + tally.yesterday.short > 0.02 * (tally.today.asked + tally.yesterday.asked);
+    });
+    // the best satisfaction of any power grid in its last hour (0 before there is any power)
+    const powerShare = () => Math.max(0, ...page.gridReport(town).filter(entry => entry.good === 'power' && entry.lastHour)
+      .map(entry => entry.lastHour.s));
     // the street skips on an hour at a time (at most two days) until a settler's household has gone without power
     for (let tries = 0; tries < 48 && !shortOfPower().length; tries++) {
       page.skipStreet(60);
@@ -917,12 +928,24 @@ async function checkTransformer(client) {
     await wait(500);
     const homes = shortOfPower().map(household => household.home);
     const discs = page.drawnStatus().filter(disc => homes.includes(disc.id));
-    // a grid with homes on it and no supply is never silent (stage 3f): a standing alert names it, with Show me
-    const alert = [...document.querySelectorAll('#alerts button[data-alert="grid"]')].map(button => button.textContent);
+    // a grid with homes on it and no supply is never silent (stage 3f): a standing alert names it, with Show me; and a
+    // water network with homes and no water works too (stage 3i), whose Show me opens the Water overlay on it
+    const alerts = [...document.querySelectorAll('#alerts button[data-alert="grid"]')];
+    const alert = alerts.map(button => button.textContent).filter(text => text.startsWith('⚡'));
+    const waterButton = alerts.find(button => button.textContent.startsWith('💧'));
+    const water = { alert: waterButton ? waterButton.textContent : '', key: waterButton ? waterButton.dataset.grid : null };
+    if (waterButton) {
+      waterButton.click();
+      await wait(400);
+      water.overlay = page.overlayGridShown();
+      water.chips = page.drawnChips().map(chip => chip.text);
+      water.keyText = document.querySelector('#overlay-key .grid-report')?.textContent || '';
+      page.chooseOverlay('none');
+    }
     return JSON.stringify({ transformers: town.nodes.filter(node => node.kind === 'civic' && !node.gone).length,
-                            share: town.grid.share.power, homes: homes.length,
+                            share: powerShare(), homes: homes.length,
                             withBadge: discs.filter(disc => disc.cause === 'powerShort').length,
-                            alert: alert[0] || '' });
+                            alert: alert[0] || '', water });
   })()`);
   // 2. a free 2×2 lot beside the road out, shown on the screen beside the build flyout
   const spot = await evaluate(`(async () => {
@@ -970,7 +993,7 @@ async function checkTransformer(client) {
     document.querySelector('#build-leave').click();
     await wait(600);
     return JSON.stringify({ items: items.map(item => item.kind), total: bill.total, canCommit: bill.canCommit,
-                            hasRow: text.includes('Transformer') && text.includes('$500'), says: text.includes('4.2 kW'),
+                            hasRow: text.includes('Transformer') && text.includes('$500'), says: text.includes('10 kW'),
                             bad: /undefined|NaN/.test(text), text: text.slice(0, 300), fall: fundBefore - town.byId.town.cash,
                             built: built.map(node => ({ id: node.id, name: node.name })) });
   })()`);
@@ -1001,10 +1024,28 @@ async function checkTransformer(client) {
       page.skipStreet(60);
       await wait(20);
     }
-    return JSON.stringify({ dayBefore: day, dayAfter: Math.floor(town.round / 4), share: town.grid.share.power,
+    const share = Math.max(0, ...page.gridReport(town).filter(entry => entry.good === 'power' && entry.lastHour)
+      .map(entry => entry.lastHour.s));
+    return JSON.stringify({ dayBefore: day, dayAfter: Math.floor(town.round / 4), share,
                             capacity: town.nodes.filter(node => node.kind === 'civic' && !node.gone).length });
   })()`);
   return { before, spot, drafted, drawn: drawn.drawn, card, after };
+}
+
+// Saves a screenshot in the light theme and again in the dark (the page follows prefers-color-scheme), if SMOKE_SHOTS is
+// set; the page is left in the light theme.
+async function saveShotBothThemes(client, name) {
+  if (!process.env.SMOKE_SHOTS) {
+    return;
+  }
+  await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  await sleep(500);
+  await saveShot(client, name);
+  await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  await sleep(500);
+  await saveShot(client, name + '-dark');
+  await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  await sleep(300);
 }
 
 // Saves a screenshot of the page to the folder in SMOKE_SHOTS, if it is set (for a person to look at; nothing is checked).
@@ -1148,8 +1189,12 @@ async function checkTownWater(client) {
 
 // Stage 3d on Riverside: the Power overlay draws its key; the pointer over a grid's land (a tile no building stands on,
 // shown on the screen) makes the key show that grid's report. Stage 3f: the report is a dial in kW whose numbers are
-// the engine's gridReport's (in use in the last 6 hours, what can be supplied now), with the price a kWh and a row per
-// source, and no percentage; the map draws a chip for each grid; the Water overlay shows one dial in litres an hour.
+// the engine's gridReport's, with the price a kWh and a row per source, and no percentage; the map draws a chip for
+// each grid. Stage 3i: the dial's "using X kW of Y kW" is the grid's last hour (gridReport's lastHour: what it
+// delivered and what was offered, ÷ the flow's hours); the report draws its 24-hour chart (a bar an hour) and its
+// offer stack (a block per source and a line at what is in use); the Water overlay shows its dial in litres an hour,
+// a chip per water network ("Water network N · X of Y litres an hour") and no percentage. With SMOKE_SHOTS set, saves
+// the Power and Water overlays in light and dark.
 async function checkPowerOverlay(client) {
   const evaluate = async expression => {
     const result = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -1200,21 +1245,43 @@ async function checkPowerOverlay(client) {
     const figures = page.gridFiguresOf(shown.key);
     const using = text.match(/using ([0-9][0-9.,]*) kW of ([0-9][0-9.,]*) kW/);
     const near = (shownNumber, value) => Math.abs(shownNumber - value) <= (value >= 10 ? 0.5 : 0.051);
-    const result = { shown, figures,
+    // the grid's last hour, from the engine, in kW (a unit of power is display.kWhPerPowerUnit kWh)
+    const entry = page.gridReport(page.app.town).find(item => item.key === shown.key);
+    let lastHour = null;
+    if (entry && entry.lastHour) {
+      const perUnit = page.settings.display.kWhPerPowerUnit;
+      lastHour = { inUse: entry.lastHour.got / page.flowHours() * perUnit, supply: entry.lastHour.supply / page.flowHours() * perUnit };
+    }
+    const chart = document.querySelector('#overlay-key svg.day-chart');
+    const stack = document.querySelector('#overlay-key svg.offer-stack');
+    const result = { shown, figures, lastHour,
+                     chart: chart ? chart.querySelectorAll('g').length : 0,
+                     stack: stack ? { blocks: stack.querySelectorAll('rect.offer').length, line: Boolean(stack.querySelector('line.in-use')) } : null,
                      using: using ? [Number(using[1]), Number(using[2])] : null,
                      dial: Boolean(document.querySelector('#overlay-key svg.dial')),
                      percent: /%/.test(text), price: /[$][0-9.]+ a kWh/.test(text),
                      sources: document.querySelectorAll('#overlay-key .gr-sources li').length,
                      chips: page.drawnChips(), bad: /undefined|NaN/.test(text), sample: text.slice(0, 240) };
     result.matches = Boolean(using && figures && near(result.using[0], figures.inUse) && near(result.using[1], figures.supply));
+    result.matchesLastHour = Boolean(using && lastHour && near(result.using[0], lastHour.inUse) && near(result.using[1], lastHour.supply));
+    return JSON.stringify(result);
+  })()`);
+  await saveShotBothThemes(client, 'power-overlay');
+  const water = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     document.querySelector('[data-overlay="water"]').click();
     await wait(400);
     const water = document.querySelector('#overlay-key .grid-report')?.textContent || '';
-    result.water = { dial: Boolean(document.querySelector('#overlay-key svg.dial')), litres: /L\\/h/.test(water),
-                     percent: /%/.test(water), bad: /undefined|NaN/.test(water), sample: water.slice(0, 160) };
-    document.querySelector('[data-overlay="none"]').click();
-    return JSON.stringify(result);
+    const keyText = document.querySelector('#overlay-key')?.textContent || '';
+    const chips = page.drawnChips().map(chip => chip.text);
+    return JSON.stringify({ dial: Boolean(document.querySelector('#overlay-key svg.dial')), litres: /L\\/h/.test(water),
+                            percent: /%/.test(keyText), bad: /undefined|NaN/.test(keyText), sample: water.slice(0, 160),
+                            chips, shown: page.overlayGridShown() });
   })()`);
+  await saveShotBothThemes(client, 'water-overlay-riverside');
+  await evaluate(`(() => { document.querySelector('[data-overlay="none"]').click(); return 'null'; })()`);
+  hovered.water = water;
   return { spot, hovered };
 }
 
@@ -1308,6 +1375,130 @@ async function checkPylons(client) {
                             itemsAfter: page.currentDraft().items.length,
                             grid: page.gridOfTile(town, ${spot.x}, ${spot.y}) });
   })()`);
+  return { spot, drafted, built };
+}
+
+// Stage 3i on the empty town (after the pylon check): water networks and pipes. Two short road stubs laid on clear land
+// away from every road (buildRoad, free) are two more water networks; the pipe tool drafts the 3-tile gap between them
+// dragged with the mouse, the bill shows "New pipes, 3" for 3 × water.pipeCost, upkeep after up by 3 ×
+// water.pipeUpkeepPerDay, and "Water networks: N now → N − 1 after"; Build lays the pipes for that, the map draws them,
+// and the two stubs are one water network. With SMOKE_SHOTS set, saves build mode with the pipes drafted and the Water
+// overlay with the networks and the pipes, in light and dark.
+async function checkPipes(client) {
+  const evaluate = async expression => {
+    const result = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (result.exceptionDetails) {
+      return { error: JSON.stringify(result.exceptionDetails).slice(0, 400) };
+    }
+    return JSON.parse(result.result.value);
+  };
+  const spot = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    page.showView('map');
+    page.selectNode(null);
+    page.chooseOverlay('none');
+    if (page.app.playing) document.querySelector('#play').click();
+    page.frameVillage();
+    await wait(200);
+    document.querySelector('.tool[aria-controls="fly-build"]').click();
+    await wait(300);
+    document.querySelector('[data-build-tool="pipe"]').click();
+    const town = page.app.town;
+    const map = town.map;
+    const canvas = document.querySelector('#map');
+    // a tile is clear if it and the tiles around it (2 tiles) are land with no building, road, pipe or claimed field
+    const clear = (x, y) => {
+      if (x < 3 || y < 3 || x >= map.width - 3 || y >= map.height - 3) return false;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const index = (y + dy) * map.width + x + dx;
+          if (map.tiles[index] !== 0 || map.buildingIds[index] !== null) return false;
+          if ((map.pipes && map.pipes[index] === 1) || (map.claims && map.claims[index] !== null)) return false;
+        }
+      }
+      const point = page.tileClientPoint(x, y);
+      return document.elementFromPoint(point.x, point.y) === canvas;
+    };
+    for (let radius = 4; radius < 60; radius++) {
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          const x = map.centre.x + dx;
+          const y = map.centre.y + dy;
+          let ok = true;
+          for (let step = 0; step <= 6 && ok; step++) {
+            ok = clear(x + step, y);
+          }
+          if (!ok) continue;
+          const before = page.waterNetworkMap(town).count;
+          for (const step of [0, 1, 5, 6]) {
+            page.buildRoad(town, x + step, y);
+          }
+          await wait(100);
+          const networks = page.waterNetworkMap(town);
+          const left = networks.networkOfTile[y * map.width + x];
+          const right = networks.networkOfTile[y * map.width + x + 6];
+          return JSON.stringify({ x, y, before, after: networks.count, apart: left >= 0 && right >= 0 && left !== right });
+        }
+      }
+    }
+    document.querySelector('#build-leave').click();
+    return JSON.stringify(null);
+  })()`);
+  if (!spot || spot.error) {
+    return { spot };
+  }
+  // drag a pipe line across the gap: 3 tiles
+  await dragTiles(client, { x: spot.x + 2, y: spot.y }, { x: spot.x + 4, y: spot.y });
+  await sleep(200);
+  const drafted = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const bill = page.currentBill();
+    const text = document.querySelector('#build-bill').textContent;
+    const items = page.currentDraft().items.map(item => item.kind);
+    const networks = text.match(/Water networks: ([0-9]+) now → ([0-9]+) after/);
+    return JSON.stringify({ items, total: bill.total, canCommit: bill.canCommit,
+                            pipeCost: page.settings.water.pipeCost, pipeUpkeep: page.settings.water.pipeUpkeepPerDay,
+                            upkeepAdded: bill.upkeepAfter - bill.upkeepBefore,
+                            hasRow: text.includes('New pipes, 3'), upkeepLine: /pipe upkeep/i.test(text),
+                            networksBefore: networks ? Number(networks[1]) : null, networksAfter: networks ? Number(networks[2]) : null,
+                            bad: /undefined|NaN/.test(text), text: text.slice(0, 300) });
+  })()`);
+  if (process.env.SMOKE_SHOTS) {
+    // brought closer for the picture (the drafting is done; Build is a button)
+    await evaluate(`(async () => {
+      window.tinyTown.zoomBy(2.5);
+      window.tinyTown.showPlace({ x: ${spot.x - 2}, y: ${spot.y - 2}, w: 11, h: 5 });
+      await new Promise(resolve => setTimeout(resolve, 400));
+      return 'null';
+    })()`);
+  }
+  await saveShotBothThemes(client, 'pipe-drafted');
+  const built = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const town = page.app.town;
+    const map = town.map;
+    const fundBefore = town.byId.town.cash;
+    document.querySelector('#build-commit').click();
+    await wait(300);
+    const laid = [2, 3, 4].map(dx => Boolean(map.pipes) && map.pipes[${spot.y} * map.width + ${spot.x} + dx] === 1);
+    const networks = page.waterNetworkMap(town);
+    const left = networks.networkOfTile[${spot.y} * map.width + ${spot.x}];
+    const right = networks.networkOfTile[${spot.y} * map.width + ${spot.x} + 6];
+    const drawnInBuild = page.drawnPipes().filter(pipe => pipe.y === ${spot.y}).length;
+    document.querySelector('#build-leave').click();
+    await wait(300);
+    page.chooseOverlay('water');
+    page.showPlace({ x: ${spot.x - 2}, y: ${spot.y - 2}, w: 11, h: 5 });
+    await wait(400);
+    const drawnOnOverlay = page.drawnPipes().filter(pipe => pipe.y === ${spot.y}).length;
+    const chips = page.drawnChips().map(chip => chip.text);
+    return JSON.stringify({ laid, fall: fundBefore - town.byId.town.cash, count: networks.count, joined: left >= 0 && left === right,
+                            drawnInBuild, drawnOnOverlay, chips, itemsAfter: page.currentDraft().items.length });
+  })()`);
+  await saveShotBothThemes(client, 'water-networks-pipe');
+  await evaluate(`(() => { window.tinyTown.chooseOverlay('none'); return 'null'; })()`);
   return { spot, drafted, built };
 }
 
@@ -1808,6 +1999,7 @@ try {
   let transformer = null;
   let townWater = null;
   let pylons = null;
+  let pipes = null;
   if (empty.found) {
     building = await checkBuildMode(client, empty.found);
     console.log('build mode:', JSON.stringify(building));
@@ -1825,6 +2017,8 @@ try {
     console.log('town water:', JSON.stringify(townWater));
     pylons = await checkPylons(client);
     console.log('pylons:', JSON.stringify(pylons));
+    pipes = await checkPipes(client);
+    console.log('pipes:', JSON.stringify(pipes));
   }
   const treasury = await checkTreasury(client);
   console.log('treasury:', treasury);
@@ -1922,6 +2116,14 @@ try {
     || power.hovered.water.percent || power.hovered.water.bad) {
     console.log('On Riverside, hovering over a grid did not show its dial in kW with the engine’s numbers, the price a kWh and its sources (no percentage), the map’s grid chips, or the Water overlay’s dial in litres an hour: ' + JSON.stringify(power.hovered).slice(0, 400));
     process.exitCode = 1;
+  } else if (!power.hovered.matchesLastHour || power.hovered.chart < 12 || !power.hovered.stack || !power.hovered.stack.blocks
+    || !power.hovered.stack.line) {
+    console.log('On Riverside, the Power overlay’s dial did not read the grid’s last hour from gridReport, or its 24-hour chart (a bar an hour) or offer stack (a block per source, a line at what is in use) did not draw: ' + JSON.stringify({ lastHour: power.hovered.lastHour, using: power.hovered.using, chart: power.hovered.chart, stack: power.hovered.stack }));
+    process.exitCode = 1;
+  } else if (!power.hovered.water.chips.length
+    || !power.hovered.water.chips.every(text => /^Water network \d+ · ([\d,]+ of [\d,]+ litres an hour|no supply|short by .+)$/.test(text))) {
+    console.log('On Riverside, the Water overlay did not draw a chip per water network, as "Water network N · X of Y litres an hour": ' + JSON.stringify(power.hovered.water.chips));
+    process.exitCode = 1;
   } else if (!wants.open || wants.bad || wants.length < 20 || wants.rows !== wants.meant) {
     console.log('"What the town wants" did not render one row per want without "undefined" or "NaN".');
     process.exitCode = 1;
@@ -1989,6 +2191,11 @@ try {
     || !/^⚡ Grid \d+ has no power: \d+ homes?.*Show me$/.test(transformer.before.alert)) {
     console.log('Before a transformer, a settler’s home that went without power did not show the "power short" disc, or no alert named its grid with no power: ' + JSON.stringify(transformer.before));
     process.exitCode = 1;
+  } else if (!/^💧 Water network \d+ has no water: \d+ homes?.*Show me$/.test(transformer.before.water.alert)
+    || !transformer.before.water.overlay || transformer.before.water.overlay.key !== transformer.before.water.key
+    || transformer.before.water.overlay.good !== 'water' || /undefined|NaN|%/.test(transformer.before.water.keyText || '')) {
+    console.log('Before any water works, no alert said "💧 Water network N has no water: … homes. Show me", or its Show me did not open the Water overlay on that network (without "undefined", "NaN" or "%"): ' + JSON.stringify(transformer.before.water).slice(0, 400));
+    process.exitCode = 1;
   } else if (!transformer.spot || transformer.spot.error) {
     console.log('No free 2×2 lot beside the empty town’s road out was found on the screen for the transformer check.');
     process.exitCode = 1;
@@ -2042,6 +2249,23 @@ try {
     || pylons.built.itemsAfter !== 0 || pylons.built.grid < 0) {
     console.log('Build did not lay the 4 pylons for $160 and cover their land, or the map did not draw them.');
     process.exitCode = 1;
+  } else if (!pipes || !pipes.spot || pipes.spot.error) {
+    console.log('No clear 7-tile line of land away from the roads was found on the screen for the pipe check: ' + JSON.stringify(pipes));
+    process.exitCode = 1;
+  } else if (pipes.spot.after !== pipes.spot.before + 2 || !pipes.spot.apart) {
+    console.log('Two road stubs with no road between them were not two more water networks: ' + JSON.stringify(pipes.spot));
+    process.exitCode = 1;
+  } else if (pipes.drafted.items.join() !== 'addPipe,addPipe,addPipe' || Math.abs(pipes.drafted.total - 3 * pipes.drafted.pipeCost) > 1e-6
+    || !pipes.drafted.hasRow || pipes.drafted.bad || !pipes.drafted.canCommit || !pipes.drafted.upkeepLine
+    || Math.abs(pipes.drafted.upkeepAdded - 3 * pipes.drafted.pipeUpkeep) > 1e-9
+    || pipes.drafted.networksBefore !== pipes.spot.after || pipes.drafted.networksAfter !== pipes.spot.after - 1) {
+    console.log('Dragging 3 tiles with the pipe tool did not show "New pipes, 3" for 3 × the pipe cost, the pipes’ upkeep, and one water network fewer after, ready to build: ' + JSON.stringify(pipes.drafted));
+    process.exitCode = 1;
+  } else if (!pipes.built.laid.every(Boolean) || Math.abs(pipes.built.fall - 3 * pipes.drafted.pipeCost) > 1e-6
+    || !pipes.built.joined || pipes.built.count !== pipes.spot.after - 1 || pipes.built.drawnInBuild !== 3
+    || pipes.built.drawnOnOverlay !== 3 || pipes.built.itemsAfter !== 0) {
+    console.log('Build did not lay the 3 pipes for their cost and join the two stubs into one water network, or the map did not draw them in build mode and on the Water overlay: ' + JSON.stringify(pipes.built));
+    process.exitCode = 1;
   } else if (riversideBadges.missing.length || riversideBadges.extra.length || riversideBadges.mainWrong.length) {
     console.log('On Riverside, the status discs did not match the engine’s figures (missing: '
       + riversideBadges.missing.join(', ') + '; extra: ' + riversideBadges.extra.join(', ') + '; wrong main cause: '
@@ -2057,7 +2281,7 @@ try {
     console.log('On the empty town at 3×, no building site showed within 75 seconds of zoning, or its card did not say when it was built.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round", "check-in" or "wellbeing" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their status pill and show ${whyAndTrends.why.map(entry => entry.bigNumbers).join('/')} big numbers and no "yesterday", their "last hour" changed within a street hour and the bars read “${whyAndTrends.barsTitle}”, after ${whyAndTrends.days} days every price row has a trend, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up by ${growth.when}; a settler’s home showed the "power short" disc before the town had power (${transformer.before.homes} homes short) and an alert said “${transformer.before.alert}”, a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after the town’s share of power was ${Math.round(transformer.after.share * 100)}%; a town water works drafted beside the river billed $8,000, was built for the town and its card said so, and the treasury’s lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and ${power.hovered.chips.length} grid chips, and hovering over grid ${power.spot.grid + 1} showed its dial (“${power.hovered.chips[0] ? power.hovered.chips[0].text : ''}”, using ${power.hovered.using.join(' of ')} kW, as gridReport says), and the Water overlay its dial in litres an hour; a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; on Riverside ${riversideBadges.discs} status discs were drawn, ${claims.claimers} farms and logging camps drew their land, a click on ${claims.name}’s field opened its card (“${claims.card.landTile}”) and a road across it billed “${claims.bill.cuts[0]}”, and ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore the causes the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round", "check-in" or "wellbeing" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their status pill and show ${whyAndTrends.why.map(entry => entry.bigNumbers).join('/')} big numbers and no "yesterday", their "last hour" changed within a street hour and the bars read “${whyAndTrends.barsTitle}”, after ${whyAndTrends.days} days every price row has a trend, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up by ${growth.when}; a settler’s home showed the "power short" disc before the town had power (${transformer.before.homes} homes short) and an alert said “${transformer.before.alert}”, a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after a grid had power in its last hour; a town water works drafted beside the river billed $8,000, was built for the town and its card said so, and the treasury’s lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and ${power.hovered.chips.length} grid chips, and hovering over grid ${power.spot.grid + 1} showed its dial (“${power.hovered.chips[0] ? power.hovered.chips[0].text : ''}”, using ${power.hovered.using.join(' of ')} kW, as gridReport says), and the Water overlay its dial in litres an hour; a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; two road stubs were ${pipes.spot.after - pipes.spot.before} more water networks until 3 pipes drafted with the mouse ($${Math.round(pipes.built.fall)}) joined them, drawn in build mode and on the Water overlay; before any water works an alert said “${transformer.before.water.alert}” and its Show me opened the Water overlay; the Power overlay’s dial read the last hour (${power.hovered.using ? power.hovered.using.join(' of ') : ''} kW), with its 24-hour chart (${power.hovered.chart} hours) and offer stack (${power.hovered.stack ? power.hovered.stack.blocks : 0} blocks); on Riverside ${riversideBadges.discs} status discs were drawn, ${claims.claimers} farms and logging camps drew their land, a click on ${claims.name}’s field opened its card (“${claims.card.landTile}”) and a road across it billed “${claims.bill.cuts[0]}”, and ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore the causes the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

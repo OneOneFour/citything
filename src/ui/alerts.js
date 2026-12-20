@@ -5,8 +5,9 @@
 //     only when the roads or the buildings change (map.roadsVersion, and the town's list of buildings);
 //   - each private power plant or water works charging more than utilities.warnAboveCostShare × its cost (engine
 //     overchargingLines, stage 3e): selects it on the map;
-//   - each power grid with homes or businesses on it and nothing able to supply it (stage 3f: a grid with no supply is
-//     never silent; grid-report.js gridsWithoutSupply): Show me frames the grid on the Power overlay;
+//   - each power grid, and each water network (stage 3i), with homes or businesses on it and nothing able to supply it
+//     (stage 3f: a grid with no supply is never silent; grid-report.js gridsWithoutSupply): Show me frames the grid on
+//     the Power or Water overlay;
 //   - the wants stopped by no free zoned land (town.wants, as the "What the town wants" panel shows), one line for each
 //     zone they need: opens the zone tool with that zone chosen;
 //   - the first of what's holding the town back (engine whatHoldsTownBack, stage 3b), when it isn't one of the alerts
@@ -130,6 +131,33 @@ function alertItem(tone, text, data) {
 }
 
 /**
+ * The standing alerts for one utility's grids with homes or businesses and no supply (stage 3f; water networks since
+ * stage 3i): "⚡ Grid 1 has no power: 6 homes. Show me", "💧 Water network 2 has no water: 14 homes and 3 businesses.
+ * Show me"; the first few by name, then "and N more".
+ *
+ * @param {Array<object>} grids - grid-report.js gridsWithoutSupply's entries for one utility
+ * @param {string} good - 'power' or 'water'
+ * @returns {string} the HTML
+ */
+function noSupplyAlerts(grids, good) {
+  let icon = '⚡';
+  let more = 'grids with no power';
+  if (good === 'water') {
+    icon = '💧';
+    more = 'water networks with no water';
+  }
+  let html = '';
+  for (const grid of grids.slice(0, GRIDS_SHOWN)) {
+    html += alertItem('bad', `${icon} ${grid.name} has no ${good}: ${grid.who}. Show me`, `data-alert="grid" data-grid="${grid.key}" data-place='${JSON.stringify(grid.box)}'`);
+  }
+  if (grids.length > GRIDS_SHOWN) {
+    const next = grids[GRIDS_SHOWN];
+    html += alertItem('bad', `${icon} and ${grids.length - GRIDS_SHOWN} more ${more}`, `data-alert="grid" data-grid="${next.key}" data-place='${JSON.stringify(next.box)}'`);
+  }
+  return html;
+}
+
+/**
  * The first of what's holding the town back (engine whatHoldsTownBack), unless the alerts already show it: the
  * reasons start with the land-stopped wants (one alert for each zone) and end with the fund below zero (its own
  * alert), so the first reason is already shown when there is a land-stopped want, or when the fund is the only one.
@@ -137,10 +165,11 @@ function alertItem(tone, text, data) {
  * @param {Town} town - the simulation state
  * @param {boolean} landShown - whether a land-stopped want is in the alerts
  * @param {boolean} fundShown - whether the fund below zero is in the alerts
- * @param {boolean} gridShown - whether a grid with no power is in the alerts (then a reason about power isn't added)
+ * @param {Array<string>} goodsShown - the utilities with a grid with no supply in the alerts (then a reason about them
+ *   isn't added)
  * @returns {string|null} the reason, or null when there is none to add (also before the town's first check-in)
  */
-function firstReasonNotShown(town, landShown, fundShown, gridShown) {
+function firstReasonNotShown(town, landShown, fundShown, goodsShown) {
   if (!town.wants || landShown) {
     return null;
   }
@@ -148,8 +177,10 @@ function firstReasonNotShown(town, landShown, fundShown, gridShown) {
   if (!reasons.length) {
     return null;
   }
-  if (gridShown && /power/i.test(reasons[0])) {
-    return null;
+  for (const good of goodsShown) {
+    if (new RegExp(good, 'i').test(reasons[0])) {
+      return null;
+    }
   }
   if (fundShown && reasons.length === 1) {
     return null;
@@ -192,11 +223,8 @@ export function renderAlerts() {
     html += alertItem('bad', text, `data-alert="select" data-id="${cutOff[CUT_OFF_SHOWN].id}"`);
   }
   const unsupplied = gridsWithoutSupply(town, gridReportNow());
-  for (const grid of unsupplied.slice(0, GRIDS_SHOWN)) {
-    html += alertItem('bad', `⚡ ${grid.name} has no power: ${grid.who}. Show me`, `data-alert="grid" data-grid="${grid.key}" data-place='${JSON.stringify(grid.box)}'`);
-  }
-  if (unsupplied.length > GRIDS_SHOWN) {
-    html += alertItem('bad', `⚡ and ${unsupplied.length - GRIDS_SHOWN} more grids with no power`, `data-alert="grid" data-grid="${unsupplied[GRIDS_SHOWN].key}" data-place='${JSON.stringify(unsupplied[GRIDS_SHOWN].box)}'`);
+  for (const good of ['power', 'water']) {
+    html += noSupplyAlerts(unsupplied.filter(grid => grid.good === good), good);
   }
   for (const line of overchargingLines(town)) {
     const text = `💸 ${line.business.name} is overcharging. ${overchargeText(town, line)}. Show me`;
@@ -236,7 +264,8 @@ export function renderAlerts() {
     }
     html += alertItem(`zone-${zone}`, `${icons} ${what}, but there’s no free ${land} land ${where}`, `data-alert="zone" data-zone="${zone}"`);
   }
-  const holding = firstReasonNotShown(town, Object.keys(wantedByZone).length > 0, fund < 0, unsupplied.length > 0);
+  const goodsShown = [...new Set(unsupplied.map(grid => grid.good))];
+  const holding = firstReasonNotShown(town, Object.keys(wantedByZone).length > 0, fund < 0, goodsShown);
   if (holding) {
     html += alertItem('warn', `🔎 ${holding}`, 'data-alert="wants"');
   }

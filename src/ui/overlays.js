@@ -15,13 +15,14 @@
 //                below; each power grid outlined thinly in its own colour with a name chip on the map (map.js); the key
 //                lists the grids with a small ring each and shows one's dial in kW (grid-report.js): the one under the
 //                pointer, else the one clicked (on the map or in the list), else the grid with the most buildings
-//   water        (stage 3f) the same tints for water, and one dial in litres an hour for the town's one network
+//   water        (stage 3f; stage 3i: a network each) the same tints for water; each water network (its roads and pipes)
+//                outlined with a name chip, pipes drawn, and its dial, 24-hour chart and offer stack in litres an hour
 // Buildings an overlay doesn't measure are faded, so the coloured ones stand out. The figures are worked out again
 // whenever the page refreshes its numbers (refreshOverlay), not every frame.
 
 import {
-  BUSINESS_TYPES, SETTINGS, ZONE_LABELS, ZONE_NAMES, buildings, gridMap, gridOfTile, gridReport, linesOfKind, membersOf,
-  productOf, rentals, residences, residentsOf, servedShare, zoneCounts,
+  BUSINESS_TYPES, NO_GRID, SETTINGS, ZONE_LABELS, ZONE_NAMES, buildingAt, buildings, gridKeyOf, gridOfTile, gridReport,
+  linesOfKind, membersOf, productOf, rentals, residences, residentsOf, servedShare, waterNetworkOfTile, zoneCounts,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { percentText, priceText, shortNumber } from './format.js';
@@ -29,7 +30,8 @@ import { setHtml } from './panels.js';
 import { unusableCount } from './zone-hatch.js';
 import { selectById } from './selection.js';
 import {
-  entryOf, gridChip, gridName, gridNumberOf, gridReportHtml, gridSwatch, largestPowerGrid, ringSvg, supplySummary,
+  coverText, entryOf, goodOfKey, gridChip, gridName, gridNumberOf, gridReportHtml, gridSwatch, gridTilesOf, largestGrid,
+  ringSvg, supplySummary, waterCoverText,
 } from './grid-report.js';
 
 // the overlays, in the order of their buttons
@@ -76,13 +78,13 @@ const overlay = {
   zoneCounts: null,
   /** the zones overlay's zoned tiles no building of their zone could use (zone-hatch.js) */
   unusableCount: 0,
-  /** the power overlay's figures: the engine's gridReport, worked out at each refresh */
+  /** the power and water overlays' figures: the engine's gridReport, worked out at each refresh */
   report: [],
-  /** the power overlay: the key of the grid under the pointer on the map, or null */
+  /** the power and water overlays: the key of the grid under the pointer on the map, or null */
   hoverKey: null,
-  /** the power overlay: the key of the grid last clicked (on the map or in the key's list), or null */
+  /** the power and water overlays: the key of the grid last clicked (on the map or in the key's list), or null */
   chosenKey: null,
-  /** the power overlay: whether the key shows the list and the report (the player can fold it away on a small screen) */
+  /** the power and water overlays: whether the key shows the list and the report (it folds away on a small screen) */
   keyOpen: true,
 };
 
@@ -161,22 +163,27 @@ export function chooseOverlay(kind) {
 }
 
 /**
- * Shows the Power overlay with one grid's report in its key (a grid alert's or a want's Show me).
+ * Shows the Power overlay (or for a water network the Water overlay) with one grid's report in its key (a grid alert's
+ * or a want's Show me).
  *
- * @param {string} key - the grid's key
+ * @param {string} key - the grid's key ('g…' or 'w…')
  * @returns {void}
  */
 export function showGrid(key) {
   overlay.chosenKey = key;
   overlay.hoverKey = null;
   overlay.keyOpen = true;
-  chooseOverlay('power');
+  let kind = 'power';
+  if (goodOfKey(key) === 'water') {
+    kind = 'water';
+  }
+  chooseOverlay(kind);
 }
 
 /**
  * The overlay showing.
  *
- * @returns {string} one of 'none', 'zones', 'wellbeing', 'outOfWork', 'rent', 'prices', 'power'
+ * @returns {string} one of 'none', 'zones', 'happiness', 'outOfWork', 'rent', 'prices', 'power', 'water'
  */
 export function currentOverlay() {
   return overlay.kind;
@@ -210,28 +217,32 @@ export function overlayMark(building) {
 }
 
 /**
- * Whether the overlay showing outlines the power grids.
+ * The utility whose grids the overlay showing outlines: 'power' or 'water', or null for any other overlay.
  *
- * @returns {boolean} true for the power overlay
+ * @returns {string|null} 'power', 'water' or null
  */
-export function overlayShowsPower() {
-  return overlay.kind === 'power';
+export function overlayGridGood() {
+  if (overlay.kind === 'power' || overlay.kind === 'water') {
+    return overlay.kind;
+  }
+  return null;
 }
 
 /**
- * The chips the power overlay puts on the map, one per power grid with buildings: its key, its text ("Grid 2 · 19 of
- * 23 kW"), its tone and how full its ring is.
+ * The chips the power or water overlay puts on the map, one per grid (or water network) with buildings: its key, its
+ * text ("Grid 2 · 19 of 23 kW", "Water network 2 · 0 of 300 litres an hour"), its tone and how full its ring is.
  *
  * @returns {Array<{key: string, number: number, text: string, tone: string, share: number}>} the chips
  */
 export function overlayGridChips() {
-  if (overlay.kind !== 'power' || !app.town) {
+  const good = overlayGridGood();
+  if (!good || !app.town) {
     return [];
   }
   const chips = [];
   for (const entry of overlay.report) {
     const number = gridNumberOf(entry.key);
-    if (entry.good !== 'power' || number < 0) {
+    if (entry.good !== good || number < 0) {
       continue;
     }
     const chip = gridChip(app.town, entry);
@@ -241,19 +252,23 @@ export function overlayGridChips() {
 }
 
 /**
- * The key of the grid whose report the power overlay's key shows: the one under the pointer, else the one clicked,
- * else the power grid with the most buildings (null with none).
+ * The key of the grid whose report the power or water overlay's key shows: the one under the pointer, else the one
+ * clicked, else the grid of that utility with the most buildings (null with none).
  *
- * @returns {string|null} a grid key ('g0', 'g1', … or 'water'), or null
+ * @returns {string|null} a grid key ('g0', 'g1', … or 'w0', …), or null
  */
 export function shownGridKey() {
-  if (overlay.hoverKey && hasGrid(overlay.hoverKey)) {
+  const good = overlayGridGood();
+  if (!good) {
+    return null;
+  }
+  if (overlay.hoverKey && goodOfKey(overlay.hoverKey) === good && hasGrid(overlay.hoverKey)) {
     return overlay.hoverKey;
   }
-  if (overlay.chosenKey && hasGrid(overlay.chosenKey)) {
+  if (overlay.chosenKey && goodOfKey(overlay.chosenKey) === good && hasGrid(overlay.chosenKey)) {
     return overlay.chosenKey;
   }
-  const largest = largestPowerGrid(overlay.report);
+  const largest = largestGrid(overlay.report, good);
   if (largest) {
     return largest.key;
   }
@@ -261,18 +276,18 @@ export function shownGridKey() {
 }
 
 /**
- * Which grid the power overlay shows, for the map (drawn stronger) and the smoke test.
+ * Which grid the power or water overlay shows, for the map (drawn stronger) and the smoke test.
  *
- * @returns {{key: (string|null), number: number, hovered: boolean}} its key, its number (−1 for water or none), and
- *   whether it is the one under the pointer
+ * @returns {{key: (string|null), good: (string|null), number: number, hovered: boolean}} its key, its utility, its
+ *   number (−1 for none), and whether it is the one under the pointer
  */
 export function overlayGridShown() {
   const key = shownGridKey();
-  return { key, number: gridNumberOf(key), hovered: Boolean(key && key === overlay.hoverKey) };
+  return { key, good: goodOfKey(key), number: gridNumberOf(key), hovered: Boolean(key && key === overlay.hoverKey) };
 }
 
 /**
- * Whether a grid key names a grid there is now: one in the report, or a pylons-only grid on the map.
+ * Whether a grid key names a grid there is now: one in the report, or one with no buildings on the map.
  *
  * @param {string} key - a grid key
  * @returns {boolean} true if there is such a grid
@@ -281,18 +296,35 @@ function hasGrid(key) {
   if (entryOf(overlay.report, key)) {
     return true;
   }
+  const good = goodOfKey(key);
   const number = gridNumberOf(key);
-  return Boolean(app.town) && number >= 0 && number < gridMap(app.town).count;
+  return Boolean(app.town) && Boolean(good) && number >= 0 && number < gridTilesOf(app.town, good).count;
 }
 
 /**
- * The grid key of a tile, or null for a tile no grid covers.
+ * The grid key of a tile for the overlay's utility, or null for a tile no grid covers: power, the grid covering the
+ * land; water, the network of a road or pipe tile, or of the building standing there.
  *
  * @param {{x: number, y: number}|null} tile - the tile
  * @returns {string|null} the key
  */
 function gridKeyOfTile(tile) {
-  if (!tile || !app.town) {
+  const good = overlayGridGood();
+  if (!tile || !app.town || !good) {
+    return null;
+  }
+  if (good === 'water') {
+    const network = waterNetworkOfTile(app.town, tile.x, tile.y);
+    if (network >= 0) {
+      return 'w' + network;
+    }
+    const building = buildingAt(app.town, tile.x, tile.y);
+    if (building && !building.gone) {
+      const key = gridKeyOf(app.town, 'water', building.id);
+      if (key !== NO_GRID) {
+        return key;
+      }
+    }
     return null;
   }
   const number = gridOfTile(app.town, tile.x, tile.y);
@@ -303,14 +335,14 @@ function gridKeyOfTile(tile) {
 }
 
 /**
- * The pointer is over a tile of the map (or has left it: null): with the power overlay, the key shows the report of the
- * grid under it.
+ * The pointer is over a tile of the map (or has left it: null): with the power or water overlay, the key shows the
+ * report of the grid under it.
  *
  * @param {{x: number, y: number}|null} tile - the tile under the pointer
  * @returns {void}
  */
 export function hoverOverlayTile(tile) {
-  if (overlay.kind !== 'power') {
+  if (!overlayGridGood()) {
     return;
   }
   const key = gridKeyOfTile(tile);
@@ -322,14 +354,14 @@ export function hoverOverlayTile(tile) {
 }
 
 /**
- * A click on the map's land (not on a building or a walker): with the power overlay, it chooses the grid there, whose
- * report the key then keeps showing.
+ * A click on the map's land (not on a building or a walker): with the power or water overlay, it chooses the grid
+ * there, whose report the key then keeps showing.
  *
  * @param {{x: number, y: number}} tile - the tile clicked
  * @returns {boolean} true if the overlay took the click
  */
 export function clickOverlayTile(tile) {
-  if (overlay.kind !== 'power') {
+  if (!overlayGridGood()) {
     return false;
   }
   const key = gridKeyOfTile(tile);
@@ -342,13 +374,13 @@ export function clickOverlayTile(tile) {
 }
 
 /**
- * What the map's pointer label says over land with the power overlay: the grid there in a few words.
+ * What the map's pointer label says over land with the power or water overlay: the grid there in a few words.
  *
  * @param {{x: number, y: number}|null} tile - the tile under the pointer
  * @returns {string} the text, or '' for none
  */
 export function overlayHoverText(tile) {
-  if (overlay.kind !== 'power') {
+  if (!overlayGridGood()) {
     return '';
   }
   const key = gridKeyOfTile(tile);
@@ -357,6 +389,9 @@ export function overlayHoverText(tile) {
   }
   const entry = entryOf(overlay.report, key);
   if (!entry) {
+    if (goodOfKey(key) === 'water') {
+      return 'Road and pipes only: no buildings on this water network yet';
+    }
     return 'Pylons only: no buildings on this grid yet';
   }
   return `${gridName(app.town, entry)}: ${supplySummary(app.town, entry)}`;
@@ -676,7 +711,7 @@ function measureUtility(good) {
   overlay.bands = [
     band('got it all', 'good'),
     band('went short now and then', 'warn'),
-    band(`got under ${percentText(status.amberShareFrom)} of it`, 'bad'),
+    band(`got under ${shareInWords(status.amberShareFrom)} of it`, 'bad'),
   ];
   for (const building of buildings(app.town)) {
     const share = servedShare(app.town, building, good);
@@ -694,8 +729,29 @@ function measureUtility(good) {
 }
 
 /**
- * The power and water overlays' key: for power, a row per grid (its colour, a small ring, its chip's text) to choose
- * from; then the shown grid's report (its dial in kW or litres an hour, and its sources); then the buildings' bands.
+ * A share in words, for the power and water overlays' bands (never a percentage there): "half", "a quarter", "three
+ * quarters", or "4 in 10".
+ *
+ * @param {number} share - from 0 to 1
+ * @returns {string} the text
+ */
+function shareInWords(share) {
+  if (Math.abs(share - 0.5) < 1e-9) {
+    return 'half';
+  }
+  if (Math.abs(share - 0.25) < 1e-9) {
+    return 'a quarter';
+  }
+  if (Math.abs(share - 0.75) < 1e-9) {
+    return 'three quarters';
+  }
+  return `${Math.round(share * 10)} in 10`;
+}
+
+/**
+ * The power and water overlays' key: the buildings' bands; a row per grid (its colour, a small ring, its chip's text)
+ * to choose from; then the shown grid's report (its dial in kW or litres an hour, its chart, offer stack and sources),
+ * and what carries power or water.
  *
  * @returns {string} the HTML
  */
@@ -714,25 +770,27 @@ function utilityKeyHtml() {
   if (!overlay.keyOpen) {
     return html;
   }
-  let shown = 'water';
-  if (overlay.kind === 'power') {
-    shown = shownGridKey();
-    const rows = [];
-    for (const chip of overlayGridChips()) {
-      const pressed = String(chip.key === shown);
-      let toneClass = '';
-      if (chip.tone === 'bad') {
-        toneClass = ' class="bad"';
-      }
-      rows.push(`<li><button data-grid="${chip.key}" aria-pressed="${pressed}">${gridSwatch(chip.number)}${ringSvg(chip.share, chip.tone)}<span${toneClass}>${chip.text}</span></button></li>`);
+  const shown = shownGridKey();
+  const rows = [];
+  for (const chip of overlayGridChips()) {
+    const pressed = String(chip.key === shown);
+    let toneClass = '';
+    if (chip.tone === 'bad') {
+      toneClass = ' class="bad"';
     }
-    if (rows.length > 1) {
-      html += `<ul class="grid-list">${rows.join('')}</ul>`;
-    }
+    rows.push(`<li><button data-grid="${chip.key}" aria-pressed="${pressed}">${gridSwatch(chip.number)}${ringSvg(chip.share, chip.tone)}<span${toneClass}>${chip.text}</span></button></li>`);
+  }
+  if (rows.length > 1) {
+    html += `<ul class="grid-list">${rows.join('')}</ul>`;
   }
   if (shown) {
     html += `<div class="grid-report">${gridReportHtml(town, overlay.report, shown)}</div>`;
   }
+  let cover = coverText();
+  if (overlay.kind === 'water') {
+    cover = waterCoverText();
+  }
+  html += `<p class="ok-note">${cover}</p>`;
   return html;
 }
 

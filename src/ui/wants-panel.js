@@ -4,7 +4,7 @@
 // no free zoned land beside a road, a note in that zone's colour with a button to zone some. The alerts (alerts.js)
 // list the same land-stopped wants. At the top, "What's holding the town back" (stage 3b, engine developers.js
 // whatHoldsTownBack): the town's reasons in plain sentences, the most pressing first. Each want is an icon and one line
-// (stage 3f), with Show me where it has a place. Under the wants, "Needs attention" (stage 3f): each power grid with no
+// (stage 3f), with Show me where it has a place. Under the wants, "Needs attention" (stage 3f): each power grid (and water network, 3i) with no
 // supply or gone short, and each business something stops working (a red cause, status-view.js), one line each with
 // a Show me that frames the grid or the business's lot. Stage 3g: an eating time when meals out were wanted and nowhere
 // selling meals was open is a want of its own ("Breakfast out: nowhere open"), so a café open early is worth having.
@@ -19,7 +19,7 @@ import { setHtml } from './panels.js';
 import { openZoneTool } from './zone-tool.js';
 import { showPlace } from './map.js';
 import { CAUSE_ICONS, causesNow } from './status-view.js';
-import { gridBoxes, gridFigures, gridHeadline, gridName, gridNumberOf } from './grid-report.js';
+import { gridBoxes, gridFigures, gridHeadline, gridName, gridNumberOf, lowerFirst } from './grid-report.js';
 import { showGrid } from './overlays.js';
 
 // how many businesses "Needs attention" names before "and N more"
@@ -219,7 +219,7 @@ export function renderWantsPanel() {
  * @param {string} icon - the icon
  * @param {string} text - the line
  * @param {object} place - {x, y, w, h} in tiles
- * @param {string} [gridKey] - a grid's key, to show it on the Power overlay too
+ * @param {string} [gridKey] - a grid's key, to show it on the Power or Water overlay too
  * @returns {string} the HTML
  */
 function attentionRow(icon, text, place, gridKey) {
@@ -232,7 +232,8 @@ function attentionRow(icon, text, place, gridKey) {
 }
 
 /**
- * "Needs attention": each power grid with no supply or gone short over the last day, then each open business whose
+ * "Needs attention": each power grid and water network with no supply, or short utilities.shortHoursToWarn hours
+ * running (a red headline: grid-report.js gridHeadline), then each open business whose
  * main cause stops it working (red), one line each with Show me. '' when nothing needs attention.
  *
  * @param {Town} town - the simulation state
@@ -240,16 +241,21 @@ function attentionRow(icon, text, place, gridKey) {
  */
 function attentionHtml(town) {
   const rows = [];
-  const boxes = gridBoxes(town);
   for (const entry of gridReport(town)) {
     const number = gridNumberOf(entry.key);
-    if (entry.good !== 'power' || number < 0 || !entry.buildings.length) {
+    if (number < 0 || !entry.buildings.length) {
       continue;
     }
     const headline = gridHeadline(gridFigures(town, entry));
-    if (headline.tone === 'bad') {
-      rows.push(attentionRow('⚡', `<b>${gridName(town, entry)}</b>: ${headline.big.toLowerCase()}`, boxes[number], entry.key));
+    if (headline.tone !== 'bad') {
+      continue;
     }
+    let icon = '⚡';
+    if (entry.good === 'water') {
+      icon = '💧';
+    }
+    const box = gridBoxes(town, entry.good)[number];
+    rows.push(attentionRow(icon, `<b>${gridName(town, entry)}</b>: ${lowerFirst(headline.big)}`, box, entry.key));
   }
   const stopped = businesses(town).filter(function (business) {
     const main = mainCause(causesNow(business));

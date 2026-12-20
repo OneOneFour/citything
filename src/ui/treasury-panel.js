@@ -1,21 +1,22 @@
 // treasury-panel.js: The treasury tool (stage 3): the town fund now; yesterday's money in and out a day by what for;
 // road upkeep a day; the property tax rate, with a control to change it; and, when spending beats income, a plain line
 // saying why the fund is falling. The figures come from the engine's treasury.js. The top bar's "Town fund" opens it.
-// Its "Power and water" section (stage 3c, engine grid.js) shows each power grid in a line (stage 3d: power stays within
-// its grid; grid-report.js) and the water network's, with a button to the Power overlay for the full figures; the
-// transformers' capacity and use today, the pylons and their upkeep, and what would help; with a town water works
+// Its "Power and water" section (stage 3c, engine grid.js) shows each power grid and water network in a line (stage 3d:
+// power stays within its grid; stage 3i: water within its network; grid-report.js), with a button to the overlays for
+// the full figures; the transformers' last hour, the pylons' and pipes' upkeep, and what would help; with a town water works
 // standing (stage 3d, engine town-water.js), the price of the town's water, with a control to change it.
 
 import {
-  SETTINGS, buildingValue, buildings, countPylons, countRoadTiles, gridCapacity, gridOf, gridReport, isTownOwned,
-  linesMaking, setTaxRate, setTownWaterPrice, supplyADay, taxRate, townBusinessYesterday, townFund, townWaterPrice,
+  SETTINGS, buildingValue, buildings, countPipes, countPylons, countRoadTiles, gridCapacity, gridReport, isTownOwned,
+  linesMaking, setTaxRate, setTownWaterPrice, taxRate, townBusinessYesterday, townFund, townWaterPrice,
   townWaterWorks, transformers, treasuryYesterday, whatHoldsTownBack,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { closeFlyout, onFlyout, openTool } from './controls.js';
 import { chooseOverlay } from './overlays.js';
 import {
-  amountText, entryOf, gridName, gridNumberOf, gridSwatch, rateText, supplySummary, townUtilityTotals, unitPriceText,
+  amountText, flowRate, gridName, gridNumberOf, gridSwatch, hourlyRate, rateText, supplySummary, townUtilityTotals,
+  unitPriceText,
 } from './grid-report.js';
 import { money, priceText, tiles } from './format.js';
 import { setHtml } from './panels.js';
@@ -125,6 +126,9 @@ export function initTreasuryPanel(options) {
     if (event.target.closest('[data-show-power]')) {
       chooseOverlay('power');
       closeFlyout();
+    } else if (event.target.closest('[data-show-water]')) {
+      chooseOverlay('water');
+      closeFlyout();
     }
   });
   onFlyout('fly-treasury', { opened: renderTreasuryPanel });
@@ -211,7 +215,7 @@ function townWaterNote(standing) {
   if (costCount) {
     costText = `; it costs about <b>${unitPriceText('water', costTotal / costCount)}</b> to make now`;
   }
-  lines.push(`${count} <b>${unitPriceText('water', price)}</b>${costText}. Homes and businesses buy the cheapest water first.`);
+  lines.push(`${count} <b>${unitPriceText('water', price)}</b>${costText}. Each water network takes the cheapest water first, every hour, and everyone on it pays the hour’s average.`);
   if (!wholeDay) {
     lines.push('Its profit goes to the fund, and the fund covers its losses. Yesterday’s figures come at midnight.');
   } else if (covered > took + 0.005) {
@@ -333,37 +337,68 @@ function taxBase() {
  */
 function gridLine(entry) {
   const town = app.town;
-  if (entry.good === 'water') {
-    return `💧 <b>Water</b>, one network for the whole town: ${supplySummary(town, entry)}.`;
-  }
   let size = `${entry.buildings.length} buildings`;
   if (entry.buildings.length === 1) {
     size = '1 building';
   }
-  return `${gridSwatch(gridNumberOf(entry.key))}<b>${gridName(town, entry)}</b> (${size}): ${supplySummary(town, entry)}.`;
+  let icon = '';
+  if (entry.good === 'water') {
+    icon = '💧 ';
+  }
+  return `${gridSwatch(gridNumberOf(entry.key))}${icon}<b>${gridName(town, entry)}</b> (${size}): ${supplySummary(town, entry)}.`;
 }
 
 /**
- * The "Power and water" section: the town's power and water in use against what can be supplied (kW and litres an
- * hour), the transformers' allowance used today, their upkeep and the pylons'; a line for each power grid (the biggest
- * first) and for water, with a button to the Power overlay; and what would help.
+ * The grids of one utility with buildings, the biggest first.
+ *
+ * @param {Array<object>} report - gridReport's entries
+ * @param {string} good - 'power' or 'water'
+ * @returns {Array<object>} the entries
+ */
+function gridsBySize(report, good) {
+  const found = report.filter(entry => entry.good === good && gridNumberOf(entry.key) >= 0 && entry.buildings.length);
+  found.sort(function (a, b) {
+    return b.buildings.length - a.buildings.length;
+  });
+  return found;
+}
+
+/**
+ * A line for each of the first few grids of a list, then "and N more".
+ *
+ * @param {Array<object>} entries - gridReport's entries
+ * @param {string} more - what the rest are called: "grids", "water networks"
+ * @returns {Array<string>} the lines
+ */
+function gridLines(entries, more) {
+  const lines = entries.slice(0, GRIDS_LISTED).map(gridLine);
+  if (entries.length > GRIDS_LISTED) {
+    lines.push(`and ${entries.length - GRIDS_LISTED} more ${more}.`);
+  }
+  return lines;
+}
+
+/**
+ * The "Power and water" section: the town's power and water in use in the last hour against what could be supplied (kW
+ * and litres an hour), what the transformers brought in, their upkeep and the pylons' and pipes'; a line for each
+ * power grid and water network (the biggest first), with buttons to the overlays; and what would help.
  *
  * @returns {string} the HTML
  */
 function powerAndWaterHtml() {
   const town = app.town;
-  const grid = gridOf(town);
   const standing = transformers(town);
-  const capacity = gridCapacity(town);
+  const capacity = hourlyRate('power', gridCapacity(town));
+  let imported = 0;
+  for (const transformer of standing) {
+    imported += flowRate('power', transformer.lastHourImported || 0);
+  }
   const report = gridReport(town);
   const totals = townUtilityTotals(town, report);
-  const powerGrids = report.filter(entry => entry.good === 'power' && gridNumberOf(entry.key) >= 0);
-  powerGrids.sort(function (a, b) {
-    return b.buildings.length - a.buildings.length;
-  });
-  const water = entryOf(report, 'water');
   const pylons = countPylons(town.map);
   const pylonUpkeep = pylons * SETTINGS.grid.pylonUpkeepPerDay;
+  const pipes = countPipes(town.map);
+  const pipeUpkeep = pipes * SETTINGS.water.pipeUpkeepPerDay;
   let upkeep = 0;
   for (const transformer of standing) {
     upkeep += transformer.upkeep;
@@ -372,18 +407,13 @@ function powerAndWaterHtml() {
   html += tiles([
     [`${rateText('power', totals.power.inUse)}`, `power in use, of ${rateText('power', totals.power.supply)}`, totals.power.tone],
     [`${rateText('water', totals.water.inUse)}`, `water in use, of ${rateText('water', totals.water.supply)}`, totals.water.tone],
-    [`${amountText('power', grid.usedToday)}`, `through transformers today, of ${amountText('power', capacity)}`],
-    [dailyText(upkeep + pylonUpkeep), 'transformers’ and pylons’ upkeep a day'],
+    [`${rateText('power', imported)}`, `brought in through transformers in the last hour, of ${rateText('power', capacity)}`],
+    [dailyText(upkeep + pylonUpkeep + pipeUpkeep), 'transformers’, pylons’ and pipes’ upkeep a day'],
   ]);
-  const lines = [];
-  for (const entry of powerGrids.slice(0, GRIDS_LISTED)) {
-    lines.push(gridLine(entry));
-  }
-  if (powerGrids.length > GRIDS_LISTED) {
-    lines.push(`and ${powerGrids.length - GRIDS_LISTED} more grids.`);
-  }
-  lines.push(gridLine(water));
+  const lines = gridLines(gridsBySize(report, 'power'), 'grids');
   lines.push('<button class="lnk" data-show-power>Show the grids on the map</button>');
+  lines.push(...gridLines(gridsBySize(report, 'water'), 'water networks'));
+  lines.push('<button class="lnk" data-show-water>Show the water networks on the map</button>');
   if (!standing.length) {
     lines.push('No transformer yet: no power comes from outside until one is built (Build). Water never comes from outside.');
   }
@@ -393,6 +423,13 @@ function powerAndWaterHtml() {
       count = '1 pylon';
     }
     lines.push(`${count} at ${priceText(SETTINGS.grid.pylonUpkeepPerDay)} a day: <b>${dailyText(pylonUpkeep)} a day</b>, paid to the outside world.`);
+  }
+  if (pipes) {
+    let count = `${pipes} pipes`;
+    if (pipes === 1) {
+      count = '1 pipe';
+    }
+    lines.push(`${count} at ${priceText(SETTINGS.water.pipeUpkeepPerDay)} a day: <b>${dailyText(pipeUpkeep)} a day</b>, paid to the outside world.`);
   }
   html += lines.map(line => `<p class="facts">${line}</p>`).join('');
   html += powerAndWaterHelp(standing.length, report);
@@ -422,15 +459,15 @@ function powerAndWaterHelp(transformerCount, report) {
     return '<p class="status" style="--tone:var(--warn)"><b>What would help:</b> zone industrial land beside a road and the river or the lake for a water works (it needs power), or build a town water works there (Build); water never comes from outside.</p>';
   }
   for (const entry of report) {
-    if (entry.good === 'power' && gridNumberOf(entry.key) < 0) {
+    if (gridNumberOf(entry.key) < 0 || !entry.buildings.length) {
       continue;
     }
     const summary = supplySummary(town, entry);
     if (/^short|^no supply/.test(summary)) {
-      return `<p class="status" style="--tone:var(--warn)">${gridName(town, entry)}: ${summary}. <button class="lnk" data-show-power>Show the grids on the map</button> to see why.</p>`;
+      return `<p class="status" style="--tone:var(--warn)">${gridName(town, entry)}: ${summary}. <button class="lnk" data-show-${entry.good}>Show it on the map</button> to see why.</p>`;
     }
   }
-  return '<p class="status" style="--tone:var(--good)">Every grid has enough power, and the town enough water.</p>';
+  return '<p class="status" style="--tone:var(--good)">Every grid has enough power, and every water network enough water.</p>';
 }
 
 /**

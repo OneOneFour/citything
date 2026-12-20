@@ -25,7 +25,7 @@
 // round each claim (in the selection colour when its business is selected). Clicking claimed land selects its business.
 
 import {
-  CAUSES, ZONE_NAMES, buildingAt, buildings, claimAt, gridMap, households, mainCause, minuteOfDay, qualityIndex,
+  CAUSES, TILES, ZONE_NAMES, buildingAt, buildings, claimAt, households, mainCause, minuteOfDay, qualityIndex,
   residentOf, tileAt, transformers, trucksAt,
 } from '../engine/index.js';
 import { app } from './state.js';
@@ -35,10 +35,10 @@ import { goodName, qualityMarkOf } from './format.js';
 import { selectNode } from './selection.js';
 import { doingText, placeName, positionOfPerson, positionsNow } from './street-view.js';
 import {
-  clickOverlayTile, currentOverlay, hoverOverlayTile, overlayGridChips, overlayGridShown, overlayHoverText, overlayMark,
-  overlayShowsPower, overlayShowsZones, unmeasuredAlpha,
+  clickOverlayTile, currentOverlay, hoverOverlayTile, overlayGridChips, overlayGridGood, overlayGridShown, overlayHoverText,
+  overlayMark, overlayShowsZones, unmeasuredAlpha,
 } from './overlays.js';
-import { gridBoxes, gridColorToken } from './grid-report.js';
+import { gridBoxes, gridColorToken, gridTilesOf } from './grid-report.js';
 import { unusableFlags } from './zone-hatch.js';
 import { builtShare, constructionProgress, noteBuildings } from './construction.js';
 import { CAUSE_ICONS, causesNow, severityTone } from './status-view.js';
@@ -78,6 +78,9 @@ const PYLON_TOWER_FROM_SCALE = 7;
 const GRID_TINT_ALPHA = 0.32;
 const GRID_SHOWN_ALPHA = 0.5;
 const OVERLAY_TINT_ALPHA = 0.07;
+// a water network is its roads and pipes, narrow lines on the map, so its tint is stronger (the Water overlay)
+const WATER_TINT_ALPHA = 0.3;
+const WATER_SHOWN_ALPHA = 0.55;
 const OVERLAY_SHOWN_ALPHA = 0.16;
 // a grid chip's text size and padding, in pixels, and how far below the top of the map it is kept (clear of the news
 // strip and the overlay buttons)
@@ -129,12 +132,14 @@ const view = {
   drawnStatus: [],
   // the activity bars drawn in the last frame: [{id, util}]
   drawnActivity: [],
-  // the Power overlay's grid chips drawn in the last frame: [{key, text, x, y, width, height}] (canvas pixels)
+  // the Power or Water overlay's grid chips drawn in the last frame: [{key, text, x, y, width, height}] (canvas pixels)
   drawnChips: [],
   // the ids of the town's own buildings (transformers) drawn in the last frame
   drawnCivic: [],
   // the pylons drawn in the last frame: [{x, y}] (tiles)
   drawnPylons: [],
+  // the pipes drawn in the last frame: [{x, y}] (tiles)
+  drawnPipes: [],
   hoverTruck: null,
   pan: null,
   framed: false,
@@ -669,10 +674,12 @@ export function tileClientPoint(x, y) {
  *   cancel()                               the press was taken over (a second finger, a cancelled touch)
  *   hoverText(tile)                        text for the pointer's label over a tile, or '' for the usual label
  *   scene()                                what to draw: {zoneTints: boolean, roads: [{x, y, remove, problem,
- *                                          pending}], pylons: [{x, y, remove, problem, pending}], demolitions:
- *                                          [{lot, problem}], transformers: [{lot, icon, problem}], rectangle: {x, y,
- *                                          w, h, zone} or null, powerGrids: the grids to tint (engine gridMap's
- *                                          result, e.g. for the draft) or null}; any of them may be left out
+ *                                          pending}], pylons: [{x, y, remove, problem, pending}], pipes: [the same],
+ *                                          demolitions: [{lot, problem}], transformers: [{lot, icon, problem}],
+ *                                          rectangle: {x, y, w, h, zone} or null, powerGrids: the grids to tint
+ *                                          (engine gridMap's result, e.g. for the draft) or null, waterNetworks: the
+ *                                          water networks to tint ({gridOfTile, count}) or null, showPipes: whether
+ *                                          to draw the pipes laid}; any of them may be left out
  *
  * @param {object|null} tool - the tool, or null to close it
  * @returns {void}
@@ -890,16 +897,25 @@ export function drawMap() {
   if (mapTool) {
     scene = mapTool.scene();
   }
+  const gridGood = overlayGridGood();
   if (scene && scene.powerGrids) {
-    drawGridTints(range, scene.powerGrids, -1, false);
-  } else if (overlayShowsPower()) {
-    drawGridTints(range, gridMap(town), overlayGridShown().number, true);
+    drawGridTints(range, scene.powerGrids, -1, 'tool');
+  } else if (scene && scene.waterNetworks) {
+    drawGridTints(range, scene.waterNetworks, -1, 'water');
+  } else if (gridGood === 'power') {
+    drawGridTints(range, gridTilesOf(town, 'power'), overlayGridShown().number, 'overlay');
+  } else if (gridGood === 'water') {
+    drawGridTints(range, gridTilesOf(town, 'water'), overlayGridShown().number, 'water');
   }
   if ((scene && scene.zoneTints) || overlayShowsZones()) {
     drawZoneTints(range);
     drawUnusableHatch(range);
   }
   drawClaims(range);
+  view.drawnPipes = [];
+  if (gridGood === 'water' || (scene && scene.showPipes)) {
+    drawPipes(range);
+  }
   drawPylons(range);
   const connections = selectedConnections();
   let related = null;
@@ -939,8 +955,8 @@ export function drawMap() {
     drawStatusDisc(entry);
   }
   view.drawnChips = [];
-  if (overlayShowsPower() && !(scene && scene.powerGrids)) {
-    drawGridChips();
+  if (gridGood && !(scene && (scene.powerGrids || scene.waterNetworks))) {
+    drawGridChips(gridGood);
   }
   drawTrucks();
   drawPeople(positions.walkers);
@@ -1225,6 +1241,15 @@ export function drawnActivity() {
  */
 export function drawnPylons() {
   return view.drawnPylons;
+}
+
+/**
+ * The pipes drawn in the last frame (for the smoke test).
+ *
+ * @returns {Array<{x: number, y: number}>} their tiles
+ */
+export function drawnPipes() {
+  return view.drawnPipes;
 }
 
 /**
@@ -2444,17 +2469,20 @@ function drawZoneTints(range) {
 }
 
 /**
- * Tints every visible tile of a power grid in its grid's colour (by its number, grid-report.js), stronger for the grid
- * the key shows, and outlines each grid where its land ends, so separate grids read apart even side by side. For the
- * Power overlay the tint is faint and the outline thin and dashed, so the buildings' own tints read first.
+ * Tints every visible tile of a grid in its grid's colour (by its number, grid-report.js), stronger for the grid the
+ * key shows, and outlines each grid where its tiles end, so separate grids read apart even side by side. With the
+ * pylon tools the tint is strong ('tool'); for the Power overlay it is faint and the outline thin and dashed
+ * ('overlay'), so the buildings' own tints read first; a water network's roads and pipes are narrow, so its tint is
+ * stronger, with the same thin dashed outline ('water').
  *
  * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
- * @param {{gridOfTile: Int32Array}} grids - each tile's grid number, −1 for none (engine gridMap)
+ * @param {{gridOfTile: Int32Array}} grids - each tile's grid number, −1 for none (grid-report.js gridTilesOf)
  * @param {number} shownNumber - the grid drawn stronger, or −1
- * @param {boolean} thin - the Power overlay's look: a faint tint and a thin dashed outline
+ * @param {string} look - 'tool', 'overlay' or 'water'
  * @returns {void}
  */
-function drawGridTints(range, grids, shownNumber, thin) {
+function drawGridTints(range, grids, shownNumber, look) {
+  const thin = look !== 'tool';
   const map = app.town.map;
   const context = view.context;
   const scale = view.camera.scale;
@@ -2506,9 +2534,12 @@ function drawGridTints(range, grids, shownNumber, thin) {
   context.save();
   let tint = GRID_TINT_ALPHA;
   let shownTint = GRID_SHOWN_ALPHA;
-  if (thin) {
+  if (look === 'overlay') {
     tint = OVERLAY_TINT_ALPHA;
     shownTint = OVERLAY_SHOWN_ALPHA;
+  } else if (look === 'water') {
+    tint = WATER_TINT_ALPHA;
+    shownTint = WATER_SHOWN_ALPHA;
   }
   for (const fill of fills.values()) {
     context.globalAlpha = tint;
@@ -2532,20 +2563,23 @@ function drawGridTints(range, grids, shownNumber, thin) {
 }
 
 /**
- * The Power overlay's chips (overlays.js overlayGridChips), one per grid with buildings, at its top-left corner (kept
- * on the screen): a panel-coloured pill outlined in the grid's colour (red when it has no supply or is short), a small
- * ring filled to its use, and its text. Notes them for the smoke test and for clicks (drawnChips).
+ * The Power or Water overlay's chips (overlays.js overlayGridChips), one per grid with buildings, at its top-left
+ * corner (kept on the screen): a panel-coloured pill outlined in the grid's colour (red when it has no supply or has
+ * been short long enough to warn), a small ring filled to its use, and its text. Notes them for the smoke test and for
+ * clicks (drawnChips).
  *
+ * @param {string} good - 'power' or 'water'
  * @returns {void}
  */
-function drawGridChips() {
+function drawGridChips(good) {
   const chips = overlayGridChips();
   if (!chips.length) {
     return;
   }
-  const corners = gridBoxes(app.town);
+  const corners = gridBoxes(app.town, good);
   const context = view.context;
   const colors = app.colors;
+  const keyBox = overlayKeyBox();
   context.save();
   context.font = `700 ${CHIP_FONT_PIXELS}px ${BODY_FONT}`;
   context.textBaseline = 'middle';
@@ -2557,8 +2591,15 @@ function drawGridChips() {
       continue;
     }
     const width = context.measureText(chip.text).width + ringSize + CHIP_PADDING * 3;
-    const left = Math.max(4, Math.min(view.width - width - 4, screenX(corner.x) + 4));
+    let left = Math.max(4, Math.min(view.width - width - 4, screenX(corner.x) + 4));
     const top = Math.max(CHIP_TOP_MARGIN, Math.min(view.height - height - 4, screenY(corner.y) + 4));
+    // a chip the overlay's key would cover moves out to its right
+    if (keyBox && left < keyBox.right && left + width > keyBox.left && top < keyBox.bottom && top + height > keyBox.top) {
+      left = keyBox.right + 6;
+      if (left + width > view.width - 4) {
+        continue;
+      }
+    }
     if (screenX(corner.x) > view.width || screenY(corner.y) > view.height) {
       continue;
     }
@@ -2600,7 +2641,22 @@ function drawGridChips() {
 }
 
 /**
- * The Power overlay's chips drawn in the last frame (for the smoke test and the console).
+ * Where the overlay's key covers the map, in the canvas's pixels, or null while it is hidden.
+ *
+ * @returns {{left: number, top: number, right: number, bottom: number}|null} the box
+ */
+function overlayKeyBox() {
+  const key = document.querySelector('#overlay-key');
+  if (!key || key.hidden) {
+    return null;
+  }
+  const box = key.getBoundingClientRect();
+  const canvas = view.canvas.getBoundingClientRect();
+  return { left: box.left - canvas.left, top: box.top - canvas.top, right: box.right - canvas.left, bottom: box.bottom - canvas.top };
+}
+
+/**
+ * The Power or Water overlay's chips drawn in the last frame (for the smoke test and the console).
  *
  * @returns {Array<{key: string, text: string}>} each chip's grid key and text
  */
@@ -2707,6 +2763,141 @@ function drawPylons(range) {
 }
 
 /**
+ * Draws every visible pipe (the Water overlay and build mode; pipes are underground otherwise): a thick rounded line
+ * from each pipe tile's centre to each pipe or road tile beside it (so where pipes join a road shows), over a pale
+ * halo, with a dot on each pipe tile. Notes which were drawn (drawnPipes).
+ *
+ * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
+ * @returns {void}
+ */
+function drawPipes(range) {
+  view.drawnPipes = [];
+  const map = app.town.map;
+  if (!map.pipes) {
+    return;
+  }
+  const scale = view.camera.scale;
+  const found = [];
+  const path = new Path2D();
+  /**
+   * Whether a tile carries water (a pipe or a road), for joining a pipe to it.
+   *
+   * @param {number} x - the tile's column
+   * @param {number} y - the tile's row
+   * @returns {boolean} true if it does
+   */
+  function carries(x, y) {
+    if (x < 0 || y < 0 || x >= map.width || y >= map.height) {
+      return false;
+    }
+    const index = y * map.width + x;
+    return map.pipes[index] === 1 || map.tiles[index] === TILES.road;
+  }
+  const left = Math.max(0, range.left - 1);
+  const top = Math.max(0, range.top - 1);
+  for (let y = top; y <= range.bottom; y++) {
+    for (let x = left; x <= range.right; x++) {
+      if (map.pipes[y * map.width + x] !== 1) {
+        continue;
+      }
+      if (x >= range.left && y >= range.top) {
+        found.push({ x, y });
+      }
+      const centreX = screenX(x + 0.5);
+      const centreY = screenY(y + 0.5);
+      path.moveTo(centreX, centreY);
+      path.lineTo(centreX + 0.01, centreY);
+      for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+        const otherX = x + dx;
+        const otherY = y + dy;
+        if (!carries(otherX, otherY)) {
+          continue;
+        }
+        // a pipe beside a pipe is joined once (right and down); a pipe beside a road reaches to the road's middle
+        const isPipe = map.pipes[otherY * map.width + otherX] === 1;
+        if (isPipe && (dx < 0 || dy < 0)) {
+          continue;
+        }
+        path.moveTo(centreX, centreY);
+        path.lineTo(centreX + dx * scale, centreY + dy * scale);
+      }
+    }
+  }
+  if (!found.length) {
+    return;
+  }
+  const context = view.context;
+  const width = Math.max(2, Math.min(7, scale * 0.24));
+  context.save();
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  context.strokeStyle = app.colors['map-label-halo'];
+  context.lineWidth = width + 2.5;
+  context.stroke(path);
+  context.strokeStyle = app.colors['map-pipe'];
+  context.lineWidth = width;
+  context.stroke(path);
+  context.restore();
+  view.drawnPipes = found;
+}
+
+/**
+ * One drafted pipe: a pale pipe dot with a dashed outline round its tile, crossed out to be taken up; red and crossed
+ * out if it can't go there; fainter while it is still being dragged out.
+ *
+ * @param {{x: number, y: number, remove: boolean, problem: (string|null), pending: boolean}} pipe - the tile
+ * @returns {void}
+ */
+function drawPipeGhost(pipe) {
+  const context = view.context;
+  const colors = app.colors;
+  const scale = view.camera.scale;
+  const left = screenX(pipe.x);
+  const top = screenY(pipe.y);
+  let edge = colors['map-pipe'];
+  if (pipe.remove) {
+    edge = colors.warn;
+  }
+  if (pipe.problem) {
+    edge = colors.bad;
+  }
+  let alpha = 0.9;
+  if (pipe.pending) {
+    alpha = 0.6;
+  }
+  context.save();
+  context.globalAlpha = alpha;
+  if (pipe.problem) {
+    context.fillStyle = colors.bad;
+    context.globalAlpha = alpha * 0.45;
+    context.fillRect(left, top, scale, scale);
+    context.globalAlpha = alpha;
+  }
+  if (!pipe.remove) {
+    context.fillStyle = edge;
+    context.beginPath();
+    context.arc(left + scale / 2, top + scale / 2, Math.max(1.5, scale * 0.16), 0, Math.PI * 2);
+    context.fill();
+  }
+  const inset = Math.max(1, scale * 0.08);
+  context.strokeStyle = edge;
+  context.lineWidth = Math.max(1.2, Math.min(2.5, scale * 0.08));
+  context.setLineDash([Math.max(2, scale * 0.18), Math.max(2, scale * 0.12)]);
+  context.strokeRect(left + inset, top + inset, scale - inset * 2, scale - inset * 2);
+  context.setLineDash([]);
+  if (pipe.remove || pipe.problem) {
+    const pad = scale * 0.28;
+    context.beginPath();
+    context.moveTo(left + pad, top + pad);
+    context.lineTo(left + scale - pad, top + scale - pad);
+    context.moveTo(left + scale - pad, top + pad);
+    context.lineTo(left + pad, top + scale - pad);
+    context.stroke();
+  }
+  context.restore();
+}
+
+/**
  * Hatches red every visible zoned tile no building of its zone could use (zone-hatch.js): a faint
  * red wash with diagonal stripes, the stripes lined up across neighbouring tiles.
  *
@@ -2777,6 +2968,9 @@ function drawToolScene(scene) {
   }
   for (const pylon of scene.pylons || []) {
     drawPylonGhost(pylon);
+  }
+  for (const pipe of scene.pipes || []) {
+    drawPipeGhost(pipe);
   }
   for (const transformer of scene.transformers || []) {
     drawBuildingGhost(transformer);

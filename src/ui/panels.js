@@ -8,7 +8,8 @@ import {
   ATTITUDES, BUSINESS_TYPES, CULTURE, ECONOMY, EXPOSURE, GOODS, NEEDS, NEED_BY_KEY, QUALITIES, QUALITY_KEYS, RECIPES,
   ROLES, SETTINGS, SHOP_GOODS, UNLOCKING, WORLD, WORLD_INDEX_NAMES, PRICE_DAYS_KEPT, amountInWords, cheapestInTown, countsInWords,
   exportPrice, importPrice, isLocalOnly, isUtility, isUtilityGood, lineAdds, linesMaking, needPhrase, priceTrend,
-  propertiesLabel, qualityLabel, qualityRecipe, recipeQualities, selfOpeningQualities, typicalWage, worldQualities,
+  propertiesLabel, qualityLabel, qualityRecipe, recipeQualities, selfOpeningQualities, townUtilityPrice, typicalWage,
+  worldQualities,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -129,7 +130,7 @@ const RECIPE_CARDS = recipeList();
 function inputPriceToday(good, quality) {
   const town = app.town;
   if (isUtilityGood(good)) {
-    return town.svcPrice[good];
+    return townUtilityPrice(town, good);
   }
   const localPrices = linesMaking(town, good).filter(line => line.quality === quality).map(line => line.price);
   const outside = importPrice(town, good, quality);

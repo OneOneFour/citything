@@ -257,7 +257,7 @@ export function renderStats() {
   const totals = townUtilityTotals(town, gridReportNow());
   setText('#s-power-text', `${shortNumber(totals.power.inUse)} of ${rateText('power', totals.power.supply)}`);
   element('#s-power').className = `chip ${totals.power.tone}`;
-  setText('#s-water-text', rateText('water', totals.water.inUse));
+  setText('#s-water-text', `${Math.round(totals.water.inUse).toLocaleString('en-US')} of ${rateText('water', totals.water.supply)}`);
   element('#s-water').className = `chip ${totals.water.tone}`;
   element('#s-check-box').hidden = Math.abs(town.conservationError || 0) < 1e-6;
   renderTownFigures(average);

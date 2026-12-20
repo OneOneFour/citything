@@ -15,7 +15,7 @@ import { EDGE_COLOR, edges, isVisible, mapNode, relatedIds } from './relations.j
 import { QUALITY_STYLE, BODY_FONT, drawEmoji, drawGoodBadge } from './canvas-kit.js';
 import { priceText, qualityMarkOf } from './format.js';
 import { causesNow } from './status-view.js';
-import { ratePerHour, rateText } from './grid-report.js';
+import { hourlyRate, rateText } from './grid-report.js';
 import { selectNode } from './selection.js';
 import { MIN_GAP, createLayout, layoutBounds, layoutPlace, settleLayout, smallestGap, syncLayout } from './graph-layout.js';
 
@@ -992,7 +992,7 @@ function nodeCaption(node) {
     sub = `${staffOf(town, node).length} staff, ${qualityText}${prices}`;
   }
   if (node.kind === 'civic') {
-    sub = `up to ${rateText('power', ratePerHour('power', node.capacity))}`;
+    sub = `up to ${rateText('power', hourlyRate('power', node.capacity))}`;
   }
   if (node.kind === 'firm' || node.kind === 'civic') {
     const main = mainCause(causesNow(node));

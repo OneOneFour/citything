@@ -13,13 +13,13 @@
 import {
   STARTING_TOWNS, SETTINGS, actions, advanceStreet, buildRoad, createTown, gridOfTile, gridReport, households, loadTown,
   reviewsLeftInRound, paintZone, roundFinished, runReviews, runRound, saveTown, streetDayOf, streetOf,
-  trucksToday, zoneAt,
+  flowHours, trucksToday, waterNetworkMap, zoneAt,
 } from '../engine/index.js';
 import { createSyntheticTown } from '../engine/synthetic-town.js';
 import { app, readColors } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
-  anchorRect, cameraVersion, drawMap, drawnActivity, drawnChips, drawnClaims, drawnStatus, drawnCivic, drawnPeople, drawnPylons, drawnTrucks, frameVillage,
+  anchorRect, cameraVersion, drawMap, drawnActivity, drawnChips, drawnClaims, drawnStatus, drawnCivic, drawnPeople, drawnPipes, drawnPylons, drawnTrucks, frameVillage,
   initMap, isFramed, panToNode, resetMapView, showPlace, shownPlace, tileClientPoint, updateMap, zoomBy,
 } from './map.js';
 import { drawGraph, graphAnchorRect, graphVersion, initGraph, resetGraph, spawnGraphGood, updateGraph } from './graph.js';
@@ -244,7 +244,7 @@ function skipStreet(minutes) {
 /**
  * A grid's figures as its dial shows them (grid-report.js gridFigures), for the smoke test and the console.
  *
- * @param {string} key - a grid's key ('g0', … or 'water')
+ * @param {string} key - a grid's key ('g0', … or 'w0', …)
  * @returns {object|null} the figures, or null for no such grid
  */
 function gridFiguresOf(key) {
@@ -545,6 +545,8 @@ function start() {
   // (stage 3f: drawnChips() lists the Power overlay's grid chips; gridFiguresOf(key) is a grid's figures in kW or L/h,
   // as its dial shows them)
   // (stage 3g: drawnClaims() counts the claimed tiles by business; draftItems(items) replaces the draft's items)
+  // (stage 3i: drawnPipes() lists the pipes drawn in the last frame; gridReport(app.town) and waterNetworkMap(app.town)
+  // are the engine's grids and water networks; flowHours() the street hours a flow covers; settings the config)
   // (new games and saving: newGame(key) starts one at once; chooseOverlay(kind); cutOffBuildings(); saveTown and
   // loadTown; autosaveNow() and autosaveSettled() write the automatic save and wait for it; continued is the town
   // continued from it on page load)
@@ -553,7 +555,8 @@ function start() {
     drawnPeople, drawnTrucks, drawnStatus, drawnActivity, drawnCivic, drawnPylons, overlayGridShown, gridOfTile, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft,
     currentBill, undo, redo, draftItems, drawnClaims,
     tileClientPoint, zoneAt, paintZone: paintZoneFromConsole, buildRoad, constructionSites, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
-    autosaveSettled, continued, zoneGhost, showPlace, shownPlace, drawnChips, gridFiguresOf,
+    autosaveSettled, continued, zoneGhost, showPlace, shownPlace, drawnChips, gridFiguresOf, drawnPipes, gridReport,
+    waterNetworkMap, flowHours, settings: SETTINGS,
   };
   openFirstTown().then(function () {
     requestAnimationFrame(function (time) {

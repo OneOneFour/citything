@@ -21,7 +21,8 @@ import {
   membersOf, outOfWorkCount, productOf, qualityIndex, recipeOf, repairCost, residentOf, residentsOf, staffOf,
   staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth, isMaterial,
   isUtility, lateness, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
-  causeText, gridKeyOf, gridReport, minuteOfDay, transformerCapacity, isRoadOut, claimRules,
+  causeText, gridKeyOf, gridName, gridReport, minuteOfDay, placePrice, plantPerHour, transformerCapacity, isRoadOut,
+  claimRules,
   isTownOwned, townBusinessYesterday, townWaterPrice, flowMinutes, flowsPerCheckIn, lastFlows,
 } from '../engine/index.js';
 import { app } from './state.js';
@@ -38,7 +39,7 @@ import { builtText } from './construction.js';
 import { clockText, doingText, insidePlaceNow, placeName, positionOfPerson, stayText } from './street-view.js';
 import { causeList, causesNow, householdCausesNow, otherCauses, statusPill } from './status-view.js';
 import {
-  amountText, buildingGridLine, displayPerUnit, entryOf, ratePerHour, rateText, transformerUseLine, unitPriceText,
+  amountText, buildingGridLine, displayPerUnit, flowRate, hourlyRate, rateText, transformerUseLine, unitPriceText,
 } from './grid-report.js';
 
 // a worker is "new" for this many days after starting
@@ -744,33 +745,44 @@ function businessOverview(business) {
 }
 
 /**
- * Whether a business has anything to do with power: a line that uses it, or one that makes it.
+ * Whether a business has anything to do with a utility: a line that uses it, or one that makes it.
  *
  * @param {Business} business - the business
- * @returns {boolean} true if it uses or makes power
+ * @param {string} good - 'power' or 'water'
+ * @returns {boolean} true if it uses or makes it
  */
-function usesPower(business) {
+function usesUtility(business, good) {
   return business.lines.some(function (line) {
-    if (productOf(line) === 'power') {
+    if (productOf(line) === good) {
       return true;
     }
     const recipe = recipeOf(line);
-    return Boolean(recipe && recipe.inputs && 'power' in recipe.inputs);
+    return Boolean(recipe && recipe.inputs && good in recipe.inputs);
   });
 }
 
 /**
- * The line about the power grid a building is on (grid-report.js): for every home, and for a business that uses or
- * makes power.
+ * The lines about the power grid and the water network a building is on (grid-report.js): for every home, and for a
+ * business that uses or makes power or water.
  *
  * @param {object} building - a business or home
  * @returns {string} the HTML, or ''
  */
 function gridFacts(building) {
-  if (building.kind === 'firm' && !usesPower(building)) {
+  const lines = [];
+  for (const good of ['power', 'water']) {
+    if (building.kind === 'firm' && !usesUtility(building, good)) {
+      continue;
+    }
+    const line = buildingGridLine(app.town, building, undefined, good);
+    if (line) {
+      lines.push(line);
+    }
+  }
+  if (!lines.length) {
     return '';
   }
-  return facts([buildingGridLine(app.town, building)]);
+  return facts(lines);
 }
 
 /**
@@ -1069,7 +1081,6 @@ function capacityBar(line) {
   const product = productOf(line);
   const staff = staffOf(town, line);
   const outputCap = maxOutputOf(line);
-  const today = dayOfRound(town.round);
   // a new day's first check-in hasn't reached this business yet: the day's tallies still hold yesterday's
   const newDayNotYetReviewed = checkInOfDay(town.round) === 0 && !reviewedThisCheckIn(line.business);
   let done = 0;
@@ -1077,11 +1088,7 @@ function capacityBar(line) {
   if (isStorable(product)) {
     doneWord = 'made so far today';
   }
-  if (isUtility(line)) {
-    if (line.serviceDay === today) {
-      done = line.servedToday || 0;
-    }
-  } else if (!newDayNotYetReviewed) {
+  if (!newDayNotYetReviewed) {
     // made (a meal or coffee line: sold) at the day's earlier check-ins, and since its last review
     done = ((line.dayTally && line.dayTally.made) || 0) + (line.made || 0);
   }
@@ -1125,7 +1132,9 @@ function capacityBar(line) {
   const margin = percentPrecise(SETTINGS.production.planMargin);
   const every = hoursText(hoursPerCheckIn());
   let planText = `Expects to sell ${shortNumber(expectedSales(line))} a day`;
-  if (isExporter(line) && !isUtility(line) && line.exportPays !== false) {
+  if (isUtility(line)) {
+    planText = plantOfferText(line);
+  } else if (isExporter(line) && line.exportPays !== false) {
     planText = `Makes all it can, its share of a day’s output every ${every}, a little each ${flowStepText()}: exporting pays (the gateway takes what the town doesn't buy)`;
   } else if (isStorable(product)) {
     planText += `; keeps that and ${margin} more in store, never past its store’s ${shortNumber(storageCap(line.profile, product))}, planning up to its share of a day’s output every ${every} and making it a little each ${flowStepText()}`;
@@ -1138,7 +1147,42 @@ function capacityBar(line) {
   }
   return `<h4 class="lh">Today</h4><div class="cap"><div class="capbar" aria-hidden="true"><span class="now" style="width:${widthOf(couldMake)}%"></span><span class="made" style="width:${widthOf(done)}%"></span></div>
     <div class="capkey"><span><i class="sw made"></i><b>${shortNumber(done)}</b> ${doneWord}</span><span><i class="sw now"></i><b>${shortNumber(couldMake)}</b> can make in a day <small>(${staff.length} ${staffWord})</small></span><span><i class="sw max"></i><b>${shortNumber(outputCap)}</b> output cap a day</span></div>
-    ${chain}</div>${facts([planText, ...turnedAwayLines(line)])}`;
+    ${chain}</div>${facts([planText, ...lostToGridLines(line), ...turnedAwayLines(line)])}`;
+}
+
+/**
+ * A power plant's or water works' offer to its grid, in a sentence (stage 3i): what it offers an hour, round the clock,
+ * at its price, and what its grid took in the last hour (and what went out of town).
+ *
+ * @param {ProductionLine} line - a line making power or water
+ * @returns {string} the text
+ */
+function plantOfferText(line) {
+  const town = app.town;
+  const good = productOf(line);
+  const key = gridKeyOf(town, good, line.business.id);
+  const offer = hourlyRate(good, plantPerHour(line));
+  const gave = flowRate(good, line.lastHourSupplied || 0);
+  let text = `Offers ${rateText(good, offer)} to ${gridName(good, key).toLowerCase()}, round the clock (a 24th of what it can make in a day), at ${unitPriceText(good, line.price)}; it gave <b>${rateText(good, gave)}</b> in the last hour`;
+  if ((line.lastHourExported || 0) > 0) {
+    text += ` and sent ${rateText(good, flowRate(good, line.lastHourExported))} out of town`;
+  }
+  return text + '. The grid takes the cheapest offers first, and pays each its own price.';
+}
+
+/**
+ * What a line lost today because its grid was short of power or water ("Lost 3 bags to power or water cuts today"), if
+ * anything.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {Array<string>} the line, or none
+ */
+function lostToGridLines(line) {
+  const lost = (line.lostToGridT || 0) + ((line.dayTally && line.dayTally.lostToGridT) || 0);
+  if (isUtility(line) || !(lost >= 0.5)) {
+    return [];
+  }
+  return [`<span class="bad">Lost ${unitsOf(lost, productOf(line))} to power or water cuts today</span>`];
 }
 
 /**
@@ -1999,7 +2043,7 @@ function homeNeedRows(household) {
     } else if (entry.n < entry.amount * 0.95) {
       note = 'went short';
     } else {
-      note = unitPriceText(need.goods[0], town.svcPrice[need.goods[0]] || 0);
+      note = unitPriceText(need.goods[0], placePrice(town, need.goods[0], household.id));
     }
     let amount = `${shortNumber(entry.amount)} a day`;
     if (need.buying === 'utility') {
@@ -2584,8 +2628,8 @@ function renderHome(home) {
  * @param {number} unitsADay - power units a day
  * @returns {string} the text
  */
-function kw(unitsADay) {
-  return rateText('power', ratePerHour('power', unitsADay));
+function kw(unitsAnHour) {
+  return rateText('power', hourlyRate('power', unitsAnHour));
 }
 
 /**
@@ -2643,8 +2687,8 @@ function operatorsBlock(transformer) {
 }
 
 /**
- * A transformer's grid today, as its card shows it: its own allowance used today (imports and exports together), the
- * grid it is on and what that grid can supply, and the grid's share of power now.
+ * A transformer's grid, as its card shows it: what it brought in (and let out) in the last hour of its kW, the grid it
+ * is on and what that grid supplied, and how the grid shares power out.
  *
  * @param {object} transformer - the transformer node
  * @returns {string} the HTML
@@ -2652,11 +2696,8 @@ function operatorsBlock(transformer) {
 function transformerGridFacts(transformer) {
   const town = app.town;
   const report = gridReport(town);
-  const entry = entryOf(report, gridKeyOf(town, 'power', transformer.id));
   const lines = [transformerUseLine(town, transformer), buildingGridLine(town, transformer, report)];
-  if (entry) {
-    lines.push('When its grid is short, what there is goes to those who ask on it, at random.');
-  }
+  lines.push('Every hour its grid takes the cheapest offers first; when it is short, everyone on it gets the same share of what they asked for.');
   return facts(lines);
 }
 
@@ -2685,15 +2726,17 @@ function renderTransformer(transformer) {
   }
   let operatorsTile = ['none', 'staff needed'];
   if (transformer.jobs) {
-    const staffed = staffOf(town, transformer.lines[0]).length;
+    const line = transformer.lines[0];
+    const staffed = staffOf(town, line).length;
+    const wanted = line.wanted || transformer.jobs;
     let tone = '';
-    if (staffed < transformer.jobs) {
+    if (staffed < wanted) {
       tone = 'bad';
     }
-    operatorsTile = [staffCountText(staffed, transformer.jobs, transformer.jobs), 'operators', tone];
+    operatorsTile = [staffCountText(staffed, wanted, transformer.jobs), 'operators', tone];
   }
   const keyNumbers = tiles([
-    [kw(bringing), 'brings now', bringingTone],
+    [rateText('power', flowRate('power', transformer.lastHourImported || 0)), `brought in the last hour, of ${kw(bringing)} it can now`, bringingTone],
     [kw(transformer.capacity), 'at most'],
     operatorsTile,
     [priceText(transformer.upkeep), 'upkeep a day'],
@@ -2701,7 +2744,7 @@ function renderTransformer(transformer) {
   const [tone, text] = transformerStatus(transformer);
   const upkeep = `Upkeep ${priceText(transformer.upkeep)} a day, paid from the town fund to the outside world. Taking it down costs nothing, and takes its capacity away.`;
   const decisions = decisionList(transformer) || '<p class="facts">None yet.</p>';
-  return header + keyNumbers + statusLine(tone, text) + operatorsBlock(transformer) + '<h3>The grid today</h3>' + transformerGridFacts(transformer) + facts([upkeep]) + '<h3>Recent decisions</h3>' + decisions;
+  return header + keyNumbers + statusLine(tone, text) + operatorsBlock(transformer) + '<h3>Its grid</h3>' + transformerGridFacts(transformer) + facts([upkeep]) + '<h3>Recent decisions</h3>' + decisions;
 }
 
 // ----- The outside world -----------------------------------------------------------------------------------------------
