@@ -3,9 +3,11 @@
 // source for each ingredient: a local maker's stock or a gateway), making, what it has on sale, utilities (power and
 // water), and exports. A line's business reviews it (business-review.js); this file has the pieces.
 //
-// GOODS AND SERVICES. A line making a storable good (produce, groceries, timber, furniture) makes the check-in's share of
-// its day's capacity at its review into its output stock (a part-made unit carries over), which it sells from until it
-// runs out. A line making a service makes it to order, each unit using its inputs when sold:
+// GOODS AND SERVICES. A line making a storable good (produce, groceries, timber, furniture) plans the check-in's share
+// of its day's capacity at its review and makes it into its output stock through the check-in's FLOWS (stage 3h: by the
+// k-th of time.flowsPerCheckIn flows, the whole units of plan × k ÷ flowsPerCheckIn; what the flows didn't make is
+// made at its next review, before it plans again), so a check-in's total is what it planned (a part-made unit carries
+// over). It sells from its stock until it runs out. A line making a service makes it to order, each unit using its inputs when sold:
 //   - meals and coffee BY OPENING HOURS (stage 3g): in each check-in it offers its day's capacity × the share of its
 //     open hours that fall in that check-in (a cumulative floor, so the day's units add up exactly: a café of 20 a day
 //     open 7–15 offers 12 in 06–12 and 8 in 12–18), and what isn't sold by the end of the check-in is lost. A place
@@ -36,7 +38,9 @@ import {
   exportPrice, exportRoom, importGoods, importPrice, localHaulagePerUnit, payLocalHaulage, worldQualities,
 } from './market.js';
 import { deliveryShare, lateness } from './travel.js';
-import { checkInOfDay, dayOfRound, dayShare, dueShareByEndOf, wholeUnitsInCheckIn } from '../core/time.js';
+import {
+  checkInOfDay, dayOfRound, dayShare, dueShareByEndOf, flowsPerCheckIn, wholeUnitsInCheckIn,
+} from '../core/time.js';
 import { addUnits, dropEmpty, goodTotal, listByQuality, removeUnits, setUnits, trimGoodToCap, unitsHeld } from './inventory.js';
 
 // --- staff and capacity
@@ -850,11 +854,13 @@ function buyFromSource(town, line, good, source, wanted, spacesByPlace) {
 // --- making and selling
 
 /**
- * Makes the round's output. A storable good: whole units up to the plan, as far as its inputs support, into its
- * output stock (the inputs used now; part of a unit's work carries over). A service: as many units go on sale as it
- * can make and its inputs support (each unit's inputs are used when it's sold). Sets made, onSale, capT (what it
- * offered), atCap (whether it offered all it could make) and inputShort (stage 3f: whether its inputs held it to less than
- * its staff could make and it planned).
+ * Plans the check-in's output and puts a service's on sale. A storable good: the whole units it will make this
+ * check-in (toMake), up to the plan, as far as its inputs support; they are made through the check-in's flows (stage
+ * 3h: makeInFlow), the rest at its next review (catchUpOutput), so a check-in's total is what it plans here (part of a
+ * unit's work carries over). A service: as many units go on sale as it can make and its inputs support (each unit's
+ * inputs are used when it's sold). Sets toMake, madeOfPlan and flowsSeen (a storable good), onSale, capT (what it
+ * offered), atCap (whether it planned all it could make) and inputShort (stage 3f: whether its inputs held it to less
+ * than its staff could make and it planned).
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line (its capacity and plan set, its inputs bought)
@@ -867,9 +873,9 @@ export function makeOutput(town, line) {
     const workLeft = Math.min(line.capWork, line.plan, supported);
     line.inputShort = wholeUnitsIn(supported) < wholeUnitsIn(Math.min(line.capWork, line.plan));
     const units = wholeUnitsIn(workLeft);
-    useInputs(town, line, units);
-    addUnits(line.outputStock, good, line.quality, units);
-    line.made = units;
+    line.toMake = units;
+    line.madeOfPlan = 0;
+    line.flowsSeen = 0;
     line.onSaleStart = currentStock(line);
     // a storable good's unfinished unit carries over when the line made all it could (so a joiner who makes 0.8 of a
     // chair a round finishes one in the next round); a line that made less than it could starts afresh
@@ -897,6 +903,72 @@ export function makeOutput(town, line) {
 }
 
 /**
+ * Makes some whole units of a storable good now, of what the line planned at its review: its inputs are used and the
+ * units go into its output stock (never more than its inputs still support), counted in made, madeOfPlan and the
+ * hour's record.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the production line (a storable good)
+ * @param {number} units - whole units wanted
+ * @returns {number} the units made
+ */
+function makeUnits(town, line, units) {
+  const made = Math.min(units, wholeUnitsIn(unitsInputsSupport(line)));
+  if (made <= 0) {
+    return 0;
+  }
+  useInputs(town, line, made);
+  addUnits(line.outputStock, productOf(line), line.quality, made);
+  line.made = (line.made || 0) + made;
+  line.madeOfPlan = (line.madeOfPlan || 0) + made;
+  line.madeThisHour = (line.madeThisHour || 0) + made;
+  return made;
+}
+
+/**
+ * A flow (stage 3h): a line making a storable good makes the next part of what it planned at its review. By the k-th
+ * flow since then it has made floor(toMake × k ÷ flowsPerCheckIn) units (k counted up to flowsPerCheckIn: a line that
+ * sees more flows before its next review makes nothing more), so each flow makes the difference from the last.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the production line
+ * @returns {void}
+ */
+export function makeInFlow(town, line) {
+  if (!(line.toMake > 0) || !isStorable(productOf(line))) {
+    return;
+  }
+  const flows = flowsPerCheckIn();
+  line.flowsSeen = Math.min(flows, (line.flowsSeen || 0) + 1);
+  const byNow = Math.floor(line.toMake * line.flowsSeen / flows + 1e-9);
+  const due = byNow - (line.madeOfPlan || 0);
+  if (due > 0) {
+    makeUnits(town, line, due);
+  }
+}
+
+/**
+ * The catch-up at a line's review (stage 3h), before it closes its books and plans again: whatever of its last plan
+ * the flows since its last review didn't make (the flows that fell after its review in the last check-in's queue) is
+ * made now, so a check-in's output is exactly what it planned, whatever the queue's order.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the production line
+ * @returns {void}
+ */
+export function catchUpOutput(town, line) {
+  if (line.toMake > 0 && isStorable(productOf(line))) {
+    const left = line.toMake - (line.madeOfPlan || 0);
+    if (left > 0) {
+      makeUnits(town, line, left);
+    }
+  }
+  line.toMake = 0;
+  line.madeOfPlan = 0;
+  line.flowsSeen = 0;
+}
+
+/**
  * Hands over units a line has just sold: from a storable good's stock, or out of a service's units on sale (using
  * each unit's inputs now).
  *
@@ -913,6 +985,7 @@ export function takeSold(town, line, units) {
   }
   line.onSale = Math.max(0, (line.onSale || 0) - units);
   line.made = (line.made || 0) + units;
+  line.madeThisHour = (line.madeThisHour || 0) + units;
   if (isUtility(line)) {
     line.servedToday = (line.servedToday || 0) + units;
   }

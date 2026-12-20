@@ -13,8 +13,10 @@
 // The causes, in priority order (the first is the building's icon; a card lists them all):
 //   closed          a business that has closed (its closing reason)
 //   cutOff          no route to the road out
-//   powerShort      it got less power than it asked for, over today and yesterday (the numbers say whether the grid was
-//                   short or the plants sold out, and name a grid with no supply at all)
+//   powerShort      it got less power than it asked for, over today and yesterday, and still would now: its grid's share
+//                   is under status.okShare or its latest purchase ran out (stage 3h: fixing the grid clears it at
+//                   once); the numbers say whether the grid was short or the plants sold out, and name a grid with no
+//                   supply at all
 //   waterShort      the same, for water
 //   cantAfford      a home's household couldn't pay for power or water
 //   noStaff         nobody employed (a transformer: none of its operators)
@@ -36,7 +38,7 @@ import { isOwner, linesMaking, residentsOf, staffCount } from './core/queries.js
 import { checkInsInDays, checkInsPerDay } from './core/time.js';
 import { averagingCheckIns } from './core/ledger.js';
 import { isCutOff } from './world/roadgraph.js';
-import { NO_GRID, gridKeyOf, supplyADay, transformerCapacity, transformers } from './economy/grid.js';
+import { NO_GRID, currentShare, gridKeyOf, supplyADay, transformerCapacity, transformers } from './economy/grid.js';
 import { moneyToDrawOn, overchargeText, overcharging } from './economy/business.js';
 import { scarcestInput } from './economy/production.js';
 
@@ -217,6 +219,13 @@ function utilityCause(town, askers, placeId, good) {
   const short = tally.refused + tally.ranOut;
   const share = 1 - short / tally.asked;
   if (share >= SETTINGS.status.okShare) {
+    return null;
+  }
+  // still short now (stage 3h): its grid's share as last worked out is under okShare, or its latest purchase ran out;
+  // so a transformer or pylons that give its grid enough clear the cause at once, not a day later
+  const shareNow = currentShare(town, good, placeId);
+  const ranOutLast = askers.some(asker => asker.gridTally[good] && asker.gridTally[good].lastRanOut);
+  if (shareNow !== null && shareNow >= SETTINGS.status.okShare && !ranOutLast) {
     return null;
   }
   const key = gridKeyOf(town, good, placeId);

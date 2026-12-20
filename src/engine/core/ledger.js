@@ -167,6 +167,10 @@ export function sell(town, seller, buyerId, good, units, price, quality) {
   const paid = trade(town, seller.id, buyerId, good, units, price, quality);
   seller.servedT = (seller.servedT || 0) + units;
   seller.revT = (seller.revT || 0) + units * price;
+  // a production line's hourly record (stage 3h: flows.js) counts what it sold in the hour
+  if (seller.business) {
+    seller.soldThisHour = (seller.soldThisHour || 0) + units;
+  }
   return paid;
 }
 

@@ -570,7 +570,8 @@ function checkPartUnitsCarryOver() {
   for (let round = 0; round < checkIns; round++) {
     C.startRound(town);
     C.reviewBusiness(town, bench.business);
-    made += bench.made || 0;
+    // what it makes this check-in, through the flows (stage 3h)
+    made += bench.toMake || 0;
   }
   const expected = Math.floor(perCheckIn * checkIns + 1e-9);
   check(made >= expected - 1 && made >= 1,

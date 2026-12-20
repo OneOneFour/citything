@@ -16,15 +16,22 @@
   //   streetMinutesPerSecond   how fast the clock runs at 1×: street minutes a real second (1: a day in 24 real
   //                            minutes, a check-in in 6).
   //   startHour                the hour a new town's clock starts at; it must fall on a check-in.
-  //   speeds                   the speed buttons, as multiples of 1× (the page adds Very fast after them);
-  //                            standardSpeed is the one the page starts on.
-  //   veryFastMinutesPerSecond at Very fast the streets pause and the clock and the economy run as fast as the page can
-  //                            manage, or at most this many street minutes a real second (null: no limit; 1440 is a
-  //                            day a second).
+  //   speeds                   the speed buttons, as multiples of 1× (owner, 19 Dec 2026: 1×, 2×, 3× and 5×, and no
+  //                            faster: everything is simulated at every speed, traffic included); standardSpeed is the
+  //                            one the page starts on. At 2× a street day takes 12 real minutes, at 3× 8, at 5× 4.8.
   //   buildPassesPerCheckIn    how many times between check-ins the town looks at what to build (stage 3b): settlers,
   //                            developers, newcomers and new businesses. 6 with 6-hour check-ins is every street hour,
   //                            20 real seconds at 3×. The town's per-day chances are shared out over the passes, so
   //                            this changes how soon the town reacts, not how much it grows in a day.
+  //   flowsPerCheckIn          how many times between check-ins goods flow (stage 3h): each flow, every open line making
+  //                            a storable good makes its share of the units it planned at its review (by flow k, the
+  //                            whole units of plan × k ÷ flowsPerCheckIn), and each line's hourly record (made and
+  //                            sold) moves on. 6 with 6-hour check-ins is every street hour. Decisions (prices, wages,
+  //                            hiring, buying inputs, opening and closing) stay at the check-ins. It must divide
+  //                            checkInMinutes into whole minutes.
+  //   flowsKept                how many flows each line's record (what it made and sold) and each grid's record (power
+  //                            and water delivered and gone short) keep: 24 flows of an hour is a day, for the card's
+  //                            bars and the Power and Water overlays' kW and litres an hour.
   //   timeAcceleration         how many times faster the clock runs than people and trucks move on it: at 10 a 10 m
   //                            tile is about 1.7 street minutes on foot. Lower it and trips take less of the day (and
   //                            look slower on screen); travel.normalCommuteMinutes, workMinutes, walkFreeMinutes and
@@ -34,10 +41,11 @@
     "checkInMinutes": 360,
     "streetMinutesPerSecond": 1,
     "startHour": 6,
-    "speeds": [0.5, 1, 3, 5],
+    "speeds": [1, 2, 3, 5],
     "standardSpeed": 1,
-    "veryFastMinutesPerSecond": null,
     "buildPassesPerCheckIn": 6,
+    "flowsPerCheckIn": 6,
+    "flowsKept": 24,
     "timeAcceleration": 10
   },
 
@@ -148,9 +156,14 @@
 
   // HOW THE PAGE SHOWS POWER AND WATER (stage 3f; the owner: in units people feel, never percentages). A unit of power
   // is kWhPerPowerUnit kilowatt-hours (a Standard house uses 6 a day), so units an hour are kW; a unit of water is
-  // litresPerWaterUnit litres (a house uses 600 L a day). Until stage 3h's hourly clock, "kW in use" is the units the
-  // last 6 hours delivered ÷ 6, and "kW that can be supplied" is a day's supply ÷ 24.
-  "display": {"kWhPerPowerUnit": 1, "litresPerWaterUnit": 100},
+  // litresPerWaterUnit litres (a house uses 600 L a day). "kW in use" and "kW that can be supplied" are the same
+  // measure, an average an hour over the last day (stage 3h): the units the grid's hourly record delivered ÷ the hours
+  // it covers, and a day's supply ÷ 24.
+  // A business card's bars show what each line sold (and made) in each of its last cardBarFlows flows (12 flows of an
+  // hour: the last 12 hours), and the hour now running.
+  // A new building shows as a building site on the map for constructionHours street hours (stage 3b; the page only:
+  // the engine opens it at once).
+  "display": {"kWhPerPowerUnit": 1, "litresPerWaterUnit": 100, "cardBarFlows": 12, "constructionHours": 3},
 
   // A WORKER'S SPEED (stage 3e): a straight line from speedAtWorstWellbeing (at 0% wellbeing) to speedAtBestWellbeing
   // (at 100%). Speed divides the labour in a unit only: a slow chef takes longer, but uses the same produce.

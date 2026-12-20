@@ -3,7 +3,7 @@
 // for a café at night; selling out is an opportunity, never the main cause; and each cause's sentence names the town's
 // own figures (an explanation test: a loss is the business's average loss, few customers its own sales and capacity, a
 // closed business its closing reason). Also the engine fields the causes read: a line short of inputs says so
-// (line.inputShort), and a line keeps what it made and sold in its last steps (line.steps).
+// (line.inputShort). (A line's hourly record is in tests/flows.js.)
 //   node tests/status.js
 import * as C from '../src/engine-node.js';
 
@@ -92,6 +92,21 @@ function tally(figures) {
 }
 
 /**
+ * Sets the share of a utility a building's grid can serve now, as if the shares had just been worked out (stage 3h:
+ * "power short" needs its grid still short now, or its latest purchase run out).
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} building - a business, home or household
+ * @param {string} good - 'power' or 'water'
+ * @param {number} share - from 0 to 1
+ * @returns {void}
+ */
+function setShareNow(town, building, good, share) {
+  C.shareAt(town, good, building.id);
+  town.grid.shares[good][C.gridKeyOf(town, good, building.id)] = share;
+}
+
+/**
  * Rule: each business cause fires from its own state, and a healthy business has none.
  *
  * @returns {void}
@@ -117,9 +132,9 @@ function checkBusinessCauses() {
     ['losingMoney', function () { shop.profitEMA = -12; }, function () { shop.profitEMA = 3; }],
     ['openedToday', function () { shop.days = 2; }, function () { shop.days = 40; }],
     ['sellingOut', function () { line.unmetEMA = 20; line.capEMA = 30; }, function () { line.unmetEMA = 0; }],
-    ['powerShort', function () { shop.gridTally = { power: { today: tally({ asked: 10, refused: 4, local: 6 }), yesterday: tally({}) } }; },
-      function () { shop.gridTally = { power: { today: tally({ asked: 10, local: 10 }), yesterday: tally({}) } }; }],
-    ['waterShort', function () { shop.gridTally = { water: { today: tally({ asked: 10, ranOut: 3, local: 7 }), yesterday: tally({}) } }; },
+    ['powerShort', function () { shop.gridTally = { power: { today: tally({ asked: 10, refused: 4, local: 6 }), yesterday: tally({}) } }; setShareNow(town, shop, 'power', 0.6); },
+      function () { shop.gridTally = { power: { today: tally({ asked: 10, local: 10 }), yesterday: tally({}) } }; setShareNow(town, shop, 'power', 1); }],
+    ['waterShort', function () { shop.gridTally = { water: { today: tally({ asked: 10, ranOut: 3, local: 7 }), yesterday: tally({}), lastRanOut: true } }; },
       function () { shop.gridTally = {}; }],
   ];
   for (const [cause, on, off] of switches) {
@@ -214,8 +229,10 @@ function checkHomeCauses() {
   household.unempRounds = 0;
   check(keysOf(town, home).length === 0, `a home whose household is fine has no causes (got ${keysOf(town, home).join(', ')})`);
   household.gridTally = { power: { today: tally({ asked: 6, refused: 6 }), yesterday: tally({}) } };
+  setShareNow(town, home, 'power', 0.5);
   check(keysOf(town, home).includes('powerShort'), 'a home whose household went without power shows power short');
   check(C.householdCauses(town, household).some(found => found.cause === 'powerShort'), 'and so does the household');
+  setShareNow(town, home, 'power', 1);
   household.gridTally = { water: { today: tally({ asked: 6, cantPay: 6 }), yesterday: tally({}) } };
   check(keysOf(town, home).includes('cantAfford') && !keysOf(town, home).includes('waterShort'),
     `a household that couldn't pay shows can't afford, not water short (got ${keysOf(town, home).join(', ')})`);
@@ -225,6 +242,27 @@ function checkHomeCauses() {
   check(!keysOf(town, home).includes('outOfWork'), `out of work waits ${days} days`);
   household.unempRounds = C.checkInsInDays(days);
   check(keysOf(town, home).includes('outOfWork'), `a household with nobody working for ${days} days is out of work`);
+}
+
+/**
+ * Rule (stage 3h): "power short" clears as soon as the building's grid can serve it again: a building refused power
+ * today is short while its grid's share is under status.okShare, clear once the share is back (a transformer built, say),
+ * and still short if its latest purchase ran out (the plants sold out).
+ *
+ * @returns {void}
+ */
+function checkPowerShortClears() {
+  const town = riverside();
+  const shop = staffedBusiness(town, 'grocery');
+  makeHealthy(town, shop);
+  shop.gridTally = { power: { today: tally({ asked: 10, refused: 10 }), yesterday: tally({}) } };
+  setShareNow(town, shop, 'power', 0);
+  check(keysOf(town, shop).includes('powerShort'), 'a business refused power on a grid with nothing to give is power short');
+  setShareNow(town, shop, 'power', 1);
+  check(!keysOf(town, shop).includes('powerShort'), 'once its grid can serve it, the cause clears at once');
+  shop.gridTally.power.lastRanOut = true;
+  check(keysOf(town, shop).includes('powerShort'), 'but not while its latest purchase ran out');
+  shop.gridTally = {};
 }
 
 /**
@@ -273,9 +311,10 @@ function checkSentences() {
   const shop = staffedBusiness(town, 'grocery');
   makeHealthy(town, shop);
   shop.gridTally = { power: { today: tally({ asked: 10, refused: 4, local: 6 }), yesterday: tally({}) } };
+  setShareNow(town, shop, 'power', 0.6);
   const power = C.causeText(C.causesOf(town, shop).find(found => found.cause === 'powerShort'));
   check(/4 kWh of the 10 kWh/.test(power) && !/%/.test(power), `power short is in kWh, not a percentage (${power})`);
-  shop.gridTally = { water: { today: tally({ asked: 10, ranOut: 3, local: 7 }), yesterday: tally({}) } };
+  shop.gridTally = { water: { today: tally({ asked: 10, ranOut: 3, local: 7 }), yesterday: tally({}), lastRanOut: true } };
   const water = C.causeText(C.causesOf(town, shop).find(found => found.cause === 'waterShort'));
   check(/300 L of the 1,000 L/.test(water) && /sold out/.test(water), `water short is in litres and says the works sold out (${water})`);
 }
@@ -330,29 +369,6 @@ function checkInputShort() {
 }
 
 /**
- * Rule (the card's bars, stage 3f): a line keeps what it made and sold in each of its last STEPS_KEPT steps, oldest
- * first, and the sold figures add up to the day's.
- *
- * @returns {void}
- */
-function checkStepRecord() {
-  const town = riverside();
-  // run to the end of a day, so yesterday's totals are the last 4 steps
-  while (C.checkInOfDay(town.round) !== C.checkInsPerDay() - 1) C.runRound(town);
-  C.runRound(town);
-  const shop = staffedBusiness(town, 'grocery');
-  const line = shop.lines[0];
-  // the day's last step is folded at the first review of the next day
-  check(Array.isArray(line.steps) && line.steps.length === C.STEPS_KEPT, `a line keeps its last ${C.STEPS_KEPT} steps`);
-  let sold = 0;
-  for (const step of line.steps) sold += step.sold;
-  check(Math.abs(sold - line.lastRound.servedT) < 1e-9, `its steps' sales add up to yesterday's (${sold} against ${line.lastRound.servedT})`);
-  for (let index = 1; index < line.steps.length; index++) {
-    check(line.steps[index].round === line.steps[index - 1].round + 1, 'one step per check-in, in order');
-  }
-}
-
-/**
  * Rule (the top bar, stage 3f): out of work is a rate, people out of work ÷ people of working age; the average wage is
  * over the people in work.
  *
@@ -387,10 +403,10 @@ checkTransformerCauses();
 checkSentences();
 checkNoSupplyNamesGrid();
 checkInputShort();
-checkStepRecord();
+checkPowerShortClears();
 
 if (failures) {
   console.log(`${failures} status checks failed`);
   process.exit(1);
 }
-console.log('OK: the top bar\'s out of work is out of work ÷ working-age people, and its wage the average of those in work; each cause fires from its own state and not otherwise, in priority order (water before no staff; selling out last and never the main cause); a café busy by day shows no "few customers" at night; homes, households and transformers have their own causes; every sentence names the town\'s figures, power in kWh and water in litres, and a grid with no supply by its number; a line short of inputs says so, and keeps its last steps.');
+console.log('OK: the top bar\'s out of work is out of work ÷ working-age people, and its wage the average of those in work; each cause fires from its own state and not otherwise, in priority order (water before no staff; selling out last and never the main cause); a café busy by day shows no "few customers" at night; homes, households and transformers have their own causes; every sentence names the town\'s figures, power in kWh and water in litres, and a grid with no supply by its number; a line short of inputs says so; power short clears as soon as the grid can serve the building again.');

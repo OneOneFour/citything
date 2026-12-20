@@ -44,6 +44,7 @@ export * from './economy/town-review.js';
 export * from './economy/treasury.js';
 export * from './economy/developers.js';
 export * from './economy/grid.js';
+export * from './economy/flows.js';
 export * from './world/coverage.js';
 export * from './economy/town-water.js';
 

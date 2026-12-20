@@ -9,6 +9,9 @@
 //     check-ins.
 // Round r covers street minutes r × roundStreetMinutes up to the next, so the economy's day (r ÷ checkInsPerDay) is
 // always the street clock's day.
+// Between check-ins goods FLOW (stage 3h): time.flowsPerCheckIn times a check-in (6: every street hour), each open line
+// making a storable good makes its share of what it planned, and each line's hourly record moves on. Flow k of round r
+// ends street hour (flow step) r × flowsPerCheckIn + k; flowMinutes() is a flow step's length.
 
 import { SETTINGS } from './config.js';
 import { hashText } from './util.js';
@@ -20,7 +23,8 @@ export const DAY_MINUTES = 1440;
  * Checks the check-in's length when the config is read: it must divide a day into whole check-ins.
  *
  * @returns {void}
- * @throws {Error} if time.checkInMinutes doesn't divide 1,440, or time.buildPassesPerCheckIn isn't a whole number
+ * @throws {Error} if time.checkInMinutes doesn't divide 1,440, time.buildPassesPerCheckIn isn't a whole number, or
+ *   time.flowsPerCheckIn doesn't divide time.checkInMinutes into whole minutes
  */
 function checkCheckInLength() {
   const minutes = SETTINGS.time.checkInMinutes;
@@ -32,6 +36,11 @@ function checkCheckInLength() {
   if (!Number.isInteger(passes) || passes < 1) {
     throw new Error(`settings.jsonc: time.buildPassesPerCheckIn (${passes}) must be a whole number, 1 or more`);
   }
+  const flows = SETTINGS.time.flowsPerCheckIn;
+  if (!Number.isInteger(flows) || flows < 1 || minutes % flows !== 0) {
+    throw new Error(`settings.jsonc: time.flowsPerCheckIn (${flows}) must be a whole number, 1 or more, that divides ` +
+      `time.checkInMinutes (${minutes}) into whole minutes, e.g. 1, 2, 3, 4, 6 or 12 for 360`);
+  }
 }
 checkCheckInLength();
 
@@ -42,6 +51,36 @@ checkCheckInLength();
  */
 export function checkInsPerDay() {
   return DAY_MINUTES / SETTINGS.time.checkInMinutes;
+}
+
+/**
+ * How many flows (stage 3h: goods made, the hourly record) there are in a check-in.
+ *
+ * @returns {number} time.flowsPerCheckIn (6)
+ */
+export function flowsPerCheckIn() {
+  return SETTINGS.time.flowsPerCheckIn;
+}
+
+/**
+ * A flow step's length in street minutes.
+ *
+ * @returns {number} time.checkInMinutes ÷ time.flowsPerCheckIn (60: an hour)
+ */
+export function flowMinutes() {
+  return SETTINGS.time.checkInMinutes / SETTINGS.time.flowsPerCheckIn;
+}
+
+/**
+ * The flow step a flow of a round ends (flow steps counted from the town's start, like rounds): flow k (1 to
+ * flowsPerCheckIn) of round r ends step r × flowsPerCheckIn + k, so the step it records is that less one.
+ *
+ * @param {number} round - a round number
+ * @param {number} flow - which flow of the round, from 1
+ * @returns {number} the flow step it records (it began at that × flowMinutes() street minutes)
+ */
+export function flowStepOf(round, flow) {
+  return round * flowsPerCheckIn() + flow - 1;
 }
 
 /**

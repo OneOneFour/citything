@@ -126,27 +126,43 @@ function checkHeadlessEqualsStreet(seed, rounds) {
 }
 
 /**
- * Rule: the Very fast speed moves the clock and the economy on together with nobody on the streets: the economy's day
- * stays the clock's day, no travel messages are written, and the street carries on afterwards.
+ * Rule (stage 3h): on the street, flow k of a check-in runs in its k-th street hour, so a card's "last hour" changes
+ * every street hour.
  *
+ * @param {string} label - the town's name, for messages
+ * @param {Town} town - the simulation state
  * @returns {void}
  */
-function checkEconomyOnly() {
-  const town = C.createTown(5, 'riverside');
-  C.advanceStreet(town, 10);
-  C.runEconomyOnly(town, 3 * C.MINUTES_PER_DAY);
-  check(C.dayOfRound(town.round) === C.streetDayOf(town.street.minute), 'at Very fast the economy\'s day should stay the clock\'s day');
-  check(C.trucksToday(town).length === 0 && Object.keys(C.trafficOf(town).stops).length === 0, 'nobody should be on the streets at Very fast');
-  C.advanceStreet(town, 600);
-  check(Object.keys(C.trafficOf(town).stops).length > 0, 'the street day should start again after Very fast');
-  check(C.dayOfRound(town.round) === C.streetDayOf(town.street.minute), 'and the days should still agree');
+function checkFlowsHourly(label, town) {
+  C.advanceStreet(town, C.SETTINGS.time.checkInMinutes - C.streetOf(town).roundMinute);
+  const flowHours = C.flowMinutes() / 60;
+  let inTheirHour = 0;
+  let flows = 0;
+  const round = town.queue.round;
+  for (let minute = 1; minute <= C.SETTINGS.time.checkInMinutes; minute++) {
+    const before = town.queue.flowsDone || 0;
+    C.advanceStreet(town, 1);
+    // the check-in's last minute ends its queue (every flow run) and starts the next
+    let after = town.queue.flowsDone;
+    if (town.queue.round !== round) {
+      after = C.flowsPerCheckIn();
+    }
+    for (let flow = before + 1; flow <= after; flow++) {
+      flows++;
+      const hour = Math.ceil(minute / 60 / flowHours);
+      if (hour === flow) inTheirHour++;
+    }
+  }
+  check(flows === C.flowsPerCheckIn(), `${label}: ${C.flowsPerCheckIn()} flows in a check-in on the street (got ${flows})`);
+  check(inTheirHour === flows, `${label}: each flow runs in its own street hour (${inTheirHour} of ${flows})`);
 }
 
 checkClock();
 checkSpread('an empty town', emptyTown());
 checkSpread('riverside', C.createTown(5, 'riverside'));
 checkSpread('a synthetic town', createSyntheticTown(5, 1650));
-checkEconomyOnly();
+checkFlowsHourly('riverside', C.createTown(5, 'riverside'));
+checkFlowsHourly('a synthetic town', createSyntheticTown(5, 1650));
 checkHeadlessEqualsStreet(5, 60);
 checkHeadlessEqualsStreet(9, 60);
 
@@ -155,5 +171,5 @@ if (failures) {
   process.exit(1);
 }
 console.log(`OK: ${checks} street checks: reviews spread evenly over a round of ${ROUND} street minutes for 1, dozens or ` +
-  'over a thousand agents; the clock counts the time of day; Very fast keeps the round in step; and the headless and ' +
+  'over a thousand agents; the clock counts the time of day; each flow runs in its own street hour; and the headless and ' +
   'on-street fingerprints match.');

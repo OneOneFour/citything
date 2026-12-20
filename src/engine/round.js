@@ -6,8 +6,11 @@
 //   2. home buildings, by id;
 //   3. households, in a repeatable shuffle (by id, round and the town's seed), so none is always first at the shops;
 //   4. the town.
-// A business's output is on sale from its review until its next one, so in this order every household shops exactly
-// once in that time, and a business buying from another finds this round's output.
+// Spread evenly among them: the town's building passes (BUILD_PASS_AGENT) and the FLOWS (stage 3h, FLOW_AGENT:
+// time.flowsPerCheckIn of them, the last just before the town's review), in which goods are made (flows.js). A
+// business's output is on sale from its review and its flows until its next review, so in this order every household
+// shops exactly once in that time; a business buying from another finds what that one has made so far (goods made in
+// later flows reach it at the next check-in).
 //
 // runReviews(town, count) runs the next count reviews, starting a new round whenever the queue is empty; runRound(town)
 // runs to the end of the current round. Running a round's queue in one go gives exactly the same town as running it in
@@ -23,7 +26,8 @@ import { reviewHome } from './economy/home-review.js';
 import { reviewHousehold } from './economy/household-review.js';
 import { buildPass, reviewTown } from './economy/town-review.js';
 import { countRoadTiles } from './world/space.js';
-import { refreshGridShare, startGridDay, startGridStep } from './economy/grid.js';
+import { refreshGridShare, startGridDay } from './economy/grid.js';
+import { runFlow } from './economy/flows.js';
 import { countPylons } from './world/coverage.js';
 import { checkInOfDay } from './core/time.js';
 
@@ -34,6 +38,11 @@ export const TOWN_AGENT = 'town';
 // newcomers and new businesses, time.buildPassesPerCheckIn − 1 of them spread evenly through the queue (the town's own
 // review, last, makes the last pass)
 export const BUILD_PASS_AGENT = 'town:build';
+
+// the queue's entries for the flows (stage 3h: goods made, the hourly record; flows.js): time.flowsPerCheckIn of them
+// spread evenly through the queue, flow k (1 to flowsPerCheckIn) after floor(k × agents ÷ flowsPerCheckIn) agents, so
+// the last comes after every agent, just before the town's review
+export const FLOW_AGENT = 'town:flow';
 
 /**
  * Each good made in town by some line of the business catalogue, with the goods made in town that its recipes use.
@@ -198,8 +207,9 @@ function compareKeys(keyA, keyB, idA, idB) {
 
 /**
  * The ids of the agents to review this round, in the queue's order: open businesses (supply-chain step, then the
- * round's shuffle), home buildings (by id), households (the round's shuffle), then the town; with the town's building
- * passes (BUILD_PASS_AGENT) spread evenly among them.
+ * round's shuffle), home buildings (by id), households (the round's shuffle), then the town; with the flows
+ * (FLOW_AGENT) and the town's building passes (BUILD_PASS_AGENT) spread evenly among them (in order of their share of
+ * the check-in where several fall at the same place).
  *
  * @param {Town} town - the simulation state (its round is the one being queued)
  * @returns {Array<string>} the ids, 'town' last
@@ -236,14 +246,32 @@ export function buildQueue(town) {
   for (const entry of householdOrder) {
     agents.push(entry.id);
   }
-  // the town's building passes, spread evenly: pass k (1 to passes − 1) comes after floor(k × agents ÷ passes) agents
+  // the flows, spread evenly: flow k (1 to flows) comes after floor(k × agents ÷ flows) agents; and the town's building
+  // passes: pass k (1 to passes − 1) after floor(k × agents ÷ passes) agents. Where several fall at the same place (a
+  // town with few agents) they go in order of their share of the check-in (k ÷ flows, k ÷ passes), a building pass
+  // before a flow at the same share, so each hour still has its flow and its building pass.
+  const flows = SETTINGS.time.flowsPerCheckIn;
   const passes = SETTINGS.time.buildPassesPerCheckIn;
   const queue = [];
+  let flowsPlaced = 0;
   let passesPlaced = 0;
   for (let index = 0; index <= agents.length; index++) {
-    while (passesPlaced < passes - 1 && Math.floor((passesPlaced + 1) * agents.length / passes) === index) {
-      queue.push(BUILD_PASS_AGENT);
-      passesPlaced++;
+    let placing = true;
+    while (placing) {
+      const flowDue = flowsPlaced < flows && Math.floor((flowsPlaced + 1) * agents.length / flows) === index;
+      const passDue = passesPlaced < passes - 1 && Math.floor((passesPlaced + 1) * agents.length / passes) === index;
+      if (!flowDue && !passDue) {
+        placing = false;
+        continue;
+      }
+      const passFirst = passDue && (!flowDue || (passesPlaced + 1) / passes <= (flowsPlaced + 1) / flows);
+      if (passFirst) {
+        queue.push(BUILD_PASS_AGENT);
+        passesPlaced++;
+      } else {
+        queue.push(FLOW_AGENT);
+        flowsPlaced++;
+      }
     }
     if (index < agents.length) {
       queue.push(agents[index]);
@@ -284,7 +312,6 @@ export function startRound(town) {
   town.utilityBoughtThisRound = {};
   town.utilityAskedThisRound = {};
   resetFlows(town.byId.world);
-  startGridStep(town);
   // a gateway's trucks are a day's allowance, and so are the transformers' (grid.js): they start again at midnight;
   // each grid's share of power and water is worked out again at every check-in, from its supply now and the last
   // day's asks
@@ -297,18 +324,23 @@ export function startRound(town) {
     refreshGridShare(town);
   }
   town.moneyAtRoundStart = townMoney(town);
-  town.queue = { round: town.round, ids: buildQueue(town), next: 0 };
+  town.queue = { round: town.round, ids: buildQueue(town), next: 0, flowsDone: 0 };
 }
 
 /**
  * Runs one agent's review, unless it has gone (a household that left, a business that closed or is gone, a home
- * demolished).
+ * demolished); or a flow, or one of the town's building passes.
  *
  * @param {Town} town - the simulation state
  * @param {string} id - the agent's id, or 'town'
  * @returns {void}
  */
 function runReview(town, id) {
+  if (id === FLOW_AGENT) {
+    town.queue.flowsDone++;
+    runFlow(town, town.queue.flowsDone);
+    return;
+  }
   if (id === BUILD_PASS_AGENT) {
     buildPass(town);
     return;

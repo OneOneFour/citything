@@ -4,7 +4,7 @@
 // Stage 3d: power flows across developed land and along pylons; two areas apart are two grids, each with only its own
 // plants and transformers, until pylons join them; pylons are billed and kept from the fund; and every ask is counted.
 // Stage 3f: the wires stay (a closed building's zoned lot still carries cover, until it is unzoned or a road is laid on
-// it), a grid that loses its supply gets a news line, and each grid's last 6 hours are counted for the page's kW.
+// it), a grid that loses its supply gets a news line. (Each grid's hourly record, for the page's kW, is in tests/flows.js.)
 //   node tests/grid.js
 import * as C from '../src/engine-node.js';
 
@@ -305,7 +305,6 @@ function checkTradesOutside() {
 
 checkWiresStay();
 checkSupplyLostNews();
-checkStepCounts();
 checkNoLinkNoPower();
 checkTradesOutside();
 checkTransformerLever();
@@ -394,35 +393,8 @@ function checkSupplyLostNews() {
   check(town.log.length === count, 'the news comes once, when the supply is lost, not at every check-in after');
 }
 
-/**
- * Rule (stage 3f, for the page's kW and litres an hour): each grid's units delivered in the last 6 hours are counted,
- * and they add up to what its homes and businesses got in that time.
- *
- * @returns {void}
- */
-function checkStepCounts() {
-  const town = C.createTown(5, 'riverside');
-  C.runRounds(town, 6);
-  const gotToday = function () {
-    let total = 0;
-    for (const node of town.nodes) {
-      if (node.gridTally && node.gridTally.water) total += node.gridTally.water.today.local + node.gridTally.water.today.imported;
-    }
-    return total;
-  };
-  // inside one day: what the town got of water in the last check-in is the step's count
-  while (C.checkInOfDay(town.round) !== 1) C.runRound(town);
-  const startOfStep = gotToday();
-  C.runRound(town);
-  const delivered = gotToday() - startOfStep;
-  C.runReviews(town, 1);
-  const step = town.grid.step.last.water.water || { got: 0 };
-  check(Math.abs(step.got - delivered) < 1e-9, `the last 6 hours' water count is what was delivered (${step.got} against ${delivered})`);
-  check(step.got > 0, 'Riverside got some water in 6 hours');
-}
-
 if (failures) {
   console.log(`${failures} grid checks failed`);
   process.exit(1);
 }
-console.log('OK: no power from outside without a transformer and no water ever; a transformer brings in at most its capacity, a staffed one its staffed share, paid from the fund; building one ends a power cut and demolishing it brings it back; shortages are shared out at random by the town\'s share; grids follow developed land and pylons, power stays within its grid, pylons are billed and kept, and every ask adds up; the wires of a closed building stay while its land is zoned; a grid that loses its supply gets a news line, once; each grid\'s last 6 hours are counted.');
+console.log('OK: no power from outside without a transformer and no water ever; a transformer brings in at most its capacity, a staffed one its staffed share, paid from the fund; building one ends a power cut and demolishing it brings it back; shortages are shared out at random by the town\'s share; grids follow developed land and pylons, power stays within its grid, pylons are billed and kept, and every ask adds up; the wires of a closed building stay while its land is zoned; a grid that loses its supply gets a news line, once.');

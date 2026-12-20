@@ -1,17 +1,20 @@
 // business-review.js: A business's review, at each check-in (a round: round.js). In order:
+//   0. the catch-up (stage 3h): what each line planned to make at its last review and the flows since didn't make is
+//      made now (production.js catchUpOutput), so a check-in's output is exactly what it planned;
 //   1. close the books on the check-in just ended: power and water billed, what the town left unsold exported (if
 //      exporting pays and the gateway's trucks have room; a utility's allowance only at the day's end; a meal or coffee
 //      line's unsold offer is lost at each check-in), stocks kept
 //      within their caps overnight (at the day's end), and the check-in folded into
 //      the averages, per day (inputs bought and not yet used count as stock, not as a cost); a day's tallies become
-//      yesterday's (line.lastRound) when its last check-in is folded; what each line made and sold since its last review
-//      joins its record of recent steps (line.steps, for the card's bars);
+//      yesterday's (line.lastRound) when its last check-in is folded (each line's hourly record, for the card's bars,
+//      moves on in the flows: flows.js);
 //   2. pay the property tax on its building (treasury.js); set each line's price and wage (one rule each); a farm's or
 //      logging camp's claimed land re-spreads from its yard (claims.js: cut-off tiles released, grown back where land
 //      allows), which sets its caps;
 //   3. hire or lay off (staff above a shrunk crew cap are let go); pause or resume a line;
 //   4. buy inputs for the coming check-in (its plan, plus a top-up to its stock target);
-//   5. make the check-in's output (a storable good: its share of the day's capacity), put a meal or coffee line's
+//   5. plan the check-in's output (a storable good: its share of the day's capacity, made through the check-in's flows
+//      and the next review's catch-up), put a meal or coffee line's
 //      share of its day by its opening hours on sale, or the rest of the day's allowance of power or water;
 //   6. pay dividends from cash above its reserve; close if its cash is gone and it has been losing money.
 // A business's lines do each step in turn; they share one till.
@@ -23,7 +26,8 @@ import { pay, updateAverages } from '../core/ledger.js';
 import { setPrice } from './pricing.js';
 import { considerClosing, decideStaff, runningCostPerDay, setWage } from './business.js';
 import {
-  billMeters, buyInputs, exportLeftover, makeOutput, planCapacity, planOutput, sellsByOpeningHours, trimStocks,
+  billMeters, buyInputs, catchUpOutput, exportLeftover, makeOutput, planCapacity, planOutput, sellsByOpeningHours,
+  trimStocks,
 } from './production.js';
 import { foldTravelMessages } from './travel.js';
 import { writeFreightRows } from './trip-table.js';
@@ -38,9 +42,6 @@ const DAY_LAST_FIELDS = [
   'offered', 'capT', 'capDay', 'speed', 'eff', 'qualityF', 'limitBy', 'atCap', 'supplyShare', 'ingredientFactors',
   'onSaleStart', 'staffCap', 'workers',
 ];
-// how many of a line's recent steps (from one review to the next: 6 hours) its record keeps, for the card's bars
-// (stage 3f; stage 3h makes them hourly)
-export const STEPS_KEPT = 4;
 
 /**
  * A business's review for the round (see the top of this file).
@@ -55,9 +56,12 @@ export function reviewBusiness(town, business) {
   // whether the check-in just ended was the last of its day
   const endOfDay = checkInOfDay(town.round - 1) === checkInsPerDay() - 1;
 
-  // 1. close the books on the round just ended (nothing to close at its first review)
+  // 0. the catch-up, then 1. close the books on the round just ended (nothing to close at its first review)
   const shipments = [];
   if (business.reviewed) {
+    for (const line of business.lines) {
+      catchUpOutput(town, line);
+    }
     billMeters(town, business);
     for (const line of business.lines) {
       for (const shipment of exportLeftover(town, line, endOfDay)) {
@@ -78,7 +82,6 @@ export function reviewBusiness(town, business) {
     updateAverages(town, business);
     for (const line of business.lines) {
       addToDayTally(line, endOfDay);
-      noteStep(line, business.lastReviewRound ?? town.round - 1);
     }
   }
   business.reviewed = true;
@@ -142,24 +145,6 @@ export function reviewBusiness(town, business) {
     pay(town, business.id, business.owner, paid, 'dividends');
   }
   considerClosing(town, business);
-}
-
-/**
- * Adds what a line made and sold since its last review to its record of recent steps (line.steps, oldest first; the
- * last STEPS_KEPT kept): the check-in that step began in, units made and units sold (exports included).
- *
- * @param {ProductionLine} line - the line
- * @param {number} round - the check-in its last review was in
- * @returns {void}
- */
-function noteStep(line, round) {
-  if (!line.steps) {
-    line.steps = [];
-  }
-  line.steps.push({ round, made: line.made || 0, sold: line.servedT || 0 });
-  while (line.steps.length > STEPS_KEPT) {
-    line.steps.shift();
-  }
 }
 
 /**

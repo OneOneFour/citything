@@ -249,22 +249,6 @@ export function stepTraffic(town, minute) {
 }
 
 /**
- * Takes everyone off the streets (the Very fast speed): today's stops and trucks are forgotten, and worked out again
- * for the current street day when the street runs again.
- *
- * @param {Town} town - the simulation state
- * @returns {void}
- */
-export function stopTraffic(town) {
-  const traffic = trafficOf(town);
-  traffic.day = null;
-  traffic.stops = {};
-  traffic.trucks = [];
-  traffic.arrivals = {};
-  traffic.plans = {};
-}
-
-/**
  * A person's stops today (times in street minutes since the town began).
  *
  * @param {Town} town - the simulation state

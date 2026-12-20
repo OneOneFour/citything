@@ -18,9 +18,9 @@
 // Every ask is COUNTED on the home or business that asked (node.gridTally[good], today's and yesterday's): units asked,
 // refused (its grid was short), bought from local plants, imported, ran out (granted, but the plants had sold out and
 // the transformers' allowance was used up), couldn't pay (a household short of cash), and what it paid. gridReport adds
-// them up by grid, for the page. Each grid's units delivered and gone short are also counted for the check-in now
-// running and the last one (town.grid.step, stage 3f), for the page's kW and litres an hour until stage 3h's hourly
-// clock.
+// them up by grid, for the page. Each grid's units delivered and gone short are also counted by the hour (stage 3h:
+// town.grid.hourNow, moved into town.grid.hours at each flow, the last time.flowsKept kept), for the page's kW and
+// litres an hour.
 //
 // A GRID THAT LOSES ITS SUPPLY IS NEVER SILENT (stage 3f, owner 19 Dec 2026): whenever the shares are worked out, the
 // homes and open businesses on a grid with no supply that were on a supplied grid the last time get a news line ("Grid
@@ -50,21 +50,22 @@ export const NO_GRID = 'none';
 /**
  * The town's grid record (plain data on the town): each grid's share of each utility now (shares[good][key]), the
  * town-wide share and asks (for a quick look), how many transformers have been built, each grid's units delivered and
- * gone short in the check-in now running and the last (step.now and step.last: [good][key] = {got, short}), and the
+ * gone short since the last flow (hourNow: [good][key] = {got, short}) and in each of the last flows (hours: {step,
+ * power, water}, oldest first; stage 3h), and the
  * homes and businesses on a supplied power grid when the shares were last worked out (supplied, ids; null before the
  * first time).
  *
  * @param {Town} town - the simulation state
  * @returns {{shares: Object<string, Object<string, number>>, share: Object<string, number>,
  *   askedToday: Object<string, number>, askedYesterday: Object<string, number>, usedToday: number,
- *   transformersBuilt: number, sharesVersion: number, step: {now: object, last: object}, supplied: (Array<string>|null)}}
+ *   transformersBuilt: number, sharesVersion: number, hourNow: object, hours: Array<object>, supplied: (Array<string>|null)}}
  *   the record
  */
 export function gridOf(town) {
   if (!town.grid) {
     town.grid = {
       shares: {}, share: {}, askedToday: {}, askedYesterday: {}, usedToday: 0, transformersBuilt: 0, sharesVersion: -1,
-      step: { now: emptyStep(), last: emptyStep() }, supplied: null,
+      hourNow: emptyStep(), hours: [], supplied: null,
     };
     for (const good of UTILITIES) {
       town.grid.shares[good] = {};
@@ -73,8 +74,9 @@ export function gridOf(town) {
       town.grid.askedYesterday[good] = 0;
     }
   }
-  if (!town.grid.step) {
-    town.grid.step = { now: emptyStep(), last: emptyStep() };
+  if (!town.grid.hourNow) {
+    town.grid.hourNow = emptyStep();
+    town.grid.hours = [];
   }
   if (!town.grid.shares) {
     town.grid.shares = {};
@@ -87,7 +89,7 @@ export function gridOf(town) {
 }
 
 /**
- * An empty count of each grid's units delivered and gone short in a check-in, by utility: {power: {}, water: {}}.
+ * An empty count of each grid's units delivered and gone short in an hour, by utility: {power: {}, water: {}}.
  *
  * @returns {Object<string, Object<string, {got: number, short: number}>>} the count
  */
@@ -100,7 +102,7 @@ function emptyStep() {
 }
 
 /**
- * Adds to a grid's count for the check-in now running (town.grid.step.now).
+ * Adds to a grid's count for the hour now running (town.grid.hourNow).
  *
  * @param {Town} town - the simulation state
  * @param {string} good - 'power' or 'water'
@@ -110,7 +112,7 @@ function emptyStep() {
  * @returns {void}
  */
 function countStep(town, good, id, got, short) {
-  const step = gridOf(town).step.now;
+  const step = gridOf(town).hourNow;
   const key = gridKeyOf(town, good, id);
   if (!step[good][key]) {
     step[good][key] = { got: 0, short: 0 };
@@ -120,15 +122,53 @@ function countStep(town, good, id, got, short) {
 }
 
 /**
- * The start of a check-in on the grid (round.js): the count of the one just ended becomes the last.
+ * A flow on the grid (stage 3h: flows.js): what each grid delivered and went short since the last flow joins its
+ * record (town.grid.hours, the last time.flowsKept kept), and the next hour's count starts.
  *
  * @param {Town} town - the simulation state
+ * @param {number} step - the flow step it covers (time.js flowStepOf)
  * @returns {void}
  */
-export function startGridStep(town) {
+export function closeGridHour(town, step) {
   const grid = gridOf(town);
-  grid.step.last = grid.step.now;
-  grid.step.now = emptyStep();
+  const hour = { step };
+  for (const good of UTILITIES) {
+    hour[good] = grid.hourNow[good];
+  }
+  grid.hours.push(hour);
+  while (grid.hours.length > SETTINGS.time.flowsKept) {
+    grid.hours.shift();
+  }
+  grid.hourNow = emptyStep();
+}
+
+/**
+ * What a grid delivered and went short of a utility over its record (town.grid.hours: the last time.flowsKept flows),
+ * and how many street hours the record covers: its flows, rounded up to whole check-ins while it is younger than a
+ * day, since a home buys a check-in's power at once (so the first flows' deliveries cover hours still to come).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @param {string} key - the grid's key
+ * @returns {{got: number, short: number, hours: number}} units delivered and gone short, and the street hours they
+ *   cover (0 before the first flow)
+ */
+export function gridRecord(town, good, key) {
+  const grid = gridOf(town);
+  let got = 0;
+  let short = 0;
+  for (const hour of grid.hours) {
+    const count = hour[good] && hour[good][key];
+    if (count) {
+      got += count.got;
+      short += count.short;
+    }
+  }
+  const flowHours = SETTINGS.time.checkInMinutes / SETTINGS.time.flowsPerCheckIn / 60;
+  const flowsInCheckIn = SETTINGS.time.flowsPerCheckIn;
+  const flows = Math.ceil(grid.hours.length / flowsInCheckIn) * flowsInCheckIn;
+  const covered = Math.min(SETTINGS.time.flowsKept, Math.max(grid.hours.length, flows));
+  return { got, short, hours: covered * flowHours };
 }
 
 /**
@@ -314,6 +354,21 @@ function emptyTally() {
 }
 
 /**
+ * Who keeps the count of an asker's asks: a household or business itself, a line's business.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} id - the asker's id
+ * @returns {object|null} the node, or null if there's no such node
+ */
+function holderOf(town, id) {
+  const node = town.byId[id];
+  if (node && node.business) {
+    return node.business;
+  }
+  return node || null;
+}
+
+/**
  * A home's or business's count of its asks for a utility today (made if it has none).
  *
  * @param {Town} town - the simulation state
@@ -322,10 +377,7 @@ function emptyTally() {
  * @returns {object|null} today's count, or null if there's no such node
  */
 function tallyToday(town, id, good) {
-  let node = town.byId[id];
-  if (node && node.business) {
-    node = node.business;
-  }
+  const node = holderOf(town, id);
   if (!node) {
     return null;
   }
@@ -359,6 +411,8 @@ export function countPurchase(town, buyerId, good, result) {
   tally.cost += result.cost;
   const ranOut = Math.max(0, result.wanted - result.local - result.imported - result.cantPay);
   tally.ranOut += ranOut;
+  // whether its latest purchase ran out (stage 3h: "power short" clears once its grid can serve it again)
+  holderOf(town, buyerId).gridTally[good].lastRanOut = ranOut > 1e-9;
   countStep(town, good, buyerId, result.local + result.imported, ranOut);
 }
 
@@ -557,6 +611,29 @@ export function shareAt(town, good, id) {
   const version = town.map ? (town.map.layoutVersion || 0) : 0;
   if (grid.sharesVersion !== version) {
     refreshGridShare(town);
+  }
+  const key = gridKeyOf(town, good, id);
+  const share = grid.shares[good][key];
+  if (share === undefined) {
+    return supplyADay(town, good, key) > 0 ? 1 : 0;
+  }
+  return share;
+}
+
+/**
+ * A place's grid's share of a utility as last worked out, without working it out again (for the page: a read never
+ * changes the town); null when the map's layout has changed since and the shares are out of date.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @param {string} id - a building's or agent's id
+ * @returns {number|null} from 0 to 1, or null
+ */
+export function currentShare(town, good, id) {
+  const grid = gridOf(town);
+  const version = town.map ? (town.map.layoutVersion || 0) : 0;
+  if (grid.sharesVersion !== version) {
+    return null;
   }
   const key = gridKeyOf(town, good, id);
   const share = grid.shares[good][key];
