@@ -13,7 +13,6 @@ import { businesses } from '../core/queries.js';
 import { movingAverage } from '../core/ledger.js';
 import { updateCulture } from '../town.js';
 import { maybeWorldEvent, updateWorld } from './market.js';
-import { updateUtilityPrices } from './production.js';
 import { arrivals } from './households.js';
 import { closedBusinessRound, openNewBusinesses } from './business.js';
 import { recordHistory, recordPriceDay } from './history.js';
@@ -44,21 +43,15 @@ export function buildPass(town) {
  * @param {Town} town - the simulation state
  * @param {number} [roadTiles] - how many road tiles the town has (round.js counts them; 0 if not given)
  * @param {number} [pylons] - how many pylons it has (likewise)
+ * @param {number} [pipes] - how many pipe tiles it has (likewise)
  * @returns {void}
  */
-export function reviewTown(town, roadTiles, pylons) {
+export function reviewTown(town, roadTiles, pylons, pipes) {
   // 1. the outside world
   updateWorld(town);
   maybeWorldEvent(town);
   if (checkInOfDay(town.round) === checkInsPerDay() - 1) {
     updateCulture(town, CULTURE.stepsADay);
-  }
-  updateUtilityPrices(town);
-  // utility demand a day: what was asked for (grid.js), not what could be bought, so a short town still shows its need
-  for (const good of UTILITIES) {
-    const askedADay = (town.utilityAskedThisRound[good] || 0) / dayShare();
-    const window = checkInsInDays(SETTINGS.production.utilityDemandAveragingDays);
-    town.svcDemand[good] = movingAverage(town.svcDemand[good] || 0, askedADay, window);
   }
 
   // 2 and 3. closed businesses going, then the check-in's last building pass
@@ -68,7 +61,7 @@ export function reviewTown(town, roadTiles, pylons) {
   buildPass(town);
 
   // 4. the treasury
-  reviewTreasury(town, roadTiles || 0, pylons || 0);
+  reviewTreasury(town, roadTiles || 0, pylons || 0, pipes || 0);
 
   // 5. history and the money check; at the day's last check-in, the day's prices for the trends
   recordHistory(town, town.moneyAtRoundStart);

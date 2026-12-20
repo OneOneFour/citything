@@ -5,18 +5,18 @@
 //   3. pay the check-in's share of the rent (or it moves or leaves: never a debt);
 //   4. work out what is due now, in whole units (core/time.js: the due rule turns each daily want into whole units at
 //      particular check-ins);
-//   5. buy power and water, then plan and buy everything else from shops in town (shopping.js);
+//   5. settle power and water for the hours since its last review and pay ahead for the coming check-in (stage 3i:
+//      grid-till.js), then plan and buy everything else from shops in town (shopping.js);
 //   6. score needs over the last day (units due and had), then wellbeing and contentment (long trips lower contentment
 //      a little);
 //   7. decide: look for work or a better job, move home, leave town; at the day's last check-in, write its people's rows
 //      of the trip table from the day's purchases.
 
-import { askGrid } from './grid.js';
+import { householdUtilities } from './grid-till.js';
 import { SETTINGS } from '../core/config.js';
 import { NEEDS, NEED_BY_KEY, homeNeedAmounts, needPoints, scoreMetNeed, wellbeingParts } from './needs.js';
 import { hasWork, isOpen, membersOf, unitOf } from '../core/queries.js';
 import { movingAverage, pay, ship, updateAverages, withdraw } from '../core/ledger.js';
-import { buyService } from './production.js';
 import { takeShelter } from './homes.js';
 import { householdScore, shopForRound } from './shopping.js';
 import {
@@ -26,7 +26,7 @@ import {
 import { foldTravelMessages, lateness, tripFeel } from './travel.js';
 import { updateHomeAndWork, writePeopleRows } from './trip-table.js';
 import { averagingCheckIns } from '../core/ledger.js';
-import { chanceThisCheckIn, checkInOfDay, checkInsInDays, checkInsPerDay, dayShare, unitsDue } from '../core/time.js';
+import { chanceThisCheckIn, checkInOfDay, checkInsInDays, checkInsPerDay, dayShare } from '../core/time.js';
 
 /**
  * A household's review for the round (see the top of this file).
@@ -59,33 +59,26 @@ export function reviewHousehold(town, household) {
   }
 
   // 4 and 5. wants, utilities and shopping. The home's needs are a day's: at this check-in, shelter is its share of a
-  // day, and power and water the whole units due now
+  // day; power and water count what it drew over the hours since its last review (its grid's satisfaction each hour),
+  // and it pays ahead for the coming check-in (grid-till.js)
   const dayAmounts = homeNeedAmounts(home, unitOf(town, household));
   const amounts = {};
   const met = {};
   const utilities = [];
+  const utilityNeeds = [];
   for (const need of NEEDS) {
     if (need.buying === 'home') {
       amounts[need.key] = dayAmounts[need.key] * dayShare();
       met[need.key] = { units: shelter.units, level: shelter.level };
     } else if (need.buying === 'utility') {
-      const good = need.goods[0];
-      const wanted = unitsDue(dayAmounts[need.key], town.round, household.id + '|' + good);
-      // its turn (grid.js: shared out at random when its grid is short); without it, it goes without this time
-      let bought = { units: 0, cost: 0 };
-      const turn = wanted <= 0 || askGrid(town, good, wanted, household.id);
-      // whether it went without, kept from the last check-in it asked (so a check-in with nothing due doesn't clear it)
-      if (!household.gridShort) household.gridShort = {};
-      if (wanted > 0) {
-        household.gridShort[good] = !turn;
-      }
-      if (turn) {
-        bought = buyService(town, household.id, good, wanted);
-      }
-      amounts[need.key] = wanted;
-      met[need.key] = { units: bought.units, level: bought.units };
-      utilities.push({ good, amount: dayAmounts[need.key] });
+      utilityNeeds.push(need);
+      utilities.push({ good: need.goods[0], amount: dayAmounts[need.key] });
     }
+  }
+  const drawn = householdUtilities(town, household, dayAmounts, utilityNeeds);
+  for (const need of utilityNeeds) {
+    amounts[need.key] = drawn[need.key].wanted;
+    met[need.key] = { units: drawn[need.key].drew, level: drawn[need.key].drew };
   }
   household.needs = met;
   const shopping = shopForRound(town, household, home, utilities);

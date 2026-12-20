@@ -26,9 +26,11 @@ import { reviewHome } from './economy/home-review.js';
 import { reviewHousehold } from './economy/household-review.js';
 import { buildPass, reviewTown } from './economy/town-review.js';
 import { countRoadTiles } from './world/space.js';
-import { refreshGridShare, startGridDay } from './economy/grid.js';
+import { checkGridSupply, rollGridTallies } from './economy/grid.js';
+import { settleTill } from './economy/grid-till.js';
 import { runFlow } from './economy/flows.js';
 import { countPylons } from './world/coverage.js';
+import { countPipes } from './world/water-networks.js';
 import { checkInOfDay } from './core/time.js';
 
 /** The id the town's own review is queued under. */
@@ -309,20 +311,18 @@ export function startRound(town) {
   town.transfers = [];
   town.goods = [];
   town.worldThisRound = { in: {}, out: {} };
-  town.utilityBoughtThisRound = {};
-  town.utilityAskedThisRound = {};
   resetFlows(town.byId.world);
-  // a gateway's trucks are a day's allowance, and so are the transformers' (grid.js): they start again at midnight;
-  // each grid's share of power and water is worked out again at every check-in, from its supply now and the last
-  // day's asks
+  // a gateway's trucks are a day's allowance: they start again at midnight; so do each home's and business's counts
+  // of power and water, and the grid till's day is settled with the town fund (stage 3i); at every check-in the news
+  // says if a grid has lost its supply
   if (checkInOfDay(town.round) === 0) {
     for (const gateway of town.gateways) {
       gateway.spacesUsed = 0;
     }
-    startGridDay(town);
-  } else {
-    refreshGridShare(town);
+    rollGridTallies(town);
+    settleTill(town);
   }
+  checkGridSupply(town);
   town.moneyAtRoundStart = townMoney(town);
   town.queue = { round: town.round, ids: buildQueue(town), next: 0, flowsDone: 0 };
 }
@@ -346,8 +346,9 @@ function runReview(town, id) {
     return;
   }
   if (id === TOWN_AGENT) {
-    // the economy never reads the map: the town's review is handed the count of road tiles and pylons, for their upkeep
-    reviewTown(town, countRoadTiles(town.map), countPylons(town.map));
+    // the economy never reads the map: the town's review is handed the count of road tiles, pylons and pipes, for their
+    // upkeep
+    reviewTown(town, countRoadTiles(town.map), countPylons(town.map), countPipes(town.map));
     return;
   }
   const node = town.byId[id];

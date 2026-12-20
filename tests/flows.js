@@ -69,7 +69,7 @@ function checkFloorAndCatchUp() {
     const stockBefore = C.currentStock(twin);
     let floorsHeld = true;
     for (let k = 1; k <= seen; k++) {
-      C.makeInFlow(copy, twin);
+      C.makeDue(copy, twin, C.flowDue(copy, twin), 1);
       const expected = Math.floor(plan * C.flowShareBy(twin, Math.min(k, flows)) + 1e-9);
       if (twin.madeOfPlan !== expected) floorsHeld = false;
     }
@@ -225,35 +225,27 @@ function checkThreeFlows() {
 }
 
 /**
- * Rule (the grid's hourly record): what a grid delivered since the last flow joins its record at the flow; the record
- * keeps time.flowsKept flows; gridRecord adds them up with the hours they cover.
+ * Rule (the grid's hourly record, stage 3i): each flow's figures for each grid join the record, which keeps
+ * time.flowsKept flows; a water network's latest hour delivered what its works supplied in that flow; gridDay adds the
+ * record up to a day.
  *
  * @returns {void}
  */
 function checkGridRecord() {
   const town = C.createTown(5, 'riverside');
   C.runRounds(town, 8);
-  const gotNow = function () {
-    let total = 0;
-    for (const node of town.nodes) {
-      if (node.gridTally && node.gridTally.water) total += node.gridTally.water.today.local + node.gridTally.water.today.imported;
-    }
-    return total;
-  };
-  // from just after one flow to the next
-  while (town.queue.ids[town.queue.next - 1] !== C.FLOW_AGENT || C.checkInOfDay(town.round) !== 1) C.runReviews(town, 1);
-  const start = gotNow();
-  let delivered = 0;
-  do {
-    C.runReviews(town, 1);
-  } while (town.queue.ids[town.queue.next - 1] !== C.FLOW_AGENT);
-  delivered = gotNow() - start;
   const hours = town.grid.hours;
-  const last = hours[hours.length - 1].water.water || { got: 0 };
-  check(Math.abs(last.got - delivered) < 1e-9, `the last hour's water count is what was delivered since the flow before (${last.got} against ${delivered})`);
-  check(hours.length === C.SETTINGS.time.flowsKept, `the grid keeps ${C.SETTINGS.time.flowsKept} hours`);
-  const record = C.gridRecord(town, 'water', 'water');
-  check(record.hours === 24 && record.got > 0, `the record covers 24 street hours of deliveries (${record.hours} h, ${record.got} units)`);
+  check(hours.length === C.SETTINGS.time.flowsKept, `the grid keeps ${C.SETTINGS.time.flowsKept} hours (${hours.length})`);
+  const works = C.linesMaking(town, 'water').find(line => line.business.open);
+  const key = C.gridKeyOf(town, 'water', works.business.id);
+  const last = C.lastHourOf(town, 'water', key);
+  let supplied = 0;
+  for (const line of C.plantsOn(town, 'water', key)) {
+    supplied += line.lastHourSupplied || 0;
+  }
+  check(Math.abs(last.got - supplied) < 1e-9, `the last hour's water delivered is what the works supplied (${last.got} against ${supplied})`);
+  const day = C.gridDay(town, 'water', key);
+  check(day.hours === 24 && day.got > 0, `the record covers 24 street hours of deliveries (${day.hours} h, ${day.got} units)`);
 }
 
 /**

@@ -1,6 +1,6 @@
 // The grid (stage 3c): no power from outside until a transformer is built, and never any water; a transformer brings
-// in at most its capacity a day (a staffed one its staffed share); when short, requests are granted at random with the
-// town's share as the chance; building a transformer ends a town's power cut, and demolishing it brings it back.
+// in at most its kW an hour (stage 3i; a staffed one its staffed share); building a transformer ends a town's power
+// cut, and demolishing it brings it back. (The hourly grid's own rules, stage 3i, are in tests/grid-hourly.js.)
 // Stage 3d: power flows across developed land and along pylons; two areas apart are two grids, each with only its own
 // plants and transformers, until pylons join them; pylons are billed and kept from the fund; and every ask is counted.
 // Stage 3f: the wires stay (a closed building's zoned lot still carries cover, until it is unzoned or a road is laid on
@@ -71,12 +71,12 @@ function checkNoLinkNoPower() {
     paid += paidOutsideFor(town, 'power') + paidOutsideFor(town, 'water');
   }
   check(paid === 0, `with no transformer, nothing was paid outside for power or water (got $${paid})`);
-  check(town.grid.share.power === 0, 'its share of power is 0');
+  check(C.townSatisfaction(town, 'power') === 0, `it got none of the power it asked for (${C.townSatisfaction(town, 'power')})`);
   check(C.whatHoldsTownBack(town).some(reason => /power/i.test(reason)), 'what\'s holding the town back names power');
 }
 
 /**
- * Rule and lever: a transformer brings in at most its capacity a day; building one ends the power cut from the next day;
+ * Rule and lever: a transformer brings in at most its kW an hour; building one ends the power cut within the hour;
  * demolishing it brings the cut back.
  *
  * @returns {void}
@@ -89,11 +89,12 @@ function checkTransformerLever() {
   const first = C.CIVIC_TYPES.transformer.tiers[0];
   check(bill.total === first.cost, `the first transformer costs $${first.cost} (bill $${bill.total})`);
   check(C.commitDraft(town, draft).ok, 'the transformer is built');
-  check(C.gridCapacity(town) === first.capacity, `it brings ${first.capacity} a day`);
-  // run to the next day's start and through a day
+  check(C.gridCapacity(town) === first.capacity, `it brings ${first.capacity} kW`);
   for (let round = 0; round < 8; round++) C.runRound(town);
-  check(town.grid.share.power > 0, `with a transformer the town gets power (share ${town.grid.share.power})`);
-  check(town.grid.usedToday <= first.capacity, `no more than its capacity a day goes through it (${town.grid.usedToday})`);
+  check(C.townSatisfaction(town, 'power') > 0, `with a transformer the town gets power (${C.townSatisfaction(town, 'power')})`);
+  const key = C.gridKeyOf(town, 'power', C.transformers(town)[0].id);
+  const most = Math.max(...C.gridHours(town, 'power', key).map(hour => hour.imported));
+  check(most <= first.capacity * C.flowHours() + 1e-9, `no more than its kW goes through it in an hour (${most})`);
   const second = C.newDraft();
   second.items.push({ kind: 'transformer', x: 59, y: 61 });
   check(C.estimateDraft(town, second).total === C.CIVIC_TYPES.transformer.tiers[1].cost, 'the second costs its tier\'s price');
@@ -103,7 +104,7 @@ function checkTransformerLever() {
   check(C.commitDraft(town, demolish).ok, 'the transformer is demolished');
   check(C.gridCapacity(town) === 0, 'with it gone, there is no grid');
   for (let round = 0; round < 8; round++) C.runRound(town);
-  check(town.grid.share.power < 1, 'and the town is short of power again');
+  check(C.townSatisfaction(town, 'power') < 1, 'and the town is short of power again');
 }
 
 /**
@@ -128,31 +129,6 @@ function checkStaffedTransformer() {
   check(transformer.cash >= -1e-9, 'its till is topped up from the fund for its wages');
   check(C.townFund(town).cash < fundBefore, 'the fund paid for it');
   check(Math.abs(town.conservationError) < 1e-6, `money is conserved with a staffed transformer (${town.conservationError})`);
-}
-
-/**
- * Rule: when short, each request is granted with the town's share as the chance: over many requests, about that share
- * are; with a share of 1 all are, and with 0 none.
- *
- * @returns {void}
- */
-function checkRandomShare() {
-  const town = C.createTown(5, 'riverside');
-  const household = C.households(town)[0];
-  C.refreshGridShare(town);
-  const shares = C.gridOf(town).shares.power;
-  const key = C.gridKeyOf(town, 'power', household.id);
-  shares[key] = 0.7;
-  let granted = 0;
-  const asks = 4000;
-  for (let ask = 0; ask < asks; ask++) {
-    if (C.askGrid(town, 'power', 1, household.id)) granted++;
-  }
-  check(Math.abs(granted / asks - 0.7) < 0.03, `about 70% of requests are granted at a share of 0.7 (got ${(100 * granted / asks).toFixed(1)}%)`);
-  shares[key] = 1;
-  check(C.askGrid(town, 'power', 1, household.id), 'at a share of 1 a request is always granted');
-  shares[key] = 0;
-  check(!C.askGrid(town, 'power', 1, household.id), 'at a share of 0 never');
 }
 
 /**
@@ -195,42 +171,33 @@ function checkCoverAndGrids() {
 }
 
 /**
- * Rule: power stays within its grid. A home on a grid with no plant and no transformer gets no power, though plants
- * elsewhere have it on sale; a plant exports only through transformers on its own grid. Laying the pylons back gives
- * it a share at once.
+ * Rule: power stays within its grid. A home on a grid with no plant and no transformer gets no power, though power is
+ * supplied elsewhere; a plant exports only through transformers on its own grid. Laying the pylons back gives its grid
+ * supply at once.
  *
  * @returns {void}
  */
 function checkPowerStaysInGrid() {
   const { town, pylons } = riversideWithoutPylons();
   C.runRounds(town, 2);
-  const unpowered = C.households(town).find(household => C.supplyADay(town, 'power', C.gridKeyOf(town, 'power', household.id)) === 0);
+  const unpowered = C.households(town).find(household => !C.hasSupply(town, 'power', C.gridKeyOf(town, 'power', household.id)));
   if (!unpowered) {
     check(false, 'some Riverside home should be on a grid with no power');
     return;
   }
-  const onSaleElsewhere = C.linesMaking(town, 'power').some(line => C.unitsOnSale(line) > 0) || C.gridCapacity(town) > 0;
-  check(onSaleElsewhere, 'power should be on sale somewhere in town');
-  check(C.shareAt(town, 'power', unpowered.id) === 0, 'a grid with no supply has a share of 0');
-  let granted = 0;
-  for (let ask = 0; ask < 50; ask++) {
-    if (C.askGrid(town, 'power', 1, unpowered.id)) granted++;
-  }
-  check(granted === 0, 'a home on a grid with no supply is never granted power');
-  // plenty of cash, so only the grid can stop it
-  const cash = unpowered.cash;
-  unpowered.cash = 1e6;
-  const bought = C.buyService(town, unpowered.id, 'power', 5);
-  unpowered.cash = cash;
-  check(bought.units === 0, `it can't buy from plants on other grids (bought ${bought.units})`);
+  check(C.townHasSupply(town, 'power'), 'power should be supplied somewhere in town');
+  const key = C.gridKeyOf(town, 'power', unpowered.id);
+  check(C.currentShare(town, 'power', unpowered.id) === 0, 'a grid with no supply gets nothing');
+  const got = C.gridHours(town, 'power', key).reduce((total, hour) => total + hour.got, 0);
+  check(got === 0, `a home on a grid with no supply never got power (${got})`);
   for (const line of C.linesMaking(town, 'power')) {
-    const key = C.gridKeyOf(town, 'power', line.id);
-    if (C.transformersOn(town, key).length === 0) {
-      check(C.exportRoom(town, line.id, 'power').units === 0, 'a plant on a grid with no transformer exports nothing');
+    const own = C.gridKeyOf(town, 'power', line.id);
+    if (C.transformersOn(town, own).length === 0) {
+      check(!(line.lastHourExported > 0), 'a plant on a grid with no transformer exports nothing');
     }
   }
   for (const [x, y] of pylons) C.setPylon(town.map, x, y, true);
-  check(C.shareAt(town, 'power', unpowered.id) > 0, 'with the pylons laid back, its grid has a share at once');
+  check(C.hasSupply(town, 'power', C.gridKeyOf(town, 'power', unpowered.id)), 'with the pylons laid back, its grid has supply at once');
 }
 
 /**
@@ -256,7 +223,7 @@ function checkPylonBill() {
 }
 
 /**
- * Rule: every home's ask is counted, and adds up: asked = refused + bought locally + imported + ran out + couldn't pay.
+ * Rule: every home's and business's ask is counted, and adds up: asked = got + went short + couldn't pay.
  *
  * @returns {void}
  */
@@ -264,19 +231,18 @@ function checkAsksAddUp() {
   const town = C.createTown(9, 'millbrook');
   C.runRounds(town, 2 * C.checkInsPerDay());
   let worst = 0;
-  for (const household of C.households(town)) {
+  for (const node of town.nodes) {
     for (const good of ['power', 'water']) {
-      const tally = household.gridTally && household.gridTally[good];
+      const tally = node.gridTally && node.gridTally[good];
       if (!tally) continue;
       for (const day of [tally.today, tally.yesterday]) {
-        const parts = day.refused + day.local + day.imported + day.ranOut + day.cantPay;
-        worst = Math.max(worst, Math.abs(day.asked - parts));
+        worst = Math.max(worst, Math.abs(day.asked - day.got - day.short - day.cantPay));
       }
     }
   }
-  check(worst < 1e-9, `a home's asks should add up (worst gap ${worst})`);
+  check(worst < 1e-6, `asks should add up (worst gap ${worst})`);
   const report = C.gridReport(town);
-  check(report.some(entry => entry.good === 'water') && report.some(entry => entry.good === 'power'), 'the report has power grids and water');
+  check(report.some(entry => entry.good === 'water') && report.some(entry => entry.good === 'power'), 'the report has power grids and water networks');
 }
 
 /**
@@ -309,7 +275,6 @@ checkNoLinkNoPower();
 checkTradesOutside();
 checkTransformerLever();
 checkStaffedTransformer();
-checkRandomShare();
 checkCoverAndGrids();
 checkPowerStaysInGrid();
 checkPylonBill();
@@ -364,7 +329,7 @@ function checkSupplyLostNews() {
   const town = C.createTown(5, 'riverside');
   C.runRounds(town, 4);
   const before = town.log.length;
-  C.refreshGridShare(town);
+  C.checkGridSupply(town);
   check(!town.log.slice(0, town.log.length - before).some(entry => /lost its power/.test(entry.msg)), 'no news while every grid keeps its supply');
   const newestBefore = town.log[0];
   for (let y = 0; y < town.map.height; y++) {
@@ -372,7 +337,7 @@ function checkSupplyLostNews() {
       if (C.hasPylon(town.map, x, y)) C.setPylon(town.map, x, y, false);
     }
   }
-  C.refreshGridShare(town);
+  C.checkGridSupply(town);
   const fresh = [];
   for (const entry of town.log) {
     if (entry === newestBefore) break;
@@ -383,13 +348,13 @@ function checkSupplyLostNews() {
   for (const message of lost) {
     const number = Number(message.match(/^Grid (\d+)/)[1]);
     const key = 'g' + (number - 1);
-    check(C.supplyADay(town, 'power', key) === 0, `the grid it names has no supply (${message})`);
+    check(!C.hasSupply(town, 'power', key), `the grid it names has no supply (${message})`);
     const homes = C.residences(town).filter(home => C.gridKeyOf(town, 'power', home.id) === key).length;
     const named = message.match(/(\d+) homes?/);
     check(!named || Number(named[1]) === homes, `it counts the homes on that grid (${message}, ${homes} homes)`);
   }
   const count = town.log.length;
-  C.refreshGridShare(town);
+  C.checkGridSupply(town);
   check(town.log.length === count, 'the news comes once, when the supply is lost, not at every check-in after');
 }
 
@@ -397,4 +362,4 @@ if (failures) {
   console.log(`${failures} grid checks failed`);
   process.exit(1);
 }
-console.log('OK: no power from outside without a transformer and no water ever; a transformer brings in at most its capacity, a staffed one its staffed share, paid from the fund; building one ends a power cut and demolishing it brings it back; shortages are shared out at random by the town\'s share; grids follow developed land and pylons, power stays within its grid, pylons are billed and kept, and every ask adds up; the wires of a closed building stay while its land is zoned; a grid that loses its supply gets a news line, once.');
+console.log('OK: no power from outside without a transformer and no water ever; a transformer brings in at most its kW, a staffed one its staffed share, paid from the fund; building one ends a power cut and demolishing it brings it back; grids follow developed land and pylons, power stays within its grid, pylons are billed and kept, and every ask adds up; the wires of a closed building stay while its land is zoned; a grid that loses its supply gets a news line, once.');

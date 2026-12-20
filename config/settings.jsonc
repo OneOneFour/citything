@@ -66,12 +66,23 @@
   // POWER GRIDS (stage 3d, owner 19 Dec 2026): power flows across developed land and along pylons. A tile within
   // coverTiles of a building's lot or a pylon (across or down, whichever is more) is covered; a joined-up area of
   // covered tiles is a grid, and power stays within its grid. A pylon costs pylonCost to lay and pylonUpkeepPerDay a
-  // day from the town fund; taking one up costs pylonRemoveCost. Water is still one town-wide network.
+  // day from the town fund; taking one up costs pylonRemoveCost.
   "grid": {
     "coverTiles": 2,
     "pylonCost": 40,
     "pylonRemoveCost": 0,
     "pylonUpkeepPerDay": 0.1
+  },
+
+  // WATER NETWORKS (stage 3i, owner 19 Dec 2026: "connected via roads if present; if no road connection, may use pipes
+  // to join the gap"): water flows along joined-up road tiles and pipes (world/water-networks.js), so two road networks
+  // with no road between them are two water networks until pipes join them. A pipe is laid in build mode on land or
+  // forest like a pylon: pipeCost to lay (about a pylon's: a short trench and a pipe), pipeUpkeepPerDay a day from the
+  // town fund, pipeRemoveCost to take up.
+  "water": {
+    "pipeCost": 30,
+    "pipeRemoveCost": 0,
+    "pipeUpkeepPerDay": 0.1
   },
 
   // SHOPPING: what households buy each day (food, coffee; see config/needs.jsonc for what they want), only from
@@ -127,10 +138,49 @@
     "averagingDays": 2
   },
 
-  // PRIVATE POWER AND WATER set their own prices by the pricing rule, with no cap (a lone works can overcharge: the
-  // answer is the town's own works, or a rival). The player is warned when one charges more than warnAboveCostShare ×
-  // its cost a unit (stage 3e).
-  "utilities": {"warnAboveCostShare": 2},
+  // POWER AND WATER, ONE GRID EACH, BY THE HOUR (stage 3i: economy/grid.js). Each power grid and each water network is
+  // solved at every flow (every street hour): its plants offer their day's capacity ÷ 24 an hour round the clock at
+  // their own price (and for power, its transformers their kW at the import price); the grid takes offers cheapest
+  // first until the hour's demand is met; each supplier is paid its own price and everyone on the grid pays the
+  // hour's average; everyone on it gets the same share of what they asked for.
+  //   homeProfile          how a home's day of power and water is spread over the 24 hours of the day, from midnight
+  //                        (weights: only their shape counts, so a home's day adds up to its daily need). Homes peak at
+  //                        breakfast (7–9) and in the evening (18–21), and use little at night. A business draws while
+  //                        it makes things: a farm or workshop as it works, a café over its open hours.
+  //   priceWithNoSupply    what a home's bills (and a business's power in its unit cost) are costed at, a unit, on a
+  //                        grid that has never had a supplier: about what a first plant or transformer would charge,
+  //                        so a newcomer choosing a home there isn't told power is free
+  //   warnAboveCostShare   PRIVATE POWER AND WATER set their own prices by the pricing rule, with no cap (a lone works
+  //                        can overcharge: the answer is the town's own works, or a rival); the player is warned when
+  //                        one charges more than this × its cost a unit (stage 3e)
+  //   hireAfterFullDays    a plant hires when it supplied all it could offer at its grid's busiest hour this many days
+  //                        running (its staff set how much it makes, not when)
+  //   entryMargin          a new private plant opens on a grid only when every plant on it is fully staffed and either
+  //                        yesterday's hours would have paid a new one (at the town's actual staff speed, offering at
+  //                        cost plus its markup behind the cheaper offers) this much over its costs, or the grid's
+  //                        busiest hour was short peakShortDays days running and a new one would at least cover its
+  //                        costs
+  //   peakShortDays        see entryMargin
+  //   daysBetweenOpenings  at most one private plant of a kind opens on a grid in this many days (counted by place,
+  //                        since grid numbers can change when the layout does)
+  //   closeAfterDays       a private plant closes after this many days running at a loss (laying its staff off), never
+  //                        in its first graceDays days: the gap between opening and closing keeps plants from popping
+  //                        in and out
+  //   graceDays            see closeAfterDays
+  //   shortHoursToWarn     the page warns about a short grid only once it has been short this many hours running
+  "utilities": {
+    "homeProfile": [0.5, 0.4, 0.35, 0.35, 0.35, 0.45, 0.8, 1.4, 1.3, 0.9, 0.75, 0.75,
+                    0.85, 0.8, 0.75, 0.75, 0.85, 1.1, 1.6, 1.9, 1.8, 1.5, 1.1, 0.75],
+    "priceWithNoSupply": {"power": 0.6, "water": 0.4},
+    "warnAboveCostShare": 2,
+    "hireAfterFullDays": 2,
+    "entryMargin": 0.15,
+    "peakShortDays": 2,
+    "daysBetweenOpenings": 3,
+    "closeAfterDays": 5,
+    "graceDays": 5,
+    "shortHoursToWarn": 2
+  },
 
   // WHAT HOLDS A BUILDING BACK (stage 3f: src/engine/status.js causesOf). One function says what's wrong with each
   // building, for its icon on the map, its card's status pill and why line, and the economy graph. Each cause reads
@@ -156,9 +206,9 @@
 
   // HOW THE PAGE SHOWS POWER AND WATER (stage 3f; the owner: in units people feel, never percentages). A unit of power
   // is kWhPerPowerUnit kilowatt-hours (a Standard house uses 6 a day), so units an hour are kW; a unit of water is
-  // litresPerWaterUnit litres (a house uses 600 L a day). "kW in use" and "kW that can be supplied" are the same
-  // measure, an average an hour over the last day (stage 3h): the units the grid's hourly record delivered ÷ the hours
-  // it covers, and a day's supply ÷ 24.
+  // litresPerWaterUnit litres (a house uses 600 L a day). Since stage 3i the grid is solved every hour, so "kW in use"
+  // and "kW that can be supplied" are the last hour's: what the grid delivered and what its plants and transformers
+  // offered in it.
   // A business card's bars show what each line sold (and made) in each of its last cardBarFlows flows (12 flows of an
   // hour: the last 12 hours), and the hour now running.
   // A new building shows as a building site on the map for constructionHours street hours (stage 3b; the page only:
@@ -185,9 +235,9 @@
 
   // A business hires (chancePerDay, one job at a time) when its staff are the limit, it isn't losing money, it has at
   // least minCashDays of running costs in cash, and the extra output would sell: in town, only while it keeps selling
-  // out; if it can export, while it makes more than profitShareOfWage of a wage a day at minUse of capacity. A utility
-  // also hires ahead of demand once it sells more than utilityFullAbove of what it can make.
-  "hiring": {"chancePerDay": 0.97, "profitShareOfWage": 0.25, "minUse": 0.85, "minCashDays": 1, "utilityFullAbove": 0.9},
+  // out; if it can export, while it makes more than profitShareOfWage of a wage a day at minUse of capacity. A power
+  // plant or water works hires by its own rule instead (utilities.hireAfterFullDays, stage 3i).
+  "hiring": {"chancePerDay": 0.97, "profitShareOfWage": 0.25, "minUse": 0.85, "minCashDays": 1},
 
   // Lay off one worker (chancePerDay) when losing more than lossShareOfWage of a wage a day, or to make less: when
   // the last worker's output isn't worth their wage (one fewer could still make everything the town buys, with
@@ -208,14 +258,13 @@
 
   // PRODUCTION. A line plans what to make at each check-in (a check-in's share of its day's capacity): an exporter for whom exporting pays all it can; one selling a
   // storable good in town (a grocery) enough to hold its expected sales and planMargin more (never past its storage
-  // cap); power and water the rest of the day's expected sales and planMargin more, as far as they can; meals and coffee
+  // cap); a power plant (stage 3i) the check-in's share of its expected sales and planMargin more (its oil; it offers
+  // all its staff can make into the grid, round the clock), or all it can when exporting pays; meals and coffee
   // (stage 3g: sold by opening hours) the check-in's share of the day's expected sales and planMargin more, by their
   // opening hours, while offering all they can make in the check-in.
   // It buys its inputs for that plan and fills its store of each input: what's left after the day's use is its
   // building's storage cap (config/buildings, "storage").
-  // The town's demand for power and water (what a new utility expects to sell) is averaged over
-  // utilityDemandAveragingDays.
-  "production": {"planMargin": 0.25, "utilityDemandAveragingDays": 1},
+  "production": {"planMargin": 0.25},
 
   // HOMES. Each home building has one condition, from 0 to 1. At each check-in its owner pays its share of the
   // building's daily upkeep if it has the cash; unpaid upkeep lowers the condition by its share of decayPerDay. Below each threshold in economy.jsonc homes.qualityDrops

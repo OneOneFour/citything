@@ -13,9 +13,9 @@
 // The causes, in priority order (the first is the building's icon; a card lists them all):
 //   closed          a business that has closed (its closing reason)
 //   cutOff          no route to the road out
-//   powerShort      it got less power than it asked for, over today and yesterday, and still would now: its grid's share
-//                   is under status.okShare or its latest purchase ran out (stage 3h: fixing the grid clears it at
-//                   once); the numbers say whether the grid was short or the plants sold out, and name a grid with no
+//   powerShort      it got less power than it asked for, over today and yesterday, and its grid is still short now: its
+//                   latest hour's satisfaction is under status.okShare (stage 3i: fixing the grid clears it within the
+//                   hour); the numbers name the grid, and whether it has no
 //                   supply at all
 //   waterShort      the same, for water
 //   cantAfford      a home's household couldn't pay for power or water
@@ -24,7 +24,8 @@
 //   staffSlow       a line's staff work at under status.slowBelow speed (their happiness)
 //   staffLate       long commutes cost a line more than status.lateLostShareAbove of its staff's work
 //   inputsShort     a line's inputs held it to less than its staff could make and it planned (line.inputShort)
-//   fewCustomers    a line selling in town is under status.fewCustomersBelow busy, with staff and inputs fine
+//   fewCustomers    a line selling in town is under status.fewCustomersBelow busy, with staff, inputs, power and water
+//                   fine (not cut short by its grid in the last day)
 //   overcharging    a private power plant or water works charging over 2× its cost (stage 3e)
 //   losingMoney     losing money on its average, open status.losingDays or more
 //   openedToday     open less than a day: no figures yet
@@ -34,11 +35,13 @@
 // amber ("warn"); selling out is "opportunity".
 
 import { GOODS, SETTINGS, isExporter, productOf } from './core/config.js';
-import { isOwner, linesMaking, residentsOf, staffCount } from './core/queries.js';
+import { isOwner, residentsOf, staffCount } from './core/queries.js';
 import { checkInsInDays, checkInsPerDay } from './core/time.js';
 import { averagingCheckIns } from './core/ledger.js';
 import { isCutOff } from './world/roadgraph.js';
-import { NO_GRID, currentShare, gridKeyOf, supplyADay, transformerCapacity, transformers } from './economy/grid.js';
+import {
+  currentShare, gridKeyOf, gridNumber, hasSupply, townHasSupply, transformerCapacity,
+} from './economy/grid.js';
 import { moneyToDrawOn, overchargeText, overcharging } from './economy/business.js';
 import { scarcestInput } from './economy/production.js';
 
@@ -140,26 +143,26 @@ function cutOff(town, building) {
 // --- power and water
 
 /**
- * What some askers asked for of a utility over today and yesterday, and what became of it (grid.js gridTally):
- * asked, refused (the grid was short), ran out (granted, but the plants sold out), couldn't pay, and got.
+ * What some askers asked for of a utility over today and yesterday, and what became of it (grid.js countUse): asked,
+ * got, short (their grid was short) and couldn't pay.
  *
  * @param {Array<object>} askers - the households or business whose tallies count
  * @param {string} good - 'power' or 'water'
- * @returns {{asked: number, refused: number, ranOut: number, cantPay: number, got: number}} units
+ * @returns {{asked: number, got: number, short: number, cantPay: number}} units
  */
 export function utilityTally(askers, good) {
-  const total = { asked: 0, refused: 0, ranOut: 0, cantPay: 0, got: 0 };
+  const total = { asked: 0, got: 0, short: 0, cantPay: 0 };
   for (const asker of askers) {
     const tally = asker.gridTally && asker.gridTally[good];
     if (!tally) {
       continue;
     }
     for (const day of [tally.today, tally.yesterday]) {
-      total.asked += day.asked;
-      total.refused += day.refused;
-      total.ranOut += day.ranOut;
-      total.cantPay += day.cantPay;
-      total.got += day.local + day.imported;
+      if (!day) continue;
+      total.asked += day.asked || 0;
+      total.got += day.got || 0;
+      total.short += day.short || 0;
+      total.cantPay += day.cantPay || 0;
     }
   }
   return total;
@@ -181,8 +184,8 @@ function askersOf(town, building) {
 
 /**
  * The share of what a building (or household) asked for of a utility, over today and yesterday, that it was served:
- * 1 less what was refused, ran out or couldn't be paid for, ÷ what was asked; null when it asked for nothing. The Power
- * and Water overlays tint buildings by it.
+ * 1 less what went short or couldn't be paid for, ÷ what was asked; null when it asked for nothing. The Power and Water
+ * overlays tint buildings by it.
  *
  * @param {Town} town - the simulation state
  * @param {object} asker - a home, business or household
@@ -198,12 +201,14 @@ export function servedShare(town, asker, good) {
   if (!(tally.asked > 0)) {
     return null;
   }
-  return Math.max(0, 1 - (tally.refused + tally.ranOut + tally.cantPay) / tally.asked);
+  return Math.max(0, 1 - (tally.short + tally.cantPay) / tally.asked);
 }
 
 /**
  * The "power short" or "water short" cause for some askers, if they got under status.okShare of what they asked for
- * (refused or ran out; what couldn't be paid for is its own cause), with the grid named when it has no supply at all.
+ * over today and yesterday because their grid was short (what couldn't be paid for is its own cause), and their grid
+ * is still short now (its latest hour's satisfaction under okShare: stage 3i, so a transformer or pylons that give it
+ * enough clear the cause within the hour); the grid is named, and whether it has no supply at all.
  *
  * @param {Town} town - the simulation state
  * @param {Array<object>} askers - households or a business
@@ -216,35 +221,27 @@ function utilityCause(town, askers, placeId, good) {
   if (!(tally.asked > 0)) {
     return null;
   }
-  const short = tally.refused + tally.ranOut;
+  const short = tally.short;
   const share = 1 - short / tally.asked;
   if (share >= SETTINGS.status.okShare) {
     return null;
   }
-  // still short now (stage 3h): its grid's share as last worked out is under okShare, or its latest purchase ran out;
-  // so a transformer or pylons that give its grid enough clear the cause at once, not a day later
   const shareNow = currentShare(town, good, placeId);
-  const ranOutLast = askers.some(asker => asker.gridTally[good] && asker.gridTally[good].lastRanOut);
-  if (shareNow !== null && shareNow >= SETTINGS.status.okShare && !ranOutLast) {
+  if (shareNow !== null && shareNow >= SETTINGS.status.okShare) {
     return null;
   }
   const key = gridKeyOf(town, good, placeId);
-  let grid = null;
-  if (good === 'power' && key !== NO_GRID) {
-    grid = Number(key.slice(1)) + 1;
-  }
-  const noSupply = supplyADay(town, good, key) <= 0;
+  const grid = gridNumber(key);
+  const noSupply = !hasSupply(town, good, key);
   let townHasNone = false;
   if (noSupply) {
-    townHasNone = !linesMaking(town, good).length && (good !== 'power' || !transformers(town).length);
+    townHasNone = !townHasSupply(town, good);
   }
   let cause = 'waterShort';
   if (good === 'power') {
     cause = 'powerShort';
   }
-  return entry(cause, {
-    good, asked: tally.asked, short, refused: tally.refused, ranOut: tally.ranOut, share, grid, noSupply, townHasNone,
-  });
+  return entry(cause, { good, asked: tally.asked, short, share, grid, noSupply, townHasNone });
 }
 
 /**
@@ -490,7 +487,10 @@ function lineCauses(town, business, line, reviewedADay, found) {
     found.push(entry('inputsShort', { line: label, good: scarcestInput(line) }));
   }
   const sellsInTown = !isExporter(line);
-  if (reviewedADay && staff && !line.inputShort && sellsInTown && line.util != null && line.util < status.fewCustomersBelow) {
+  // a line the grid cut short in the last day (stage 3i) sold less for want of power or water, not of customers
+  const gridCutLately = line.lastGridShort !== undefined && town.round - line.lastGridShort < checkInsPerDay();
+  if (reviewedADay && staff && !line.inputShort && !gridCutLately && sellsInTown && line.util != null &&
+    line.util < status.fewCustomersBelow) {
     found.push(entry('fewCustomers', {
       line: label, util: line.util, sold: line.servedEMA || 0, couldMake: line.capEMA || 0, good: productOf(line),
     }));
@@ -656,8 +656,8 @@ export function causeText(found) {
 }
 
 /**
- * "Power short" or "water short" in words: no supply on its grid at all (and what to do), or what went short since
- * yesterday and why (the grid was short, or the plants sold out).
+ * "Power short" or "water short" in words: no supply on its grid or water network at all (and what to do), or what
+ * went short since yesterday and why.
  *
  * @param {object} numbers - the cause's numbers
  * @returns {string} the sentence
@@ -675,20 +675,19 @@ function utilityShortText(numbers) {
       }
       return `No power: ${which} has no supply (lay pylons to a powered grid, or build a transformer on it)`;
     }
-    return 'No water: the town has no water works able to supply (water never comes from outside)';
-  }
-  let why = 'the grid was short';
-  if (good === 'water') {
-    why = 'the town’s water works can’t keep up';
-  }
-  if (numbers.ranOut > numbers.refused) {
-    why = 'the plants sold out';
-    if (good === 'water') {
-      why = 'the water works sold out';
+    if (numbers.townHasNone) {
+      return 'No water: the town has no water works yet (water never comes from outside)';
     }
+    let which = 'its water network';
+    if (numbers.grid !== null) {
+      which = `water network ${numbers.grid}`;
+    }
+    return `No water: ${which} has no water works (lay a road or pipes to one, or build a town water works on it)`;
   }
+  let why = 'its grid was short at busy hours';
   let label = 'Power short';
   if (good === 'water') {
+    why = 'its water network’s works can’t keep up';
     label = 'Water short';
   }
   return `${label}: ${utilityAmountText(good, numbers.short)} of the ${utilityAmountText(good, numbers.asked)} asked ` +

@@ -13,34 +13,33 @@
 //     open hours that fall in that check-in (a cumulative floor, so the day's units add up exactly: a café of 20 a day
 //     open 7–15 offers 12 in 06–12 and 8 in 12–18), and what isn't sold by the end of the check-in is lost. A place
 //     shut for a whole check-in offers nothing then, and customers don't try it;
-//   - power and water from a DAY'S ALLOWANCE (until stage 3i): as many units a day as its staff can make, sold first
-//     come first served at any check-in of the day; what isn't sold by the end of the day is lost.
+//   - power and water ROUND THE CLOCK (stage 3i): a plant offers its grid a 24th of its day's capacity every hour, and
+//     the grid takes offers cheapest first at each flow (dispatch.js).
 //
 // EFFICIENCY = staff speed (their wellbeing) × the input quality factor, and divides every input of the recipe, labour
 // included: at 80% efficiency a unit needs 1/0.8 of each input. An ingredient of better quality than the recipe expects
 // runs at +10% a level, worse at −50% a level (economy.jsonc inputQualityYield); with several ingredients of a material,
 // the worst sets the factor and none counts above 1.
 //
-// POWER AND WATER are bought on each building's meter: a line's use is added up through the check-in and billed in
-// whole units at its business's next review (the part of a unit left over carried to the next bill), from the cheapest local utility with units on sale, the network (the outside
-// world), then dearer local ones.
+// POWER AND WATER are drawn from the grid at each flow (stage 3i: dispatch.js) for what a line makes in that flow (a
+// café: what it plans for the flow's open hours), at its grid's average price for the hour; a line makes its flow's
+// units × the lower of its grid's power and water satisfactions.
 //
 // Not to be confused with a recipe's INGREDIENTS (ingredientsOf in config.js): one good at one quality, e.g. "6
 // Standard baskets", each sourced on its own.
 
-import { countPurchase, gridKeyOf, gridRoomToday, useGrid } from './grid.js';
 import {
   inputYield, isExporter, isMaterial, isStorable, isUtilityGood, ingredientsOf, maxOutputOf, productOf, materialOf,
-  qualityIndex, recipeOf, staffSpeed, storageCap, truckSpaceOf, SETTINGS, UTILITIES,
+  qualityIndex, recipeOf, staffSpeed, storageCap, truckSpaceOf, SETTINGS,
 } from '../core/config.js';
 import { decide, inputPrice, isUtility, linesMaking, staffOf } from '../core/queries.js';
-import { sell, trade } from '../core/ledger.js';
+import { sell } from '../core/ledger.js';
 import {
   exportPrice, exportRoom, importGoods, importPrice, localHaulagePerUnit, payLocalHaulage, worldQualities,
 } from './market.js';
 import { deliveryShare, lateness } from './travel.js';
 import {
-  checkInOfDay, dayOfRound, dayShare, dueShareByEndOf, flowMinutes, flowStepOf, flowsPerCheckIn, wholeUnitsInCheckIn,
+  checkInOfDay, dayShare, dueShareByEndOf, flowMinutes, flowStepOf, flowsPerCheckIn, wholeUnitsInCheckIn,
 } from '../core/time.js';
 import { addUnits, dropEmpty, goodTotal, listByQuality, removeUnits, setUnits, trimGoodToCap, unitsHeld } from './inventory.js';
 
@@ -126,25 +125,14 @@ export function planCapacity(town, line) {
     }
     line.capWork = line.capDay * dayShare() + progress;
   } else if (isUtility(line)) {
-    // power and water: a day's allowance, sold first come first served at any check-in of the day, fresh each day
-    const today = dayOfRound(town.round);
-    if (line.serviceDay !== today) {
-      line.serviceDay = today;
-      line.servedToday = 0;
-    }
-    line.capWork = Math.max(0, line.capDay - line.servedToday);
+    // power and water: the check-in's share of the day's capacity, offered to the grid round the clock (stage 3i)
+    line.capWork = line.capDay * dayShare();
   } else {
     // meals and coffee: this check-in's share of the day's capacity, by its opening hours (lost if not sold in it)
     line.capWork = wholeUnitsInCheckIn(line.capDay, checkInOfDay(town.round), openHoursWindows(line));
   }
-  // a line that went without power or water at this check-in (grid.js: shared out at random when short) makes nothing
-  if (line.gridShort) {
-    line.capWork = 0;
-  }
   line.capT = wholeUnitsIn(line.capWork);
-  if (line.gridShort) {
-    line.limitBy = line.gridShort;
-  } else if (!staff.workers) {
+  if (!staff.workers) {
     line.limitBy = 'labour';
   } else if (maxOutputOf(line) < line.staffCap) {
     line.limitBy = 'outputCap';
@@ -570,9 +558,9 @@ function usableHeld(line, ingredient) {
 }
 
 /**
- * Uses the inputs for some units of output: each storable input from the input stock, and power and water on the
- * building's meter (billed at the business's next review). Every input is divided by the line's input quality factor
- * (inputFactor); staff speed doesn't change how much of an input a unit takes.
+ * Uses the inputs for some units of output: each storable input from the input stock (power and water are drawn from
+ * the grid at each flow instead: dispatch.js). Every input is divided by the line's input quality factor (inputFactor);
+ * staff speed doesn't change how much of an input a unit takes.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line
@@ -587,8 +575,9 @@ export function useInputs(town, line, units) {
   const factor = inputFactor(line);
   for (const good in recipe.inputs) {
     if (isUtilityGood(good)) {
-      meterUse(line, good, units * recipe.inputs[good] / factor);
-    } else if (isMaterial(good)) {
+      continue;
+    }
+    if (isMaterial(good)) {
       const ingredients = ingredientsOf(recipe, good);
       for (const ingredient of ingredients) {
         takeIngredient(town, line, ingredient, units * ingredient.amount / factor, ingredients.length > 1, true);
@@ -635,7 +624,8 @@ export function expectedSales(line) {
  *   - an exporter (not a utility) for whom exporting pays: all it can;
  *   - a line selling a storable good in town (or an exporter for whom it doesn't pay): enough to hold its expected
  *     sales and planMargin more, less what it holds;
- *   - power and water: the rest of the day's expected sales and planMargin more;
+ *   - power and water: the check-in's share of the day's expected sales and planMargin more (it only sets what oil a
+ *     power plant buys: a plant offers all its staff can make into the grid), or all it can when exporting pays;
  *   - meals and coffee: the check-in's share of the day's expected sales (and planMargin more), by its opening hours.
  *     It only sets what inputs it buys: it offers all it can make in the check-in (makeOutput).
  * Never more than it can make, nor (for a storable good) more than its storage cap holds. Sets plan.
@@ -649,12 +639,16 @@ export function planOutput(line) {
   let plan;
   if (!isUtility(line) && isExporter(line) && line.exportPays !== false) {
     plan = line.capT;
+  } else if (isUtility(line)) {
+    // power and water: the check-in's share of the day's expected sales (and the margin); all it can when it can
+    // export and exporting pays
+    plan = Math.ceil(expected * dayShare() * (1 + SETTINGS.production.planMargin) - 1e-9);
+    if (line.exportPays && line.exportsNow) {
+      plan = line.capT;
+    }
   } else if (isStorable(good)) {
     const target = Math.ceil(expected * (1 + SETTINGS.production.planMargin) - 1e-9);
     plan = Math.min(target, storageCap(line.profile, good)) - currentStock(line);
-  } else if (isUtility(line)) {
-    // power and water: what's left of the day's expected sales (and the margin) after what it has served today
-    plan = Math.ceil(expected * (1 + SETTINGS.production.planMargin) - 1e-9) - (line.servedToday || 0);
   } else {
     // meals and coffee: the check-in's share of the day's expected sales (and the margin), by its opening hours
     const share = openShareInCheckIn(line, checkInOfDay(line.business.lastReviewRound ?? 0));
@@ -857,7 +851,7 @@ function buyFromSource(town, line, good, source, wanted, spacesByPlace) {
 /**
  * Plans the check-in's output and puts a service's on sale. A storable good: the whole units it will make this
  * check-in (toMake), up to the plan, as far as its inputs support; they are made through the check-in's flows (stage
- * 3h: makeInFlow), the rest at its next review (catchUpOutput), so a check-in's total is what it plans here (part of a
+ * 3h: flowDue and makeDue), the rest at its next review (catchUpOutput), so a check-in's total is what it plans here (part of a
  * unit's work carries over). A service: as many units go on sale as it can make and its inputs support (each unit's
  * inputs are used when it's sold). Sets toMake, madeOfPlan and flowsSeen (a storable good), onSale, capT (what it
  * offered), atCap (whether it planned all it could make) and inputShort (stage 3f: whether its inputs held it to less
@@ -891,19 +885,28 @@ export function makeOutput(town, line) {
     line.atCap = units >= line.capT;
     return;
   }
-  // power and water offer what they plan for the rest of the day; meals and coffee all the check-in's capacity their
-  // inputs support (made to order: an unsold offer costs nothing)
-  let offerUpTo = line.capT;
+  // power and water offer all their staff can make into the grid, round the clock (dispatch.js), as far as their oil
+  // goes: nothing is put on sale here (stage 3i)
   if (isUtility(line)) {
-    offerUpTo = Math.min(line.capT, line.plan);
+    line.inputShort = supported < line.capWork - 1e-9;
+    line.onSale = 0;
+    line.offered = line.capT;
+    line.onSaleStart = 0;
+    line.made = 0;
+    line.atCap = true;
+    return;
   }
-  const offered = wholeUnitsIn(Math.min(offerUpTo, supported));
+  // meals and coffee: all the check-in's capacity their inputs support (made to order: an unsold offer costs nothing,
+  // but the kitchen draws power and water for its plan over its open hours in the check-in's flows)
+  const offered = wholeUnitsIn(Math.min(line.capT, supported));
   line.inputShort = wholeUnitsIn(supported) < wholeUnitsIn(Math.min(line.capT, line.plan));
   line.onSale = offered;
   line.offered = offered;
   line.onSaleStart = offered;
   line.made = 0;
   line.atCap = offered >= line.capT;
+  line.planStep = flowStepOf(town.round, ((town.queue && town.queue.flowsDone) || 0) + 1);
+  line.gridLostPart = 0;
 }
 
 /**
@@ -974,32 +977,115 @@ export function flowShareBy(line, flowsSeen) {
 }
 
 /**
- * A flow (stage 3h): a line making a storable good makes the next part of what it planned at its review. By the k-th
+ * A flow (stage 3h): what a line making a storable good makes in it, of what it planned at its review. By the k-th
  * flow since then it has made floor(toMake × the share of its open hours in those flows so far) units (flowShareBy; k
  * counted up to flowsPerCheckIn: a line that sees more flows before its next review makes nothing more), so each flow
- * makes the difference from the last, and a farm makes its produce while it is open.
+ * makes the difference from the last (as far as its inputs go), and a farm makes its produce while it is open. Counts
+ * the flow as seen. Null for a line that doesn't make a storable good (or has nothing planned).
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line
- * @returns {void}
+ * @returns {number|null} whole units due in this flow, or null
  */
-export function makeInFlow(town, line) {
-  if (!(line.toMake > 0) || !isStorable(productOf(line))) {
-    return;
+export function flowDue(town, line) {
+  if (!isStorable(productOf(line))) {
+    return null;
+  }
+  if (!(line.toMake > 0)) {
+    return 0;
   }
   const flows = flowsPerCheckIn();
   line.flowsSeen = Math.min(flows, (line.flowsSeen || 0) + 1);
   const byNow = Math.floor(line.toMake * flowShareBy(line, line.flowsSeen) + 1e-9);
   const due = byNow - (line.madeOfPlan || 0);
-  if (due > 0) {
-    makeUnits(town, line, due);
+  return Math.max(0, Math.min(due, wholeUnitsIn(unitsInputsSupport(line))));
+}
+
+/**
+ * The whole units a line loses of some to a short grid (stage 3i): units × (1 − satisfaction), its parts of a unit
+ * carried from flow to flow (line.gridLostPart) so that over a check-in it makes its units × its satisfaction.
+ *
+ * @param {ProductionLine} line - the production line
+ * @param {number} units - the units it would make (or offer) in the flow, possibly part of one
+ * @param {number} satisfaction - the lower of its grid's power and water satisfactions, from 0 to 1
+ * @returns {number} whole units lost
+ */
+function unitsLostToGrid(line, units, satisfaction) {
+  const total = (line.gridLostPart || 0) + units * (1 - Math.max(0, Math.min(1, satisfaction)));
+  const lost = Math.floor(total + 1e-9);
+  line.gridLostPart = Math.max(0, total - lost);
+  return lost;
+}
+
+/**
+ * Makes a flow's units of a storable good (flowDue), less what a short grid takes (unitsLostToGrid): the lost units
+ * count as done (so the catch-up doesn't make them), and the rest are made.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the production line (a storable good)
+ * @param {number} due - whole units due in this flow
+ * @param {number} satisfaction - the lower of its grid's power and water satisfactions, from 0 to 1
+ * @returns {number} the units made
+ */
+export function makeDue(town, line, due, satisfaction) {
+  if (!(due > 0)) {
+    return 0;
+  }
+  const lost = Math.min(due, unitsLostToGrid(line, due, satisfaction));
+  line.madeOfPlan = (line.madeOfPlan || 0) + lost;
+  line.lostToGridT = (line.lostToGridT || 0) + lost;
+  return makeUnits(town, line, due - lost);
+}
+
+/**
+ * What a café's or diner's line makes ready in a flow (stage 3i: what its kitchen draws power and water for): its
+ * check-in's plan (at most what it offered) × the share of its open hours in the check-in's flows that fall in this
+ * flow; nothing outside its open hours or after its check-in's flows.
+ *
+ * @param {ProductionLine} line - a line selling by opening hours
+ * @param {number} step - the flow step
+ * @returns {number} units, possibly part of one
+ */
+export function serviceUnitsInFlow(line, step) {
+  if (!sellsByOpeningHours(line) || !(line.plan > 0) || !(line.offered > 0) || line.planStep === undefined) {
+    return 0;
+  }
+  const flows = flowsPerCheckIn();
+  if (step < line.planStep || step >= line.planStep + flows) {
+    return 0;
+  }
+  let total = 0;
+  for (let index = 0; index < flows; index++) {
+    total += openShareOfFlowStep(line, line.planStep + index);
+  }
+  if (total <= 1e-9) {
+    return 0;
+  }
+  return Math.min(line.plan, line.offered) * openShareOfFlowStep(line, step) / total;
+}
+
+/**
+ * A café's or diner's offer cut by a short grid in a flow: its flow's units × (1 − satisfaction) come off what it has
+ * on sale (whole units, the parts carried: unitsLostToGrid).
+ *
+ * @param {ProductionLine} line - a line selling by opening hours
+ * @param {number} units - its units for the flow (serviceUnitsInFlow)
+ * @param {number} satisfaction - the lower of its grid's power and water satisfactions, from 0 to 1
+ * @returns {void}
+ */
+export function cutServiceOffer(line, units, satisfaction) {
+  const lost = unitsLostToGrid(line, units, satisfaction);
+  if (lost > 0) {
+    line.onSale = Math.max(0, (line.onSale || 0) - lost);
+    line.lostToGridT = (line.lostToGridT || 0) + lost;
   }
 }
 
 /**
  * The catch-up at a line's review (stage 3h), before it closes its books and plans again: whatever of its last plan
  * the flows since its last review didn't make (the flows that fell after its review in the last check-in's queue) is
- * made now, so a check-in's output is exactly what it planned, whatever the queue's order.
+ * made now, so a check-in's output is exactly what it planned, whatever the queue's order; less what a short grid
+ * takes at its latest flow's satisfaction (stage 3i).
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line
@@ -1009,7 +1095,7 @@ export function catchUpOutput(town, line) {
   if (line.toMake > 0 && isStorable(productOf(line))) {
     const left = line.toMake - (line.madeOfPlan || 0);
     if (left > 0) {
-      makeUnits(town, line, left);
+      makeDue(town, line, left, line.lastFlowShare ?? 1);
     }
   }
   line.toMake = 0;
@@ -1035,9 +1121,6 @@ export function takeSold(town, line, units) {
   line.onSale = Math.max(0, (line.onSale || 0) - units);
   line.made = (line.made || 0) + units;
   line.madeThisHour = (line.madeThisHour || 0) + units;
-  if (isUtility(line)) {
-    line.servedToday = (line.servedToday || 0) + units;
-  }
   useInputs(town, line, units);
 }
 
@@ -1051,213 +1134,6 @@ export function takeSold(town, line, units) {
 export function noteTurnedAway(line, units) {
   if (units > 1e-9) {
     line.unmetT = (line.unmetT || 0) + units;
-  }
-}
-
-// --- utilities: the building's meter, and buying power and water
-
-/**
- * Adds a line's use of a utility to its building's meter for the round.
- *
- * @param {ProductionLine} line - the production line using it
- * @param {string} good - the utility, e.g. 'power'
- * @param {number} units - units used, possibly fractional
- * @returns {void}
- */
-export function meterUse(line, good, units) {
-  const business = line.business;
-  if (!business.meter) {
-    business.meter = {};
-  }
-  if (!business.meter[good]) {
-    business.meter[good] = { used: 0, byLine: {} };
-  }
-  business.meter[good].used += units;
-  business.meter[good].byLine[line.id] = (business.meter[good].byLine[line.id] || 0) + units;
-}
-
-/**
- * Bills a building's meters for the round just ended: each utility's use, rounded up once to whole units, bought (by
- * each line for its share, by use) from the cheapest local utility with units on sale, the network, then dearer local
- * ones. The meters then start again.
- *
- * @param {Town} town - the simulation state
- * @param {Business} business - the business
- * @returns {void}
- */
-export function billMeters(town, business) {
-  const meter = business.meter || {};
-  business.lastMeter = {};
-  for (const good of UTILITIES) {
-    const reading = meter[good];
-    if (!reading || reading.used <= 1e-9) {
-      continue;
-    }
-    // whole units, the part of a unit left over carried to the next bill (nothing rounded up)
-    if (!business.meterCarry) {
-      business.meterCarry = {};
-    }
-    const owed = reading.used + (business.meterCarry[good] || 0);
-    const units = Math.floor(owed + 1e-9);
-    business.meterCarry[good] = Math.max(0, owed - units);
-    if (units <= 0) {
-      continue;
-    }
-    // bought as one purchase, by the line using most, and its cost shared by use
-    let biggest = null;
-    for (const lineId in reading.byLine) {
-      if (!biggest || reading.byLine[lineId] > reading.byLine[biggest]) {
-        biggest = lineId;
-      }
-    }
-    const bought = buyService(town, biggest, good, units);
-    business.lastMeter[good] = { used: reading.used, billed: bought.units, cost: bought.cost };
-    for (const lineId in reading.byLine) {
-      if (lineId === biggest) {
-        continue;
-      }
-      const share = bought.cost * reading.byLine[lineId] / reading.used;
-      town.byId[lineId].paidOutT += share;
-      town.byId[biggest].paidOutT -= share;
-    }
-  }
-  business.meter = {};
-}
-
-/**
- * Buying a utility, in whole units: from the cheapest local utility with units on sale, then (power only) from outside
- * through the town's transformers within their allowance today (grid.js), then dearer local ones. A local utility cheaper than the network that has run out counts the units it couldn't sell
- * as customers turned away. A household buys only what it can pay for.
- *
- * @param {Town} town - the simulation state
- * @param {string} buyerId - the household or production line buying
- * @param {string} good - the utility, e.g. 'power'
- * @param {number} units - whole units wanted
- * @returns {{units: number, cost: number}} units got and what they cost
- */
-export function buyService(town, buyerId, good, units) {
-  const buyer = town.byId[buyerId];
-  const networkPrice = importPrice(town, good) ?? Infinity;
-  const isHousehold = buyer.kind === 'household';
-  // power only from plants on the buyer's grid (grid.js); water from any
-  const key = gridKeyOf(town, good, buyerId);
-  const local = linesMaking(town, good)
-    .filter(line => good !== 'power' || gridKeyOf(town, good, line.business.id) === key)
-    .slice().sort((a, b) => a.price - b.price || (a.id < b.id ? -1 : 1));
-  let want = units;
-  let got = 0;
-  let cost = 0;
-  let fromLocal = 0;
-  let imported = 0;
-  let cantPay = 0;
-
-  /**
-   * How many units the buyer takes of an offer: no more than it still wants and, for a household, can pay for.
-   *
-   * @param {number} offered - units on offer
-   * @param {number} price - unit price
-   * @returns {number} whole units to take
-   */
-  function amountToTake(offered, price) {
-    let amount = Math.min(offered, want);
-    if (isHousehold) {
-      amount = Math.min(amount, Math.max(0, buyer.cash) / price);
-    }
-    return Math.max(0, Math.floor(amount + 1e-9));
-  }
-
-  /**
-   * Notes the units on offer that a household didn't take because it couldn't pay for them (added up over the offers,
-   * and at most what it went without, at the end).
-   *
-   * @param {number} offered - units on offer
-   * @param {number} taken - units it took
-   * @returns {void}
-   */
-  function noteCantPay(offered, taken) {
-    const couldHave = Math.max(0, Math.floor(Math.min(offered, want) + 1e-9));
-    if (couldHave > taken) {
-      cantPay += couldHave - taken;
-    }
-  }
-
-  for (const seller of local) {
-    if (seller.price > networkPrice || want <= 0) {
-      continue;
-    }
-    const onSale = unitsOnSale(seller);
-    const amount = amountToTake(onSale, seller.price);
-    if (amount < Math.min(want, amountToTake(Infinity, seller.price))) {
-      noteTurnedAway(seller, Math.min(want, amountToTake(Infinity, seller.price)) - amount);
-    }
-    noteCantPay(onSale, amount);
-    if (amount > 0) {
-      sell(town, seller, buyerId, good, amount, seller.price, null);
-      takeSold(town, seller, amount);
-      want -= amount;
-      got += amount;
-      fromLocal += amount;
-      cost += amount * seller.price;
-    }
-  }
-  // from outside: power only, and only through the transformers on the buyer's grid, within what's left of their
-  // allowance today (grid.js); water never comes from outside
-  if (want > 0 && good === 'power' && Number.isFinite(networkPrice)) {
-    const room = gridRoomToday(town, key);
-    const amount = Math.min(amountToTake(want, networkPrice), room);
-    noteCantPay(room, amount);
-    if (amount > 0) {
-      trade(town, 'world', buyerId, good, amount, networkPrice, null);
-      useGrid(town, key, amount);
-      want -= amount;
-      got += amount;
-      imported += amount;
-      cost += amount * networkPrice;
-    }
-  }
-  for (const seller of local) {
-    if (seller.price <= networkPrice || want <= 0) {
-      continue;
-    }
-    const onSale = unitsOnSale(seller);
-    const amount = amountToTake(onSale, seller.price);
-    noteCantPay(onSale, amount);
-    if (amount > 0) {
-      sell(town, seller, buyerId, good, amount, seller.price, null);
-      takeSold(town, seller, amount);
-      want -= amount;
-      got += amount;
-      fromLocal += amount;
-      cost += amount * seller.price;
-    }
-  }
-  countPurchase(town, buyerId, good, { wanted: units, local: fromLocal, imported, cantPay: Math.min(cantPay, units - got), cost });
-  if (!town.utilityBoughtThisRound) {
-    town.utilityBoughtThisRound = {};
-  }
-  town.utilityBoughtThisRound[good] = (town.utilityBoughtThisRound[good] || 0) + got;
-  return { units: got, cost };
-}
-
-/**
- * Each utility's price for planning (what a home's bills and a recipe's power are costed at): the cheapest local
- * utility's price, if cheaper than the network, otherwise the network's.
- *
- * @param {Town} town - the simulation state
- * @returns {void}
- */
-export function updateUtilityPrices(town) {
-  for (const good of UTILITIES) {
-    let price = importPrice(town, good) ?? Infinity;
-    for (const line of linesMaking(town, good)) {
-      if (line.price > 0 && line.price < price) {
-        price = line.price;
-      }
-    }
-    if (!Number.isFinite(price)) {
-      price = town.svcPrice[good] || 2;
-    }
-    town.svcPrice[good] = price;
   }
 }
 
@@ -1296,21 +1172,16 @@ export function noteExportPays(town, line) {
 
 /**
  * At a line's review, what the town left unsold goes abroad, if the line can export and exporting pays: a storable
- * good's stock, as many as the gateway's trucks have room for today (the exporter pays local haulage to the gateway);
- * a utility's unsold units through the network (made now, using their inputs, as far as they go), but only when the
- * day is over, since until then the town can still buy what's left of the day's allowance. The rest stays in stock.
+ * good's stock, as many as the gateway's trucks have room for today (the exporter pays local haulage to the gateway).
+ * The rest stays in stock. (Power goes out at each flow, through the transformers: dispatch.js.)
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the line
- * @param {boolean} endOfDay - whether the check-in just ended was the day's last
  * @returns {Array<{from: string, to: string, good: string, units: number}>} what went out
  */
-export function exportLeftover(town, line, endOfDay) {
+export function exportLeftover(town, line) {
   const good = productOf(line);
-  if (!isExporter(line)) {
-    return [];
-  }
-  if (!isStorable(good) && !endOfDay) {
+  if (!isExporter(line) || !isStorable(good)) {
     return [];
   }
   noteExportPays(town, line);
@@ -1319,27 +1190,15 @@ export function exportLeftover(town, line, endOfDay) {
   }
   const price = exportPrice(town, good, line.quality);
   const room = exportRoom(town, line.id, good);
-  let units;
-  if (isStorable(good)) {
-    units = Math.min(currentStock(line), room.units);
-  } else {
-    units = wholeUnitsIn(Math.min(line.onSale || 0, unitsInputsSupport(line)));
-  }
+  const units = Math.min(currentStock(line), room.units);
   if (units <= 0) {
     return [];
   }
   sell(town, line, 'world', good, units, price, line.quality);
   line.exportT = (line.exportT || 0) + units;
-  if (good === 'power') {
-    useGrid(town, gridKeyOf(town, good, line.id), units);
-  }
-  if (isStorable(good)) {
-    removeUnits(line.outputStock, good, line.quality, units);
-    room.gateway.spacesUsed += units * truckSpaceOf(good);
-    payLocalHaulage(town, line.id, units * truckSpaceOf(good));
-  } else {
-    takeSold(town, line, units);
-  }
+  removeUnits(line.outputStock, good, line.quality, units);
+  room.gateway.spacesUsed += units * truckSpaceOf(good);
+  payLocalHaulage(town, line.id, units * truckSpaceOf(good));
   return [{ from: line.id, to: room.gateway ? room.gateway.id : 'world', good, units }];
 }
 

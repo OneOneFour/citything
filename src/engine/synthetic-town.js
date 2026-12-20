@@ -13,7 +13,7 @@ import { writePeopleRows } from './economy/trip-table.js';
 import { createTown, newBusiness, newHome, newHousehold, openingPrice, seedStartingClaim } from './town.js';
 import { placeBuilding } from './world/space.js';
 import { unitCost } from './economy/pricing.js';
-import { stockStartingLine, updateUtilityPrices } from './economy/production.js';
+import { stockStartingLine } from './economy/production.js';
 
 // how many of each kind of business, per 100 people, and at which quality
 const BUSINESSES_PER_100_PEOPLE = [
@@ -248,7 +248,6 @@ export function createSyntheticTown(seed, people) {
     home.price = unitCost(town, home).total * (1 + home.profile.markup);
     home.priceLogged = home.price;
   }
-  updateUtilityPrices(town);
   // everyone's home and work in the trip table from the start (as in createTown)
   for (const household of town.nodes.filter(node => node.kind === 'household')) {
     writePeopleRows(town, household, []);

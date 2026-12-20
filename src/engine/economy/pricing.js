@@ -11,7 +11,7 @@ import {
 import { SHOP_GOODS, STAPLE_GOODS } from './needs.js';
 import { exportPrice, importPrice } from './market.js';
 import { decide, freeHomes, households, inputPrice, isUtility, linesMaking, rentals, staffOf } from '../core/queries.js';
-import { tradesOutside } from './grid.js';
+import { gridCapacity, townDemandADay, tradesOutside } from './grid.js';
 import { bestMaterial, inputFactor, labourCostAtFullEfficiency, materialSources, otherInputsPerUnit } from './production.js';
 import { moneyValueToday, mustMeetAmounts, planShopping, shopOptions } from './shopping.js';
 import { propertyTaxPerDay } from './treasury.js';
@@ -60,7 +60,7 @@ export function unitCost(town, seller) {
         parts[input] = materialCostPerUnit(town, seller, recipe, input);
       } else {
         // other inputs are divided by the input quality factor only: a slow worker uses the same power and water
-        parts[input] = recipe.inputs[input] * inputPrice(town, input) / inputFactor(seller);
+        parts[input] = recipe.inputs[input] * inputPrice(town, input, seller.id) / inputFactor(seller);
       }
     }
   }
@@ -141,12 +141,15 @@ export function setPrice(town, seller) {
   }
   // a line that can export never sells in town for less than exporting would bring it, nor for more than importing
   // would cost its customers (so local trade always wins first and only the surplus goes abroad); water, and power on
-  // a grid with no transformer, can't go in or out, so neither bound holds (stage 3d)
+  // a grid with no transformer, can't go in or out, so neither bound holds (stage 3d). A power plant has no cap
+  // (stage 3i: the grid takes the cheapest offers first, so a dearer plant just supplies less)
   let floor = 0;
   let cap = Infinity;
   if (isExporter(seller) && tradesOutside(town, seller)) {
     floor = exportPrice(town, productOf(seller), seller.quality);
-    cap = importPrice(town, productOf(seller), seller.quality) ?? Infinity;
+    if (!isUtility(seller)) {
+      cap = importPrice(town, productOf(seller), seller.quality) ?? Infinity;
+    }
   }
   if (floor && target <= floor) {
     seller.price = floor;
@@ -404,20 +407,22 @@ export function shopDemandAt(town, profile, quality, price) {
 }
 
 /**
- * A utility at this price sells what the town asks for, less what cheaper local utilities supply; nothing if the
- * world is cheaper.
+ * A utility at this price sells what the town asks for a day (grid.js townDemandADay), less what cheaper plants (and
+ * for power, transformers when importing is cheaper) could supply in a day.
  *
  * @param {Town} town - the simulation state
  * @param {string} good - the utility good ('power' or 'water')
  * @param {number} price - its price per unit, in $
- * @returns {number} units a round it would sell
+ * @returns {number} units a day it would sell
  */
 export function utilityDemandAt(town, good, price) {
-  if (price > (importPrice(town, good) ?? Infinity)) return 0;
-  const cheaperSupply = linesMaking(town, good)
+  let cheaperSupply = linesMaking(town, good)
     .filter(utility => utility.price < price)
-    .reduce((total, utility) => total + (utility.capT || 0), 0);
-  return Math.max(0, (town.svcDemand[good] || 0) - cheaperSupply);
+    .reduce((total, utility) => total + (utility.capDay || 0), 0);
+  if (good === 'power' && (importPrice(town, good) ?? Infinity) < price) {
+    cheaperSupply += gridCapacity(town) * 24;
+  }
+  return Math.max(0, townDemandADay(town, good) - cheaperSupply);
 }
 
 /**

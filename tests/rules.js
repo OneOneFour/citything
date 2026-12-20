@@ -178,7 +178,6 @@ function checkPlansForEveryoneWhoAsked() {
   line.askedEMA = 0;
   line.servedT = 0;
   line.exportT = 0;
-  line.servedToday = 0;
   // it offered 0 of what it could make and turned 5 away
   line.offered = 0;
   line.atCap = false;
@@ -189,7 +188,8 @@ function checkPlansForEveryoneWhoAsked() {
   check(same(line.askedEMA, asked), `the asked average should take in the 5 turned away: ${line.askedEMA} vs ${asked}`);
   check(line.unmetEMA === 0, `a line that wasn't offering all it could make isn't sold out: ${line.unmetEMA}`);
   const plan = C.planOutput(line);
-  const wanted = Math.min(line.capT, Math.ceil(asked * (1 + C.SETTINGS.production.planMargin) - 1e-9));
+  // a water works plans the check-in's share of the day's demand (stage 3i: it offers round the clock)
+  const wanted = Math.min(line.capT, Math.ceil(asked * C.dayShare() * (1 + C.SETTINGS.production.planMargin) - 1e-9));
   check(plan > 0 && plan === wanted, `it should plan for everyone who asked: ${plan}, wanted ${wanted}`);
   check(same(C.townDemand(line), C.expectedSales(line)), 'staffing should see the demand the plan sees');
   line.price = line.cost.total * 2;
@@ -233,9 +233,13 @@ function checkSpeedRule() {
     C.planCapacity(town, shop);
     shop.inputStock = {};
     C.setUnits(shop.inputStock, 'produce', shop.quality, 1000);
-    shop.business.meter = {};
     C.useInputs(town, shop, 10);
-    used.push({ produce: 1000 - C.goodTotal(shop.inputStock, 'produce'), power: shop.business.meter.power.used, speed: shop.speed });
+    // the power it draws from the grid for 10 bags in a flow (stage 3i: dispatch.js)
+    shop.toMake = 10;
+    shop.madeOfPlan = 0;
+    shop.flowsSeen = C.flowsPerCheckIn() - 1;
+    const draws = C.lineDraws(town, shop, shop.planStep || 0);
+    used.push({ produce: 1000 - C.goodTotal(shop.inputStock, 'produce'), power: draws.wants.power, speed: shop.speed });
   }
   check(used[0].speed < used[1].speed, `staff at 10% wellbeing should be slower: ${used[0].speed} vs ${used[1].speed}`);
   check(same(used[0].produce, used[1].produce) && used[0].produce > 0,
@@ -304,7 +308,7 @@ function checkUtilityAffordsAtTownPrice() {
  */
 function checkClosingRule() {
   const town = settledTown();
-  const businesses = C.businesses(town).filter(business => business.open && business.type !== 'power');
+  const businesses = C.businesses(town).filter(business => business.open && !business.lines.every(line => C.isUtility(line)));
   const broke = businesses[0];
   const withCash = businesses[1];
   const profitable = businesses[2];
@@ -381,6 +385,8 @@ function checkWaitingListRule() {
   home.capEMA = 8;
   home.servedEMA = 8;
   home.unmetEMA = 5;
+  // at its cost plus markup, so only the waiting list could move it up
+  home.price = C.unitCost(town, home).total * (1 + home.profile.markup);
   const priceBefore = home.price;
   const sameQualityFree = C.freeHomes(town).some(free => free.quality === home.quality);
   C.setPrice(town, home);

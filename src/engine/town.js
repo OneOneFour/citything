@@ -13,7 +13,7 @@ import {
 import { ProductionLine, makeEntity } from './core/entities.js';
 import { TownIndex } from './core/town-index.js';
 import { WORLD_INDEX_NAMES, exportPrice, importPrice } from './economy/market.js';
-import { stockStartingLine, updateUtilityPrices } from './economy/production.js';
+import { stockStartingLine } from './economy/production.js';
 import {
   households, isUtility, linesMaking, log, membersOf, people, productionLines, residences, staffOf, unitOf, vacantUnits,
 } from './core/queries.js';
@@ -22,7 +22,8 @@ import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space
 import { paintZone } from './world/zones.js';
 import { claimRules, spreadClaim } from './world/claims.js';
 import { addTownFund } from './economy/treasury.js';
-import { addTransformer, startGridDay } from './economy/grid.js';
+import { addGridTill } from './economy/grid-till.js';
+import { addTransformer, checkGridSupply, townDemandADay } from './economy/grid.js';
 import { estimateCost, unitCost } from './economy/pricing.js';
 import { newTripTable, writePeopleRows } from './economy/trip-table.js';
 import { travelMinutes } from './world/roadgraph.js';
@@ -56,12 +57,9 @@ export function createTown(seed, townKey) {
   const town = {
     town: townConfig, round: firstRound(), queue: null, seed: townSeed, gateways: [], nodes: [], byId: {}, log: [],
     culture: newCulture(), transfers: [], goods: [], lastRoundTransfers: [], lastRoundGoods: [],
-    worldThisRound: { in: {}, out: {} }, utilityBoughtThisRound: {}, history: [], nextId: 1, world, worldHist: [],
-    nameUse: {}, svcPrice: {}, svcDemand: {},
+    worldThisRound: { in: {}, out: {} }, history: [], nextId: 1, world, worldHist: [],
+    nameUse: {},
   };
-  for (const utility of UTILITIES) {
-    town.svcPrice[utility] = importPrice(town, utility) ?? 2;
-  }
   town.randomState = rngState(townSeed);
   town.namesGiven = 0;
   town.index = new TownIndex();
@@ -72,6 +70,7 @@ export function createTown(seed, townKey) {
   attachTownFunctions(town);
   town.add({ id: 'world', kind: 'world', name: 'Outside world', emoji: '🌍', x: 0.93, y: 0.5, cash: Infinity });
   addTownFund(town);
+  addGridTill(town);
 
   const firmsByRef = {};
   const homesByName = {};
@@ -165,7 +164,6 @@ export function createTown(seed, townKey) {
   }
 
   // opening prices: every line opens at its estimated cost plus markup (a utility's for its share of the town's demand)
-  guessUtilityDemand(town);
   for (const line of productionLines(town)) {
     if (line.price == null) {
       const price = openingPrice(town, line);
@@ -178,8 +176,7 @@ export function createTown(seed, townKey) {
     home.priceLogged = price;
     home.price = price;
   }
-  updateUtilityPrices(town);
-  startGridDay(town);
+  checkGridSupply(town);
   // everyone's home and work in the trip table from the start, so the first street day has its commutes (the day's
   // visits come once households have shopped)
   for (const household of startingHouseholds) {
@@ -295,31 +292,6 @@ export function freeFlowEstimate() {
       return minutes(town, fromId, toId, SETTINGS.traffic.vanKmPerHour);
     },
   };
-}
-
-// the town's first guess at its utility demand, as a multiple of what its households use at home (the rest: businesses)
-const STARTING_UTILITY_DEMAND_PER_HOUSEHOLD_USE = 1.6;
-
-/**
- * The starting town's first guess at how much of each utility it uses a round, before it has used any: what its
- * households' homes use (bedrooms × the amount for each home's quality), and as much again × 0.6 for its businesses.
- * Sets town.svcDemand; from the first day on it follows what is actually bought.
- *
- * @param {Town} town - the simulation state
- * @returns {void}
- */
-function guessUtilityDemand(town) {
-  for (const utility of UTILITIES) {
-    town.svcDemand[utility] = 0;
-  }
-  for (const household of households(town)) {
-    const amounts = homeNeedAmounts(town.byId[household.home], unitOf(town, household));
-    for (const need of NEEDS) {
-      if (need.buying === 'utility') {
-        town.svcDemand[need.goods[0]] += amounts[need.key] * STARTING_UTILITY_DEMAND_PER_HOUSEHOLD_USE;
-      }
-    }
-  }
 }
 
 /**
@@ -508,7 +480,7 @@ export function openingPrice(town, line) {
   // a utility pays whole workers however little it sells, so it opens priced for its share of the town's demand
   if (isUtility(line)) {
     const rivals = Math.max(1, linesMaking(town, good).length);
-    const units = Math.max(1, Math.min(estimate.capacity, (town.svcDemand[good] || 0) / rivals));
+    const units = Math.max(1, Math.min(estimate.capacity, townDemandADay(town, good) / rivals));
     const idle = Math.max(0, Math.max(1, line.wanted) * line.wage / units - estimate.labour);
     price += idle * (1 + line.profile.markup);
   }

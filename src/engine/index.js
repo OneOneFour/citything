@@ -45,7 +45,11 @@ export * from './economy/treasury.js';
 export * from './economy/developers.js';
 export * from './economy/grid.js';
 export * from './economy/flows.js';
+export * from './economy/dispatch.js';
+export * from './economy/grid-till.js';
+export * from './economy/plants.js';
 export * from './world/coverage.js';
+export * from './world/water-networks.js';
 export * from './economy/town-water.js';
 
 export * from './world/space.js';

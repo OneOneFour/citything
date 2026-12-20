@@ -36,8 +36,8 @@
  * @property {function(object): Entity} add - adds a node made from a plain description ({kind, ...})
  * @property {object} world - outside market state: price indices (idx) and their levels (mean)
  * @property {object} culture - the outside culture newcomers' attitudes are drawn from
- * @property {Object<string, number>} svcPrice - each utility's price for planning: the cheapest local seller's, or the
- *   network's
+ * @property {object} grid - power and water, by the hour (economy/grid.js gridOf: each grid's record, the homes' load,
+ *   the till's hold for households)
  * @property {Array<object>} log - the town's event log, newest first
  * @property {Array<object>} transfers - this round's payments; goods - this round's shipments (for drawing)
  * @property {Array<object>} history - one row a round for the charts
@@ -223,6 +223,12 @@ export class Outside extends Entity {}
 export class TownFund extends Entity {}
 
 /**
+ * The grid till (stage 3i: economy/grid-till.js): what households pay ahead and businesses pay for power and water in,
+ * plants and the outside world paid out; its day's remainder goes to the town fund. kind 'till', id 'gridTill'.
+ */
+export class GridTill extends Entity {}
+
+/**
  * A building the town owns and the player places (stage 3c: a transformer, economy/grid.js). It stands on a lot like a
  * business and may have a production line of town jobs (its operators), whose wages its till pays and the town fund
  * covers. kind 'civic'; type names its file in config/buildings.
@@ -231,7 +237,7 @@ export class Civic extends Entity {}
 
 /** The class for each kind of node. */
 export const ENTITY_CLASSES = {
-  person: Person, household: Household, firm: Business, residence: Home, world: Outside, town: TownFund, civic: Civic,
+  person: Person, household: Household, firm: Business, residence: Home, world: Outside, town: TownFund, till: GridTill, civic: Civic,
 };
 
 /**

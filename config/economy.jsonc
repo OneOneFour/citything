@@ -104,10 +104,18 @@
       "good":     {"labour": 1, "output": 30, "inputs": {"produce": {"standard": 1, "good": 1},              "power": 3.75, "water": 15}},
       "enhanced": {"labour": 1, "output": 20, "inputs": {"produce": {"standard": 1, "good": 1, "enhanced": 1}, "power": 6.25, "water": 25}}
     }},
-    // Energy is dear to make (step 2c-4e: about 1.5× what it was, from 200 and 150 units a worker-day): the same oil,
-    // water and power make fewer units.
-    "power":     {"makes": "power",     "labour": 1, "output": 130, "inputs": {"oil": 4,    "water": 2.5}},
-    "water":     {"makes": "water",     "labour": 1, "output": 100, "inputs": {"power": 15}}
+    // POWER AND WATER (reset in stage 3i, with the reasoning: a unit of power is a kWh and of water 100 litres, and a
+    // Standard house uses 6 of each a day). Before, a house's power and water cost about $42 a day against a median
+    // wage of $64. The aim is about 10% of a wage:
+    //   power: 1 worker-day + 2 barrels of oil → 400 kWh. Oil arrives at about $37 with haulage, so (100 + 74) ÷ 400 =
+    //          about $0.44 a kWh at full speed, about $0.54 with the 25% markup. No water: power is solved before
+    //          water each hour, so nothing goes round in a circle (and 2.5 water in 130 was under 2% of the cost);
+    //   water: 1 worker-day + 10 kWh → 300 units (30,000 litres), about (85 + 5.4) ÷ 300 = $0.30 a unit, about $0.38
+    //          with the markup.
+    // So a Standard house's 6 kWh and 600 litres a day cost about $4.50 at cost and $5.50 with the markup: 7–9% of the
+    // median wage.
+    "power":     {"makes": "power",     "labour": 1, "output": 400, "inputs": {"oil": 2}},
+    "water":     {"makes": "water",     "labour": 1, "output": 300, "inputs": {"power": 10}}
   },
 
   // ROLES: the jobs a production line hires for. type = the field of work; education = the education level the job needs
@@ -209,9 +217,12 @@
     "truckSpaces": 120,
     "localHaulagePrice": 2.4,
     // POWER through the town's transformers (stage 3c; there is none until the player builds one): bought at the outside
-    // price × (1 + gridImportPremium), sold at × (1 − gridExportDiscount). Water never comes from outside.
+    // price × (1 + gridImportPremium), sold at × (1 − gridExportDiscount). Water never comes from outside. Stage 3i:
+    // the outside power price is 0.48 a kWh (it was 2.2 when a unit wasn't yet read as a kWh), so imports cost about
+    // $0.60, a little above a local plant's $0.54; and exports are paid the full outside price (discount 0: at 40% off
+    // they'd earn $0.29, below any plant's cost, so no plant could ever export).
     "gridImportPremium": 0.25,
-    "gridExportDiscount": 0.4,
+    "gridExportDiscount": 0,
     "haulage": {"produce": 1.2, "groceries": 2.5, "timber": 4, "furniture": 45, "oil": 7},
     // water is the town's own (owner, 19 Dec 2026): it never comes from outside and never goes out, so the outside
     // world neither buys nor sells it (its price below is kept only for the drift it once had)
@@ -222,7 +233,7 @@
       "groceries": {"poor": 6,   "standard": 9},
       "timber":    {"poor": 10,  "standard": 13,  "good": 18, "enhanced": 24},
       "furniture": {"poor": 160, "standard": 230, "good": 320, "enhanced": 440},
-      "oil": 30, "power": 2.2, "water": 1.6
+      "oil": 30, "power": 0.48, "water": 1.6
     },
     // which drifting price index each good follows. [index, share] follows it only for that share of its price, the rest
     // staying put: power's outside price is about half oil, so an oil spike of +50% lifts it by +25%, not +50%.

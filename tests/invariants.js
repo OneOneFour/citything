@@ -59,8 +59,9 @@ function checkRound(town, where) {
   const at = `${where} round ${town.round}`;
   check(Math.abs(town.conservationError) < 1e-6, `${at}: money not conserved (${town.conservationError})`);
   for (const shipment of town.goods) {
-    // labour and shelter are time, not goods: a worker's share of a day's work, a household's share of a day's shelter
-    if (shipment.good === 'labour' || shipment.good === 'shelter') {
+    // labour and shelter are time, not goods: a worker's share of a day's work, a household's share of a day's shelter;
+    // power and water flow by the hour (stage 3i), in kWh and litres, not whole units
+    if (shipment.good === 'labour' || shipment.good === 'shelter' || shipment.good === 'power' || shipment.good === 'water') {
       continue;
     }
     check(isWhole(shipment.units), `${at}: ${shipment.units} ${shipment.good} went from ${shipment.from} to ${shipment.to}`);
@@ -88,7 +89,9 @@ function checkRound(town, where) {
     }
     check(isNumber(line.price) && line.price > 0, `${at}: ${line.id} has price ${line.price}`);
     check(isNumber(line.wage) && line.wage > 0, `${at}: ${line.id} has wage ${line.wage}`);
-    check(isWhole(line.made || 0) && isWhole(line.onSale || 0), `${at}: ${line.id} made ${line.made}, has ${line.onSale} on sale`);
+    // a power plant or water works supplies its grid by the hour, in parts of a unit (stage 3i)
+    const madeWhole = C.isUtility(line) || isWhole(line.made || 0);
+    check(madeWhole && isWhole(line.onSale || 0), `${at}: ${line.id} made ${line.made}, has ${line.onSale} on sale`);
     check(isNumber(line.profitEMA) && isNumber(line.servedEMA), `${at}: ${line.id} has averages ${line.profitEMA}, ${line.servedEMA}`);
     if (C.isService(product)) {
       check(C.currentStock(line) === 0, `${at}: ${line.id} holds ${product}, a service`);

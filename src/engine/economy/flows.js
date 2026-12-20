@@ -2,17 +2,17 @@
 // closing) happen at each business's review, 4 times a day; goods FLOW time.flowsPerCheckIn times a check-in (6: every
 // street hour). A flow is an entry in the review queue, like a building pass (round.js puts them there, spread evenly),
 // so running a check-in's queue in one go or in chunks, and saving part-way through, all work as before. In each flow:
-//   1. every open line making a storable good makes the next part of what it planned at its review (production.js
-//      makeInFlow: by the k-th flow since its review, the whole units of its plan × k ÷ flowsPerCheckIn);
+//   1. each power grid and water network is solved for the hour (stage 3i: dispatch.js): every open line making a
+//      storable good makes the next part of what it planned at its review (production.js flowDue: by the k-th flow
+//      since its review, the whole units of its plan × the share of its open hours so far), × its grid's
+//      satisfaction; plants supply round the clock, cheapest first; the grids' figures join their record;
 //   2. every open line's hourly record moves on: what it made and sold since the last flow joins line.hours (the last
-//      time.flowsKept kept), for the card's bars and "last hour";
-//   3. the power and water each grid delivered and went short since the last flow joins the grid's record (grid.js).
+//      time.flowsKept kept), for the card's bars and "last hour".
 
 import { SETTINGS } from '../core/config.js';
 import { businesses } from '../core/queries.js';
 import { flowStepOf } from '../core/time.js';
-import { makeInFlow } from './production.js';
-import { closeGridHour } from './grid.js';
+import { runGridFlow } from './dispatch.js';
 
 /**
  * One flow (see the top of this file).
@@ -23,16 +23,15 @@ import { closeGridHour } from './grid.js';
  */
 export function runFlow(town, flow) {
   const step = flowStepOf(town.round, flow);
+  runGridFlow(town, step);
   for (const business of businesses(town)) {
     if (!business.open) {
       continue;
     }
     for (const line of business.lines) {
-      makeInFlow(town, line);
       noteHour(line, step);
     }
   }
-  closeGridHour(town, step);
 }
 
 /**

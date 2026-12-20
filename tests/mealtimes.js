@@ -168,8 +168,8 @@ function checkShutAndTurnedAway() {
 }
 
 /**
- * Rule: power and water still sell from a day's allowance: a water works' capacity at a check-in is its day's capacity
- * less what it has sold today.
+ * Rule (stage 3i): power and water offer round the clock: a water works' capacity at a check-in is the check-in's share
+ * of its day's capacity, whatever it sold earlier in the day (the grid takes a 24th of its day every hour).
  *
  * @returns {void}
  */
@@ -179,8 +179,8 @@ function checkUtilitiesKeepAllowance() {
   const works = lineOf(town, 'water', 'water');
   C.startRound(town);
   C.planCapacity(town, works);
-  check(Math.abs(works.capWork - Math.max(0, works.capDay - (works.servedToday || 0))) < 1e-9,
-    `a water works can sell its day's ${works.capDay.toFixed(0)} less the ${works.servedToday} sold today, not ${works.capWork.toFixed(1)}`);
+  check(Math.abs(works.capWork - works.capDay * C.dayShare()) < 1e-9,
+    `a water works offers a check-in's share of its day's ${works.capDay.toFixed(0)}, not ${works.capWork.toFixed(1)}`);
 }
 
 /**

@@ -1,4 +1,4 @@
-// A power plant: makes power from oil (and a little water) for the network.
+// A power plant: makes power from oil for its grid (1,200 kWh a day with a full crew of 3: 50 kW round the clock).
 // The fields are explained in economy.jsonc, next to the list of buildings.
 {
   "label": "Power",
@@ -13,7 +13,8 @@
   "lines": [
     {
       "key": "plant", "label": "Plant", "role": "operator", "recipe": "power",
-      "maxCrew": 3, "maxOutput": 390, "baseWage": 100, "markup": 0.25,
+      "maxCrew": 3, "maxOutput": 1200, "baseWage": 100, "markup": 0.25,
+      // its staff's hours: the plant itself runs round the clock (stage 3i), offering a 24th of its day each hour
       "hours": [9, 17],
       "storage": {"oil": 10}
     }

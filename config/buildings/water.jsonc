@@ -1,4 +1,4 @@
-// A water works: pumps water for the network, using power.
+// A water works: pumps water for its network, using power (1,200 units, 120,000 litres, a day with a full crew of 4).
 // The fields are explained in economy.jsonc, next to the list of buildings.
 {
   "label": "Water works",
@@ -16,7 +16,8 @@
   "lines": [
     {
       "key": "plant", "label": "Plant", "role": "operator", "recipe": "water",
-      "maxCrew": 4, "maxOutput": 400, "baseWage": 85, "markup": 0.25,
+      "maxCrew": 4, "maxOutput": 1200, "baseWage": 85, "markup": 0.25,
+      // its staff's hours: the plant itself runs round the clock (stage 3i), offering a 24th of its day each hour
       "hours": [9, 17]
     }
   ]

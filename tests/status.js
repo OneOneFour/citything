@@ -77,6 +77,7 @@ function makeHealthy(town, business) {
     line.util = 0.8;
     line.unmetEMA = 0;
     line.limitBy = 'labour';
+    line.lastGridShort = undefined;
     line.price = line.cost ? line.cost.total : line.price;
   }
 }
@@ -84,16 +85,16 @@ function makeHealthy(town, business) {
 /**
  * A day's count of asks with these figures (the rest 0).
  *
- * @param {object} figures - asked, refused, ranOut, cantPay, local
+ * @param {object} figures - asked, got, short, cantPay
  * @returns {object} the count
  */
 function tally(figures) {
-  return Object.assign({ asked: 0, refused: 0, local: 0, imported: 0, ranOut: 0, cantPay: 0, cost: 0 }, figures);
+  return Object.assign({ asked: 0, got: 0, short: 0, cantPay: 0, cost: 0 }, figures);
 }
 
 /**
- * Sets the share of a utility a building's grid can serve now, as if the shares had just been worked out (stage 3h:
- * "power short" needs its grid still short now, or its latest purchase run out).
+ * Sets the satisfaction of a building's grid in its latest hour (stage 3i: "power short" needs its grid still short
+ * now), as if the grid had just been solved.
  *
  * @param {Town} town - the simulation state
  * @param {object} building - a business, home or household
@@ -102,8 +103,15 @@ function tally(figures) {
  * @returns {void}
  */
 function setShareNow(town, building, good, share) {
-  C.shareAt(town, good, building.id);
-  town.grid.shares[good][C.gridKeyOf(town, good, building.id)] = share;
+  const hours = town.grid.hours;
+  let hour = hours[hours.length - 1];
+  if (!hour || hour.version !== C.keysVersion(town)) {
+    hour = { step: hour ? hour.step + 1 : 0, version: C.keysVersion(town), power: {}, water: {} };
+    hours.push(hour);
+  }
+  hour[good][C.gridKeyOf(town, good, building.id)] = {
+    asked: 10, homes: 0, got: 10 * share, supply: 10 * share, price: 0.5, s: share, imported: 0, exported: 0,
+  };
 }
 
 /**
@@ -132,10 +140,10 @@ function checkBusinessCauses() {
     ['losingMoney', function () { shop.profitEMA = -12; }, function () { shop.profitEMA = 3; }],
     ['openedToday', function () { shop.days = 2; }, function () { shop.days = 40; }],
     ['sellingOut', function () { line.unmetEMA = 20; line.capEMA = 30; }, function () { line.unmetEMA = 0; }],
-    ['powerShort', function () { shop.gridTally = { power: { today: tally({ asked: 10, refused: 4, local: 6 }), yesterday: tally({}) } }; setShareNow(town, shop, 'power', 0.6); },
-      function () { shop.gridTally = { power: { today: tally({ asked: 10, local: 10 }), yesterday: tally({}) } }; setShareNow(town, shop, 'power', 1); }],
-    ['waterShort', function () { shop.gridTally = { water: { today: tally({ asked: 10, ranOut: 3, local: 7 }), yesterday: tally({}), lastRanOut: true } }; },
-      function () { shop.gridTally = {}; }],
+    ['powerShort', function () { shop.gridTally = { power: { today: tally({ asked: 10, short: 4, got: 6 }), yesterday: tally({}) } }; setShareNow(town, shop, 'power', 0.6); },
+      function () { shop.gridTally = { power: { today: tally({ asked: 10, got: 10 }), yesterday: tally({}) } }; setShareNow(town, shop, 'power', 1); }],
+    ['waterShort', function () { shop.gridTally = { water: { today: tally({ asked: 10, short: 3, got: 7 }), yesterday: tally({}) } }; setShareNow(town, shop, 'water', 0.7); },
+      function () { shop.gridTally = {}; setShareNow(town, shop, 'water', 1); }],
   ];
   for (const [cause, on, off] of switches) {
     on();
@@ -175,7 +183,7 @@ function checkPriority() {
   shop.lines[0].unmetEMA = 20;
   shop.lines[0].capEMA = 30;
   check(C.mainCause(C.causesOf(town, shop)) === null, 'selling out alone is not a main cause: the building runs well');
-  shop.gridTally = { water: { today: tally({ asked: 8, refused: 8 }), yesterday: tally({}) } };
+  shop.gridTally = { water: { today: tally({ asked: 8, short: 8 }), yesterday: tally({}) } };
   setShareNow(town, shop, 'water', 0);
   for (const person of C.staffOf(town, shop)) person.job = null;
   const keys = keysOf(town, shop);
@@ -229,7 +237,7 @@ function checkHomeCauses() {
   household.gridTally = {};
   household.unempRounds = 0;
   check(keysOf(town, home).length === 0, `a home whose household is fine has no causes (got ${keysOf(town, home).join(', ')})`);
-  household.gridTally = { power: { today: tally({ asked: 6, refused: 6 }), yesterday: tally({}) } };
+  household.gridTally = { power: { today: tally({ asked: 6, short: 6 }), yesterday: tally({}) } };
   setShareNow(town, home, 'power', 0.5);
   check(keysOf(town, home).includes('powerShort'), 'a home whose household went without power shows power short');
   check(C.householdCauses(town, household).some(found => found.cause === 'powerShort'), 'and so does the household');
@@ -246,9 +254,9 @@ function checkHomeCauses() {
 }
 
 /**
- * Rule (stage 3h): "power short" clears as soon as the building's grid can serve it again: a building refused power
- * today is short while its grid's share is under status.okShare, clear once the share is back (a transformer built, say),
- * and still short if its latest purchase ran out (the plants sold out).
+ * Rule (stage 3h; by the hour since stage 3i): "power short" clears as soon as the building's grid can serve it again:
+ * a building that went short today is short while its grid's latest hour is under status.okShare, clear once the grid
+ * is back (a transformer built, say).
  *
  * @returns {void}
  */
@@ -256,13 +264,11 @@ function checkPowerShortClears() {
   const town = riverside();
   const shop = staffedBusiness(town, 'grocery');
   makeHealthy(town, shop);
-  shop.gridTally = { power: { today: tally({ asked: 10, refused: 10 }), yesterday: tally({}) } };
+  shop.gridTally = { power: { today: tally({ asked: 10, short: 10 }), yesterday: tally({}) } };
   setShareNow(town, shop, 'power', 0);
   check(keysOf(town, shop).includes('powerShort'), 'a business refused power on a grid with nothing to give is power short');
   setShareNow(town, shop, 'power', 1);
   check(!keysOf(town, shop).includes('powerShort'), 'once its grid can serve it, the cause clears at once');
-  shop.gridTally.power.lastRanOut = true;
-  check(keysOf(town, shop).includes('powerShort'), 'but not while its latest purchase ran out');
   shop.gridTally = {};
 }
 
@@ -311,13 +317,14 @@ function checkSentences() {
   // power and water in kWh and litres, never a percentage
   const shop = staffedBusiness(town, 'grocery');
   makeHealthy(town, shop);
-  shop.gridTally = { power: { today: tally({ asked: 10, refused: 4, local: 6 }), yesterday: tally({}) } };
+  shop.gridTally = { power: { today: tally({ asked: 10, short: 4, got: 6 }), yesterday: tally({}) } };
   setShareNow(town, shop, 'power', 0.6);
   const power = C.causeText(C.causesOf(town, shop).find(found => found.cause === 'powerShort'));
   check(/4 kWh of the 10 kWh/.test(power) && !/%/.test(power), `power short is in kWh, not a percentage (${power})`);
-  shop.gridTally = { water: { today: tally({ asked: 10, ranOut: 3, local: 7 }), yesterday: tally({}), lastRanOut: true } };
+  shop.gridTally = { water: { today: tally({ asked: 10, short: 3, got: 7 }), yesterday: tally({}) } };
+  setShareNow(town, shop, 'water', 0.7);
   const water = C.causeText(C.causesOf(town, shop).find(found => found.cause === 'waterShort'));
-  check(/300 L of the 1,000 L/.test(water) && /sold out/.test(water), `water short is in litres and says the works sold out (${water})`);
+  check(/300 L of the 1,000 L/.test(water) && /can’t keep up/.test(water), `water short is in litres and says the works can't keep up (${water})`);
 }
 
 /**
@@ -334,7 +341,7 @@ function checkNoSupplyNamesGrid() {
   }
   C.runRounds(town, 4);
   const home = C.residences(town).find(candidate => C.residentsOf(town, candidate).length
-    && C.supplyADay(town, 'power', C.gridKeyOf(town, 'power', candidate.id)) === 0);
+    && !C.hasSupply(town, 'power', C.gridKeyOf(town, 'power', candidate.id)));
   if (!home) {
     check(false, 'without its pylons some Riverside home should be on a grid with no supply');
     return;

@@ -8,6 +8,7 @@
 // are handed out as copies. Figures for the whole town that are worth working out once a round (the median wage) are
 // cached for the round (roundCached).
 
+import { placePrice, townUtilityPrice } from '../economy/grid.js';
 import { GOODS, QUALITY_KEYS, isUtilityGood, productOf } from './config.js';
 import { hashText } from './util.js';
 import { unitKey } from './town-index.js';
@@ -715,15 +716,21 @@ export function decide(town, node, text) {
 // --- inputs without a quality
 
 /**
- * What a unit of an input without a quality costs, for planning: for a utility, its price for planning (town.svcPrice:
- * the cheapest local seller's or the network's); otherwise the import price.
+ * What a unit of an input without a quality costs, for planning: for a utility, its grid's price at a place if one is
+ * given, or the town's (stage 3i: grid.js placePrice, townUtilityPrice); otherwise the import price.
  *
  * @param {Town} town - the simulation state
  * @param {string} good - a good's key, e.g. 'oil'
+ * @param {string} [placeId] - the building (or line) using it, for a utility's grid
  * @returns {number} the price per unit, in $
  */
-export function inputPrice(town, good) {
-  if (isUtilityGood(good)) return town.svcPrice[good];
+export function inputPrice(town, good, placeId) {
+  if (isUtilityGood(good)) {
+    if (placeId) {
+      return placePrice(town, good, placeId);
+    }
+    return townUtilityPrice(town, good);
+  }
   return importPrice(town, good);
 }
 

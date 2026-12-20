@@ -12,8 +12,7 @@
 //   - it pays no property tax (the town would pay itself), and demolishing it costs nothing;
 //   - its staffing doesn't follow its profit: it hires when nearly full, and never cuts wages or lays off for losses
 //     (the fund covers them); a raised offer is held to the town's typical wage rather than to its own takings.
-// Private water works still open by themselves when everything running, this one included, is near full
-// (business.js openMoreUtilities).
+// Private water works still open by themselves on a network by the plants' entry rule (stage 3i: plants.js).
 
 import { BUSINESS_TYPES, TOWN_BUILT_TYPES, maxWorkersOf } from '../core/config.js';
 import { businesses, decide, log } from '../core/queries.js';
@@ -24,6 +23,7 @@ import { TOWN_FUND_ID } from './treasury.js';
 import { estimateCost, expectedProfit } from './pricing.js';
 import { lineCrew, setFirstOffer } from './business.js';
 import { formatPrice } from '../core/util.js';
+import { townDemandADay } from './grid.js';
 
 /** The business file of the town water works (config/buildings/townWater.jsonc). */
 export const TOWN_WATER_TYPE = 'townWater';
@@ -127,7 +127,7 @@ export function chargeTownPrice(town, line) {
 export function townWaterCostPrice(town, line) {
   const crew = Math.max(1, line.wanted);
   const estimate = estimateCost(town, line.recipeKey, null, line.profile, crew);
-  const uses = town.svcDemand.water || 0;
+  const uses = townDemandADay(town, 'water');
   const units = Math.max(estimate.perWorker, Math.min(estimate.capacity, uses));
   const idle = Math.max(0, crew * line.wage / units - estimate.labour);
   return estimate.unit + idle;

@@ -1,9 +1,9 @@
 // business-review.js: A business's review, at each check-in (a round: round.js). In order:
 //   0. the catch-up (stage 3h): what each line planned to make at its last review and the flows since didn't make is
 //      made now (production.js catchUpOutput), so a check-in's output is exactly what it planned;
-//   1. close the books on the check-in just ended: power and water billed, what the town left unsold exported (if
-//      exporting pays and the gateway's trucks have room; a utility's allowance only at the day's end; a meal or coffee
-//      line's unsold offer is lost at each check-in), stocks kept
+//   1. close the books on the check-in just ended (power and water were paid for as they were drawn, at each flow:
+//      dispatch.js): what the town left unsold exported (if exporting pays and the gateway's trucks have room; power
+//      goes out at the flows; a meal or coffee line's unsold offer is lost at each check-in), stocks kept
 //      within their caps overnight (at the day's end), and the check-in folded into
 //      the averages, per day (inputs bought and not yet used count as stock, not as a cost); a day's tallies become
 //      yesterday's (line.lastRound) when its last check-in is folded (each line's hourly record, for the card's bars,
@@ -14,29 +14,30 @@
 //   3. hire or lay off (staff above a shrunk crew cap are let go); pause or resume a line;
 //   4. buy inputs for the coming check-in (its plan, plus a top-up to its stock target);
 //   5. plan the check-in's output (a storable good: its share of the day's capacity, made through the check-in's flows
-//      and the next review's catch-up), put a meal or coffee line's
-//      share of its day by its opening hours on sale, or the rest of the day's allowance of power or water;
+//      and the next review's catch-up), put a meal or coffee line's share of its day by its opening hours on sale, or
+//      (a power plant or water works) offer its staff's work to the grid round the clock (dispatch.js);
 //   6. pay dividends from cash above its reserve; close if its cash is gone and it has been losing money.
 // A business's lines do each step in turn; they share one till.
 
-import { SETTINGS, UTILITIES, recipeOf } from '../core/config.js';
+import { SETTINGS } from '../core/config.js';
 import { chanceThisCheckIn, checkInOfDay, checkInsPerDay } from '../core/time.js';
-import { staffOf } from '../core/queries.js';
+import { isUtility, staffOf } from '../core/queries.js';
 import { pay, updateAverages } from '../core/ledger.js';
 import { setPrice } from './pricing.js';
 import { considerClosing, decideStaff, runningCostPerDay, setWage } from './business.js';
 import {
-  billMeters, buyInputs, catchUpOutput, exportLeftover, makeOutput, planCapacity, planOutput, sellsByOpeningHours,
+  buyInputs, catchUpOutput, exportLeftover, makeOutput, noteExportPays, planCapacity, planOutput, sellsByOpeningHours,
   trimStocks,
 } from './production.js';
 import { foldTravelMessages } from './travel.js';
 import { writeFreightRows } from './trip-table.js';
 import { payPropertyTax } from './treasury.js';
-import { askGrid } from './grid.js';
+import { tradesOutside } from './grid.js';
+import { notePlantDay } from './plants.js';
 import { spreadClaim } from '../world/claims.js';
 
 // a line's tallies for a check-in that add up over a day into yesterday's (line.lastRound, for the card)
-const DAY_TOTAL_FIELDS = ['servedT', 'unmetT', 'exportT', 'revT', 'wasteT', 'made', 'plan', 'unsoldT', 'profitT'];
+const DAY_TOTAL_FIELDS = ['servedT', 'unmetT', 'exportT', 'revT', 'wasteT', 'made', 'plan', 'unsoldT', 'profitT', 'lostToGridT'];
 // a line's figures that yesterday's keeps as they stood at the day's last check-in
 const DAY_LAST_FIELDS = [
   'offered', 'capT', 'capDay', 'speed', 'eff', 'qualityF', 'limitBy', 'atCap', 'supplyShare', 'ingredientFactors',
@@ -62,15 +63,14 @@ export function reviewBusiness(town, business) {
     for (const line of business.lines) {
       catchUpOutput(town, line);
     }
-    billMeters(town, business);
     for (const line of business.lines) {
-      for (const shipment of exportLeftover(town, line, endOfDay)) {
+      for (const shipment of exportLeftover(town, line)) {
         shipments.push(shipment);
       }
       // what a meal or coffee line offered and didn't sell is lost at the end of each check-in (stage 3g: by opening
-      // hours); power and water's allowance left unsold only when the day ends
+      // hours)
       line.unsoldT = 0;
-      if (endOfDay || sellsByOpeningHours(line)) {
+      if (sellsByOpeningHours(line)) {
         line.unsoldT = line.onSale || 0;
       }
       line.onSale = 0;
@@ -83,6 +83,10 @@ export function reviewBusiness(town, business) {
     for (const line of business.lines) {
       addToDayTally(line, endOfDay);
     }
+    // a power plant or water works counts the days running it has lost money (stage 3i: plants.js)
+    if (endOfDay && business.lines.every(isUtility)) {
+      notePlantDay(business);
+    }
   }
   business.reviewed = true;
   business.lastReviewRound = town.round;
@@ -94,6 +98,7 @@ export function reviewBusiness(town, business) {
     line.wasteT = 0;
     line.inputWasteT = {};
     line.made = 0;
+    line.lostToGridT = 0;
   }
 
   // 2. property tax, the claimed land re-spread (a farm or logging camp), then price and wage
@@ -116,15 +121,14 @@ export function reviewBusiness(town, business) {
     decideStaff(town, line);
   }
 
-  // 4. its turn for power and water (shared out at random when the town is short: grid.js), buy inputs for the round,
-  // and 5. make its output; a line that went without one its recipe uses makes nothing this check-in
-  const short = gridTurn(town, business);
-  business.gridShort = short;
+  // 4. buy inputs for the round, and 5. plan its output (power and water are drawn at the flows: dispatch.js); a power
+  // plant notes whether it can export and whether exporting pays
   for (const line of business.lines) {
-    const inputs = recipeOf(line).inputs || {};
-    line.gridShort = short.find(good => good in inputs) || null;
-    if (line.gridShort) {
-      line.lastGridShort = town.round;
+    if (isUtility(line)) {
+      line.exportsNow = tradesOutside(town, line);
+      if (line.exportsNow) {
+        noteExportPays(town, line);
+      }
     }
     planCapacity(town, line);
     planOutput(line);
@@ -145,27 +149,6 @@ export function reviewBusiness(town, business) {
     pay(town, business.id, business.owner, paid, 'dividends');
   }
   considerClosing(town, business);
-}
-
-/**
- * A business's turn for power and water at its review: for each one its lines' recipes use, it asks the grid for about
- * what it used at its last check-in (its meter), and gets it with its grid's share as the chance (grid.js).
- *
- * @param {Town} town - the simulation state
- * @param {Business} business - the business
- * @returns {Array<string>} the utilities it goes without this check-in
- */
-function gridTurn(town, business) {
-  const short = [];
-  for (const good of UTILITIES) {
-    const uses = business.lines.some(line => good in (recipeOf(line).inputs || {}));
-    if (!uses) continue;
-    const lastUse = business.lastMeter && business.lastMeter[good] ? business.lastMeter[good].used : 0;
-    if (!askGrid(town, good, Math.max(1, Math.round(lastUse)), business.id)) {
-      short.push(good);
-    }
-  }
-  return short;
 }
 
 /**

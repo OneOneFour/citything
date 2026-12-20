@@ -320,6 +320,7 @@ export function createMap(mapConfig, where) {
     centre: { x: Math.floor(width / 2), y: Math.floor(height / 2) },
     buildingIds: new Array(width * height).fill(null),
     pylons: new Uint8Array(width * height),
+    pipes: new Uint8Array(width * height),
     roadsVersion: 0,
     layoutVersion: 0,
     claimsVersion: 0,

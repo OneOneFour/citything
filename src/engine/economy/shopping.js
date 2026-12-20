@@ -2,6 +2,7 @@
 // sale, the budget, the value-per-dollar planner, shopping, and this round's points need by need. A household plans and pays
 // as one, but every unit it buys is for one of its people and counts only towards that person's needs.
 
+import { placePrice } from './grid.js';
 import { checkInOfDay, checkInsPerDay, dayShare } from '../core/time.js';
 import { SETTINGS, satisfaction } from '../core/config.js';
 import {
@@ -192,7 +193,7 @@ export function shoppingBudget(town, household, home, wants, options, utilities)
 
   let utilitiesCost = 0;
   for (const utility of utilities) {
-    utilitiesCost = utilitiesCost + town.svcPrice[utility.good] * utility.amount;
+    utilitiesCost = utilitiesCost + placePrice(town, utility.good, household.id) * utility.amount;
   }
   const rent = home.tenure === 'rent' ? unitRent(home, unitOf(town, household)) : 0;
   const fixed = rent + utilitiesCost;

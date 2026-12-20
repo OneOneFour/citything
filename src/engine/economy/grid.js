@@ -1,179 +1,110 @@
-// grid.js: Power and water as the town's own to build (stages 3c and 3d, owner 19 Dec 2026). There is no grid link to
-// the outside until the player builds a TRANSFORMER: power then comes from local plants first and from outside through
-// the transformers, up to their capacity a day (imports and exports together: a day's allowance, like a road out's
-// trucks). Water never comes from outside: only local water works make it.
+// grid.js: Power and water, one grid each, by the hour (stage 3i; before it, stages 3c and 3d sold them like goods).
+// There is no grid link to the outside until the player builds a TRANSFORMER; water never comes from outside.
 //
-// GRIDS (stage 3d): power flows across developed land and along pylons (world/coverage.js), so a town may have several
-// grids. Power stays within its grid: a home or business gets it only from plants on its grid, and from outside only
-// through transformers on its grid; a plant's surplus goes out only through them. Water is one town-wide network (its
-// grid key is always WATER_GRID).
+// GRIDS. Power flows across developed land and along pylons (world/coverage.js), so a town may have several power
+// grids ('g' and a number). Water flows along joined-up roads and pipes (world/water-networks.js), so a town may have
+// several water networks ('w' and a number). Every building is on one of each (or NO_GRID).
 //
-// When a grid hasn't enough, it is shared out at random. At every check-in (and whenever the map's layout changes)
-// each grid's SHARE is worked out for each utility: what it could supply in a day (its plants' output, a plant in its
-// first day at its full output, and for power its transformers') ÷ what its homes and businesses asked for in the last
-// day, at most 1 (1 with nothing asked and some supply, 0 with no supply). Each time a home or a business asks, it gets
-// its turn with its grid's share as the chance (the town's random numbers); otherwise it goes without this time: a home
-// goes without its units due, a business makes nothing that check-in.
+// EACH GRID IS SOLVED AT EVERY FLOW (every street hour; dispatch.js): its homes' demand for the hour (their day's load
+// × the home profile: settings.jsonc utilities.homeProfile) and its businesses' (what each makes in that hour) against
+// its plants' offers (each a 24th of its day's capacity, round the clock, at its own price) and, for power, its
+// transformers' (their kW, at the import price), cheapest first. Each supplier is paid its own price; everyone on the
+// grid pays the hour's AVERAGE price and gets the same SATISFACTION (supplied ÷ demand, at most 1). Power is solved
+// first, then water, with each water works held to its power grid's satisfaction.
 //
-// Every ask is COUNTED on the home or business that asked (node.gridTally[good], today's and yesterday's): units asked,
-// refused (its grid was short), bought from local plants, imported, ran out (granted, but the plants had sold out and
-// the transformers' allowance was used up), couldn't pay (a household short of cash), and what it paid. gridReport adds
-// them up by grid, for the page. Each grid's units delivered and gone short are also counted by the hour (stage 3h:
-// town.grid.hourNow, moved into town.grid.hours at each flow, the last time.flowsKept kept), for the page's kW and
-// litres an hour.
+// MONEY goes through the GRID TILL (a node of its own, so the money check counts it; grid-till.js): households pay
+// ahead at their review and settle at the next; businesses pay as they draw, at each flow; the till pays the plants and
+// the outside world; what it is left with at the end of a day goes to or from the town fund ("grid settlement").
 //
-// A GRID THAT LOSES ITS SUPPLY IS NEVER SILENT (stage 3f, owner 19 Dec 2026): whenever the shares are worked out, the
-// homes and open businesses on a grid with no supply that were on a supplied grid the last time get a news line ("Grid
-// 2 lost its power: 14 homes and 3 businesses are cut off from supply").
+// This file keeps the grid's record (plain data on the town: town.grid), the keys, the transformers, what the page
+// reads (gridReport, the prices and satisfactions), and the news when a grid loses its supply.
+//
+// A GRID THAT LOSES ITS SUPPLY IS NEVER SILENT (stage 3f; water networks too since stage 3i): the homes and open
+// businesses on a grid with no supply that were on a supplied grid the last time get a news line ("Grid 2 lost its
+// power: 14 homes and 3 businesses are cut off from supply").
 //
 // TRANSFORMERS are civic buildings the town owns (config/buildings/transformer.jsonc). The first is cheap, small and
 // needs no staff; later ones cost more, on a rising scale, and need operators, town jobs paid from the town fund. A
-// staffed transformer brings in its capacity × the share of its operators at work; one with no route to the road out
-// brings nothing. Each keeps its own allowance used today.
+// staffed transformer brings in its kW × the share of its operators at work; one with no route to the road out brings
+// nothing.
 
 import { CIVIC_TYPES, SETTINGS, UTILITIES, isUtilityGood, productOf } from '../core/config.js';
-import { cachedQuery, decide, linesMaking, log, staffCount, staffOf } from '../core/queries.js';
+import { cachedQuery, decide, households, linesMaking, log, staffCount, staffOf, unitOf } from '../core/queries.js';
+import { NEEDS, homeNeedAmounts } from './needs.js';
 import { addProductionLine } from '../town.js';
 import { clearLot, graphPosition, placeBuilding } from '../world/space.js';
 import { gridMap, gridOfPlace } from '../world/coverage.js';
+import { waterNetworkMap, waterNetworkOfPlace } from '../world/water-networks.js';
 import { pay } from '../core/ledger.js';
 import { isReachable, placeOfAgent } from './travel.js';
-import { checkInsPerDay, dayShare } from '../core/time.js';
+import { dayShare, flowMinutes } from '../core/time.js';
 import { TOWN_FUND_ID } from './treasury.js';
 import { importPrice } from './market.js';
 
-/** The grid key of the town's one water network. */
-export const WATER_GRID = 'water';
-/** The grid key of a place on no power grid (no lot on the map). */
+/** The grid key of a place on no power grid or water network (no lot, or touching no road or pipe). */
 export const NO_GRID = 'none';
 
 /**
- * The town's grid record (plain data on the town): each grid's share of each utility now (shares[good][key]), the
- * town-wide share and asks (for a quick look), how many transformers have been built, each grid's units delivered and
- * gone short since the last flow (hourNow: [good][key] = {got, short}) and in each of the last flows (hours: {step,
- * power, water}, oldest first; stage 3h), and the
- * homes and businesses on a supplied power grid when the shares were last worked out (supplied, ids; null before the
- * first time).
+ * The town's grid record (plain data on the town; see the top of this file):
+ *   transformersBuilt  how many transformers have been built (for their names)
+ *   hours              each grid's figures in each of the last time.flowsKept flows, oldest first: {step, power: {key:
+ *                      figures}, water: {key: figures}}, figures = {asked, homes, got, supply, price, s, imported,
+ *                      exported} (units, and $ a unit; homes is the part of asked that homes asked)
+ *   homeLoad           what the homes on each grid draw a day ({power: {key: units}, water: ...}), kept as each
+ *                      household is reviewed (grid-till.js)
+ *   loadVersion        the map's layout and roads when homeLoad's keys were last worked out (keys renumber)
+ *   tillOwed           what the till holds for households' hours still to come (paid ahead, not yet drawn)
+ *   supplied           the homes and businesses on a supplied grid when supply was last checked ({power: ids|null,
+ *                      water: ids|null}; null before the first time)
+ *   openings           private plants opened lately by the grid's entry rule, by place ({good, x, y, round})
+ *   peaks              each grid's busiest hour today and whether it was short ({power: {key: {day, demand, short,
+ *                      shortDays}}, water: ...}), for the entry rule
  *
  * @param {Town} town - the simulation state
- * @returns {{shares: Object<string, Object<string, number>>, share: Object<string, number>,
- *   askedToday: Object<string, number>, askedYesterday: Object<string, number>, usedToday: number,
- *   transformersBuilt: number, sharesVersion: number, hourNow: object, hours: Array<object>, supplied: (Array<string>|null)}}
- *   the record
+ * @returns {object} the record
  */
 export function gridOf(town) {
   if (!town.grid) {
     town.grid = {
-      shares: {}, share: {}, askedToday: {}, askedYesterday: {}, usedToday: 0, transformersBuilt: 0, sharesVersion: -1,
-      hourNow: emptyStep(), hours: [], supplied: null,
+      transformersBuilt: 0, hours: [], homeLoad: emptyByGood(), loadVersion: null, tillOwed: 0,
+      supplied: { power: null, water: null }, openings: [], peaks: emptyByGood(), peaksVersion: null,
     };
-    for (const good of UTILITIES) {
-      town.grid.shares[good] = {};
-      town.grid.share[good] = 0;
-      town.grid.askedToday[good] = 0;
-      town.grid.askedYesterday[good] = 0;
-    }
-  }
-  if (!town.grid.hourNow) {
-    town.grid.hourNow = emptyStep();
-    town.grid.hours = [];
-  }
-  if (!town.grid.shares) {
-    town.grid.shares = {};
-    for (const good of UTILITIES) {
-      town.grid.shares[good] = {};
-    }
-    town.grid.sharesVersion = -1;
   }
   return town.grid;
 }
 
 /**
- * An empty count of each grid's units delivered and gone short in an hour, by utility: {power: {}, water: {}}.
+ * An empty object for each utility: {power: {}, water: {}}.
  *
- * @returns {Object<string, Object<string, {got: number, short: number}>>} the count
+ * @returns {Object<string, object>} the object
  */
-function emptyStep() {
-  const step = {};
+export function emptyByGood() {
+  const result = {};
   for (const good of UTILITIES) {
-    step[good] = {};
+    result[good] = {};
   }
-  return step;
+  return result;
 }
 
 /**
- * Adds to a grid's count for the hour now running (town.grid.hourNow).
+ * The map's layout and roads now, as one string: grid keys (power grids and water networks) are numbered afresh when
+ * either changes.
  *
  * @param {Town} town - the simulation state
- * @param {string} good - 'power' or 'water'
- * @param {string} id - who asked or bought (a household, a business or a line)
- * @param {number} got - units delivered
- * @param {number} short - units gone short (refused, or granted but run out)
- * @returns {void}
+ * @returns {string} the version
  */
-function countStep(town, good, id, got, short) {
-  const step = gridOf(town).hourNow;
-  const key = gridKeyOf(town, good, id);
-  if (!step[good][key]) {
-    step[good][key] = { got: 0, short: 0 };
+export function keysVersion(town) {
+  if (!town.map) {
+    return '0|0';
   }
-  step[good][key].got += got;
-  step[good][key].short += short;
+  return (town.map.layoutVersion || 0) + '|' + (town.map.roadsVersion || 0);
 }
 
-/**
- * A flow on the grid (stage 3h: flows.js): what each grid delivered and went short since the last flow joins its
- * record (town.grid.hours, the last time.flowsKept kept), and the next hour's count starts.
- *
- * @param {Town} town - the simulation state
- * @param {number} step - the flow step it covers (time.js flowStepOf)
- * @returns {void}
- */
-export function closeGridHour(town, step) {
-  const grid = gridOf(town);
-  const hour = { step };
-  for (const good of UTILITIES) {
-    hour[good] = grid.hourNow[good];
-  }
-  grid.hours.push(hour);
-  while (grid.hours.length > SETTINGS.time.flowsKept) {
-    grid.hours.shift();
-  }
-  grid.hourNow = emptyStep();
-}
+// --- keys
 
 /**
- * What a grid delivered and went short of a utility over its record (town.grid.hours: the last time.flowsKept flows),
- * and how many street hours the record covers: its flows, rounded up to whole check-ins while it is younger than a
- * day, since a home buys a check-in's power at once (so the first flows' deliveries cover hours still to come).
- *
- * @param {Town} town - the simulation state
- * @param {string} good - 'power' or 'water'
- * @param {string} key - the grid's key
- * @returns {{got: number, short: number, hours: number}} units delivered and gone short, and the street hours they
- *   cover (0 before the first flow)
- */
-export function gridRecord(town, good, key) {
-  const grid = gridOf(town);
-  let got = 0;
-  let short = 0;
-  for (const hour of grid.hours) {
-    const count = hour[good] && hour[good][key];
-    if (count) {
-      got += count.got;
-      short += count.short;
-    }
-  }
-  const flowHours = SETTINGS.time.checkInMinutes / SETTINGS.time.flowsPerCheckIn / 60;
-  const flowsInCheckIn = SETTINGS.time.flowsPerCheckIn;
-  const flows = Math.ceil(grid.hours.length / flowsInCheckIn) * flowsInCheckIn;
-  const covered = Math.min(SETTINGS.time.flowsKept, Math.max(grid.hours.length, flows));
-  return { got, short, hours: covered * flowHours };
-}
-
-/**
- * The grid a place is on for a utility: for power, its power grid's key ('g' and its number, or NO_GRID); for water,
- * WATER_GRID.
+ * The grid a place is on for a utility: its power grid ('g' and its number) or its water network ('w' and its
+ * number), or NO_GRID.
  *
  * @param {Town} town - the simulation state
  * @param {string} good - 'power' or 'water'
@@ -181,15 +112,86 @@ export function gridRecord(town, good, key) {
  * @returns {string} the grid key
  */
 export function gridKeyOf(town, good, id) {
-  if (good !== 'power') {
-    return WATER_GRID;
+  const place = placeOfAgent(town, id);
+  if (good === 'power') {
+    const grid = gridOfPlace(town, place);
+    if (grid < 0) {
+      return NO_GRID;
+    }
+    return 'g' + grid;
   }
-  const grid = gridOfPlace(town, placeOfAgent(town, id));
-  if (grid < 0) {
+  const network = waterNetworkOfPlace(town, place);
+  if (network < 0) {
     return NO_GRID;
   }
-  return 'g' + grid;
+  return 'w' + network;
 }
+
+/**
+ * A grid's number as the page shows it, from 1 ("Grid 2", "Water network 2"), or null for NO_GRID.
+ *
+ * @param {string} key - a grid key
+ * @returns {number|null} the number
+ */
+export function gridNumber(key) {
+  if (!key || key === NO_GRID) {
+    return null;
+  }
+  return Number(key.slice(1)) + 1;
+}
+
+/**
+ * A grid's name in plain words: "Grid 2" for power, "Water network 2" for water.
+ *
+ * @param {string} good - 'power' or 'water'
+ * @param {string} key - its key
+ * @returns {string} the name
+ */
+export function gridName(good, key) {
+  const number = gridNumber(key);
+  if (good === 'power') {
+    return number === null ? 'no grid' : `Grid ${number}`;
+  }
+  return number === null ? 'no water network' : `Water network ${number}`;
+}
+
+/**
+ * Every grid key of a utility on the map now (power grids or water networks), in number order.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @returns {Array<string>} the keys
+ */
+export function gridKeys(town, good) {
+  const keys = [];
+  const count = good === 'power' ? gridMap(town).count : waterNetworkMap(town).count;
+  const prefix = good === 'power' ? 'g' : 'w';
+  for (let number = 0; number < count; number++) {
+    keys.push(prefix + number);
+  }
+  return keys;
+}
+
+/**
+ * A grid's size in tiles (covered tiles for power; road and pipe tiles for water).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @param {string} key - its key
+ * @returns {number} tiles
+ */
+export function gridTiles(town, good, key) {
+  if (key === NO_GRID) {
+    return 0;
+  }
+  const number = Number(key.slice(1));
+  if (good === 'power') {
+    return gridMap(town).tiles[number] || 0;
+  }
+  return waterNetworkMap(town).tiles[number] || 0;
+}
+
+// --- transformers
 
 /**
  * The town's transformers standing (a list kept until a node comes or goes: core/town-index.js).
@@ -204,12 +206,12 @@ export function transformers(town) {
 }
 
 /**
- * What one transformer brings in a day: its tier's capacity, × the share of its operators at work if it needs any; 0
- * if it has no route to the road out.
+ * What one transformer can bring in (or let out) an hour: its tier's kW, × the share of its operators at work if it
+ * needs any; 0 if it has no route to the road out.
  *
  * @param {Town} town - the simulation state
  * @param {object} transformer - a transformer node
- * @returns {number} power units a day
+ * @returns {number} power units an hour (kW)
  */
 export function transformerCapacity(town, transformer) {
   const gateway = town.gateways[0];
@@ -239,11 +241,11 @@ export function transformersOn(town, key) {
 }
 
 /**
- * What the transformers bring in a day: on one power grid, or all of the town's without a key.
+ * What the transformers can bring in an hour: on one power grid, or all of the town's without a key.
  *
  * @param {Town} town - the simulation state
  * @param {string} [key] - a power grid's key
- * @returns {number} power units a day
+ * @returns {number} kW
  */
 export function gridCapacity(town, key) {
   let total = 0;
@@ -254,44 +256,8 @@ export function gridCapacity(town, key) {
 }
 
 /**
- * The transformers' allowance left today on a power grid, for imports and exports together (all the town's without a
- * key).
- *
- * @param {Town} town - the simulation state
- * @param {string} [key] - a power grid's key
- * @returns {number} whole power units
- */
-export function gridRoomToday(town, key) {
-  let room = 0;
-  for (const transformer of transformersOn(town, key)) {
-    room += Math.max(0, transformerCapacity(town, transformer) - (transformer.usedToday || 0));
-  }
-  return Math.max(0, Math.floor(room + 1e-9));
-}
-
-/**
- * Notes power that went through a grid's transformers (in or out), each taking what it has room for in turn.
- *
- * @param {Town} town - the simulation state
- * @param {string} key - the power grid's key
- * @param {number} units - units imported or exported
- * @returns {void}
- */
-export function useGrid(town, key, units) {
-  gridOf(town).usedToday += units;
-  let left = units;
-  for (const transformer of transformersOn(town, key)) {
-    if (left <= 0) break;
-    const room = Math.max(0, transformerCapacity(town, transformer) - (transformer.usedToday || 0));
-    const taken = Math.min(room, left);
-    transformer.usedToday = (transformer.usedToday || 0) + taken;
-    left -= taken;
-  }
-}
-
-/**
  * Whether what a line makes can go in and out of town: water never can, power only through a transformer on its own
- * grid (grid.js), anything else through a gateway.
+ * grid, anything else through a gateway.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} seller - the line
@@ -308,34 +274,48 @@ export function tradesOutside(town, seller) {
   return gridCapacity(town, gridKeyOf(town, good, seller.id)) > 0;
 }
 
-/**
- * What a plant could make in a day: its output a day (its averages), or its full output in its first day (its crew is
- * on its way).
- *
- * @param {ProductionLine} line - a line making power or water
- * @returns {number} units a day
- */
-export function plantADay(line) {
-  if ((line.business.days || 0) < checkInsPerDay()) {
-    return Math.max(line.profile.maxOutput, line.capEMA || 0, line.capT || 0);
-  }
-  return Math.max(line.capEMA || 0, line.capT || 0);
-}
+// --- supply
 
 /**
- * What a grid could supply of a utility in a day: its plants' output and, for power, its transformers' (the whole
- * town's without a key).
+ * The plants making a utility on a grid (open lines; all of them without a key).
  *
  * @param {Town} town - the simulation state
  * @param {string} good - 'power' or 'water'
  * @param {string} [key] - the grid's key
- * @returns {number} units a day
+ * @returns {Array<ProductionLine>} the lines
  */
-export function supplyADay(town, good, key) {
+export function plantsOn(town, good, key) {
+  const lines = linesMaking(town, good).filter(line => line.business.open);
+  if (key === undefined) {
+    return lines;
+  }
+  return lines.filter(line => gridKeyOf(town, good, line.business.id) === key);
+}
+
+/**
+ * What a plant can offer its grid in an hour: its day's capacity (its staff's work, at most its output cap) ÷ 24,
+ * round the clock (stage 3i: its staff set how much, not when).
+ *
+ * @param {ProductionLine} line - a line making power or water
+ * @returns {number} units an hour
+ */
+export function plantPerHour(line) {
+  return (line.capDay || 0) / 24;
+}
+
+/**
+ * What a grid can supply an hour now: its plants' offers and, for power, its transformers' kW (the whole town's
+ * without a key). A water works' offer counts in full here, whatever its power.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @param {string} [key] - the grid's key
+ * @returns {number} units an hour
+ */
+export function supplyPerHour(town, good, key) {
   let total = 0;
-  for (const line of linesMaking(town, good)) {
-    if (key !== undefined && gridKeyOf(town, good, line.business.id) !== key) continue;
-    total += plantADay(line);
+  for (const line of plantsOn(town, good, key)) {
+    total += plantPerHour(line);
   }
   if (good === 'power') {
     total += gridCapacity(town, key);
@@ -344,13 +324,372 @@ export function supplyADay(town, good, key) {
 }
 
 /**
- * An empty day's count of asks for one utility.
+ * Whether a grid has any supply standing: an open plant (staffed or on its way to being) or, for power, a transformer
+ * able to bring power in.
  *
- * @returns {{asked: number, refused: number, local: number, imported: number, ranOut: number, cantPay: number,
- *   cost: number}} the count
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @param {string} key - the grid's key
+ * @returns {boolean} true if it has
+ */
+export function hasSupply(town, good, key) {
+  if (key === NO_GRID) {
+    return false;
+  }
+  if (plantsOn(town, good, key).length) {
+    return true;
+  }
+  return good === 'power' && gridCapacity(town, key) > 0;
+}
+
+/**
+ * Whether the town has any supply of a utility anywhere (a plant, or for power a transformer).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @returns {boolean} true if it has
+ */
+export function townHasSupply(town, good) {
+  if (plantsOn(town, good).length) {
+    return true;
+  }
+  return good === 'power' && transformers(town).length > 0;
+}
+
+// --- the home profile
+
+/**
+ * The home profile's weights (settings.jsonc utilities.homeProfile), each as a share of the day: they add up to 1.
+ *
+ * @returns {Array<number>} 24 shares, from midnight
+ */
+export function homeProfileShares() {
+  const weights = SETTINGS.utilities.homeProfile;
+  let total = 0;
+  for (const weight of weights) {
+    total += weight;
+  }
+  return weights.map(weight => weight / total);
+}
+
+/**
+ * The share of a home's day of power or water it draws in a flow step: the home profile over the step's street hours
+ * (a step of two hours takes two hours' shares; a part hour its part).
+ *
+ * @param {number} step - a flow step (time.js flowStepOf)
+ * @returns {number} the share, from 0 to 1
+ */
+export function homeShareOfStep(step) {
+  const shares = homeProfileShares();
+  const length = flowMinutes() / 60;
+  const start = (step * length) % 24;
+  let share = 0;
+  for (let hour = 0; hour < 24; hour++) {
+    const overlap = Math.max(0, Math.min(start + length, hour + 1) - Math.max(start, hour));
+    share += shares[hour] * overlap;
+  }
+  return share;
+}
+
+// --- the record
+
+/**
+ * A grid's figures in one flow of the record, or zeros when it had none.
+ *
+ * @param {object} hour - an entry of town.grid.hours
+ * @param {string} good - 'power' or 'water'
+ * @param {string} key - the grid's key
+ * @returns {{asked: number, homes: number, got: number, supply: number, price: (number|null), s: number,
+ *   imported: number, exported: number}} the figures
+ */
+export function hourFigures(hour, good, key) {
+  const figures = hour && hour[good] && hour[good][key];
+  if (figures) {
+    return figures;
+  }
+  return { asked: 0, homes: 0, got: 0, supply: 0, price: null, s: 0, imported: 0, exported: 0 };
+}
+
+/**
+ * A grid's figures in each flow of its record (town.grid.hours, oldest first), with each flow's step.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @param {string} key - the grid's key
+ * @returns {Array<object>} {step, asked, homes, got, supply, price, s, imported, exported}, oldest first
+ */
+export function gridHours(town, good, key) {
+  return gridOf(town).hours.map(hour => ({ step: hour.step, ...hourFigures(hour, good, key) }));
+}
+
+/**
+ * A grid's figures in the latest flow, or null before the first (or when the grid didn't exist then).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @param {string} key - the grid's key
+ * @returns {object|null} the figures (hourFigures), with the step
+ */
+export function lastHourOf(town, good, key) {
+  const hours = gridOf(town).hours;
+  if (!hours.length) {
+    return null;
+  }
+  const hour = hours[hours.length - 1];
+  if (!hour[good] || !hour[good][key]) {
+    return null;
+  }
+  return { step: hour.step, ...hour[good][key] };
+}
+
+/**
+ * How many street hours a flow covers.
+ *
+ * @returns {number} hours
+ */
+export function flowHours() {
+  return flowMinutes() / 60;
+}
+
+/**
+ * What a grid was asked for and delivered over its record, a day: its totals scaled to 24 hours (the record covers
+ * time.flowsKept flows, fewer while the town is young).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @param {string} key - the grid's key
+ * @returns {{asked: number, got: number, hours: number}} units a day, and the street hours the record covers
+ */
+export function gridDay(town, good, key) {
+  const hours = gridOf(town).hours;
+  let asked = 0;
+  let got = 0;
+  for (const hour of hours) {
+    const figures = hourFigures(hour, good, key);
+    asked += figures.asked;
+    got += figures.got;
+  }
+  const covered = hours.length * flowHours();
+  if (covered <= 0) {
+    return { asked: 0, got: 0, hours: 0 };
+  }
+  return { asked: asked * 24 / covered, got: got * 24 / covered, hours: covered };
+}
+
+/**
+ * What the whole town asks for of a utility a day: every grid's record (gridDay) added up; before the first flow, what
+ * its households' homes use a day (a starting town's first guess).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @returns {number} units a day
+ */
+export function townDemandADay(town, good) {
+  const grid = gridOf(town);
+  if (!grid.hours.length) {
+    let total = 0;
+    for (const household of households(town)) {
+      const home = town.byId[household.home];
+      if (!home) continue;
+      const amounts = homeNeedAmounts(home, unitOf(town, household));
+      for (const need of NEEDS) {
+        if (need.buying === 'utility' && need.goods[0] === good) {
+          total += amounts[need.key] || 0;
+        }
+      }
+    }
+    return total;
+  }
+  let asked = 0;
+  for (const hour of grid.hours) {
+    for (const key in hour[good] || {}) {
+      asked += hour[good][key].asked;
+    }
+  }
+  return asked * 24 / (grid.hours.length * flowHours());
+}
+
+/**
+ * The share of what the town asked for of a utility over the last day that it got (every grid together), or null
+ * when nothing was asked.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @returns {number|null} from 0 to 1
+ */
+export function townSatisfaction(town, good) {
+  let asked = 0;
+  let got = 0;
+  for (const hour of gridOf(town).hours) {
+    for (const key in hour[good] || {}) {
+      asked += hour[good][key].asked;
+      got += hour[good][key].got;
+    }
+  }
+  if (!(asked > 0)) {
+    return null;
+  }
+  return Math.min(1, got / asked);
+}
+
+/**
+ * A grid's satisfaction now: its latest flow's (the same for every building on it); for a grid not yet solved, 1 if it
+ * has supply and 0 if not. Null when the layout has changed since the latest flow (keys may have been renumbered),
+ * so a read never changes the town.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @param {string} id - a building's or agent's id
+ * @returns {number|null} from 0 to 1, or null
+ */
+export function currentShare(town, good, id) {
+  const grid = gridOf(town);
+  if (grid.hours.length && grid.hours[grid.hours.length - 1].version !== keysVersion(town)) {
+    return null;
+  }
+  const key = gridKeyOf(town, good, id);
+  const last = lastHourOf(town, good, key);
+  if (last) {
+    return last.s;
+  }
+  return hasSupply(town, good, key) ? 1 : 0;
+}
+
+/**
+ * How many of a grid's latest flows running it went short (satisfaction under status.okShare), counting back from the
+ * latest.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @param {string} key - the grid's key
+ * @returns {number} flows
+ */
+export function shortHoursRunning(town, good, key) {
+  const hours = gridOf(town).hours;
+  let count = 0;
+  for (let index = hours.length - 1; index >= 0; index--) {
+    const figures = hours[index][good] && hours[index][good][key];
+    if (!figures || !(figures.asked > 0) || figures.s >= SETTINGS.status.okShare) {
+      break;
+    }
+    count++;
+  }
+  return count;
+}
+
+// --- prices
+
+/**
+ * The cheapest offer on a grid now: its plants' prices and, for power, the import price if a transformer is on it;
+ * null with no supply.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @param {string} key - the grid's key
+ * @returns {number|null} $ a unit
+ */
+function cheapestOfferOn(town, good, key) {
+  let cheapest = null;
+  for (const line of plantsOn(town, good, key)) {
+    if (line.price > 0 && (cheapest === null || line.price < cheapest)) {
+      cheapest = line.price;
+    }
+  }
+  if (good === 'power' && gridCapacity(town, key) > 0) {
+    const imported = importPrice(town, good);
+    if (imported !== null && (cheapest === null || imported < cheapest)) {
+      cheapest = imported;
+    }
+  }
+  return cheapest;
+}
+
+/**
+ * The price a unit of a utility costs on a grid, for paying ahead and for planning (a home's bills, a business's unit
+ * cost): the latest flow's average price on it; on a grid not solved yet (or that bought nothing), its cheapest offer;
+ * with no supply at all, utilities.priceWithNoSupply.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @param {string} key - the grid's key
+ * @returns {number} $ a unit
+ */
+export function gridPrice(town, good, key) {
+  const last = lastHourOf(town, good, key);
+  if (last && last.price !== null && last.price > 0) {
+    return last.price;
+  }
+  const cheapest = cheapestOfferOn(town, good, key);
+  if (cheapest !== null) {
+    return cheapest;
+  }
+  return SETTINGS.utilities.priceWithNoSupply[good];
+}
+
+/**
+ * The price a unit of a utility costs at a place (its grid's: gridPrice).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @param {string} id - a building's or agent's id
+ * @returns {number} $ a unit
+ */
+export function placePrice(town, good, id) {
+  return gridPrice(town, good, gridKeyOf(town, good, id));
+}
+
+/**
+ * A utility's price for the town as a whole, for estimates with no place yet (a would-be business): the latest flow's
+ * average price over every grid that bought any, weighted by what each delivered; otherwise the cheapest offer
+ * anywhere; with no supply at all, utilities.priceWithNoSupply.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @returns {number} $ a unit
+ */
+export function townUtilityPrice(town, good) {
+  const hours = gridOf(town).hours;
+  if (hours.length) {
+    const latest = hours[hours.length - 1][good] || {};
+    let cost = 0;
+    let got = 0;
+    for (const key in latest) {
+      if (latest[key].got > 0 && latest[key].price !== null) {
+        cost += latest[key].got * latest[key].price;
+        got += latest[key].got;
+      }
+    }
+    if (got > 0) {
+      return cost / got;
+    }
+  }
+  let cheapest = null;
+  for (const line of plantsOn(town, good)) {
+    if (line.price > 0 && (cheapest === null || line.price < cheapest)) {
+      cheapest = line.price;
+    }
+  }
+  if (good === 'power' && transformers(town).length) {
+    const imported = importPrice(town, good);
+    if (imported !== null && (cheapest === null || imported < cheapest)) {
+      cheapest = imported;
+    }
+  }
+  if (cheapest !== null) {
+    return cheapest;
+  }
+  return SETTINGS.utilities.priceWithNoSupply[good];
+}
+
+// --- each home's and business's count of what it asked for and got
+
+/**
+ * An empty day's count of a building's (or household's) asks for one utility.
+ *
+ * @returns {{asked: number, got: number, short: number, cantPay: number, cost: number}} the count
  */
 function emptyTally() {
-  return { asked: 0, refused: 0, local: 0, imported: 0, ranOut: 0, cantPay: 0, cost: 0 };
+  return { asked: 0, got: 0, short: 0, cantPay: 0, cost: 0 };
 }
 
 /**
@@ -369,17 +708,19 @@ function holderOf(town, id) {
 }
 
 /**
- * A home's or business's count of its asks for a utility today (made if it has none).
+ * Adds to a home's or business's count of a utility today (node.gridTally[good].today; made if it has none): units it
+ * asked for, got, went short of because its grid was short, couldn't pay for, and what it paid.
  *
  * @param {Town} town - the simulation state
  * @param {string} id - the asker's id (a household, a business, or a line for its business)
  * @param {string} good - 'power' or 'water'
- * @returns {object|null} today's count, or null if there's no such node
+ * @param {{asked: number, got: number, short: number, cantPay: number, cost: number}} counts - what to add
+ * @returns {void}
  */
-function tallyToday(town, id, good) {
+export function countUse(town, id, good, counts) {
   const node = holderOf(town, id);
   if (!node) {
-    return null;
+    return;
   }
   if (!node.gridTally) {
     node.gridTally = {};
@@ -387,44 +728,20 @@ function tallyToday(town, id, good) {
   if (!node.gridTally[good]) {
     node.gridTally[good] = { today: emptyTally(), yesterday: emptyTally() };
   }
-  return node.gridTally[good].today;
-}
-
-/**
- * Counts what a purchase of a utility came to (production.js buyService): units from local plants and from outside,
- * units a household couldn't pay for, the rest of what it wanted as ran out, and what it paid.
- *
- * @param {Town} town - the simulation state
- * @param {string} buyerId - the buyer (a household or a line)
- * @param {string} good - 'power' or 'water'
- * @param {{wanted: number, local: number, imported: number, cantPay: number, cost: number}} result - the purchase
- * @returns {void}
- */
-export function countPurchase(town, buyerId, good, result) {
-  const tally = tallyToday(town, buyerId, good);
-  if (!tally) {
-    return;
+  const today = node.gridTally[good].today;
+  for (const field in counts) {
+    today[field] += counts[field];
   }
-  tally.local += result.local;
-  tally.imported += result.imported;
-  tally.cantPay += result.cantPay;
-  tally.cost += result.cost;
-  const ranOut = Math.max(0, result.wanted - result.local - result.imported - result.cantPay);
-  tally.ranOut += ranOut;
-  // whether its latest purchase ran out (stage 3h: "power short" clears once its grid can serve it again)
-  holderOf(town, buyerId).gridTally[good].lastRanOut = ranOut > 1e-9;
-  countStep(town, good, buyerId, result.local + result.imported, ranOut);
 }
 
 /**
  * The start of a day on the grid (round.js, at the day's first check-in): each home's and business's counts become
- * yesterday's, the transformers' allowances start again, and the shares are worked out.
+ * yesterday's, and what the till is left with goes to or from the town fund (grid-till.js does the sweep).
  *
  * @param {Town} town - the simulation state
  * @returns {void}
  */
-export function startGridDay(town) {
-  const grid = gridOf(town);
+export function rollGridTallies(town) {
   for (const node of town.nodes) {
     if (!node.gridTally) continue;
     for (const good in node.gridTally) {
@@ -432,125 +749,64 @@ export function startGridDay(town) {
       node.gridTally[good].today = emptyTally();
     }
   }
-  grid.usedToday = 0;
-  for (const transformer of transformers(town)) {
-    transformer.usedToday = 0;
-  }
-  refreshGridShare(town);
 }
 
+// --- the news when a grid loses its supply
+
 /**
- * Works out each grid's share of power and water from its supply now and its homes' and businesses' asks in the last
- * day (the larger of yesterday's and today's so far): at every check-in, and at once when the layout changes or a
- * transformer or pylon is built or taken down, so new supply helps straight away. Also keeps the town-wide share and
- * asks, for a quick look.
+ * The news when a grid loses its supply (a split, or its last plant or transformer gone): the homes and open businesses
+ * now on a grid with no supply that were on a supplied grid the last time this was checked, one line for each such
+ * grid, for power and for water. Keeps who is on a supplied grid now, for next time. Called at each check-in and when
+ * a draft is built.
  *
  * @param {Town} town - the simulation state
  * @returns {void}
  */
-export function refreshGridShare(town) {
+export function checkGridSupply(town) {
   const grid = gridOf(town);
-  const asked = {};
-  // the homes and open businesses on each power grid, for the news when one loses its supply
-  const onGrid = {};
-  for (const good of UTILITIES) {
-    asked[good] = { yesterday: {}, today: {} };
+  if (!grid.supplied || Array.isArray(grid.supplied)) {
+    grid.supplied = { power: null, water: null };
   }
-  for (const node of town.nodes) {
-    if (node.gone) continue;
-    const standing = node.lot && (node.kind === 'residence' || (node.kind === 'firm' && node.open));
-    if (standing) {
-      const key = gridKeyOf(town, 'power', node.id);
+  for (const good of UTILITIES) {
+    const onGrid = {};
+    for (const node of town.nodes) {
+      if (node.gone || !node.lot) continue;
+      if (node.kind !== 'residence' && !(node.kind === 'firm' && node.open)) continue;
+      const key = gridKeyOf(town, good, node.id);
       if (!onGrid[key]) {
         onGrid[key] = [];
       }
       onGrid[key].push(node);
     }
-    if (!node.gridTally) continue;
-    for (const good of UTILITIES) {
-      const tally = node.gridTally[good];
-      if (!tally) continue;
-      const key = gridKeyOf(town, good, node.id);
-      asked[good].yesterday[key] = (asked[good].yesterday[key] || 0) + tally.yesterday.asked;
-      asked[good].today[key] = (asked[good].today[key] || 0) + tally.today.asked;
-    }
-  }
-  for (const good of UTILITIES) {
-    const supply = {};
-    for (const line of linesMaking(town, good)) {
-      const key = gridKeyOf(town, good, line.business.id);
-      supply[key] = (supply[key] || 0) + plantADay(line);
-    }
-    if (good === 'power') {
-      for (const transformer of transformers(town)) {
-        const key = gridKeyOf(town, good, transformer.id);
-        supply[key] = (supply[key] || 0) + transformerCapacity(town, transformer);
+    const before = new Set(grid.supplied[good] || []);
+    const now = [];
+    for (const key in onGrid) {
+      if (hasSupply(town, good, key)) {
+        for (const node of onGrid[key]) {
+          now.push(node.id);
+        }
+        continue;
+      }
+      if (grid.supplied[good] === null || key === NO_GRID) {
+        continue;
+      }
+      const lost = onGrid[key].filter(node => before.has(node.id));
+      if (lost.length) {
+        let verb = 'are';
+        if (onGrid[key].length === 1) {
+          verb = 'is';
+        }
+        const what = good === 'power' ? 'power' : 'water';
+        let fix = 'Lay pylons to a powered grid, or build a transformer.';
+        if (good === 'water') {
+          fix = 'Lay a road or pipes to a network with a water works, or build a town water works.';
+        }
+        log(town, `${gridName(good, key)} lost its ${what}: ${buildingCountWords(onGrid[key])} ${verb} cut off ` +
+          `from supply. ${fix}`, 'bad');
       }
     }
-    const keys = new Set([...Object.keys(supply), ...Object.keys(asked[good].yesterday), ...Object.keys(asked[good].today)]);
-    const shares = {};
-    let totalSupply = 0;
-    let totalAsked = 0;
-    let totalYesterday = 0;
-    let totalToday = 0;
-    for (const key of keys) {
-      const supplied = supply[key] || 0;
-      const wanted = Math.max(asked[good].yesterday[key] || 0, asked[good].today[key] || 0);
-      shares[key] = shareOf(supplied, wanted);
-      totalSupply += supplied;
-      totalAsked += wanted;
-      totalYesterday += asked[good].yesterday[key] || 0;
-      totalToday += asked[good].today[key] || 0;
-    }
-    // a place on no grid gets nothing
-    shares[NO_GRID] = 0;
-    grid.shares[good] = shares;
-    grid.share[good] = shareOf(totalSupply, totalAsked);
-    grid.askedYesterday[good] = totalYesterday;
-    grid.askedToday[good] = totalToday;
-    if (good === 'power') {
-      noteSupplyLost(town, onGrid, supply);
-    }
+    grid.supplied[good] = now;
   }
-  grid.sharesVersion = town.map ? (town.map.layoutVersion || 0) : 0;
-}
-
-/**
- * The news when a power grid loses its supply (a split, or its last plant or transformer gone or unable to supply):
- * the homes and open businesses now on a grid with no supply that were on a supplied grid the last time the shares
- * were worked out, one line for each such grid. Keeps who is on a supplied grid now, for next time.
- *
- * @param {Town} town - the simulation state
- * @param {Object<string, Array<object>>} onGrid - the homes and open businesses on each power grid, by its key
- * @param {Object<string, number>} supply - what each power grid could supply in a day, by its key
- * @returns {void}
- */
-function noteSupplyLost(town, onGrid, supply) {
-  const grid = gridOf(town);
-  const before = new Set(grid.supplied || []);
-  const now = [];
-  for (const key in onGrid) {
-    const supplied = key !== NO_GRID && (supply[key] || 0) > 0;
-    if (supplied) {
-      for (const node of onGrid[key]) {
-        now.push(node.id);
-      }
-      continue;
-    }
-    if (grid.supplied === null || key === NO_GRID) {
-      continue;
-    }
-    const lost = onGrid[key].filter(node => before.has(node.id));
-    if (lost.length) {
-      let verb = 'are';
-      if (onGrid[key].length === 1) {
-        verb = 'is';
-      }
-      log(town, `Grid ${Number(key.slice(1)) + 1} lost its power: ${buildingCountWords(onGrid[key])} ${verb} cut off ` +
-        'from supply. Lay pylons to a powered grid, or build a transformer.', 'bad');
-    }
-  }
-  grid.supplied = now;
 }
 
 /**
@@ -583,200 +839,82 @@ export function buildingCountWords(nodes) {
   return parts.join(' and ');
 }
 
-/**
- * A share from supply and asks: supply ÷ asked, at most 1; with nothing asked, 1 if there's any supply and 0 if not.
- *
- * @param {number} supplied - units a day
- * @param {number} wanted - units asked for in a day
- * @returns {number} from 0 to 1
- */
-function shareOf(supplied, wanted) {
-  if (wanted > 0) {
-    return Math.min(1, supplied / wanted);
-  }
-  return supplied > 0 ? 1 : 0;
-}
+// --- the page's figures
 
 /**
- * A place's share of a utility now: its grid's (worked out again first if the map's layout changed since). A grid
- * nobody has asked on yet and with supply gets 1; one with no supply 0.
+ * Each grid's figures, for the page (the Power and Water overlays and the cards): one entry per power grid and per
+ * water network that has any building, plus any grid with supply. For each: its key, utility, name and size in tiles;
+ * its buildings, plants and transformers; what it can supply an hour now (supplyPerHour) and the most (every plant at
+ * its output cap, every transformer at its tier); its SOURCES, cheapest first (the offer stack: each plant's and
+ * transformer's id, name, crew and the jobs it wants, crew cap, offer an hour now and at most, price, what it supplied
+ * in the latest flow, and for a water works its power grid's satisfaction); its latest flow (lastHour) and its record
+ * (hours); today's and yesterday's counts of its homes' and businesses' asks added up; and its price now (gridPrice).
  *
  * @param {Town} town - the simulation state
- * @param {string} good - 'power' or 'water'
- * @param {string} id - a building's or agent's id
- * @returns {number} from 0 to 1
- */
-export function shareAt(town, good, id) {
-  const grid = gridOf(town);
-  const version = town.map ? (town.map.layoutVersion || 0) : 0;
-  if (grid.sharesVersion !== version) {
-    refreshGridShare(town);
-  }
-  const key = gridKeyOf(town, good, id);
-  const share = grid.shares[good][key];
-  if (share === undefined) {
-    return supplyADay(town, good, key) > 0 ? 1 : 0;
-  }
-  return share;
-}
-
-/**
- * A place's grid's share of a utility as last worked out, without working it out again (for the page: a read never
- * changes the town); null when the map's layout has changed since and the shares are out of date.
- *
- * @param {Town} town - the simulation state
- * @param {string} good - 'power' or 'water'
- * @param {string} id - a building's or agent's id
- * @returns {number|null} from 0 to 1, or null
- */
-export function currentShare(town, good, id) {
-  const grid = gridOf(town);
-  const version = town.map ? (town.map.layoutVersion || 0) : 0;
-  if (grid.sharesVersion !== version) {
-    return null;
-  }
-  const key = gridKeyOf(town, good, id);
-  const share = grid.shares[good][key];
-  if (share === undefined) {
-    return supplyADay(town, good, key) > 0 ? 1 : 0;
-  }
-  return share;
-}
-
-/**
- * A home or business asks for a utility: the ask is counted, and it gets its turn with its grid's share as the chance
- * (always when the share is 1, never when it is 0).
- *
- * @param {Town} town - the simulation state
- * @param {string} good - 'power' or 'water'
- * @param {number} units - the units it asks for
- * @param {string} askerId - who asks: a household or a business
- * @returns {boolean} true if it gets its turn now
- */
-export function askGrid(town, good, units, askerId) {
-  if (!town.utilityAskedThisRound) {
-    town.utilityAskedThisRound = {};
-  }
-  town.utilityAskedThisRound[good] = (town.utilityAskedThisRound[good] || 0) + units;
-  const tally = tallyToday(town, askerId, good);
-  if (tally) {
-    tally.asked += units;
-  }
-  const share = shareAt(town, good, askerId);
-  let granted = town.rng() < share;
-  if (share >= 1) {
-    granted = true;
-  } else if (share <= 0) {
-    granted = false;
-  }
-  if (!granted) {
-    if (tally) {
-      tally.refused += units;
-    }
-    countStep(town, good, askerId, 0, units);
-    turnedAwayLocally(town, good, units, gridKeyOf(town, good, askerId));
-  }
-  return granted;
-}
-
-/**
- * A request the grid turned down counts as customers turned away at the plants of that utility on the same grid (the
- * cheapest first), so a plant that can't keep up sees the demand it isn't meeting: it raises its price and hires, and
- * the town wants another (stage 3c). With no plant, the town's use (svcDemand, from what's asked) shows the need.
- *
- * @param {Town} town - the simulation state
- * @param {string} good - 'power' or 'water'
- * @param {number} units - the units asked for and not given
- * @param {string} key - the asker's grid
- * @returns {void}
- */
-function turnedAwayLocally(town, good, units, key) {
-  const local = linesMaking(town, good).filter(line => gridKeyOf(town, good, line.business.id) === key);
-  if (!local.length) {
-    return;
-  }
-  let cheapest = local[0];
-  for (const line of local) {
-    if (line.price < cheapest.price) {
-      cheapest = line;
-    }
-  }
-  cheapest.unmetT = (cheapest.unmetT || 0) + units;
-}
-
-/**
- * Each grid's figures, for the page (the Power overlay and the cards): one entry per power grid that has any building,
- * plus the water network. For each: its key and size in tiles; its buildings, plants and transformers; the most it can
- * supply in a day (plants at full output + transformers' capacity) and what it can supply now; for each plant and
- * transformer, why it supplies what it does (plantRows: crew, the jobs it wants filled, crew cap, output a day, the
- * most a day, price, sold today, whether it went without power or water); its share; today's and yesterday's counts
- * of asks added up (asked, refused, local, imported, ranOut, cantPay, cost); and unit costs (the cheapest local price,
- * the import price for power, the average paid yesterday).
- *
- * @param {Town} town - the simulation state
- * @returns {Array<object>} the grids, power grids in number order then water
+ * @returns {Array<object>} the grids, power grids in number order, then water networks
  */
 export function gridReport(town) {
-  const map = gridMap(town);
-  const grid = gridOf(town);
   const entries = {};
   /**
-   * The entry for a grid key (made if new).
+   * The entry for a grid (made if new).
    *
-   * @param {string} key - the grid's key
    * @param {string} good - 'power' or 'water'
+   * @param {string} key - the grid's key
    * @returns {object} the entry
    */
-  function entryFor(key, good) {
-    if (!entries[key]) {
-      let tiles = 0;
-      if (good === 'power' && key !== NO_GRID) {
-        tiles = map.tiles[Number(key.slice(1))] || 0;
-      }
-      entries[key] = {
-        key, good, tiles, buildings: [], plants: [], transformers: [], plantRows: [], mostADay: 0, supplyADay: 0,
-        share: grid.shares[good][key] ?? 0, today: emptyTally(), yesterday: emptyTally(), cheapestLocal: null,
-        importPrice: good === 'power' ? importPrice(town, good) : null, averagePaid: null,
+  function entryFor(good, key) {
+    const id = good + '|' + key;
+    if (!entries[id]) {
+      entries[id] = {
+        key, good, name: gridName(good, key), number: gridNumber(key), tiles: gridTiles(town, good, key),
+        buildings: [], plants: [], transformers: [], sources: [], perHour: 0, mostPerHour: 0,
+        today: emptyTally(), yesterday: emptyTally(), lastHour: lastHourOf(town, good, key),
+        hours: gridHours(town, good, key), price: gridPrice(town, good, key),
+        importPrice: good === 'power' ? importPrice(town, good) : null,
       };
     }
-    return entries[key];
+    return entries[id];
   }
   for (const node of town.nodes) {
     if (node.gone || !node.lot) continue;
-    entryFor(gridKeyOf(town, 'power', node.id), 'power').buildings.push(node.id);
+    for (const good of UTILITIES) {
+      entryFor(good, gridKeyOf(town, good, node.id)).buildings.push(node.id);
+    }
   }
   for (const good of UTILITIES) {
-    for (const line of linesMaking(town, good)) {
-      const entry = entryFor(gridKeyOf(town, good, line.business.id), good);
+    for (const line of plantsOn(town, good)) {
+      const entry = entryFor(good, gridKeyOf(town, good, line.business.id));
       entry.plants.push(line.id);
-      entry.mostADay += line.profile.maxOutput;
-      entry.supplyADay += plantADay(line);
-      entry.plantRows.push({
-        id: line.business.id, name: line.business.name, crew: staffCount(town, line), wanted: line.wanted || 0,
-        maxCrew: line.profile.maxCrew,
-        aDay: plantADay(line), mostADay: line.profile.maxOutput, price: line.price, soldToday: line.servedToday || 0,
-        wentWithout: line.gridShort || null,
-      });
-      if (entry.cheapestLocal === null || line.price < entry.cheapestLocal) {
-        entry.cheapestLocal = line.price;
+      entry.perHour += plantPerHour(line);
+      entry.mostPerHour += line.profile.maxOutput / 24;
+      let powerShare = null;
+      if (good === 'water') {
+        powerShare = currentShare(town, 'power', line.business.id);
       }
+      entry.sources.push({
+        id: line.business.id, lineId: line.id, name: line.business.name, kind: 'plant', crew: staffCount(town, line),
+        wanted: line.wanted || 0, maxCrew: line.profile.maxCrew, perHour: plantPerHour(line),
+        mostPerHour: line.profile.maxOutput / 24, price: line.price, lastSupplied: line.lastHourSupplied || 0,
+        lastExported: line.lastHourExported || 0, powerShare,
+      });
     }
   }
   for (const transformer of transformers(town)) {
-    const entry = entryFor(gridKeyOf(town, 'power', transformer.id), 'power');
+    const entry = entryFor('power', gridKeyOf(town, 'power', transformer.id));
     entry.transformers.push(transformer.id);
-    entry.mostADay += transformer.capacity;
-    entry.supplyADay += transformerCapacity(town, transformer);
+    entry.perHour += transformerCapacity(town, transformer);
+    entry.mostPerHour += transformer.capacity;
     let crew = 0;
     let wanted = 0;
     if (transformer.lines.length) {
       crew = staffCount(town, transformer.lines[0]);
       wanted = transformer.lines[0].wanted || 0;
     }
-    entry.plantRows.push({
-      id: transformer.id, name: transformer.name, crew, wanted, maxCrew: transformer.jobs || 0,
-      aDay: transformerCapacity(town, transformer), mostADay: transformer.capacity, price: importPrice(town, 'power'),
-      soldToday: transformer.usedToday || 0, wentWithout: null,
+    entry.sources.push({
+      id: transformer.id, lineId: null, name: transformer.name, kind: 'transformer', crew, wanted,
+      maxCrew: transformer.jobs || 0, perHour: transformerCapacity(town, transformer), mostPerHour: transformer.capacity,
+      price: importPrice(town, 'power'), lastSupplied: transformer.lastHourImported || 0,
+      lastExported: transformer.lastHourExported || 0, powerShare: null,
     });
   }
   for (const node of town.nodes) {
@@ -784,20 +922,16 @@ export function gridReport(town) {
     for (const good of UTILITIES) {
       const tally = node.gridTally[good];
       if (!tally) continue;
-      const entry = entryFor(gridKeyOf(town, good, node.id), good);
+      const entry = entryFor(good, gridKeyOf(town, good, node.id));
       for (const field in tally.today) {
         entry.today[field] += tally.today[field];
-        entry.yesterday[field] += tally.yesterday[field];
+        entry.yesterday[field] += tally.yesterday[field] || 0;
       }
     }
   }
-  entryFor(WATER_GRID, 'water');
-  for (const key in entries) {
-    const entry = entries[key];
-    const bought = entry.yesterday.local + entry.yesterday.imported;
-    if (bought > 0) {
-      entry.averagePaid = entry.yesterday.cost / bought;
-    }
+  for (const id in entries) {
+    entries[id].sources.sort((a, b) => a.price - b.price || (a.id < b.id ? -1 : 1));
+    entries[id].noSupply = !hasSupply(town, entries[id].good, entries[id].key);
   }
   return Object.values(entries).sort(function (a, b) {
     if (a.good !== b.good) {
@@ -806,9 +940,11 @@ export function gridReport(town) {
     if (a.key === NO_GRID || b.key === NO_GRID) {
       return a.key === NO_GRID ? 1 : -1;
     }
-    return Number(a.key.slice(1) || 0) - Number(b.key.slice(1) || 0);
+    return Number(a.key.slice(1)) - Number(b.key.slice(1));
   });
 }
+
+// --- transformers built and taken down
 
 /**
  * The transformers at the town's review: the fund pays each one's upkeep (its tier's, a check-in's share of a day) to
@@ -831,7 +967,7 @@ export function reviewTransformers(town) {
  * (the file's tiers in turn; the last is repeated).
  *
  * @param {number} built - how many transformers the town has built before
- * @returns {{cost: number, capacity: number, jobs: number, upkeep: number}} the tier
+ * @returns {{cost: number, capacity: number, jobs: number, upkeep: number}} the tier (capacity in kW)
  */
 export function transformerTier(built) {
   const tiers = CIVIC_TYPES.transformer.tiers;
@@ -840,8 +976,8 @@ export function transformerTier(built) {
 
 /**
  * Builds a transformer with its top-left tile at a position (build.js, when a draft is committed; town.js for a
- * starting town's): the town's next tier (its capacity, jobs and upkeep), owned by the town, with a line of operator
- * jobs if its tier needs them (their wage from its file, paid from its till and covered by the town fund).
+ * starting town's): the town's next tier (its kW, jobs and upkeep), owned by the town, with a line of operator jobs if
+ * its tier needs them (their wage from its file, paid from its till and covered by the town fund).
  *
  * @param {Town} town - the simulation state
  * @param {number} x - the column of its top-left tile
@@ -856,7 +992,7 @@ export function addTransformer(town, x, y) {
   const place = graphPosition(town, x, y, file.footprint);
   const transformer = town.add({
     kind: 'civic', type: 'transformer', name: `Transformer ${gridOf(town).transformersBuilt}`, emoji: file.icon,
-    x: place.x, y: place.y, tier: built + 1, capacity: tier.capacity, jobs: tier.jobs, upkeep: tier.upkeep, usedToday: 0,
+    x: place.x, y: place.y, tier: built + 1, capacity: tier.capacity, jobs: tier.jobs, upkeep: tier.upkeep,
     owner: TOWN_FUND_ID, open: true, lines: [],
   });
   placeBuilding(town, transformer, x, y);
@@ -867,9 +1003,8 @@ export function addTransformer(town, x, y) {
       profile: { key: operators.key, label: operators.label, role: operators.role, hours: operators.hours, maxCrew: tier.jobs, maxOutput: 0 },
     });
   }
-  refreshGridShare(town);
   const staffText = tier.jobs ? `, run by ${tier.jobs} operator${tier.jobs === 1 ? '' : 's'}` : '';
-  const most = `${tier.capacity * SETTINGS.display.kWhPerPowerUnit} kWh a day`;
+  const most = `${tier.capacity * SETTINGS.display.kWhPerPowerUnit} kW`;
   decide(town, transformer, `Built: brings up to ${most} from outside${staffText}`);
   log(town, `${transformer.name} is built: up to ${most} from outside${staffText}.`, 'good');
   return transformer;
@@ -898,7 +1033,6 @@ export function removeTransformer(town, transformer, why) {
   transformer.open = false;
   transformer.gone = true;
   clearLot(town, transformer);
-  refreshGridShare(town);
   decide(town, transformer, `Demolished: ${why}`);
   log(town, `${transformer.name} is taken down: ${why}.`, 'bad');
 }

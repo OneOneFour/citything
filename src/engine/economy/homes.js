@@ -6,6 +6,7 @@
 // homes.qualityDrops) the whole building drops a quality level, so every flat in it uses less power and water and
 // rents for less. A unit's rent is its building's rent scaled by its bedrooms.
 
+import { placePrice } from './grid.js';
 import { SETTINGS, fullRepairCost, satisfaction } from '../core/config.js';
 import { NEED_BY_KEY, goodsCountedBy, hasRoomFor, homeAmounts } from './needs.js';
 import { OPTIONS_LOOKED_AT, decide, log, residentsOf, sampleOf, unitOf, unitRent, vacantUnits } from '../core/queries.js';
@@ -34,7 +35,7 @@ export function repairCost(home) {
 
 /**
  * What living in one unit of a building costs a round: its rent (if it's rented) plus the power and water it uses at
- * its quality now, at each one's price for planning (town.svcPrice).
+ * its quality now, at each one's price on the building's grid (stage 3i: grid.js placePrice).
  *
  * @param {Town} town - the simulation state
  * @param {Home} home - a home building
@@ -51,7 +52,7 @@ export function homeCostARound(town, home, unit) {
     const goods = goodsCountedBy(NEED_BY_KEY[needKey].counts);
     let cheapest = Infinity;
     for (const good of goods) {
-      const price = town.svcPrice[good];
+      const price = placePrice(town, good, home.id);
       if (price != null && price < cheapest) {
         cheapest = price;
       }

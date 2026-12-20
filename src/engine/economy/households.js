@@ -3,6 +3,7 @@
 // income is its members' wages. Decisions about a person's job are written to their household's decision log, under
 // the person's name. The household's review (household-review.js) calls these in order, once a round.
 
+import { dropHouseholdUtilities } from './grid-till.js';
 import { writePeopleRows } from './trip-table.js';
 import { formatPrice } from '../core/util.js';
 import { HOMES, SETTINGS, qualityGoodLabel, qualityLabel, satisfaction } from '../core/config.js';
@@ -98,6 +99,8 @@ export function leaveTown(town, household, why, logWhy) {
     person.job = null;
     person.gone = true;
   }
+  // its power and water load comes off its grid (what the till held for its hours to come goes to the fund: stage 3i)
+  dropHouseholdUtilities(town, household);
   household.gone = true;
   if (household.cash > 0) {
     pay(town, household.id, 'world', household.cash, 'leaves');

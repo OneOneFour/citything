@@ -190,19 +190,37 @@ export function payPylonUpkeep(town, pylons) {
 }
 
 /**
- * The town's review of its fund, at the end of each check-in: road and pylon upkeep are paid, the transformers' upkeep and
+ * The town pays the check-in's share of a day's pipe upkeep to the outside world (stage 3i): every pipe tile ×
+ * settings.jsonc water.pipeUpkeepPerDay. Called at the town's review; round.js hands over the count.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} pipes - how many pipe tiles the town has
+ * @returns {void}
+ */
+export function payPipeUpkeep(town, pipes) {
+  town.treasury.pipes = pipes;
+  const upkeep = pipes * SETTINGS.water.pipeUpkeepPerDay * dayShare();
+  if (upkeep > 0) {
+    pay(town, TOWN_FUND_ID, 'world', upkeep, 'pipe upkeep');
+  }
+}
+
+/**
+ * The town's review of its fund, at the end of each check-in: road, pylon and pipe upkeep are paid, the transformers' upkeep and
  * operators' wages (grid.js), the fund's flows fold into its
  * averages and yesterday's totals (for the treasury panel), and the news says when the fund goes below zero.
  *
  * @param {Town} town - the simulation state
  * @param {number} roadTiles - how many road tiles the town has
  * @param {number} [pylons] - how many pylons it has
+ * @param {number} [pipes] - how many pipe tiles it has
  * @returns {void}
  */
-export function reviewTreasury(town, roadTiles, pylons) {
+export function reviewTreasury(town, roadTiles, pylons, pipes) {
   const fund = townFund(town);
   payRoadUpkeep(town, roadTiles);
   payPylonUpkeep(town, pylons || 0);
+  payPipeUpkeep(town, pipes || 0);
   reviewTransformers(town);
   updateAverages(town, fund);
   if (fund.cash < 0 && town.treasury.wentBelowZeroRound === null) {

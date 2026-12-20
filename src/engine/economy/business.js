@@ -4,6 +4,7 @@
 // business as a whole closes, by a chance each round once in debt. The business's review (business-review.js) calls
 // these in order, once a round.
 
+import { considerClosingPlant, considerPlantOpening, decidePlantStaff } from './plants.js';
 import { formatPrice, percent } from '../core/util.js';
 import {
   BUSINESS_TYPES, GOODS, RECIPES, ROLES, SETTINGS, canExport, educationOf, isExporter, isUtilityGood, maxOutputOf,
@@ -28,7 +29,7 @@ import { goodsHeld, listByQuality } from './inventory.js';
 import { removeFreightRows } from './trip-table.js';
 import { wealth } from '../core/queries.js';
 import { coverFromTownFund, isTownOwned } from './town-water.js';
-import { gridCapacity, tradesOutside } from './grid.js';
+import { tradesOutside } from './grid.js';
 import { townDemand } from './production.js';
 
 // --- wages
@@ -297,6 +298,7 @@ export function setWage(town, line, staff) {
     someoneLookingForWork(town) &&
     !shortOfPowerOrWaterLately(town, line) &&
     !isTownOwned(line) &&
+    !isUtility(line) &&
     staff.length &&
     (line.days || 0) > averagingCheckIns() &&
     line.profitEMA < 0 &&
@@ -329,6 +331,14 @@ export function decideStaff(town, line) {
     return;
   }
   const staff = staffOf(town, line);
+  // a power plant or water works hires and lays off by its own rules (stage 3i: plants.js)
+  if (isUtility(line)) {
+    decidePlantStaff(town, line, staff, letLastWorkerGo);
+    if (staff.length === 0 && (line.business.age || 0) > checkInsPerDay()) {
+      line.wanted = Math.max(1, line.wanted);
+    }
+    return;
+  }
   considerShrinkingToCap(town, line, staff);
   considerHiring(town, line, staff);
   // a line with nobody wants one worker; a new business keeps its opening crew through its first day, while it comes
@@ -370,7 +380,7 @@ function considerShrinkingToCap(town, line, staff) {
 /**
  * Hiring: when labour is what limits it, it isn't losing money, and the extra output would sell: a line selling in town
  * hires only while it keeps selling out; one that can export (the outside world takes any amount) while it makes good
- * money. A utility hires ahead of demand when nearly full. And only if it could pay one more worker its wage (so a line
+ * money. (A power plant or water works hires by its own rule: plants.js.) And only if it could pay one more worker its wage (so a line
  * that pays over the odds doesn't grow on it), and the business has minCashDays of running costs in cash. A chance
  * (hiring.chancePerDay).
  *
@@ -384,8 +394,7 @@ function considerHiring(town, line, staff) {
   const labourBound = line.limitBy === 'labour';
   const busy = line.unmetEMA > SETTINGS.pricing.soldOutAbove * (line.capEMA || 1);
   const earning = line.profitEMA > hiring.profitShareOfWage * line.wage && (line.util ?? 1) > hiring.minUse;
-  const nearFull = isUtility(line) && line.servedEMA > hiring.utilityFullAbove * (line.capEMA || Infinity);
-  const wouldSellMore = busy || nearFull || (isExporter(line) && tradesOutside(town, line) && earning);
+  const wouldSellMore = busy || (isExporter(line) && tradesOutside(town, line) && earning);
   const notLosingMoney = line.profitEMA >= 0 || (busy && line.cost && line.price > line.cost.total);
   // a business the town owns hires on demand alone: the fund covers its wages (stage 3d)
   const townOwned = isTownOwned(line);
@@ -403,8 +412,6 @@ function considerHiring(town, line, staff) {
     let reason;
     if (busy) {
       reason = 'it keeps selling out';
-    } else if (nearFull) {
-      reason = `it sells ${percent(line.servedEMA / line.capEMA)} of what it can make`;
     } else {
       reason = `making $${Math.round(line.profitEMA)} a day with its staff fully used`;
     }
@@ -631,6 +638,12 @@ export function considerClosing(town, business) {
     coverFromTownFund(town, business);
     return;
   }
+  // a private power plant or water works closes by its own rule: days running at a loss, never in its first days
+  // (stage 3i: plants.js)
+  if (business.lines.every(line => isUtility(line))) {
+    considerClosingPlant(town, business);
+    return;
+  }
   if (!shouldClose(business)) {
     return;
   }
@@ -830,12 +843,17 @@ function openWhereWanted(town) {
   for (const type of SELF_OPENING_TYPES) {
     // a kind that would sell an unsold need's goods is left to openWhereNeedUnsold this round
     if (typeProducts(type).some(good => unsoldGoods.includes(good))) continue;
+    // power plants and water works open by the grid's entry rule, grid by grid (stage 3i: plants.js)
+    if (typeProducts(type).some(good => isUtilityGood(good))) {
+      considerPlantOpening(town, type);
+      continue;
+    }
     const existing = businesses(town).filter(business => business.open && business.type === type);
     openWhereSoldOut(town, type, existing);
     openMoreExporters(town, type, existing);
   }
   for (const good of SELF_OPENED_GOODS) {
-    if (unsoldGoods.includes(good)) continue;
+    if (unsoldGoods.includes(good) || isUtilityGood(good)) continue;
     openMissingKind(town, good);
   }
 }
@@ -924,7 +942,7 @@ export function qualitiesOpenNow(town, type) {
  * @param {object} [estimate] - its expectedProfit, if the rule worked it out already
  * @returns {Business|null} the new business, if one opened
  */
-function wantAndMaybeOpen(town, type, quality, why, chancePerDay, estimate) {
+export function wantAndMaybeOpen(town, type, quality, why, chancePerDay, estimate) {
   const typeEntry = BUSINESS_TYPES[type];
   const fit = fitFor(town, type);
   const expected = estimate || expectedProfit(town, type, quality);
@@ -1051,10 +1069,6 @@ function openWhereSoldOut(town, type, existing) {
  */
 function openMoreExporters(town, type, existing) {
   const entry = SETTINGS.entry;
-  if (existing.length && existing.every(business => business.lines.every(line => isUtility(line)))) {
-    openMoreUtilities(town, type);
-    return;
-  }
   const exporters = existing.filter(business => business.lines.some(isExporter));
   const qualities = new Set(exporters.map(business => business.quality));
   for (const quality of qualities) {
@@ -1071,47 +1085,6 @@ function openMoreExporters(town, type, existing) {
       const why = `because the existing ones are fully staffed and exporting still pays: ${expectedSalesText(estimate)}`;
       wantAndMaybeOpen(town, type, quality, why, entry.chancePerDay, estimate);
     }
-  }
-}
-
-/**
- * Power and water: another plant is wanted only when the plants running are fully staffed and the town still uses (asks
- * for) more than they can make (more than hiring.utilityFullAbove of it), the town's own (a town water works) counted
- * with the rest (stage 3d), never because exporting the surplus pays (stage 3b: Riverside had 4 power plants by day 20
- * when it needed about 1.5). A plant with room for more staff counts its full output: it should hire, not have a rival
- * open beside it (stage 3d: the bot's village had five power plants of one worker each, all losing money). For power,
- * the transformers' capacity counts with the plants'.
- *
- * @param {Town} town - the simulation state
- * @param {string} type - the kind of business that would open ('power' or 'water')
- * @returns {void}
- */
-function openMoreUtilities(town, type) {
-  const lineSetup = BUSINESS_TYPES[type].lines[0];
-  const good = RECIPES[lineSetup.recipe].makes;
-  // what the plants running could make, short of nothing (a plant that went without power or water still counts what
-  // its staff could make: another plant wouldn't help it)
-  let capacity = 0;
-  for (const line of linesMaking(town, good)) {
-    // a plant in its first day, or with room for more staff, counts its full output: its crew is on its way, or it
-    // should hire
-    const firstDay = (line.business.days || 0) < checkInsPerDay();
-    const roomForStaff = staffCount(town, line) < maxWorkersOf(line);
-    if (firstDay || roomForStaff) {
-      capacity += maxOutputOf(line);
-    } else {
-      capacity += line.capDay || 0;
-    }
-  }
-  // power through the transformers counts too: a plant is wanted when plants and transformers together fall short
-  if (good === 'power') {
-    capacity += gridCapacity(town);
-  }
-  const used = town.svcDemand[good] || 0;
-  if (used > SETTINGS.hiring.utilityFullAbove * capacity) {
-    const why = `because the town uses about ${Math.round(used)} ${GOODS[good].unit}s of ${GOODS[good].label.toLowerCase()} ` +
-      `a day and its plants${good === 'power' ? ' and transformers' : ''} can supply ${Math.round(capacity)}`;
-    wantAndMaybeOpen(town, type, null, why, SETTINGS.entry.chancePerDay);
   }
 }
 
@@ -1135,12 +1108,6 @@ function openMissingKind(town, good) {
     }
   }
   if (!missing.length) return;
-  // a utility the town already makes in its own works (a town water works) is wanted again only when everything
-  // running is near full, like any other plant (stage 3d)
-  if (isUtilityGood(good) && linesMaking(town, good).length) {
-    openMoreUtilities(town, missing[0].type);
-    return;
-  }
   const estimates = missing.map(kind => expectedProfit(town, kind.type, kind.quality));
   const best = estimates.sort((a, b) => b.profit - a.profit)[0];
   const firstLine = BUSINESS_TYPES[best.type].lines[0];

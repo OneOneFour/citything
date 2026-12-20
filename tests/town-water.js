@@ -83,6 +83,31 @@ function paidThisRound(town, fromId, toId, category) {
 }
 
 /**
+ * Makes a water network's record say it was asked for some water every hour of the last day, with none supplied (as
+ * a town with no water works there would be), so the plants' entry rule sees that demand.
+ *
+ * @param {Town} town - the town
+ * @param {string} key - the water network's key
+ * @param {number} perFlow - units asked in each flow
+ * @returns {void}
+ */
+function askForWater(town, key, perFlow) {
+  for (const hour of town.grid.hours) {
+    hour.water[key] = { asked: perFlow, homes: perFlow, got: 0, supply: 0, price: null, s: 0, imported: 0, exported: 0 };
+  }
+}
+
+/**
+ * The water network the town's homes are on (the first home's).
+ *
+ * @param {Town} town - the town
+ * @returns {string} its key
+ */
+function homesNetwork(town) {
+  return C.gridKeyOf(town, 'water', C.residences(town)[0].id);
+}
+
+/**
  * Rule: a lot touches fresh water only if a water tile on the map is right beside one of its sides, not off a corner,
  * and the map's edge never counts.
  *
@@ -116,7 +141,7 @@ function checkPrivateWaterWorks() {
   check(C.openBusiness(town, 'water', 'for the test') === null, 'no water works opens on industrial land away from water');
   check(!C.businesses(town).some(business => business.type === 'water'), 'and none stands');
   // the town wants water (it uses enough that a water works would pay) but has nowhere to put it
-  town.svcDemand.water = 300;
+  askForWater(town, homesNetwork(town), 25);
   C.startWants(town);
   C.openNewBusinesses(town);
   const wanted = town.wants.water;
@@ -269,15 +294,31 @@ function checkCountsForMore() {
   const line = works.lines[0];
   const capacity = (works.days || 0) < C.checkInsPerDay() ? line.profile.maxOutput : line.capDay;
   check(capacity > 0, `the town water works can make some water (${capacity})`);
-  town.svcDemand.water = 0.5 * capacity;
+  const key = C.gridKeyOf(town, 'water', works.id);
+  // three times what it could make even fully staffed, while it has room for staff: it should hire, not have a rival
+  // open beside it (stage 3i: every plant on the network must be fully staffed first)
+  askForWater(town, key, 3 * line.profile.maxOutput / 24);
   C.startWants(town);
   C.openNewBusinesses(town);
-  check(!town.wants.water, 'a town using half the town water works\' capacity wants no private water works');
-  // three times what it could make even fully staffed (a works with room for staff counts its full output)
-  town.svcDemand.water = 3 * line.profile.maxOutput;
+  if (C.staffCount(town, line) < C.maxWorkersOf(line)) {
+    check(!town.wants.water, 'a network whose town water works has room for staff wants no private water works');
+  }
+  // fully staffed, half its capacity asked: still none
+  for (const person of C.people(town)) {
+    if (C.staffCount(town, line) >= C.maxWorkersOf(line)) break;
+    if (!person.job) person.job = line.id;
+  }
+  check(C.staffCount(town, line) >= C.maxWorkersOf(line), 'set-up: the town water works is fully staffed');
+  C.planCapacity(town, line);
+  askForWater(town, key, 0.5 * line.capDay / 24);
   C.startWants(town);
   C.openNewBusinesses(town);
-  check(town.wants.water && /uses about/.test(town.wants.water.why), 'a town using more than it can make wants a private one too');
+  check(!town.wants.water, 'a network using half the town water works\' capacity wants no private water works');
+  askForWater(town, key, 3 * line.profile.maxOutput / 24);
+  C.startWants(town);
+  C.openNewBusinesses(town);
+  check(town.wants.water && /would pay a new one|short at its busiest/.test(town.wants.water.why),
+    `a network asking for more than it can make wants a private one too (${town.wants.water && town.wants.water.why})`);
 }
 
 /**

@@ -20,7 +20,7 @@
 import { BUSINESS_TYPES, HOME_TYPES, SETTINGS } from '../core/config.js';
 import { bestPaid } from './households.js';
 import { decide, households, linesMaking, localInvestor, log, openJobCount, outOfWorkCount, roomForNewcomers, vacancies } from '../core/queries.js';
-import { gridCapacity } from './grid.js';
+import { townHasSupply, townSatisfaction } from './grid.js';
 import { pay, spend } from '../core/ledger.js';
 import { newHome, newHousehold } from '../town.js';
 import { unitCost } from './pricing.js';
@@ -306,24 +306,24 @@ export function whatHoldsTownBack(town) {
   if (outOfWork > 0 && outOfWork >= prospect) {
     reasons.push(`${outOfWork} ${outOfWork === 1 ? 'person is' : 'people are'} out of work: the town needs more jobs`);
   }
-  // power and water (stage 3c): none at all, or short, and what would end it
-  const grid = town.grid;
-  if (grid && everyone > 0) {
-    const power = grid.share.power;
-    const water = grid.share.water;
-    if (power === 0 && gridCapacity(town) === 0 && !linesMaking(town, 'power').length) {
-      reasons.unshift('No power: build a transformer beside a road (Build), or a power plant will need one to start');
-    } else if (power < 1) {
-      reasons.push(`Short of power: the town can supply about ${Math.round(power * 100)}% of what's asked; build another transformer, or zone industrial land for a power plant`);
+  // power and water (stage 3c; by the hour since stage 3i): none at all, or short over the last day, and what would
+  // end it
+  if (town.grid && everyone > 0) {
+    const power = townSatisfaction(town, 'power');
+    const water = townSatisfaction(town, 'water');
+    if (!townHasSupply(town, 'power')) {
+      reasons.unshift('No power: build a transformer beside a road (Build), or a power plant will open on industrial land');
+    } else if (power !== null && power < SETTINGS.status.okShare) {
+      reasons.push(`Short of power: the town got about ${Math.round(power * 100)}% of what it asked for over the last day; build another transformer, or zone industrial land for a power plant`);
     }
-    if (water === 0 && !linesMaking(town, 'water').length) {
+    if (!townHasSupply(town, 'water')) {
       reasons.push('No water: water never comes from outside; a water works needs power, then opens on industrial land beside the river or the lake, or the town can build its own (Build)');
-    } else if (water < 1) {
+    } else if (water !== null && water < SETTINGS.status.okShare) {
       let townWorks = 'a town water works';
       if (linesMaking(town, 'water').some(line => isTownOwned(line))) {
         townWorks = 'another town water works';
       }
-      reasons.push(`Short of water: the town can supply about ${Math.round(water * 100)}% of what's asked; zone industrial land beside the river or the lake for another water works, or build ${townWorks} (Build)`);
+      reasons.push(`Short of water: the town got about ${Math.round(water * 100)}% of what it asked for over the last day; zone industrial land beside the river or the lake for another water works, build ${townWorks} (Build), or lay pipes to a network that has one`);
     }
   }
   if (town.byId.town && town.byId.town.cash < 0) {

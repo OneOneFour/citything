@@ -7,6 +7,8 @@
 //   {kind: 'transformer', x, y}    place a transformer (stage 3c) with its top-left tile there
 //   {kind: 'addPylon', x, y}       lay a pylon on a tile (stage 3d: it carries power, coverage.js)
 //   {kind: 'removePylon', x, y}    take up a pylon
+//   {kind: 'addPipe', x, y}        lay a water pipe on a tile (stage 3i: it joins water networks, water-networks.js)
+//   {kind: 'removePipe', x, y}     take up a pipe
 //   {kind: 'townWater', x, y}      place a town water works (stage 3d) with its top-left tile there: beside a road and
 //                                  touching fresh water (the river or a lake); zoning doesn't matter
 // (Zoning is a live tool, not drafted: it takes effect at once and costs nothing; owner, 19 Dec 2026.) Stages 5, 6
@@ -29,6 +31,7 @@ import { claimCutBy, claimRules, releaseClaimTile } from './claims.js';
 import { BUSINESS_TYPES, CIVIC_TYPES } from '../core/config.js';
 import { isCutOff } from './roadgraph.js';
 import { addPylonProblem, removePylonProblem, setPylon } from './coverage.js';
+import { addPipeProblem, removePipeProblem, setPipe } from './water-networks.js';
 
 /**
  * A new, empty draft.
@@ -58,6 +61,7 @@ export function draftView(town) {
     centre: real.centre,
     buildingIds: real.buildingIds.slice(),
     pylons: real.pylons ? real.pylons.slice() : new Uint8Array(real.width * real.height),
+    pipes: real.pipes ? real.pipes.slice() : new Uint8Array(real.width * real.height),
     wires: real.wires ? real.wires.slice() : new Uint8Array(real.width * real.height),
     roadsVersion: 0,
     layoutVersion: 0,
@@ -146,6 +150,24 @@ export const DRAFT_KINDS = {
     apply(view, item) {
       setPylon(view.map, item.x, item.y, false);
     },
+  addPipe: {
+    label: 'Pipe',
+    problem(view, item) {
+      return addPipeProblem(view, item.x, item.y);
+    },
+    apply(view, item) {
+      setPipe(view.map, item.x, item.y, true);
+    },
+  },
+  removePipe: {
+    label: 'Pipe taken up',
+    problem(view, item) {
+      return removePipeProblem(view, item.x, item.y);
+    },
+    apply(view, item) {
+      setPipe(view.map, item.x, item.y, false);
+    },
+  },
   },
   transformer: {
     label: 'Transformer',
@@ -217,7 +239,7 @@ function formProblem(item) {
     return 'no town water works file in config/buildings';
   }
   if (!Number.isInteger(item.x) || !Number.isInteger(item.y)) {
-    return 'a road or pylon item needs whole-number x and y';
+    return 'a road, pylon or pipe item needs whole-number x and y';
   }
   return null;
 }
