@@ -150,6 +150,7 @@ export const DRAFT_KINDS = {
     apply(view, item) {
       setPylon(view.map, item.x, item.y, false);
     },
+  },
   addPipe: {
     label: 'Pipe',
     problem(view, item) {
@@ -167,7 +168,6 @@ export const DRAFT_KINDS = {
     apply(view, item) {
       setPipe(view.map, item.x, item.y, false);
     },
-  },
   },
   transformer: {
     label: 'Transformer',

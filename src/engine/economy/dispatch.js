@@ -321,7 +321,7 @@ export function solveGrid(offers, wanted) {
  * @param {object} result - the grid's result (solveGrid); its exported is set
  * @returns {void}
  */
-function exportSpare(town, offers, result) {
+export function exportSpare(town, offers, result) {
   const price = exportPrice(town, 'power');
   if (price === null) {
     return;
