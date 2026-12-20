@@ -5,9 +5,10 @@
 //
 // GOODS AND SERVICES. A line making a storable good (produce, groceries, timber, furniture) plans the check-in's share
 // of its day's capacity at its review and makes it into its output stock through the check-in's FLOWS (stage 3h: by the
-// k-th of time.flowsPerCheckIn flows, the whole units of plan × k ÷ flowsPerCheckIn; what the flows didn't make is
-// made at its next review, before it plans again), so a check-in's total is what it planned (a part-made unit carries
-// over). It sells from its stock until it runs out. A line making a service makes it to order, each unit using its inputs when sold:
+// k-th of time.flowsPerCheckIn flows, the whole units of plan × the share of its open hours in those flows so far, or
+// plan × k ÷ flowsPerCheckIn when it is shut through them; what the flows didn't make is made at its next review,
+// before it plans again), so a check-in's total is what it planned (a part-made unit carries over). It sells from its
+// stock until it runs out. A line making a service makes it to order, each unit using its inputs when sold:
 //   - meals and coffee BY OPENING HOURS (stage 3g): in each check-in it offers its day's capacity × the share of its
 //     open hours that fall in that check-in (a cumulative floor, so the day's units add up exactly: a café of 20 a day
 //     open 7–15 offers 12 in 06–12 and 8 in 12–18), and what isn't sold by the end of the check-in is lost. A place
@@ -39,7 +40,7 @@ import {
 } from './market.js';
 import { deliveryShare, lateness } from './travel.js';
 import {
-  checkInOfDay, dayOfRound, dayShare, dueShareByEndOf, flowsPerCheckIn, wholeUnitsInCheckIn,
+  checkInOfDay, dayOfRound, dayShare, dueShareByEndOf, flowMinutes, flowStepOf, flowsPerCheckIn, wholeUnitsInCheckIn,
 } from '../core/time.js';
 import { addUnits, dropEmpty, goodTotal, listByQuality, removeUnits, setUnits, trimGoodToCap, unitsHeld } from './inventory.js';
 
@@ -876,6 +877,9 @@ export function makeOutput(town, line) {
     line.toMake = units;
     line.madeOfPlan = 0;
     line.flowsSeen = 0;
+    // the flow step the first flow after this review covers (time.js flowStepOf), for spreading the units over its
+    // open hours
+    line.planStep = flowStepOf(town.round, ((town.queue && town.queue.flowsDone) || 0) + 1);
     line.onSaleStart = currentStock(line);
     // a storable good's unfinished unit carries over when the line made all it could (so a joiner who makes 0.8 of a
     // chair a round finishes one in the next round); a line that made less than it could starts afresh
@@ -926,9 +930,54 @@ function makeUnits(town, line, units) {
 }
 
 /**
+ * The share of a flow step's street time that falls in a line's opening hours (1 with no hours: open all day).
+ *
+ * @param {ProductionLine} line - the production line
+ * @param {number} step - a flow step (time.js flowStepOf)
+ * @returns {number} from 0 to 1
+ */
+export function openShareOfFlowStep(line, step) {
+  const hours = line.profile.hours;
+  if (!hours) {
+    return 1;
+  }
+  const length = flowMinutes() / 60;
+  const start = (step * length) % 24;
+  const overlap = Math.max(0, Math.min(start + length, hours[1]) - Math.max(start, hours[0]));
+  return overlap / length;
+}
+
+/**
+ * How much of its plan a line should have made by the k-th flow since its review: the share of the open hours in the
+ * flowsPerCheckIn flow steps after its review that fall in the first k (stage 3h: what it plans is made while it is
+ * open), or k ÷ flowsPerCheckIn when none of those steps is open (a farm's night: spread evenly).
+ *
+ * @param {ProductionLine} line - the production line (planStep set at its review)
+ * @param {number} flowsSeen - k, from 0 to flowsPerCheckIn
+ * @returns {number} from 0 to 1
+ */
+export function flowShareBy(line, flowsSeen) {
+  const flows = flowsPerCheckIn();
+  let total = 0;
+  let byNow = 0;
+  for (let index = 0; index < flows; index++) {
+    const share = openShareOfFlowStep(line, (line.planStep || 0) + index);
+    total += share;
+    if (index < flowsSeen) {
+      byNow += share;
+    }
+  }
+  if (total <= 1e-9) {
+    return flowsSeen / flows;
+  }
+  return byNow / total;
+}
+
+/**
  * A flow (stage 3h): a line making a storable good makes the next part of what it planned at its review. By the k-th
- * flow since then it has made floor(toMake × k ÷ flowsPerCheckIn) units (k counted up to flowsPerCheckIn: a line that
- * sees more flows before its next review makes nothing more), so each flow makes the difference from the last.
+ * flow since then it has made floor(toMake × the share of its open hours in those flows so far) units (flowShareBy; k
+ * counted up to flowsPerCheckIn: a line that sees more flows before its next review makes nothing more), so each flow
+ * makes the difference from the last, and a farm makes its produce while it is open.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line
@@ -940,7 +989,7 @@ export function makeInFlow(town, line) {
   }
   const flows = flowsPerCheckIn();
   line.flowsSeen = Math.min(flows, (line.flowsSeen || 0) + 1);
-  const byNow = Math.floor(line.toMake * line.flowsSeen / flows + 1e-9);
+  const byNow = Math.floor(line.toMake * flowShareBy(line, line.flowsSeen) + 1e-9);
   const due = byNow - (line.madeOfPlan || 0);
   if (due > 0) {
     makeUnits(town, line, due);

@@ -176,6 +176,7 @@ function checkPriority() {
   shop.lines[0].capEMA = 30;
   check(C.mainCause(C.causesOf(town, shop)) === null, 'selling out alone is not a main cause: the building runs well');
   shop.gridTally = { water: { today: tally({ asked: 8, refused: 8 }), yesterday: tally({}) } };
+  setShareNow(town, shop, 'water', 0);
   for (const person of C.staffOf(town, shop)) person.job = null;
   const keys = keysOf(town, shop);
   check(keys[0] === 'waterShort' && keys.indexOf('noStaff') > 0, `no staff and no water shows water first (got ${keys.join(', ')})`);

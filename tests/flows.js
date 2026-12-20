@@ -1,6 +1,7 @@
 // The hourly clock (stage 3h: src/engine/economy/flows.js). Goods flow time.flowsPerCheckIn times a check-in while
 // decisions stay at the check-ins:
-//   - by the k-th flow since its review a line has made floor(plan × k ÷ flowsPerCheckIn) units, and its next review
+//   - by the k-th flow since its review a line has made floor(plan × the share of its open hours in those flows) units
+//     (evenly when it is shut through them), and its next review
 //     makes whatever is left first (the catch-up), so a check-in's output is exactly what it planned, however many flows
 //     fell between its reviews;
 //   - in a town, every business's check-in makes exactly what the rule before this stage made at its review, for a
@@ -42,9 +43,9 @@ function makesStorable(line) {
 }
 
 /**
- * Rule (the cumulative floor and the catch-up): a line that planned some units at its review makes floor(plan × k ÷
- * flows) by its k-th flow, nothing more after its flowsPerCheckIn-th, and the catch-up makes the rest; whether it saw
- * no flows, some, all of them or more, it makes exactly its plan.
+ * Rule (the cumulative floor and the catch-up): a line that planned some units at its review makes floor(plan × the
+ * share of its open hours in its first k flows) by its k-th flow, nothing more after its flowsPerCheckIn-th, and the
+ * catch-up makes the rest; whether it saw no flows, some, all of them or more, it makes exactly its plan.
  *
  * @returns {void}
  */
@@ -69,14 +70,37 @@ function checkFloorAndCatchUp() {
     let floorsHeld = true;
     for (let k = 1; k <= seen; k++) {
       C.makeInFlow(copy, twin);
-      const expected = Math.floor(plan * Math.min(k, flows) / flows + 1e-9);
+      const expected = Math.floor(plan * C.flowShareBy(twin, Math.min(k, flows)) + 1e-9);
       if (twin.madeOfPlan !== expected) floorsHeld = false;
     }
-    check(floorsHeld, `after each of ${seen} flows the line has made floor(plan × k ÷ ${flows}) of its ${plan}`);
+    check(floorsHeld, `after each of ${seen} flows the line has made floor(plan × its open share so far) of its ${plan}`);
     C.catchUpOutput(copy, twin);
     check(twin.made === plan, `seeing ${seen} flows then its review, it made exactly its plan (${twin.made} of ${plan})`);
     check(C.currentStock(twin) === stockBefore + plan, `its stock rose by its plan (${C.currentStock(twin) - stockBefore})`);
   }
+}
+
+/**
+ * Rule (made while open): a line's plan is spread over the open hours in the flows after its review: a farm open
+ * 06:00–14:00 reviewed at 12:00 makes half by 13:00 and all by 14:00; reviewed at 06:00, a sixth an hour; reviewed at
+ * 18:00 (shut through the check-in), a sixth an hour too; with no hours, evenly.
+ *
+ * @returns {void}
+ */
+function checkOpenHours() {
+  const town = C.createTown(5, 'riverside');
+  const farm = C.productionLines(town).find(line => line.business.type === 'farm');
+  const flows = C.flowsPerCheckIn();
+  const perDay = C.checkInsPerDay() * flows;
+  check(C.openShareOfFlowStep(farm, 6) === 1 && C.openShareOfFlowStep(farm, 14) === 0 && C.openShareOfFlowStep(farm, perDay + 13) === 1,
+    'a farm open 06–14 is open through the hour from 06:00 and from 13:00, shut from 14:00, on any day');
+  farm.planStep = perDay + 12;
+  check(Math.abs(C.flowShareBy(farm, 1) - 0.5) < 1e-9 && Math.abs(C.flowShareBy(farm, 2) - 1) < 1e-9 && C.flowShareBy(farm, 6) === 1,
+    'reviewed at 12:00, it makes half its plan by 13:00 and all of it by 14:00');
+  farm.planStep = perDay + 6;
+  check(Math.abs(C.flowShareBy(farm, 3) - 0.5) < 1e-9, 'reviewed at 06:00, half by 09:00');
+  farm.planStep = perDay + 18;
+  check(Math.abs(C.flowShareBy(farm, 3) - 0.5) < 1e-9, 'reviewed at 18:00, shut through the check-in: evenly, half by 21:00');
 }
 
 /**
@@ -255,6 +279,7 @@ function checkMoneyAndSaves() {
 }
 
 checkFloorAndCatchUp();
+checkOpenHours();
 checkExactTotals();
 checkHourlyRecord();
 checkThreeFlows();
@@ -265,4 +290,4 @@ if (failures) {
   console.log(`${failures} of ${checks} flow checks failed`);
   process.exit(1);
 }
-console.log(`OK: ${checks} flow checks: by the k-th flow a line has made floor(plan × k ÷ flows) and its review makes the rest, so each check-in makes exactly what it planned (the old rule's units), reviewed before the first flow or after it; each line keeps an hourly record that adds up to the day's sales; 3 flows a check-in keep the totals; each grid counts its hours; money is conserved and a save between flows carries on exactly.`);
+console.log(`OK: ${checks} flow checks: by the k-th flow a line has made floor(plan × its open share so far) (a farm makes its produce while open) and its review makes the rest, so each check-in makes exactly what it planned (the old rule's units), reviewed before the first flow or after it; each line keeps an hourly record that adds up to the day's sales; 3 flows a check-in keep the totals; each grid counts its hours; money is conserved and a save between flows carries on exactly.`);
