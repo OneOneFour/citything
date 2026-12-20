@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node build.js",
     "build:min": "node build.js --minify",
-    "test": "node tests/round.js && node tests/flows.js && node tests/roadgraph.js && node tests/street.js && node tests/demand.js && node tests/movers.js && node tests/travel.js && node tests/rules.js && node tests/gateways.js && node tests/households.js && node tests/invariants.js && node tests/scenarios.js && node tests/space.js && node tests/fit.js && node tests/claims.js && node tests/zones.js && node tests/roads.js && node tests/draft.js && node tests/treasury.js && node tests/entry.js && node tests/save.js && node tests/why.js && node tests/status.js && node tests/prices.js && node tests/grid.js && node tests/grid-hourly.js && node tests/town-water.js && node tests/needs.js && node tests/mealtimes.js && node tests/units.js && node tests/inventory.js && node tests/buildings.js && node tests/lab-network.js",
+    "test": "node tests/round.js && node tests/flows.js && node tests/roadgraph.js && node tests/street.js && node tests/demand.js && node tests/movers.js && node tests/travel.js && node tests/rules.js && node tests/gateways.js && node tests/households.js && node tests/invariants.js && node tests/scenarios.js && node tests/space.js && node tests/fit.js && node tests/claims.js && node tests/zones.js && node tests/roads.js && node tests/draft.js && node tests/treasury.js && node tests/entry.js && node tests/save.js && node tests/why.js && node tests/status.js && node tests/prices.js && node tests/grid.js && node tests/grid-hourly.js && node tests/town-water.js && node tests/needs.js && node tests/mealtimes.js && node tests/units.js && node tests/inventory.js && node tests/buildings.js && node tests/lab-network.js && node tests/lab-traffic.js",
+    "lab-speed": "node --expose-gc tests/lab-speed.js",
     "fingerprint": "node tests/fingerprint.js",
     "smoke": "node build.js && node tests/page-smoke.js",
     "report": "node tests/report.js",
