@@ -7,6 +7,8 @@
 - **Branch** from the latest accepted stage, not `game-first`. **Read first** now lists the hand-offs of stages 3e–3i.
 - **The page's words** follow the owner's rules (below).
 
+**Changed on 20 Dec 2026** (owner, after stage 4): **the Traffic lab tab becomes a viewer of the town's own traffic and nothing else.** It loses every prototype case: the test networks, the network and demand pickers, made-up demand, Restart and Run an hour. It shows the live town's lanes, junctions, vehicles and walkers (the same engine state the map draws, never a copy with its own clock), with the stage 4 detail panel: click a vehicle for its reason, click a junction for its movements and conflicts. See "The traffic viewer" below and task 7.
+
 Read first:
 - `docs/plan-game-first.md` (sections 3, 5 and 6).
 - The hand-offs of stages 2, 2b, 3 and 4.
@@ -71,6 +73,13 @@ This document is less detailed than stages 1–4 on purpose: its design should b
   - **"deliveries held up"** (new): a business whose deliveries, or a gateway whose exports, are arriving short because of traffic. The why line gives the numbers ("3 of 5 deliveries got through today; held up at Mill St and 2nd Ave"). Add it to 3f's priority order beside "short of inputs".
   - **"staff late (commutes)"** (already in 3f's list): now fed by real commute times. The why line says how many staff were late today and by how long.
 
+### The traffic viewer (the old Traffic lab tab)
+- **Owner's rule (20 Dec 2026):** the tab is a viewer of the traffic side of the game only. It has none of stage 4's experiment cases.
+- **Goes from the page:** the test network picker, the demand picker and its levels, "The town's roads" choice (it is now the only thing shown), Play/Pause/Restart and the speed buttons of its own (it follows the town's clock), Run an hour and its verdict. Rename the tab **Traffic**.
+- **Stays:** the canvas with pan, zoom and Fit; lanes, junctions, a light per movement, vehicles and walkers; the figures (vehicles moving, stopped, walkers) and the longest queues; the detail panel (a vehicle's sentence and route, linking to its person or business; a junction's control and its movements with their conflicts). Changing a junction's control here is not allowed: that is a build-mode item with a cost.
+- **The engine draws from one state.** The viewer reads the town's traffic as `street.js` steps it. It never builds or steps a network of its own.
+- **The hand-made networks** (`builder-test.js`) and `demand.js`'s made-up demand stay only where tests use them (`tests/lab-*.js`, `tests/lab-speed.js`), moved under `tests/` if nothing in `src/` needs them. Nothing on the page can reach them.
+
 ### Cost and speeds
 - **Scale figure (a gate):** a 5,000-person town (about 2,000 vehicles and 3,000 walkers at its peak) runs at 1×, at 2× (if stage 3h added it) and at 3× without dropped frames. If it can't at 3×, slow the standard pace (`street.minutesPerSecond`) until it can, and tell the owner the new length of a street day.
 - Report what a 20,000-person town costs. Stage 11 adds a cheaper model for roads off screen, and land beyond the first 128×128 tiles.
@@ -86,7 +95,7 @@ This document is less detailed than stages 1–4 on purpose: its design should b
 4. **Trucks.** Freight trips on the drive graph; delivery messages with real times; gateway trucks through terminals.
 5. **Cars.** Ownership as decided; legs (walk → drive → walk); the car vanishes on arrival and reappears when its owner sets off again; the household card shows the car and what it saves.
 6. **Economy uses of travel.** Check each of the four uses with a test: a longer commute lowers a job's appeal; a longer trip lowers contentment; a worker who arrives late adds nothing to the hourly flows before they arrive; a blocked delivery arrives short and shows on the card.
-7. **(parallel, after 2) Tools and overlay.** Road type, junction control, traffic overlay (last hour, then yesterday), vehicle card, the two causes in `causesOf` with **Show me** (tests in `tests/status.js`: each fires from its state and not otherwise).
+7. **(parallel, after 2) Tools and overlay.** Road type, junction control, traffic overlay (last hour, then yesterday), vehicle card, the two causes in `causesOf` with **Show me** (tests in `tests/status.js`: each fires from its state and not otherwise). Turn the Traffic lab tab into the **Traffic** viewer ("The traffic viewer" above): strip every test network, demand level and lab control from `src/ui/lab.js`; point it at the town's live traffic; update the smoke test's lab check to look at the town's network instead of the grids.
 8. **(lead) Performance and speeds.** Measure against the scale figure; the Very fast rule; slow the standard pace if 3× can't be held.
 9. **(lead) Smoke test and documents.** Update `DESIGN.md` Part 2.
 
@@ -97,6 +106,7 @@ This document is less detailed than stages 1–4 on purpose: its design should b
 - `npm test` and `npm run smoke` pass.
 - In a test town with one gateway and a busy exporter, narrowing the road out to a street with a stop sign lowers exports within a street day, the gateway's "deliveries held up" cause says why (and **Show me** frames the junction), and upgrading the road restores them.
 - Clicking any stopped vehicle in town explains it.
+- The **Traffic** tab shows only the town's own traffic, on the town's clock: no test networks, no demand picker, no Run an hour.
 - The scale figure above is met, with the measured figures in the hand-off.
 
 ## Hand-off

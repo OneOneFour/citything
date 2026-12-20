@@ -215,7 +215,7 @@ The owner has a separate Python project, an agent-based traffic simulation. Its 
 - **Walkers are simple:** a steady speed along the walk graph, waiting at crossings. They don't interact with each other.
 - **Road types on tiles** (a 10 m tile fits two 3 m lanes and two 2 m pavements): street, one-way street, avenue (two tiles wide), highway.
 - **The player's levers:** road type, and each junction's control.
-- **Built stand-alone first,** as a "Traffic lab" tab on the same page (like the Economy graph tab; mainly for debugging), then joined to the town. The tab stays afterwards as the debug view of the town's own network.
+- **Built stand-alone first,** as a "Traffic lab" tab on the same page (like the Economy graph tab; mainly for debugging), then joined to the town. The tab stays afterwards as a viewer of the town's own traffic only, with none of the lab's test networks or made-up demand (owner, 20 Dec 2026; stage 5).
 - **Scale.** Car-following for a few thousand vehicles is fine in JS. Past that, roads off screen can fall back to a queue per road segment.
 
 ---
@@ -580,7 +580,7 @@ These were decided before this plan and are not changed by it.
 
 *The page*
 - Go: the shocks tool, "How it works", the price board, Tiny in the town picker. Stay: the Economy graph tab and the recipe book. "All the numbers" moves to a debug panel.
-- The traffic lab is a tab on the same page, like the Economy graph tab, mainly for debugging. One built file.
+- The traffic lab is a tab on the same page, like the Economy graph tab, mainly for debugging. One built file. From stage 5 it is a viewer of the town's traffic only, with no prototype cases (owner, 20 Dec 2026).
 - The rkui restyle is an optional side experiment, to try in parallel later.
 
 *How to work*
