@@ -164,4 +164,88 @@ It was written on 20 Dec 2026 from the owner's play-test of stage 3i.
 - `npm test` and `npm run smoke` pass, and screenshots were checked in light and dark.
 
 ## Hand-off
-(to be written by the builder)
+(written by the builder below)
+
+## Hand-off (20 Dec 2026)
+
+**Built**, on the stage's worktree branch (from `stage-3j`; nothing pushed or merged):
+1. **Inputs for a day** (`production.js inputTargets`, `buyInputs`, `expectedOutputADay`, `sourceIsCheap`; `history.js usualPrice`). A maker buys each storable input for the check-in's planned use plus `production.inputBufferDays` (1) of expected use: its expected output a day × the input a unit ÷ its input quality factor. The part beyond the check-in's use is never more than the store's cap. It fills the whole store only when the best source is at or below `production.cheapBelowShare` (0.7) of the usual price. Starting towns' stock is the first review's target, not a full store. The full-store rule and its card text are deleted.
+2. **No buying past zero** (the builder's guard, as the doc asked). A line orders only what its business's cash covers after the wages it owes for the check-in (`wagesOwedThisCheckIn`) and the haulage on what it has ordered. What it couldn't afford is kept in `line.inputsUnaffordable`, and its "short of inputs" cause then says so ("couldn't afford 13 baskets of produce"). Town utilities are exempt.
+3. **Public utilities** (`ledger.js purseOf`, `town-water.js`).
+   - The town water works has no till: every payment to or from it moves the fund's cash at once, and its flows are still recorded on it.
+   - It has no reserve and pays no payouts. It never closes, and `causesOf` never gives it "losing money".
+   - `publicUtilityDay` gives its takings, costs and net, and `treasuryYesterday` carries a line per utility (counted in the totals).
+   - Its price follows the market by default: `setPrice`, the same function, with the private works' markup (`marketMarkup`). The player can switch to Set price (`setTownWaterPriceMode`, saved).
+   - The fund's "cover" and its ledger category are deleted.
+4. **Zones in the draft, buy-back and Demolish** (`world/draft.js`, `build.js`).
+   - `zone` and `dezone` rectangle items. Painting is free.
+   - A dezone buys back and demolishes every private building on the land (`buildingsDezonedBy`, `buyBackOf`: its value, to its owner; the town's own buildings are free). A building demolished and dezoned in the same draft is bought back once.
+   - Claimed land under a dezone is let go, and the bill says how much.
+   - The bill lists each buy-back (`consequences.buyBacks`) and groups the Demolish items (`bill.demolition.text`: "3 road tiles, 2 pylons, 1 pipe, Hill Farm (buy back $8,000)").
+   - The fund's payment category is now "buying back".
+5. **The page**
+   - **Toolbar** (built by a fork of me, reviewed): one bottom bar (Roads, Zones, Power, Water, Demolish), each with a tray. Nothing is chosen on entry and the map moves freely. One Demolish tool and a Dezone tool. The Zones flyout and palette button are gone, and "zone some" opens build mode with that zone.
+   - **Water works card:** "owned by the town (a public utility)", Follow the market / Set price, and Finances as a town utility.
+   - **Town screen:** the same two modes and a line per utility.
+   - **Finances, numbers first:** see section 3 and the screenshots.
+6. Save format 10; fingerprint baseline reset; `DESIGN.md` Part 2 (inputs, public utilities, buy-back, the draft, the interface); plan table row.
+
+**Choices where the doc left room** (simplest reading; say if wrong):
+- **Usual price:** the cheapest a buyer could get it each day (the cheapest seller in town or the import price, whichever is lower), averaged over the 30 days of price history. On a town's first day there is no history, so it uses today's cheapest offer. The doc's fallback, the import price, made every grocery fill its store on day 0, because local produce is far below the import price.
+- **Expected output a day:** all it can make when exporting pays. Otherwise it is the expected sales the plan uses and `planMargin` more, never past its day's capacity.
+- **Zones joined build mode.** Zoning now waits for Build and the town is paused while you zone. Repainting a zone under a building doesn't demolish it; only Dezone does.
+- **Pan gesture with a tool:** right- or middle-drag (already there), plus space-drag and arrows/WASD (added). Choosing a tool focuses the map so the keys work. Left-drag is the tool's.
+- **Demolish:** a click or straight drag takes up every road, pylon and pipe on those tiles. Only a click demolishes a building, so a drag along a street can't take houses by accident.
+- **Finances grey paragraphs: at most 3** for a one-line business. Today it has 2: who it pays, and the line's price line. Allowing 1 + 2 a line covers multi-line businesses. The rules moved into tooltips on the numbers.
+- **Why lines:** losing money first (its biggest cost a day against its sales a day, from `moneyADay`), then the main cause; at most 2 lines.
+- **"Reserve kept"** is gone from the top row and is said once: "Pays its owner (Dev) 50% a day of cash above $2,276."
+
+**Found along the way, fixed:**
+- The overstock was hiding weak businesses, not sinking them. Before, a grocery's 300 baskets counted as "money to draw on", so one with −$826 cash stayed open. Now cash is honest and the stock is small.
+- The treasury's "the fund fell" line called all income "tax"; it says "income" now, and names a utility's costs.
+
+**Found along the way, not fixed:**
+- **Cash can still go below zero, but not by buying.** Wages (collected at households' reviews), property tax, and power and water at the flows can still take it under. In the runs below the lowest is −$1 (a grocery's wages, the review before it closed).
+- **Following the market, a small town's works charges more.** It prices its idle staff plus the private 25% markup (about $0.90 a unit where its cost price was about $0.50). That can make room for a private works beside it (`tests/town-water.js` holds its counting check at Set price for that reason). That is the private rule working, but worth the owner's eye.
+- New groceries that open with a 2-day stake and price at cost beside a rival now close within a few days instead of borrowing. Seed 5's Corner shop closed on day 3 here; on 3i it closed later.
+- There is no smoke check for space-drag or WASD panning. The build banner can sit under a tall flyout's edge.
+- `scratch/new-town-day-56.json` is save format 4 and is refused, so it was skipped.
+
+**Groceries on Riverside, 20 days** (seeds 3 / 5 / 9; lowest cash, produce held at most of a 300 cap, closed):
+
+| | 3i | 3j |
+|---|---|---|
+| seed 3 | Grocery $1,911, 310; Corner shop **−$1,014**, 307; Market hall **−$874**, 302; 0 closed | Grocery $1,761, 101; Corner shop $157, 94; Market hall (opens day 20) $240, 0; 0 closed |
+| seed 5 | Grocery $1,843, 311; Corner shop **−$1,422**, 309 (closed); Market hall **−$1,051**, 304; 1 closed | Grocery $1,325, 97; Corner shop −$1, 12 (closed day 3); Market hall $0, 86; 1 closed |
+| seed 9 | Grocery $1,526, 309; Corner shop **−$1,354**, 304; 0 closed | Grocery $1,484, 99; Corner shop $48, 83; 0 closed |
+
+Day-20 cash on 3j is $240–2,809 where 3i had −$826 to $2,788. Produce held is about a day (60–94 baskets), not 300.
+
+**Fingerprint:** all 48 rows moved (inputs, the cash guard, the utility's money and price). Riverside averages **53.7** households after 200 check-ins (3i 41.4); the tiny town 12.3 (3i 12.2).
+
+**The bot** (seeds 3 / 5 / 9, 80 days): most people at once **28 / 36 / 30** (3i: 26 / 29 / 28). Every check passes; worst money error 3.1e-11. The day-20 and day-35 steps still wait on the budget.
+
+**Early game:** every milestone is within 10 real minutes. Village script: first business 06:30 (0.3 min at 2×), settlers 07:30 (0.8 min), first want 06:30, first shortage 15:29–15:32 (4.8 min at 2×, 3.2 at 3×). Smallest start: first shortage 16:07–22:07 (seed 5's power short at a home at 22:07: 8.1 min at 2×, 5.4 at 3×).
+
+**Checks.**
+- `npm test` passes, with new tests:
+  - `rules.js`: the day's inputs, the buffer lever, the cheap fill, the cash guard, inputShort and its cause, money;
+  - `town-water.js`: the price modes, the same rule as a private works in its place, no till, never losing, the treasury line, money;
+  - `draft.js`: zones drafted and free, dezone at $0 and with buy-back, bought back once, claims cut, the Demolish group;
+  - `status.js`: the losing line names its biggest cost and sales.
+- `npm run smoke` passes. Old build-button checks were updated, and checks were added for: no tool on entry, pan and select with no tool, wheel zoom with a tool, Escape, Demolish's road and pylon in one drag with a buy-back, Dezone at $0 and under a house, the water works card and Finances, the treasury's modes and line, and Finances (big numbers, no reserve on top, at most 3 grey paragraphs, a struggling grocery's why).
+- I looked at screenshots in light and dark: the toolbar closed, the Zones tray, a Demolish bill with a buy-back, the water works card with the treasury line, and a struggling grocery's Finances.
+
+**For the rkui restyle:**
+- The toolbar is a `TOOLBAR` table in `build-mode.js` with plain classes (`build-toolbar`, `build-trays`, `build-tray`, `build-categories`).
+- The price modes are `.price-mode` buttons with `aria-pressed`, and the why lines are `.status.why`.
+- The map legend hides in build mode.
+
+## How to play-test
+1. Run `npm run build`, open `city-game-exp.html`, and start a new game (older saves are refused: save format 10).
+2. **Build mode:** press Build. Nothing is chosen: drag the map, scroll to zoom, click a building to open its card.
+   - Open Zones in the bottom bar and paint residential: it is free and shows on the bill. Press Build to zone it.
+   - Pick Roads and lay a street, panning with right-drag or WASD while you do. Escape drops the tool, and a second Escape leaves.
+3. **Demolish:** drag along a street with pylons; the bill reads "N road tiles, N pylons". Click a house: "House 5 (buy back $1,400)". With Dezone, a rectangle over empty zoned land is $0, and one over a house bills its buy-back.
+4. **Water works:** build a town water works by the river. Its card says owned by the town (a public utility) and offers Follow the market (chosen) or Set price. Its Finances shows takings, costs and net to the fund, never red. The Town screen has its line under "Public utilities".
+5. **Finances:** open a grocery's Finances. The top numbers are money left, profit a day and profit yesterday (and days left if losing), with a line of why ("Losing $13 a day: produce costs …"). Its Store holds about a day of produce, not 300.

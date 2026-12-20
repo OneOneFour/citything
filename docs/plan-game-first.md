@@ -2,7 +2,7 @@
 
 Written 18 December 2026. This is the project's one plan. It is meant to be read on its own, by a person or an AI coding session with no other context. It says what the project is, what state the code is in, what was found wrong with the earlier direction, what to build, how to run the work, and (section 11) what happens to each file of the existing code.
 
-**Status.** Stages 1, 2 and 2b are built and accepted; stages 3, 3b, 3c and 3d are built and merged into `game-first`; stages 3e, 3f, 3g, 3h and 3i are built (see each document's hand-off); stages 3e–3i were added on 19 Dec 2026 from `docs/review-timing-economy-ui.md` and `docs/proposals/` (the owner's play-test found the early town collapsing, zoning that did nothing visible, and a page too full of text); the rest is not built. The plan mixes three kinds of statement, and the appendix "Who decided what" lists which is which:
+**Status.** Stages 1, 2 and 2b are built and accepted; stages 3, 3b, 3c and 3d are built and merged into `game-first`; stages 3e, 3f, 3g, 3h, 3i and 3j are built (see each document's hand-off); stages 3e–3i were added on 19 Dec 2026 from `docs/review-timing-economy-ui.md` and `docs/proposals/` (the owner's play-test found the early town collapsing, zoning that did nothing visible, and a page too full of text); the rest is not built. The plan mixes three kinds of statement, and the appendix "Who decided what" lists which is which:
 - **Decided:** the owner chose it on 18 Dec 2026, in their own words or by picking an option.
 - **Design:** the plan author's way of carrying a decision out. The owner has read it but not confirmed it line by line. The larger ones are each a question at the start of the stage that builds them.
 - ***Proposed:*** the plan author's recommendation on something the owner hasn't decided; marked where it appears. (After the owner's answers of 18 Dec, none remain in the plan; the stage documents still have their own questions.)
@@ -23,7 +23,7 @@ Written 18 December 2026. This is the project's one plan. It is meant to be read
 | 3g. Fields, forests and mealtimes | `docs/stages/stage-3g-land-and-mealtimes.md` | built 20 Dec 2026 (see its hand-off), awaiting play-test |
 | 3h. The hourly clock | `docs/stages/stage-3h-the-hourly-clock.md` | built 20 Dec 2026 (see its hand-off), awaiting play-test |
 | 3i. Power and water, one grid each (by the hour) | `docs/stages/stage-3i-one-grid-each.md` | built 20 Dec 2026 (see its hand-off), awaiting play-test |
-| 3j. Build tools, public utilities and plain money | `docs/stages/stage-3j-tools-and-money.md` | not started; from the owner's play-test of 3i (20 Dec 2026) |
+| 3j. Build tools, public utilities and plain money | `docs/stages/stage-3j-tools-and-money.md` | built 20 Dec 2026 (see its hand-off), awaiting play-test |
 | 4. Traffic lab | `docs/stages/stage-4-traffic-lab.md` | not started |
 | 5. Traffic in town | `docs/stages/stage-5-traffic-in-town.md` | not started |
 | 6. Construction | `docs/stages/stage-6-construction.md` | not started |
