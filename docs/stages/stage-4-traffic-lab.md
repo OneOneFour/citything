@@ -129,3 +129,64 @@ All distances are metres, all times seconds. The engine steps in fixed steps of 
 ## Hand-off
 
 At the end, add below this line: what was built, anything left undone, a "Found along the way" list, and how to play-test.
+
+### What was built (20 Dec 2026)
+
+Branch `stage-4`, from `main` after stage 3j (3e–3j had all merged by the time this stage started, so it ran in the main checkout, not a separate worktree; the tab lines went straight onto 3f's version of the files). One commit per task.
+
+**The owner's answers (20 Dec 2026).**
+1. Driving side: right for now, but a setting: `drivingSide` in `config/traffic.jsonc` ("right" or "left"; lanes, near and across turns and the lab's lights all follow it; tested both ways).
+2. Turns across oncoming traffic at a signal: **both kinds**. Each signal's `turnsAcross` is "protected" (their own green), "permissive" (they go in a gap on the through green) or "both" (their own green, then in a gap too). The default is protected; the lab's junction panel changes it, and there is a grid of signals with "both".
+3. Walkers stop cars **only at crosswalks at junctions with signals, all-way stops or yield signs**. Signals: a walk in each phase whose straight-on and across movements don't cross the crosswalk, and near turns give way to the walkers. All-way stops: marked crosswalks, and cars give way to a walker on one. Priority junctions: the yield-sign roads' crosswalks are marked; the main road's aren't, and a walker there waits for a gap.
+4. The parts: confirmed, with the avenue **two tiles wide**. The road graph's pairing rule waits for stage 5; in this stage avenues and highways exist only in the hand-made test networks.
+
+**Files.** All the engine is in `src/engine/traffic/lab/`: `geometry.js`, `network.js`, `control.js`, `carfollow.js`, `vehicle.js`, `routing.js`, `walk.js`, `sim.js`, `view.js`, `builder-test.js`, `builder-tiles.js`, and `demand.js` (seeded random trips for the lab and the tests). Config: `config/traffic.jsonc` (read as `TOWN_CONFIG.traffic`). The tab is `src/ui/lab.js`; its markup and styles live in that file, so `src/shell.html` gains only the tab button and an empty section (3 lines) and `src/ui/main.js` an import and two calls (3 lines). `src/ui/tabs.js` needed no change: it holds the card tabs, and the page tabs in `controls.js` pick up a new tab by themselves. The engine imports nothing from `src/engine/economy/` and uses no browser features. The one shared import is `core/util.js`'s random number generator, and the tile builder reads `world/roadgraph.js`. Tests: `tests/lab-network.js`, `lab-traffic.js`, `lab-tiles.js` and `lab-invariants.js` (all in `npm test`); `tests/lab-speed.js` (`npm run lab-speed`, never passes or fails); and a Traffic lab check in `tests/page-smoke.js`. `DESIGN.md` Part 2 has a Traffic section.
+
+**Changes from the design, and choices made.**
+- **A third check at the junction: room beyond.** A vehicle is let in only if the lane beyond has room for it, measured to where the last vehicle there would stop if it braked now ("don't block the box"). Without it, cars stopped inside junctions behind queues and blocked the cross traffic. The first version, which counted a moving last vehicle as "the whole lane free", did exactly that on the signal grid. Room is checked with the conflict gate. A vehicle held only by room doesn't hold up the all-way stop's order.
+- **Turns may land in any lane of the road they turn into, and a terminal offers all its lanes.** With no lane changing, a car entering an avenue on the outer lane could never turn across later: 15 of 34 drives failed on the avenue network. Now the route picks the lane it needs from the start of each link, which is what the design meant. Straight on still keeps its lane.
+- **A vehicle's `detail` sentence is put together when asked** (`view.js` `detailOf`), from the reason and what it stored (the junction's `{code, sentence}`, the vehicle ahead). This avoids building a string for every vehicle every step. A queued vehicle's sentence follows the queue to its front.
+- **A control's plan uses the conflict table once, when the network is built** (a signal's phases must not hold conflicting movements; a priority junction's side roads give way to the main-road movements they conflict with). While running, a control never looks at conflicts, and the conflict gate never asks whose turn it is.
+- **Numbers changed, with the reasons.**
+  - `conflictClearance` is 1 m, not 2: opposing turns across traffic pass 1.1 m apart in a street junction, and at 2 m every signal would have needed a phase for each of them.
+  - `routing.fullnessWeight` is 10, not 4: at 4, going round a block cost about as much as a full lane.
+  - Signals: 16 s through and 12 s for turns, not 20 and 8 (the same 76 s cycle). At 8 s the protected turns starved on the 4×4 grid at 120 vehicles an hour from each road in.
+  - The lab's demand levels are 40, 80, 160 and 360 vehicles an hour from each road in. Medium is about the most the signal grid carries without a vehicle waiting over 5 minutes; Heavy and Jam are for watching queues grow.
+- The lab's 1× is the town's 1× (6 s of movement a real second). It also offers Real time, 2×, 3× and 5×, and a "town's roads (from the map)" network. A town has only one road out, so there the lab's drives run between kerbs and the road out.
+
+**Done when.**
+- `npm test` passes, with the invariants: an hour on the 4×4 grid, with all-way stops and with signals, at 40, 60 and 80 vehicles an hour from each road in, with walkers. No overlaps, nothing stopped over 5 minutes (longest 18 s at the stops, 66 s at the signals: one signal cycle), no trip lost or failed, every stopped vehicle explained. The same seed gives the same result. `npm run smoke` passes. The fingerprint matches its baseline: the economy is unchanged.
+- In the lab, both grids run an hour with no deadlock: the smoke test's **Run an hour** on the signal grid at Medium gave 1,224 drives, none failed, longest stop 62 s.
+- Every stopped car has a sentence (an invariant), e.g. "3rd in the queue for the all-way stop at J03. At the front, vehicle 445: Stopping at the stop sign." or "Waiting for room beyond the junction (the lane ahead is queued)."
+- A saturated junction queues back from itself and nowhere else (`lab-invariants.js`): the T-junction's side road grows a queue of 10+ while the main road's longest queue stays at 2 or fewer.
+- **The scale figure (the gate) is met**, at every speed including 5× (owner's note, 20 Dec: 5× is now a speed, 120 steps a second). Steps only (`npm run lab-speed`; a new trip's route is timed separately):
+
+  | | ms a step | 1× (24/s) | 2× (48/s) | 3× (72/s) | 5× (120/s) |
+  |---|---|---|---|---|---|
+  | 2,000 vehicles, plain streets | 0.37 | 0.9% | 1.8% | 2.7% | 4.4% |
+  | 2,526 vehicles, 16×16 grid of signals | 1.1 | 2.7% | 5.4% | 8.1% | 13.5% |
+  | 5,387 vehicles, 32×32 grid of signals | 3.1 | 7.4% | 14.9% | 22.3% | 37.2% |
+  | 10,000 vehicles, plain streets | 1.9 | 4.6% | 9.2% | 13.8% | 23.1% |
+
+  The percentages are the share of each real second spent stepping traffic. At 60 frames a second, 5× is 2 steps a frame: about 2.2 ms of a 16.7 ms frame for 2,500 vehicles at junctions. 10,000 vehicles at junctions, by the grid's rate (about 0.6 µs a vehicle a step), would be about 6 ms a step: 14% of each second at 1×. **The standard pace does not need to slow.** A route not found before costs about 3 ms on a network of 17,000 lanes (the 32×32 grid), paid once per new pair of places; the town's repeated trips will find theirs in the cache. These timings vary by up to 2× between runs on the same machine.
+
+### Found along the way
+- **Fixed-time signals in step starve turns well below the all-way stops' capacity.** On the 4×4 grid, signals with the same timing at every junction (no offsets) leave some vehicles waiting 3–15 minutes above about 100 vehicles an hour from each road in, where all-way stops still carry 120. The typical case: a near turn whose lane beyond empties only during the next junction's other phase, so each time its green comes the lane is full. The sentences explain it ("Waiting for room beyond the junction (the lane ahead is queued)"). Offsets, actuated signals or turn-on-red would help; for later.
+- **DESIGN.md Part 1's warning** (lanes committed far ahead; routes fixed at departure): no queue in this stage had a sentence that failed to explain it. The starvation above is the nearest case: a route that waits there for several cycles would re-route if it could.
+- **Two road tiles of junction next to each other** (a 2×2 block of road, or a T beside a cross) make a link of 10 m, and lanes cut back to their stop lines would be shorter than nothing; they are kept at 1 m. A vehicle then sits across both junctions. Stage 5 should decide whether neighbouring junction tiles are one junction.
+- **A road along the map's edge**: only an edge junction with one road is a terminal. An edge tile with two or more roads (a road running along the edge, with a branch) is an ordinary junction, with no way out of town there.
+- **The road graph treats every road tile on the map's edge as a junction**, so a road running along the edge has a junction of two roads at each such tile. These get no control and cost nothing; stage 5's road types and pairing rule will touch this code.
+- **Starting towns have one road out**, so the lab's town-roads network has one terminal; drives there run between kerbs. Riverside and Millbrook ran an hour at 160 an hour with no overlaps and a longest stop of 11 s; a few kerb trips had no way by road (kerbs on roads not joined to the rest).
+- The design's "Not in this stage" holds: no parking, lane changing or buses; nothing in the town's map, cards or economy changed.
+
+### How to play-test
+1. `npm run build` and open `city-game-exp.html`. Click the **Traffic lab** tab (between Economy graph and Recipe book). The town keeps its place; the lab runs only while its tab is open.
+2. It opens on the **4×4 grid, all-way stops** at Medium demand. Scroll to zoom in on a junction, drag to move, **Fit** to see it all. Colours: green free road, blue following, amber slowing for a turn, red held at a junction, purple pulling in. Red squares are stop signs, triangles yield signs, and each movement at a signal has its own small light.
+3. Click any red (held) or blue (queued) car: the panel gives its speed, how long it has been stopped and a sentence saying why, and its route ahead is drawn in orange.
+4. Click a junction: its control (change it here: none, priority, all-way stop, signal; for a signal, how turns across go), its phases, and its movements. Click a movement to see it in orange and everything it conflicts with in red.
+5. Switch to **4×4 grid, signals** and press **Run an hour**: after a few seconds it reports the drives finished and the longest stop. It should say there was no deadlock. Try it on the all-way stops too.
+6. Raise the demand to **Heavy** on the signal grid (or **Jam** on the **T-junction with priority**) and watch a queue grow back from a junction. The panel's "Longest queues" names it; click its cars and read why.
+7. Try the **avenue meets street** network (two lanes each way, a highway joining it, a one-way street leaving), and **The town's roads** for your current town.
+8. Speeds: Real time is the movement at life speed; 1× is the town's 1×; 2×, 3× and 5× as the town's. "A step takes" shows the engine's cost.
+
+The three play-test questions from section 10 apply loosely here, since this is a debug tab: could you find the cause of every stopped car from its sentence, and did changing a junction's control change what happened there?

@@ -8,6 +8,8 @@ import { readConfig } from '../src/config-files.js';
 import { buildNetwork } from '../src/engine/traffic/lab/network.js';
 import { gridSpec, parallelRoadsSpec } from '../src/engine/traffic/lab/builder-test.js';
 import { addTrip, createTraffic, step } from '../src/engine/traffic/lab/sim.js';
+import { entryLaneOf, exitLaneOf } from '../src/engine/traffic/lab/network.js';
+import { findRoute } from '../src/engine/traffic/lab/routing.js';
 
 const CONFIG = readConfig().traffic;
 const SPEEDS = [{ name: '1×', steps: 24 }, { name: '2×', steps: 48 }, { name: '3×', steps: 72 }, { name: '5×', steps: 120 }];
@@ -43,6 +45,9 @@ function timeParallel(target) {
  * @returns {{vehicles: number, msPerStep: number}} the vehicles on the road, and the time per step
  */
 function timeSteps(traffic, count) {
+  // no new trips while timing: each new trip's route is a search over the whole network (timed on its own below),
+  // which is not the cost of a step
+  traffic.pending = [];
   if (globalThis.gc) {
     globalThis.gc();
   }
@@ -112,3 +117,26 @@ for (const target of targets) {
 }
 report('4×4 grid of signals, busy', timeGrid(360, 4));
 report('16×16 grid of signals, busy (every vehicle deciding at junctions)', timeGrid(400, 16));
+report('32×32 grid of signals, busy', timeGrid(400, 32));
+timeRouting(32);
+
+/**
+ * Times finding a route across an n×n grid of signals with an empty cache (what a trip pays when it sets off on a
+ * route not found before; the town's repeated trips find theirs in the cache).
+ *
+ * @param {number} size - junctions along each side
+ * @returns {void}
+ */
+function timeRouting(size) {
+  const network = buildNetwork(gridSpec('signal', { size }), CONFIG);
+  const terminals = network.terminals;
+  const started = performance.now();
+  let count = 0;
+  for (let i = 0; i < 50; i++) {
+    const from = entryLaneOf(network, terminals[i % terminals.length]);
+    const to = exitLaneOf(network, terminals[(i * 7 + 3) % terminals.length]);
+    findRoute(network, from, 0, to, network.lanes.get(to).length);
+    count++;
+  }
+  console.log(`a route across the ${size}×${size} grid (${network.lanes.size} lanes), not cached: ${((performance.now() - started) / count).toFixed(1)} ms`);
+}

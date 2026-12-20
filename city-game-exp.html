@@ -28994,7 +28994,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const prefix = demand.prefix || "d";
     let added = 0;
     const end = demand.from + demand.seconds;
-    if (demand.vehiclesPerHourPerTerminal > 0 && exits.length) {
+    if (demand.vehiclesPerHourPerTerminal > 0 && exits.length >= 2) {
       const spacing = 3600 / demand.vehiclesPerHourPerTerminal;
       for (const from of terminals) {
         for (let time = demand.from + random() * spacing; time < end; time += spacing) {
@@ -29003,12 +29003,25 @@ ul.workers span{color:var(--muted);font-size:.8rem}
             break;
           }
           const to = choices[Math.floor(random() * choices.length)];
-          let vehicleType = "car";
-          if (random() < (demand.truckShare || 0)) {
-            vehicleType = "truck";
-          }
-          addTrip(traffic, { id: `${prefix}${added}`, mode: "drive", from: { terminal: from }, to: { terminal: to }, departAt: time, vehicleType });
+          addTrip(traffic, { id: `${prefix}${added}`, mode: "drive", from: { terminal: from }, to: { terminal: to }, departAt: time, vehicleType: vehicleTypeFor(random, demand) });
           added++;
+        }
+      }
+    } else if (demand.vehiclesPerHourPerTerminal > 0) {
+      const kerbLanes = Array.from(network.lanes.values()).filter((lane) => lane.kind === "link" && lane.length >= 12).map((lane) => lane.id).sort();
+      if (kerbLanes.length >= 2) {
+        const spacing = 3600 / demand.vehiclesPerHourPerTerminal;
+        for (let source = 0; source < 4; source++) {
+          for (let time = demand.from + random() * spacing; time < end; time += spacing) {
+            const from = randomPlace(random, network, kerbLanes, terminals);
+            let to = randomPlace(random, network, kerbLanes, exits);
+            const samePlace = from.lane && to.lane === from.lane || from.terminal && to.terminal === from.terminal;
+            if (samePlace) {
+              to = randomPlace(random, network, kerbLanes, []);
+            }
+            addTrip(traffic, { id: `${prefix}${added}`, mode: "drive", from, to, departAt: time, vehicleType: vehicleTypeFor(random, demand) });
+            added++;
+          }
         }
       }
     }
@@ -29032,6 +29045,20 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
     }
     return added;
+  }
+  function vehicleTypeFor(random, demand) {
+    if (random() < (demand.truckShare || 0)) {
+      return "truck";
+    }
+    return "car";
+  }
+  function randomPlace(random, network, kerbLanes, terminals) {
+    if (terminals.length && random() < 0.2) {
+      return { terminal: terminals[Math.floor(random() * terminals.length)] };
+    }
+    const laneId = kerbLanes[Math.floor(random() * kerbLanes.length)];
+    const length = network.lanes.get(laneId).length;
+    return { lane: laneId, distance: length / 3 + random() * length / 3 };
   }
 
   // src/engine/traffic/lab/view.js

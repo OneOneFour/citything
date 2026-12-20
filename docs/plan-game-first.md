@@ -24,7 +24,7 @@ Written 18 December 2026. This is the project's one plan. It is meant to be read
 | 3h. The hourly clock | `docs/stages/stage-3h-the-hourly-clock.md` | built 20 Dec 2026 (see its hand-off), play-tested by the owner 20 Dec 2026 (good; the tweaks became 3j) |
 | 3i. Power and water, one grid each (by the hour) | `docs/stages/stage-3i-one-grid-each.md` | built 20 Dec 2026 (see its hand-off), play-tested by the owner 20 Dec 2026 (good; the tweaks became 3j) |
 | 3j. Build tools, public utilities and plain money | `docs/stages/stage-3j-tools-and-money.md` | built and accepted by the owner 20 Dec 2026 (see its hand-off) |
-| 4. Traffic lab | `docs/stages/stage-4-traffic-lab.md` | not started |
+| 4. Traffic lab | `docs/stages/stage-4-traffic-lab.md` | built 20 Dec 2026 on branch `stage-4` (see its hand-off), awaiting the owner's play-test |
 | 5. Traffic in town | `docs/stages/stage-5-traffic-in-town.md` | not started |
 | 6. Construction | `docs/stages/stage-6-construction.md` | not started |
 | 7. Household levels | `docs/stages/stage-7-household-levels.md` | not started |
