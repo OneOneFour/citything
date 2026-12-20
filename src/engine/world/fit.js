@@ -636,12 +636,14 @@ function claimFitFor(town, kind, view) {
     return noLotAnswer(view, rules, totals, lead);
   }
   let text = `A ${name} needs ${claim.min} joined tiles of ${landWords} beside its yard; `;
+  const counts = freeZoneTiles(view, rules.zone);
   if (largest.tiles > 0) {
     text += `the largest patch has ${largest.tiles}`;
+  } else if (claim.tileName === 'forest' && counts.forest === 0) {
+    text += `none of yours is forest: zone the woods beside a road ${zoneName}`;
   } else {
     text += `none is free beside a place for its ${w}×${h} yard`;
   }
-  const counts = freeZoneTiles(view, rules.zone);
   if (claim.tileName === 'land' && counts.forest > counts.land) {
     text += `. Your ${zoneName} zone is mostly forest; a ${name} needs clear land`;
   }

@@ -54,6 +54,14 @@ const VILLAGE = [
       ['agricultural', [30, 61, 14, 14]], ['agricultural', [30, 44, 14, 14]],
     ],
   },
+  // stage 3g: a logging camp works forest (it claims woods zoned agricultural), so a track west to the south-west woods
+  // with pylons along it, and the woods by it zoned (before 3g a camp stood on the clear farmland above)
+  {
+    day: 0,
+    roads: [[30, 76, 43, 76], [30, 77, 30, 84]],
+    pylons: [[44, 60, 44, 76], [30, 76, 43, 76], [30, 77, 30, 84]],
+    zones: [['agricultural', [8, 84, 22, 14]]],
+  },
   {
     day: 20,
     roads: [[44, 77, 44, 104], [60, 77, 60, 104]],

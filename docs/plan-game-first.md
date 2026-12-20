@@ -2,7 +2,7 @@
 
 Written 18 December 2026. This is the project's one plan. It is meant to be read on its own, by a person or an AI coding session with no other context. It says what the project is, what state the code is in, what was found wrong with the earlier direction, what to build, how to run the work, and (section 11) what happens to each file of the existing code.
 
-**Status.** Stages 1, 2 and 2b are built and accepted; stages 3, 3b, 3c and 3d are built and merged into `game-first`; stages 3e and 3f are built (see each document's hand-off); stages 3e–3i were added on 19 Dec 2026 from `docs/review-timing-economy-ui.md` and `docs/proposals/` (the owner's play-test found the early town collapsing, zoning that did nothing visible, and a page too full of text); the rest is not built. The plan mixes three kinds of statement, and the appendix "Who decided what" lists which is which:
+**Status.** Stages 1, 2 and 2b are built and accepted; stages 3, 3b, 3c and 3d are built and merged into `game-first`; stages 3e, 3f and 3g are built (see each document's hand-off); stages 3e–3i were added on 19 Dec 2026 from `docs/review-timing-economy-ui.md` and `docs/proposals/` (the owner's play-test found the early town collapsing, zoning that did nothing visible, and a page too full of text); the rest is not built. The plan mixes three kinds of statement, and the appendix "Who decided what" lists which is which:
 - **Decided:** the owner chose it on 18 Dec 2026, in their own words or by picking an option.
 - **Design:** the plan author's way of carrying a decision out. The owner has read it but not confirmed it line by line. The larger ones are each a question at the start of the stage that builds them.
 - ***Proposed:*** the plan author's recommendation on something the owner hasn't decided; marked where it appears. (After the owner's answers of 18 Dec, none remain in the plan; the stage documents still have their own questions.)
@@ -20,7 +20,7 @@ Written 18 December 2026. This is the project's one plan. It is meant to be read
 | 3d. Power grids you can see, a town water works, people who arrive | `docs/stages/stage-3d-grids-water-and-arrivals.md` | built 19 Dec 2026, waiting for the owner's play-test |
 | 3e. The economy holds, and zoning explains itself | `docs/stages/stage-3e-economy-holds.md` | built 19 Dec 2026 (see its hand-off), awaiting play-test |
 | 3f. Seeing the town | `docs/stages/stage-3f-seeing-the-town.md` | built 20 Dec 2026 (see its hand-off), awaiting play-test |
-| 3g. Fields, forests and mealtimes | `docs/stages/stage-3g-land-and-mealtimes.md` | written 19 Dec 2026, not started |
+| 3g. Fields, forests and mealtimes | `docs/stages/stage-3g-land-and-mealtimes.md` | built 20 Dec 2026 (see its hand-off), awaiting play-test |
 | 3h. The hourly clock | `docs/stages/stage-3h-the-hourly-clock.md` | written 19 Dec 2026, not started |
 | 3i. Power and water, one grid each (by the hour) | `docs/stages/stage-3i-one-grid-each.md` | written 19 Dec 2026, not started |
 | 4. Traffic lab | `docs/stages/stage-4-traffic-lab.md` | not started |
@@ -111,7 +111,7 @@ Two engines on two clocks, joined by two small data flows.
 
 - **One kind of day: the street clock's** (owner, 18 Dec 2026, after playing stage 2). Every economic amount and chance is per day: a wage, a rent, what a person eats, what a line makes.
 - The economy **checks in** 4 times a day, every 6 street hours (a setting, `time.checkInMinutes` 360; the code calls a check-in a round): every household, business and home building is reviewed once, and does a quarter of the day. Decisions happen at every check-in (owner: every 6 hours).
-- Money moves a quarter at a time; goods and services change hands only whole, by a due rule that turns a daily rate into whole units at particular check-ins; services and a gateway's trucks are a day's allowance.
+- Money moves a quarter at a time; goods and services change hands only whole, by a due rule that turns a daily rate into whole units at particular check-ins (weighted by the time of day where a need says when: meals at breakfast, lunch and dinner, coffee after opening; stage 3g); power and water and a gateway's trucks are a day's allowance. *Amended 20 Dec 2026 (stage 3g):* meals and coffee are no longer a day's allowance: they follow opening hours by check-in (a check-in's share of the day's capacity, by the open hours in it; what isn't sold in it is lost).
 - Buffers are measured in days of running costs, so a failing business closes within days while a healthy one rides out a bad patch.
 - The street day shows the day's actual visits: a household that bought groceries once yesterday makes one grocery trip today.
 - Stage 1's version (a round was numerically the old day, 12 rounds a street day) is in the history and in `docs/stages/stage-1-round-economy.md`.
@@ -186,7 +186,7 @@ The rule:
 | **Businesses** | Catalogue, production lines, recipes, quality levels, one till, closing through debt; a new job's first offer and the floor on pay cuts anchored to the town's median wage | One wage rule (raise while a job stays open, cut while losing money). One price rule (cost-plus, up when sold out, down when under-used). | Reservation-wage curves, pay-rise, poaching and counter-offer rules, switched-off prototypes |
 | **Stock** | One stock figure per good and quality per business, shown on the card | A fixed target in rounds, written in the building's file. Inputs bought and not yet used count as stock, not cost, in a round's profit. | The days-of-cover rule and its drawn, drifting preferences |
 | **Deliveries** | Trucks on the map | Per-round flows; what arrives = what was ordered × the share of deliveries that got through; the buyer pays for what arrives, plus local haulage at a flat price per truckload | Per-order vans, pay-at-order tracking, import lead time, the delivery score |
-| **Opening hours, space, service rate** | As data in the building files | Hours set when people travel. A line's output per round is its capacity. | Production worked out through the day, "check before leaving", queues and waits at shops |
+| **Opening hours, space, service rate** | As data in the building files | Hours set when people travel and (stage 3g) when meals and coffee are on sale: a check-in's capacity is the day's × its open hours in that check-in, lost if not sold in it. | "Check before leaving", queues and waits at shops |
 | **Homes** | Bedrooms; choosing on rent + bills; quality | One condition per building; an owner with the cash repairs below a threshold; an outside owner spends on a building only what that building has earned | Condition per flat, outside landlords' neglect draws, the payback rule, households sleeping rough |
 | **Scheduler** | Repeatability, money conservation | Street clock + the review queue | The four clocks, the 03:00 rollover, event-triggered reviews |
 | **`config/behaviour.jsonc`** | Activities (purpose, time window, minutes there) | Read by traffic's trip generation only | Stockpiling, waits, "fits", breaks, named choices |
