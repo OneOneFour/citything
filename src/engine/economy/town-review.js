@@ -8,9 +8,8 @@
 //   5. the round's history is recorded and the money check run (history.js).
 // It is the one review that looks over the whole town (the money check adds up every node's cash), once a check-in.
 
-import { SETTINGS, UTILITIES } from '../core/config.js';
 import { businesses } from '../core/queries.js';
-import { movingAverage } from '../core/ledger.js';
+
 import { updateCulture } from '../town.js';
 import { maybeWorldEvent, updateWorld } from './market.js';
 import { arrivals } from './households.js';
@@ -18,7 +17,7 @@ import { closedBusinessRound, openNewBusinesses } from './business.js';
 import { recordHistory, recordPriceDay } from './history.js';
 import { reviewTreasury } from './treasury.js';
 import { developHomes, settle, startWants } from './developers.js';
-import { checkInOfDay, checkInsInDays, checkInsPerDay, dayOfRound, dayShare } from '../core/time.js';
+import { checkInOfDay, checkInsPerDay, dayOfRound } from '../core/time.js';
 import { CULTURE } from './needs.js';
 
 /**

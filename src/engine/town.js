@@ -3,19 +3,19 @@
 
 import { rngFrom, rngState } from './core/util.js';
 import {
-  BUSINESS_TYPES, CIVIC_TYPES, HOMES, HOME_TYPES, QUALITY_KEYS, SETTINGS, STARTING_TOWNS, STARTING_WELLBEING, UTILITIES, WORLD, canExport,
-  lineAdds, productOf, propertiesKey, qualityIndex, typeHasQuality,
+  BUSINESS_TYPES, CIVIC_TYPES, HOMES, HOME_TYPES, QUALITY_KEYS, SETTINGS, STARTING_TOWNS, STARTING_WELLBEING, WORLD,
+  canExport, lineAdds, productOf, propertiesKey, qualityIndex, typeHasQuality,
 } from './core/config.js';
 import {
-  ATTITUDES, ATTITUDE_KEYS, CULTURE, HOUSEHOLD_KINDS, HOUSEHOLD_MIX, NEEDS, NEED_KEYS, TRAITS, TRAIT_KEYS, UNLOCKING,
-  combinedTraits, homeNeedAmounts,
+  ATTITUDES, ATTITUDE_KEYS, CULTURE, HOUSEHOLD_KINDS, HOUSEHOLD_MIX, NEED_KEYS, TRAITS, TRAIT_KEYS, UNLOCKING,
+  combinedTraits,
 } from './economy/needs.js';
 import { ProductionLine, makeEntity } from './core/entities.js';
 import { TownIndex } from './core/town-index.js';
-import { WORLD_INDEX_NAMES, exportPrice, importPrice } from './economy/market.js';
+import { WORLD_INDEX_NAMES, exportPrice } from './economy/market.js';
 import { stockStartingLine } from './economy/production.js';
 import {
-  households, isUtility, linesMaking, log, membersOf, people, productionLines, residences, staffOf, unitOf, vacantUnits,
+  households, isUtility, linesMaking, log, membersOf, people, productionLines, residences, staffOf, vacantUnits,
 } from './core/queries.js';
 import { resetFlows } from './core/ledger.js';
 import { createMap, footprintOf, lotProblem, placeBuilding } from './world/space.js';
