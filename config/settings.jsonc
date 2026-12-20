@@ -268,9 +268,22 @@
   // all its staff can make into the grid, round the clock), or all it can when exporting pays; meals and coffee
   // (stage 3g: sold by opening hours) the check-in's share of the day's expected sales and planMargin more, by their
   // opening hours, while offering all they can make in the check-in.
-  // It buys its inputs for that plan and fills its store of each input: what's left after the day's use is its
-  // building's storage cap (config/buildings, "storage").
-  "production": {"planMargin": 0.25},
+  // INPUTS (stage 3j, owner 20 Dec 2026: "it should make a decision based on expected demand for a day right? same as
+  // production? unless goods that come in are super cheap?"). At each check-in a maker buys each storable input for
+  // the check-in's planned use plus inputBufferDays of its expected use (its expected output a day, from the same
+  // expected sales the plan uses, × the input a unit), never holding more than its store's cap beyond the check-in's
+  // use (config/buildings, "storage"). Only when the best source sells at or below cheapBelowShare of the input's usual
+  // price (the cheapest price in town or from outside, averaged over the price history's days; the import price with no
+  // history) does it fill its store instead. It never buys more than its cash covers after the wages it owes for the
+  // check-in (a town utility is exempt: the town fund pays).
+  "production": {
+    // a line making a storable good holds its expected sales a day and this share more
+    "planMargin": 0.25,
+    // days of expected use a maker holds beyond the check-in's own use
+    "inputBufferDays": 1,
+    // a source at or below this share of an input's usual price counts as cheap: the maker fills its store
+    "cheapBelowShare": 0.7
+  },
 
   // HOMES. Each home building has one condition, from 0 to 1. At each check-in its owner pays its share of the
   // building's daily upkeep if it has the cash; unpaid upkeep lowers the condition by its share of decayPerDay. Below each threshold in economy.jsonc homes.qualityDrops

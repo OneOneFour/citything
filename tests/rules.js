@@ -500,30 +500,122 @@ function checkExportRule() {
 }
 
 /**
- * Rule (stock): a line buys its inputs for the round's plan and fills its store: what's left after the round's use is
- * its building's storage cap.
+ * A grocery ready to buy its inputs, in a settled Riverside at the start of a check-in: an empty input store, plenty of
+ * produce at the farms (so a delivery's size is the shop's target, not what a farm happens to hold), a plan of 20 bags
+ * and money to spare.
  *
- * @returns {void}
+ * @returns {{town: Town, shop: ProductionLine}} the town and the grocery's line
  */
-function checkStockTarget() {
+function groceryReadyToBuy() {
   const town = settledTown();
   C.startRound(town);
   const shop = lineMaking(town, 'groceries');
   shop.inputStock = {};
-  // the farms have plenty, so a delivery's size is the shop's target, not what happens to be in stock
+  shop.business.inputStockValue = 0;
   for (const farm of C.linesMaking(town, 'produce')) {
     C.setUnits(farm.outputStock, 'produce', farm.quality, 1000);
   }
   C.planCapacity(town, shop);
   shop.plan = Math.min(shop.capT, 20);
-  // its target is set at the input quality factor it buys with (better produce bought now goes further afterwards)
+  shop.business.cash = 100000;
+  return { town, shop };
+}
+
+/**
+ * What a line buys a day of an input beyond the check-in's use, as inputTargets works it out: its expected output a
+ * day × the input a unit ÷ its input quality factor × production.inputBufferDays, never past its store's cap.
+ *
+ * @param {ProductionLine} line - the line (before buying)
+ * @param {string} good - the input
+ * @returns {number} units
+ */
+function dayOfUse(line, good) {
+  const perUnit = C.recipeOf(line).inputs[good] / C.inputFactor(line);
+  const day = C.expectedOutputADay(line) * perUnit * C.SETTINGS.production.inputBufferDays;
+  return Math.min(day, C.storageCap(line.profile, good));
+}
+
+/**
+ * Rule (inputs, stage 3j): a maker buys its inputs for the check-in's planned use plus a day of its expected use, not a
+ * full store; when its best source sells at or below production.cheapBelowShare of the usual price it fills its store
+ * instead; the day is production.inputBufferDays (the lever: 2 days buys about twice the reserve).
+ *
+ * @returns {void}
+ */
+function checkInputsForADay() {
+  const { town, shop } = groceryReadyToBuy();
   const factorWhenBuying = C.inputFactor(shop);
-  C.buyInputs(town, shop);
   const use = shop.plan * C.recipeOf(shop).inputs.produce / factorWhenBuying;
+  const day = dayOfUse(shop, 'produce');
+  C.buyInputs(town, shop);
   const held = C.goodTotal(shop.inputStock, 'produce');
-  check(held >= use - 1e-6, `the shop should hold at least the round's use of produce (${use.toFixed(1)}), not ${held}`);
   const cap = C.storageCap(shop.profile, 'produce');
-  check(Math.abs(held - (use + cap)) <= 1, `the shop should hold the round's use plus its store's cap (${(use + cap).toFixed(1)}), not ${held}`);
+  check(held >= use - 1e-6, `the shop should hold at least the check-in's use of produce (${use.toFixed(1)}), not ${held}`);
+  check(held <= use + day + 1e-6, `the shop should hold at most the check-in's use and a day's (${(use + day).toFixed(1)}), not ${held}`);
+  check(held < use + cap - 1, `at the usual price the shop should not fill its store (${(use + cap).toFixed(1)}): it holds ${held}`);
+
+  // the lever: two days' buffer holds about twice the reserve beyond the check-in's use
+  const days = C.SETTINGS.production.inputBufferDays;
+  const second = groceryReadyToBuy();
+  C.SETTINGS.production.inputBufferDays = days * 2;
+  const doubleDay = dayOfUse(second.shop, 'produce');
+  C.buyInputs(second.town, second.shop);
+  C.SETTINGS.production.inputBufferDays = days;
+  const heldTwoDays = C.goodTotal(second.shop.inputStock, 'produce');
+  check(Math.abs(heldTwoDays - (use + doubleDay)) <= 1,
+    `with ${days * 2} days' buffer the shop should hold its use and ${doubleDay.toFixed(1)} more, not ${heldTwoDays}`);
+
+  // cheap produce fills the store: every farm sells at half the cheap share of the usual price
+  const cheap = groceryReadyToBuy();
+  const usual = C.usualPrice(cheap.town, 'produce', cheap.shop.quality);
+  for (const farm of C.linesMaking(cheap.town, 'produce')) {
+    farm.price = usual * C.SETTINGS.production.cheapBelowShare * 0.5;
+  }
+  const cheapUse = cheap.shop.plan * C.recipeOf(cheap.shop).inputs.produce / C.inputFactor(cheap.shop);
+  C.buyInputs(cheap.town, cheap.shop);
+  const heldCheap = C.goodTotal(cheap.shop.inputStock, 'produce');
+  check(Math.abs(heldCheap - (cheapUse + cap)) <= 1,
+    `with produce at half the cheap share of its usual price the shop should fill its store (${(cheapUse + cap).toFixed(1)}), not ${heldCheap}`);
+}
+
+/**
+ * Rule (inputs, stage 3j, the builder's guard): no purchase takes a business's cash below zero; a line its cash holds
+ * back buys less, is short of inputs (inputShort) and its card's cause says it couldn't afford them; money is
+ * conserved.
+ *
+ * @returns {void}
+ */
+function checkNoBuyingPastZero() {
+  const { town, shop } = groceryReadyToBuy();
+  const owed = C.wagesOwedThisCheckIn(town, shop.business);
+  // enough for the wages it owes and about 3 baskets
+  shop.business.cash = owed + 12;
+  const moneyBefore = C.townMoney(town);
+  const worldBefore = C.sum(Object.values(town.worldThisRound.in)) - C.sum(Object.values(town.worldThisRound.out));
+  C.buyInputs(town, shop);
+  const worldAfter = C.sum(Object.values(town.worldThisRound.in)) - C.sum(Object.values(town.worldThisRound.out));
+  check(shop.business.cash >= owed - 1e-6, `buying inputs should leave the wages it owes ($${owed.toFixed(2)}), not $${shop.business.cash.toFixed(2)}`);
+  check(shop.business.cash >= -1e-9, `buying inputs should never take cash below zero: $${shop.business.cash.toFixed(2)}`);
+  const held = C.goodTotal(shop.inputStock, 'produce');
+  const use = shop.plan * C.recipeOf(shop).inputs.produce / C.inputFactor(shop);
+  check(held < use, `a shop with $12 to spare should buy less than its check-in's use (${use.toFixed(1)}), not ${held}`);
+  check((shop.inputsUnaffordable.produce || 0) > 0, 'what it could not afford should be noted');
+  const moneyChange = C.townMoney(town) - moneyBefore;
+  check(Math.abs(moneyChange - (worldAfter - worldBefore)) < 1e-6,
+    `buying inputs should conserve money (off by ${moneyChange - (worldAfter - worldBefore)})`);
+  C.makeOutput(town, shop);
+  check(shop.inputShort === true, 'a line its cash held back should be short of inputs');
+  const causes = C.causesOf(town, shop.business);
+  const short = causes.find(found => found.cause === 'inputsShort');
+  check(Boolean(short) && /couldn’t afford/.test(C.causeText(short)),
+    `its card should say it couldn't afford its inputs: ${short ? C.causeText(short) : 'no cause'}`);
+
+  // with no cash at all it buys nothing
+  const broke = groceryReadyToBuy();
+  broke.shop.business.cash = 0;
+  C.buyInputs(broke.town, broke.shop);
+  check(C.goodTotal(broke.shop.inputStock, 'produce') === 0 && broke.shop.business.cash === 0,
+    'a shop with no cash should buy nothing and stay at $0');
 }
 
 /**
@@ -597,11 +689,12 @@ checkHomeRules();
 checkWaitingListRule();
 checkNewcomerRule();
 checkExportRule();
-checkStockTarget();
+checkInputsForADay();
+checkNoBuyingPastZero();
 checkTravelRules();
 
 if (failures) {
   console.log(`${failures} of ${checks} rule checks failed`);
   process.exit(1);
 }
-console.log(`OK: ${checks} rule checks: part-made units carry over; the wage rule raises while a job stays open, cuts while losing money only while someone is out of work, and never goes under the outside wage; the price rule goes up when sold out and down when under-used, never below cost; a line plans for everyone who asked, without counting as sold out; staff work at 50–125% speed by wellbeing, and speed divides labour only; a private utility over 2× its cost is warned about; a sold-out utility values another worker at the town's price; only a business in debt can close; a sold-out seller sends the buyer on and counts them; upkeep, outside owners and repairs follow the home rules; newcomers need an open job and a free home; exporters export what's left as far as the trucks allow; inputs are topped up to the stock target; lateness and unreachable places work.`);
+console.log(`OK: ${checks} rule checks: part-made units carry over; the wage rule raises while a job stays open, cuts while losing money only while someone is out of work, and never goes under the outside wage; the price rule goes up when sold out and down when under-used, never below cost; a line plans for everyone who asked, without counting as sold out; staff work at 50–125% speed by wellbeing, and speed divides labour only; a private utility over 2× its cost is warned about; a sold-out utility values another worker at the town's price; only a business in debt can close; a sold-out seller sends the buyer on and counts them; upkeep, outside owners and repairs follow the home rules; newcomers need an open job and a free home; exporters export what's left as far as the trucks allow; inputs are bought for the check-in and a day more (a full store only when cheap), never past the cash; lateness and unreachable places work.`);

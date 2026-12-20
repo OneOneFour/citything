@@ -86,6 +86,40 @@ export function priceTrend(town, good, quality) {
   });
 }
 
+/**
+ * A good's usual price at a quality, for a maker deciding whether an input is cheap enough to fill its store (stage
+ * 3j): the cheapest a buyer could get it each day (the cheapest seller in town or the import price, whichever is lower)
+ * averaged over the days the price history keeps; before the history has any day with a price for it, today's
+ * cheapest offer (so a town's first day finds nothing cheap); null when nobody sells it.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - the good
+ * @param {string|null} quality - its quality, or null
+ * @returns {number|null} $ a unit, or null
+ */
+export function usualPrice(town, good, quality) {
+  let total = 0;
+  let days = 0;
+  for (const day of priceTrend(town, good, quality)) {
+    const offers = [day.local, day.imports].filter(price => price !== null && price > 0);
+    if (!offers.length) {
+      continue;
+    }
+    total += Math.min(...offers);
+    days++;
+  }
+  if (days > 0) {
+    return total / days;
+  }
+  // no history yet (a town's first day): today's cheapest offer
+  const offers = [cheapestInTown(town, good, quality), importPrice(town, good, quality) ?? null];
+  const known = offers.filter(price => price !== null && price > 0);
+  if (!known.length) {
+    return null;
+  }
+  return Math.min(...known);
+}
+
 // --- the money check and the history used by the charts
 
 /**

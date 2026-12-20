@@ -30,9 +30,11 @@
 
 import {
   inputYield, isExporter, isMaterial, isStorable, isUtilityGood, ingredientsOf, maxOutputOf, productOf, materialOf,
-  qualityIndex, recipeOf, staffSpeed, storageCap, truckSpaceOf, SETTINGS,
+  qualityIndex, recipeOf, staffSpeed, storageCap, truckSpaceOf, SETTINGS, WORLD,
 } from '../core/config.js';
 import { decide, inputPrice, isUtility, linesMaking, staffOf } from '../core/queries.js';
+import { usualPrice } from './history.js';
+import { isTownOwned } from './town-water.js';
 import { sell } from '../core/ledger.js';
 import {
   exportPrice, exportRoom, importGoods, importPrice, localHaulagePerUnit, payLocalHaulage, worldQualities,
@@ -659,44 +661,130 @@ export function planOutput(line) {
 }
 
 /**
- * What a line wants to hold of each of its storable inputs at the start of the round: for each ingredient of its
- * material and each qualityless storable input, what this round's plan uses plus its building's storage cap, so it
- * ends the round with its store full (several ingredients of one good share that good's cap by amount).
+ * What a line expects to make in a day, for the inputs it holds (stage 3j): all its staff can make when it exports and
+ * exporting pays (power and water too, when they can export and it pays); otherwise the expected sales a day its plan
+ * uses (expectedSales) and planMargin more. Never more than its day's capacity.
+ *
+ * @param {ProductionLine} line - the production line (its capacity planned)
+ * @returns {number} units a day
+ */
+export function expectedOutputADay(line) {
+  const capacity = line.capDay || 0;
+  const exportsAll = isExporter(line) && line.exportPays !== false && (!isUtility(line) || line.exportsNow);
+  if (exportsAll) {
+    return capacity;
+  }
+  const expected = expectedSales(line) * (1 + SETTINGS.production.planMargin);
+  return Math.min(capacity, expected);
+}
+
+/**
+ * What a line wants to hold of each of its storable inputs at the start of the check-in (stage 3j: a day's inputs, not
+ * a full store): for each ingredient of its material and each qualityless storable input, this check-in's planned use
+ * plus production.inputBufferDays of its expected use (expectedOutputADay × the input a unit ÷ its input quality
+ * factor), the part beyond the check-in's use never more than its store's cap (several ingredients of one good share
+ * that good's cap by amount). Its full store (use + cap) instead when the input comes cheap (fillStore).
  *
  * @param {ProductionLine} line - the production line (its plan and eff set)
- * @returns {Array<{good: string, ingredient: (object|null), use: number, target: number}>} each input
+ * @param {boolean} [fillStore] - true to fill the store (the best source is cheap)
+ * @returns {Array<{good: string, ingredient: (object|null), use: number, target: number, share: number}>} each
+ *   input, with its share of its good's cap
  */
-function inputTargets(line) {
+function inputTargets(line, fillStore) {
   const recipe = recipeOf(line);
   const factor = inputFactor(line);
+  const days = SETTINGS.production.inputBufferDays;
+  const dayOutput = expectedOutputADay(line);
   const targets = [];
   for (const good in recipe.inputs) {
     if (isUtilityGood(good) || !isStorable(good)) {
       continue;
     }
     const cap = storageCap(line.profile, good);
+    const entries = [];
     if (isMaterial(good)) {
       const totalAmount = ingredientTotal(recipe, good);
       for (const ingredient of ingredientsOf(recipe, good)) {
-        const use = line.plan * ingredient.amount / factor;
-        const share = ingredient.amount / totalAmount;
-        const target = use + cap * share;
-        targets.push({ good, ingredient, use, target });
+        entries.push({ ingredient, amount: ingredient.amount, share: ingredient.amount / totalAmount });
       }
     } else {
-      const use = line.plan * recipe.inputs[good] / factor;
-      targets.push({ good, ingredient: null, use, target: use + cap });
+      entries.push({ ingredient: null, amount: recipe.inputs[good], share: 1 });
+    }
+    for (const entry of entries) {
+      const use = line.plan * entry.amount / factor;
+      const capShare = cap * entry.share;
+      let reserve = Math.min(capShare, dayOutput * days * entry.amount / factor);
+      if (fillStore) {
+        reserve = capShare;
+      }
+      targets.push({ good, ingredient: entry.ingredient, use, target: use + reserve, share: entry.share });
     }
   }
   return targets;
 }
 
 /**
- * Buys a line's inputs for the round: for each storable input, whole units up to its target (inputTargets) less what
- * it holds, from the best-value sources in turn (a local maker's stock, or a gateway). A local maker that runs out
- * counts the rest as customers it turned away. What arrives is what was ordered × the share of deliveries from that
- * place that get through; the buyer pays for what arrives, and one local haulage charge per place it bought from (for
- * all that place's goods together). Sets qualityF from what it will make with, and returns the round's deliveries.
+ * Whether a source sells an input cheaply enough for a maker to fill its store with it (stage 3j): at or below
+ * production.cheapBelowShare of the input's usual price (history.js usualPrice).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - the input
+ * @param {{price: number, quality: (string|null)}} source - the source (materialSources, or the outside world)
+ * @returns {boolean} true if cheap
+ */
+export function sourceIsCheap(town, good, source) {
+  const usual = usualPrice(town, good, source.quality || null);
+  if (!(usual > 0) || !(source.price > 0)) {
+    return false;
+  }
+  return source.price <= SETTINGS.production.cheapBelowShare * usual;
+}
+
+/**
+ * What a business still owes its staff for the coming check-in: each line's wage × its staff × the check-in's share of
+ * a day (households collect their wages at their own reviews: household-review.js).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business} business - the business
+ * @returns {number} $
+ */
+export function wagesOwedThisCheckIn(town, business) {
+  let owed = 0;
+  for (const line of business.lines) {
+    owed += (line.wage || 0) * staffOf(town, line).length * dayShare();
+  }
+  return owed;
+}
+
+/**
+ * The cash a line may spend on inputs now (stage 3j: no purchase takes a business's cash below zero): its business's
+ * cash, less the wages it owes for the check-in and the local haulage still to pay on what it has ordered so far.
+ * Unlimited for a town utility, whose costs the town fund pays.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the buying line
+ * @param {Map<string, number>} spacesByPlace - truck spaces ordered from each place this check-in
+ * @returns {number} $, 0 or more (Infinity for a town utility)
+ */
+function cashForInputs(town, line, spacesByPlace) {
+  if (isTownOwned(line)) {
+    return Infinity;
+  }
+  let haulageOwed = 0;
+  for (const spaces of spacesByPlace.values()) {
+    haulageOwed += spaces * WORLD.localHaulagePrice / WORLD.truckSpaces;
+  }
+  return Math.max(0, line.business.cash - wagesOwedThisCheckIn(town, line.business) - haulageOwed);
+}
+
+/**
+ * Buys a line's inputs for the check-in (stage 3j): for each storable input, whole units up to its target
+ * (inputTargets: the check-in's use and a day's more, or a full store when its best source is cheap) less what it holds,
+ * from the best-value sources in turn (a local maker's stock, or a gateway), never more than its cash covers
+ * (cashForInputs: what it couldn't afford is noted in inputsUnaffordable, by good). A local maker that runs out counts
+ * the rest as customers it turned away. What arrives is what was ordered × the share of deliveries from that place that
+ * get through; the buyer pays for what arrives, and one local haulage charge per place it bought from (for all that
+ * place's goods together). Sets qualityF from what it will make with, and returns the check-in's deliveries.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line (its plan set)
@@ -706,37 +794,58 @@ export function buyInputs(town, line) {
   const recipe = recipeOf(line);
   const spacesByPlace = new Map();
   const deliveries = [];
-  for (const target of inputTargets(line)) {
+  line.inputsUnaffordable = {};
+  for (const dayTarget of inputTargets(line, false)) {
+    let sources;
+    if (dayTarget.ingredient) {
+      const labour = labourCostAtFullEfficiency(line, recipe);
+      const other = otherInputsPerUnit(town, recipe);
+      const several = ingredientsOf(recipe, dayTarget.good).length > 1;
+      sources = materialSources(town, dayTarget.good, dayTarget.ingredient.quality, line.speed, labour, other,
+        dayTarget.ingredient.amount, several);
+    } else {
+      sources = [{ id: 'world', quality: null, price: importPrice(town, dayTarget.good, null) }];
+    }
+    // a cheap best source fills the store; otherwise a day's inputs beyond the check-in's use
+    let target = dayTarget;
+    if (sources.length && sourceIsCheap(town, dayTarget.good, sources[0])) {
+      target = inputTargets(line, true).find(function (full) {
+        return full.good === dayTarget.good && full.ingredient === dayTarget.ingredient;
+      });
+    }
     let held;
     if (target.ingredient) {
       held = usableHeld(line, target.ingredient);
     } else {
       held = unitsHeld(line.inputStock, target.good, null);
     }
-    // whole units: enough for the round's use, and as near a full store as whole units go without passing its cap
+    // whole units: enough for the check-in's use, and as near the target as whole units go without passing it
     let wanted = Math.max(Math.ceil(target.use - held - 1e-9), Math.floor(target.target - held + 1e-9));
     if (wanted <= 0) {
       continue;
-    }
-    let sources;
-    if (target.ingredient) {
-      const labour = labourCostAtFullEfficiency(line, recipe);
-      const other = otherInputsPerUnit(town, recipe);
-      const several = ingredientsOf(recipe, target.good).length > 1;
-      sources = materialSources(town, target.good, target.ingredient.quality, line.speed, labour, other,
-        target.ingredient.amount, several);
-    } else {
-      sources = [{ id: 'world', quality: null, price: importPrice(town, target.good, null) }];
     }
     for (const source of sources) {
       if (wanted <= 0) {
         break;
       }
-      const got = buyFromSource(town, line, target.good, source, wanted, spacesByPlace);
-      if (got.units > 0) {
-        deliveries.push({ from: got.from, to: line.id, good: target.good, units: got.units });
+      const perUnit = (source.price || 0) + localHaulagePerUnit(target.good);
+      let affordable = wanted;
+      if (perUnit > 0) {
+        affordable = Math.floor(cashForInputs(town, line, spacesByPlace) / perUnit + 1e-9);
       }
-      wanted -= got.ordered;
+      const order = Math.min(wanted, affordable);
+      if (order > 0) {
+        const got = buyFromSource(town, line, target.good, source, order, spacesByPlace);
+        if (got.units > 0) {
+          deliveries.push({ from: got.from, to: line.id, good: target.good, units: got.units });
+        }
+        wanted -= got.ordered;
+      }
+      if (wanted > 0 && affordable <= order) {
+        // its cash ran out before the order was filled: it buys less, and makes less (makeOutput's inputShort)
+        line.inputsUnaffordable[target.good] = (line.inputsUnaffordable[target.good] || 0) + wanted;
+        break;
+      }
     }
   }
   for (const [place, spaces] of spacesByPlace) {
@@ -1239,9 +1348,9 @@ export function trimStocks(town, line) {
 }
 
 /**
- * Gives a starting town's line some stock, so its first round isn't a famine: a full store of each input (its storage
- * cap) plus what its staff would use in a round (given, not bought), and for a storable good one round of output on
- * sale, never past its cap.
+ * Gives a starting town's line some stock, so its first check-in isn't a famine: of each input, what it would buy at its
+ * first review (inputTargets: a check-in at full capacity and a day's expected use more; given, not bought), and for a
+ * storable good one check-in of output on sale, never past its cap.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - a line of a starting town's business
@@ -1249,25 +1358,17 @@ export function trimStocks(town, line) {
  */
 export function stockStartingLine(town, line) {
   planCapacity(town, line);
-  const recipe = recipeOf(line);
-  const use = line.capT;
-  for (const good in recipe.inputs) {
-    if (isUtilityGood(good) || !isStorable(good)) {
-      continue;
-    }
-    const cap = storageCap(line.profile, good);
-    if (isMaterial(good)) {
-      for (const ingredient of ingredientsOf(recipe, good)) {
-        const units = Math.ceil(cap * ingredient.amount / ingredientTotal(recipe, good) + use * ingredient.amount - 1e-9);
-        addUnits(line.inputStock, good, ingredient.quality, units);
-      }
+  line.plan = line.capT;
+  for (const target of inputTargets(line, false)) {
+    const units = Math.ceil(target.target - 1e-9);
+    if (target.ingredient) {
+      addUnits(line.inputStock, target.good, target.ingredient.quality, units);
     } else {
-      const units = Math.ceil(cap + use * recipe.inputs[good] - 1e-9);
-      addUnits(line.inputStock, good, null, units);
+      addUnits(line.inputStock, target.good, null, units);
     }
   }
   if (isStorable(productOf(line)) && !isExporter(line)) {
-    addUnits(line.outputStock, productOf(line), line.quality, Math.min(use, storageCap(line.profile, productOf(line))));
+    addUnits(line.outputStock, productOf(line), line.quality, Math.min(line.capT, storageCap(line.profile, productOf(line))));
   }
 }
 

@@ -23,7 +23,8 @@
 //   staffLimit      labour limits a line's output and one of its jobs has been open over status.vacantDays
 //   staffSlow       a line's staff work at under status.slowBelow speed (their happiness)
 //   staffLate       long commutes cost a line more than status.lateLostShareAbove of its staff's work
-//   inputsShort     a line's inputs held it to less than its staff could make and it planned (line.inputShort)
+//   inputsShort     a line's inputs held it to less than its staff could make and it planned (line.inputShort); since
+//                   stage 3j the numbers say how many units of the input it couldn't afford, if its cash ran out
 //   fewCustomers    a line selling in town is under status.fewCustomersBelow busy, with staff, inputs, power and water
 //                   fine (not cut short by its grid in the last day)
 //   overcharging    a private power plant or water works charging over 2× its cost (stage 3e)
@@ -484,7 +485,13 @@ function lineCauses(town, business, line, reviewedADay, found) {
     found.push(entry('staffLate', { line: label, lost: line.lateShare }));
   }
   if (staff && line.inputShort) {
-    found.push(entry('inputsShort', { line: label, good: scarcestInput(line) }));
+    const good = scarcestInput(line);
+    // stage 3j: a line buys no more than its cash covers, so "short of inputs" may mean short of cash
+    let unaffordable = 0;
+    if (good && line.inputsUnaffordable) {
+      unaffordable = line.inputsUnaffordable[good] || 0;
+    }
+    found.push(entry('inputsShort', { line: label, good, unaffordable }));
   }
   const sellsInTown = !isExporter(line);
   // a line the grid cut short in the last day (stage 3i) sold less for want of power or water, not of customers
@@ -622,6 +629,11 @@ export function causeText(found) {
     return `Staff late: long commutes cost ${percentOf(numbers.lost)} of their work`;
   }
   if (found.cause === 'inputsShort') {
+    if (numbers.good && numbers.unaffordable > 0) {
+      const unit = GOODS[numbers.good].unit;
+      return `Short of inputs: it couldn’t afford ${counted(Math.round(numbers.unaffordable), unit, unit + 's')} of ` +
+        `${GOODS[numbers.good].label.toLowerCase()} it needed, so it made less than it could`;
+    }
     if (numbers.good) {
       return `Short of inputs: it ran out of ${GOODS[numbers.good].label.toLowerCase()}, so it made less than it could`;
     }
