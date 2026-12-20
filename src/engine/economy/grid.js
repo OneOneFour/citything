@@ -32,7 +32,7 @@
 // brings nothing. Each keeps its own allowance used today.
 
 import { CIVIC_TYPES, SETTINGS, UTILITIES, isUtilityGood, productOf } from '../core/config.js';
-import { decide, linesMaking, log, staffCount, staffOf } from '../core/queries.js';
+import { cachedQuery, decide, linesMaking, log, staffCount, staffOf } from '../core/queries.js';
 import { addProductionLine } from '../town.js';
 import { clearLot, graphPosition, placeBuilding } from '../world/space.js';
 import { gridMap, gridOfPlace } from '../world/coverage.js';
@@ -152,13 +152,15 @@ export function gridKeyOf(town, good, id) {
 }
 
 /**
- * The town's transformers standing.
+ * The town's transformers standing (a list kept until a node comes or goes: core/town-index.js).
  *
  * @param {Town} town - the simulation state
- * @returns {Array<object>} the transformer nodes
+ * @returns {Array<object>} the transformer nodes (shared; don't edit)
  */
 export function transformers(town) {
-  return town.nodes.filter(node => node.kind === 'civic' && node.type === 'transformer' && !node.gone);
+  return cachedQuery(town, 'transformers', function () {
+    return town.nodes.filter(node => node.kind === 'civic' && node.type === 'transformer' && !node.gone);
+  });
 }
 
 /**

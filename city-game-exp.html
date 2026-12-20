@@ -8477,7 +8477,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return "g" + grid;
   }
   function transformers(town) {
-    return town.nodes.filter((node) => node.kind === "civic" && node.type === "transformer" && !node.gone);
+    return cachedQuery(town, "transformers", function() {
+      return town.nodes.filter((node) => node.kind === "civic" && node.type === "transformer" && !node.gone);
+    });
   }
   function transformerCapacity(town, transformer) {
     const gateway = town.gateways[0];
@@ -14878,18 +14880,28 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     /** each building's causes, by id, as of the last refresh */
     byId: /* @__PURE__ */ new Map(),
     /** the town they were worked out for */
-    town: null
+    town: null,
+    /** the engine's gridReport as of the last refresh, shared by the top bar and the alerts */
+    report: []
   };
   function refreshStatus() {
     const town = app.town;
     status.byId = /* @__PURE__ */ new Map();
     status.town = town;
+    status.report = [];
     if (!town) {
       return;
     }
+    status.report = gridReport(town);
     for (const building of buildings(town).concat(transformers(town))) {
       status.byId.set(building.id, causesOf(town, building));
     }
+  }
+  function gridReportNow() {
+    if (status.town !== app.town) {
+      refreshStatus();
+    }
+    return status.report;
   }
   function causesNow(building) {
     if (status.town !== app.town) {
@@ -20726,7 +20738,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const fund = townFund(town).cash;
     setText("#s-fund", money(fund));
     element2("#s-fund-box").classList.toggle("alarm", fund < 0);
-    const totals = townUtilityTotals(town);
+    const totals = townUtilityTotals(town, gridReportNow());
     setText("#s-power-text", `${shortNumber(totals.power.inUse)} of ${rateText("power", totals.power.supply)}`);
     element2("#s-power").className = `chip ${totals.power.tone}`;
     setText("#s-water-text", rateText("water", totals.water.inUse));
@@ -22996,7 +23008,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       html += alertItem("bad", text, `data-alert="select" data-id="${cutOff2[CUT_OFF_SHOWN].id}"`);
     }
-    const unsupplied = gridsWithoutSupply(town);
+    const unsupplied = gridsWithoutSupply(town, gridReportNow());
     for (const grid of unsupplied.slice(0, GRIDS_SHOWN)) {
       html += alertItem("bad", `⚡ ${grid.name} has no power: ${grid.who}. Show me`, `data-alert="grid" data-grid="${grid.key}" data-place='${JSON.stringify(grid.box)}'`);
     }

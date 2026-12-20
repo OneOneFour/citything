@@ -105,3 +105,47 @@ Read `docs/plan-game-first.md` first, then the hand-off of stage 3e, then `docs/
 
 ## Hand-off
 At the end, add below this line: what was built, anything left undone, a "Found along the way" list, and how to play-test.
+
+## Hand-off (20 Dec 2026)
+
+**Built**, on the stage's branch (from `stage-3e`; nothing pushed or merged):
+1. **One cause function** (`src/engine/status.js`): `causesOf(town, building)` and `householdCauses(town, household)` give `[{cause, severity, numbers}]` in the decided order, and `causeText` says each in one sentence, numbers first (power in kWh, water in litres). Thresholds are in `settings.jsonc` `status`. New engine fields: `line.inputShort` (set in `makeOutput`), `line.lateShare` (work lost to commutes, from `staffWork`), `line.steps` (what each line made and sold in its last 4 six-hour steps). **Deleted:** `businessWhy`, `lossReason`, `statusOf` and `line.status` (`business.js`); `businessStatus` and the reason parts of `lineStatus` (`inspector.js`); the graph's own warning (`graph.js`); `src/ui/problems.js` and the map's badges. `tests/why.js`'s business checks moved to the new `tests/status.js`.
+2. **Icons** (`src/ui/status-view.js`, worked out once per refresh into a map by id): one disc per building on its top edge, its main cause's icon, red or amber; a small green arrow for selling out. The map's key lists the causes shown, with counts; hovering a building names its cause. **Top bar**: people, out of work as a rate, average wage, happiness (0–100), the fund, then ⚡ and 💧 chips (a click opens the overlay). Households, money in town and net from outside are on the Town tab. **Activity bars** under businesses while any overlay is on.
+3. **Power and Water overlays** in kW and L/h (`display` settings): buildings tinted by their own served share; thin dashed grid outlines with a chip ("Grid 1 · 13 of 20 kW"); a dial per grid in the key (plants and imports as bands, the transformers' limit as a tick, the needle at use), the price a kWh, one row per source. The paragraph key and most of `grid-report.js`'s prose are gone; the treasury's power section and the build bill speak kW and litres too.
+4. **The business Overview, now first**: pill, big-number strip (open now and staff on shift, sold since its last review, staff `1/1 (3 max)`, profit a day, power or water only when short), bars of the last four steps plus the current one, other causes, the town works' price lever, 3 latest decisions. Hiring and "not exporting" moved to Workers + Visitors; the town works' fund lines to Finances.
+5. **Show me**: Town wants has one line per want and a "Needs attention" list (grids with no supply or gone short, businesses a red cause stops), each with Show me. **Wording**: no "check-in" outside the debug tool (labelled "the code's word"), "happiness" for wellbeing, household power and water needs in kWh and litres.
+6. **Section 9**: `map.wires` (saved): a cleared lot keeps carrying cover while zoned; unzoning it or laying a road on it takes the wire up (the draft does the same). A news line when a grid loses its supply; a standing alert per grid with homes or businesses and no supply ("⚡ Grid 1 has no power: 6 homes. Show me"); "power short" names a grid with no supply.
+7. Save format 6; fingerprint baseline reset; `DESIGN.md` Part 2; plan table.
+
+**Choices where the document left room** (simplest reading; say if wrong):
+- A closed business shows a "closed" cause first (🔒), since it stays on the map for a day; the table doesn't list it.
+- "Power short" fires under `status.okShare` (98%) of what was asked over today and yesterday, refused or run out; couldn't pay is its own cause. The tint uses the same share with couldn't-pay counted in.
+- "No staff" has no day's grace: a brand-new business shows 👷 until its first worker comes (usually within its first 6 hours).
+- The Overview's power and water tiles show kWh and litres gone short lately, not kW: there is no per-building hourly figure until 3h.
+- Grids are named "Grid N" everywhere (they were "the grid around Power Co."). Numbers still follow reading order, so they can change when the layout does.
+- Repainting a wired tile to another zone keeps its wire; only clearing the zone takes it up. No alert for water (one network, no grids).
+
+**Found along the way, fixed:**
+- `transformers(town)` scanned every node on each call. Timing `causesOf` on the 5,000-person synthetic town found it: 34 ms per refresh, now 6.5 ms (the list is a cached query). The fingerprint is unchanged by the cache.
+- 3e's note that the grid report's plant row turned amber below the crew cap: the row is gone; sources now show `staffCountText` and go red only when they supply nothing.
+- The draft's demolition didn't mark the layout changed. It does now, with its wires.
+
+**Found along the way, not fixed:**
+- Until 3h, "kW in use" (the last 6 hours ÷ 6) can exceed "can supply" (a day ÷ 24), so a dial can read "using 5 of 4.2 kW" at a busy time while the daily allowance holds.
+- "Power short" reads today and yesterday, so a fixed building keeps its red disc until the shortfall drops under 2% of the two days' asks (up to a day).
+- Power is about $2.65–3.11 a kWh in Riverside, because the old "unit" is now read as a kWh. Stage 3i, which rebuilds the grid by the hour, may want to rescale it.
+- Homes and households still have their own status line under the cause list (stage 7 reworks those cards).
+
+**Figures** (engine, day 10): Riverside seed 5: 34 buildings, 26 running well, 3 closed, 2 short of inputs, 1 losing money, 1 few customers, 1 opened today; 57 people, 18% out of work, $70 average wage; power 15.5 of 20.4 kW, water 1,317 L/h. Seed 9: 30 buildings, 25 running well, 2 few customers, 2 homes out of work, 1 losing money. The synthetic 5,000-person town: `causesOf` over 589 buildings takes 6.5 ms; `gridReport` takes 3.1 ms and runs once per refresh for the top bar and alerts together. The fingerprint changed only for `tiny s9 divers`, where a closure no longer splits the grid (the wires).
+
+**Checks.** `npm test` passes: 28 suites, including the new `tests/status.js` (each cause fires from its state and not otherwise, priority, the café at night, homes, households and transformers, the sentences' numbers, the grid named with no supply, `inputShort`, the step record, and the top bar's rate and wage). `tests/grid.js` adds the wires, the supply-lost news (once) and the step counts. `npm run smoke` passes. Its new read-backs: `drawnStatus` matches the engine's figures on Riverside; the dial's numbers match `gridReport`; the map draws grid chips; the Water dial is in L/h with no %; each Overview starts with its pill, shows 4–8 big numbers and no "yesterday"; the no-power alert shows before the first transformer; no "round", "check-in" or "wellbeing" anywhere outside the debug tool. Money is conserved. The bot on seed 5 (a crash and money check, not a pass mark) runs exactly as on stage 3e: 74 people at most, 24 households on day 80, the worst money error $4.8e-11. Its "every step built" check fails on both, the same way: the day-40 step waits for the fund. I looked at screenshots of the map, the Power and Water overlays and a card in light and dark.
+
+**Open for the owner:** the cause icons (emoji on coloured discs) and their order on the map; whether the faint grid tint under the outlines helps or clutters; 4 big numbers on a one-line business's Overview (the target was about six).
+
+## How to play-test
+1. `npm run build`, open `city-game-exp.html`, start a new game (older saves are refused: save format 6).
+2. Lay a street, zone homes and farmland. Before any transformer, the homes wear a red ⚡ and an alert says "Grid 1 has no power: N homes. Show me"; press it.
+3. Build a transformer: the discs clear within a day, and the top bar's ⚡ chip shows kW in use of what can be supplied. Click the chip for the Power overlay: tints, a chip per grid, and a dial in the key.
+4. Hover any building with a disc: the label names its cause. Open a business: the pill, the big numbers, the 6-hour bars, its other causes.
+5. Take up a pylon line or demolish a building between two parts of town. A building's closure no longer splits the grid (its zoned lot keeps the wires). Unzone that lot and the split shows: a news line and an alert.
+6. Open Town wants: one line per want, and "Needs attention" with Show me for grids and businesses.

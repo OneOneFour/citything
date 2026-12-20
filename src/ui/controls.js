@@ -21,6 +21,7 @@ import {
   homeKindsText, hourText, hoursPerCheckIn, money, percentText, priceText, qualityName, shortNumber, tiles,
 } from './format.js';
 import { rateText, townUtilityTotals } from './grid-report.js';
+import { gridReportNow } from './status-view.js';
 import { isVisible } from './relations.js';
 import { outsideMarketHtml, renderSettings, setHtml } from './panels.js';
 import { selectNode } from './selection.js';
@@ -273,7 +274,7 @@ export function renderStats() {
   const fund = townFund(town).cash;
   setText('#s-fund', money(fund));
   element('#s-fund-box').classList.toggle('alarm', fund < 0);
-  const totals = townUtilityTotals(town);
+  const totals = townUtilityTotals(town, gridReportNow());
   setText('#s-power-text', `${shortNumber(totals.power.inUse)} of ${rateText('power', totals.power.supply)}`);
   element('#s-power').className = `chip ${totals.power.tone}`;
   setText('#s-water-text', rateText('water', totals.water.inUse));

@@ -27,6 +27,7 @@ import { openZoneTool } from './zone-tool.js';
 import { showPlace } from './map.js';
 import { gridsWithoutSupply } from './grid-report.js';
 import { showGrid } from './overlays.js';
+import { gridReportNow } from './status-view.js';
 
 // how many cut-off buildings, and grids with no supply, are named one by one before "and N more"
 const CUT_OFF_SHOWN = 3;
@@ -190,7 +191,7 @@ export function renderAlerts() {
     }
     html += alertItem('bad', text, `data-alert="select" data-id="${cutOff[CUT_OFF_SHOWN].id}"`);
   }
-  const unsupplied = gridsWithoutSupply(town);
+  const unsupplied = gridsWithoutSupply(town, gridReportNow());
   for (const grid of unsupplied.slice(0, GRIDS_SHOWN)) {
     html += alertItem('bad', `⚡ ${grid.name} has no power: ${grid.who}. Show me`, `data-alert="grid" data-grid="${grid.key}" data-place='${JSON.stringify(grid.box)}'`);
   }

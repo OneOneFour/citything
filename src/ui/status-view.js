@@ -1,10 +1,13 @@
 // status-view.js: What holds each building back, as the page shows it (stage 3f). The engine's one cause function
 // (status.js causesOf) is asked for every building once per refresh of the page's numbers, not every frame, and kept in
 // a map by id; the map's icon above each building, the cards' status pill and why line, the economy graph's warning and
-// the map's key all read it from here, so they always agree. Each cause has an icon; red causes stop a building working,
+// the map's key all read it from here, so they always agree. The grids' figures (gridReport) are kept with them, once per
+// refresh, for the top bar and the alerts. Each cause has an icon; red causes stop a building working,
 // amber ones hold it back, and selling out is a green sign of opportunity.
 
-import { CAUSES, buildings, causeText, causesOf, householdCauses, mainCause, transformers } from '../engine/index.js';
+import {
+  CAUSES, buildings, causeText, causesOf, gridReport, householdCauses, mainCause, transformers,
+} from '../engine/index.js';
 import { app } from './state.js';
 
 /** Each cause's icon, for the map's discs, the key and the cards. */
@@ -32,6 +35,8 @@ const status = {
   byId: new Map(),
   /** the town they were worked out for */
   town: null,
+  /** the engine's gridReport as of the last refresh, shared by the top bar and the alerts */
+  report: [],
 };
 
 /**
@@ -43,12 +48,26 @@ export function refreshStatus() {
   const town = app.town;
   status.byId = new Map();
   status.town = town;
+  status.report = [];
   if (!town) {
     return;
   }
+  status.report = gridReport(town);
   for (const building of buildings(town).concat(transformers(town))) {
     status.byId.set(building.id, causesOf(town, building));
   }
+}
+
+/**
+ * The grids' figures (engine gridReport) as of the last refresh, so the top bar and the alerts share one.
+ *
+ * @returns {Array<object>} the report's entries
+ */
+export function gridReportNow() {
+  if (status.town !== app.town) {
+    refreshStatus();
+  }
+  return status.report;
 }
 
 /**

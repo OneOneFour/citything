@@ -35,7 +35,7 @@ tiny s9 crash    cae7fe6a/77 households 7 people 10
 tiny s9 energy   98a98156/90 households 10 people 16
 tiny s9 farm     a055e850/80 households 6 people 7
 tiny s9 twogroc  a055e850/80 households 6 people 7
-tiny s9 divers   02c1290c/63 households 5 people 5
+tiny s9 divers   0e1946a9/71 households 5 people 8
 tiny s9 grow     7ac9f1b5/83 households 4 people 4
 tiny s9 cafe     a055e850/80 households 6 people 7
 tiny s13 base     e836594a/81 households 4 people 6
