@@ -319,6 +319,16 @@ function changeDraft(items) {
 }
 
 /**
+ * Replaces the draft's items, as one step that undo takes back (for the smoke test and the browser console).
+ *
+ * @param {Array<object>} items - draft items, e.g. [{kind: 'addRoad', x: 40, y: 82}]
+ * @returns {void}
+ */
+export function draftItems(items) {
+  changeDraft(copyItems(items));
+}
+
+/**
  * Goes back one step in the draft's history.
  *
  * @returns {void}
@@ -1388,7 +1398,7 @@ function pylonsHtml() {
 
 /**
  * The draft's consequences as a list: buildings it would cut off, buildings it demolishes (and the households and jobs
- * in them), and zoned tiles left with no road beside them.
+ * in them), farms' and logging camps' land its roads would cut, and zoned tiles left with no road beside them.
  *
  * @param {object} consequences - the bill's consequences
  * @returns {string} the HTML
@@ -1411,6 +1421,10 @@ function consequencesHtml(consequences) {
       effectText = `: ${effects.join(', and ')}`;
     }
     lines.push(`<li class="warn">Demolishes ${namesText(consequences.demolished)}${effectText}.</li>`);
+  }
+  // a road across a farm's fields or a logging camp's woods (stage 3g): "Cuts 12 tiles from Hill Farm (output −8%)"
+  for (const cut of consequences.claimsCut || []) {
+    lines.push(`<li class="warn">${cut.text.charAt(0).toUpperCase()}${cut.text.slice(1)}: its land beyond the road is let go at its next review.</li>`);
   }
   if (consequences.zonedWithoutRoad) {
     let pronoun = 'them';

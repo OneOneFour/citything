@@ -21,7 +21,7 @@ import {
   membersOf, outOfWorkCount, productOf, qualityIndex, recipeOf, repairCost, residentOf, residentsOf, staffOf,
   staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth, isMaterial,
   isUtility, lateness, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
-  causeText, gridKeyOf, gridReport, minuteOfDay, transformerCapacity, isRoadOut,
+  causeText, gridKeyOf, gridReport, minuteOfDay, transformerCapacity, isRoadOut, claimRules,
   isTownOwned, townBusinessYesterday, townWaterPrice,
 } from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
@@ -658,7 +658,7 @@ function shortTile(found) {
 /**
  * A business's Overview, now first (stage 3f): its status pill (its main cause, or "Running well"); a strip of big
  * numbers (open or closed now and staff on shift, what each line has sold since its last review, staff as 1/1 (3 max),
- * profit a day, and power or water only when short); bars for each line's last steps; its other causes; for the town's
+ * a farm's or logging camp's land in tiles, profit a day, and power or water only when short); bars for each line's last steps; its other causes; for the town's
  * works its price lever; and its latest decisions. Who is inside now is on Workers + Visitors; yesterday's totals on
  * Finances.
  *
@@ -685,6 +685,13 @@ function businessOverview(business) {
     numbers.push(soldSinceTile(line));
   }
   numbers.push([staffTileText(staffCountText(staff, wanted, crewCap)), 'staff']);
+  // a farm's fields or a logging camp's woods (stage 3g): "112 tiles: 78% of a full farm"
+  const claim = claimRules(business.type);
+  if (claim) {
+    const claimed = (business.claim || []).length;
+    const label = BUSINESS_TYPES[business.type].label.toLowerCase();
+    numbers.push([String(claimed), `tiles: ${percentText(claimed / claim.max)} of a full ${label}`]);
+  }
   numbers.push([signedMoney(business.profitEMA || 0), 'profit a day', profitTone]);
   for (const found of causes) {
     if (found.cause === 'powerShort' || found.cause === 'waterShort') {

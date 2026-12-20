@@ -10,7 +10,7 @@
 // selling meals was open is a want of its own ("Breakfast out: nowhere open"), so a café open early is worth having.
 
 import {
-  BUSINESS_TYPES, EATING_TIMES, ZONE_LABELS, businesses, causeText, gridReport, mainCause, mealsNowhereOpen,
+  BUSINESS_TYPES, EATING_TIMES, ZONE_LABELS, businesses, causeText, claimBox, gridReport, mainCause, mealsNowhereOpen,
   whatHoldsTownBack,
 } from '../engine/index.js';
 import { app } from './state.js';
@@ -257,7 +257,8 @@ function attentionHtml(town) {
   });
   for (const business of stopped.slice(0, ATTENTION_SHOWN)) {
     const main = mainCause(causesNow(business));
-    rows.push(attentionRow(CAUSE_ICONS[main.cause], `<b>${business.name}</b>: ${causeText(main)}`, business.lot));
+    // a farm or logging camp is framed with its land (stage 3g: claimBox), anything else by its lot
+    rows.push(attentionRow(CAUSE_ICONS[main.cause], `<b>${business.name}</b>: ${causeText(main)}`, claimBox(business)));
   }
   if (stopped.length > ATTENTION_SHOWN) {
     rows.push(`<li><p class="facts">and ${stopped.length - ATTENTION_SHOWN} more businesses</p></li>`);

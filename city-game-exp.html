@@ -4172,6 +4172,23 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return claim.length - reached.size;
   }
+  function claimBox(business) {
+    const lot = business.lot;
+    if (!lot) {
+      return null;
+    }
+    let x0 = lot.x;
+    let y0 = lot.y;
+    let x1 = lot.x + lot.w - 1;
+    let y1 = lot.y + lot.h - 1;
+    for (const [x, y] of business.claim || []) {
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+    return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  }
 
   // src/engine/world/space.js
   var TILES = { land: 0, road: 1, water: 2, forest: 3 };
@@ -6481,7 +6498,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (largest.tiles > 0) {
       text += `the largest patch has ${largest.tiles}`;
     } else {
-      text += `none is beside a place its ${w}×${h} yard could stand (by a road)`;
+      text += `none is free beside a place for its ${w}×${h} yard`;
     }
     const counts = freeZoneTiles(view2, rules.zone);
     if (claim.tileName === "land" && counts.forest > counts.land) {
@@ -16262,6 +16279,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (building && !building.gone) {
       return building;
     }
+    if (tileX >= 0 && tileY >= 0 && tileX < town.map.width && tileY < town.map.height) {
+      const claimant = town.byId[claimAt(town.map, tileY * town.map.width + tileX)];
+      if (claimant && !claimant.gone) {
+        return claimant;
+      }
+    }
     const marker = outsideMarker();
     if (Math.hypot(screenX2 - marker.x, screenY2 - marker.y) <= marker.radius + 6) {
       return town.byId.world;
@@ -16434,6 +16457,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       drawZoneTints(range);
       drawUnusableHatch(range);
     }
+    drawClaims(range);
     drawPylons(range);
     const connections = selectedConnections();
     let related = null;
@@ -16788,9 +16812,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   function blockOf(building) {
     const lot = building.lot;
     if (isRuralBusiness(building)) {
-      const width = Math.min(3, lot.w);
-      const height = Math.min(3, lot.h);
-      return { x: lot.x + (lot.w - width) / 2, y: lot.y + (lot.h - height) / 2, w: width, h: height };
+      const margin = Math.min(0.4, lot.w / 6);
+      return { x: lot.x + margin, y: lot.y + margin, w: lot.w - margin * 2, h: lot.h - margin * 2 };
     }
     return lot;
   }
@@ -16828,10 +16851,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       alpha = alpha * built2;
     }
     context.globalAlpha = alpha;
-    if (building.type === "farm" && building.kind === "firm") {
-      drawFields(lotLeft, lotTop, lotWidth, lotHeight);
-    } else if (building.type === "logging" && building.kind === "firm") {
-      drawLoggingYard(building, lotLeft, lotTop, lotWidth, lotHeight);
+    if (isRuralBusiness(building)) {
+      context.fillStyle = colors["map-rural-yard"];
+      context.fillRect(lotLeft, lotTop, lotWidth, lotHeight);
     }
     const block = blockOf(building);
     const inset = Math.max(1, scale * 0.09);
@@ -17256,50 +17278,102 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     context.fillStyle = app.colors["map-label"];
     context.fillText(text, x, y);
   }
-  function drawFields(left, top, width, height) {
-    const context = view.context;
-    const colors = app.colors;
-    const scale = view.camera.scale;
-    const inset = Math.max(1, scale * 0.15);
-    context.save();
-    context.beginPath();
-    context.roundRect(left + inset, top + inset, width - inset * 2, height - inset * 2, Math.min(8, scale * 0.6));
-    context.clip();
-    context.fillStyle = colors["map-field"];
-    context.fillRect(left, top, width, height);
-    context.fillStyle = colors["map-field-alt"];
-    const stripe = Math.max(2, scale * 0.5);
-    for (let y = top; y < top + height; y += stripe * 2) {
-      context.fillRect(left, y, width, stripe);
-    }
-    context.restore();
-  }
-  function drawLoggingYard(building, left, top, width, height) {
-    const context = view.context;
-    const colors = app.colors;
-    const scale = view.camera.scale;
-    const inset = Math.max(1, scale * 0.15);
-    context.fillStyle = colors["map-rural-yard"];
-    context.beginPath();
-    context.roundRect(left + inset, top + inset, width - inset * 2, height - inset * 2, Math.min(8, scale * 0.6));
-    context.fill();
-    if (scale < 5) {
+  function drawClaims(range) {
+    const town = app.town;
+    const map = town.map;
+    if (!map.claims) {
       return;
     }
-    const lot = building.lot;
-    const block = blockOf(building);
-    context.fillStyle = colors["map-tree"];
-    context.beginPath();
-    for (let y = lot.y; y < lot.y + lot.h; y++) {
-      for (let x = lot.x; x < lot.x + lot.w; x++) {
-        const nearBlock = x >= block.x - 1 && x < block.x + block.w + 1 && y >= block.y - 1 && y < block.y + block.h + 1;
-        if (nearBlock || tileNoise(x, y, 11) < 0.35) {
+    const context = view.context;
+    const colors = app.colors;
+    const scale = view.camera.scale;
+    const size = Math.ceil(scale) + 0.5;
+    const edges2 = [];
+    const trees = [];
+    for (let y = range.top; y <= range.bottom; y++) {
+      for (let x = range.left; x <= range.right; x++) {
+        const id = map.claims[y * map.width + x];
+        if (id === null) {
           continue;
         }
-        addTreeMarks(x, y);
+        const business = town.byId[id];
+        if (!business) {
+          continue;
+        }
+        const left = Math.floor(screenX(x));
+        const top = Math.floor(screenY(y));
+        context.globalAlpha = business.open ? 1 : 0.5;
+        if (business.type === "farm") {
+          context.fillStyle = colors["map-field"];
+          context.fillRect(left, top, size, size);
+          context.fillStyle = colors["map-field-alt"];
+          context.fillRect(left, top + scale * 0.15, size, Math.max(1, scale * 0.2));
+          context.fillRect(left, top + scale * 0.6, size, Math.max(1, scale * 0.2));
+        } else {
+          context.globalAlpha = (business.open ? 1 : 0.5) * 0.45;
+          context.fillStyle = colors["map-rural-yard"];
+          context.fillRect(left, top, size, size);
+          if (tileNoise(x, y, 5) < 0.5) {
+            trees.push(x, y);
+          }
+        }
+        for (const [dx, dy, side] of [[0, -1, "top"], [0, 1, "bottom"], [-1, 0, "left"], [1, 0, "right"]]) {
+          const nx = x + dx;
+          const ny = y + dy;
+          const inside = nx >= 0 && ny >= 0 && nx < map.width && ny < map.height;
+          if (!inside || map.claims[ny * map.width + nx] !== id) {
+            edges2.push({ x, y, side, id });
+          }
+        }
       }
     }
-    context.fill();
+    context.globalAlpha = 1;
+    if (trees.length && scale >= 10) {
+      context.fillStyle = colors["map-tree"];
+      context.beginPath();
+      for (let i = 0; i < trees.length; i += 2) {
+        addTreeMarks(trees[i], trees[i + 1]);
+      }
+      context.fill();
+    }
+    const selectedId = app.selected ? app.selected.id : null;
+    for (const selectedPass of [false, true]) {
+      context.beginPath();
+      for (const edge of edges2) {
+        if (edge.id === selectedId !== selectedPass) continue;
+        const left = screenX(edge.x);
+        const top = screenY(edge.y);
+        if (edge.side === "top") {
+          context.moveTo(left, top);
+          context.lineTo(left + scale, top);
+        } else if (edge.side === "bottom") {
+          context.moveTo(left, top + scale);
+          context.lineTo(left + scale, top + scale);
+        } else if (edge.side === "left") {
+          context.moveTo(left, top);
+          context.lineTo(left, top + scale);
+        } else {
+          context.moveTo(left + scale, top);
+          context.lineTo(left + scale, top + scale);
+        }
+      }
+      context.strokeStyle = selectedPass ? colors["map-select"] : colors["map-building-edge"];
+      context.lineWidth = selectedPass ? 2.5 : Math.min(1.5, Math.max(0.75, scale * 0.06));
+      context.stroke();
+    }
+  }
+  function drawnClaims() {
+    const town = app.town;
+    const counts = {};
+    if (!town || !town.map.claims) {
+      return counts;
+    }
+    for (const id of town.map.claims) {
+      if (id !== null) {
+        counts[id] = (counts[id] || 0) + 1;
+      }
+    }
+    return counts;
   }
   function selectedConnections() {
     const selected = app.selected;
@@ -19704,6 +19778,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       numbers.push(soldSinceTile(line));
     }
     numbers.push([staffTileText(staffCountText(staff, wanted, crewCap)), "staff"]);
+    const claim = claimRules(business.type);
+    if (claim) {
+      const claimed = (business.claim || []).length;
+      const label = BUSINESS_TYPES[business.type].label.toLowerCase();
+      numbers.push([String(claimed), `tiles: ${percentText2(claimed / claim.max)} of a full ${label}`]);
+    }
     numbers.push([signedMoney(business.profitEMA || 0), "profit a day", profitTone]);
     for (const found of causes) {
       if (found.cause === "powerShort" || found.cause === "waterShort") {
@@ -22190,6 +22270,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     build.lastBuilt = null;
     draftChanged();
   }
+  function draftItems(items) {
+    changeDraft(copyItems(items));
+  }
   function undo() {
     if (!build.undoStack.length) {
       return;
@@ -22935,6 +23018,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         effectText = `: ${effects.join(", and ")}`;
       }
       lines.push(`<li class="warn">Demolishes ${namesText(consequences.demolished)}${effectText}.</li>`);
+    }
+    for (const cut of consequences.claimsCut || []) {
+      lines.push(`<li class="warn">${cut.text.charAt(0).toUpperCase()}${cut.text.slice(1)}: its land beyond the road is let go at its next review.</li>`);
     }
     if (consequences.zonedWithoutRoad) {
       let pronoun = "them";
@@ -23736,7 +23822,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     });
     for (const business of stopped.slice(0, ATTENTION_SHOWN)) {
       const main = mainCause(causesNow(business));
-      rows.push(attentionRow(CAUSE_ICONS[main.cause], `<b>${business.name}</b>: ${causeText(main)}`, business.lot));
+      rows.push(attentionRow(CAUSE_ICONS[main.cause], `<b>${business.name}</b>: ${causeText(main)}`, claimBox(business)));
     }
     if (stopped.length > ATTENTION_SHOWN) {
       rows.push(`<li><p class="facts">and ${stopped.length - ATTENTION_SHOWN} more businesses</p></li>`);
@@ -24507,6 +24593,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       currentBill,
       undo,
       redo,
+      draftItems,
+      drawnClaims,
       tileClientPoint,
       zoneAt,
       paintZone: paintZoneFromConsole,

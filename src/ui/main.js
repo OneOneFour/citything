@@ -19,7 +19,7 @@ import { createSyntheticTown } from '../engine/synthetic-town.js';
 import { app, readColors, streetsRunning } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
-  anchorRect, cameraVersion, drawMap, drawnActivity, drawnChips, drawnStatus, drawnCivic, drawnPeople, drawnPylons, drawnTrucks, frameVillage,
+  anchorRect, cameraVersion, drawMap, drawnActivity, drawnChips, drawnClaims, drawnStatus, drawnCivic, drawnPeople, drawnPylons, drawnTrucks, frameVillage,
   initMap, isFramed, panToNode, resetMapView, showPlace, shownPlace, tileClientPoint, updateMap, zoomBy,
 } from './map.js';
 import { drawGraph, graphAnchorRect, graphVersion, initGraph, resetGraph, spawnGraphGood, updateGraph } from './graph.js';
@@ -30,7 +30,7 @@ import {
 } from './controls.js';
 import { initRecipeBook, renderChart, renderLog, renderRecipes, renderTownPrices } from './panels.js';
 import { isSelectable } from './relations.js';
-import { currentBill, currentDraft, initBuildMode, redo, resetBuildMode, undo } from './build-mode.js';
+import { currentBill, currentDraft, draftItems, initBuildMode, redo, resetBuildMode, undo } from './build-mode.js';
 import { initZoneTool, renderZoneTool, zoneGhost } from './zone-tool.js';
 import { noteZonesPainted } from './zone-hatch.js';
 import { constructionSites } from './construction.js';
@@ -567,13 +567,14 @@ function start() {
   // power grid, −1 for none)
   // (stage 3f: drawnChips() lists the Power overlay's grid chips; gridFiguresOf(key) is a grid's figures in kW or L/h,
   // as its dial shows them)
+  // (stage 3g: drawnClaims() counts the claimed tiles by business; draftItems(items) replaces the draft's items)
   // (new games and saving: newGame(key) starts one at once; chooseOverlay(kind); cutOffBuildings(); saveTown and
   // loadTown; autosaveNow() and autosaveSettled() write the automatic save and wait for it; continued is the town
   // continued from it on page load)
   window.tinyTown = {
     app, anchorRect, selectNode, setSpeed, runReviews, runRound, roundFinished, reviewsLeftInRound, actions, skipStreet,
     drawnPeople, drawnTrucks, drawnStatus, drawnActivity, drawnCivic, drawnPylons, overlayGridShown, gridOfTile, loadSyntheticTown, zoomBy, frameVillage, showView, currentDraft,
-    currentBill, undo, redo,
+    currentBill, undo, redo, draftItems, drawnClaims,
     tileClientPoint, zoneAt, paintZone: paintZoneFromConsole, buildRoad, constructionSites, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
     autosaveSettled, continued, zoneGhost, showPlace, shownPlace, drawnChips, gridFiguresOf,
   };

@@ -639,7 +639,7 @@ function claimFitFor(town, kind, view) {
   if (largest.tiles > 0) {
     text += `the largest patch has ${largest.tiles}`;
   } else {
-    text += `none is beside a place its ${w}×${h} yard could stand (by a road)`;
+    text += `none is free beside a place for its ${w}×${h} yard`;
   }
   const counts = freeZoneTiles(view, rules.zone);
   if (claim.tileName === 'land' && counts.forest > counts.land) {

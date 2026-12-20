@@ -489,3 +489,28 @@ export function claimCutBy(view, business) {
   }
   return claim.length - reached.size;
 }
+
+/**
+ * The box round a farm's or logging camp's yard and its claimed land (for Show me and the map's outline); the yard alone
+ * for a business with no claim.
+ *
+ * @param {Business} business - the business
+ * @returns {{x: number, y: number, w: number, h: number}|null} the box, in tiles, or null for one with no lot
+ */
+export function claimBox(business) {
+  const lot = business.lot;
+  if (!lot) {
+    return null;
+  }
+  let x0 = lot.x;
+  let y0 = lot.y;
+  let x1 = lot.x + lot.w - 1;
+  let y1 = lot.y + lot.h - 1;
+  for (const [x, y] of business.claim || []) {
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  }
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}

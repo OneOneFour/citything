@@ -1290,6 +1290,81 @@ async function checkPylons(client) {
 // or rent) has had nobody in work for 8 check-ins or more shows "out of work". Each disc shows the building's first
 // cause that isn't selling out. One such business's and one such home's card say it with the cause's icon, without
 // "undefined" or "NaN".
+// Claimed land on Riverside (stage 3g): every farm's and logging camp's claim is drawn (the map's count matches the
+// engine's lists), a click on a claimed tile opens its business's card, whose Overview says "N tiles: M% of a full
+// farm", and a road drafted across a farm's fields puts "Cuts N tiles from … (output −M%)" on the bill.
+async function checkClaims(client) {
+  const evaluate = async expression => {
+    const result = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (result.exceptionDetails) {
+      return { error: JSON.stringify(result.exceptionDetails).slice(0, 400) };
+    }
+    return JSON.parse(result.result.value);
+  };
+  const found = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const town = page.app.town;
+    const drawn = page.drawnClaims();
+    const claimers = town.nodes.filter(node => node.kind === 'firm' && !node.gone && node.claim && node.claim.length);
+    const matches = claimers.every(node => drawn[node.id] === node.claim.length);
+    const farm = claimers.find(node => node.type === 'farm');
+    if (!farm) return JSON.stringify({ claimers: claimers.length, matches });
+    // the claimed tile furthest from the yard, put on the screen
+    const tile = farm.claim[farm.claim.length - 1];
+    page.showView('map');
+    page.selectNode(null);
+    page.showPlace({ x: tile[0], y: tile[1], w: 1, h: 1 });
+    await new Promise(resolve => setTimeout(resolve, 400));
+    return JSON.stringify({ claimers: claimers.length, matches, farm: farm.id, name: farm.name, tile,
+                            point: page.tileClientPoint(tile[0], tile[1]), yard: farm.lot });
+  })()`);
+  if (!found.farm) {
+    return found;
+  }
+  // click the claimed tile: its farm's card opens
+  const point = found.point;
+  await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y, button: 'none', buttons: 0 });
+  await client.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 });
+  await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', buttons: 0, clickCount: 1 });
+  await sleep(300);
+  const card = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const overview = document.querySelector('#card .card-tabs [data-tab="overview"]');
+    if (overview) {
+      overview.click();
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    const body = document.querySelector('#card .card-body');
+    const text = body ? body.textContent : '';
+    const tileMatch = /(\\d+)tiles: (\\d+)% of a full farm/.exec(text);
+    const result = { selected: page.app.selected ? page.app.selected.id : null, landTile: tileMatch ? tileMatch[0] : null,
+                     bad: /undefined|NaN/.test(text), sample: tileMatch ? '' : text.slice(0, 300) };
+    page.selectNode(null);
+    return JSON.stringify(result);
+  })()`);
+  // a road across the farm's fields, one row below its yard's bottom, on the bill
+  const bill = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const town = page.app.town;
+    const farm = town.byId['${found.farm}'];
+    const row = farm.lot.y + farm.lot.h + 1;
+    const items = farm.claim.filter(([x, y]) => y === row).map(([x, y]) => ({ kind: 'addRoad', x, y }));
+    document.querySelector('.tool[aria-controls="fly-build"]').click();
+    await wait(300);
+    page.draftItems(items);
+    await wait(200);
+    const text = document.querySelector('#build-bill').textContent;
+    const cuts = (page.currentBill().consequences.claimsCut || []).map(cut => cut.text);
+    page.draftItems([]);
+    document.querySelector('#build-leave').click();
+    await wait(300);
+    return JSON.stringify({ items: items.length, cuts, shown: cuts.length > 0 && text.includes('Cuts ' + cuts[0].slice(5)),
+                            bad: /undefined|NaN/.test(text) });
+  })()`);
+  return { ...found, card, bill };
+}
+
 async function checkRiversideBadges(client) {
   const read = await client.send('Runtime.evaluate', {
     expression: `(async () => {
@@ -1663,6 +1738,8 @@ try {
   console.log('staff text:', JSON.stringify(staffText));
   const riversideBadges = await checkRiversideBadges(client);
   console.log('Riverside badges:', JSON.stringify(riversideBadges));
+  const claims = await checkClaims(client);
+  console.log('claims:', JSON.stringify(claims));
   const overlays = await checkOverlays(client);
   for (const overlay of overlays) {
     console.log(`overlay: ${overlay.kind}${overlay.bad ? ' BAD: ' + overlay.sample : ''}`);
@@ -1795,6 +1872,11 @@ try {
     process.exitCode = 1;
   } else if (!staffText.cards.length || staffText.same !== staffText.cards.length) {
     console.log('A business card’s Overview staff tile and its Workers tab did not show the same staff text, as "1/1 (3 max)".');
+    process.exitCode = 1;
+  } else if (!claims.claimers || !claims.matches || !claims.card || claims.card.selected !== claims.farm
+    || !claims.card.landTile || claims.card.bad || !claims.bill || !claims.bill.items || !claims.bill.cuts.length
+    || !/^cuts \d+ tiles? from .+ \(output −\d+%\)$/.test(claims.bill.cuts[0]) || !claims.bill.shown || claims.bill.bad) {
+    console.log('On Riverside, the farms’ and logging camp’s land was not drawn as the engine claims it, a click on a field did not open its farm’s card with "N tiles: M% of a full farm", or a road drafted across the fields did not say "Cuts N tiles from … (output −M%)" on the bill: ' + JSON.stringify(claims).slice(0, 500));
     process.exitCode = 1;
   } else if (overlays.length !== 8 || overlays.some(overlay => overlay.bad)) {
     console.log('An overlay did not show its key, or its key showed "undefined" or "NaN".');
@@ -1943,7 +2025,7 @@ try {
     console.log('On the empty town at 3×, no building site showed within 75 seconds of zoning, or its card did not say when it was built.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round", "check-in" or "wellbeing" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their status pill and show ${whyAndTrends.why.map(entry => entry.bigNumbers).join('/')} big numbers and no "yesterday", after ${whyAndTrends.days} days every price row has a trend, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); a settler’s home showed the "power short" disc before the town had power (${transformer.before.homes} homes short) and an alert said “${transformer.before.alert}”, a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after the town’s share of power was ${Math.round(transformer.after.share * 100)}%; a town water works drafted beside the river billed $8,000, was built for the town and its card said so, and the treasury’s lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and ${power.hovered.chips.length} grid chips, and hovering over grid ${power.spot.grid + 1} showed its dial (“${power.hovered.chips[0] ? power.hovered.chips[0].text : ''}”, using ${power.hovered.using.join(' of ')} kW, as gridReport says), and the Water overlay its dial in litres an hour; a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; on Riverside ${riversideBadges.discs} status discs were drawn, and ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore the causes the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round", "check-in" or "wellbeing" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their status pill and show ${whyAndTrends.why.map(entry => entry.bigNumbers).join('/')} big numbers and no "yesterday", after ${whyAndTrends.days} days every price row has a trend, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; the zone tool painted ${zoning.zones.length} tiles commercial; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up (the first business opened on day ${growth.openedDay}); a settler’s home showed the "power short" disc before the town had power (${transformer.before.homes} homes short) and an alert said “${transformer.before.alert}”, a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after the town’s share of power was ${Math.round(transformer.after.share * 100)}%; a town water works drafted beside the river billed $8,000, was built for the town and its card said so, and the treasury’s lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and ${power.hovered.chips.length} grid chips, and hovering over grid ${power.spot.grid + 1} showed its dial (“${power.hovered.chips[0] ? power.hovered.chips[0].text : ''}”, using ${power.hovered.using.join(' of ')} kW, as gridReport says), and the Water overlay its dial in litres an hour; a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; on Riverside ${riversideBadges.discs} status discs were drawn, ${claims.claimers} farms and logging camps drew their land, a click on ${claims.name}’s field opened its card (“${claims.card.landTile}”) and a road across it billed “${claims.bill.cuts[0]}”, and ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore the causes the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

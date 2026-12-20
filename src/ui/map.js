@@ -20,10 +20,13 @@
 // tools, each power grid of the draft's map is tinted in its own colour and outlined where it ends. With the Power
 // overlay (stage 3f), each grid is outlined thinly in its colour over a faint tint (the grid whose report the key shows a
 // little stronger), with a chip at its top-left corner: a small ring and "Grid 2 · 19 of 23 kW".
+// Stage 3g: a farm or logging camp is a 3×3 yard drawn like any building, and the land it claims (any shape) is drawn
+// under the buildings: crop rows for a farm, a thinned, worked stand of trees for a logging camp, with a thin outline
+// round each claim (in the selection colour when its business is selected). Clicking claimed land selects its business.
 
 import {
-  CAUSES, ZONE_NAMES, buildingAt, buildings, gridMap, households, mainCause, minuteOfDay, qualityIndex, residentOf,
-  tileAt, transformers, trucksAt,
+  CAUSES, ZONE_NAMES, buildingAt, buildings, claimAt, gridMap, households, mainCause, minuteOfDay, qualityIndex,
+  residentOf, tileAt, transformers, trucksAt,
 } from '../engine/index.js';
 import { app, streetsRunning } from './state.js';
 import { EDGE_COLOR, edges, isVisible } from './relations.js';
@@ -621,6 +624,13 @@ function nodeAtScreen(screenX, screenY) {
   if (building && !building.gone) {
     return building;
   }
+  // a farm's fields and a logging camp's woods belong to it (stage 3g)
+  if (tileX >= 0 && tileY >= 0 && tileX < town.map.width && tileY < town.map.height) {
+    const claimant = town.byId[claimAt(town.map, tileY * town.map.width + tileX)];
+    if (claimant && !claimant.gone) {
+      return claimant;
+    }
+  }
   const marker = outsideMarker();
   if (Math.hypot(screenX - marker.x, screenY - marker.y) <= marker.radius + 6) {
     return town.byId.world;
@@ -889,6 +899,7 @@ export function drawMap() {
     drawZoneTints(range);
     drawUnusableHatch(range);
   }
+  drawClaims(range);
   drawPylons(range);
   const connections = selectedConnections();
   let related = null;
@@ -1398,8 +1409,8 @@ function occupancyByHome() {
 }
 
 /**
- * The block a building draws within its lot: the whole lot, or for a farm or logging camp a yard building in the
- * middle (the rest is fields or woodland).
+ * The block a building draws within its lot: the whole lot, or for a farm or logging camp a yard building a little in
+ * from its yard's edge (stage 3g: the yard is the lot; its fields or woods are its claim).
  *
  * @param {object} building - the business or home
  * @returns {{x: number, y: number, w: number, h: number}} the block, in tiles
@@ -1407,15 +1418,14 @@ function occupancyByHome() {
 function blockOf(building) {
   const lot = building.lot;
   if (isRuralBusiness(building)) {
-    const width = Math.min(3, lot.w);
-    const height = Math.min(3, lot.h);
-    return { x: lot.x + (lot.w - width) / 2, y: lot.y + (lot.h - height) / 2, w: width, h: height };
+    const margin = Math.min(0.4, lot.w / 6);
+    return { x: lot.x + margin, y: lot.y + margin, w: lot.w - margin * 2, h: lot.h - margin * 2 };
   }
   return lot;
 }
 
 /**
- * Whether a building is a farm or a logging camp (drawn as fields or woodland with a yard building).
+ * Whether a building is a farm or a logging camp (a yard, with fields or woods it claims).
  *
  * @param {object} building - the business or home
  * @returns {boolean} true if rural
@@ -1469,10 +1479,10 @@ function drawBuilding(building, related, occupancy, inside, badges) {
     alpha = alpha * built;
   }
   context.globalAlpha = alpha;
-  if (building.type === 'farm' && building.kind === 'firm') {
-    drawFields(lotLeft, lotTop, lotWidth, lotHeight);
-  } else if (building.type === 'logging' && building.kind === 'firm') {
-    drawLoggingYard(building, lotLeft, lotTop, lotWidth, lotHeight);
+  if (isRuralBusiness(building)) {
+    // the yard's ground under its building (its fields or woods are drawn with the claims)
+    context.fillStyle = colors['map-rural-yard'];
+    context.fillRect(lotLeft, lotTop, lotWidth, lotHeight);
   }
   const block = blockOf(building);
   const inset = Math.max(1, scale * 0.09);
@@ -2040,69 +2050,119 @@ function drawHaloLabel(text, x, y, size) {
 }
 
 /**
- * Draws a farm's fields: stripes across its lot.
+ * Draws the land farms and logging camps claim (stage 3g), in view: a farm's tiles as crop rows, a logging camp's as a
+ * worked stand (a light tint over the woods, with fewer trees), each claim faded when its business is closed; then a
+ * thin outline along each claim's edge (where the next tile isn't the same business's), in the selection colour for
+ * the selected business.
  *
- * @param {number} left - the lot's left, in pixels
- * @param {number} top - the lot's top, in pixels
- * @param {number} width - in pixels
- * @param {number} height - in pixels
+ * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
  * @returns {void}
  */
-function drawFields(left, top, width, height) {
+function drawClaims(range) {
+  const town = app.town;
+  const map = town.map;
+  if (!map.claims) {
+    return;
+  }
   const context = view.context;
   const colors = app.colors;
   const scale = view.camera.scale;
-  const inset = Math.max(1, scale * 0.15);
-  context.save();
-  context.beginPath();
-  context.roundRect(left + inset, top + inset, width - inset * 2, height - inset * 2, Math.min(8, scale * 0.6));
-  context.clip();
-  context.fillStyle = colors['map-field'];
-  context.fillRect(left, top, width, height);
-  context.fillStyle = colors['map-field-alt'];
-  const stripe = Math.max(2, scale * 0.5);
-  for (let y = top; y < top + height; y += stripe * 2) {
-    context.fillRect(left, y, width, stripe);
+  const size = Math.ceil(scale) + 0.5;
+  const edges = [];
+  const trees = [];
+  for (let y = range.top; y <= range.bottom; y++) {
+    for (let x = range.left; x <= range.right; x++) {
+      const id = map.claims[y * map.width + x];
+      if (id === null) {
+        continue;
+      }
+      const business = town.byId[id];
+      if (!business) {
+        continue;
+      }
+      const left = Math.floor(screenX(x));
+      const top = Math.floor(screenY(y));
+      context.globalAlpha = business.open ? 1 : 0.5;
+      if (business.type === 'farm') {
+        // crop rows: two stripes across each tile, lined up from tile to tile
+        context.fillStyle = colors['map-field'];
+        context.fillRect(left, top, size, size);
+        context.fillStyle = colors['map-field-alt'];
+        context.fillRect(left, top + scale * 0.15, size, Math.max(1, scale * 0.2));
+        context.fillRect(left, top + scale * 0.6, size, Math.max(1, scale * 0.2));
+      } else {
+        // a worked stand: the woods lightened, with some of its trees felled
+        context.globalAlpha = (business.open ? 1 : 0.5) * 0.45;
+        context.fillStyle = colors['map-rural-yard'];
+        context.fillRect(left, top, size, size);
+        if (tileNoise(x, y, 5) < 0.5) {
+          trees.push(x, y);
+        }
+      }
+      // its edges: where the tile beside isn't the same business's
+      for (const [dx, dy, side] of [[0, -1, 'top'], [0, 1, 'bottom'], [-1, 0, 'left'], [1, 0, 'right']]) {
+        const nx = x + dx;
+        const ny = y + dy;
+        const inside = nx >= 0 && ny >= 0 && nx < map.width && ny < map.height;
+        if (!inside || map.claims[ny * map.width + nx] !== id) {
+          edges.push({ x, y, side, id });
+        }
+      }
+    }
   }
-  context.restore();
+  context.globalAlpha = 1;
+  if (trees.length && scale >= 10) {
+    context.fillStyle = colors['map-tree'];
+    context.beginPath();
+    for (let i = 0; i < trees.length; i += 2) {
+      addTreeMarks(trees[i], trees[i + 1]);
+    }
+    context.fill();
+  }
+  const selectedId = app.selected ? app.selected.id : null;
+  for (const selectedPass of [false, true]) {
+    context.beginPath();
+    for (const edge of edges) {
+      if ((edge.id === selectedId) !== selectedPass) continue;
+      const left = screenX(edge.x);
+      const top = screenY(edge.y);
+      if (edge.side === 'top') {
+        context.moveTo(left, top);
+        context.lineTo(left + scale, top);
+      } else if (edge.side === 'bottom') {
+        context.moveTo(left, top + scale);
+        context.lineTo(left + scale, top + scale);
+      } else if (edge.side === 'left') {
+        context.moveTo(left, top);
+        context.lineTo(left, top + scale);
+      } else {
+        context.moveTo(left + scale, top);
+        context.lineTo(left + scale, top + scale);
+      }
+    }
+    context.strokeStyle = selectedPass ? colors['map-select'] : colors['map-building-edge'];
+    context.lineWidth = selectedPass ? 2.5 : Math.min(1.5, Math.max(0.75, scale * 0.06));
+    context.stroke();
+  }
 }
 
 /**
- * Draws a logging camp's yard: cleared ground with stands of trees round the edge.
+ * The claimed tiles on the map, by business id (for the smoke test).
  *
- * @param {object} building - the logging camp
- * @param {number} left - the lot's left, in pixels
- * @param {number} top - the lot's top, in pixels
- * @param {number} width - in pixels
- * @param {number} height - in pixels
- * @returns {void}
+ * @returns {Object<string, number>} tiles by the claiming business's id
  */
-function drawLoggingYard(building, left, top, width, height) {
-  const context = view.context;
-  const colors = app.colors;
-  const scale = view.camera.scale;
-  const inset = Math.max(1, scale * 0.15);
-  context.fillStyle = colors['map-rural-yard'];
-  context.beginPath();
-  context.roundRect(left + inset, top + inset, width - inset * 2, height - inset * 2, Math.min(8, scale * 0.6));
-  context.fill();
-  if (scale < 5) {
-    return;
+export function drawnClaims() {
+  const town = app.town;
+  const counts = {};
+  if (!town || !town.map.claims) {
+    return counts;
   }
-  const lot = building.lot;
-  const block = blockOf(building);
-  context.fillStyle = colors['map-tree'];
-  context.beginPath();
-  for (let y = lot.y; y < lot.y + lot.h; y++) {
-    for (let x = lot.x; x < lot.x + lot.w; x++) {
-      const nearBlock = x >= block.x - 1 && x < block.x + block.w + 1 && y >= block.y - 1 && y < block.y + block.h + 1;
-      if (nearBlock || tileNoise(x, y, 11) < 0.35) {
-        continue;
-      }
-      addTreeMarks(x, y);
+  for (const id of town.map.claims) {
+    if (id !== null) {
+      counts[id] = (counts[id] || 0) + 1;
     }
   }
-  context.fill();
+  return counts;
 }
 
 /**
