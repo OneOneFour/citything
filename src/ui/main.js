@@ -44,6 +44,7 @@ import {
   autosaveNow, autosaveSettled, checkAutosave, continueSavedTown, initSaving, saveFileName, townStarted,
 } from './saving.js';
 import { clockText } from './street-view.js';
+import { initLab, labViewChanged } from './lab.js';
 
 // how often the numbers, the card and the panels refresh, in seconds
 const REFRESH_SECONDS = 0.25;
@@ -323,6 +324,7 @@ function showCardIfInWorkspace(options) {
  * @returns {void}
  */
 function onViewChange() {
+  labViewChanged(app.view);
   showCardIfInWorkspace();
   refreshPanels();
 }
@@ -517,6 +519,7 @@ function start() {
     onView: onViewChange,
   });
   initRecipeBook();
+  initLab();
   initBuildMode({ afterBuild: playerActed, afterLeave: autosaveNow });
   initTreasuryPanel({ onAction: playerActed });
   initOverlays();

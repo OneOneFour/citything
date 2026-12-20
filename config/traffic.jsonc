@@ -54,10 +54,12 @@
     "defaultControl": "allWayStop"
   },
 
-  // fixed-time traffic lights. Each phase shows green for its seconds, then amber, then all red
+  // fixed-time traffic lights. Each phase shows green for its seconds, then amber, then all red. (Stage 4: 20 s through
+  // and 8 s for turns starved the turns on the lab's 4×4 grid at 120 vehicles an hour from each road in; 16 and 12
+  // keep the same 76 s cycle)
   "signal": {
-    "throughGreenSeconds": 20,
-    "turnGreenSeconds": 8,
+    "throughGreenSeconds": 16,
+    "turnGreenSeconds": 12,
     "amberSeconds": 3,
     "allRedSeconds": 2,
     // how cars turn across oncoming traffic at a signal, unless the junction is set otherwise:
@@ -83,12 +85,14 @@
   // the traffic lab tab (a debug tab: its own small simulation, not the town)
   "lab": {
     // the demand levels it offers: vehicles an hour leaving each road out, and walkers an hour starting at each
-    // pavement corner
+    // pavement corner. On the 4×4 grid, Medium is about the most the signals carry without a vehicle waiting over
+    // 5 minutes (their fixed timings, the same at every junction, starve some turns above about 100); the all-way
+    // stops carry 120. Heavy overloads the signals (to watch a queue grow); Jam overloads the all-way stops too
     "demandLevels": [
-      { "name": "Light",  "vehiclesPerHourPerTerminal": 60,  "walkersPerHourPerCorner": 2 },
-      { "name": "Medium", "vehiclesPerHourPerTerminal": 180, "walkersPerHourPerCorner": 6 },
-      { "name": "Heavy",  "vehiclesPerHourPerTerminal": 360, "walkersPerHourPerCorner": 12 },
-      { "name": "Jam",    "vehiclesPerHourPerTerminal": 900, "walkersPerHourPerCorner": 12 }
+      { "name": "Light",  "vehiclesPerHourPerTerminal": 40,  "walkersPerHourPerCorner": 2 },
+      { "name": "Medium", "vehiclesPerHourPerTerminal": 80,  "walkersPerHourPerCorner": 6 },
+      { "name": "Heavy",  "vehiclesPerHourPerTerminal": 160, "walkersPerHourPerCorner": 12 },
+      { "name": "Jam",    "vehiclesPerHourPerTerminal": 360, "walkersPerHourPerCorner": 12 }
     ],
     // the share of vehicles that are trucks
     "truckShare": 0.1,

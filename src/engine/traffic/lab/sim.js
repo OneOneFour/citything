@@ -22,8 +22,8 @@
 // run in a Web Worker. It never reads the economy.
 
 import { beginPass, createControl, record, whyNot } from './control.js';
-import { entryLaneOf, exitLaneOf, nextLanes } from './network.js';
-import { findRoute } from './routing.js';
+import { entryLanesOf, exitLanesOf, nextLanes } from './network.js';
+import { findBestRoute } from './routing.js';
 import { advance, decide, decisionDistance, makeVehicle } from './vehicle.js';
 import { buildWalkGraph, crosswalkUse, replaceWalkGraph, startWalk, stepWalkers } from './walk.js';
 import { stoppingDistance } from './carfollow.js';
@@ -283,34 +283,26 @@ function startDueTrips(traffic) {
 }
 
 /**
- * Where a drive starts or ends: a lane and a distance along it (a terminal's lane in, from its start; its lane out, to
- * its end, with no stop).
+ * Where a drive may start or end: lanes and distances along them. A terminal offers each of its lanes (in, from the
+ * start; out, to the end, with no stop), so the route picks the lane it needs; a kerb is one place on one lane.
  *
  * @param {object} network - the network
  * @param {object} place - {terminal} or {lane, distance}
  * @param {boolean} atStart - true for where the trip starts
- * @returns {{lane: string, distance: number, leaves: boolean}|null} the place, or null if it isn't on the network
+ * @returns {Array<{lane: string, distance: number, leaves: boolean}>} the places (none if it isn't on the network)
  */
-function drivePlace(network, place, atStart) {
+function drivePlaces(network, place, atStart) {
   if (place.terminal) {
     if (atStart) {
-      const lane = entryLaneOf(network, place.terminal);
-      if (!lane) {
-        return null;
-      }
-      return { lane, distance: 0, leaves: false };
+      return entryLanesOf(network, place.terminal).map(lane => ({ lane, distance: 0, leaves: false }));
     }
-    const lane = exitLaneOf(network, place.terminal);
-    if (!lane) {
-      return null;
-    }
-    return { lane, distance: network.lanes.get(lane).length, leaves: true };
+    return exitLanesOf(network, place.terminal).map(lane => ({ lane, distance: network.lanes.get(lane).length, leaves: true }));
   }
   const lane = network.lanes.get(place.lane);
   if (!lane) {
-    return null;
+    return [];
   }
-  return { lane: place.lane, distance: Math.max(0, Math.min(lane.length, place.distance)), leaves: false };
+  return [{ lane: place.lane, distance: Math.max(0, Math.min(lane.length, place.distance)), leaves: false }];
 }
 
 /**
@@ -340,18 +332,21 @@ export function finishTrip(traffic, trip, gotThrough, why) {
  */
 function startDrive(traffic, trip) {
   const network = traffic.network;
-  const from = drivePlace(network, trip.from, true);
-  const to = drivePlace(network, trip.to, false);
-  if (!from || !to) {
+  const starts = drivePlaces(network, trip.from, true);
+  const ends = drivePlaces(network, trip.to, false);
+  if (!starts.length || !ends.length) {
     finishTrip(traffic, trip, false, 'no such place on the roads');
     return true;
   }
   const params = traffic.config.vehicles[trip.vehicleType];
-  const route = findRoute(network, from.lane, from.distance, to.lane, to.distance, { cache: traffic.routeCache });
-  if (!route) {
+  const best = findBestRoute(network, starts, ends, { cache: traffic.routeCache });
+  if (!best) {
     finishTrip(traffic, trip, false, 'no way there by road');
     return true;
   }
+  const route = best.route;
+  const from = best.start;
+  const to = best.end;
   const lane = network.lanes.get(from.lane);
   // its front: a vehicle entering at a terminal starts with all of it on the lane
   let front = from.distance;
@@ -439,9 +434,9 @@ export function arrivingWithin(traffic, connectionId, seconds) {
 }
 
 /**
- * The room on a lane beyond a junction for one more vehicle: up to the back of the last vehicle on it if that one is
- * slow (a queue), or the whole lane if it is moving away; less what is already on the movement into it, and what
- * this step's earlier decisions have promised it.
+ * The room on a lane beyond a junction for one more vehicle: up to where the back of the last vehicle on it will be
+ * if it brakes comfortably now; less what is already on the movement into it, and what this step's earlier decisions
+ * have promised it.
  *
  * @param {object} traffic - the traffic
  * @param {object} connection - the movement
@@ -453,12 +448,10 @@ function roomBeyond(traffic, connection, promised) {
   let room = laneOut.length + 50;
   const entries = onLane(traffic, laneOut.id);
   if (entries.length) {
+    // the last vehicle on it gets at least as far as it would if it braked comfortably now (so a queue that is about to
+    // stop isn't counted as room, and no one is let in to stand in the junction: don't block the box)
     const last = entries[0];
-    if (last.vehicle.speed > 2) {
-      room = laneOut.length;
-    } else {
-      room = last.front - last.vehicle.length;
-    }
+    room = last.front - last.vehicle.length + stoppingDistance(last.vehicle.params, last.vehicle.speed);
   }
   for (const entry of onLane(traffic, connection.id)) {
     if (entry.vehicle.route[entry.vehicle.index] === connection.id) {
@@ -725,10 +718,13 @@ export function replaceNetwork(traffic, network) {
   for (const vehicle of traffic.vehicles) {
     const laneId = vehicle.route[vehicle.index];
     const lane = network.lanes.get(laneId);
-    const to = drivePlace(network, vehicle.trip.to, false);
     let route = null;
-    if (lane && to) {
-      route = findRoute(network, laneId, Math.min(vehicle.s, lane.length), to.lane, to.distance, { cache: traffic.routeCache });
+    if (lane) {
+      const here = [{ lane: laneId, distance: Math.min(vehicle.s, lane.length) }];
+      const best = findBestRoute(network, here, drivePlaces(network, vehicle.trip.to, false), { cache: traffic.routeCache });
+      if (best) {
+        route = best.route;
+      }
     }
     if (!route) {
       finishTrip(traffic, vehicle.trip, false, 'its road changed under it');

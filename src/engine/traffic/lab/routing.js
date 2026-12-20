@@ -42,7 +42,7 @@ function makeHeap() {
     added++;
     let index = items.length - 1;
     while (index > 0) {
-      const parent = (index - 1) >> 1;
+      const parent = Math.floor((index - 1) / 2);
       if (!before(items[index], items[parent])) {
         break;
       }
@@ -205,4 +205,48 @@ export function reachableFrom(network, fromLane) {
     }
   }
   return seen;
+}
+
+/**
+ * The seconds a route costs (its lanes after the first, as findRoute counts them).
+ *
+ * @param {object} network - the network
+ * @param {Array<string>} route - lane ids
+ * @returns {number} seconds
+ */
+export function routeCost(network, route) {
+  let seconds = 0;
+  for (let index = 1; index < route.length; index++) {
+    seconds += laneCost(network, network.lanes.get(route[index]), null);
+  }
+  return seconds;
+}
+
+/**
+ * The cheapest route between any of some starting places and any of some ending places (a terminal offers each of its
+ * lanes), as findRoute finds them; ties go to the first listed.
+ *
+ * @param {object} network - the network
+ * @param {Array<{lane: string, distance: number}>} starts - where it may start
+ * @param {Array<{lane: string, distance: number}>} ends - where it may end
+ * @param {object} [options] - as findRoute
+ * @returns {{route: Array<string>, start: object, end: object}|null} the route and the places it uses, or null
+ */
+export function findBestRoute(network, starts, ends, options) {
+  let best = null;
+  let bestCost = Infinity;
+  for (const start of starts) {
+    for (const end of ends) {
+      const route = findRoute(network, start.lane, start.distance, end.lane, end.distance, options);
+      if (!route) {
+        continue;
+      }
+      const cost = routeCost(network, route);
+      if (cost < bestCost - 1e-9) {
+        bestCost = cost;
+        best = { route, start, end };
+      }
+    }
+  }
+  return best;
 }

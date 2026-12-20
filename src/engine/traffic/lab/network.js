@@ -340,9 +340,10 @@ export function turnKind(inArm, outArm, side) {
 }
 
 /**
- * Which lanes in may make a turn, and which lane out each lands in. With one lane in, every turn uses it. With more,
- * the inner lane turns across traffic, the outer lane makes the near turn, and every lane may go straight, into the
- * lane of the same place (or the outermost there is).
+ * Which lanes in may make a turn, and which lanes out it may land in. With one lane in, every turn uses it. With more,
+ * the inner lane turns across traffic and the outer lane makes the near turn. Straight on keeps to the lane of the same
+ * place (or the outermost there is); a turn may land in any lane of the road it turns into, so a vehicle can take the
+ * lane its route needs from the start of each link (there is no lane changing).
  *
  * @param {string} turn - the kind of turn
  * @param {number} inCount - lanes in
@@ -358,15 +359,12 @@ function lanePairs(turn, inCount, outCount) {
     return pairs;
   }
   let fromIndex = inCount - 1;
-  let toIndex = outCount - 1;
   if (turn === 'across') {
     fromIndex = 0;
-    toIndex = 0;
   }
-  if (inCount === 1) {
-    fromIndex = 0;
+  for (let toIndex = 0; toIndex < outCount; toIndex++) {
+    pairs.push({ from: fromIndex, to: toIndex });
   }
-  pairs.push({ from: fromIndex, to: toIndex });
   return pairs;
 }
 
@@ -793,33 +791,57 @@ export function nextLanes(network, lane) {
 }
 
 /**
- * The lane a vehicle enters town on at a terminal (the first lane leaving it), or null.
+ * The lanes a vehicle may enter town on at a terminal (the lanes leaving it), inner first.
+ *
+ * @param {object} network - the network
+ * @param {string} terminalId - the terminal
+ * @returns {Array<string>} lane ids (none if it isn't a terminal, or no lane leaves it)
+ */
+export function entryLanesOf(network, terminalId) {
+  const junction = network.junctions.get(terminalId);
+  if (!junction || junction.kind !== 'terminal') {
+    return [];
+  }
+  return junction.arms[0].outLanes.slice();
+}
+
+/**
+ * The lanes a vehicle may leave town by at a terminal (the lanes coming into it), inner first.
+ *
+ * @param {object} network - the network
+ * @param {string} terminalId - the terminal
+ * @returns {Array<string>} lane ids
+ */
+export function exitLanesOf(network, terminalId) {
+  const junction = network.junctions.get(terminalId);
+  if (!junction || junction.kind !== 'terminal') {
+    return [];
+  }
+  return junction.arms[0].inLanes.slice();
+}
+
+/**
+ * The outer lane a vehicle enters town on at a terminal, or null.
  *
  * @param {object} network - the network
  * @param {string} terminalId - the terminal
  * @returns {string|null} a lane id
  */
 export function entryLaneOf(network, terminalId) {
-  const junction = network.junctions.get(terminalId);
-  if (!junction || junction.kind !== 'terminal' || !junction.arms[0].outLanes.length) {
-    return null;
-  }
-  return junction.arms[0].outLanes[junction.arms[0].outLanes.length - 1];
+  const lanes = entryLanesOf(network, terminalId);
+  return lanes.length ? lanes[lanes.length - 1] : null;
 }
 
 /**
- * The lane a vehicle leaves town by at a terminal (the lane coming into it), or null.
+ * The outer lane a vehicle leaves town by at a terminal, or null.
  *
  * @param {object} network - the network
  * @param {string} terminalId - the terminal
  * @returns {string|null} a lane id
  */
 export function exitLaneOf(network, terminalId) {
-  const junction = network.junctions.get(terminalId);
-  if (!junction || junction.kind !== 'terminal' || !junction.arms[0].inLanes.length) {
-    return null;
-  }
-  return junction.arms[0].inLanes[junction.arms[0].inLanes.length - 1];
+  const lanes = exitLanesOf(network, terminalId);
+  return lanes.length ? lanes[lanes.length - 1] : null;
 }
 
 /**

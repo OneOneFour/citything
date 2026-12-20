@@ -648,6 +648,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
 <nav class="tabs" role="tablist" aria-label="Views">
   <button role="tab" id="tab-map" data-view="map" aria-selected="true" aria-controls="view-map">Map</button>
   <button role="tab" id="tab-graph" data-view="graph" aria-selected="false" aria-controls="view-graph" tabindex="-1">Economy graph</button>
+  <button role="tab" id="tab-lab" data-view="lab" aria-selected="false" aria-controls="view-lab" tabindex="-1">Traffic lab</button>
   <button role="tab" id="tab-recipes" data-view="recipes" aria-selected="false" aria-controls="view-recipes" tabindex="-1">Recipe book</button>
   <button role="tab" id="tab-town" data-view="town" aria-selected="false" aria-controls="view-town" tabindex="-1">Town</button>
 </nav>
@@ -795,6 +796,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       </div>
     </div>
   </div>
+
+  <section id="view-lab" class="page lab-page" role="tabpanel" aria-labelledby="tab-lab" hidden></section>
 
   <section id="view-recipes" class="page" role="tabpanel" aria-labelledby="tab-recipes" hidden><div class="page-inner">
     <h2>Recipe book</h2>

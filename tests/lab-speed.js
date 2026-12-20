@@ -59,10 +59,11 @@ function timeSteps(traffic, count) {
  * than the parallel streets hold, but every one of them deciding at junctions).
  *
  * @param {number} perHour - vehicles an hour from each terminal
+ * @param {number} size - junctions along each side of the grid
  * @returns {{vehicles: number, msPerStep: number}} the vehicles on the road, and the time per step
  */
-function timeGrid(perHour) {
-  const network = buildNetwork(gridSpec('signal'), CONFIG);
+function timeGrid(perHour, size) {
+  const network = buildNetwork(gridSpec('signal', { size }), CONFIG);
   const traffic = createTraffic(network, CONFIG);
   const terminals = network.terminals;
   let id = 0;
@@ -85,7 +86,7 @@ function timeGrid(perHour) {
       addTrip(traffic, { id: 'g' + id++, mode: 'drive', from: { terminal: from }, to: { terminal: to }, departAt: t });
     }
   }
-  step(traffic, 600);
+  step(traffic, 900);
   return timeSteps(traffic, 400);
 }
 
@@ -109,4 +110,5 @@ const targets = (process.argv[2] || '2000,10000').split(',').map(Number);
 for (const target of targets) {
   report(`parallel streets, ${target} wanted`, timeParallel(target));
 }
-report('4×4 grid of signals, busy', timeGrid(360));
+report('4×4 grid of signals, busy', timeGrid(360, 4));
+report('16×16 grid of signals, busy (every vehicle deciding at junctions)', timeGrid(400, 16));

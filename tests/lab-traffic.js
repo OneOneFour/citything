@@ -5,13 +5,13 @@
 //   node tests/lab-traffic.js
 import { readConfig } from '../src/config-files.js';
 import { buildNetwork } from '../src/engine/traffic/lab/network.js';
-import { crossSpec, gridSpec, parallelRoadsSpec, tJunctionSpec } from '../src/engine/traffic/lab/builder-test.js';
+import { avenueSpec, crossSpec, gridSpec, parallelRoadsSpec, tJunctionSpec } from '../src/engine/traffic/lab/builder-test.js';
 import { addTrip, createTraffic, findOverlaps, onLane, step } from '../src/engine/traffic/lab/sim.js';
 import { addDemand } from '../src/engine/traffic/lab/demand.js';
-import { findRoute } from '../src/engine/traffic/lab/routing.js';
+import { findBestRoute, findRoute } from '../src/engine/traffic/lab/routing.js';
 import { signalState } from '../src/engine/traffic/lab/control.js';
 import { findWalk } from '../src/engine/traffic/lab/walk.js';
-import { entryLaneOf, exitLaneOf } from '../src/engine/traffic/lab/network.js';
+import { entryLaneOf, entryLanesOf, exitLaneOf, exitLanesOf } from '../src/engine/traffic/lab/network.js';
 
 const CONFIG = readConfig().traffic;
 
@@ -376,7 +376,49 @@ function checkWalkerWaitsForGap() {
   check(traffic.finished.some(trip => trip.id === 'walker' && trip.gotThrough), 'the walker should get across in a gap');
 }
 
+/**
+ * Rule: with no lane changing, a vehicle takes the lane its route needs from the start of each link: on the avenue
+ * network (a highway, an avenue of two lanes each way, a street and a one-way street), every road in reaches every
+ * road out, and a busy 20 minutes there has no failed drive and no conflicting movements in use together.
+ *
+ * @returns {void}
+ */
+function checkAvenueLanes() {
+  const network = buildNetwork(avenueSpec(), CONFIG);
+  for (const from of network.terminals) {
+    for (const to of network.terminals) {
+      const starts = entryLanesOf(network, from).map(lane => ({ lane, distance: 0 }));
+      const ends = exitLanesOf(network, to).map(lane => ({ lane, distance: network.lanes.get(lane).length }));
+      if (from === to || !starts.length || !ends.length) {
+        continue;
+      }
+      check(findBestRoute(network, starts, ends) !== null, `on the avenue network there should be a way from ${from} to ${to}`);
+    }
+  }
+  const traffic = createTraffic(network, CONFIG);
+  addDemand(traffic, { vehiclesPerHourPerTerminal: 300, walkersPerHourPerCorner: 10, from: 0, seconds: 1200, seed: 8, truckShare: 0.1 });
+  const junction = network.junctions.get('C');
+  let clashes = 0;
+  for (let i = 0; i < 4 * 1400; i++) {
+    step(traffic, CONFIG.stepSeconds);
+    findOverlaps(traffic);
+    const used = inUse(traffic, junction);
+    for (let a = 0; a < used.length; a++) {
+      for (let b = a + 1; b < used.length; b++) {
+        if (junction.conflicts.get(used[a]).includes(used[b])) {
+          clashes++;
+        }
+      }
+    }
+  }
+  const failed = traffic.finished.filter(trip => !trip.gotThrough);
+  check(failed.length === 0, `on the avenue network no drive should fail, not ${failed.length} (${failed[0] && failed[0].why})`);
+  check(clashes === 0, `on the avenue network conflicting movements were in use together ${clashes} times`);
+  check(traffic.finished.filter(trip => trip.gotThrough && trip.mode === 'drive').length > 200, 'many drives should get through the avenue network');
+}
+
 checkQueueBehindStoppedLeader();
+checkAvenueLanes();
 checkWalkerAtSignal();
 checkWalkerWaitsForGap();
 checkRouting();
@@ -391,4 +433,4 @@ if (failures) {
 }
 console.log(`OK: ${checks} traffic checks: a queue behind a stopped leader that starts again; an all-way stop in the order vehicles stopped; ` +
   'no conflicting movements in use together at signals, priority and all-way stops; giving way at a yield sign; a car giving way to a walker; ' +
-  'routes round a full lane; a walker waiting for the walk signal, and for a gap where the crossing is unmarked.');
+  'routes round a full lane; every road in reaching every road out on the avenue network; a walker waiting for the walk signal, and for a gap where the crossing is unmarked.');
