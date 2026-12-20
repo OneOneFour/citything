@@ -5,8 +5,9 @@
 //   node tests/lab-traffic.js
 import { readConfig } from '../src/config-files.js';
 import { buildNetwork } from '../src/engine/traffic/lab/network.js';
-import { parallelRoadsSpec } from '../src/engine/traffic/lab/builder-test.js';
-import { addTrip, createTraffic, findOverlaps, step } from '../src/engine/traffic/lab/sim.js';
+import { crossSpec, gridSpec, parallelRoadsSpec, tJunctionSpec } from '../src/engine/traffic/lab/builder-test.js';
+import { addTrip, createTraffic, findOverlaps, onLane, step } from '../src/engine/traffic/lab/sim.js';
+import { addDemand } from '../src/engine/traffic/lab/demand.js';
 
 const CONFIG = readConfig().traffic;
 
@@ -86,10 +87,179 @@ function checkQueueBehindStoppedLeader() {
   check(through === 11, `all 11 cars should reach the far terminal, not ${through}`);
 }
 
+
+/**
+ * The connections in use now (a vehicle's body on them), after findOverlaps has rebuilt the snapshot.
+ *
+ * @param {object} traffic - the traffic
+ * @param {object} junction - a junction
+ * @returns {Array<string>} connection ids
+ */
+function inUse(traffic, junction) {
+  return junction.connections.filter(id => onLane(traffic, id).length > 0);
+}
+
+/**
+ * Rule: at an all-way stop vehicles go in the order they stopped at the line: no vehicle enters before one that
+ * stopped earlier and is still waiting.
+ *
+ * @returns {void}
+ */
+function checkAllWayStopOrder() {
+  const network = buildNetwork(crossSpec('allWayStop'), CONFIG);
+  const traffic = createTraffic(network, CONFIG);
+  addDemand(traffic, { vehiclesPerHourPerTerminal: 300, walkersPerHourPerCorner: 0, from: 0, seconds: 900, seed: 3, truckShare: 0.1 });
+  let outOfOrder = 0;
+  let served = 0;
+  const letIn = new Set();
+  const steps = Math.round(1200 / CONFIG.stepSeconds);
+  for (let i = 0; i < steps; i++) {
+    step(traffic, CONFIG.stepSeconds);
+    const waiting = traffic.vehicles.filter(vehicle => vehicle.stoppedAtLine === 'C' && network.lanes.get(vehicle.route[vehicle.index]).kind === 'link');
+    for (const vehicle of waiting) {
+      if (!vehicle.grant || letIn.has(vehicle.id)) {
+        continue;
+      }
+      letIn.add(vehicle.id);
+      served++;
+      // anyone who stopped strictly earlier and is still waiting (not just for room beyond) was jumped
+      for (const other of waiting) {
+        const held = other.held && other.held.code !== 'room';
+        if (!other.grant && held && other.stoppedAtLineTime < vehicle.stoppedAtLineTime) {
+          outOfOrder++;
+        }
+      }
+    }
+    for (const vehicle of traffic.vehicles) {
+      const lane = network.lanes.get(vehicle.route[vehicle.index]);
+      if (lane.kind === 'connection' && vehicle.s < 2 && lane.junctionId === 'C') {
+        check(letIn.has(vehicle.id), `vehicle ${vehicle.id} entered the all-way stop without stopping`);
+      }
+    }
+  }
+  check(served > 50, `the all-way stop should serve many vehicles in 20 minutes, not ${served}`);
+  check(outOfOrder === 0, `at the all-way stop ${outOfOrder} vehicles went before one that stopped earlier`);
+}
+
+/**
+ * Rule: at a signalled cross (protected turns, and protected-then-permissive), and at the T-junction with priority, two
+ * conflicting movements are never in use at once; and no vehicles overlap.
+ *
+ * @returns {void}
+ */
+function checkNoConflictsInUse() {
+  const cases = [
+    { name: 'signal, protected turns', spec: crossSpec('signal'), junction: 'C' },
+    { name: 'signal, both kinds of turn', spec: crossSpec('signal', { turnsAcross: 'both' }), junction: 'C' },
+    { name: 'signal, permissive turns', spec: crossSpec('signal', { turnsAcross: 'permissive' }), junction: 'C' },
+    { name: 'priority T-junction', spec: tJunctionSpec(), junction: 'C' },
+    { name: 'all-way stop', spec: crossSpec('allWayStop'), junction: 'C' },
+  ];
+  for (const testCase of cases) {
+    const network = buildNetwork(testCase.spec, CONFIG);
+    const traffic = createTraffic(network, CONFIG);
+    addDemand(traffic, { vehiclesPerHourPerTerminal: 400, walkersPerHourPerCorner: 20, from: 0, seconds: 1200, seed: 5, truckShare: 0.1 });
+    const junction = network.junctions.get(testCase.junction);
+    let clashes = 0;
+    let overlaps = 0;
+    let firstClash = '';
+    const steps = Math.round(1500 / CONFIG.stepSeconds);
+    for (let i = 0; i < steps; i++) {
+      step(traffic, CONFIG.stepSeconds);
+      overlaps += findOverlaps(traffic).length;
+      const used = inUse(traffic, junction);
+      for (let a = 0; a < used.length; a++) {
+        for (let b = a + 1; b < used.length; b++) {
+          if (junction.conflicts.get(used[a]).includes(used[b])) {
+            clashes++;
+            if (!firstClash) {
+              firstClash = `${used[a]} and ${used[b]} at ${traffic.time} s`;
+            }
+          }
+        }
+      }
+    }
+    const through = traffic.finished.filter(trip => trip.gotThrough && trip.mode === 'drive').length;
+    const walked = traffic.finished.filter(trip => trip.gotThrough && trip.mode === 'walk').length;
+    check(clashes === 0, `${testCase.name}: conflicting movements were in use together ${clashes} times (first: ${firstClash})`);
+    check(overlaps === 0, `${testCase.name}: vehicles overlapped ${overlaps} times`);
+    check(through > 100, `${testCase.name}: many vehicles should get through in 25 minutes, not ${through}`);
+    check(walked > 20, `${testCase.name}: many walkers should get where they were going, not ${walked}`);
+  }
+}
+
+/**
+ * Rule: at a priority junction a side-road vehicle gives way: while main-road traffic keeps coming, it waits with
+ * the yield sign as its reason, and it goes once there is a gap.
+ *
+ * @returns {void}
+ */
+function checkGiveWay() {
+  const network = buildNetwork(tJunctionSpec(), CONFIG);
+  const traffic = createTraffic(network, CONFIG);
+  // a steady stream on the main road from the west, a car every 3 s for a minute, then nothing
+  for (let i = 0; i < 20; i++) {
+    addTrip(traffic, { id: 'main' + i, mode: 'drive', from: { terminal: 'W' }, to: { terminal: 'E' }, departAt: i * 3 });
+  }
+  addTrip(traffic, { id: 'side', mode: 'drive', from: { terminal: 'S' }, to: { terminal: 'W' }, departAt: 10 });
+  let sawYield = false;
+  let sideEntered = null;
+  for (let i = 0; i < 400; i++) {
+    step(traffic, CONFIG.stepSeconds);
+    const side = traffic.vehicles.find(vehicle => vehicle.tripId === 'side');
+    if (side && side.reason === 'junction' && side.held && side.held.code === 'yield') {
+      sawYield = true;
+    }
+    if (side && sideEntered === null && network.lanes.get(side.route[side.index]).kind === 'connection') {
+      sideEntered = traffic.time;
+    }
+  }
+  check(sawYield, 'the side-road car should wait at the yield sign while main-road traffic comes');
+  check(sideEntered !== null && sideEntered > 55, `the side-road car should go only after the main-road stream ends (about 60 s), not at ${sideEntered}`);
+}
+
+/**
+ * Rule: at an all-way stop a car gives way to a walker on the crosswalk its movement crosses.
+ *
+ * @returns {void}
+ */
+function checkCarWaitsForWalker() {
+  const network = buildNetwork(crossSpec('allWayStop'), CONFIG);
+  const traffic = createTraffic(network, CONFIG);
+  const junction = network.junctions.get('C');
+  // a walker crossing the north arm, and a car going south to north across it
+  const crosswalk = junction.crosswalks.find(each => each.arm.startsWith('C-N'));
+  addTrip(traffic, { id: 'walker', mode: 'walk', from: { kerb: crosswalk.from }, to: { kerb: crosswalk.to }, departAt: 0 });
+  addTrip(traffic, { id: 'car', mode: 'drive', from: { terminal: 'S' }, to: { terminal: 'N' }, departAt: 0 });
+  // the walker sets off at once; hold it on the crosswalk by checking while it is on it
+  let carWaited = false;
+  let carEnteredWhileWalker = false;
+  for (let i = 0; i < 200; i++) {
+    step(traffic, CONFIG.stepSeconds);
+    const car = traffic.vehicles.find(vehicle => vehicle.tripId === 'car');
+    const walkerOn = (traffic.crosswalkUse.get(crosswalk.id) || 0) > 0;
+    if (car && car.held && car.held.code === 'walker') {
+      carWaited = true;
+    }
+    if (car && walkerOn && network.lanes.get(car.route[car.index]).kind === 'connection' && car.s < 1) {
+      carEnteredWhileWalker = true;
+    }
+  }
+  check(!carEnteredWhileWalker, 'a car should not start across a marked crosswalk while a walker is on it');
+  check(traffic.finished.some(trip => trip.id === 'car' && trip.gotThrough), 'the car should get through once the walker has crossed');
+  check(traffic.finished.some(trip => trip.id === 'walker' && trip.gotThrough), 'the walker should get across');
+  return carWaited;
+}
+
 checkQueueBehindStoppedLeader();
+checkAllWayStopOrder();
+checkNoConflictsInUse();
+checkGiveWay();
+checkCarWaitsForWalker();
 
 if (failures) {
   console.log(`${failures} of ${checks} traffic checks FAILED`);
   process.exit(1);
 }
-console.log(`OK: ${checks} traffic checks: a queue behind a stopped leader, without overlaps, that starts again.`);
+console.log(`OK: ${checks} traffic checks: a queue behind a stopped leader that starts again; an all-way stop in the order vehicles stopped; ` +
+  'no conflicting movements in use together at signals, priority and all-way stops; giving way at a yield sign; a car giving way to a walker.');
