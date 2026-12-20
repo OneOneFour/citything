@@ -112,3 +112,13 @@ This document is less detailed than stages 1–4 on purpose: its design should b
 ## Hand-off
 
 At the end, add below this line: what was built, anything left undone, a "Found along the way" list, and how to play-test. Then check the documents for stages 6 and 7 against what was learned, if those stages are not yet done.
+
+### The owner's answers (20 Dec 2026)
+
+1. **Who drives: no car ownership.** Every household has a **drive preference** (a share from 0 to 1) drawn from one town-wide distribution, so some households lean to driving and some to walking. Each trip is driven or walked by a chance from that preference, which also rises with the trip's length (a short trip is mostly walked). The preference is slowly nudged by how trips go: when driving would have been (or was) the quicker way, it moves a little towards driving, and when walking would have been, towards walking. This replaces the car purchase rule; there is no car to buy, keep or show, and the household card shows the preference and what driving saves instead.
+2. **Mode per trip:** the same chance (preference × a rise with distance), not a fixed walking time.
+3. **Saving:** vehicles and walkers are saved as plain data; the network is rebuilt on load, so a loaded town carries on exactly.
+4. **Lateness (raised in the fit check): hours missed.** A worker sets off to arrive by opening at the free-flow time. Each hour before they actually arrive adds nothing to their line's flow, and that work is lost, not made up at the next check-in. The old rule (a long smoothed commute shrinks the whole day's output) is deleted, so a long but predictable commute no longer cuts output; it still lowers the job's appeal and contentment. Headless, everyone is on time.
+
+**Settled in the fit check (not questions):** speeds are 1×, 2×, 3× and 5× since stage 3h, so there is no Very fast rule and the scale gate is measured at all four; building entrances become points on lanes and pavements, `street.js` keeps each trip's record (who, why, from, to) by its id, and a person's next leg leaves at its planned time or on arrival, whichever is later; a delivery's goods still change hands at the buyer's review, times the smoothed share of trucks that got through (a truck still on the road at the end of the street day fails), with exports to a gateway getting the same share; neighbouring junction tiles become one junction.
+
