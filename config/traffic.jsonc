@@ -77,7 +77,7 @@
   "routing": {
     // with a snapshot of how full each lane is (0 empty to 1 full), a lane's driving time is multiplied by
     // 1 + fullnessWeight × fullness, so routes go round full lanes
-    "fullnessWeight": 4
+    "fullnessWeight": 10
   },
 
   // the traffic lab tab (a debug tab: its own small simulation, not the town)

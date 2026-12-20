@@ -8,6 +8,8 @@ import { buildNetwork } from '../src/engine/traffic/lab/network.js';
 import { crossSpec, gridSpec, parallelRoadsSpec, tJunctionSpec } from '../src/engine/traffic/lab/builder-test.js';
 import { addTrip, createTraffic, findOverlaps, onLane, step } from '../src/engine/traffic/lab/sim.js';
 import { addDemand } from '../src/engine/traffic/lab/demand.js';
+import { findRoute } from '../src/engine/traffic/lab/routing.js';
+import { entryLaneOf, exitLaneOf } from '../src/engine/traffic/lab/network.js';
 
 const CONFIG = readConfig().traffic;
 
@@ -251,7 +253,47 @@ function checkCarWaitsForWalker() {
   return carWaited;
 }
 
+/**
+ * Rule: a route is the cheapest way by time and turns; on the 4×4 grid, a route along the top row goes round a lane
+ * on that row marked full in a snapshot, and comes back to it without the snapshot. Routes are cached by network
+ * version.
+ *
+ * @returns {void}
+ */
+function checkRouting() {
+  const network = buildNetwork(gridSpec('allWayStop'), CONFIG);
+  const from = entryLaneOf(network, 'TW0');
+  const to = exitLaneOf(network, 'TE0');
+  const cache = new Map();
+  const plain = findRoute(network, from, 0, to, network.lanes.get(to).length, { cache });
+  const fullLane = 'J10-J20:f0';
+  check(plain && plain.includes(fullLane), `the route west to east along the top row should use ${fullLane}`);
+  check(plain.every((laneId, index) => index === 0 || network.lanes.get(plain[index - 1]) && laneId), 'a route is a list of lanes');
+  // each lane leads to the next
+  let joined = true;
+  for (let i = 1; i < plain.length; i++) {
+    const before = network.lanes.get(plain[i - 1]);
+    const lane = network.lanes.get(plain[i]);
+    if (before.kind === 'connection' && before.toLane !== lane.id) {
+      joined = false;
+    }
+    if (lane.kind === 'connection' && lane.fromLane !== before.id) {
+      joined = false;
+    }
+  }
+  check(joined, 'each lane of a route should lead into the next');
+  const avoided = findRoute(network, from, 0, to, network.lanes.get(to).length, { fullness: { [fullLane]: 1 } });
+  check(avoided && !avoided.includes(fullLane), `with ${fullLane} marked full, the route should go round it`);
+  check(cache.size === 1, 'a route without a snapshot should be cached');
+  const again = findRoute(network, from, 0, to, network.lanes.get(to).length, { cache });
+  check(again === plain, 'the same route asked again should come from the cache');
+  // with a lighter fullness the detour isn't worth it
+  const slight = findRoute(network, from, 0, to, network.lanes.get(to).length, { fullness: { [fullLane]: 0.05 } });
+  check(slight.includes(fullLane), 'a lane only a little full should still be used');
+}
+
 checkQueueBehindStoppedLeader();
+checkRouting();
 checkAllWayStopOrder();
 checkNoConflictsInUse();
 checkGiveWay();
@@ -262,4 +304,5 @@ if (failures) {
   process.exit(1);
 }
 console.log(`OK: ${checks} traffic checks: a queue behind a stopped leader that starts again; an all-way stop in the order vehicles stopped; ` +
-  'no conflicting movements in use together at signals, priority and all-way stops; giving way at a yield sign; a car giving way to a walker.');
+  'no conflicting movements in use together at signals, priority and all-way stops; giving way at a yield sign; a car giving way to a walker; ' +
+  'routes round a full lane.');
