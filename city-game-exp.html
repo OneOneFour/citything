@@ -21660,6 +21660,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
     }
     const hoursText2 = [...new Set(hours)].join(", ");
+    const suppliesAllDay = business.lines.every((line) => isUtility(line));
+    if (suppliesAllDay) {
+      return ["Round the clock", `staff ${hoursText2} · ${onShift} on shift`, "good"];
+    }
     if (!open) {
       return ["Closed", `now · opens ${hoursText2}`, "muted"];
     }

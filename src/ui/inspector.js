@@ -630,6 +630,11 @@ function openNowTile(business) {
     }
   }
   const hoursText = [...new Set(hours)].join(', ');
+  // a power plant or water works supplies its grid round the clock (stage 3i); its hours are only its staff's shift
+  const suppliesAllDay = business.lines.every(line => isUtility(line));
+  if (suppliesAllDay) {
+    return ['Round the clock', `staff ${hoursText} · ${onShift} on shift`, 'good'];
+  }
   if (!open) {
     return ['Closed', `now · opens ${hoursText}`, 'muted'];
   }
