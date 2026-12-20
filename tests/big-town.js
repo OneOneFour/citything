@@ -6,7 +6,7 @@
 // reviews spread over each round, and the travel messages), timing each minute, and the positions the page works out
 // for a frame. Stage 2's gate: one street minute under 80 ms at 5,000 people (at 3× that is 4 ms of each 16.7 ms
 // frame). It is a measuring tool, not a test of a healthy town.
-//   node tests/big-town.js [rounds=10] [sizes=1000,5000,20000]
+//   node --expose-gc tests/big-town.js [rounds=10] [sizes=1000,5000,20000]
 import * as C from '../src/engine-node.js';
 import { createSyntheticTown } from '../src/engine/synthetic-town.js';
 
@@ -31,7 +31,12 @@ function measure(label, town) {
     const ids = town.queue.ids;
     for (let i = 0; i < ids.length; i++) {
       const node = town.byId[ids[i]];
-      const kind = node ? node.kind : 'town';
+      let kind = node ? node.kind : 'town';
+      if (ids[i] === C.FLOW_AGENT) {
+        kind = 'flow';
+      } else if (ids[i] === C.BUILD_PASS_AGENT) {
+        kind = 'build pass';
+      }
       const before = performance.now();
       C.runReviews(town, 1);
       const spent = performance.now() - before;
@@ -104,6 +109,12 @@ const street = {};
 for (const size of SIZES) {
   const town = createSyntheticTown(5, size);
   C.runRounds(town, SETTLE_ROUNDS);
+  // the towns measured before leave garbage behind (the 20,000-person one most): collect it first, when node runs with
+  // --expose-gc (npm run speed does), so a street minute isn't charged with another town's garbage collection (stage
+  // 3h: without it the slowest minute at 5,000 people read about 200 ms, all of it one collection)
+  if (typeof globalThis.gc === 'function') {
+    globalThis.gc();
+  }
   street[size] = measureStreet(`Synthetic ${size}`, town);
 }
 if (street[5000]) {

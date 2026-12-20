@@ -10,7 +10,7 @@
     "fingerprint": "node tests/fingerprint.js",
     "smoke": "node build.js && node tests/page-smoke.js",
     "report": "node tests/report.js",
-    "speed": "node tests/big-town.js",
+    "speed": "node --expose-gc tests/big-town.js",
     "bot": "node tests/bot.js"
   },
   "devDependencies": {
