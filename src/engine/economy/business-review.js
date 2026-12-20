@@ -33,6 +33,7 @@ import { foldTravelMessages } from './travel.js';
 import { writeFreightRows } from './trip-table.js';
 import { payPropertyTax } from './treasury.js';
 import { tradesOutside } from './grid.js';
+import { isTownOwned } from './town-water.js';
 import { notePlantDay } from './plants.js';
 import { spreadClaim } from '../world/claims.js';
 
@@ -141,10 +142,14 @@ export function reviewBusiness(town, business) {
   writeFreightRows(town, business, shipments);
 
   // 6. dividends from cash above its reserve (days of running costs), then closing
+  // (a public utility has no till, so no reserve and no payouts: its money is the town fund's, stage 3j)
   const dividends = SETTINGS.dividends;
-  const reserve = dividends.reserveDays * runningCostPerDay(town, business);
+  let reserve = dividends.reserveDays * runningCostPerDay(town, business);
+  if (isTownOwned(business)) {
+    reserve = 0;
+  }
   business.reserve = reserve;
-  if (business.owner && business.cash > reserve) {
+  if (business.owner && !isTownOwned(business) && business.cash > reserve) {
     const paid = (business.cash - reserve) * chanceThisCheckIn(dividends.sharePerDay);
     pay(town, business.id, business.owner, paid, 'dividends');
   }

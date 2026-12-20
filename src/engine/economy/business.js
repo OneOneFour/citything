@@ -28,7 +28,7 @@ import { claimRules, spreadClaim } from '../world/claims.js';
 import { goodsHeld, listByQuality } from './inventory.js';
 import { removeFreightRows } from './trip-table.js';
 import { wealth } from '../core/queries.js';
-import { coverFromTownFund, isTownOwned } from './town-water.js';
+import { isTownOwned } from './town-water.js';
 import { tradesOutside } from './grid.js';
 import { townDemand } from './production.js';
 
@@ -625,17 +625,16 @@ export function shouldClose(business) {
 
 /**
  * Closing (the business as a whole, with all its lines) when it has run out of money while losing it (shouldClose),
- * with the reason in numbers. A closed utility's customers buy from outside instead. A business the town owns never
- * closes: the town fund covers its till when it is below zero.
+ * with the reason in numbers. A closed utility's customers buy from outside instead. A business the town owns (a public
+ * utility) never closes: it has no till of its own, and the town fund pays its costs (stage 3j: ledger.js purseOf).
  *
  * @param {Town} town - the simulation state
  * @param {Business} business - the business deciding
  * @returns {void}
  */
 export function considerClosing(town, business) {
-  // a business the town owns never closes for losses: the fund tops its till back up to zero (stage 3d)
+  // a public utility never closes for losses: its money is the town fund's (stage 3j)
   if (isTownOwned(business)) {
-    coverFromTownFund(town, business);
     return;
   }
   // a private power plant or water works closes by its own rule: days running at a loss, never in its first days
@@ -737,10 +736,6 @@ export function closedBusinessRound(town, business) {
  * @returns {void}
  */
 export function demolishBusiness(town, business, why) {
-  // the town pays a town business's debts itself rather than leave them to be written off
-  if (isTownOwned(business)) {
-    coverFromTownFund(town, business);
-  }
   if (business.open) {
     closeBusiness(town, business, why);
   }

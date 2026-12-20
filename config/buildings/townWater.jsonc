@@ -1,9 +1,11 @@
 // The town water works (stage 3d): a water works the town owns. The player places it in build mode on a lot beside a
 // road that touches fresh water (the river or a lake); zoning doesn't matter. It is a business like any other water
 // works (it hires operators, buys power, and sells water to homes and businesses), except that:
-//   - the town fund pays for it (cost) and owns it: its profit goes to the fund, and the fund covers its losses, so it
-//     never closes; it pays no property tax;
-//   - the player sets its price (a lever on the treasury panel, Power and water); it starts at its cost price;
+//   - it is a public utility (stage 3j): the town fund pays for it (cost) and owns it, and it has no cash of its own:
+//     its takings go to the fund and its costs come from it as they happen, so it never closes and never shows as
+//     losing money; the Town screen shows its money as its own line; it pays no property tax;
+//   - its price follows the market (the pricing rule private works use, with their markup: water.jsonc), or the player
+//     sets it (on its card or the Town screen); it starts at its cost price;
 //   - it never opens by itself, and demolishing it costs nothing.
 // The other fields are explained in economy.jsonc, next to the list of buildings.
 {
@@ -22,7 +24,8 @@
   "opensBySelf": false,
   "lines": [
     {
-      // markup 0: no pricing rule runs for it; the price it charges is the player's (the lever), from its cost price
+      // markup unused: following the market it takes the private water works' markup (water.jsonc); with a set price,
+      // it charges the player's price
       "key": "plant", "label": "Plant", "role": "operator", "recipe": "water",
       "maxCrew": 4, "maxOutput": 1200, "baseWage": 85, "markup": 0,
       // its staff's hours: the plant itself runs round the clock (stage 3i), offering a 24th of its day each hour

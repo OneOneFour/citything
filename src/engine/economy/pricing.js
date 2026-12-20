@@ -16,7 +16,7 @@ import { bestMaterial, inputFactor, labourCostAtFullEfficiency, materialSources,
 import { moneyValueToday, mustMeetAmounts, planShopping, shopOptions } from './shopping.js';
 import { propertyTaxPerDay } from './treasury.js';
 import { expectedWage, qualitiesOpenNow } from './business.js';
-import { chargeTownPrice, isTownOwned } from './town-water.js';
+import { chargeTownPrice, followsMarket, isTownOwned, marketMarkup } from './town-water.js';
 import { claimRules } from '../world/claims.js';
 import { fitFor } from '../world/fit.js';
 
@@ -116,8 +116,9 @@ function hasRivals(town, seller) {
  * go above it only when sold out; cut towards cost when under-used with a same-quality rival; never go below cost; move
  * at most a small step a day (a check-in's share of it at each check-in). Sellers to the outside world take the world price for their quality. Sets price, cost,
  * target, priceWhy, util and margin, and logs a decision when the price has moved more than 5% since last logged. A
- * business the town owns (the town water works) makes no pricing decisions: it charges the price the player sets
- * (stage 3d), and only its cost is worked out, for its card.
+ * business the town owns (the town water works) follows this same rule, with the markup of the private works that
+ * makes the same thing, while the town's water follows the market (stage 3j); in Set price mode it charges the
+ * player's price (stage 3d), and only its cost is worked out, for its card.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine|Home} seller - the production line or rented home setting its price
@@ -128,10 +129,14 @@ export function setPrice(town, seller) {
   // the check-in's share of the day's step
   const step = stepThisCheckIn(pricing.stepPerDay);
   const cost = unitCost(town, seller);
-  const target = cost.total * (1 + seller.profile.markup);
+  let markup = seller.profile.markup;
+  if (followsMarket(town, seller)) {
+    markup = marketMarkup(seller);
+  }
+  const target = cost.total * (1 + markup);
   seller.cost = cost;
   seller.target = target;
-  if (isTownOwned(seller)) {
+  if (isTownOwned(seller) && !followsMarket(town, seller)) {
     chargeTownPrice(town, seller);
     seller.util = null;
     if (isFinite(seller.capEMA) && seller.capEMA > 0) {

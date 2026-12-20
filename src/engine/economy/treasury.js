@@ -12,12 +12,13 @@
 
 import { reviewTransformers } from './grid.js';
 import { BUSINESS_TYPES, HOME_TYPES, SETTINGS } from '../core/config.js';
-import { pay, spend, updateAverages } from '../core/ledger.js';
+import { TOWN_FUND_ID, pay, spend, updateAverages } from '../core/ledger.js';
 import { decide, log } from '../core/queries.js';
 import { dayShare } from '../core/time.js';
+import { publicUtilitiesDay } from './town-water.js';
 
-/** The town's own id: its fund, and the agent at the end of each round's queue. */
-export const TOWN_FUND_ID = 'town';
+// the town's own id (its fund) is kept with pay() in ledger.js, which moves a public utility's money in and out of it
+export { TOWN_FUND_ID };
 
 /**
  * The treasury's settings (settings.jsonc treasury).
@@ -234,17 +235,29 @@ export function reviewTreasury(town, roadTiles, pylons, pipes) {
 }
 
 /**
- * The fund's money a day, yesterday, by what for: property tax in; road building, road upkeep and demolition out.
+ * The fund's money a day, yesterday, by what for: property tax in; road building, road upkeep and demolition out; and
+ * each public utility's takings and costs as its own line (stage 3j: a town water works has no till, so its money is
+ * the fund's), counted in the totals.
  *
  * @param {Town} town - the simulation state
- * @returns {{income: Object<string, number>, spending: Object<string, number>, incomeTotal: number,
- *   spendingTotal: number}} $ by category, and the totals
+ * @returns {{income: Object<string, number>, spending: Object<string, number>, publicUtilities: Array<object>,
+ *   incomeTotal: number, spendingTotal: number}} $ by category, each utility's {id, name, takings, costs, net,
+ *   wholeDay}, and the totals
  */
 export function treasuryYesterday(town) {
   const fund = townFund(town);
   const income = byCategory(fund.yIn || {});
   const spending = byCategory(fund.yOut || {});
-  return { income, spending, incomeTotal: total(income), spendingTotal: total(spending) };
+  const publicUtilities = publicUtilitiesDay(town);
+  let incomeTotal = total(income);
+  let spendingTotal = total(spending);
+  for (const utility of publicUtilities) {
+    if (utility.wholeDay) {
+      incomeTotal += utility.takings;
+      spendingTotal += utility.costs;
+    }
+  }
+  return { income, spending, publicUtilities, incomeTotal, spendingTotal };
 }
 
 /**

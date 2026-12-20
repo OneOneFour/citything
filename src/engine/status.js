@@ -28,7 +28,8 @@
 //   fewCustomers    a line selling in town is under status.fewCustomersBelow busy, with staff, inputs, power and water
 //                   fine (not cut short by its grid in the last day)
 //   overcharging    a private power plant or water works charging over 2× its cost (stage 3e)
-//   losingMoney     losing money on its average, open status.losingDays or more
+//   losingMoney     losing money on its average, open status.losingDays or more (never a public utility, whose costs
+//                   the town fund pays: stage 3j)
 //   openedToday     open less than a day: no figures yet
 //   outOfWork       (homes and households) nobody in a household has had a job for status.outOfWorkDays
 //   sellingOut      not a problem: a sign of opportunity (customers turned away), always listed last
@@ -38,7 +39,7 @@
 import { GOODS, SETTINGS, isExporter, productOf } from './core/config.js';
 import { isOwner, residentsOf, staffCount } from './core/queries.js';
 import { checkInsInDays, checkInsPerDay } from './core/time.js';
-import { averagingCheckIns } from './core/ledger.js';
+import { TOWN_FUND_ID, averagingCheckIns } from './core/ledger.js';
 import { isCutOff } from './world/roadgraph.js';
 import {
   currentShare, gridKeyOf, gridNumber, hasSupply, townHasSupply, transformerCapacity,
@@ -427,7 +428,10 @@ function businessCauses(town, business) {
   for (const line of business.lines) {
     lineCauses(town, business, line, reviewedADay, found);
   }
-  if ((business.days || 0) >= checkInsInDays(SETTINGS.status.losingDays) && (business.profitEMA || 0) < 0) {
+  // a public utility (the town water works) never shows as losing money: the town fund pays its costs (stage 3j)
+  const publicUtility = business.owner === TOWN_FUND_ID;
+  if (!publicUtility && (business.days || 0) >= checkInsInDays(SETTINGS.status.losingDays) &&
+    (business.profitEMA || 0) < 0) {
     const loss = -business.profitEMA;
     found.push(entry('losingMoney', {
       loss, drawOn: moneyToDrawOn(business), overDays: Math.min(business.days, averagingCheckIns()) / checkInsPerDay(),

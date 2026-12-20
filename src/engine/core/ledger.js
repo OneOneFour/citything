@@ -60,10 +60,30 @@ export function categoryTotal(byCategory, category) {
   return total;
 }
 
+/** The town's own id: its fund, and the agent at the end of each round's queue (economy/treasury.js). */
+export const TOWN_FUND_ID = 'town';
+
+/**
+ * Whose cash a payment to or from a node moves: the node's own, or for a business the town owns (a public utility, such
+ * as the town water works: stage 3j) the town fund's, since it has no till of its own. Its flows are still recorded on
+ * the business, so its takings and costs can be read there.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Entity} node - the payer or payee (a production line forwards kind and owner to its business)
+ * @returns {Entity} the node whose cash moves
+ */
+export function purseOf(town, node) {
+  if (node.kind === 'firm' && node.owner === TOWN_FUND_ID) {
+    return town.byId[TOWN_FUND_ID];
+  }
+  return node;
+}
+
 /**
  * The only place money moves. The outside world ('world') has unlimited cash, so only town nodes' cash changes. A
  * production line pays and is paid from its business's till (and the flows are recorded on the business); the amount
- * also goes on the line's own tally of money in or out this round.
+ * also goes on the line's own tally of money in or out this round. A business the town owns has no till: its money
+ * moves in and out of the town fund at once (purseOf), and only its flows are recorded on it.
  *
  * @param {Town} town - the simulation state
  * @param {string} fromId - the payer's id ('world' for the outside world); may be a production line's
@@ -76,8 +96,10 @@ export function pay(town, fromId, toId, amount, category) {
   if (!(amount > 0)) return 0;
   const payer = town.byId[fromId];
   const payee = town.byId[toId];
-  if (payer.kind !== 'world') payer.cash -= amount;
-  if (payee.kind !== 'world') payee.cash += amount;
+  const payerPurse = purseOf(town, payer);
+  const payeePurse = purseOf(town, payee);
+  if (payerPurse.kind !== 'world') payerPurse.cash -= amount;
+  if (payeePurse.kind !== 'world') payeePurse.cash += amount;
   if (payer instanceof ProductionLine) payer.paidOutT += amount;
   if (payee instanceof ProductionLine) payee.paidInT += amount;
   addFlow(payee.inT, payee.inByCategory, category, fromId, amount);
