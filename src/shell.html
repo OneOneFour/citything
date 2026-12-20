@@ -396,6 +396,13 @@ table.unit-list .num{text-align:right}
 .gi sup{font:700 .65em var(--body);color:var(--ink);margin-left:-.1em}
 .money{font-size:.86rem;font-variant-numeric:tabular-nums}
 .facts{font-size:.82rem;color:var(--muted);margin:2px 0}
+.price-mode{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:2px 0 6px}
+.price-mode button{display:inline-flex;align-items:center;gap:5px;font-size:.82rem;padding:3px 9px;border:1.4px solid var(--line);border-radius:12px;background:var(--sheet);color:var(--text)}
+.price-mode button:hover{border-color:var(--ink);color:var(--ink)}
+.price-mode button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--sheet);font-weight:700}
+.price-box{display:inline-flex;align-items:center;gap:4px;font-size:.82rem;color:var(--muted)}
+.price-box input{width:5.5em}
+.status.why{margin:6px 0 2px}
 .facts b{color:var(--text)}
 .card details{margin:2px 0;border:0;padding:0}
 .card summary{font:.82rem var(--body);color:var(--muted)}

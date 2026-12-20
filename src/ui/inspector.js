@@ -13,7 +13,7 @@
 
 import {
   BUSINESS_TYPES, GOODS, HOMES, HOME_TYPES, NEED_BY_KEY, ROLES, SETTINGS, SHOP_GOODS, WORLD, actions, affordableWage,
-  amountInWords, basicLevel, buildingUpkeep, checkInOfDay, checkInsIn, checkInsInDays, checkInsPerDay, commuteMinutes,
+  amountInWords, basicLevel, buildingUpkeep, checkInOfDay, checkInsIn, checkInsPerDay, commuteMinutes,
   countsInWords, dayOfRound, educationLabel, moneyToDrawOn, runningCostPerDay,
   expectedSales, exportPrice, freeHomes, hasWork, homeAmounts, homeCostARound, householdWages, households,
   isExporter, isStorable, isUtilityGood, leaveChance, linesMaking, listByQuality, livingCost, maxOutputOf, maxWorkersOf,
@@ -23,7 +23,8 @@ import {
   isUtility, lateness, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
   causeText, gridKeyOf, gridName, gridReport, minuteOfDay, placePrice, plantPerHour, transformerCapacity, isRoadOut,
   claimRules,
-  isTownOwned, townBusinessYesterday, townWaterPrice, flowMinutes, flowsPerCheckIn, lastFlows,
+  isTownOwned, publicUtilityDay, setTownWaterPrice, setTownWaterPriceMode, townWaterPrice, townWaterPriceMode,
+  flowMinutes, flowsPerCheckIn, lastFlows,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -377,32 +378,6 @@ function yesterdayOf(line) {
 }
 
 /**
- * How long a losing business's money lasts, in plain numbers: "Losing $40 a day: $120 left to draw on, about 3 days",
- * or, with nothing left, when it closes (business.js shouldClose: its money is gone and it has lost money on average
- * over the last closing.lossDays, having been open that long).
- *
- * @param {Business} business - an open business losing money on average
- * @returns {string} the text (no full stop)
- */
-function lossText(business) {
-  const loss = -business.profitEMA;
-  const drawOn = moneyToDrawOn(business);
-  const losing = `Losing ${money(loss)} a day (recent average)`;
-  if (drawOn > 0) {
-    let lasts = `about ${daysText(drawOn / loss)}`;
-    if (drawOn / loss < 1) {
-      lasts = `about ${hoursText(24 * drawOn / loss)}`;
-    }
-    return `${losing}: ${money(drawOn)} left to draw on, ${lasts}`;
-  }
-  const lossDays = SETTINGS.closing.lossDays;
-  if ((business.age || 0) >= checkInsInDays(lossDays)) {
-    return `${losing}, with no money left to draw on: it closes the next time it takes stock unless it starts making money`;
-  }
-  return `${losing}, with no money left to draw on: it closes once it has been open ${daysText(lossDays)} unless it starts making money`;
-}
-
-/**
  * A line's hiring, for its Workers tab: paused, hiring (at what wage), or wanting staff with nobody free; and, for an
  * exporter, that it isn't exporting when the gateway pays less than a unit's inputs. ('' when there's nothing to say.)
  *
@@ -459,45 +434,59 @@ function lineSections(business, renderLine) {
 }
 
 /**
- * A town-owned business's price lever, for its Overview (stage 3d: the town water works): that the town owns it, and the
- * price the player sets (in the Treasury) against what a unit costs it to make.
+ * A public utility's price control, for its Overview (stage 3j: the town water works): that the town runs it from
+ * public funds, its two price modes (Follow the market: the private works' pricing rule; Set price: the player's price,
+ * typed in), and what it charges against what a unit costs it to make.
  *
  * @param {Business} business - a business the town owns
  * @returns {string} the HTML
  */
-function townPriceLever(business) {
+function townPriceControl(business) {
   const line = business.lines[0];
   const good = productOf(line);
-  let price = line.price;
-  if (townWaterPrice(app.town) !== null) {
-    price = townWaterPrice(app.town);
-  }
+  const mode = townWaterPriceMode(app.town);
   let costText = '';
   if (line.cost) {
-    costText = `; it costs ${unitPriceText(good, line.cost.total)} to make`;
+    costText = ` · costs ${unitPriceText(good, line.cost.total)} to make`;
   }
-  return facts([`🏛️ <b>Owned by the town.</b> You set its price: <b>${unitPriceText(good, price)}</b> (Treasury → Power and water)${costText}.`]);
+  let setBox = '';
+  if (mode === 'set') {
+    const shown = (townWaterPrice(app.town) || line.price).toFixed(2);
+    setBox = ` <label class="price-box">$ <input data-water-price type="number" min="0.01" step="0.01" inputmode="decimal" value="${shown}" aria-label="The town's water price, dollars per ${SETTINGS.display.litresPerWaterUnit} litres"> per ${SETTINGS.display.litresPerWaterUnit} L</label>`;
+  }
+  const marketTitle = 'Each review it prices like a private water works in its place: its cost plus a margin that moves with demand';
+  const setTitle = 'You choose the price; every town water works charges it';
+  return '<h3>Price</h3>' +
+    `<div class="price-mode" role="group" aria-label="How its water is priced">` +
+    `<button data-water-mode="market" aria-pressed="${mode === 'market'}" title="${marketTitle}">Follow the market</button>` +
+    `<button data-water-mode="set" aria-pressed="${mode === 'set'}" title="${setTitle}">Set price</button>${setBox}</div>` +
+    facts([`Charging <b>${unitPriceText(good, line.price)}</b>${costText}`]);
 }
 
 /**
- * What the town fund took of a town-owned business's profit, or covered of its losses, yesterday (for its Finances).
+ * A public utility's money for its Finances tab (stage 3j): a day's takings, costs and net to the town fund, in plain
+ * numbers; a net loss is neutral, "paid from the fund", never red.
  *
  * @param {Business} business - a business the town owns
  * @returns {string} the HTML
  */
-function townFundBlock(business) {
-  const lines = [];
-  const yesterday = townBusinessYesterday(business);
-  if (!business.yIn && !business.yOut) {
-    lines.push('Its profit goes to the town fund, and the fund covers its losses, so it never closes. Yesterday’s figures come at midnight.');
-  } else if (yesterday.coveredByFund > yesterday.paidToFund) {
-    lines.push(`<span class="bad">Yesterday the fund covered ${money(yesterday.coveredByFund)} of its losses</span>${yesterday.paidToFund > 0.005 ? ` and took ${money(yesterday.paidToFund)} of its profit` : ''}. Raise its price to cover its costs.`);
-  } else if (yesterday.paidToFund > 0.005) {
-    lines.push(`<span class="good">Yesterday the fund took ${money(yesterday.paidToFund)} of its profit</span>${yesterday.coveredByFund > 0.005 ? ` and covered ${money(yesterday.coveredByFund)} of its losses` : ''}.`);
-  } else {
-    lines.push('Yesterday it neither paid the fund nor needed covering: it keeps a reserve of its running costs before paying the fund its profit.');
+function publicUtilityMoney(business) {
+  const day = publicUtilityDay(business);
+  let when = 'yesterday';
+  if (!day.wholeDay) {
+    when = 'today so far';
   }
-  return facts(lines);
+  let netLabel = `to the town fund ${when}`;
+  if (day.net < 0) {
+    netLabel = `paid from the town fund ${when}`;
+  }
+  const keyNumbers = tiles([
+    [money(day.takings), `takings ${when}`],
+    [money(day.costs), `costs ${when}`],
+    [money(Math.abs(day.net)), netLabel],
+  ]);
+  return keyNumbers + `<p class="status" style="--tone:var(--muted)">🏛️ Town utility · run by public funds: its takings go to the town fund and its costs come from it.</p>` +
+    `<h4 class="lh">Yesterday</h4>` + dayLedger(business);
 }
 
 /**
@@ -729,7 +718,17 @@ function businessOverview(business) {
     const label = BUSINESS_TYPES[business.type].label.toLowerCase();
     numbers.push([String(claimed), `tiles: ${percentText(claimed / claim.max)} of a full ${label}`]);
   }
-  numbers.push([signedMoney(business.profitEMA || 0), 'profit a day', profitTone]);
+  if (isTownOwned(business)) {
+    // a public utility's money is the town fund's: never red (stage 3j)
+    const net = business.profitEMA || 0;
+    let label = 'to the town fund a day';
+    if (net < 0) {
+      label = 'paid from the town fund a day';
+    }
+    numbers.push([money(Math.abs(net)), label]);
+  } else {
+    numbers.push([signedMoney(business.profitEMA || 0), 'profit a day', profitTone]);
+  }
   for (const found of causes) {
     if (found.cause === 'powerShort' || found.cause === 'waterShort') {
       numbers.push(shortTile(found));
@@ -738,7 +737,7 @@ function businessOverview(business) {
   const bars = business.lines.slice(0, 2).map(hourBars).join('');
   let townOwned = '';
   if (isTownOwned(business)) {
-    townOwned = townPriceLever(business);
+    townOwned = townPriceControl(business);
   }
   const decisions = decisionList(business, 3) || '<p class="facts">None yet.</p>';
   return statusPill(causes) + tiles(numbers, 'now') + bars + otherCauses(causes) + townOwned + '<h3>Latest decisions</h3>' + decisions + debugButtons(business);
@@ -1350,21 +1349,23 @@ function priceLine(line) {
   if (isExporter(line)) {
     exportText = ` <span class="muted">· the gateway pays ${priceText(exportPrice(app.town, product, line.quality))}</span>`;
   }
-  const lines = [];
-  if (line.priceWhy) {
-    lines.push(line.priceWhy + '.');
-  }
+  // numbers first: cost, target and wage in one line; the rule's reason and the cost's parts in its tooltip
+  const parts = [];
+  let title = line.priceWhy || '';
   if (line.cost) {
-    const parts = Object.entries(line.cost.parts).map(([part, value]) => `${part} ${priceText(value)}`);
-    lines.push(`Unit cost ${priceText(line.cost.total)} (${parts.join(', ')}) × (1 + markup ${percentPrecise(line.profile.markup)}) = target ${priceText(line.target ?? line.cost.total)}`);
+    parts.push(`costs <b>${priceText(line.cost.total)}</b> to make`);
+    parts.push(`aims for ${priceText(line.target ?? line.cost.total)}`);
+    const costParts = Object.entries(line.cost.parts).map(([part, value]) => `${part} ${priceText(value)}`);
+    title += `. Unit cost ${priceText(line.cost.total)} (${costParts.join(', ')}) and its margin give the target.`;
   }
   const most = affordableWage(app.town, line);
-  let affordText = '';
+  let wageText = `wage ${money(line.wage)} a day`;
   if (isFinite(most)) {
-    affordText = `; it could afford up to ${money(most)}`;
+    wageText += ` (affords ${money(most)})`;
   }
-  lines.push(`Wage ${money(line.wage)} a day${affordText}`);
-  return `<div class="pline"><span class="lab">Price</span><b>${priceText(line.price)}</b><span>/ ${goodIconWithMark(product, line.quality)}</span>${arrow}${trendLine}${exportText}</div>` + facts(lines);
+  parts.push(wageText);
+  const summary = `<p class="facts" title="${title.replace(/"/g, '&quot;')}">${parts.join(' · ')}</p>`;
+  return `<div class="pline"><span class="lab">Price</span><b>${priceText(line.price)}</b><span>/ ${goodIconWithMark(product, line.quality)}</span>${arrow}${trendLine}${exportText}</div>` + summary;
 }
 
 /**
@@ -1470,7 +1471,7 @@ function lineStock(line) {
     if (isUtilityGood(good) || !isStorable(good)) {
       continue;
     }
-    kept.push(storeRows(`${goodBadge(good, null)} ${GOODS[good].label} <small class="muted">(input)</small>`, 'An input: it fills its store every time it takes stock, so what’s left after making things is about its cap', good, line.inputStock, storageCap(line.profile, good)));
+    kept.push(storeRows(`${goodBadge(good, null)} ${GOODS[good].label} <small class="muted">(input)</small>`, inputStoreTitle(), good, line.inputStock, storageCap(line.profile, good)));
   }
   let keptHtml = '';
   if (kept.length) {
@@ -1479,9 +1480,6 @@ function lineStock(line) {
   const notes = [];
   if (!isStorable(product)) {
     notes.push(`Keeps no ${GOODS[product].label.toLowerCase()}: a service, made to order (${shortNumber(unitsOnSale(line))} still on sale today).`);
-  }
-  if (kept.length > (isStorable(product) ? 1 : 0)) {
-    notes.push(`Every ${hoursText(hoursPerCheckIn())} it buys the inputs for what it plans to make and fills its store, so what’s left after making things is about its building’s storage cap.`);
   }
   if (line.qualityChangeLoss) {
     const loss = line.qualityChangeLoss;
@@ -1529,12 +1527,25 @@ function lineStock(line) {
   if (deliveryRows.length) {
     deliveriesHtml = `<h4 class="lh">Deliveries <small class="muted">${checkInHours(record.round)}</small></h4><table class="ledger stock">${deliveryRows.join('')}</table>`;
   }
-  return `<h4 class="lh">In store now</h4>${keptHtml}${facts(notes)}${lastHtml}${deliveriesHtml}`;
+  return `<h4 class="lh" title="${inputStoreTitle()}">In store now</h4>${keptHtml}${facts(notes)}${lastHtml}${deliveriesHtml}`;
 }
 
 /**
- * A business's money: cash, profit yesterday and a day on average; what it opened with, the reserve it keeps before
- * paying dividends, and, while losing money, how long its money lasts; then the ledger of yesterday.
+ * How a maker buys its inputs, for the Store tab's tooltips (stage 3j): every few hours, what it plans to make then and
+ * a day's expected use more, the whole store only when they come cheap, and never more than its cash covers.
+ *
+ * @returns {string} the text
+ */
+function inputStoreTitle() {
+  const cheap = percentText(SETTINGS.production.cheapBelowShare);
+  return `Every ${hoursText(hoursPerCheckIn())} it buys the inputs for what it plans to make then and ${daysText(SETTINGS.production.inputBufferDays)} of its expected use more; it fills its store only when they sell at ${cheap} of their usual price or less, and never spends past its cash.`;
+}
+
+/**
+ * A business's money, numbers first (stage 3j): money left (cash and inputs held, what the closing rule reads), profit a
+ * day and yesterday, and while losing, about how many days its money lasts; why it is struggling, in a line or two from
+ * its causes with their figures (none when nothing is wrong); who it pays and above what; then yesterday's ledger. The
+ * rules behind the numbers are in their tooltips (and DESIGN.md), not on the card.
  *
  * @param {Business} business - the business
  * @returns {string} the HTML
@@ -1551,38 +1562,55 @@ function moneyBlock(business) {
   if (profitYesterday != null) {
     yesterdayTile = [signedMoney(profitYesterday), 'profit yesterday'];
   }
-  let cashTone = '';
-  if (business.cash < 0) {
-    cashTone = 'bad';
+  const moneyLeft = moneyToDrawOn(business);
+  const held = business.inputStockValue || 0;
+  const leftTitle = `${money(business.cash)} in cash and ${money(held)} of inputs held (at what they cost). It closes when this is gone and it has lost money over the last ${daysText(SETTINGS.closing.lossDays)}.`;
+  const runningCost = runningCostPerDay(town, business);
+  const profitTitle = `Costs about ${money(runningCost)} a day to run. ${propertyTaxText(business)}.`;
+  let leftTone = '';
+  if (moneyLeft <= 0) {
+    leftTone = 'bad';
   }
-  const keyNumbers = tiles([
-    [money(business.cash), 'cash', cashTone],
+  let profitTone = '';
+  if ((business.profitEMA || 0) < 0) {
+    profitTone = 'bad';
+  }
+  const numbers = [
+    [`<span title="${leftTitle}">${money(moneyLeft)}</span>`, 'money left', leftTone],
+    [`<span title="${profitTitle}">${signedMoney(business.profitEMA || 0)}</span>`, 'profit a day', profitTone],
     yesterdayTile,
-    [signedMoney(business.profitEMA || 0), 'profit a day (average)'],
-    [money(business.reserve || 0), 'reserve kept'],
-  ]);
+  ];
+  if ((business.profitEMA || 0) < 0 && moneyLeft > 0) {
+    numbers.push([`about ${daysText(moneyLeft / -business.profitEMA)}`, 'days left at this rate', 'bad']);
+  }
   const owner = business.owner === 'world' ? 'an outside company' : nameOf(business.owner);
   const dividends = SETTINGS.dividends;
-  const runningCost = runningCostPerDay(town, business);
-  const lines = [];
-  if (business.profitEMA < 0) {
-    lines.push(`<span class="bad">${lossText(business)}.</span> It has ${money(business.cash)} in cash and ${money(business.inputStockValue || 0)} of inputs held (at what they cost).`);
-  }
-  const townOwned = isTownOwned(business);
-  if (townOwned) {
-    lines.push(`Worth ${money(buildingValue(business))}; the town pays no property tax on its own building.`);
-    lines.push(`Costs about ${money(runningCost)} a day to run. The town fund paid ${money(BUSINESS_TYPES[business.type].cost || 0)} to build it.`);
-  } else {
-    lines.push(propertyTaxText(business) + '.');
-    lines.push(`Costs about ${money(runningCost)} a day to run. It opened with ${money(business.openingCost || 0)} (${SETTINGS.closing.openingStakeDays} days of the running costs it expected).`);
-  }
-  lines.push(`Keeps ${money(business.reserve || 0)} (${dividends.reserveDays} days of running costs) before paying its owner (${owner}) ${percentPrecise(dividends.sharePerDay)} a day of the cash above that.`);
-  if (townOwned) {
-    lines.push('It never closes: whenever its cash is below zero, the town fund tops it back up to zero.');
-  } else {
-    lines.push(`It closes when its money (cash and inputs held) is gone and it has lost money on average over the last ${daysText(SETTINGS.closing.lossDays)}. Inputs bought and not used yet count as stock, not cost.`);
-  }
-  return keyNumbers + facts(lines) + '<h4 class="lh">Yesterday</h4>' + dayLedger(business);
+  const payoutTitle = `It keeps ${dividends.reserveDays} days of running costs before paying out`;
+  const payout = `<span title="${payoutTitle}">Pays its owner (${owner}) ${percentPrecise(dividends.sharePerDay)} a day of cash above ${money(business.reserve || 0)}.</span>`;
+  return tiles(numbers) + whyLines(business) + facts([payout]) + '<h4 class="lh">Yesterday</h4>' + dayLedger(business);
+}
+
+/**
+ * Why a business is struggling, in one or two lines with their figures (stage 3j), from causesOf: losing money first
+ * (its biggest cost against its sales), then the main cause holding it back; nothing when it runs well.
+ *
+ * @param {Business} business - the business
+ * @returns {string} the HTML, or ''
+ */
+function whyLines(business) {
+  const causes = causesNow(business).filter(function (found) {
+    return found.severity !== 'opportunity' && found.cause !== 'openedToday';
+  });
+  const losing = causes.filter(found => found.cause === 'losingMoney');
+  const others = causes.filter(found => found.cause !== 'losingMoney');
+  const shown = losing.concat(others).slice(0, WHY_LINES_SHOWN);
+  return shown.map(function (found) {
+    let tone = 'var(--warn)';
+    if (found.severity === 'block' || found.cause === 'losingMoney') {
+      tone = 'var(--bad)';
+    }
+    return `<p class="status why" style="--tone:${tone}">${causeText(found)}</p>`;
+  }).join('');
 }
 
 /**
@@ -1611,6 +1639,7 @@ function renderBusiness(business) {
   let header = `<h2><span class="em">${business.emoji}</span>${business.name} ${qualityChip(business.quality)}</h2>`;
   let openedWith = `opened with ${money(business.openingCost)}`;
   if (isTownOwned(business)) {
+    owner = '🏛️ the town (a public utility)';
     openedWith = `built by the town for ${money(entry.cost || 0)}`;
   }
   header += `<p class="sub">${entry.label} · owned by ${owner} · ${openText} · ${openedWith}</p>`;
@@ -1637,18 +1666,17 @@ function renderBusiness(business) {
       key: 'production',
       label: 'Production',
       render: function () {
-        return lineSections(business, lineProduction);
+        return gridFacts(business) + lineSections(business, lineProduction);
       },
     },
     {
       key: 'finances',
       label: 'Finances',
       render: function () {
-        let fund = '';
         if (isTownOwned(business)) {
-          fund = townFundBlock(business);
+          return publicUtilityMoney(business) + lineSections(business, lineFinances);
         }
-        return moneyBlock(business) + fund + gridFacts(business) + lineSections(business, lineFinances);
+        return moneyBlock(business) + lineSections(business, lineFinances);
       },
     },
     {
@@ -1665,6 +1693,8 @@ function renderBusiness(business) {
 
 // the most people the "Inside now" list names before "and N more"
 const INSIDE_NAMES = 12;
+// how many lines of why the Finances tab gives (stage 3j: "one or two lines")
+const WHY_LINES_SHOWN = 2;
 
 /**
  * Who is inside a building now, and why: how many for each reason, then their names (each a link to their card).
@@ -2878,6 +2908,24 @@ export function bindInspector(container, redraw, afterAction) {
   if (earlier) {
     earlier.addEventListener('toggle', function () {
       earlierOpen = earlier.open;
+    });
+  }
+  for (const button of container.querySelectorAll('[data-water-mode]')) {
+    button.addEventListener('click', function () {
+      setTownWaterPriceMode(app.town, button.dataset.waterMode);
+      afterAction();
+      redraw();
+    });
+  }
+  const priceBox = container.querySelector('[data-water-price]');
+  if (priceBox) {
+    priceBox.addEventListener('change', function () {
+      const price = Number(priceBox.value);
+      if (priceBox.value !== '' && price > 0) {
+        setTownWaterPrice(app.town, Math.round(price * 100) / 100);
+        afterAction();
+      }
+      redraw();
     });
   }
   for (const button of container.querySelectorAll('[data-dbg]')) {

@@ -8,8 +8,8 @@
 
 import {
   SETTINGS, buildingValue, buildings, countPipes, countPylons, countRoadTiles, gridCapacity, gridReport, isTownOwned,
-  linesMaking, setTaxRate, setTownWaterPrice, taxRate, townBusinessYesterday, townFund, townWaterPrice,
-  townWaterWorks, transformers, treasuryYesterday, whatHoldsTownBack,
+  linesMaking, setTaxRate, setTownWaterPrice, setTownWaterPriceMode, taxRate, townFund, townWaterCharged,
+  townWaterPrice, townWaterPriceMode, townWaterWorks, transformers, treasuryYesterday, whatHoldsTownBack,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { closeFlyout, onFlyout, openTool } from './controls.js';
@@ -20,6 +20,7 @@ import {
 } from './grid-report.js';
 import { money, priceText, tiles } from './format.js';
 import { setHtml } from './panels.js';
+import { selectById } from './selection.js';
 
 // how much the − and + buttons change the tax rate by, in percent of value a day
 const TAX_STEP_PERCENT = 0.05;
@@ -37,6 +38,7 @@ const CATEGORY_LABELS = {
   'road building': 'Building roads',
   'road removal': 'Taking up roads',
   demolition: 'Demolition',
+  'buying back': 'Buying back buildings',
   transformer: 'Building transformers',
   'transformer upkeep': 'Transformer upkeep',
   pylons: 'Laying pylons',
@@ -44,8 +46,6 @@ const CATEGORY_LABELS = {
   'pylon upkeep': 'Pylon upkeep',
   'town wages': 'Town jobs’ wages',
   'town water works': 'Building town water works',
-  dividends: 'Town water works’ profit',
-  'town cover': 'Town water works’ losses covered',
 };
 
 const hooks = {
@@ -75,7 +75,11 @@ export function initTreasuryPanel(options) {
     <div id="treasury-numbers"></div>
     <div id="town-water-control" hidden>
       <h4>Town water price</h4>
-      <div class="tax-control">
+      <div class="price-mode" role="group" aria-label="How the town's water is priced">
+        <button data-water-mode="market" aria-pressed="true" title="Each review its price is set like a private water works in its place: its cost plus a margin that moves with demand">Follow the market</button>
+        <button data-water-mode="set" aria-pressed="false" title="You choose the price; every town water works charges it">Set price</button>
+      </div>
+      <div class="tax-control" id="water-price-set" hidden>
         <button id="water-price-down" aria-label="Lower the town's water price">−</button>
         <input id="water-price" type="number" min="0.01" step="0.01" inputmode="decimal" aria-label="The town's water price, dollars per ${SETTINGS.display.litresPerWaterUnit} litres">
         <button id="water-price-up" aria-label="Raise the town's water price">+</button>
@@ -113,6 +117,11 @@ export function initTreasuryPanel(options) {
     }
     changeWaterPrice(price);
   });
+  for (const button of document.querySelectorAll('#town-water-control [data-water-mode]')) {
+    button.addEventListener('click', function () {
+      changeWaterPriceMode(button.dataset.waterMode);
+    });
+  }
   element('#water-price-down').addEventListener('click', function () {
     changeWaterPrice(Math.max(WATER_PRICE_LOWEST, (townWaterPrice(app.town) || 0) - WATER_PRICE_STEP));
   });
@@ -129,6 +138,9 @@ export function initTreasuryPanel(options) {
     } else if (event.target.closest('[data-show-water]')) {
       chooseOverlay('water');
       closeFlyout();
+    } else if (event.target.closest('.lnk[data-id]')) {
+      // a public utility's line opens its card
+      selectById(event.target.closest('.lnk[data-id]').dataset.id);
     }
   });
   onFlyout('fly-treasury', { opened: renderTreasuryPanel });
@@ -175,27 +187,17 @@ function changeWaterPrice(price) {
 }
 
 /**
- * The town water price control's note: what each town water works' water costs it to make against the price, how much
- * it sold yesterday, and what the fund took of its profit or covered of its losses yesterday.
+ * The town water price control's note: what the works charge against what water costs them to make, and how much
+ * they sold yesterday.
  *
  * @param {Array<object>} standing - the town water works standing
  * @returns {string} the HTML
  */
 function townWaterNote(standing) {
-  const price = townWaterPrice(app.town);
-  let took = 0;
-  let covered = 0;
   let sold = 0;
   let costTotal = 0;
   let costCount = 0;
-  let wholeDay = false;
   for (const works of standing) {
-    if (works.yIn || works.yOut) {
-      wholeDay = true;
-    }
-    const yesterday = townBusinessYesterday(works);
-    took += yesterday.paidToFund;
-    covered += yesterday.coveredByFund;
     for (const line of works.lines) {
       if (line.lastRound) {
         sold += line.lastRound.servedT || 0;
@@ -210,25 +212,21 @@ function townWaterNote(standing) {
   if (standing.length === 1) {
     count = 'The town water works charges';
   }
-  const lines = [];
   let costText = '';
   if (costCount) {
-    costText = `; it costs about <b>${unitPriceText('water', costTotal / costCount)}</b> to make now`;
+    costText = `; water costs about <b>${unitPriceText('water', costTotal / costCount)}</b> to make now`;
   }
-  lines.push(`${count} <b>${unitPriceText('water', price)}</b>${costText}. Each water network takes the cheapest water first, every hour, and everyone on it pays the hour’s average.`);
-  if (!wholeDay) {
-    lines.push('Its profit goes to the fund, and the fund covers its losses. Yesterday’s figures come at midnight.');
-  } else if (covered > took + 0.005) {
-    lines.push(`It sold ${amountText('water', sold)} yesterday. <span class="bad">The fund covered ${dailyText(covered)} of its losses</span> and took ${dailyText(took)} of its profit: raise the price to cover its costs.`);
-  } else {
-    lines.push(`It sold ${amountText('water', sold)} yesterday. The fund took ${dailyText(took)} of its profit and covered ${dailyText(covered)} of its losses.`);
+  let how = 'priced each review like a private works in its place';
+  if (townWaterPriceMode(app.town) === 'set') {
+    how = 'the price you set';
   }
-  return lines.map(line => `<p class="facts">${line}</p>`).join('');
+  return `<p class="facts">${count} <b>${unitPriceText('water', townWaterCharged(app.town))}</b>, ${how}${costText}. It sold ${amountText('water', sold)} yesterday.</p>`;
 }
 
 /**
- * Shows the town water price control when a town water works stands (hidden otherwise), with the price and its note.
- * The price box is left alone while it is being typed in.
+ * Shows the town water price control when a town water works stands (hidden otherwise): its two modes, Follow the
+ * market and Set price (stage 3j), the price box only in Set price mode, and its note. The price box is left alone
+ * while it is being typed in.
  *
  * @returns {void}
  */
@@ -239,6 +237,11 @@ function renderTownWaterControl() {
   if (!standing.length) {
     return;
   }
+  const mode = townWaterPriceMode(app.town);
+  for (const button of control.querySelectorAll('[data-water-mode]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.waterMode === mode));
+  }
+  element('#water-price-set').hidden = mode !== 'set';
   const input = element('#water-price');
   if (document.activeElement !== input) {
     const shown = (townWaterPrice(app.town) || 0).toFixed(2);
@@ -247,6 +250,52 @@ function renderTownWaterControl() {
     }
   }
   setHtml(element('#town-water-note'), townWaterNote(standing));
+}
+
+/**
+ * Chooses how the town's water is priced (Follow the market or Set price).
+ *
+ * @param {string} mode - 'market' or 'set'
+ * @returns {void}
+ */
+function changeWaterPriceMode(mode) {
+  setTownWaterPriceMode(app.town, mode);
+  renderTreasuryPanel();
+  if (hooks.onAction) {
+    hooks.onAction();
+  }
+}
+
+/**
+ * The money rows of each public utility for the day (stage 3j): "Town Water Works: takings $X, costs $Y, net ±$Z",
+ * with a link to its card; a net loss is neutral, paid from the fund.
+ *
+ * @param {Array<object>} utilities - treasuryYesterday's publicUtilities
+ * @returns {string} the HTML rows, or ''
+ */
+function publicUtilityRows(utilities) {
+  return utilities.map(function (utility) {
+    let when = '';
+    if (!utility.wholeDay) {
+      when = ' <small class="muted">(today so far)</small>';
+    }
+    const name = `<button class="lnk" data-id="${utility.id}">${utility.name}</button>`;
+    return `<tr class="sub public-utility"><td>${name}: takings ${dailyText(utility.takings)}, costs ${dailyText(utility.costs)}${when}</td>` +
+      `<td class="num">${signedDaily(utility.net)}</td></tr>`;
+  }).join('');
+}
+
+/**
+ * An amount a day with its sign: "+$12", "−$3.40".
+ *
+ * @param {number} value - $ a day
+ * @returns {string} the text
+ */
+function signedDaily(value) {
+  if (value < 0) {
+    return `−${dailyText(-value)}`;
+  }
+  return `+${dailyText(value)}`;
 }
 
 /**
@@ -292,17 +341,22 @@ function whyFallingText(yesterday) {
   if (yesterday.spendingTotal <= yesterday.incomeTotal + 0.005) {
     return '';
   }
-  const tax = dailyText(yesterday.incomeTotal);
+  const income = dailyText(yesterday.incomeTotal);
   const upkeep = yesterday.spending['road upkeep'] || 0;
   if (upkeep >= yesterday.spendingTotal - 0.005) {
-    return `The fund is falling: road upkeep ${dailyText(upkeep)} a day is more than tax ${tax} a day.`;
+    return `The fund is falling: road upkeep ${dailyText(upkeep)} a day is more than its income of ${income} a day.`;
   }
   const keys = Object.keys(yesterday.spending).filter(key => yesterday.spending[key] > 0.005);
   keys.sort(function (a, b) {
     return yesterday.spending[b] - yesterday.spending[a];
   });
   const parts = keys.map(key => `${(CATEGORY_LABELS[key] || key).toLowerCase()} ${dailyText(yesterday.spending[key])}`);
-  return `The fund fell yesterday: spending of ${dailyText(yesterday.spendingTotal)} (${parts.join(', ')}) was more than tax of ${tax}.`;
+  for (const utility of yesterday.publicUtilities) {
+    if (utility.wholeDay && utility.costs > 0.005) {
+      parts.push(`${utility.name}'s costs ${dailyText(utility.costs)}`);
+    }
+  }
+  return `The fund fell yesterday: spending of ${dailyText(yesterday.spendingTotal)} (${parts.join(', ')}) was more than its income of ${income}.`;
 }
 
 /**
@@ -510,6 +564,10 @@ export function renderTreasuryPanel() {
   html += categoryRows(yesterday.income);
   html += `<tr><td>Money out</td><td class="num">${dailyText(yesterday.spendingTotal)}</td></tr>`;
   html += categoryRows(yesterday.spending);
+  if (yesterday.publicUtilities.length) {
+    html += '<tr><td>Public utilities (run by the fund)</td><td class="num"></td></tr>';
+    html += publicUtilityRows(yesterday.publicUtilities);
+  }
   html += `<tr class="tot"><td>Net</td><td class="num">${dailyText(yesterday.incomeTotal - yesterday.spendingTotal)}</td></tr>`;
   html += '</table>';
   html += `<p class="facts">${roadTiles} road tiles at ${priceText(SETTINGS.treasury.roadUpkeepPerTilePerDay)} a tile a day: road upkeep <b>${dailyText(upkeepNow)} a day</b>, paid to the outside world.</p>`;
