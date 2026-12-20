@@ -2,7 +2,7 @@
 
 Written 18 December 2026. This is the project's one plan. It is meant to be read on its own, by a person or an AI coding session with no other context. It says what the project is, what state the code is in, what was found wrong with the earlier direction, what to build, how to run the work, and (section 11) what happens to each file of the existing code.
 
-**Status.** Stages 1, 2 and 2b are built and accepted; stages 3, 3b, 3c and 3d are built and merged into `game-first`; stages 3e, 3f and 3g are built (see each document's hand-off); stages 3e–3i were added on 19 Dec 2026 from `docs/review-timing-economy-ui.md` and `docs/proposals/` (the owner's play-test found the early town collapsing, zoning that did nothing visible, and a page too full of text); the rest is not built. The plan mixes three kinds of statement, and the appendix "Who decided what" lists which is which:
+**Status.** Stages 1, 2 and 2b are built and accepted; stages 3, 3b, 3c and 3d are built and merged into `game-first`; stages 3e, 3f, 3g and 3h are built (see each document's hand-off); stages 3e–3i were added on 19 Dec 2026 from `docs/review-timing-economy-ui.md` and `docs/proposals/` (the owner's play-test found the early town collapsing, zoning that did nothing visible, and a page too full of text); the rest is not built. The plan mixes three kinds of statement, and the appendix "Who decided what" lists which is which:
 - **Decided:** the owner chose it on 18 Dec 2026, in their own words or by picking an option.
 - **Design:** the plan author's way of carrying a decision out. The owner has read it but not confirmed it line by line. The larger ones are each a question at the start of the stage that builds them.
 - ***Proposed:*** the plan author's recommendation on something the owner hasn't decided; marked where it appears. (After the owner's answers of 18 Dec, none remain in the plan; the stage documents still have their own questions.)
@@ -21,7 +21,7 @@ Written 18 December 2026. This is the project's one plan. It is meant to be read
 | 3e. The economy holds, and zoning explains itself | `docs/stages/stage-3e-economy-holds.md` | built 19 Dec 2026 (see its hand-off), awaiting play-test |
 | 3f. Seeing the town | `docs/stages/stage-3f-seeing-the-town.md` | built 20 Dec 2026 (see its hand-off), awaiting play-test |
 | 3g. Fields, forests and mealtimes | `docs/stages/stage-3g-land-and-mealtimes.md` | built 20 Dec 2026 (see its hand-off), awaiting play-test |
-| 3h. The hourly clock | `docs/stages/stage-3h-the-hourly-clock.md` | written 19 Dec 2026, not started |
+| 3h. The hourly clock | `docs/stages/stage-3h-the-hourly-clock.md` | built 20 Dec 2026 (see its hand-off), awaiting play-test |
 | 3i. Power and water, one grid each (by the hour) | `docs/stages/stage-3i-one-grid-each.md` | written 19 Dec 2026, not started |
 | 4. Traffic lab | `docs/stages/stage-4-traffic-lab.md` | not started |
 | 5. Traffic in town | `docs/stages/stage-5-traffic-in-town.md` | not started |
@@ -103,11 +103,12 @@ Two engines on two clocks, joined by two small data flows.
 - It is not a day of a calendar. It exists to be watched and to measure how well the town's roads work.
 - **Pace at 1×:** one street minute per real second, so a street day takes 24 real minutes. Movement is about 6× real speed: a car at 30 km/h covers about 5 tiles a second, a walker about 0.6.
 - This keeps the existing `time.timeAcceleration` of 10 (the clock runs 10× faster than the movement in it) and replaces `clock.standardMinutesPerSecond` (3 today) with a new setting, `time.streetMinutesPerSecond: 1`.
-- **Speeds:** ½×, 1×, 3× and Very fast. Up to 3× everything is simulated, traffic included, and the town comes out the same at any of those speeds. At Very fast the streets are not simulated: the economy runs rounds as fast as it can on the latest travel figures, and the page says so. If traffic can't keep up at 3×, the fix is to make 1× slower, not to drop traffic at 3×. (Owner, 18 Dec.)
+- **Speeds:** 1×, 2×, 3× and 5× (owner, 19 Dec 2026, built in stage 3h: "I'd ultimately like to remove Very fast and just use 1, 2, 3 (or 5) as speed settings"; ½× went too). Everything is simulated at every speed, traffic included, and the town comes out the same at any of them. If traffic can't keep up, the fix is to make 1× slower, not to drop traffic. The early game is tuned so that the first business opens, settlers arrive and a first want or shortage shows within 10 real minutes at 2× and 3× (measured by the bot, `tests/bot.js`). (Owner, 18 Dec; amended 19 Dec.)
 
 ### 3.2 The economy works in real days (stage 2b; this replaced "the economy counts rounds")
 
 *Words (19 Dec 2026):* where this plan still says "round", read **check-in** (6 street hours, 4 a day; the code calls it a round), except where it describes stage 1's history. Amounts are per day. Stage 3h adds hourly **flows** between check-ins; decisions stay at check-ins. The page never says "check-in" or "round": it uses clock time.
+- **Flows run between check-ins; decisions stay at check-ins** (stage 3h, built 20 Dec 2026). Prices, wages, hiring, buying inputs, opening and closing, and households' plans and shopping happen at each check-in (6 hours). Goods flow every street hour (`time.flowsPerCheckIn` 6): flows are entries in the review queue, like the building passes, so headless and on-street towns still match. In each flow every line making a storable good makes the next part of what it planned at its review (spread over its open hours), and its next review makes whatever is left first, so a check-in's output is exactly what it planned. Each line and each grid keeps an hourly record of the last day (made and sold; power and water delivered and gone short), which the cards' "last hour" and bars and the overlays' kW read. Meals and coffee still sell by opening hours per check-in, and power and water from a day's allowance, until stage 3i puts the grid on the flows.
 
 - **One kind of day: the street clock's** (owner, 18 Dec 2026, after playing stage 2). Every economic amount and chance is per day: a wage, a rent, what a person eats, what a line makes.
 - The economy **checks in** 4 times a day, every 6 street hours (a setting, `time.checkInMinutes` 360; the code calls a check-in a round): every household, business and home building is reviewed once, and does a quarter of the day. Decisions happen at every check-in (owner: every 6 hours).
@@ -186,7 +187,7 @@ The rule:
 | **Businesses** | Catalogue, production lines, recipes, quality levels, one till, closing through debt; a new job's first offer and the floor on pay cuts anchored to the town's median wage | One wage rule (raise while a job stays open, cut while losing money). One price rule (cost-plus, up when sold out, down when under-used). | Reservation-wage curves, pay-rise, poaching and counter-offer rules, switched-off prototypes |
 | **Stock** | One stock figure per good and quality per business, shown on the card | A fixed target in rounds, written in the building's file. Inputs bought and not yet used count as stock, not cost, in a round's profit. | The days-of-cover rule and its drawn, drifting preferences |
 | **Deliveries** | Trucks on the map | Per-round flows; what arrives = what was ordered × the share of deliveries that got through; the buyer pays for what arrives, plus local haulage at a flat price per truckload | Per-order vans, pay-at-order tracking, import lead time, the delivery score |
-| **Opening hours, space, service rate** | As data in the building files | Hours set when people travel and (stage 3g) when meals and coffee are on sale: a check-in's capacity is the day's × its open hours in that check-in, lost if not sold in it. | "Check before leaving", queues and waits at shops |
+| **Opening hours, space, service rate** | As data in the building files | Hours set when people travel and (stage 3g) when meals and coffee are on sale: a check-in's capacity is the day's × its open hours in that check-in, lost if not sold in it; and (stage 3h) when a storable good's planned units are made, by the hour in the flows. | "Check before leaving", queues and waits at shops |
 | **Homes** | Bedrooms; choosing on rent + bills; quality | One condition per building; an owner with the cash repairs below a threshold; an outside owner spends on a building only what that building has earned | Condition per flat, outside landlords' neglect draws, the payback rule, households sleeping rough |
 | **Scheduler** | Repeatability, money conservation | Street clock + the review queue | The four clocks, the 03:00 rollover, event-triggered reviews |
 | **`config/behaviour.jsonc`** | Activities (purpose, time window, minutes there) | Read by traffic's trip generation only | Stockpiling, waits, "fits", breaks, named choices |
@@ -550,13 +551,13 @@ These were decided before this plan and are not changed by it.
 - The streets show a typical day that is decoupled from the economy's time. The economy counts abstract rounds with no real-world time unit, fed by a queue of messages from the fast traffic layer.
 - Street pace: about 6× real, a 24-minute street day at 1×.
 - A round keeps the old day's amounts, and prices, wages, hiring and openings adjust about 5× faster than before.
-- Speeds: traffic is simulated up to the standard fast speed (2 to 3×); only a very fast setting stops simulating it; if traffic can't keep up at 2 to 3×, make the standard pace slower. *Replaces* "the same town at any speed" for the very fast setting only.
+- Speeds: traffic is simulated up to the standard fast speed (2 to 3×); only a very fast setting stops simulating it; if traffic can't keep up at 2 to 3×, make the standard pace slower. *Replaces* "the same town at any speed" for the very fast setting only. *Superseded 19 Dec 2026 (built in stage 3h):* the speeds are 1×, 2×, 3× and 5×, all simulated; there is no very fast setting.
 - Scale: around 5,000 people in practice, able to reach about 100,000; a design that struggles at 5,000 or won't go much beyond is a non-starter. The simulation may one day leave JavaScript.
 - A map that can outgrow 128×128, by 128×128 chunks; how a town gains a chunk is decided at stage 11.
 
 *The economy*
 - Removed, with none kept: pantries, the cover rule, per-order vans, condition per flat, outside landlords' neglect draws, the payback rule, sleeping rough, shop queues and waits, reservation wages, raises, poaching and counter-offers, event-triggered reviews, the four clocks.
-- Also removed: production worked out through opening hours, the import lead time, the cap on movers on the road, the named "shopper" and "fits nowhere" choices.
+- Also removed: production worked out through opening hours, the import lead time, the cap on movers on the road, the named "shopper" and "fits nowhere" choices. *Amended 20 Dec 2026 (stage 3h):* production is worked out by the hour again, in flows: what a line plans at its check-in is made over the next hours, by a cumulative floor over its open hours, with the rest made at its next check-in, so the check-in's total is unchanged; no per-minute machinery comes back.
 - Kept: long trips lowering contentment.
 - Whole units everywhere.
 - A jam may move costs and prices: travel affects choosing, contentment, lateness and freight. *Replaces* the 17 Dec rule that traffic never moves prices or wages.
@@ -618,7 +619,7 @@ Nothing in the plan is waiting as *Proposed* any more.
 | A city that can fail for reasons the player can trace; failure from the player's own decisions; the fix is a redesign; pressure comes from the city's own growth | The core of section 7.1. Growth pressure comes from traffic (stage 5), construction prices (6) and households levelling up (7). |
 | Transparency: show the state and the rule that produced it | Cards with reasons and numbers (7.1); every stopped vehicle stores its reason (5). |
 | Representative days, not consecutive ones; each quantity on one clock; the fast layer reports averages upward | Sections 3.1 to 3.4. This is the idea the plan returns to. |
-| A cheap stand-in for traffic when fast-forwarding | The Very fast speed runs the economy on the latest travel figures, with no traffic (3.1). |
+| A cheap stand-in for traffic when fast-forwarding | Dropped in stage 3h with the Very fast speed (owner, 19 Dec 2026): every speed (1×, 2×, 3×, 5×) runs the traffic (3.1). |
 | Agents reconsider only when an alternative beats the current choice by a switching cost | Kept: the `reconsider…` rules in the household's review (stage 1). |
 | One agent standing for several households, to save compute | Not planned. An option for stage 11 if 5,000 people is too slow. |
 | Long lags between cause and effect | Changed knowingly: the plan makes rates about 5× faster so a player sees an effect within minutes of play. |
