@@ -216,3 +216,7 @@ Branch `stage-5`, from `main` after stage 4. The page side of task 7 was done by
 8. Without the page: `node tests/done-when.js` (the narrowed road out), `npm run speed` (the speed figures).
 
 The three questions (plan, section 10): could you find the cause of a hold-up from the map and the cards? Did a road change make a difference you could see? Is the street day worth watching?
+
+### Accepted (owner, 21 Dec 2026)
+
+Accepted as handed off, with the scale figure not met as written (see above). Merged into `main`.
