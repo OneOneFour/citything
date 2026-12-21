@@ -125,7 +125,7 @@ function checkRing() {
 function checkRiverside() {
   const town = C.createTown(5, 'riverside');
   const places = C.buildings(town).map(building => building.id).concat([C.OUTSIDE_PLACE]);
-  const tileMinutes = C.minutesPerTileAt(C.SETTINGS.traffic.walkKmPerHour);
+  const tileMinutes = C.minutesPerTile('walk');
   let pairs = 0;
   let mismatches = 0;
   let badRoutes = 0;
@@ -143,7 +143,7 @@ function checkRiverside() {
           expected = steps * tileMinutes;
         }
       }
-      const minutes = C.travelMinutes(town, from, to, C.SETTINGS.traffic.walkKmPerHour);
+      const minutes = C.travelMinutes(town, from, to, 'walk');
       if (minutes !== expected) {
         mismatches++;
         if (mismatches <= 3) {

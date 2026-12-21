@@ -19,7 +19,7 @@
 // next time the graph is asked for, only the junctions and links touching them are rebuilt. Every cached route and
 // distance is dropped then, because a new road can make a shortcut for a route that never touched it.
 
-import { SETTINGS } from '../core/config.js';
+import { SETTINGS, TRAFFIC } from '../core/config.js';
 import { TILES, isOnMap, tileCodeAt } from './space.js';
 
 // the place id of the road out: where the road leaves the map for the outside world (every gateway, for now)
@@ -1063,41 +1063,55 @@ export function routeKeysBetween(town, fromPlace, toPlace) {
 
 /**
  * Converts a real journey into street minutes: its real time (distance at a real speed) times timeAcceleration, since
- * the street day runs that many times faster than the movement in it (settings.jsonc traffic).
+ * the street day runs that many times faster than the movement in it.
  *
  * @param {number} metres - the real distance
- * @param {number} kmPerHour - the real speed
+ * @param {number} metresPerSecond - the real speed
  * @returns {number} street minutes
  */
-export function clockMinutesToTravel(metres, kmPerHour) {
-  const metresAMinute = kmPerHour * 1000 / 60;
-  const realMinutes = metres / metresAMinute;
-  return realMinutes * SETTINGS.time.timeAcceleration;
+export function clockMinutesToTravel(metres, metresPerSecond) {
+  return metres / metresPerSecond / 60 * SETTINGS.time.timeAcceleration;
 }
 
 /**
- * How many street minutes one tile takes at a speed.
+ * The free-flow speed of a way of travelling, from the traffic engine's own numbers (traffic.jsonc), so the estimate
+ * and the engine agree: walking at walking.speed; driving at a street's speed limit × the vehicle's speedFactor (a car
+ * for 'drive', a truck for 'truck').
  *
- * @param {number} kmPerHour - the real speed
- * @returns {number} street minutes a tile (about 1.7 for a walk at 3.5 km/h)
+ * @param {string} mode - 'walk', 'drive' or 'truck'
+ * @returns {number} metres a second
  */
-export function minutesPerTileAt(kmPerHour) {
-  return clockMinutesToTravel(SETTINGS.traffic.tileMetres, kmPerHour);
+export function freeFlowSpeed(mode) {
+  if (mode === 'walk') {
+    return TRAFFIC.walking.speed;
+  }
+  const vehicle = TRAFFIC.vehicles[mode === 'truck' ? 'truck' : 'car'];
+  return TRAFFIC.roadTypes.street.speedKmh / 3.6 * vehicle.speedFactor;
 }
 
 /**
- * The free-flow minutes from one place to another along the roads, at a speed.
+ * How many street minutes one tile takes by a way of travelling.
+ *
+ * @param {string} mode - 'walk', 'drive' or 'truck'
+ * @returns {number} street minutes a tile
+ */
+export function minutesPerTile(mode) {
+  return clockMinutesToTravel(TRAFFIC.tileMetres, freeFlowSpeed(mode));
+}
+
+/**
+ * The free-flow minutes from one place to another along the roads, by a way of travelling.
  *
  * @param {Town} town - the simulation state
  * @param {string} fromPlace - a building's id, a gateway's id or OUTSIDE_PLACE
  * @param {string} toPlace - a building's id, a gateway's id or OUTSIDE_PLACE
- * @param {number} kmPerHour - the real speed (settings.jsonc traffic.walkKmPerHour or vanKmPerHour)
+ * @param {string} mode - 'walk', 'drive' or 'truck'
  * @returns {number|null} street minutes (0 for the same place), or null if there's no way
  */
-export function travelMinutes(town, fromPlace, toPlace, kmPerHour) {
+export function travelMinutes(town, fromPlace, toPlace, mode) {
   const steps = stepsBetweenPlaces(town, fromPlace, toPlace);
   if (steps === null) {
     return null;
   }
-  return steps * minutesPerTileAt(kmPerHour);
+  return steps * minutesPerTile(mode);
 }

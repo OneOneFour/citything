@@ -39,7 +39,7 @@ import { sell } from '../core/ledger.js';
 import {
   exportPrice, exportRoom, importGoods, importPrice, localHaulagePerUnit, payLocalHaulage, worldQualities,
 } from './market.js';
-import { deliveryShare, lateness } from './travel.js';
+import { canReachWork, deliveryShare, exportShare } from './travel.js';
 import {
   checkInOfDay, dayShare, dueShareByEndOf, flowMinutes, flowStepOf, flowsPerCheckIn, wholeUnitsInCheckIn,
 } from '../core/time.js';
@@ -59,13 +59,13 @@ export function inputFactor(line) {
 }
 
 /**
- * What a line's staff get done in a round: each worker's speed (their wellbeing) × the share of the day they work
- * after a long commute (lateness), added up; what they would get done with no long commutes; and their average speed.
+ * What a line's staff get done in a day: each worker's speed (their wellbeing), added up, leaving out a worker who
+ * can't get to work at all; and their average speed. (Lateness is by the hours missed, at each flow: stage 5.)
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line
- * @returns {{workers: number, work: number, onTimeWork: number, speed: number}} how many staff, their worker-rounds of
- *   work at full speed, the same if nobody lost time to a commute, and their average speed (1 with no staff)
+ * @returns {{workers: number, work: number, speed: number}} how many staff, their worker-days of work at full speed,
+ *   and their average speed (1 with no staff)
  */
 export function staffWork(town, line) {
   const staff = staffOf(town, line);
@@ -74,13 +74,15 @@ export function staffWork(town, line) {
   for (const person of staff) {
     const speed = staffSpeed(person.wb);
     speeds += speed;
-    work += speed * lateness(town, person);
+    if (canReachWork(town, person)) {
+      work += speed;
+    }
   }
   let speed = 1;
   if (staff.length) {
     speed = speeds / staff.length;
   }
-  return { workers: staff.length, work, onTimeWork: speeds, speed };
+  return { workers: staff.length, work, speed };
 }
 
 /**
@@ -95,8 +97,8 @@ export function wholeUnitsIn(work) {
 
 /**
  * What a line can make this round before its inputs are counted: its staff's work × its input quality factor ÷ the
- * recipe's worker-rounds a unit (+ for a storable good the part of a unit carried over from last round), at most its
- * output cap. Sets speed, lateShare (the share of its staff's work lost to long commutes), qualityF (from what it holds,
+ * recipe's worker-rounds a unit (+ for a storable good the part of a unit carried over from last round), at most its at most its
+ * output cap. Sets speed, lateShare (the share of its staff's hours lost to lateness in the flows since its last review), qualityF (from what it holds,
  * if anything), eff, staffCap, capWork, capT and limitBy.
  *
  * @param {Town} town - the simulation state
@@ -108,10 +110,13 @@ export function planCapacity(town, line) {
   const staff = staffWork(town, line);
   line.speed = staff.speed;
   line.workers = staff.workers;
+  // the share of its staff's hours lost to lateness in the flows since its last review (stage 5)
   line.lateShare = 0;
-  if (staff.onTimeWork > 0) {
-    line.lateShare = 1 - staff.work / staff.onTimeWork;
+  if (line.presenceFlows > 0) {
+    line.lateShare = Math.max(0, 1 - line.presenceSum / line.presenceFlows);
   }
+  line.presenceSum = 0;
+  line.presenceFlows = 0;
   if (!line.qualityF) {
     line.qualityF = 1;
   }
@@ -1134,16 +1139,37 @@ function unitsLostToGrid(line, units, satisfaction) {
  * @param {ProductionLine} line - the production line (a storable good)
  * @param {number} due - whole units due in this flow
  * @param {number} satisfaction - the lower of its grid's power and water satisfactions, from 0 to 1
+ * @param {number} [presence] - the share of the flow's hour its staff were at work (1 if left out)
  * @returns {number} the units made
  */
-export function makeDue(town, line, due, satisfaction) {
+export function makeDue(town, line, due, satisfaction, presence = 1) {
   if (!(due > 0)) {
     return 0;
   }
   const lost = Math.min(due, unitsLostToGrid(line, due, satisfaction));
   line.madeOfPlan = (line.madeOfPlan || 0) + lost;
   line.lostToGridT = (line.lostToGridT || 0) + lost;
-  return makeUnits(town, line, due - lost);
+  const late = Math.min(due - lost, unitsLostToLateness(line, due - lost, presence));
+  line.madeOfPlan += late;
+  line.lostToLatenessT = (line.lostToLatenessT || 0) + late;
+  return makeUnits(town, line, due - lost - late);
+}
+
+/**
+ * The whole units a line loses of some because its staff weren't there for all of the flow's hour (stage 5: lateness
+ * by hours missed): units × (1 − presence), its parts of a unit carried from flow to flow (line.lateLostPart). Lost
+ * units count as done, so they aren't made up later.
+ *
+ * @param {ProductionLine} line - the production line
+ * @param {number} units - the units it would make (or offer) in the flow
+ * @param {number} presence - the share of the hour its staff were at work (travel.js staffPresence)
+ * @returns {number} whole units lost
+ */
+function unitsLostToLateness(line, units, presence) {
+  const total = (line.lateLostPart || 0) + units * (1 - Math.max(0, Math.min(1, presence)));
+  const lost = Math.floor(total + 1e-9);
+  line.lateLostPart = Math.max(0, total - lost);
+  return lost;
 }
 
 /**
@@ -1180,13 +1206,19 @@ export function serviceUnitsInFlow(line, step) {
  * @param {ProductionLine} line - a line selling by opening hours
  * @param {number} units - its units for the flow (serviceUnitsInFlow)
  * @param {number} satisfaction - the lower of its grid's power and water satisfactions, from 0 to 1
+ * @param {number} [presence] - the share of the flow's hour its staff were at work (1 if left out)
  * @returns {void}
  */
-export function cutServiceOffer(line, units, satisfaction) {
+export function cutServiceOffer(line, units, satisfaction, presence = 1) {
   const lost = unitsLostToGrid(line, units, satisfaction);
   if (lost > 0) {
     line.onSale = Math.max(0, (line.onSale || 0) - lost);
     line.lostToGridT = (line.lostToGridT || 0) + lost;
+  }
+  const late = unitsLostToLateness(line, units, presence);
+  if (late > 0) {
+    line.onSale = Math.max(0, (line.onSale || 0) - late);
+    line.lostToLatenessT = (line.lostToLatenessT || 0) + late;
   }
 }
 
@@ -1299,16 +1331,21 @@ export function exportLeftover(town, line) {
   }
   const price = exportPrice(town, good, line.quality);
   const room = exportRoom(town, line.id, good);
-  const units = Math.min(currentStock(line), room.units);
-  if (units <= 0) {
+  const sent = Math.min(currentStock(line), room.units);
+  if (sent <= 0) {
     return [];
   }
-  sell(town, line, 'world', good, units, price, line.quality);
-  line.exportT = (line.exportT || 0) + units;
-  removeUnits(line.outputStock, good, line.quality, units);
-  room.gateway.spacesUsed += units * truckSpaceOf(good);
-  payLocalHaulage(town, line.id, units * truckSpaceOf(good));
-  return [{ from: line.id, to: room.gateway ? room.gateway.id : 'world', good, units }];
+  // of what is sent, the share of its trucks that get through to the gateway is sold (stage 5: traffic); the rest comes
+  // back to its stock
+  const units = Math.floor(sent * exportShare(town, line.id, room.gateway.id) + 1e-9);
+  if (units > 0) {
+    sell(town, line, 'world', good, units, price, line.quality);
+    line.exportT = (line.exportT || 0) + units;
+    removeUnits(line.outputStock, good, line.quality, units);
+  }
+  room.gateway.spacesUsed += sent * truckSpaceOf(good);
+  payLocalHaulage(town, line.id, sent * truckSpaceOf(good));
+  return [{ from: line.id, to: room.gateway.id, good, units: sent }];
 }
 
 /**

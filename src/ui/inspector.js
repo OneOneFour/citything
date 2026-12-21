@@ -20,7 +20,7 @@ import {
   sellsByOpeningHours,
   membersOf, outOfWorkCount, productOf, qualityIndex, recipeOf, repairCost, residentOf, residentsOf, staffOf,
   staffSpeed, storageCap, tripMinutes, unitName, unitOf, unitRent, unitsOnSale, vacancies, wealth, isMaterial,
-  isUtility, lateness, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
+  isUtility, lateToday, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
   causeText, gridKeyOf, gridName, gridReport, minuteOfDay, placePrice, plantPerHour, transformerCapacity, isRoadOut,
   claimRules,
   isTownOwned, publicUtilityDay, setTownWaterPrice, setTownWaterPriceMode, townWaterPrice, townWaterPriceMode,
@@ -853,13 +853,13 @@ function staffBlock(line) {
     if (worker.jobSince != null && town.round - worker.jobSince <= NEW_FOR_DAYS * checkInsPerDay()) {
       newTag = ' <span class="new">new</span>';
     }
-    const onTime = lateness(town, worker);
     let commuteText = 'can’t get there';
     const commute = commuteMinutes(town, worker);
     if (Number.isFinite(commute)) {
       commuteText = `${minutesText(commute)} commute`;
-      if (onTime < 0.995) {
-        commuteText += `, ${percentText(1 - onTime)} of the day lost`;
+      const late = lateToday(town, worker, line);
+      if (late !== null && late > 0.5) {
+        commuteText += `, ${minutesText(late)} late today`;
       }
     }
     return `<li><span class="face" title="happiness ${percentText(worker.wb)}">${face(worker.wb)}</span><span class="nm">${link(worker.id)}${newTag}</span><span class="muted">of ${nameOf(worker.household)} · speed ${percentText(staffSpeed(worker.wb))} · ${commuteText}</span></li>`;
@@ -875,7 +875,7 @@ function staffBlock(line) {
     const efficiency = line.eff ?? 1;
     const perWorker = efficiency / recipe.labour;
     const total = Math.min(staff.length * perWorker, maxOutputOf(line));
-    perWorkerText = facts([`Each makes <b>${shortNumber(perWorker)}</b> ${plural(GOODS[product].unit)} a day at ${percentText(efficiency)} efficiency (${shortNumber(1 / recipe.labour)} at 100%) · ${staff.length} × ${shortNumber(perWorker)} = <b>${shortNumber(total)}</b> a day, before lateness`]);
+    perWorkerText = facts([`Each makes <b>${shortNumber(perWorker)}</b> ${plural(GOODS[product].unit)} a day at ${percentText(efficiency)} efficiency (${shortNumber(1 / recipe.labour)} at 100%) · ${staff.length} × ${shortNumber(perWorker)} = <b>${shortNumber(total)}</b> a day, before anyone is late`]);
   }
   let list = '';
   if (rows || hiringRows.length) {

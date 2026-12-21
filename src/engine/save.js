@@ -1,8 +1,9 @@
 // save.js: Saving a town as one JSON text, and loading it back (stage 3). saveTown(town) gives the town's whole state,
 // its random numbers' state (town.randomState) and a format number; loadTown(text) gives back a town that carries on
 // exactly as the saved one would have. An open draft is not part of the town and isn't saved; the street clock is
-// (town.street), and so is the day's traffic plan (town.traffic), so everyone is where their day's stops say they are
-// at that minute.
+// (town.street), and so is the town's traffic (town.traffic: the day's plan, the legs under way, and from stage 5 the
+// engine's vehicles and walkers; the network itself is rebuilt from the map), so everything on the streets carries on
+// from where it was.
 //
 // What in a town isn't plain data, and how each is handled (the list stage 3 asked for):
 //   - functions: town.rng, town.add, town.newName and town.travelEstimate. Not saved; attachTownFunctions (town.js)
@@ -33,9 +34,10 @@ import { TownIndex } from './core/town-index.js';
 import { NEEDS } from './economy/needs.js';
 import { attachTownFunctions } from './town.js';
 import { rebuildClaimLayer } from './world/claims.js';
+import { engineSnapshot } from './traffic/town-traffic.js';
 
-/** The save format. Raise it whenever a town's state gains or changes a field (2: stage 3b, the price history and the settlers; 3: stage 3c, the grid and transformers; 4: stage 3d, pylons, each grid's shares, the counts of asks, and the town water works and its price; 5: stage 3e, what each line was asked for and the fit check's wants; 6: stage 3f, the wires left in the ground (map.wires), each line's recent steps, inputs running short and time lost to commutes, each grid's last 6 hours, and who was on a supplied grid; 7: stage 3g, farms' and logging camps' claimed land, a purchase's check-in and meals out wanted with nowhere open; 8: stage 3h, the flows: what each line plans to make in a check-in and has made of it, each line's and each grid's hourly record in place of the 6-hour steps, the flows run in the current check-in, and each household's last ask for power and water; 9: stage 3i, power and water by the hour: the grid till, each grid's hourly figures and homes' load, households' paid-ahead accounts, plants' busiest hours, pipes (map.pipes) and the lines' and businesses' new fields, with the old allowances, meters and shares gone; 10: stage 3j, the town water price's mode, a public utility with no till of its own, and each line's inputs it couldn't afford). */
-export const SAVE_FORMAT = 10;
+/** The save format. Raise it whenever a town's state gains or changes a field (2: stage 3b, the price history and the settlers; 3: stage 3c, the grid and transformers; 4: stage 3d, pylons, each grid's shares, the counts of asks, and the town water works and its price; 5: stage 3e, what each line was asked for and the fit check's wants; 6: stage 3f, the wires left in the ground (map.wires), each line's recent steps, inputs running short and time lost to commutes, each grid's last 6 hours, and who was on a supplied grid; 7: stage 3g, farms' and logging camps' claimed land, a purchase's check-in and meals out wanted with nowhere open; 8: stage 3h, the flows: what each line plans to make in a check-in and has made of it, each line's and each grid's hourly record in place of the 6-hour steps, the flows run in the current check-in, and each household's last ask for power and water; 9: stage 3i, power and water by the hour: the grid till, each grid's hourly figures and homes' load, households' paid-ahead accounts, plants' busiest hours, pipes (map.pipes) and the lines' and businesses' new fields, with the old allowances, meters and shares gone; 10: stage 3j, the town water price's mode, a public utility with no till of its own, and each line's inputs it couldn't afford; 11: stage 5, the town's traffic: the day's plan and legs under way, the engine's vehicles and walkers, households' drive preferences and failed trips, workers' arrivals at work, exporters' and buyers' truck tallies, and lines' time lost to lateness). */
+export const SAVE_FORMAT = 11;
 
 // fields of a town that aren't data: rebuilt on load (attachTownFunctions, and the index from its own saved lists)
 const NOT_SAVED = ['rng', 'add', 'newName', 'travelEstimate', 'index'];
@@ -215,6 +217,11 @@ export function saveTown(town) {
     if (!NOT_SAVED.includes(key)) {
       state[key] = town[key];
     }
+  }
+  // the traffic engine is a cache on the town; its vehicles and walkers are saved with the plan (stage 5)
+  const engine = engineSnapshot(town);
+  if (engine) {
+    state.traffic = Object.assign({}, town.traffic, { engine });
   }
   const counts = countReferences(state);
   const paths = configObjectPaths();

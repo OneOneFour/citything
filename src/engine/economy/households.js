@@ -17,7 +17,7 @@ import { pay } from '../core/ledger.js';
 import { appeal, choose } from './choice.js';
 import { affordableHomes, distinctPlaces, homeCostARound, roomyPlaces } from './homes.js';
 import { removePeopleRows } from './trip-table.js';
-import { tripFeel } from './travel.js';
+import { tripFeel, tripMinutes } from './travel.js';
 import { chanceThisBuildPass, chanceThisCheckIn, checkInsIn, checkInsPerDay, dayShare } from '../core/time.js';
 
 // --- the cost of living, and leaving town
@@ -133,8 +133,8 @@ export function leaveTown(town, household, why, logWhy) {
 // --- jobs
 
 /**
- * A person out of work looks for a job: with jobFindChancePerDay (its share at each check-in), they take the best-paid of the open jobs they look
- * at (up to OPTIONS_LOOKED_AT; ties: the first listed).
+ * A person out of work looks for a job: with jobFindChancePerDay (its share at each check-in), they take the best of
+ * the open jobs they look at (up to OPTIONS_LOOKED_AT) by pay and the trip there (jobValue; ties: the first listed).
  *
  * @param {Town} town - the simulation state
  * @param {Person} person - the person looking for work
@@ -145,9 +145,12 @@ export function lookForWork(town, person) {
   if (!openJobs.length || town.rng() >= chanceThisCheckIn(SETTINGS.migration.jobFindChancePerDay)) {
     return false;
   }
-  const employer = bestPaid(openJobs);
+  const employer = bestJob(town, householdOf(town, person), openJobs);
+  if (!employer) {
+    return false;
+  }
   takeJob(town, person, employer,
-    `${person.name} started at ${employer.name}: the best-paid open job, $${employer.wage.toFixed(0)} a day`);
+    `${person.name} started at ${employer.name}: the best open job for pay and the trip, $${employer.wage.toFixed(0)} a day`);
   return true;
 }
 
@@ -179,6 +182,46 @@ export function bestPaid(lines) {
 }
 
 /**
+ * What a job is worth to a household: its wage, counting for less the worse the trip there feels (stage 5: choosing):
+ * wage × (1 − travel.commuteWeight × (1 − tripFeel)). A household with no home yet (a newcomer) looks at the wage
+ * alone.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @param {ProductionLine} line - a line with a job
+ * @returns {number} the job's worth, in dollars a day
+ */
+export function jobValue(town, household, line) {
+  if (!household || !household.home) {
+    return line.wage;
+  }
+  const feel = tripFeel(town, household, line.business.id);
+  return line.wage * (1 - SETTINGS.travel.commuteWeight * (1 - feel));
+}
+
+/**
+ * The best of some jobs for a household by jobValue, leaving out any it can't get to (ties: the one listed first).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @param {Array<ProductionLine>} lines - lines with open jobs
+ * @returns {ProductionLine|null} the best, or null if none can be reached
+ */
+export function bestJob(town, household, lines) {
+  let best = null;
+  let bestValue = -Infinity;
+  for (const line of lines) {
+    if (household && household.home && !Number.isFinite(tripMinutes(town, household, line.business.id))) continue;
+    const value = jobValue(town, household, line);
+    if (value > bestValue) {
+      best = line;
+      bestValue = value;
+    }
+  }
+  return best;
+}
+
+/**
  * A person takes a job on a production line: their decision is written to their household's log (with its reason)
  * and the town's.
  *
@@ -198,8 +241,8 @@ export function takeJob(town, person, line, text) {
 }
 
 /**
- * A person with a job takes an open job at another line (of those they look at) that pays enough more (by
- * betterJobPremium).
+ * A person with a job takes an open job at another line (of those they look at) worth enough more (by
+ * betterJobPremium), by pay and the trip there (jobValue).
  *
  * @param {Town} town - the simulation state
  * @param {Person} person - the person reconsidering their job
@@ -209,10 +252,12 @@ export function reconsiderJob(town, person) {
   if (!person.job) return;
   const household = householdOf(town, person);
   const employer = town.byId[person.job];
+  const now = jobValue(town, household, employer);
   const better = jobsLookedAt(town, person)
-    .filter(line => line.wage >= (1 + SETTINGS.migration.betterJobPremium) * employer.wage);
+    .filter(line => jobValue(town, household, line) >= (1 + SETTINGS.migration.betterJobPremium) * now);
   if (!better.length) return;
-  const next = bestPaid(better);
+  const next = bestJob(town, household, better);
+  if (!next) return;
   decide(town, household,
     `${person.name} left ${employer.name} for ${next.name}: $${next.wage.toFixed(0)} a day instead of ` +
     `$${employer.wage.toFixed(0)}`);
@@ -327,6 +372,7 @@ export function moveHome(town, household, place, text, homeText) {
   household.unit = place.unit.index;
   // its travel figures were from the old home: start again from the free-flow estimate
   household.tripMinutes = undefined;
+  household.tripFails = undefined;
   for (const personId of household.members) {
     town.byId[personId].commuteMinutes = undefined;
   }

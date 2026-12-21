@@ -159,7 +159,7 @@ function checkDropped() {
   let farthest = null;
   let farthestMinutes = -1;
   for (const business of C.businesses(town)) {
-    const minutes = C.travelMinutes(town, row.work.place, business.id, C.SETTINGS.traffic.walkKmPerHour);
+    const minutes = C.travelMinutes(town, row.work.place, business.id, 'walk');
     if (minutes !== null && minutes > farthestMinutes) {
       farthest = business;
       farthestMinutes = minutes;

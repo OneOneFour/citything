@@ -13,7 +13,7 @@
 // Times are street minutes from the start of the street day (0 is midnight). Travel minutes are the free-flow walk
 // along the road graph (world/roadgraph.js), the same figures the economy's estimate gives.
 
-import { BEHAVIOUR, BUSINESS_TYPES, NEEDS_CONFIG, SETTINGS } from '../core/config.js';
+import { BEHAVIOUR, BUSINESS_TYPES, NEEDS_CONFIG } from '../core/config.js';
 import { hashText } from '../core/util.js';
 import { OUTSIDE_PLACE, travelMinutes } from '../world/roadgraph.js';
 
@@ -76,7 +76,7 @@ export function visitsToday(personId, day, visit) {
  * @returns {number|null} minutes, or null if there's no way
  */
 function walk(town, from, to) {
-  return travelMinutes(town, from, to, SETTINGS.traffic.walkKmPerHour);
+  return travelMinutes(town, from, to, 'walk');
 }
 
 /**

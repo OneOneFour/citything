@@ -13,6 +13,7 @@ import { SETTINGS } from '../core/config.js';
 import { businesses } from '../core/queries.js';
 import { flowStepOf } from '../core/time.js';
 import { runGridFlow } from './dispatch.js';
+import { noteWorkArrivals } from './travel.js';
 
 /**
  * One flow (see the top of this file).
@@ -23,6 +24,8 @@ import { runGridFlow } from './dispatch.js';
  */
 export function runFlow(town, flow) {
   const step = flowStepOf(town.round, flow);
+  // the travel messages since the last flow: who has got to work (stage 5: lateness by hours missed)
+  noteWorkArrivals(town);
   runGridFlow(town, step);
   for (const business of businesses(town)) {
     if (!business.open) {

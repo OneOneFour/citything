@@ -118,7 +118,10 @@ export function personPosition(town, person) {
   const stops = state.stops[person.id] || [];
   const leg = legOf(town, person.id);
   if (leg) {
-    const stop = stops[leg.record.index] || null;
+    let stop = null;
+    if (leg.record.day === state.day) {
+      stop = stops[leg.record.index] || null;
+    }
     const moving = onTheMove(town);
     const tile = TRAFFIC.tileMetres;
     const base = {
@@ -228,7 +231,7 @@ export function trucksAt(town) {
     if (!record || record.kind !== 'truck') continue;
     const place = vehiclePlace(engine, vehicle);
     list.push({
-      truck: state.trucks[record.index], x: place.x / tile, y: place.y / tile, headingX: place.dx, headingY: place.dy,
+      truck: record.truck, x: place.x / tile, y: place.y / tile, headingX: place.dx, headingY: place.dy,
       loaded: record.leg === 'there', vehicleId: vehicle.id,
     });
   }

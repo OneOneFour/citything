@@ -45,12 +45,12 @@ function checkFreeFlowFallback() {
   const worker = C.people(town).find(person => person.job);
   const workerHousehold = town.byId[worker.household];
   const shop = C.productionLines(town).find(line => C.productOf(line) === 'groceries');
-  const walk = C.travelMinutes(town, household.home, shop.business.id, C.SETTINGS.traffic.walkKmPerHour);
-  check(Number.isFinite(walk) && walk > 0, `the walk from home to the grocery should be some minutes, not ${walk}`);
+  const walk = C.householdFreeFlowMinutes(town, household, household.home, shop.business.id);
+  check(Number.isFinite(walk) && walk > 0, `the trip from home to the grocery should be some minutes, not ${walk}`);
   check(near(C.tripMinutes(town, household, shop.id), walk),
-    `with no messages a trip should take the free-flow walk (${walk}), not ${C.tripMinutes(town, household, shop.id)}`);
-  const commuteWalk = C.travelMinutes(town, workerHousehold.home, town.byId[worker.job].business.id, C.SETTINGS.traffic.walkKmPerHour);
-  check(near(C.commuteMinutes(town, worker), commuteWalk), 'with no messages a commute should be the free-flow walk');
+    `with no messages a trip should take the household's free-flow minutes (${walk}), not ${C.tripMinutes(town, household, shop.id)}`);
+  const commuteWalk = C.householdFreeFlowMinutes(town, workerHousehold, workerHousehold.home, town.byId[worker.job].business.id);
+  check(near(C.commuteMinutes(town, worker), commuteWalk), 'with no messages a commute should be the household\'s free-flow minutes');
   const farm = C.productionLines(town).find(line => C.productOf(line) === 'produce');
   check(C.deliveryShare(town, farm.id, shop.id) === 1, 'with no messages every delivery should get through');
   check(C.deliveryShare(town, town.gateways[0].id, shop.id) === 1, 'deliveries from the gateway should get through');
@@ -94,10 +94,22 @@ function checkFolding() {
   C.foldTravelMessages(town, household);
   check(C.tripMinutes(town, household, work.id) === after, 'a trip that didn\'t get through should change no minutes');
 
-  // a long commute makes a worker late: their share of a working day falls
-  check(C.lateness(town, worker) <= 1 && C.lateness(town, worker) > 0, 'lateness should be a share of the day');
-  worker.commuteMinutes = C.SETTINGS.travel.normalCommuteMinutes + C.SETTINGS.travel.workMinutes / 2;
-  check(near(C.lateness(town, worker), 0.5), `half a working day lost to the commute should leave 0.5, not ${C.lateness(town, worker)}`);
+  // lateness by hours missed (stage 5): the share of a flow's hour a worker was at work, on a day the streets run
+  const hours = [8, 18];
+  const day = 3;
+  const nine = day * 1440 + 9 * 60;
+  check(C.staffPresence(town, [worker], hours, nine, nine + 60) === null, 'headless, lateness shouldn\'t apply');
+  town.street = { minute: nine, roundMinute: 0, liveDay: day };
+  worker.workArrival = undefined;
+  check(C.staffPresence(town, [worker], hours, nine, nine + 60) === 0, 'a worker not yet at work should add nothing to the hour');
+  worker.workArrival = { day, minute: nine + 30 };
+  check(near(C.staffPresence(town, [worker], hours, nine, nine + 60), 0.5), 'arriving half way through the hour should give half of it');
+  worker.workArrival = { day, minute: nine - 10 };
+  check(C.staffPresence(town, [worker], hours, nine, nine + 60) === 1, 'arriving before the hour should give all of it');
+  check(C.staffPresence(town, [worker], hours, day * 1440 + 6 * 60, day * 1440 + 7 * 60) === null, 'an hour before the shift shouldn\'t count');
+  worker.workArrival = { day: day - 1, minute: nine - 1440 };
+  check(C.staffPresence(town, [worker], hours, nine, nine + 60) === 0, 'yesterday\'s arrival shouldn\'t count today');
+  town.street = undefined;
 }
 
 /**
@@ -133,8 +145,8 @@ function checkOnlyTripsFromHome() {
   const otherHome = C.residences(town).find(home => home.id !== household.home && home.units.some(unit => true));
   C.moveHome(town, household, { home: otherHome, unit: otherHome.units[0] }, 'a test move', 'a test move');
   check(household.tripMinutes === undefined, 'moving home should forget the trip minutes from the old home');
-  const freeFlow = C.travelMinutes(town, household.home, work.business.id, C.SETTINGS.traffic.walkKmPerHour);
-  check(near(C.commuteMinutes(town, worker), freeFlow), 'after a move the commute should be the free-flow walk from the new home');
+  const freeFlow = C.householdFreeFlowMinutes(town, household, household.home, work.business.id);
+  check(near(C.commuteMinutes(town, worker), freeFlow), 'after a move the commute should be the free-flow minutes from the new home');
 }
 
 /**
@@ -164,7 +176,7 @@ function checkDeliveryShare() {
 
 /**
  * Rule: a place with no route to it is unreachable: its trip minutes are Infinity, nothing is delivered to it, and a
- * worker there adds nothing (lateness 0).
+ * worker there adds nothing.
  *
  * @returns {void}
  */
@@ -184,7 +196,7 @@ function checkUnreachable() {
     },
   };
   check(C.tripMinutes(town, household, work.id) === Infinity, 'a cut-off place should be Infinity minutes away');
-  check(C.lateness(town, worker) === 0, 'a worker who can\'t reach work should add nothing');
+  check(!C.canReachWork(town, worker) && C.staffWork(town, work).work === 0, 'a worker who can\'t reach work should add nothing');
   check(C.deliveryShare(town, town.gateways[0].id, work.id) === 0, 'nothing should be delivered to a cut-off place');
 }
 

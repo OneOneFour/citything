@@ -8,7 +8,7 @@
 // enter or leave at the gateway's tile. Each arrival at a buyer writes a delivery message (trips.js); this stage's
 // trucks always get through.
 
-import { BUSINESS_TYPES, GOODS, SETTINGS, WORLD } from '../core/config.js';
+import { BUSINESS_TYPES, GOODS, WORLD } from '../core/config.js';
 import { OUTSIDE_PLACE, travelMinutes } from '../world/roadgraph.js';
 import { openingMinutes } from './demand.js';
 
@@ -37,6 +37,11 @@ import { openingMinutes } from './demand.js';
  */
 function placeOfEnd(town, id) {
   if (id === 'world') {
+    // goods from or to the outside world with no gateway named go by the first road out (so a delivery's message names
+    // the gateway the economy looks its figures up by)
+    if (town.gateways && town.gateways.length) {
+      return town.gateways[0].id;
+    }
     return OUTSIDE_PLACE;
   }
   const node = town.byId[id];
@@ -112,10 +117,9 @@ function truckHours(town, pair) {
  */
 export function truckDay(town, day) {
   const trucks = [];
-  const speed = SETTINGS.traffic.vanKmPerHour;
   for (const pair of freightPairs(town)) {
-    const there = travelMinutes(town, pair.from, pair.to, speed);
-    const back = travelMinutes(town, pair.to, pair.from, speed);
+    const there = travelMinutes(town, pair.from, pair.to, 'truck');
+    const back = travelMinutes(town, pair.to, pair.from, 'truck');
     if (there === null || back === null) continue;
     const count = trucksFor(pair.spaces);
     const hours = truckHours(town, pair);

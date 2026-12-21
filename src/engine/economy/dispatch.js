@@ -20,7 +20,8 @@
 // hour ÷ 100).
 
 import { SETTINGS, UTILITIES, isUtilityGood, productOf, recipeOf } from '../core/config.js';
-import { businesses, isUtility } from '../core/queries.js';
+import { businesses, isUtility, staffOf } from '../core/queries.js';
+import { flowMinutes } from '../core/time.js';
 import { pay, sell, trade } from '../core/ledger.js';
 import { exportPrice, importPrice } from './market.js';
 import {
@@ -32,6 +33,7 @@ import {
   cutServiceOffer, flowDue, inputFactor, makeDue, serviceUnitsInFlow, unitsInputsSupport, useInputs,
 } from './production.js';
 import { notePeaks } from './plants.js';
+import { staffPresence } from './travel.js';
 
 /**
  * One flow on the grids (see the top of this file).
@@ -207,7 +209,7 @@ export function lineDraws(town, line, step) {
     wants[good] = units * inputs[good] / inputFactor(line);
     keys[good] = gridKeyOf(town, good, line.business.id);
   }
-  return { line, kind, units, wants, keys };
+  return { line, kind, units, wants, keys, step };
 }
 
 /**
@@ -344,6 +346,29 @@ export function exportSpare(town, offers, result) {
 }
 
 /**
+ * The share of a flow's hour a line's staff were at work (travel.js staffPresence: lateness by hours missed, on the
+ * streets only), added to its tally for its next review's lateShare. 1 where it doesn't apply.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} user - from lineDraws (a water works' pumping has no step: 1)
+ * @returns {number} from 0 to 1
+ */
+function linePresence(town, user) {
+  if (user.step === undefined) {
+    return 1;
+  }
+  const line = user.line;
+  const start = user.step * flowMinutes();
+  const presence = staffPresence(town, staffOf(town, line), line.profile.hours, start, start + flowMinutes());
+  if (presence === null) {
+    return 1;
+  }
+  line.presenceSum = (line.presenceSum || 0) + presence;
+  line.presenceFlows = (line.presenceFlows || 0) + 1;
+  return presence;
+}
+
+/**
  * A business's side of a flow: for each utility it draws, it pays the till for what it got (its draw × its grid's
  * satisfaction) at the grid's average price, and the count goes on its business's tally; then it makes its goods ×
  * the lower of its satisfactions (a café's offer is cut by the rest; a water works pumps what its water network took).
@@ -377,10 +402,11 @@ function settleUser(town, user, solved) {
   } else {
     line.gridShortNow = null;
   }
+  const presence = linePresence(town, user);
   if (user.kind === 'goods') {
-    makeDue(town, line, user.units, lowest);
+    makeDue(town, line, user.units, lowest, presence);
   } else if (user.kind === 'service') {
-    cutServiceOffer(line, user.units, lowest);
+    cutServiceOffer(line, user.units, lowest, presence);
   }
 }
 

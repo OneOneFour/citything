@@ -23,7 +23,7 @@ import {
   leaveUnaffordableHome, lookForWork, maybeLeaveForWork, reconsiderHome, reconsiderJob, reconsiderShops,
   rehouseOrLeave,
 } from './households.js';
-import { foldTravelMessages, lateness, tripFeel } from './travel.js';
+import { canReachWork, foldTravelMessages, tripFeel } from './travel.js';
 import { updateHomeAndWork, writePeopleRows } from './trip-table.js';
 import { averagingCheckIns } from '../core/ledger.js';
 import { chanceThisCheckIn, checkInOfDay, checkInsInDays, checkInsPerDay, dayShare } from '../core/time.js';
@@ -123,7 +123,7 @@ export function reviewHousehold(town, household) {
 /**
  * Collects the check-in's share of each working member's daily wage from their employer's till (the employer's cash
  * may go below zero), and folds it into the household's income average, a day's worth. Each worker's labour is
- * recorded as shipped to their line (their share of a worker-day, after lateness), for the Economy graph.
+ * recorded as shipped to their line (their share of a worker-day; none if they can't get to work), for the Economy graph.
  *
  * @param {Town} town - the simulation state
  * @param {Household} household - the household
@@ -140,7 +140,7 @@ export function collectWages(town, household) {
       continue;
     }
     wages += pay(town, line.id, household.id, line.wage * dayShare(), 'wages');
-    ship(town, household.id, line.id, 'labour', lateness(town, person) * dayShare(), null);
+    ship(town, household.id, line.id, 'labour', canReachWork(town, person) ? dayShare() : 0, null);
   }
   household.wagesT = wages;
   const rounds = Math.min(averagingCheckIns(), (household.roundsHere || 0) + 1);

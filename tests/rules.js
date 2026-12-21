@@ -628,8 +628,19 @@ function checkTravelRules() {
   const line = C.productionLines(town).find(each => each.open && C.staffCount(town, each) === 1);
   const worker = C.staffOf(town, line)[0];
   const before = C.staffWork(town, line).work;
-  worker.commuteMinutes = C.SETTINGS.travel.normalCommuteMinutes + C.SETTINGS.travel.workMinutes;
-  check(before > 0 && C.staffWork(town, line).work === 0, 'a worker whose commute takes the whole working day should add nothing');
+  const realEstimate = town.travelEstimate;
+  const workPlace = line.business.id;
+  town.travelEstimate = {
+    walk(t, from, to) {
+      return from === workPlace || to === workPlace ? Infinity : realEstimate.walk(t, from, to);
+    },
+    drive(t, from, to) {
+      return from === workPlace || to === workPlace ? Infinity : realEstimate.drive(t, from, to);
+    },
+  };
+  worker.commuteMinutes = undefined;
+  check(before > 0 && C.staffWork(town, line).work === 0, 'a worker who can\'t get to work should add nothing');
+  town.travelEstimate = realEstimate;
 
   const cafe = lineMaking(town, 'meals');
   const household = C.households(town)[0];

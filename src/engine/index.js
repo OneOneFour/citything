@@ -61,6 +61,7 @@ export * from './world/roadgraph.js';
 
 export * from './status.js';
 
+export * from './core/modes.js';
 export * from './traffic/demand.js';
 export * from './traffic/trucks.js';
 export * from './traffic/town-traffic.js';

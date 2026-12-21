@@ -277,8 +277,8 @@ export function freeFlowEstimate() {
    * @param {number} kmPerHour - the real speed
    * @returns {number} street minutes, or Infinity
    */
-  function minutes(town, fromId, toId, kmPerHour) {
-    const found = travelMinutes(town, fromId, toId, kmPerHour);
+  function minutes(town, fromId, toId, mode) {
+    const found = travelMinutes(town, fromId, toId, mode);
     if (found === null) {
       return Infinity;
     }
@@ -286,10 +286,10 @@ export function freeFlowEstimate() {
   }
   return {
     walk(town, fromId, toId) {
-      return minutes(town, fromId, toId, SETTINGS.traffic.walkKmPerHour);
+      return minutes(town, fromId, toId, 'walk');
     },
     drive(town, fromId, toId) {
-      return minutes(town, fromId, toId, SETTINGS.traffic.vanKmPerHour);
+      return minutes(town, fromId, toId, 'drive');
     },
   };
 }

@@ -11,11 +11,13 @@
 // no route to is UNREACHABLE: not an option for shopping, a worker there adds nothing, and nothing is delivered between
 // it and anywhere else.
 //
-// The economy uses travel in exactly four ways: choosing (a place's appeal falls with the minutes there), contentment
-// (long trips lower it a little), lateness (a long commute shortens a worker's time at work) and freight (deliveries
-// that didn't get through arrive short).
+// The economy uses travel in exactly four ways: choosing (a place's appeal falls with the minutes there, and with the
+// share of trips there that fail), contentment (long trips lower it a little), lateness (stage 5: the hours of a shift
+// before a worker gets to work add nothing to their line's hourly flows) and freight (deliveries that didn't get
+// through arrive short, and exports that didn't reach the gateway aren't sold).
 
 import { SETTINGS } from '../core/config.js';
+import { driveChance, driveWasQuicker, firstDrivePreference, nudgedPreference } from '../core/modes.js';
 
 /**
  * The travel settings (settings.jsonc travel).
@@ -76,6 +78,40 @@ export function freeFlowMinutes(town, mode, fromId, toId) {
     return estimate.drive(town, from, to);
   }
   return estimate.walk(town, from, to);
+}
+
+/**
+ * A household's drive preference (core/modes.js): its own, once a trip has nudged it, or its first from the town-wide
+ * spread.
+ *
+ * @param {Household} household - the household
+ * @returns {number} from 0 to 1
+ */
+export function drivePreferenceOf(household) {
+  if (household.drivePreference !== undefined) {
+    return household.drivePreference;
+  }
+  return firstDrivePreference(household.id);
+}
+
+/**
+ * The free-flow minutes of a household's trip, the way it would travel: the free-flow drive and walk mixed by the
+ * chance it drives (core/modes.js driveChance).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @param {string} fromId - where from
+ * @param {string} toId - where to
+ * @returns {number} street minutes, or Infinity if unreachable
+ */
+export function householdFreeFlowMinutes(town, household, fromId, toId) {
+  const walk = freeFlowMinutes(town, 'walk', fromId, toId);
+  if (!Number.isFinite(walk)) {
+    return walk;
+  }
+  const drive = freeFlowMinutes(town, 'drive', fromId, toId);
+  const chance = driveChance(drivePreferenceOf(household), walk);
+  return chance * drive + (1 - chance) * walk;
 }
 
 /**
@@ -158,26 +194,43 @@ export function foldTravelMessages(town, agent) {
  * @returns {void}
  */
 function foldTrip(town, household, message) {
-  if (!message.gotThrough || placeOfAgent(town, message.from) !== household.home) {
+  if (message.mode === 'walk' || message.mode === 'drive') {
+    const walk = freeFlowMinutes(town, 'walk', message.from, message.to);
+    const drive = freeFlowMinutes(town, 'drive', message.from, message.to);
+    if (Number.isFinite(walk)) {
+      household.drivePreference = nudgedPreference(drivePreferenceOf(household), driveWasQuicker(message, walk, drive));
+    }
+  }
+  if (placeOfAgent(town, message.from) !== household.home) {
     return;
   }
   const place = placeOfAgent(town, message.to);
+  // the share of its trips there that fail (stage 5): it lowers the place's appeal, and past
+  // travel.unreachableFailShare the place isn't an option
+  if (!household.tripFails) {
+    household.tripFails = {};
+  }
+  household.tripFails[place] = foldReading(household.tripFails[place] || 0, message.gotThrough ? 0 : 1);
+  if (!message.gotThrough) {
+    return;
+  }
   if (!household.tripMinutes) {
     household.tripMinutes = {};
   }
-  const before = household.tripMinutes[place] ?? freeFlowMinutes(town, 'walk', household.id, place);
+  const before = household.tripMinutes[place] ?? householdFreeFlowMinutes(town, household, household.id, place);
   household.tripMinutes[place] = foldReading(before, message.minutes);
   const person = town.byId[message.who];
   const toWork = person && person.job && placeOfAgent(town, person.job) === place;
   if (message.purpose === 'work' && toWork) {
-    const commuteBefore = person.commuteMinutes ?? freeFlowMinutes(town, 'walk', household.id, place);
+    const commuteBefore = person.commuteMinutes ?? householdFreeFlowMinutes(town, household, household.id, place);
     person.commuteMinutes = foldReading(commuteBefore, message.minutes);
   }
 }
 
 /**
- * Folds one delivery into a business's figures for the place it came from: the share that got through (a reading of
- * 1 or 0) and, for one that did, its minutes.
+ * Folds one delivery into a business's figures for the place it came from: the share that got through (its reading:
+ * onTimeShare, 1 for one on time) and, for one that got there, its minutes. An exporter's own truck to a gateway goes into its figures for exports
+ * (business.exports, by gateway) instead.
  *
  * @param {Town} town - the simulation state
  * @param {Business} business - the buying business
@@ -185,21 +238,79 @@ function foldTrip(town, household, message) {
  * @returns {void}
  */
 function foldDelivery(town, business, message) {
-  const place = placeOfAgent(town, message.from);
-  if (!business.deliveries) {
-    business.deliveries = {};
+  let place = placeOfAgent(town, message.from);
+  let figures = 'deliveries';
+  if (place === business.id) {
+    // its own goods going out through a gateway: an export
+    place = placeOfAgent(town, message.to);
+    figures = 'exports';
   }
-  let figure = business.deliveries[place];
+  if (!business[figures]) {
+    business[figures] = {};
+  }
+  let figure = business[figures][place];
   if (!figure) {
     figure = { share: 1, minutes: freeFlowMinutes(town, 'drive', place, business.id) };
-    business.deliveries[place] = figure;
+    business[figures][place] = figure;
   }
-  let reading = 0;
+  const reading = onTimeShare(message);
   if (message.gotThrough) {
-    reading = 1;
     figure.minutes = foldReading(figure.minutes, message.minutes);
   }
   figure.share = foldReading(figure.share, reading);
+  countTruck(business, message, reading);
+}
+
+/**
+ * How much of a delivery counts as getting through (stage 5; owner, 21 Dec 2026: late trucks aren't dropped, they
+ * count for less): 0 if it couldn't get there at all; otherwise (its clear-road minutes + travel.deliverySlackMinutes)
+ * ÷ its minutes, at most 1, so a truck that takes three times as long as the clear road counts about a third. A
+ * message with no clear-road minutes (written by a test) counts in full.
+ *
+ * @param {object} message - a delivery message
+ * @returns {number} from 0 to 1
+ */
+export function onTimeShare(message) {
+  if (!message.gotThrough) {
+    return 0;
+  }
+  if (message.freeMinutes === undefined || !(message.minutes > 0)) {
+    return 1;
+  }
+  return Math.min(1, (message.freeMinutes + travelSettings().deliverySlackMinutes) / message.minutes);
+}
+
+/**
+ * Counts a truck in its business's tally for the day it finished (imports and exports together): how many came on
+ * time and how many were held up (counted for less than a whole delivery, or couldn't get there), and the minutes
+ * trucks waited at each junction (for the "deliveries held up" cause). The day before's tally is kept as
+ * business.trucksYesterday.
+ *
+ * @param {Business} business - the business
+ * @param {object} message - a delivery message
+ * @param {number} reading - how much of it counted (onTimeShare)
+ * @returns {void}
+ */
+function countTruck(business, message, reading) {
+  if (message.arrivedAt === undefined) {
+    return;
+  }
+  const day = Math.floor(message.arrivedAt / 1440);
+  if (!business.trucksToday || business.trucksToday.day !== day) {
+    if (business.trucksToday && business.trucksToday.day === day - 1) {
+      business.trucksYesterday = business.trucksToday;
+    }
+    business.trucksToday = { day, onTime: 0, heldUp: 0, heldAt: {} };
+  }
+  const tally = business.trucksToday;
+  if (reading >= 1) {
+    tally.onTime++;
+  } else {
+    tally.heldUp++;
+  }
+  if (message.heldAt) {
+    tally.heldAt[message.heldAt.junction] = (tally.heldAt[message.heldAt.junction] || 0) + message.heldAt.minutes;
+  }
 }
 
 /**
@@ -215,11 +326,14 @@ export function tripMinutes(town, household, placeId) {
   if (!isReachable(town, household.id, place)) {
     return Infinity;
   }
+  if (tripFailShare(household, place) >= travelSettings().unreachableFailShare) {
+    return Infinity;
+  }
   const known = household.tripMinutes ? household.tripMinutes[place] : undefined;
   if (known !== undefined) {
     return known;
   }
-  return freeFlowMinutes(town, 'walk', household.id, place);
+  return householdFreeFlowMinutes(town, household, household.id, place);
 }
 
 /**
@@ -240,7 +354,7 @@ export function commuteMinutes(town, person) {
   if (person.commuteMinutes !== undefined) {
     return person.commuteMinutes;
   }
-  return freeFlowMinutes(town, 'walk', household.id, person.job);
+  return householdFreeFlowMinutes(town, household, household.id, person.job);
 }
 
 /**
@@ -258,6 +372,27 @@ export function deliveryShare(town, sellerId, buyerId) {
   }
   const buyer = town.byId[placeOfAgent(town, buyerId)];
   const known = buyer && buyer.deliveries ? buyer.deliveries[placeOfAgent(town, sellerId)] : undefined;
+  if (known) {
+    return known.share;
+  }
+  return 1;
+}
+
+/**
+ * The share of an exporter's trucks to a gateway that get through: 0 if it can't reach the gateway, otherwise its
+ * smoothed figure for that gateway, or 1 with none yet.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} sellerId - the exporter (a production line or a business)
+ * @param {string} gatewayId - the gateway
+ * @returns {number} from 0 to 1
+ */
+export function exportShare(town, sellerId, gatewayId) {
+  if (!isReachable(town, sellerId, gatewayId)) {
+    return 0;
+  }
+  const seller = town.byId[placeOfAgent(town, sellerId)];
+  const known = seller && seller.exports ? seller.exports[gatewayId] : undefined;
   if (known) {
     return known.share;
   }
@@ -283,27 +418,100 @@ export function deliveryMinutes(town, sellerId, buyerId) {
 }
 
 /**
- * The share of a worker's round they work, after lateness: a commute beyond a normal one (travel.normalCommuteMinutes)
- * eats into their time at work, as a share of a working day (travel.workMinutes); a worker who can't get to work at
- * all adds nothing.
+ * Whether a worker can get to work at all (the free-flow estimate finds a way from home).
  *
  * @param {Town} town - the simulation state
  * @param {Person} person - a worker
- * @returns {number} from 0 to 1
+ * @returns {boolean} true if so (false with no job)
  */
-export function lateness(town, person) {
-  const settings = travelSettings();
-  const minutes = commuteMinutes(town, person);
-  if (!Number.isFinite(minutes)) {
-    return 0;
+export function canReachWork(town, person) {
+  if (!person.job) {
+    return false;
   }
-  const late = Math.max(0, minutes - settings.normalCommuteMinutes);
-  return Math.max(0, 1 - late / settings.workMinutes);
+  return Number.isFinite(commuteMinutes(town, person));
+}
+
+/**
+ * How late a worker got to work today: the minutes after their line opened that they arrived (0 if on time), or null
+ * when not known (headless, no arrival yet, or the line not yet open).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Person} person - a worker
+ * @param {ProductionLine} line - their line
+ * @returns {number|null} street minutes
+ */
+export function lateToday(town, person, line) {
+  if (!person.workArrival || !town.street) {
+    return null;
+  }
+  const day = person.workArrival.day;
+  if (town.street.liveDay !== day) {
+    return null;
+  }
+  const hours = line.profile.hours || [0, 24];
+  return Math.max(0, person.workArrival.minute - (day * 1440 + hours[0] * 60));
+}
+
+/**
+ * Notes each worker's first arrival at work in a day, from the trip messages waiting in the inboxes (stage 5: run at
+ * each hourly flow, so a worker's lateness reaches the flows they miss). The messages stay for their households'
+ * reviews.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {void}
+ */
+export function noteWorkArrivals(town) {
+  for (const agentId in town.travelInbox) {
+    for (const message of town.travelInbox[agentId]) {
+      if (message.kind !== 'trip' || message.purpose !== 'work' || !message.gotThrough || message.arrivedAt === undefined) {
+        continue;
+      }
+      const person = town.byId[message.who];
+      if (!person) continue;
+      const day = Math.floor(message.arrivedAt / 1440);
+      if (!person.workArrival || person.workArrival.day !== day || message.arrivedAt < person.workArrival.minute) {
+        person.workArrival = { day, minute: message.arrivedAt };
+      }
+    }
+  }
+}
+
+/**
+ * The share of an hourly flow's work a line's staff were there for (stage 5, lateness by hours missed): for each
+ * worker whose shift covers part of the flow's hour, the part of that after they arrived at work today; averaged over
+ * them. Only on a day the streets are running (town.street.liveDay): headless, and before the streets start, everyone
+ * is on time. A worker with no arrival today (still on the way, or their trip failed) adds nothing.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Array<Person>} staff - the line's staff
+ * @param {Array<number>|undefined} hours - the line's opening hours [from, to], in hours of the day
+ * @param {number} start - the flow's hour's first street minute (since the town began)
+ * @param {number} end - its last
+ * @returns {number|null} from 0 to 1, or null when it doesn't apply (headless, no staff, or no shift in the hour)
+ */
+export function staffPresence(town, staff, hours, start, end) {
+  const day = Math.floor(start / 1440);
+  if (!town.street || town.street.liveDay !== day || !staff.length) {
+    return null;
+  }
+  const open = day * 1440 + (hours ? hours[0] : 0) * 60;
+  const close = day * 1440 + (hours ? hours[1] : 24) * 60;
+  const from = Math.max(start, open);
+  const to = Math.min(end, close);
+  if (to <= from) {
+    return null;
+  }
+  let present = 0;
+  for (const person of staff) {
+    const arrival = person.workArrival && person.workArrival.day === day ? person.workArrival.minute : Infinity;
+    present += Math.max(0, to - Math.max(from, arrival)) / (to - from);
+  }
+  return present / staff.length;
 }
 
 /**
  * How trips to a place feel to a household, from 0 to 1: e^(−(minutes beyond travel.walkFreeMinutes) ÷
- * travel.walkScaleMinutes). It lowers the place's appeal (choosing) and, over all its usual places, its people's
+ * travel.walkScaleMinutes), × the share of its trips there that get through. It lowers the place's appeal (choosing) and, over all its usual places, its people's
  * contentment a little.
  *
  * @param {Town} town - the simulation state
@@ -317,5 +525,20 @@ export function tripFeel(town, household, placeId) {
   if (!Number.isFinite(minutes)) {
     return 0;
   }
-  return Math.exp(-Math.max(0, minutes - settings.walkFreeMinutes) / settings.walkScaleMinutes);
+  const feel = Math.exp(-Math.max(0, minutes - settings.walkFreeMinutes) / settings.walkScaleMinutes);
+  return feel * (1 - tripFailShare(household, placeOfAgent(town, placeId)));
+}
+
+/**
+ * The smoothed share of a household's trips from home to a place that didn't get through (0 with none yet).
+ *
+ * @param {Household} household - the household
+ * @param {string} place - the place's id
+ * @returns {number} from 0 to 1
+ */
+export function tripFailShare(household, place) {
+  if (!household.tripFails) {
+    return 0;
+  }
+  return household.tripFails[place] || 0;
 }

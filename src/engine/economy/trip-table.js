@@ -18,6 +18,7 @@ import { BEHAVIOUR, SETTINGS } from '../core/config.js';
 import { averagingCheckIns, movingAverage } from '../core/ledger.js';
 import { dayShare } from '../core/time.js';
 import { eatingTimeOfCheckIn } from './needs.js';
+import { drivePreferenceOf } from './travel.js';
 
 /**
  * An empty trip table.
@@ -157,7 +158,7 @@ export function writePeopleRows(town, household, purchases) {
     } else if (!sameHomeAndWork(before, household.home, work)) {
       noticeForStreet(town, personId, 'changed');
     }
-    town.tripTable.people[personId] = { home: household.home, work, visits };
+    town.tripTable.people[personId] = { home: household.home, work, visits, drivePreference: drivePreferenceOf(household) };
   }
 }
 
@@ -183,6 +184,7 @@ export function updateHomeAndWork(town, household) {
     }
     row.home = household.home;
     row.work = work;
+    row.drivePreference = drivePreferenceOf(household);
   }
 }
 

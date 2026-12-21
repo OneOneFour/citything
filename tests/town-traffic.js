@@ -184,7 +184,7 @@ function checkGatewayTrucks() {
   let delivered = null;
   for (let minute = setOff; minute < start + C.MINUTES_PER_DAY - 1 && !delivered; minute++) {
     const messages = runTraffic(town, minute, minute + 1);
-    const position = C.trucksAt(town).find(each => each.truck === imported);
+    const position = C.trucksAt(town).find(each => each.truck.id === imported.id);
     if (position && !seen) {
       const vehicle = C.engineOf(town).vehicles.find(each => each.id === position.vehicleId);
       seen = C.engineOf(town).network.lanes.get(vehicle.route[0]);
@@ -301,7 +301,42 @@ function checkRoadEdit() {
   check(today.failed === 0, `every leg should still finish; ${today.failed} failed (${JSON.stringify(today.why)})`);
 }
 
+/**
+ * Rule (owner, 21 Dec 2026): nothing vanishes at midnight. A leg set off just before midnight carries on into the new
+ * day and gets there, and the person's new day is planned from where they arrived (home from there).
+ *
+ * @returns {void}
+ */
+function checkAcrossMidnight() {
+  const town = settledTown();
+  const day = 2;
+  const late = (day + 1) * C.MINUTES_PER_DAY - 3;
+  runTraffic(town, day * C.MINUTES_PER_DAY - 1, late);
+  const state = C.trafficOf(town);
+  const person = C.people(town).find(each => !C.legOf(town, each.id) && C.placeOfPerson(town, each.id) === town.byId[each.household].home);
+  const home = town.byId[person.household].home;
+  const far = C.businesses(town).map(business => business.id)
+    .sort((a, b) => C.travelMinutes(town, home, b, 'walk') - C.travelMinutes(town, home, a, 'walk'))[0];
+  state.stops[person.id] = [{ from: home, place: far, purpose: 'shopping', setOffAt: late, arriveAt: late + 30, leaveAt: null, minutes: 30 }];
+  state.at[person.id] = -1;
+  state.plans[person.id] = (state.plans[person.id] || 0) + 1;
+  state.departures[late] = [['person', person.id, 0, state.plans[person.id]]];
+  let arrived = null;
+  let homeAgain = null;
+  for (let minute = late; minute < late + 600 && !homeAgain; minute++) {
+    for (const message of runTraffic(town, minute, minute + 1)) {
+      if (message.who !== person.id) continue;
+      if (message.to === far) arrived = message;
+      if (arrived && message.from === far) homeAgain = message;
+    }
+  }
+  check(arrived && arrived.gotThrough && arrived.arrivedAt > (day + 1) * C.MINUTES_PER_DAY,
+    'a leg set off before midnight should carry on and get there after it');
+  check(homeAgain && homeAgain.gotThrough, 'and their new day should start from where they got to');
+}
+
 checkStreetDay();
+checkAcrossMidnight();
 checkWalkers();
 checkTruckCounts();
 checkGatewayTrucks();
@@ -314,5 +349,5 @@ if (failures) {
   process.exit(1);
 }
 console.log(`OK: ${checks} town traffic checks: a street day of Riverside on the engine with every leg finishing and everyone ` +
-  'home at the end; walkers on the pavements, no quicker than their path; trucks one per truckload, from the gateway\'s ' +
+  'home at the end; a leg carries on past midnight; walkers on the pavements, no quicker than their path; trucks one per truckload, from the gateway\'s ' +
   'terminal, delivering; hired at noon goes to work, let go walks home; a newcomer walks in; a road laid mid-day.');

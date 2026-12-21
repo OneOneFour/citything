@@ -324,6 +324,16 @@ export function finishTrip(traffic, trip, gotThrough, why) {
   if (why) {
     result.why = why;
   }
+  // where it waited longest, if anywhere: {junction, seconds}
+  if (trip.waited) {
+    let worst = null;
+    for (const junctionId of Object.keys(trip.waited).sort()) {
+      if (!worst || trip.waited[junctionId] > worst.seconds) {
+        worst = { junction: junctionId, seconds: trip.waited[junctionId] };
+      }
+    }
+    result.heldAt = worst;
+  }
   traffic.finished.push(result);
 }
 
@@ -696,6 +706,14 @@ function moveVehicles(traffic, seconds) {
     if (vehicle.speed < junctions.stoppedSpeed) {
       if (vehicle.stoppedSince === null) {
         vehicle.stoppedSince = traffic.time;
+      }
+      // the seconds its trip has waited at each junction (the one ahead, or the one it is in), for "held up at"
+      const junctionId = lane.kind === 'link' ? lane.toNode : lane.junctionId;
+      if (junctionId) {
+        if (!vehicle.trip.waited) {
+          vehicle.trip.waited = {};
+        }
+        vehicle.trip.waited[junctionId] = (vehicle.trip.waited[junctionId] || 0) + seconds;
       }
     } else {
       vehicle.stoppedSince = null;

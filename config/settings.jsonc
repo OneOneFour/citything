@@ -34,8 +34,8 @@
   //                            bars and the Power and Water overlays' kW and litres an hour.
   //   timeAcceleration         how many times faster the clock runs than people and trucks move on it: at 10 a 10 m
   //                            tile is about 1.7 street minutes on foot. Lower it and trips take less of the day (and
-  //                            look slower on screen); travel.normalCommuteMinutes, workMinutes, walkFreeMinutes and
-  //                            walkScaleMinutes are tuned to 10 and would want rescaling with it.
+  //                            look slower on screen); travel.walkFreeMinutes and walkScaleMinutes, and modes'
+  //                            minutes, are tuned to 10 and would want rescaling with it.
   // (Each rule's own waits and rates, in hours or per day, stay with the rule below.)
   "time": {
     "checkInMinutes": 360,
@@ -372,25 +372,33 @@
   // TRAVEL (economy/travel.js): what the economy does with travel minutes. Each travel message moves a smoothed figure
   // smoothingShare of the way to its reading. A trip feels worse past walkFreeMinutes: e^(−(minutes − walkFreeMinutes) ÷
   // walkScaleMinutes); a place's appeal loses appealWeight × (1 − that), and contentmentShare of a person's contentment
-  // is how their household's trips feel. A commute longer than normalCommuteMinutes eats into a working day of
-  // workMinutes, and the worker's output falls by that share (lateness). Minutes are street minutes (traffic, below).
+  // is how their household's trips feel. How trips feel is also × the share of a household's trips there that got
+  // through, and a place where at least unreachableFailShare of them fail is not an option. A job's wage counts for
+  // less the worse the trip there feels: × (1 − commuteWeight × (1 − how the trip feels)). Minutes are street minutes.
+  // A delivery (or an export to a gateway) counts as getting through by (its clear-road minutes + deliverySlackMinutes)
+  // ÷ its minutes, at most 1: a truck held up in traffic counts for less (nothing is dropped at midnight).
   "travel": {
+    "commuteWeight": 0.5,
+    "deliverySlackMinutes": 30,
     "smoothingShare": 0.3,
+    "unreachableFailShare": 0.95,
     "walkFreeMinutes": 30,
     "walkScaleMinutes": 120,
     "appealWeight": 2,
-    "contentmentShare": 0.2,
-    "normalCommuteMinutes": 180,
-    "workMinutes": 480
+    "contentmentShare": 0.2
   },
 
-  // MOVEMENT: the world's facts about getting about. Distances and speeds are real (a walk is 3.5 km/h, a tile 10 m),
-  // but the clock runs time.timeAcceleration times faster than the movement on it, so a 10 m tile is about 1.7 street
-  // minutes of walking. Vans and trucks drive the same roads at vanKmPerHour. The free-flow travel estimate (town.js)
-  // uses these until traffic measures trips (stage 5).
-  "traffic": {
-    "walkKmPerHour": 3.5,
-    "tileMetres": 10,
-    "vanKmPerHour": 30
+  // MODES (core/modes.js; owner, 20 Dec 2026): walking or driving. Nobody owns a car; each household has a drive
+  // preference from 0 to 1, first drawn evenly from drivePreferenceMean ± drivePreferenceSpread. A trip is driven with
+  // a chance of preference × (1 − e^(−free-flow walk minutes ÷ distanceScaleMinutes)): short trips are mostly walked.
+  // After each trip the preference moves nudgeShare of the way towards driving if driving was (or would have been)
+  // quicker, or towards walking if walking was; a drive counts driveOverheadMinutes more for getting to and parking
+  // the car. Minutes are street minutes.
+  "modes": {
+    "drivePreferenceMean": 0.5,
+    "drivePreferenceSpread": 0.35,
+    "distanceScaleMinutes": 20,
+    "driveOverheadMinutes": 5,
+    "nudgeShare": 0.02
   }
 }

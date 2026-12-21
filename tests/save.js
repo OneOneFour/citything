@@ -80,22 +80,30 @@ function checkMidRound() {
 }
 
 /**
- * Rule: on the street clock, the minute is saved and everyone carries on with their day: a town saved at minute 1000
- * and run on for 1000 minutes is the town run straight for 2000.
+ * Rule (stage 5): with the streets running, a save carries on exactly: the street minute, the day's plan, the legs under
+ * way and the engine's vehicles and walkers are saved. Riverside saved at day 10, 13:20 and a little (part-way through
+ * a minute, with people and trucks on the roads), loaded and run to day 22 is the town run straight to day 22.
  *
  * @returns {void}
  */
 function checkStreet() {
+  const saveAt = 10 * C.MINUTES_PER_DAY + 13 * 60 + 20.4;
+  const endAt = 22 * C.MINUTES_PER_DAY;
+  const start = C.streetOf(C.createTown(5, 'riverside')).minute;
   const straight = C.createTown(5, 'riverside');
-  C.advanceStreet(straight, 2000);
+  C.advanceStreet(straight, endAt - start);
   const first = C.createTown(5, 'riverside');
-  C.advanceStreet(first, 1000);
+  C.advanceStreet(first, saveAt - start);
+  const engine = C.engineOf(first);
+  const onTheMove = engine.vehicles.length + engine.walkers.length;
   const loaded = C.loadTown(C.saveTown(first));
   check(C.streetOf(loaded).minute === C.streetOf(first).minute, 'the street minute is saved');
-  C.advanceStreet(loaded, 1000);
-  check(C.fingerprintOf(loaded) === C.fingerprintOf(straight), 'on the street clock, a loaded town carries on exactly');
-  check(C.stopsToday(loaded, C.people(loaded)[0].id).length === C.stopsToday(straight, C.people(straight)[0].id).length,
-    'people have the same day after loading');
+  check(C.engineOf(loaded).vehicles.length + C.engineOf(loaded).walkers.length === onTheMove && onTheMove > 0,
+    `the vehicles and walkers on the move are saved (${onTheMove})`);
+  C.advanceStreet(loaded, endAt - saveAt);
+  check(Math.abs(C.streetNow(loaded) - C.streetNow(straight)) < 1e-6, 'both reach day 22');
+  check(C.fingerprintOf(loaded) === C.fingerprintOf(straight), 'on the streets, a loaded town carries on exactly (saved at day 10, run to day 22)');
+  check(JSON.stringify(C.trafficOf(loaded).today) === JSON.stringify(C.trafficOf(straight).today), 'and its traffic does too');
 }
 
 /**
