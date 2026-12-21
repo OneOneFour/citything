@@ -25,7 +25,7 @@ Written 18 December 2026. This is the project's one plan. It is meant to be read
 | 3i. Power and water, one grid each (by the hour) | `docs/stages/stage-3i-one-grid-each.md` | built 20 Dec 2026 (see its hand-off), play-tested by the owner 20 Dec 2026 (good; the tweaks became 3j) |
 | 3j. Build tools, public utilities and plain money | `docs/stages/stage-3j-tools-and-money.md` | built and accepted by the owner 20 Dec 2026 (see its hand-off) |
 | 4. Traffic lab | `docs/stages/stage-4-traffic-lab.md` | accepted 20 Dec 2026 on branch `stage-4` (see its hand-off) |
-| 5. Traffic in town | `docs/stages/stage-5-traffic-in-town.md` | built 21 Dec 2026, waiting for the owner |
+| 5. Traffic in town | `docs/stages/stage-5-traffic-in-town.md` | built 21 Dec 2026, waiting for the owner (the scale figure not met as written: see its hand-off) |
 | 6. Construction | `docs/stages/stage-6-construction.md` | not started |
 | 7. Household levels | `docs/stages/stage-7-household-levels.md` | not started |
 | 8–12 | outlined in sections 7 and 8; their documents are written when they come up | — |

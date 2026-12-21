@@ -128,3 +128,91 @@ At the end, add below this line: what was built, anything left undone, a "Found 
 
 **Settled in the fit check (not questions):** speeds are 1×, 2×, 3× and 5× since stage 3h, so there is no Very fast rule and the scale gate is measured at all four; building entrances become points on lanes and pavements, `street.js` keeps each trip's record (who, why, from, to) by its id, and a person's next leg leaves at its planned time or on arrival, whichever is later; a delivery's goods still change hands at the buyer's review, times the smoothed share of trucks that got through (a truck still on the road at the end of the street day fails), with exports to a gateway getting the same share; neighbouring junction tiles become one junction.
 
+
+### What was built (20–21 Dec 2026)
+
+Branch `stage-5`, from `main` after stage 4. The page side of task 7 was done by a subagent in its own worktree and merged; an independent review of the whole stage found five bugs, all fixed (below).
+
+- **The engines joined** (`traffic/town-traffic.js`, `positions.js`, `street.js`). The stage 4 engine moved up from `traffic/lab/` and runs on the network built from the town's roads.
+  - People's plans give only when each leg may set off; legs are handed to the engine, and each finished leg becomes a travel message with measured minutes.
+  - Building doors are points on lanes and pavements.
+  - `advanceStreet` takes fractions of a minute, so the page moves vehicles every frame.
+  - Nothing vanishes at midnight. A road edit re-places every leg on the new network.
+  - Vehicles and walkers are saved (save format 12).
+  - Stage 2's `trips.js`, `movement.js` and `trucks.js` are deleted, and the lab's test networks and made-up demand live in `tests/traffic-lab/`.
+- **Walk or drive** (`core/modes.js`): the owner's drive preference, a chance per leg that rises with distance, nudged by which way was quicker.
+- **The economy's uses of travel** (`economy/travel.js`, `loads.js`):
+  - a job's worth falls with the trip;
+  - contentment, as before;
+  - lateness by hours missed;
+  - freight as loads that land, and are paid for, when their truck arrives (one arrival handler for loads and workers).
+  - The smoothed delivery and export shares, the proportional late rule, the failed-trip share and the trip table's freight rows are gone.
+- **Road types and junction controls** (`world/road-kinds.js`, `roadgraph.js`, `builder-tiles.js`, `build.js`):
+  - one-way streets, and two-tile avenues and highways that the road graph treats as one road;
+  - shortest paths by walking, driving and any road;
+  - side-by-side crossings are one junction;
+  - build-mode items for both, priced with their upkeep.
+  - A road along the map's edge no longer has a junction on every tile; that had gridlocked the synthetic town.
+- **The page** (subagent):
+  - Road type and Junction tools in build mode.
+  - Wide roads, one-way arrows and junction signs on the map.
+  - The traffic overlay (last hour, yesterday).
+  - Driver and truck cards that explain any vehicle.
+  - "Deliveries held up" (🚚) and "staff late" with **Show me**.
+  - A household's "Getting about" (its drive preference, and walk against drive minutes).
+  - Road upkeep by type in the treasury.
+  - The **Traffic** tab is now a viewer of the town's own traffic only.
+- **Speed** (task 8): one route search per pair of doors, a waiting trip keeps its route, the traffic snapshot empties only lanes in use, and departures spread over each minute's steps.
+- **Config**: every tuning number in the traffic code is in `traffic.jsonc` (`driving`, `junctions`, `routing`, `view`, `doorAtJunctionMetres`, vehicles' `hardestBraking`); `behaviour.jsonc` has default opening hours and stay; `settings.jsonc` has `modes`, `travel.commuteWeight`, `treasury.roadTypes` / `junctionControls` and `status.heldUpMinutes`.
+- **New tests:** `town-traffic.js` (replacing `movers.js`), `modes.js`, `travel-uses.js`, `road-types.js` and `done-when.js`, plus checks in `street.js`, `save.js`, `status.js` and `rules.js`.
+
+### Done when: the figures
+
+- **`npm test` (40 suites) and `npm run smoke` pass.** The fingerprint baseline was reset three times: travel and lateness, loads, and the review's fixes.
+- **The narrowed road out** (`tests/done-when.js`; Riverside, the Oak Workshop exporting a load of furniture every street hour, through traffic on the road out added straight to the engine because the starting towns are too small to load a road by themselves):
+
+  | Road out | Export loads landed | Average time to the road out | Most held up at once |
+  |---|---|---|---|
+  | Avenue, no stop | 6 of 6 | 15 street minutes | 0 |
+  | Street with an all-way stop | 5 of 6 | 57 street minutes | 2 |
+  | Avenue again | 6 of 6 | 18 street minutes | 2, the backlog clearing |
+
+  - The narrowed phase's card reads "Deliveries held up: 2 loads of furniture still on the way to the road out after 43 minutes (about 12 minutes on a clear road)", and the held truck is on its way through the stop sign, which Show me frames.
+  - Under the owner's freight rule a jam **delays** exports; it doesn't shrink them, so this is how "lowers exports" is met.
+  - The cause shows on the exporter. A gateway has no card of its own.
+- **Every stopped vehicle explains itself.** Clicking a car or truck gives its sentence (smoke test), including a ring of queued vehicles in gridlock (`town-traffic.js`).
+- **The Traffic tab** shows only the town's own traffic, on its clock: no test networks, no demand picker, no Run an hour (smoke test).
+- **The scale figure: not met as written.** Measured with `npm run speed` on the synthetic 5,000-person town.
+  - Peak load was about 430 vehicles and 670 walkers, not the 2,000 and 3,000 the figure names: in this town most trips are walked.
+  - A street minute costs 8.4 ms on average on a warm day, and the page's frames have a 99th percentile of about 4 ms at 1×, 2×, 3× and 5×.
+  - But 2–4 frames in each 3 street hours run over 16.7 ms. The slowest were 19 ms at 1×, 88 ms at 2×, 28 ms at 3× and 30 ms at 5×. The slowest warm street minute was 111 ms (146 ms in the review's run) against the old 80 ms gate, and the first, cold day reaches 270–300 ms while route caches fill.
+  - The slow frames are the economy's work at a minute's end (the town's review about 23 ms, building passes about 21 ms, both before this stage) plus bursts of new routes at closing times.
+  - The standard pace was not slowed: these are single spikes, and slowing the pace wouldn't remove them. **Owner's call** whether that is acceptable, or the spikes should be spread out (for example, the town's review over several minutes).
+- **20,000 people** (reported, not a gate):
+  - First day: 132 ms a street minute on average, 4.3 s at worst.
+  - Second day: 379 ms on average, with up to 5,800 vehicles. Traffic piles up at the default all-way stops faster than it clears.
+  - A town this size needs better junctions from the player, and stage 11's cheaper model for roads off screen.
+
+### Found along the way (not built)
+
+1. **Junctions carry little.** An all-way stop passes about 60 vehicles a street hour each way (a car about every 6 s of movement), and a fixed-time signal less on some movements; every junction of three roads is an all-way stop by default. Big towns jam at them: the 20,000-person town's second day. Options: priority as the default, faster stop-and-go, actuated or offset signals.
+2. **A jam delays trade but doesn't steer it.** Nothing makes a business prefer a supplier with a better road; the gateway's daily truck limit, not traffic, caps exports. The simplest fix, if wanted, is a smoothed delivery time per source that counts as dearer when choosing; or an outside fleet per road out, so slow trips mean fewer loads.
+3. **Players see junctions by tile** ("the junction at 123,60"), as streets have no names yet.
+4. **"Staff late" Show me frames the business**, not the road to blame.
+5. **The whole network is rebuilt on every road edit** (`builder-tiles.js rebuildTiles` exists, but the town uses a full build); not measured at 5,000 people.
+6. **The economy reads the street clock** (whether today's streets run, and the minute) for lateness and loads. This is in `DESIGN.md`.
+7. **The Done-when test adds its traffic and its exporter's loads directly**; a starting town can't load a road by itself.
+8. **The 20,000-person run** shows lots of trips pending at kerbs when roads are full; each waiting trip is looked at every step (cheap with its route cached, but it grows with the queue).
+
+### How to play-test
+
+1. `npm run build` and open `city-game-exp.html`. Load **Riverside** (New game & save, or the debug tool) and play at 1× or 2×. People walk on the pavements; some drive (a household's card, **Getting about**, says how often and what driving saves). Trucks carry loads from the farms and the road out.
+2. **Click a car or a truck.** A car opens its driver's card ("Driving to …", and why it's stopped); a truck opens a truck card (its loads, how long on the way, why it's stopped). Every stopped vehicle should explain itself.
+3. **Show** → the **traffic** overlay: lanes coloured free / slow / crawling / stopped, the last hour first and yesterday second.
+4. **Build** → Roads → **Road type**: drag along a road to make it an avenue (it takes the tile beside it too), a highway or a one-way street. Then **Junction**: click a crossing for yield signs, an all-way stop or lights. Each is on the bill with its upkeep, and the treasury lists road upkeep by type.
+5. **Narrow the road out.** Take Riverside's road out back to a street and give a crossing near it an all-way stop at a busy hour; watch the queue in the overlay and on the **Traffic** tab. A business whose loads wait shows 🚚 "deliveries held up"; **Show me** frames the truck. Upgrade the road (an avenue, yield signs on the side road) and it clears. In a town as small as Riverside the queue is short; it's clearer in a bigger town (Debug → a 1,000-person synthetic town).
+6. **The Traffic tab**: the town's lanes, junctions with their lights, vehicles and walkers. Click a vehicle or a junction for the detail panel. It follows the town's clock and has no controls of its own.
+7. **Saving:** save, reload: vehicles carry on where they were.
+8. Without the page: `node tests/done-when.js` (the narrowed road out), `npm run speed` (the speed figures).
+
+The three questions (plan, section 10): could you find the cause of a hold-up from the map and the cards? Did a road change make a difference you could see? Is the street day worth watching?
