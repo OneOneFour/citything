@@ -178,6 +178,9 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .overlay-key .sw{flex:none;width:14px;height:12px;border-radius:3px;background:color-mix(in srgb,var(--sc) calc(var(--sa) * 100%),var(--map-building));border:1.5px solid var(--sc)}
 .overlay-key .sw.hatch{border-color:var(--bad);background:repeating-linear-gradient(135deg,var(--bad) 0 1.5px,color-mix(in srgb,var(--bad) 22%,transparent) 1.5px 4px)}
 .overlay-key .ct{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums;padding-left:8px}
+.overlay-key .ok-when{margin:0 0 4px}
+.overlay-key .ok-when button{font-size:.72rem;padding:2px 9px}
+.overlay-key .ok-when button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--sheet)}
 .overlay-key .ok-note{margin:4px 0 0;color:var(--muted);font-size:.72rem;line-height:1.35}
 .map-legend.covered{display:none}
 /* the Power overlay's key (overlays.js, grid-report.js): a row per grid to choose, and the chosen grid's figures */
@@ -648,7 +651,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
 <nav class="tabs" role="tablist" aria-label="Views">
   <button role="tab" id="tab-map" data-view="map" aria-selected="true" aria-controls="view-map">Map</button>
   <button role="tab" id="tab-graph" data-view="graph" aria-selected="false" aria-controls="view-graph" tabindex="-1">Economy graph</button>
-  <button role="tab" id="tab-lab" data-view="lab" aria-selected="false" aria-controls="view-lab" tabindex="-1">Traffic lab</button>
+  <button role="tab" id="tab-lab" data-view="lab" aria-selected="false" aria-controls="view-lab" tabindex="-1">Traffic</button>
   <button role="tab" id="tab-recipes" data-view="recipes" aria-selected="false" aria-controls="view-recipes" tabindex="-1">Recipe book</button>
   <button role="tab" id="tab-town" data-view="town" aria-selected="false" aria-controls="view-town" tabindex="-1">Town</button>
 </nav>

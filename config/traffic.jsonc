@@ -129,9 +129,10 @@
     "crawlingSpeedFactor": 3
   },
 
-  // the traffic lab tab (a debug tab: its own small simulation, not the town)
+  // FOR THE TESTS ONLY (stage 5): the traffic engine's tests (tests/lab-*.js, tests/traffic-lab/) run small hand-made
+  // networks with made-up demand; nothing on the page reads this (the Traffic tab shows the town's own traffic).
   "lab": {
-    // the demand levels it offers: vehicles an hour leaving each road out, and walkers an hour starting at each
+    // the demand levels the tests run: vehicles an hour leaving each road out, and walkers an hour starting at each
     // pavement corner. On the 4×4 grid, Medium is about the most the signals carry without a vehicle waiting over
     // 5 minutes (their fixed timings, the same at every junction, starve some turns above about 100); the all-way
     // stops carry 120. Heavy overloads the signals (to watch a queue grow); Jam overloads the all-way stops too
@@ -143,7 +144,8 @@
     ],
     // the share of vehicles that are trucks
     "truckShare": 0.1,
-    // a vehicle still on the road this long after it set off is taken off and its trip reported as failed
+    // a vehicle still on the road this long after it set off is taken off and its trip reported as failed (on a
+    // network other than the town's: the town sets its own)
     "giveUpSeconds": 3600
   }
 }

@@ -6,7 +6,7 @@
 //   node --expose-gc tests/lab-speed.js [vehicles=2000,10000]
 import { readConfig } from '../src/config-files.js';
 import { buildNetwork } from '../src/engine/traffic/network.js';
-import { gridSpec, parallelRoadsSpec } from '../src/engine/traffic/lab/builder-test.js';
+import { gridSpec, parallelRoadsSpec } from './traffic-lab/builder-test.js';
 import { addTrip, createTraffic, step } from '../src/engine/traffic/sim.js';
 import { entryLaneOf, exitLaneOf } from '../src/engine/traffic/network.js';
 import { findRoute } from '../src/engine/traffic/routing.js';

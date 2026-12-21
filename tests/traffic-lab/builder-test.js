@@ -1,9 +1,10 @@
-// builder-test.js: Small hand-made traffic networks for the tests and the Traffic lab tab (stage 4): an all-way stop,
+// builder-test.js: Small hand-made traffic networks for the traffic engine's tests only (stage 4; moved here from
+// src/engine/traffic/lab/ in stage 5, when the Traffic tab became a viewer of the town's own traffic): an all-way stop,
 // a T-junction with priority, a signalled cross, a 4×4 grid, an avenue meeting a street (with a highway and a one-way
 // street), and many long parallel roads for timing. Each returns a network spec for network.js buildNetwork. These are
 // the only networks with road types other than street until stage 5 puts road types on the map's tiles.
 
-import { buildNetwork } from '../network.js';
+import { buildNetwork } from '../../src/engine/traffic/network.js';
 
 /**
  * A node of a spec.
