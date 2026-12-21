@@ -25,7 +25,7 @@ Written 18 December 2026. This is the project's one plan. It is meant to be read
 | 3i. Power and water, one grid each (by the hour) | `docs/stages/stage-3i-one-grid-each.md` | built 20 Dec 2026 (see its hand-off), play-tested by the owner 20 Dec 2026 (good; the tweaks became 3j) |
 | 3j. Build tools, public utilities and plain money | `docs/stages/stage-3j-tools-and-money.md` | built and accepted by the owner 20 Dec 2026 (see its hand-off) |
 | 4. Traffic lab | `docs/stages/stage-4-traffic-lab.md` | accepted 20 Dec 2026 on branch `stage-4` (see its hand-off) |
-| 5. Traffic in town | `docs/stages/stage-5-traffic-in-town.md` | not started |
+| 5. Traffic in town | `docs/stages/stage-5-traffic-in-town.md` | built 21 Dec 2026, waiting for the owner |
 | 6. Construction | `docs/stages/stage-6-construction.md` | not started |
 | 7. Household levels | `docs/stages/stage-7-household-levels.md` | not started |
 | 8–12 | outlined in sections 7 and 8; their documents are written when they come up | — |
@@ -128,7 +128,7 @@ Two engines on two clocks, joined by two small data flows.
 - **Reviews run from a queue, spread evenly over the check-in's 360 street minutes** (120 in stage 1's version), however many agents there are. The round ends when its 120 minutes are up.
 - **The queue has four parts, always in this order:** businesses, home buildings, households, the town. Businesses go in supply-chain order (one that makes what others use goes before them). Households go in a repeatable shuffle (by id and round number), so none is always first at the shops. A business's output is on sale from its review until its next one, and in this order every household shops exactly once in that time. One shuffle of everything would let a shop meet no customers in one round and two rounds' worth in the next.
 - **The result never depends on the street clock.** Running a round's queue in one go (as tests do) gives exactly the same town as spreading it over the check-in's street minutes.
-- **Trips never move money.** A person walking to the grocery illustrates the household's purchases; the purchase happens in the household's review.
+- **A person's trip never moves money; a truck's arrival does** (owner, 21 Dec 2026; stage 5). A person walking to the grocery illustrates the household's purchases; the purchase happens in the household's review. Goods ordered at a review ride trucks as loads, and they and their payment change hands when the truck arrives (stage 5, `economy/loads.js`). Traffic still only writes messages; the money moves in the economy's arrival handler.
 
 How it scales, and its limits:
 - Cost per real second grows in line with population and has no spikes.
@@ -144,12 +144,14 @@ How it scales, and its limits:
 
 ### 3.4 What the economy does with travel
 Exactly four things:
-1. **Choosing.** A job's, shop's or home's appeal falls with travel minutes × the value of time. A place that can't be reached at all is not an option.
+1. **Choosing.** A job's, shop's or home's appeal falls with travel minutes (a job: its wage counts for less the worse the trip feels, stage 5). A place that can't be reached at all is not an option.
 2. **Contentment.** Long trips lower a person's contentment a little, as they do today.
-3. **Lateness.** A worker's time at work shrinks by the commute beyond a normal one, which lowers their line's output. A worker who can't reach work adds nothing that round.
-4. **Freight.** Deliveries that didn't get through arrive short, and the buyer pays only for what arrives.
+3. **Lateness, by hours missed** (owner, 20 Dec 2026; stage 5). A worker sets off to arrive by opening at the free-flow time; each hour of their shift before they actually arrive adds nothing to their line's hourly flow, and isn't made up. A worker who can't reach work adds nothing.
+4. **Freight: goods arrive with the truck** (owner, 21 Dec 2026; stage 5). An order becomes loads on trucks; the goods, and their payment, change hands when the truck arrives. A jam delays goods and cash; it never shrinks a load. A load with no way there goes back unpaid.
 
-- Until the traffic engine is joined to the town (stage 5), travel minutes are free-flow route times, and "can't be reached" means there is no route at all (a building cut off from the road).
+- **Things count when they arrive** (stage 5): one arrival handler acts on a truck's loads and a worker's arrival at work; trip minutes are averaged only for opinions (choosing, contentment). Walk or drive is a household's drive preference (no car ownership: owner, 20 Dec 2026).
+
+- Headless runs (tests, the bot) use free-flow route times and land loads at the next hourly flow; on the streets the minutes and arrivals are measured (stage 5). "Can't be reached" means there is no route at all.
 - The owner confirmed this on 18 Dec. It replaces the rule of 17 Dec ("traffic only decides how and when; rushes never move prices or wages"): a jam now raises costs, and through them prices and wages.
 - Freight is not priced by distance or time (section 6, local haulage).
 
@@ -187,7 +189,7 @@ The rule:
 | **Households** | One purse; the planner's order (cover must-meet needs the cheapest way, then upgrade); whole units, with a fractional want as a chance each round; leaving town rare while savings last and steep as they run out | The planner runs once per round | Pantries, re-plans, "no time" errands, the shopper rule |
 | **Businesses** | Catalogue, production lines, recipes, quality levels, one till, closing through debt; a new job's first offer and the floor on pay cuts anchored to the town's median wage | One wage rule (raise while a job stays open, cut while losing money). One price rule (cost-plus, up when sold out, down when under-used). | Reservation-wage curves, pay-rise, poaching and counter-offer rules, switched-off prototypes |
 | **Stock** | One stock figure per good and quality per business, shown on the card | A fixed target in rounds, written in the building's file. Inputs bought and not yet used count as stock, not cost, in a round's profit. | The days-of-cover rule and its drawn, drifting preferences |
-| **Deliveries** | Trucks on the map | Per-round flows; what arrives = what was ordered × the share of deliveries that got through; the buyer pays for what arrives, plus local haulage at a flat price per truckload | Per-order vans, pay-at-order tracking, import lead time, the delivery score |
+| **Deliveries** | Trucks on the map | Loads ordered at reviews ride trucks; the goods and their payment change hands when the truck arrives (stage 5; owner, 21 Dec 2026); local haulage at a flat price per truckload, paid on arrival | Per-order vans with lead times and refunds, the delivery score, delivery shares |
 | **Opening hours, space, service rate** | As data in the building files | Hours set when people travel and (stage 3g) when meals and coffee are on sale: a check-in's capacity is the day's × its open hours in that check-in, lost if not sold in it; and (stage 3h) when a storable good's planned units are made, by the hour in the flows. | "Check before leaving", queues and waits at shops |
 | **Homes** | Bedrooms; choosing on rent + bills; quality | One condition per building; an owner with the cash repairs below a threshold; an outside owner spends on a building only what that building has earned | Condition per flat, outside landlords' neglect draws, the payback rule, households sleeping rough |
 | **Scheduler** | Repeatability, money conservation | Street clock + the review queue | The four clocks, the 03:00 rollover, event-triggered reviews |
@@ -326,7 +328,7 @@ The player gains finer control as the town grows, through buildings.
 | **3h. The hourly clock** | Flows (making goods, the hourly record) 6 times a check-in, as queue entries; decisions stay at check-ins; the card's hourly bars and "last hour". | A card's "last hour" changes every street hour; a check-in's output is exactly what it was. |
 | **3i. Power and water, one grid each** | Proposal 4, built hourly: load profiles; one satisfaction per grid; cheapest first at each plant's own price, everyone pays the average; private prices uncapped with a warning; power before water; a till; plants' entry and exit; numbers reset; the 24-hour chart, offer stack, wires and pulses. | Every building on a grid shows the same satisfaction and price, hour by hour; an evening peak can be short for a visible reason; the old rationing code is gone. |
 | **4. Traffic lab** | The lane engine of section 5 in a Traffic lab tab, with test networks, the drive and walk graphs, and the builder from tiles. | A grid with stop signs and signals runs an hour of movement time without a deadlock; clicking a car gives its reason; the speed figures are met. |
-| **5. Traffic in town** | The lab's engine replaces the simple walkers. Trucks, then cars (which vanish at their destination and need no fuel for now). Measured travel messages. Road types and junction controls in build mode. A traffic overlay. | A jam at the road out lowers exports, and the player can fix it with a road change. A 5,000-person town holds 3×. |
+| **5. Traffic in town** | The lab's engine replaces the simple walkers. Trucks, then cars (which vanish at their destination and need no fuel for now). Measured travel messages. Road types and junction controls in build mode. A traffic overlay. | A jam at the road out holds up exports (they arrive late, and the card says where), and the player can fix it with a road change. A 5,000-person town holds 3×. |
 | **6. Construction** | Committed drafts and private buildings become construction jobs that take labour, materials and time (section 7.2): a house in hours, a block in about a day. A builder business; an outside contractor. | A large road project visibly takes rounds, raises the local price of its materials, and stops when the fund is empty. |
 | **7. Household levels** | Levels as in section 7.3, replacing wants' unlock rules. Badges, an overlay, a chart. | Households in a well-supplied town climb; cutting off their shops makes them fall; the card says what a household is missing. |
 | **8. Town hall and services** | Section 7.4: the town hall, departments and city jobs gating levers; a capital fund and bonds with a credit rating; school, police, fire and health with levels, capping household levels (appendix). To settle when its document is written: what going bankrupt does (appendix, "Ideas from `DESIGN.md` Part 1"), and a ledger of what each street costs and pays. *Added 19 Dec 2026:* place the utility levers that already exist without a town hall: the town water works' price (3d) and transformer operators' wage (3c) stay available always; a **utility price cap** (the owner chose none for now, 3e/3i, only a warning above 2× cost) and a **minimum wage** (proposal 1, option C) come as department levers; a town power plant joins 3i's offers at the player's price. Town staff are ordinary production lines, as the 3d water works already is. | A budget that balances or doesn't, for visible reasons; a lever locks when its department is unstaffed. |
@@ -610,6 +612,15 @@ These were decided before this plan and are not changed by it.
 Nothing in the plan is waiting as *Proposed* any more.
 
 ---
+
+*Stage 5 (20–21 Dec 2026)*
+- **No car ownership:** each household has a drive preference from a town-wide spread; a trip is driven by a chance from it that rises with the trip's length, and the preference is nudged by which way was quicker.
+- **Vehicles and walkers are saved** with the town; the network is rebuilt on load.
+- **Lateness by hours missed**, in place of the smoothed long-commute rule.
+- **The Traffic tab** is a viewer of the town's own traffic only.
+- **Nothing vanishes at midnight;** a trip fails only when there is no way at all.
+- **Goods arrive with the truck:** orders ride trucks as loads and change hands, with their payment, when the truck arrives. This *replaces* the 18 Dec removal of per-order vans in a restrained form (no lead times, no refunds, orders only from stock held now) and the "share of deliveries that got through".
+- **Every tuning number in the traffic code lives in config.**
 
 ## Appendix: ideas from `DESIGN.md` Part 1 and where they stand
 
