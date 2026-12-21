@@ -16,6 +16,8 @@ export const NEEDS_CONFIG = CONFIG.needs;
 export const STARTING_TOWNS = CONFIG.town;
 // how people behave (step 2c-4c): stockpiling at home, people's days, waits and retries
 export const BEHAVIOUR = CONFIG.behaviour;
+// the traffic engine's numbers (traffic.jsonc): lanes, vehicles, junctions, walking
+export const TRAFFIC = CONFIG.traffic;
 export const GOODS = ECONOMY.goods;
 export const RECIPES = ECONOMY.recipes;
 // the business catalogue: one entry per business file (config/buildings), by key

@@ -44,5 +44,10 @@
 
   // WORK: a worker sets off as early as the walk needs to arrive arriveEarlyMinutes before their line opens, and stays
   // until it closes.
-  "work": {"arriveEarlyMinutes": 5}
+  "work": {"arriveEarlyMinutes": 5},
+
+  // A place whose building file gives no opening hours is taken to be open these hours (from, to: hours of the day),
+  // and a visit no activity names stays this many minutes.
+  "defaultOpeningHours": [8, 18],
+  "defaultStayMinutes": 10
 }

@@ -3,9 +3,6 @@
 // end of the trip, a slower lane ahead) is a "leader" here, and the vehicle takes the lowest answer (vehicle.js).
 // The parameters are per vehicle type, in traffic.jsonc vehicles.
 
-// the hardest a vehicle brakes, m/s² (an emergency stop)
-const HARDEST_BRAKING = 9;
-
 /**
  * The acceleration on an open road: towards the desired speed, gently near it.
  *
@@ -16,7 +13,7 @@ const HARDEST_BRAKING = 9;
  */
 export function freeAcceleration(params, speed, desiredSpeed) {
   if (desiredSpeed <= 0) {
-    return -HARDEST_BRAKING;
+    return -params.hardestBraking;
   }
   const ratio = speed / desiredSpeed;
   return params.maxAcceleration * (1 - ratio * ratio * ratio * ratio);
@@ -32,18 +29,18 @@ export function freeAcceleration(params, speed, desiredSpeed) {
  * @param {number} desiredSpeed - the speed it aims for, m/s
  * @param {number} gap - metres from its front to the back of what is ahead (or to a stop line)
  * @param {number} leaderSpeed - the speed of what is ahead, m/s (0 for a stop line)
- * @returns {number} m/s², at least −HARDEST_BRAKING
+ * @returns {number} m/s², at least −params.hardestBraking (traffic.jsonc vehicles: an emergency stop)
  */
 export function followingAcceleration(params, speed, desiredSpeed, gap, leaderSpeed) {
   if (gap <= 0.01) {
-    return -HARDEST_BRAKING;
+    return -params.hardestBraking;
   }
   const closing = speed - leaderSpeed;
   const braking = 2 * Math.sqrt(params.maxAcceleration * params.comfortableBraking);
   const wanted = params.minimumGap + Math.max(0, speed * params.timeHeadway + speed * closing / braking);
   const ratio = wanted / gap;
   const acceleration = freeAcceleration(params, speed, desiredSpeed) - params.maxAcceleration * ratio * ratio;
-  return Math.max(-HARDEST_BRAKING, acceleration);
+  return Math.max(-params.hardestBraking, acceleration);
 }
 
 /**
@@ -61,7 +58,7 @@ export function slowingForAcceleration(params, speed, desiredSpeed, distance, lo
   if (speed <= lowerSpeed) {
     return freeAcceleration(params, speed, desiredSpeed);
   }
-  return Math.max(-HARDEST_BRAKING, (lowerSpeed * lowerSpeed - speed * speed) / (2 * Math.max(1, distance)));
+  return Math.max(-params.hardestBraking, (lowerSpeed * lowerSpeed - speed * speed) / (2 * Math.max(1, distance)));
 }
 
 /**

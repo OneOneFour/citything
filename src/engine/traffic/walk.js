@@ -9,6 +9,7 @@
 
 import { cumulativeLengths, offsetLine, pointAlong } from './geometry.js';
 import { pavementOffset } from './network.js';
+import { makeHeap } from './routing.js';
 import { walkerWhyNot } from './control.js';
 
 /**
@@ -88,83 +89,191 @@ export function buildWalkGraph(network) {
  * @returns {Array<{edgeId: string, forward: boolean}>|null} the path, or null if there is no way
  */
 export function findWalk(graph, from, to) {
-  if (!graph.nodes.has(from) || !graph.nodes.has(to)) {
+  const found = findWalkBetween(graph, { kerb: from }, { kerb: to });
+  if (!found) {
     return null;
   }
-  if (from === to) {
+  return found.path;
+}
+
+/**
+ * The ways a walk can leave or reach a place on the walk graph. A kerb is a node itself; a point part-way along a
+ * pavement ({edge, distance}: a building's door, stage 5) is reached from either end of that pavement.
+ *
+ * @param {object} graph - the walk graph
+ * @param {object} place - {kerb} or {edge, distance}
+ * @param {boolean} leaving - true for where the walk starts
+ * @returns {Array<{node: string, cost: number, step: object|null, along: number}>} each end: the node, the metres
+ *   between it and the place, the part of the pavement walked (null at a kerb), and how far along that part the place
+ *   is, in the way it is walked
+ */
+function placeEnds(graph, place, leaving) {
+  if (place.kerb) {
+    if (!graph.nodes.has(place.kerb)) {
+      return [];
+    }
+    return [{ node: place.kerb, cost: 0, step: null, along: 0 }];
+  }
+  const edge = graph.edges.get(place.edge);
+  if (!edge) {
     return [];
   }
-  const best = new Map([[from, 0]]);
-  const previous = new Map();
-  const done = new Set();
-  // the graph is small, so a plain scan for the nearest open node will do
-  const open = new Set([from]);
-  while (open.size) {
-    let nearest = null;
-    let nearestCost = Infinity;
-    for (const id of open) {
-      const cost = best.get(id);
-      if (cost < nearestCost || (cost === nearestCost && id < nearest)) {
-        nearest = id;
-        nearestCost = cost;
-      }
+  const at = Math.max(0, Math.min(edge.length, place.distance));
+  if (leaving) {
+    // walked backward to its first node, or forward to its last
+    return [
+      { node: edge.from, cost: at, step: { edgeId: edge.id, forward: false }, along: edge.length - at },
+      { node: edge.to, cost: edge.length - at, step: { edgeId: edge.id, forward: true }, along: at },
+    ];
+  }
+  // reached from its first node walking forward, or from its last walking backward
+  return [
+    { node: edge.from, cost: at, step: { edgeId: edge.id, forward: true }, along: at },
+    { node: edge.to, cost: edge.length - at, step: { edgeId: edge.id, forward: false }, along: edge.length - at },
+  ];
+}
+
+/**
+ * The shortest walking path between two places on the walk graph (kerbs, or points along pavements).
+ *
+ * @param {object} graph - the walk graph
+ * @param {object} from - {kerb} or {edge, distance}
+ * @param {object} to - {kerb} or {edge, distance}
+ * @returns {{path: Array<{edgeId: string, forward: boolean}>, startAlong: number, endAlong: number|null,
+ *   metres: number}|null} the paths to take; how far along the first the walk starts and along the last it ends (null:
+ *   at its end); and its length. Null if there is no way
+ */
+export function findWalkBetween(graph, from, to) {
+  if (from.edge && to.edge && from.edge === to.edge && graph.edges.has(from.edge)) {
+    const edge = graph.edges.get(from.edge);
+    const start = Math.max(0, Math.min(edge.length, from.distance));
+    const end = Math.max(0, Math.min(edge.length, to.distance));
+    const forward = end >= start;
+    if (forward) {
+      return { path: [{ edgeId: edge.id, forward }], startAlong: start, endAlong: end, metres: end - start };
     }
-    open.delete(nearest);
-    done.add(nearest);
-    if (nearest === to) {
+    return { path: [{ edgeId: edge.id, forward }], startAlong: edge.length - start, endAlong: edge.length - end, metres: start - end };
+  }
+  const starts = placeEnds(graph, from, true);
+  const ends = placeEnds(graph, to, false);
+  if (!starts.length || !ends.length) {
+    return null;
+  }
+  const endsByNode = new Map();
+  for (const end of ends) {
+    endsByNode.set(end.node, end);
+  }
+  const best = new Map();
+  const previous = new Map();
+  const heap = makeHeap();
+  for (const start of starts) {
+    if (!best.has(start.node) || start.cost < best.get(start.node)) {
+      best.set(start.node, start.cost);
+      previous.set(start.node, { start });
+      heap.push(start.cost, start.node);
+    }
+  }
+  let bestTotal = Infinity;
+  let bestEnd = null;
+  while (heap.size()) {
+    const [cost, nodeId] = heap.pop();
+    if (cost > best.get(nodeId)) {
+      continue;
+    }
+    if (cost >= bestTotal) {
       break;
     }
-    for (const edgeId of graph.nodes.get(nearest).edges) {
+    const end = endsByNode.get(nodeId);
+    if (end && cost + end.cost < bestTotal) {
+      bestTotal = cost + end.cost;
+      bestEnd = end;
+    }
+    for (const edgeId of graph.nodes.get(nodeId).edges) {
       const edge = graph.edges.get(edgeId);
-      const forward = edge.from === nearest;
+      const forward = edge.from === nodeId;
       const other = forward ? edge.to : edge.from;
-      if (done.has(other)) {
-        continue;
-      }
-      const cost = nearestCost + edge.length;
-      if (!best.has(other) || cost < best.get(other)) {
-        best.set(other, cost);
-        previous.set(other, { edgeId, forward, node: nearest });
-        open.add(other);
+      const nextCost = cost + edge.length;
+      if (!best.has(other) || nextCost < best.get(other)) {
+        best.set(other, nextCost);
+        previous.set(other, { edgeId, forward, node: nodeId });
+        heap.push(nextCost, other);
       }
     }
   }
-  if (!previous.has(to)) {
+  if (!bestEnd) {
     return null;
   }
   const path = [];
-  let at = to;
-  while (at !== from) {
+  let at = bestEnd.node;
+  let start = null;
+  for (;;) {
     const step = previous.get(at);
+    if (step.start) {
+      start = step.start;
+      break;
+    }
     path.push({ edgeId: step.edgeId, forward: step.forward });
     at = step.node;
   }
   path.reverse();
-  return path;
+  let startAlong = 0;
+  if (start.step) {
+    path.unshift(start.step);
+    startAlong = start.along;
+  }
+  let endAlong = null;
+  if (bestEnd.step) {
+    path.push(bestEnd.step);
+    endAlong = bestEnd.along;
+  }
+  return { path, startAlong, endAlong, metres: bestTotal };
 }
 
 /**
- * Starts a walk: finds its path and puts the walker at its first kerb. A walk with no path is reported failed.
+ * A place's key in the walk cache.
+ *
+ * @param {object} place - {kerb} or {edge, distance}
+ * @returns {string} the key
+ */
+function placeKey(place) {
+  if (place.kerb) {
+    return place.kerb;
+  }
+  return place.edge + '@' + place.distance;
+}
+
+/**
+ * Starts a walk: finds its path (kept in the traffic's walk cache, which a new network empties) and puts the walker
+ * at its start. A walk with no path is reported failed.
  *
  * @param {object} traffic - the traffic
- * @param {object} trip - {id, mode: 'walk', from: {kerb}, to: {kerb}, departAt}
+ * @param {object} trip - {id, mode: 'walk', from, to, departAt}, from and to each {kerb} or {edge, distance}
  * @returns {boolean} true (a walk always starts or fails at once)
  */
 export function startWalk(traffic, trip) {
-  const path = findWalk(traffic.walkGraph, trip.from.kerb, trip.to.kerb);
-  if (!path) {
+  if (!traffic.walkCache) {
+    traffic.walkCache = new Map();
+  }
+  const key = placeKey(trip.from) + '>' + placeKey(trip.to);
+  let found = traffic.walkCache.get(key);
+  if (found === undefined) {
+    found = findWalkBetween(traffic.walkGraph, trip.from, trip.to);
+    traffic.walkCache.set(key, found);
+  }
+  if (!found) {
     traffic.finished.push({ id: trip.id, mode: 'walk', seconds: 0, gotThrough: false, why: 'no way there on foot' });
     return true;
   }
-  if (!path.length) {
+  if (!found.path.length || (found.path.length === 1 && found.endAlong !== null && found.endAlong <= found.startAlong)) {
     traffic.finished.push({ id: trip.id, mode: 'walk', seconds: 0, gotThrough: true });
     return true;
   }
-  const node = traffic.walkGraph.nodes.get(trip.from.kerb);
-  traffic.walkers.push({
-    id: traffic.nextWalkerId++, trip, path, index: 0, s: 0, x: node.x, y: node.y, crossing: false, held: null,
-    stoppedSince: null,
-  });
+  const walker = {
+    id: traffic.nextWalkerId++, trip, path: found.path, index: 0, s: found.startAlong, endAlong: found.endAlong,
+    x: 0, y: 0, crossing: false, held: null, stoppedSince: null,
+  };
+  placeWalker(walker, traffic.walkGraph.edges.get(found.path[0].edgeId));
+  traffic.walkers.push(walker);
   return true;
 }
 
@@ -255,7 +364,7 @@ function arrivingFor(traffic, connectionId, seconds) {
 export function stepWalkers(traffic, seconds) {
   const graph = traffic.walkGraph;
   const speed = traffic.config.walking.speed;
-  const giveUp = traffic.config.lab.giveUpSeconds;
+  const giveUp = giveUpSeconds(traffic);
   const kept = [];
   for (const walker of traffic.walkers) {
     let edge = graph.edges.get(walker.path[walker.index].edgeId);
@@ -268,14 +377,14 @@ export function stepWalkers(traffic, seconds) {
     }
     if (!walker.held) {
       walker.s += speed * seconds;
-      while (walker.s >= edge.length) {
-        walker.s -= edge.length;
-        walker.index++;
-        walker.crossing = false;
-        if (walker.index >= walker.path.length) {
+      while (walker.s >= stepLength(walker, edge)) {
+        if (walker.index === walker.path.length - 1) {
           finished = true;
           break;
         }
+        walker.s -= edge.length;
+        walker.index++;
+        walker.crossing = false;
         edge = graph.edges.get(walker.path[walker.index].edgeId);
         if (edge.kind === 'crossing') {
           // stop at the kerb; whether it may cross is decided next step
@@ -289,7 +398,7 @@ export function stepWalkers(traffic, seconds) {
       continue;
     }
     if (traffic.time + seconds - walker.trip.departAt > giveUp) {
-      traffic.finished.push({ id: walker.trip.id, mode: 'walk', seconds: traffic.time + seconds - walker.trip.departAt, gotThrough: false, why: 'still walking after an hour' });
+      traffic.finished.push({ id: walker.trip.id, mode: 'walk', seconds: traffic.time + seconds - walker.trip.departAt, gotThrough: false, why: `still walking after ${Math.round(giveUp / 60)} minutes` });
       continue;
     }
     placeWalker(walker, edge);
@@ -303,6 +412,34 @@ export function stepWalkers(traffic, seconds) {
     kept.push(walker);
   }
   traffic.walkers = kept;
+}
+
+/**
+ * How long a walker's current part of its path is: the whole path, or on its last part, up to where the walk ends.
+ *
+ * @param {object} walker - the walker
+ * @param {object} edge - the part it is on
+ * @returns {number} metres
+ */
+function stepLength(walker, edge) {
+  if (walker.index === walker.path.length - 1 && walker.endAlong !== null && walker.endAlong !== undefined) {
+    return walker.endAlong;
+  }
+  return edge.length;
+}
+
+/**
+ * How long a trip may last before it is given up as failed: the traffic's own giveUpSeconds if set (the town sets
+ * none: its trips fail at the end of the street day), otherwise traffic.jsonc lab.giveUpSeconds.
+ *
+ * @param {object} traffic - the traffic
+ * @returns {number} seconds
+ */
+export function giveUpSeconds(traffic) {
+  if (traffic.giveUpSeconds !== undefined) {
+    return traffic.giveUpSeconds;
+  }
+  return traffic.config.lab.giveUpSeconds;
 }
 
 /**
@@ -345,7 +482,8 @@ export function replaceWalkGraph(traffic, oldNetwork) {
     if (oldEdge) {
       start = step.forward ? oldEdge.from : oldEdge.to;
     }
-    const path = start ? findWalk(graph, start, walker.trip.to.kerb) : null;
+    const found = start ? findWalkBetween(graph, { kerb: start }, walker.trip.to) : null;
+    const path = found ? found.path : null;
     if (!path || !path.length) {
       traffic.finished.push({ id: walker.trip.id, mode: 'walk', seconds: traffic.time - walker.trip.departAt, gotThrough: false, why: 'its pavement changed under it' });
       continue;
@@ -353,6 +491,7 @@ export function replaceWalkGraph(traffic, oldNetwork) {
     walker.path = path;
     walker.index = 0;
     walker.s = 0;
+    walker.endAlong = found.endAlong;
     walker.crossing = false;
     kept.push(walker);
   }

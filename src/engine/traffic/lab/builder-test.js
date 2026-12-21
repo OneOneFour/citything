@@ -3,7 +3,7 @@
 // street), and many long parallel roads for timing. Each returns a network spec for network.js buildNetwork. These are
 // the only networks with road types other than street until stage 5 puts road types on the map's tiles.
 
-import { buildNetwork } from './network.js';
+import { buildNetwork } from '../network.js';
 
 /**
  * A node of a spec.

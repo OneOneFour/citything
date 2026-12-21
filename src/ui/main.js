@@ -1,8 +1,9 @@
 // main.js: The page's entry point (build.js bundles from here). Opens the town (the automatic save if the browser
 // has one, saving.js; otherwise the default starting town, the empty map), wires the views to the selection, and runs
 // the loop. Each frame the street clock is owed the real time since the last frame × the speed ×
-// time.streetMinutesPerSecond street minutes; advanceStreet runs the whole ones (the movers and the economy's share of
-// reviews), and the fraction left over is kept for drawing, so movers glide between minutes. At 1× a street minute
+// time.streetMinutesPerSecond street minutes, and advanceStreet runs them, fractions included (the traffic engine steps
+// in its fixed steps, and the economy's share of reviews runs as each whole minute ends), so vehicles and walkers move
+// smoothly. At 1× a street minute
 // passes each real second: a day takes 24 real minutes and the town takes stock (a check-in, 360 street minutes) every
 // 6; at 2×, a day in 12 minutes; at 3×, in 8; at 5×, in 4.8 (settings.jsonc time.speeds: every speed runs the
 // streets). While build mode is open
@@ -12,7 +13,7 @@
 
 import {
   STARTING_TOWNS, SETTINGS, actions, advanceStreet, buildRoad, createTown, gridOfTile, gridReport, households, loadTown,
-  reviewsLeftInRound, paintZone, roundFinished, runReviews, runRound, saveTown, streetDayOf, streetOf,
+  reviewsLeftInRound, paintZone, roundFinished, runReviews, runRound, saveTown, streetDayOf, streetNow, streetOf,
   flowHours, trucksToday, waterNetworkMap, zoneAt,
 } from '../engine/index.js';
 import { createSyntheticTown } from '../engine/synthetic-town.js';
@@ -58,7 +59,7 @@ const loop = {
   seenGraph: -1,
   seenNodes: -1,
   // street minutes owed to the street clock: real time × the speed × time.streetMinutesPerSecond, run as whole minutes
-  minutesOwed: 0,
+
   // the street time drawn last frame, so trucks that set off since can send a moving good along the graph
   lastDrawnTime: 0,
   // the frame rate: frames and work time since the last reading, and when it began
@@ -216,7 +217,7 @@ function loadSyntheticTown(size) {
 function useTown(town, options) {
   app.town = town;
   app.townTouched = false;
-  loop.minutesOwed = 0;
+
   app.streetTime = streetOf(app.town).minute;
   loop.lastDrawnTime = app.streetTime;
   app.following = null;
@@ -238,7 +239,7 @@ function useTown(town, options) {
  */
 function skipStreet(minutes) {
   advanceStreet(app.town, minutes);
-  app.streetTime = streetOf(app.town).minute + loop.minutesOwed;
+  app.streetTime = streetNow(app.town);
   loop.lastDrawnTime = app.streetTime;
 }
 
@@ -379,14 +380,10 @@ function runTown(seconds) {
   if (app.buildMode) {
     // build mode pauses the town: no street minutes are owed while it is open
   } else if (app.playing) {
-    loop.minutesOwed += seconds * app.speed * SETTINGS.time.streetMinutesPerSecond;
-    const whole = Math.floor(loop.minutesOwed);
-    loop.minutesOwed -= whole;
-    if (whole > 0) {
-      advanceStreet(town, whole);
-    }
+    // the street runs every fraction of a minute owed, so vehicles and walkers move smoothly each frame
+    advanceStreet(town, seconds * app.speed * SETTINGS.time.streetMinutesPerSecond);
   }
-  app.streetTime = streetOf(town).minute + loop.minutesOwed;
+  app.streetTime = streetNow(town);
 }
 
 /**

@@ -1,0 +1,617 @@
+// town-traffic.js: The town's traffic (stage 5): the traffic engine (sim.js) running on the network built from the
+// town's roads (builder-tiles.js), fed with the day's trips, and its finished trips turned into travel messages. It
+// replaces stage 2's movers, which walked a planned day at free-flow times.
+//
+// The day's plan still comes from demand.js (each person's stops) and trucks.js (each truck trip), worked out at the
+// start of each street day. What is new is that the plan's times are only when each leg may SET OFF: a person leaves
+// for a stop at its planned time, or as soon as they reach the place before it if that is later, and gets there when
+// the engine says. Each finished leg writes a travel message with its measured minutes; a leg that can't be made, or
+// is still under way when the street day ends, writes one that didn't get through. A person whose leg fails goes home
+// for the rest of the day.
+//
+// Each street minute (street.js):
+//   beginMinute: at the first minute of a street day, every trip still under way fails and the new day is planned;
+//                then the economy's notices about people (town.streetInbox) are read, and the legs due to set off in
+//                this minute are handed to the engine;
+//   stepTo:      the engine is stepped in its fixed steps up to a moment of the street clock (the page steps a little
+//                each frame; a whole minute is stepsPerMinute steps), and finished trips become messages.
+//
+// Traffic never reads or changes the economy: it reads the trip table and the map, and hands back messages. The plan
+// and the legs under way are plain data on the town (town.traffic); the engine and its network are a cache kept on
+// the town (not enumerable), built from the map when first asked for and rebuilt when the roads change.
+
+import { SETTINGS, TRAFFIC } from '../core/config.js';
+import { people } from '../core/queries.js';
+import { isRoadOut, placeTile } from '../world/roadgraph.js';
+import { buildFromTiles, drivePlacesAtTile, walkPlaceAtTile } from './builder-tiles.js';
+import { arrivalStop, planRestOfDay, planStreetDay } from './demand.js';
+import { abandonAll, addTrip, createTraffic, replaceNetwork, step } from './sim.js';
+import { truckDay } from './trucks.js';
+
+// a street day, in street minutes
+const DAY_MINUTES = 1440;
+
+/**
+ * Seconds of movement in one street minute (the clock runs time.timeAcceleration times faster than the movement).
+ *
+ * @returns {number} seconds
+ */
+export function secondsPerStreetMinute() {
+  return 60 / SETTINGS.time.timeAcceleration;
+}
+
+/**
+ * The engine's steps in one street minute (a whole number: checked when the engine is made).
+ *
+ * @returns {number} steps
+ */
+export function stepsPerMinute() {
+  const steps = secondsPerStreetMinute() / TRAFFIC.stepSeconds;
+  if (Math.abs(steps - Math.round(steps)) > 1e-9) {
+    throw new Error(`traffic.jsonc stepSeconds (${TRAFFIC.stepSeconds}) must divide a street minute's ${secondsPerStreetMinute()} seconds of movement evenly`);
+  }
+  return Math.round(steps);
+}
+
+/**
+ * The town's traffic plan and legs under way (plain data, saved with the town).
+ *
+ * @typedef {object} TownTrafficState
+ * @property {number|null} day - the street day planned (null: none yet)
+ * @property {Object<string, Array<Stop>>} stops - each person's stops today (times in street minutes since the town
+ *   began)
+ * @property {Object<string, number>} at - the index of the stop each person last reached today (−1: still where the day
+ *   started)
+ * @property {Object<string, number>} plans - how many times each person's day has been worked out again today (a
+ *   departure from an older plan is skipped)
+ * @property {Object<string, Array<Array>>} departures - by street minute: ['person', personId, stop index, plan] or
+ *   ['truck', truck index, 'there' or 'back'], the legs due to set off in that minute
+ * @property {Array<Truck>} trucks - today's truck trips
+ * @property {Object<string, object>} trips - the legs handed to the engine and not yet finished, by trip id: who, what
+ *   for, from, to, mode, when they set off
+ * @property {Object<string, string>} going - person id → the trip id of the leg they are on
+ * @property {number} nextTrip - the next trip's number
+ * @property {number} steps - the engine's steps since the town began
+ * @property {{finished: number, failed: number, why: Object<string, number>}} today - legs finished and failed so far
+ *   today (people's legs and trucks' deliveries; a truck's drive back isn't counted), with why they failed
+ */
+
+/**
+ * The town's traffic plan and legs under way.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {TownTrafficState} the state
+ */
+export function trafficOf(town) {
+  if (!town.traffic || town.traffic.version !== 5) {
+    town.traffic = {
+      version: 5, day: null, stops: {}, at: {}, plans: {}, departures: {}, trucks: [], trips: {}, going: {},
+      nextTrip: 1, steps: null, today: { finished: 0, failed: 0, why: {} },
+    };
+  }
+  return town.traffic;
+}
+
+/**
+ * The traffic engine running the town's traffic, made from the map the first time it is asked for, and given a new
+ * network whenever the roads have changed since (vehicles and walkers are re-placed: sim.js replaceNetwork).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {object} the engine's traffic (sim.js)
+ */
+export function engineOf(town) {
+  let engine = town.trafficEngine;
+  if (!engine) {
+    engine = createTraffic(buildFromTiles(town.map, TRAFFIC), TRAFFIC);
+    // trips fail at the end of the street day, not after a fixed time
+    engine.giveUpSeconds = Infinity;
+    engine.roadsVersion = town.map.roadsVersion;
+    engine.places = new Map();
+    const state = trafficOf(town);
+    if (state.steps !== null) {
+      engine.time = state.steps * TRAFFIC.stepSeconds;
+    }
+    Object.defineProperty(town, 'trafficEngine', { value: engine, writable: true, configurable: true, enumerable: false });
+    return engine;
+  }
+  if (engine.roadsVersion !== town.map.roadsVersion) {
+    replaceNetwork(engine, buildFromTiles(town.map, TRAFFIC));
+    engine.roadsVersion = town.map.roadsVersion;
+    engine.places = new Map();
+  }
+  return engine;
+}
+
+/**
+ * Where on the network a trip may start or end at a place, by mode: lanes (or a terminal) for a drive, a pavement
+ * point (or a kerb) for a walk. Kept on the engine until the network changes.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} engine - the engine
+ * @param {string} placeId - a building's id, a gateway's id or OUTSIDE_PLACE
+ * @returns {{driveFrom: Array, driveTo: Array, walk: object|null}} the places (empty or null if none)
+ */
+function placesOf(town, engine, placeId) {
+  const known = engine.places.get(placeId);
+  if (known) {
+    return known;
+  }
+  const key = placeTile(town, placeId);
+  let places = { driveFrom: [], driveTo: [], walk: null };
+  if (key >= 0) {
+    const network = engine.network;
+    let towards = null;
+    const building = town.byId[placeId];
+    if (building && building.lot && !isRoadOut(town, placeId)) {
+      const lot = building.lot;
+      towards = { x: (lot.x + lot.w / 2) * TRAFFIC.tileMetres, y: (lot.y + lot.h / 2) * TRAFFIC.tileMetres };
+    } else {
+      towards = { x: (town.map.outside.x + 0.5) * TRAFFIC.tileMetres, y: (town.map.outside.y + 0.5) * TRAFFIC.tileMetres };
+    }
+    places = {
+      driveFrom: drivePlacesAtTile(network, key, true),
+      driveTo: drivePlacesAtTile(network, key, false),
+      walk: walkPlaceAtTile(network, engine.walkGraph, key, towards),
+    };
+  }
+  engine.places.set(placeId, places);
+  return places;
+}
+
+/**
+ * Hands one leg to the engine: a drive between the places' lanes (at a building every lane of its road is offered,
+ * and the route picks the best), or a walk between their pavements. A leg with no place on the network fails at once.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} record - the leg: {kind, who, from, to, purpose, mode, ...}
+ * @param {number} minute - the street minute it sets off in
+ * @returns {void}
+ */
+function launch(town, record, minute) {
+  const state = trafficOf(town);
+  const engine = engineOf(town);
+  const id = 't' + state.nextTrip;
+  state.nextTrip++;
+  record.setOffMinute = minute;
+  state.trips[id] = record;
+  const from = placesOf(town, engine, record.from);
+  const to = placesOf(town, engine, record.to);
+  const departAt = minute * secondsPerStreetMinute();
+  if (record.mode === 'drive') {
+    addTrip(engine, {
+      id, mode: 'drive', from: driveEnd(from.driveFrom), to: driveEnd(to.driveTo), departAt,
+      vehicleType: record.kind === 'truck' ? 'truck' : 'car',
+    });
+  } else {
+    addTrip(engine, { id, mode: 'walk', from: from.walk || { kerb: '' }, to: to.walk || { kerb: '' }, departAt });
+  }
+  if (record.kind === 'person') {
+    state.going[record.who] = id;
+  }
+}
+
+/**
+ * A drive's end for addTrip, from the places at a building or a terminal: a terminal as itself, otherwise every lane
+ * offered ({lanes}: the route picks the best).
+ *
+ * @param {Array<object>} places - from drivePlacesAtTile
+ * @returns {object} {terminal}, {lanes: [...]}, or {lanes: []} if none
+ */
+function driveEnd(places) {
+  if (places.length === 1 && places[0].terminal) {
+    return places[0];
+  }
+  return { lanes: places };
+}
+
+// ----- The plan for a day ---------------------------------------------------------------------------------------------
+
+/**
+ * Adds a departure to the minute it falls in.
+ *
+ * @param {TownTrafficState} state - the traffic state
+ * @param {number} minute - the street minute (whole)
+ * @param {Array} entry - the departure
+ * @returns {void}
+ */
+function addDeparture(state, minute, entry) {
+  if (!state.departures[minute]) {
+    state.departures[minute] = [];
+  }
+  state.departures[minute].push(entry);
+}
+
+/**
+ * Moves a list of stops from minutes of the day to minutes since the town began.
+ *
+ * @param {Array<Stop>} stops - the stops
+ * @param {number} from - the first index to move
+ * @param {number} dayStart - the street minute the day starts at
+ * @returns {void}
+ */
+function shiftStops(stops, from, dayStart) {
+  for (let index = from; index < stops.length; index++) {
+    const stop = stops[index];
+    stop.setOffAt += dayStart;
+    stop.arriveAt += dayStart;
+    if (stop.leaveAt !== null) {
+      stop.leaveAt += dayStart;
+    }
+  }
+}
+
+/**
+ * Plans a street day: every person's stops and every truck trip. Begun part-way through the day (the first time the
+ * street runs, or after loading an old save), each person starts at the last stop their plan has them reach by now.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} day - the street day
+ * @param {number} now - the street minute now (since the town began)
+ * @returns {void}
+ */
+function startStreetDay(town, day, now) {
+  const state = trafficOf(town);
+  state.day = day;
+  state.stops = {};
+  state.at = {};
+  state.plans = {};
+  state.departures = {};
+  state.going = {};
+  state.today = { finished: 0, failed: 0, why: {} };
+  // everyone's day is worked out fresh, from the rows as they are now
+  town.streetInbox = {};
+  const dayStart = day * DAY_MINUTES;
+  for (const person of people(town)) {
+    const stops = planStreetDay(town, person.id, day);
+    if (!stops.length) continue;
+    shiftStops(stops, 0, dayStart);
+    state.stops[person.id] = stops;
+    let at = -1;
+    while (at + 1 < stops.length && stops[at + 1].arriveAt <= now) {
+      at++;
+    }
+    state.at[person.id] = at;
+    scheduleNext(state, person.id, now);
+  }
+  state.trucks = truckDay(town, day);
+  for (let index = 0; index < state.trucks.length; index++) {
+    const truck = state.trucks[index];
+    truck.setOffAt += dayStart;
+    truck.arriveAt += dayStart;
+    truck.backAt += dayStart;
+    if (truck.setOffAt >= now) {
+      addDeparture(state, Math.floor(truck.setOffAt), ['truck', index, 'there']);
+    }
+  }
+}
+
+/**
+ * Schedules a person's next leg: at its planned time, or at the earliest minute if that has passed.
+ *
+ * @param {TownTrafficState} state - the traffic state
+ * @param {string} personId - the person
+ * @param {number} earliest - the first street minute it may set off in
+ * @returns {void}
+ */
+function scheduleNext(state, personId, earliest) {
+  const stops = state.stops[personId];
+  const next = (state.at[personId] ?? -1) + 1;
+  if (!stops || next >= stops.length) {
+    return;
+  }
+  const minute = Math.max(earliest, Math.ceil(stops[next].setOffAt));
+  addDeparture(state, minute, ['person', personId, next, state.plans[personId] || 0]);
+}
+
+/**
+ * Where a person is when not on the move: the place of the last stop they reached, or their home.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} personId - the person
+ * @returns {string|null} the place's id
+ */
+export function placeOfPerson(town, personId) {
+  const state = trafficOf(town);
+  const stops = state.stops[personId];
+  const at = state.at[personId] ?? -1;
+  if (stops && at >= 0) {
+    return stops[at].place;
+  }
+  const row = town.tripTable.people[personId];
+  if (row) {
+    return row.home;
+  }
+  return null;
+}
+
+/**
+ * Works out the rest of a person's day again after a notice from the economy, if they aren't on the move: the stops
+ * they've reached stay, and new ones follow from where they are now. A newcomer ('arrived') first walks in from the
+ * road out to their home.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} personId - the person
+ * @param {string} notice - 'arrived' or 'changed'
+ * @param {number} now - the street minute now (since the town began)
+ * @returns {boolean} true if done; false if they're on the move (try again next minute)
+ */
+function replanPerson(town, personId, notice, now) {
+  const state = trafficOf(town);
+  const row = town.tripTable.people[personId];
+  const person = town.byId[personId];
+  if (!row || !person || person.gone) {
+    return true;
+  }
+  if (state.going[personId]) {
+    return false;
+  }
+  const dayStart = state.day * DAY_MINUTES;
+  const at = state.at[personId] ?? -1;
+  const kept = (state.stops[personId] || []).slice(0, at + 1);
+  const done = {};
+  for (const stop of kept) {
+    const key = stop.place + '|' + stop.purpose;
+    done[key] = (done[key] || 0) + 1;
+  }
+  let here = row.home;
+  if (kept.length) {
+    here = kept[kept.length - 1].place;
+  }
+  const fresh = [];
+  let freeFrom = now - dayStart;
+  if (notice === 'arrived' && !kept.length) {
+    const arrival = arrivalStop(town, row.home, freeFrom);
+    if (arrival) {
+      fresh.push(arrival);
+      freeFrom = arrival.arriveAt;
+    }
+  }
+  for (const stop of planRestOfDay(town, personId, state.day, { place: here, minute: Math.ceil(freeFrom), done })) {
+    fresh.push(stop);
+  }
+  if (fresh.length > 1 && fresh[0].leaveAt === null) {
+    fresh[0].leaveAt = fresh[1].setOffAt;
+  }
+  if (kept.length) {
+    const last = kept[kept.length - 1];
+    last.leaveAt = null;
+    if (fresh.length) {
+      last.leaveAt = fresh[0].setOffAt + dayStart;
+    }
+  }
+  state.plans[personId] = (state.plans[personId] || 0) + 1;
+  const all = kept.concat(fresh);
+  shiftStops(all, kept.length, dayStart);
+  state.stops[personId] = all;
+  state.at[personId] = kept.length - 1;
+  scheduleNext(state, personId, now);
+  return true;
+}
+
+// ----- Each minute ----------------------------------------------------------------------------------------------------
+
+/**
+ * The start of a street minute: a new day if one begins (trips under way fail, and the day is planned), the
+ * economy's notices, and the legs due to set off.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} minute - the street minute beginning (since the town began)
+ * @returns {Array<object>} travel messages for trips that failed at the day's end
+ */
+export function beginMinute(town, minute) {
+  const state = trafficOf(town);
+  const engine = engineOf(town);
+  if (state.steps === null) {
+    state.steps = minute * stepsPerMinute();
+    engine.time = state.steps * TRAFFIC.stepSeconds;
+  }
+  const day = Math.floor(minute / DAY_MINUTES);
+  let messages = [];
+  if (state.day !== day) {
+    abandonAll(engine, 'still under way at the end of the day');
+    messages = collectFinished(town, minute);
+    startStreetDay(town, day, minute);
+  }
+  readStreetInbox(town, minute);
+  const due = state.departures[minute];
+  if (due) {
+    delete state.departures[minute];
+    for (const entry of due) {
+      launchDeparture(town, entry, minute);
+    }
+  }
+  return messages;
+}
+
+/**
+ * Reads the economy's notices (town.streetInbox) and works out the rest of each person's day again; a notice about
+ * someone on the move stays for the next minute.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} now - the street minute now
+ * @returns {void}
+ */
+function readStreetInbox(town, now) {
+  const inbox = town.streetInbox;
+  if (!inbox) {
+    return;
+  }
+  for (const personId of Object.keys(inbox)) {
+    if (replanPerson(town, personId, inbox[personId], now)) {
+      delete inbox[personId];
+    }
+  }
+}
+
+/**
+ * Hands a due departure to the engine (skipping one from an older plan, or for someone who has left).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Array} entry - the departure
+ * @param {number} minute - the street minute now
+ * @returns {void}
+ */
+function launchDeparture(town, entry, minute) {
+  const state = trafficOf(town);
+  if (entry[0] === 'person') {
+    const personId = entry[1];
+    const person = town.byId[personId];
+    if (!person || person.gone || entry[3] !== (state.plans[personId] || 0) || state.going[personId]) {
+      return;
+    }
+    const stop = state.stops[personId][entry[2]];
+    launch(town, {
+      kind: 'person', who: personId, index: entry[2], plan: entry[3], from: stop.from,
+      to: stop.place, purpose: stop.purpose, mode: 'walk',
+    }, minute);
+    return;
+  }
+  const truck = state.trucks[entry[1]];
+  if (!truck) {
+    return;
+  }
+  const there = entry[2] === 'there';
+  launch(town, {
+    kind: 'truck', who: truck.to, index: entry[1], leg: entry[2], from: there ? truck.from : truck.to,
+    to: there ? truck.to : truck.from, purpose: truck.goods.join(','), mode: 'drive',
+  }, minute);
+}
+
+/**
+ * Steps the engine up to a moment of the street clock, in its fixed steps, and turns the trips that finished into
+ * travel messages.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} moment - street minutes since the town began (fractions allowed), no later than the end of the
+ *   minute begun last
+ * @returns {Array<object>} the travel messages
+ */
+export function stepTo(town, moment) {
+  const state = trafficOf(town);
+  const engine = engineOf(town);
+  const target = Math.floor(moment * stepsPerMinute() + 1e-6);
+  while (state.steps < target) {
+    step(engine, TRAFFIC.stepSeconds);
+    state.steps++;
+  }
+  // the engine's clock is the street's (a fraction of a step's rounding never builds up)
+  engine.time = state.steps * TRAFFIC.stepSeconds;
+  return collectFinished(town, Math.ceil(moment - 1e-9));
+}
+
+/**
+ * Turns the engine's finished trips into travel messages, and moves each person or truck on: the next leg is
+ * scheduled from the next whole minute.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} nextMinute - the first street minute a next leg may set off in
+ * @returns {Array<object>} the travel messages
+ */
+function collectFinished(town, nextMinute) {
+  const state = trafficOf(town);
+  const engine = engineOf(town);
+  const messages = [];
+  if (!engine.finished.length) {
+    return messages;
+  }
+  const finished = engine.finished;
+  engine.finished = [];
+  for (const result of finished) {
+    const record = state.trips[result.id];
+    if (!record) continue;
+    delete state.trips[result.id];
+    if (record.leg === 'back') {
+      // a truck's drive back writes no message and isn't counted
+      continue;
+    }
+    if (result.gotThrough) {
+      state.today.finished++;
+    } else {
+      state.today.failed++;
+      const why = result.why || 'unknown';
+      state.today.why[why] = (state.today.why[why] || 0) + 1;
+    }
+    const minutes = result.seconds / secondsPerStreetMinute();
+    const arrivedAt = record.setOffMinute + minutes;
+    if (record.kind === 'person') {
+      if (state.going[record.who] === result.id) {
+        delete state.going[record.who];
+      }
+      messages.push({
+        kind: 'trip', who: record.who, from: record.from, to: record.to, purpose: record.purpose, mode: record.mode,
+        minutes, gotThrough: result.gotThrough, arrivedAt,
+      });
+      if (record.plan !== (state.plans[record.who] || 0)) continue;
+      if (result.gotThrough) {
+        state.at[record.who] = record.index;
+        scheduleNext(state, record.who, nextMinute);
+      } else {
+        // a leg that can't be made: home for the rest of the day
+        state.at[record.who] = -1;
+        state.stops[record.who] = [];
+      }
+      continue;
+    }
+    if (record.leg === 'there') {
+      messages.push({
+        kind: 'delivery', who: record.to, from: record.from, to: record.to, purpose: record.purpose, mode: 'drive',
+        minutes, gotThrough: result.gotThrough, arrivedAt,
+      });
+      if (result.gotThrough) {
+        addDeparture(state, nextMinute, ['truck', record.index, 'back']);
+      }
+    }
+  }
+  return messages;
+}
+
+// ----- What the page and tests read -----------------------------------------------------------------------------------
+
+/**
+ * A person's stops today (times in street minutes since the town began).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} personId - the person
+ * @returns {Array<Stop>} their stops (empty if they stay at home, or the day isn't planned)
+ */
+export function stopsToday(town, personId) {
+  return trafficOf(town).stops[personId] || [];
+}
+
+/**
+ * Today's truck trips.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {Array<Truck>} the trucks
+ */
+export function trucksToday(town) {
+  return trafficOf(town).trucks;
+}
+
+/**
+ * The leg a person is on now, if any.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} personId - the person
+ * @returns {{id: string, record: object}|null} the trip id and its record
+ */
+export function legOf(town, personId) {
+  const state = trafficOf(town);
+  const id = state.going[personId];
+  if (!id || !state.trips[id]) {
+    return null;
+  }
+  return { id, record: state.trips[id] };
+}
+
+/**
+ * The record of a trip handed to the engine and not yet finished.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} tripId - the trip's id
+ * @returns {object|null} who, what for, from, to, mode
+ */
+export function tripRecord(town, tripId) {
+  return trafficOf(town).trips[tripId] || null;
+}
+

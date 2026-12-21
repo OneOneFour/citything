@@ -63,8 +63,9 @@ export * from './status.js';
 
 export * from './traffic/demand.js';
 export * from './traffic/trucks.js';
-export * from './traffic/trips.js';
-export * from './traffic/movement.js';
+export * from './traffic/town-traffic.js';
+export * from './traffic/positions.js';
+export { findWalkBetween } from './traffic/walk.js';
 
 export * from './town.js';
 export * from './round.js';

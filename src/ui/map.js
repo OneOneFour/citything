@@ -89,8 +89,6 @@ const OVERLAY_SHOWN_ALPHA = 0.16;
 const CHIP_FONT_PIXELS = 12;
 const CHIP_PADDING = 5;
 const CHIP_TOP_MARGIN = 76;
-// walkers and trucks keep to the right-hand side of the road, this far from its middle, in tiles
-const KEEP_RIGHT = 0.2;
 // each activity's colour token, for walkers
 const ACTIVITY_COLOR = {
   home: 'person-home',
@@ -1155,8 +1153,9 @@ function drawPeople(walkers) {
   const byActivity = {};
   for (const walker of walkers) {
     const position = walker.position;
-    const x = screenX(position.x - position.headingY * KEEP_RIGHT);
-    const y = screenY(position.y + position.headingX * KEEP_RIGHT);
+    // positions are on their pavement or lane already (the traffic engine's, stage 5)
+    const x = screenX(position.x);
+    const y = screenY(position.y);
     if (x < -radius || y < -radius || x > view.width + radius || y > view.height + radius) continue;
     const drawn = { person: walker.person, position, x, y, radius };
     if (!byActivity[position.activity]) {
@@ -1171,8 +1170,13 @@ function drawPeople(walkers) {
     context.fillStyle = colors[ACTIVITY_COLOR[activity]] || colors.muted;
     context.beginPath();
     for (const drawn of byActivity[activity]) {
-      context.moveTo(drawn.x + radius, drawn.y);
-      context.arc(drawn.x, drawn.y, radius, 0, Math.PI * 2);
+      if (drawn.position.driving) {
+        // someone driving is drawn as their car: a small box along the way it's going
+        vehiclePath(context, drawn.x, drawn.y, drawn.position.headingX, drawn.position.headingY, radius * 2.6, radius * 1.6);
+      } else {
+        context.moveTo(drawn.x + radius, drawn.y);
+        context.arc(drawn.x, drawn.y, radius, 0, Math.PI * 2);
+      }
     }
     context.fill();
     context.stroke();
@@ -1196,6 +1200,43 @@ function drawPeople(walkers) {
 }
 
 /**
+ * Adds a vehicle's outline to the current path: a box centred on a point, its length along a heading.
+ *
+ * @param {CanvasRenderingContext2D} context - the canvas
+ * @param {number} x - its centre, in CSS pixels
+ * @param {number} y - its centre, in CSS pixels
+ * @param {number} headingX - the direction it's going, across
+ * @param {number} headingY - the direction it's going, down
+ * @param {number} length - its length, in CSS pixels
+ * @param {number} width - its width, in CSS pixels
+ * @returns {void}
+ */
+function vehiclePath(context, x, y, headingX, headingY, length, width) {
+  const along = Math.hypot(headingX, headingY);
+  let ux = 1;
+  let uy = 0;
+  if (along > 1e-9) {
+    ux = headingX / along;
+    uy = headingY / along;
+  }
+  const halfLength = length / 2;
+  const halfWidth = width / 2;
+  const corners = [
+    [halfLength, halfWidth], [-halfLength, halfWidth], [-halfLength, -halfWidth], [halfLength, -halfWidth],
+  ];
+  corners.forEach(function (offsets, index) {
+    const px = x + ux * offsets[0] - uy * offsets[1];
+    const py = y + uy * offsets[0] + ux * offsets[1];
+    if (index === 0) {
+      context.moveTo(px, py);
+    } else {
+      context.lineTo(px, py);
+    }
+  });
+  context.closePath();
+}
+
+/**
  * Draws every truck on the roads as a small vehicle in the supply colour, longer along the way it's driving, on the
  * right-hand side of the road (an empty one on its way back is drawn hollow); remembers where each was drawn (for
  * hovering). Shown when walkers are.
@@ -1212,18 +1253,12 @@ function drawTrucks() {
   const colors = app.colors;
   const size = Math.max(3.5, Math.min(10, view.camera.scale * 0.34));
   context.lineWidth = Math.max(1, size * 0.3);
-  for (const truck of trucksAt(app.town, app.streetTime)) {
-    const x = screenX(truck.x - truck.headingY * KEEP_RIGHT);
-    const y = screenY(truck.y + truck.headingX * KEEP_RIGHT);
+  for (const truck of trucksAt(app.town)) {
+    const x = screenX(truck.x);
+    const y = screenY(truck.y);
     if (x < -size * 2 || y < -size * 2 || x > view.width + size * 2 || y > view.height + size * 2) continue;
-    let width = size * 2.2;
-    let height = size * 1.4;
-    if (truck.headingY !== 0) {
-      width = size * 1.4;
-      height = size * 2.2;
-    }
     context.beginPath();
-    context.roundRect(x - width / 2, y - height / 2, width, height, size * 0.35);
+    vehiclePath(context, x, y, truck.headingX, truck.headingY, size * 2.6, size * 1.4);
     if (truck.loaded) {
       context.fillStyle = colors['c-supplies'];
       context.strokeStyle = colors['person-edge'];

@@ -5,11 +5,11 @@
 // at a T-junction until it can't keep up grows a queue back from that junction, and nowhere else.
 //   node tests/lab-invariants.js
 import { readConfig } from '../src/config-files.js';
-import { buildNetwork } from '../src/engine/traffic/lab/network.js';
+import { buildNetwork } from '../src/engine/traffic/network.js';
 import { gridSpec, tJunctionSpec } from '../src/engine/traffic/lab/builder-test.js';
-import { addTrip, createTraffic, findOverlaps, step } from '../src/engine/traffic/lab/sim.js';
+import { addTrip, createTraffic, findOverlaps, step } from '../src/engine/traffic/sim.js';
 import { addDemand } from '../src/engine/traffic/lab/demand.js';
-import { detailOf, queues } from '../src/engine/traffic/lab/view.js';
+import { detailOf, queues } from '../src/engine/traffic/view.js';
 
 const CONFIG = readConfig().traffic;
 const HOUR = 3600;

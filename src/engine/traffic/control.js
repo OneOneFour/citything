@@ -17,6 +17,8 @@
 // give way to a walker on a marked crosswalk (sim.js). At a signal a crosswalk's walk shows during each phase none of
 // whose straight-on or across movements cross it; near turns in that phase give way to the walkers.
 
+import { oppositeAngle } from './network.js';
+
 /**
  * The angle between two arms, 0 to π.
  *
@@ -138,9 +140,10 @@ function planPriority(junction, network) {
  * than 150° away; otherwise on its own.
  *
  * @param {object} junction - the junction
+ * @param {object} network - the network being built (its config: which arms are opposite)
  * @returns {Array<Array<string>>} groups of arm keys, in clockwise order of their first arm
  */
-function signalGroups(junction) {
+function signalGroups(junction, network) {
   const grouped = new Set();
   const groups = [];
   for (const arm of junction.arms) {
@@ -149,7 +152,7 @@ function signalGroups(junction) {
     }
     grouped.add(arm.key);
     let partner = null;
-    let widest = Math.PI * 5 / 6;
+    let widest = oppositeAngle(network.config);
     for (const other of junction.arms) {
       if (grouped.has(other.key)) {
         continue;
@@ -189,7 +192,7 @@ function planSignal(junction, network, turnsAcross) {
   }
   const timing = network.config.signal;
   const drafts = [];
-  for (const group of signalGroups(junction)) {
+  for (const group of signalGroups(junction, network)) {
     const inGroup = new Set(group);
     const across = [];
     const through = [];

@@ -29,8 +29,27 @@
   // the vehicle ahead; minimumGap: the gap left when stopped behind something; speedFactor: the share of the speed
   // limit it aims for
   "vehicles": {
-    "car":   { "length": 4.5, "maxAcceleration": 1.5, "comfortableBraking": 2.0, "timeHeadway": 1.2, "minimumGap": 2, "speedFactor": 1.0 },
-    "truck": { "length": 10,  "maxAcceleration": 0.8, "comfortableBraking": 1.5, "timeHeadway": 1.6, "minimumGap": 2, "speedFactor": 0.9 }
+    // hardestBraking: the hardest it ever brakes, in an emergency stop (m/s²)
+    "car":   { "length": 4.5, "maxAcceleration": 1.5, "comfortableBraking": 2.0, "hardestBraking": 9, "timeHeadway": 1.2, "minimumGap": 2, "speedFactor": 1.0 },
+    "truck": { "length": 10,  "maxAcceleration": 0.8, "comfortableBraking": 1.5, "hardestBraking": 9, "timeHeadway": 1.6, "minimumGap": 2, "speedFactor": 0.9 }
+  },
+
+  // how drivers look ahead and pull out
+  "driving": {
+    // a vehicle looks ahead for what may slow it: its stopping distance + lookaheadSeconds of travel +
+    // lookaheadMarginMetres, and never less than lookaheadLeastMetres
+    "lookaheadLeastMetres": 50,
+    "lookaheadSeconds": 4,
+    "lookaheadMarginMetres": 20,
+    // a junction decides whether to let a vehicle in once it is within its stopping distance + decisionSeconds of
+    // travel + decisionMarginMetres of the line (and never further in than arrivedDistance + decisionBeyondArrivedMetres)
+    "decisionSeconds": 2,
+    "decisionMarginMetres": 5,
+    "decisionBeyondArrivedMetres": 1,
+    // a vehicle pulls out from a kerb only if nothing is within this many metres behind it
+    "pullOutClearBehindMetres": 12,
+    // an empty lane beyond a junction counts as having its length plus this much room
+    "emptyLaneRoomExtraMetres": 50
   },
 
   "junctions": {
@@ -49,6 +68,20 @@
     "gapSeconds": 4,
     // what a turn adds to a route's cost, in seconds, on top of the time to drive it: routes prefer going straight
     "turnPenaltySeconds": { "straight": 0, "near": 2, "across": 6, "uTurn": 30 },
+    // a movement within this many degrees of straight on goes straight; two arms within this many degrees of a straight
+    // line through the junction are opposite each other, and a movement back within it is a U-turn
+    "straightWithinDegrees": 30,
+    // where a lane stops short of a node: at a dead end, room for the turnaround; at a junction of roads with nothing
+    // to cross, at least leastStopLineMetres; and no lane is cut shorter than shortestLaneMetres
+    "deadEndTurnaroundMetres": 2,
+    "leastStopLineMetres": 1,
+    "shortestLaneMetres": 1,
+    // a movement's curve through a junction: its control points reach curveReachShare of the way across (a U-turn's
+    // uTurnCurveReachShare + uTurnCurveExtraMetres, so it bulges forward), drawn in curvePieces straight pieces
+    "curveReachShare": 0.4,
+    "uTurnCurveReachShare": 1.2,
+    "uTurnCurveExtraMetres": 2,
+    "curvePieces": 10,
     // the control a junction of three or more roads gets when it is built from the map's tiles:
     // "priority", "allWayStop" or "signal"
     "defaultControl": "allWayStop"
@@ -79,7 +112,20 @@
   "routing": {
     // with a snapshot of how full each lane is (0 empty to 1 full), a lane's driving time is multiplied by
     // 1 + fullnessWeight × fullness, so routes go round full lanes
-    "fullnessWeight": 10
+    "fullnessWeight": 10,
+    // a lane's driving time is worked out at no less than this speed (m/s), so a crawling limit can't make it endless
+    "slowestSpeedCounted": 0.5
+  },
+
+  // a building's door at a junction's tile: vehicles start this many metres into a lane leaving it, or stop this far
+  // short of the end of a lane coming into it
+  "doorAtJunctionMetres": 0.5,
+
+  // the Traffic tab's figures: a vehicle within queueGapMetres of the one ahead counts as in its queue, and one under
+  // crawlingSpeedFactor × junctions.stoppedSpeed counts as stopped in a queue's sentence
+  "view": {
+    "queueGapMetres": 8,
+    "crawlingSpeedFactor": 3
   },
 
   // the traffic lab tab (a debug tab: its own small simulation, not the town)

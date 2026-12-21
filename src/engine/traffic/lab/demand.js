@@ -4,7 +4,7 @@
 // places of those. Seeded, so the same seed gives the same trips. In stage 5 the town's trip table takes its place.
 
 import { makeRng } from '../../core/util.js';
-import { addTrip } from './sim.js';
+import { addTrip } from '../sim.js';
 
 /**
  * Adds a stretch of random trips: from each terminal, vehicles at a steady rate (evenly spaced, starting at a random

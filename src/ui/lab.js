@@ -8,15 +8,15 @@
 // Its styles are here, not in shell.html, so the shared page files only gain the tab itself.
 
 import { app } from './state.js';
-import { buildNetwork } from '../engine/traffic/lab/network.js';
+import { buildNetwork } from '../engine/traffic/network.js';
 import { TEST_NETWORKS } from '../engine/traffic/lab/builder-test.js';
-import { buildFromTiles } from '../engine/traffic/lab/builder-tiles.js';
-import { createTraffic, replaceNetwork, step } from '../engine/traffic/lab/sim.js';
+import { buildFromTiles } from '../engine/traffic/builder-tiles.js';
+import { createTraffic, replaceNetwork, step } from '../engine/traffic/sim.js';
 import { addDemand } from '../engine/traffic/lab/demand.js';
-import { signalState } from '../engine/traffic/lab/control.js';
+import { signalState } from '../engine/traffic/control.js';
 import {
   describeVehicle, describeWalker, movementStates, queues, tripSummary, vehicleViews, walkerViews,
-} from '../engine/traffic/lab/view.js';
+} from '../engine/traffic/view.js';
 
 const CONFIG = globalThis.TOWN_CONFIG.traffic;
 // seconds of movement time a real second at the town's speeds: at 1× one street minute a real second, and the street

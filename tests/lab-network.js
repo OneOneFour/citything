@@ -1,9 +1,9 @@
-// The traffic network (src/engine/traffic/lab/network.js, stage 4): on a four-way cross, opposing straight movements
+// The traffic network (src/engine/traffic/network.js, stage 4): on a four-way cross, opposing straight movements
 // don't conflict, crossing ones do, and two movements into one lane do; every lane in has a way through; lanes sit on
 // the driving side (a setting); and a signal's phases never hold two conflicting movements with right of way.
 //   node tests/lab-network.js
 import { readConfig } from '../src/config-files.js';
-import { buildNetwork, describeNetwork } from '../src/engine/traffic/lab/network.js';
+import { buildNetwork, describeNetwork } from '../src/engine/traffic/network.js';
 import { avenueSpec, crossSpec, gridSpec, tJunctionSpec } from '../src/engine/traffic/lab/builder-test.js';
 
 const CONFIG = readConfig().traffic;

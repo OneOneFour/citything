@@ -52,10 +52,12 @@ export function makeVehicle(fields) {
  * How far ahead a vehicle looks for what may slow it: its stopping distance, a few seconds of travel, and a margin.
  *
  * @param {object} vehicle - the vehicle
+ * @param {object} config - traffic.jsonc (driving)
  * @returns {number} metres
  */
-export function lookahead(vehicle) {
-  return Math.max(50, stoppingDistance(vehicle.params, vehicle.speed) + vehicle.speed * 4 + 20);
+export function lookahead(vehicle, config) {
+  const driving = config.driving;
+  return Math.max(driving.lookaheadLeastMetres, stoppingDistance(vehicle.params, vehicle.speed) + vehicle.speed * driving.lookaheadSeconds + driving.lookaheadMarginMetres);
 }
 
 /**
@@ -67,7 +69,9 @@ export function lookahead(vehicle) {
  * @returns {number} metres
  */
 export function decisionDistance(vehicle, config) {
-  return Math.max(config.junctions.arrivedDistance + 1, stoppingDistance(vehicle.params, vehicle.speed) + vehicle.speed * 2 + 5);
+  const driving = config.driving;
+  return Math.max(config.junctions.arrivedDistance + driving.decisionBeyondArrivedMetres,
+    stoppingDistance(vehicle.params, vehicle.speed) + vehicle.speed * driving.decisionSeconds + driving.decisionMarginMetres);
 }
 
 /**
@@ -87,7 +91,7 @@ export function decide(traffic, vehicle, findAhead) {
   const lane = network.lanes.get(vehicle.route[vehicle.index]);
   const desired = lane.speedLimit * params.speedFactor;
   const speed = vehicle.speed;
-  const reach = lookahead(vehicle);
+  const reach = lookahead(vehicle, config);
 
   let best = freeAcceleration(params, speed, desired);
   let reason = 'cruising';

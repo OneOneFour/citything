@@ -131,7 +131,7 @@ export function detailOf(traffic, vehicle) {
   if (!leader) {
     return 'Following the vehicle ahead.';
   }
-  const stoppedSpeed = traffic.config.junctions.stoppedSpeed * 3;
+  const stoppedSpeed = traffic.config.junctions.stoppedSpeed * traffic.config.view.crawlingSpeedFactor;
   if (vehicle.speed > stoppedSpeed) {
     return `Following vehicle ${leader.id}, ${Math.max(0, vehicle.gap).toFixed(0)} m ahead, at ${kmh} km/h.`;
   }
@@ -300,7 +300,7 @@ export function queues(traffic) {
     let reach = lane.length;
     let count = 0;
     for (const vehicle of vehicles) {
-      if (reach - vehicle.s > 8) {
+      if (reach - vehicle.s > traffic.config.view.queueGapMetres) {
         break;
       }
       count++;

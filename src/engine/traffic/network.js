@@ -24,9 +24,6 @@
 import { cumulativeLengths, direction, distance, junctionCurve, lineDistance, offsetLine, rightOf, slice } from './geometry.js';
 import { planControl } from './control.js';
 
-// the shortest a lane is cut to when two junctions are very close together
-const SHORTEST_LANE = 1;
-
 let nextVersion = 1;
 
 /**
@@ -53,6 +50,27 @@ export function sideSign(config) {
     throw new Error(`traffic.jsonc drivingSide must be "right" or "left", not "${config.drivingSide}"`);
   }
   return 1;
+}
+
+/**
+ * The angle within which a movement counts as going straight on (traffic.jsonc junctions.straightWithinDegrees).
+ *
+ * @param {object} config - traffic.jsonc
+ * @returns {number} radians
+ */
+export function straightAngle(config) {
+  return config.junctions.straightWithinDegrees * Math.PI / 180;
+}
+
+/**
+ * The angle beyond which two arms of a junction are opposite each other, and a movement is a U-turn: as far from a
+ * straight line back as straightAngle is from straight on.
+ *
+ * @param {object} config - traffic.jsonc
+ * @returns {number} radians
+ */
+export function oppositeAngle(config) {
+  return Math.PI - straightAngle(config);
 }
 
 /**
@@ -197,7 +215,7 @@ function trimOf(config, kind, arms, arm) {
     return 0;
   }
   if (kind === 'deadEnd') {
-    return 2;
+    return config.junctions.deadEndTurnaroundMetres;
   }
   let widest = 0;
   let anyPavement = false;
@@ -205,13 +223,13 @@ function trimOf(config, kind, arms, arm) {
     if (roadTypeOf(config, other.type).pavements) {
       anyPavement = true;
     }
-    if (other === arm || angleBetween(arm, other) > Math.PI * 5 / 6) {
+    if (other === arm || angleBetween(arm, other) > oppositeAngle(config)) {
       continue;
     }
     widest = Math.max(widest, halfCarriageway(config, other.type));
   }
   if (widest === 0) {
-    return 1;
+    return config.junctions.leastStopLineMetres;
   }
   if (anyPavement) {
     return widest + config.pavementWidth;
@@ -278,8 +296,9 @@ function buildLink(network, linkSpec, armsByNode) {
       const lineLength = cumulativeLengths(line)[line.length - 1];
       let trimStart = way.trimStart;
       let trimEnd = way.trimEnd;
-      if (lineLength - trimStart - trimEnd < SHORTEST_LANE) {
-        const room = Math.max(0, lineLength - SHORTEST_LANE);
+      const shortest = config.junctions.shortestLaneMetres;
+      if (lineLength - trimStart - trimEnd < shortest) {
+        const room = Math.max(0, lineLength - shortest);
         const scale = room / Math.max(1e-9, trimStart + trimEnd);
         trimStart *= scale;
         trimEnd *= scale;
@@ -318,18 +337,19 @@ function armLanes(network, arm) {
  * @param {object} inArm - the arm it comes from (its out direction points away from the node)
  * @param {object} outArm - the arm it leaves by
  * @param {number} side - +1 driving on the right, −1 on the left
+ * @param {object} config - traffic.jsonc (junctions.straightWithinDegrees)
  * @returns {string} 'straight', 'near', 'across' or 'uTurn'
  */
-export function turnKind(inArm, outArm, side) {
+export function turnKind(inArm, outArm, side, config) {
   const inX = -inArm.out.x;
   const inY = -inArm.out.y;
   const cross = inX * outArm.out.y - inY * outArm.out.x;
   const dot = inX * outArm.out.x + inY * outArm.out.y;
   const angle = Math.atan2(cross, dot);
-  if (Math.abs(angle) < Math.PI / 6) {
+  if (Math.abs(angle) < straightAngle(config)) {
     return 'straight';
   }
-  if (Math.abs(angle) > Math.PI * 5 / 6) {
+  if (Math.abs(angle) > oppositeAngle(config)) {
     return 'uTurn';
   }
   // on the map y points down, so a positive cross product is a turn to the right
@@ -402,7 +422,7 @@ function addConnection(network, junction, fromLaneId, toLaneId, turn, fromArm, t
   const toLane = network.lanes.get(toLaneId);
   const start = laneEnd(fromLane, true);
   const end = laneEnd(toLane, false);
-  const points = junctionCurve(start.point, start.heading, end.point, end.heading, turn === 'uTurn');
+  const points = junctionCurve(start.point, start.heading, end.point, end.heading, turn === 'uTurn', network.config.junctions);
   let speedLimit = Math.min(fromLane.speedLimit, toLane.speedLimit);
   if (turn !== 'straight') {
     speedLimit = Math.min(speedLimit, metresPerSecond(network.config.junctions.turnSpeedKmh));
@@ -532,7 +552,7 @@ function addMovements(network, junction) {
       if (outArm === inArm || !outArm.outLanes.length) {
         continue;
       }
-      const turn = turnKind(inArm, outArm, network.side);
+      const turn = turnKind(inArm, outArm, network.side, network.config);
       for (const pair of lanePairs(turn, inArm.inLanes.length, outArm.outLanes.length)) {
         moves.push({ from: pair.from, to: pair.to, turn, outArm });
         served.add(pair.from);
@@ -546,7 +566,7 @@ function addMovements(network, junction) {
         if (outArm === inArm || !outArm.outLanes.length) {
           continue;
         }
-        const turn = turnKind(inArm, outArm, network.side);
+        const turn = turnKind(inArm, outArm, network.side, network.config);
         moves.push({ from: index, to: Math.min(index, outArm.outLanes.length - 1), turn, outArm });
       }
     }

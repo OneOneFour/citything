@@ -1,7 +1,7 @@
 // The street clock (src/engine/street.js): a round's reviews are spread evenly over its street minutes; a round takes
 // time.checkInMinutes street minutes whether the town has 1 agent, about 45 or about 1,200; the street
-// clock counts the time of day; and a town run through advanceStreet reaches the same economy as the same town run
-// headless with runRound.
+// clock counts the time of day; and the same seed and actions give the same town however the street's minutes are split
+// into calls (stage 5: a town on the streets and one run headless differ, on purpose).
 //   node tests/street.js
 import * as C from '../src/engine-node.js';
 import { createSyntheticTown } from '../src/engine/synthetic-town.js';
@@ -94,35 +94,48 @@ function checkClock() {
 }
 
 /**
- * Rule: the economy's result doesn't depend on the street clock. Riverside run for some rounds through advanceStreet
- * (traffic and all) has the same fingerprint as Riverside run headless with runRound for the same rounds; checked at
- * several points, and with a business opened along the way.
+ * Rule (stage 5, replacing stage 2's "headless equals on the street"): the same seed and the same player actions give
+ * the same town, however the street's minutes are split into calls. Riverside is run once a whole check-in at a time
+ * and once in uneven pieces, fractions of a minute included (as the page does each frame), with a business opened
+ * along the way; their fingerprints must match after every check-in.
  *
  * @param {number} seed - the seed
- * @param {number} rounds - how many rounds
+ * @param {number} rounds - how many check-ins
  * @returns {void}
  */
-function checkHeadlessEqualsStreet(seed, rounds) {
-  const headless = C.createTown(seed, 'riverside');
-  const onStreet = C.createTown(seed, 'riverside');
+function checkSameTownHoweverSplit(seed, rounds) {
+  const whole = C.createTown(seed, 'riverside');
+  const pieces = C.createTown(seed, 'riverside');
+  const sizes = [0.37, 1, 2.5, 0.13, 7, 0.5, 13];
+  let next = 0;
   let differences = 0;
   for (let round = 0; round < rounds; round++) {
-    if (round === 20) {
-      C.actions.cafe(headless);
-      C.actions.cafe(onStreet);
+    if (round === 8) {
+      C.actions.cafe(whole);
+      C.actions.cafe(pieces);
     }
-    C.runRound(headless);
-    C.startRound(headless);
-    C.advanceStreet(onStreet, ROUND);
-    if (C.fingerprintOf(headless) !== C.fingerprintOf(onStreet)) {
+    C.advanceStreet(whole, ROUND);
+    let left = ROUND;
+    while (left > 1e-9) {
+      const size = Math.min(left, sizes[next % sizes.length]);
+      next++;
+      C.advanceStreet(pieces, size);
+      left -= size;
+    }
+    // land exactly on the check-in's end (the pieces' fractions add up to it only to within rounding)
+    const owed = C.streetOf(whole).minute - C.streetNow(pieces);
+    if (owed > 1e-9) {
+      C.advanceStreet(pieces, owed);
+    }
+    if (C.fingerprintOf(whole) !== C.fingerprintOf(pieces)) {
       differences++;
       if (differences === 1) {
-        console.log(`  first difference after round ${round}: ${C.fingerprintOf(headless)} headless, ${C.fingerprintOf(onStreet)} on the street`);
+        console.log(`  first difference after check-in ${round}: ${C.fingerprintOf(whole)} whole, ${C.fingerprintOf(pieces)} in pieces`);
       }
     }
   }
-  check(differences === 0, `seed ${seed}: the headless and on-street fingerprints should match after every round; ${differences} of ${rounds} didn't`);
-  console.log(`headless = street, seed ${seed}: ${rounds} rounds, fingerprint ${C.fingerprintOf(onStreet)}`);
+  check(differences === 0, `seed ${seed}: the town should be the same however the street's minutes are split; ${differences} of ${rounds} check-ins differed`);
+  console.log(`the same town however split, seed ${seed}: ${rounds} check-ins, fingerprint ${C.fingerprintOf(whole)}`);
 }
 
 /**
@@ -163,13 +176,13 @@ checkSpread('riverside', C.createTown(5, 'riverside'));
 checkSpread('a synthetic town', createSyntheticTown(5, 1650));
 checkFlowsHourly('riverside', C.createTown(5, 'riverside'));
 checkFlowsHourly('a synthetic town', createSyntheticTown(5, 1650));
-checkHeadlessEqualsStreet(5, 60);
-checkHeadlessEqualsStreet(9, 60);
+checkSameTownHoweverSplit(5, 16);
+checkSameTownHoweverSplit(9, 16);
 
 if (failures) {
   console.log(`${failures} of ${checks} street checks FAILED`);
   process.exit(1);
 }
 console.log(`OK: ${checks} street checks: reviews spread evenly over a round of ${ROUND} street minutes for 1, dozens or ` +
-  'over a thousand agents; the clock counts the time of day; each flow runs in its own street hour; and the headless and ' +
-  'on-street fingerprints match.');
+  'over a thousand agents; the clock counts the time of day; each flow runs in its own street hour; and the same seed and actions ' +
+  'give the same town however the street\'s minutes are split.');

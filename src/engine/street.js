@@ -2,17 +2,20 @@
 // day on a loop; the economy counts rounds; the two are joined only here.
 //
 // town.street.minute counts street minutes since the town began (the street day is minute ÷ 1440, the time of day
-// minute % 1440). advanceStreet(town, minutes) moves it on one whole minute at a time, and in each minute:
-//   1. the traffic step: movers set off and arrive, and arrivals write travel messages (traffic/);
-//   2. the economy's share of reviews. A round always lasts time.checkInMinutes (120) street minutes, however
-//      many agents it has: by the end of minute m of the round, floor(N × m ÷ 120) of its N reviews have run, and the
-//      next round's queue is built when minute 120 ends. So 45 agents get about one review every 3 minutes, 1,200 get
-//      10 a minute, and an empty town (only the town's own review) one every 120 minutes.
+// minute % 1440), and town.street.fraction how far into the next minute the traffic has been stepped.
+// advanceStreet(town, minutes) moves it on, and in each minute:
+//   1. traffic (traffic/town-traffic.js): the legs due set off, the engine steps (stage 4's lanes, junctions and
+//      walkers: 60 ÷ time.timeAcceleration seconds of movement a minute, in traffic.jsonc stepSeconds), and each trip
+//      that finishes or fails writes a travel message, posted at once to the inbox of the agent it concerns;
+//   2. the economy's share of reviews. A check-in always lasts time.checkInMinutes street minutes, however many agents
+//      it has: by the end of minute m of it, floor(N × m ÷ checkInMinutes) of its N queue entries have run (reviews,
+//      building passes and stage 3h's hourly flows).
 //
-// The economy's result never depends on the street clock: travel messages carry free-flow minutes until stage 5, and a
-// reading equal to a smoothed figure leaves it unchanged, so a town run through advanceStreet and the same town run
-// headless with runRound reach the same state. The street's own draws (which visits happen today) come from hashes,
-// never from the town's random numbers.
+// From stage 5 the economy's result depends on the streets: travel messages carry measured minutes, so a town on the
+// streets and the same town run headless (runRound, which never steps traffic and uses free-flow figures) differ, on
+// purpose. The same seed and the same player actions still give the same town, however the minutes are split into
+// calls. The street's own draws (which visits happen today, walk or drive) come from hashes, never from the town's
+// random numbers.
 //
 // Every speed (1×, 2×, 3× and 5×: settings.jsonc time.speeds) runs the streets: the clock always moves with the economy
 // and the traffic, so the day it shows is the economy's day (a round covers its own stretch of the clock: core/time.js).
@@ -20,7 +23,7 @@
 import { SETTINGS } from './core/config.js';
 import { roundFinished, runReviews, startRound } from './round.js';
 import { sendTravelMessage } from './economy/travel.js';
-import { stepTraffic } from './traffic/trips.js';
+import { beginMinute, stepTo } from './traffic/town-traffic.js';
 
 /** Street minutes in a street day. */
 export const MINUTES_PER_DAY = 1440;
@@ -84,35 +87,75 @@ export function reviewsDueBy(reviewsInRound, roundMinute) {
 }
 
 /**
- * Moves the street clock on by whole street minutes, running the traffic step and the economy's share of reviews in
- * each (see the top of this file).
+ * Moves the street clock on by some street minutes (fractions allowed: the page moves it a little each frame, so
+ * vehicles and walkers glide), running the traffic and the economy's share of reviews (see the top of this file).
+ * Each minute begins with traffic's beginMinute (a new day's plan, the economy's notices, the legs due to set off);
+ * the engine is stepped up to the moment reached; and when a minute is complete the economy's share of reviews runs.
+ * However the minutes are split into calls, the town comes out the same.
  *
  * @param {Town} town - the simulation state
- * @param {number} minutes - how many street minutes (whole; a fraction is ignored)
+ * @param {number} minutes - how many street minutes
  * @returns {void}
  */
 export function advanceStreet(town, minutes) {
   const street = streetOf(town);
   const roundLength = SETTINGS.time.checkInMinutes;
-  for (let step = 0; step < Math.floor(minutes); step++) {
-    if (roundFinished(town) && street.roundMinute === 0) {
-      startRound(town);
+  if (!street.fraction) {
+    street.fraction = 0;
+  }
+  let left = minutes;
+  while (left > 1e-9) {
+    if (street.fraction === 0) {
+      if (roundFinished(town) && street.roundMinute === 0) {
+        startRound(town);
+      }
+      postMessages(town, beginMinute(town, street.minute));
     }
-    // 1. traffic, for the minute that is ending
-    for (const message of stepTraffic(town, street.minute)) {
-      postMessage(town, message);
+    const take = Math.min(left, 1 - street.fraction);
+    left -= take;
+    street.fraction += take;
+    const whole = street.fraction >= 1 - 1e-9;
+    if (whole) {
+      postMessages(town, stepTo(town, street.minute + 1));
+      street.fraction = 0;
+      street.minute++;
+      // the economy's share of reviews
+      street.roundMinute++;
+      const due = reviewsDueBy(town.queue.ids.length, street.roundMinute);
+      if (due > town.queue.next) {
+        runReviews(town, due - town.queue.next);
+      }
+      if (street.roundMinute >= roundLength) {
+        startRound(town);
+        street.roundMinute = 0;
+      }
+    } else {
+      postMessages(town, stepTo(town, street.minute + street.fraction));
     }
-    street.minute++;
-    // 2. the economy's share of reviews
-    street.roundMinute++;
-    const due = reviewsDueBy(town.queue.ids.length, street.roundMinute);
-    if (due > town.queue.next) {
-      runReviews(town, due - town.queue.next);
-    }
-    if (street.roundMinute >= roundLength) {
-      startRound(town);
-      street.roundMinute = 0;
-    }
+  }
+}
+
+/**
+ * The street clock now, with the fraction of the current minute the traffic has been stepped through.
+ *
+ * @param {Town} town - the simulation state
+ * @returns {number} street minutes since the town began
+ */
+export function streetNow(town) {
+  const street = streetOf(town);
+  return street.minute + (street.fraction || 0);
+}
+
+/**
+ * Posts each travel message to the inbox of the agent it concerns.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Array<object>} messages - the messages
+ * @returns {void}
+ */
+function postMessages(town, messages) {
+  for (const message of messages) {
+    postMessage(town, message);
   }
 }
 

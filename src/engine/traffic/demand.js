@@ -19,8 +19,6 @@ import { OUTSIDE_PLACE, travelMinutes } from '../world/roadgraph.js';
 
 // a street day, in street minutes
 const DAY_MINUTES = 1440;
-// hours used for a place with no opening hours written in its building file
-const DEFAULT_HOURS = [8, 18];
 // the purpose of the last walk of the day
 export const HOME_PURPOSE = 'home';
 // the purpose of a walk to work
@@ -101,8 +99,8 @@ export function openingMinutes(town, placeId) {
     }
   }
   if (open === null) {
-    open = DEFAULT_HOURS[0];
-    close = DEFAULT_HOURS[1];
+    open = BEHAVIOUR.defaultOpeningHours[0];
+    close = BEHAVIOUR.defaultOpeningHours[1];
   }
   return { open: open * 60, close: close * 60 };
 }
@@ -121,7 +119,7 @@ export function activityWindow(town, purpose, placeId) {
   const hours = openingMinutes(town, placeId);
   if (!activity) {
     // a visit no activity names: any time the place is open, a short stay
-    return { from: hours.open, to: hours.close, fit: 'arrive', stayMinutes: 10 };
+    return { from: hours.open, to: hours.close, fit: 'arrive', stayMinutes: BEHAVIOUR.defaultStayMinutes };
   }
   const window = activity.window;
   if (window.fromOpening) {
@@ -247,7 +245,7 @@ export function planRestOfDay(town, personId, day, start) {
     commute = walk(town, start.place, row.work.place);
   }
   if (commute !== null) {
-    const close = (row.work.hours || DEFAULT_HOURS)[1] * 60;
+    const close = (row.work.hours || BEHAVIOUR.defaultOpeningHours)[1] * 60;
     const setOffAt = Math.max(start.minute, workSetOff(row, commute));
     if (setOffAt + commute < close) {
       return workerDay(town, personId, day, row, trips, commute, start);
@@ -265,7 +263,7 @@ export function planRestOfDay(town, personId, day, start) {
  * @returns {number} street minutes from the start of the day
  */
 function workSetOff(row, commute) {
-  const open = (row.work.hours || DEFAULT_HOURS)[0] * 60;
+  const open = (row.work.hours || BEHAVIOUR.defaultOpeningHours)[0] * 60;
   return Math.max(0, open - BEHAVIOUR.work.arriveEarlyMinutes - commute);
 }
 
@@ -304,7 +302,7 @@ export function arrivalStop(town, home, minute) {
 function workerDay(town, personId, day, row, trips, commute, start) {
   const home = row.home;
   const work = row.work.place;
-  const hours = row.work.hours || DEFAULT_HOURS;
+  const hours = row.work.hours || BEHAVIOUR.defaultOpeningHours;
   const open = hours[0] * 60;
   const close = hours[1] * 60;
   const stops = [];

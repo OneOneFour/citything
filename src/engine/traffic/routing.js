@@ -12,7 +12,7 @@ import { nextLanes } from './network.js';
  *
  * @returns {{push: function(number, string): void, pop: function(): (Array|undefined), size: function(): number}} the heap
  */
-function makeHeap() {
+export function makeHeap() {
   const items = [];
   let added = 0;
 
@@ -102,7 +102,7 @@ function makeHeap() {
  * @returns {number} seconds
  */
 export function laneCost(network, lane, fullness) {
-  let seconds = lane.length / Math.max(0.5, lane.speedLimit);
+  let seconds = lane.length / Math.max(network.config.routing.slowestSpeedCounted, lane.speedLimit);
   if (fullness && fullness[lane.id]) {
     seconds *= 1 + network.config.routing.fullnessWeight * fullness[lane.id];
   }

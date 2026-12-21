@@ -25,7 +25,7 @@ import { beginPass, createControl, record, whyNot } from './control.js';
 import { entryLanesOf, exitLanesOf, nextLanes } from './network.js';
 import { findBestRoute } from './routing.js';
 import { advance, decide, decisionDistance, makeVehicle } from './vehicle.js';
-import { buildWalkGraph, crosswalkUse, replaceWalkGraph, startWalk, stepWalkers } from './walk.js';
+import { buildWalkGraph, crosswalkUse, giveUpSeconds, replaceWalkGraph, startWalk, stepWalkers } from './walk.js';
 import { stoppingDistance } from './carfollow.js';
 
 /**
@@ -75,6 +75,7 @@ function useNetwork(traffic, network) {
     traffic.controls.set(junction.id, createControl(junction));
   }
   traffic.walkGraph = buildWalkGraph(network);
+  traffic.walkCache = new Map();
   traffic.occupancy = new Map();
 }
 
@@ -287,11 +288,15 @@ function startDueTrips(traffic) {
  * start; out, to the end, with no stop), so the route picks the lane it needs; a kerb is one place on one lane.
  *
  * @param {object} network - the network
- * @param {object} place - {terminal} or {lane, distance}
+ * @param {object} place - {terminal}, {lane, distance}, or {lanes: [{lane, distance}, ...]} (a building's door, which
+ *   offers every lane of its road: stage 5)
  * @param {boolean} atStart - true for where the trip starts
  * @returns {Array<{lane: string, distance: number, leaves: boolean}>} the places (none if it isn't on the network)
  */
 function drivePlaces(network, place, atStart) {
+  if (place.lanes) {
+    return place.lanes.filter(each => network.lanes.has(each.lane)).map(each => ({ lane: each.lane, distance: each.distance, leaves: false }));
+  }
   if (place.terminal) {
     if (atStart) {
       return entryLanesOf(network, place.terminal).map(lane => ({ lane, distance: 0, leaves: false }));
@@ -357,7 +362,7 @@ function startDrive(traffic, trip) {
   let clearAhead = Infinity;
   for (const entry of onLane(traffic, from.lane)) {
     const entryBack = entry.front - entry.vehicle.length;
-    if (entry.front > back - 12 && entryBack < front + params.minimumGap) {
+    if (entry.front > back - traffic.config.driving.pullOutClearBehindMetres && entryBack < front + params.minimumGap) {
       return false;
     }
     if (entryBack >= front) {
@@ -445,7 +450,7 @@ export function arrivingWithin(traffic, connectionId, seconds) {
  */
 function roomBeyond(traffic, connection, promised) {
   const laneOut = traffic.network.lanes.get(connection.toLane);
-  let room = laneOut.length + 50;
+  let room = laneOut.length + traffic.config.driving.emptyLaneRoomExtraMetres;
   const entries = onLane(traffic, laneOut.id);
   if (entries.length) {
     // the last vehicle on it gets at least as far as it would if it braked comfortably now (so a queue that is about to
@@ -644,7 +649,7 @@ function promise(traffic, promised, vehicle, connection) {
 function moveVehicles(traffic, seconds) {
   const network = traffic.network;
   const junctions = traffic.config.junctions;
-  const giveUp = traffic.config.lab.giveUpSeconds;
+  const giveUp = giveUpSeconds(traffic);
   const kept = [];
   for (const vehicle of traffic.vehicles) {
     advance(vehicle, seconds);
@@ -698,6 +703,30 @@ function moveVehicles(traffic, seconds) {
     kept.push(vehicle);
   }
   traffic.vehicles = kept;
+}
+
+/**
+ * Takes every trip off the roads and the pavements, and every one not yet started, reporting each as failed (the town
+ * does this at the end of each street day: a trip still under way then never got where it was going).
+ *
+ * @param {object} traffic - the traffic
+ * @param {string} why - why they failed
+ * @returns {void}
+ */
+export function abandonAll(traffic, why) {
+  for (const vehicle of traffic.vehicles) {
+    finishTrip(traffic, vehicle.trip, false, why);
+  }
+  for (const walker of traffic.walkers) {
+    finishTrip(traffic, walker.trip, false, why);
+  }
+  for (const trip of traffic.pending) {
+    finishTrip(traffic, trip, false, why);
+  }
+  traffic.vehicles = [];
+  traffic.walkers = [];
+  traffic.pending = [];
+  traffic.reserved = new Map();
 }
 
 // ----- A new network --------------------------------------------------------------------------------------------------

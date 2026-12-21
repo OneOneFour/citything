@@ -4,14 +4,14 @@
 // routing (on the 4×4 grid a route goes round a lane marked full in a snapshot).
 //   node tests/lab-traffic.js
 import { readConfig } from '../src/config-files.js';
-import { buildNetwork } from '../src/engine/traffic/lab/network.js';
+import { buildNetwork } from '../src/engine/traffic/network.js';
 import { avenueSpec, crossSpec, gridSpec, parallelRoadsSpec, tJunctionSpec } from '../src/engine/traffic/lab/builder-test.js';
-import { addTrip, createTraffic, findOverlaps, onLane, step } from '../src/engine/traffic/lab/sim.js';
+import { addTrip, createTraffic, findOverlaps, onLane, step } from '../src/engine/traffic/sim.js';
 import { addDemand } from '../src/engine/traffic/lab/demand.js';
-import { findBestRoute, findRoute } from '../src/engine/traffic/lab/routing.js';
-import { signalState } from '../src/engine/traffic/lab/control.js';
-import { findWalk } from '../src/engine/traffic/lab/walk.js';
-import { entryLaneOf, entryLanesOf, exitLaneOf, exitLanesOf } from '../src/engine/traffic/lab/network.js';
+import { findBestRoute, findRoute } from '../src/engine/traffic/routing.js';
+import { signalState } from '../src/engine/traffic/control.js';
+import { findWalk } from '../src/engine/traffic/walk.js';
+import { entryLaneOf, entryLanesOf, exitLaneOf, exitLanesOf } from '../src/engine/traffic/network.js';
 
 const CONFIG = readConfig().traffic;
 

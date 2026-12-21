@@ -5,11 +5,11 @@
 // It never passes or fails (like tests/big-town.js).
 //   node --expose-gc tests/lab-speed.js [vehicles=2000,10000]
 import { readConfig } from '../src/config-files.js';
-import { buildNetwork } from '../src/engine/traffic/lab/network.js';
+import { buildNetwork } from '../src/engine/traffic/network.js';
 import { gridSpec, parallelRoadsSpec } from '../src/engine/traffic/lab/builder-test.js';
-import { addTrip, createTraffic, step } from '../src/engine/traffic/lab/sim.js';
-import { entryLaneOf, exitLaneOf } from '../src/engine/traffic/lab/network.js';
-import { findRoute } from '../src/engine/traffic/lab/routing.js';
+import { addTrip, createTraffic, step } from '../src/engine/traffic/sim.js';
+import { entryLaneOf, exitLaneOf } from '../src/engine/traffic/network.js';
+import { findRoute } from '../src/engine/traffic/routing.js';
 
 const CONFIG = readConfig().traffic;
 const SPEEDS = [{ name: '1×', steps: 24 }, { name: '2×', steps: 48 }, { name: '3×', steps: 72 }, { name: '5×', steps: 120 }];

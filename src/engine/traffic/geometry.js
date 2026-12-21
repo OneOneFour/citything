@@ -82,6 +82,36 @@ export function pointAlong(points, lengths, along) {
 }
 
 /**
+ * The place on a line nearest a point: how far along the line it is, and how far from the point.
+ *
+ * @param {Array<Point>} points - the line
+ * @param {Array<number>} lengths - its cumulative lengths (cumulativeLengths)
+ * @param {Point} point - the point
+ * @returns {{along: number, distance: number}} metres along the line, and metres from the point
+ */
+export function nearestAlong(points, lengths, point) {
+  let best = { along: 0, distance: Infinity };
+  for (let segment = 1; segment < points.length; segment++) {
+    const start = points[segment - 1];
+    const end = points[segment];
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const squared = dx * dx + dy * dy;
+    let share = 0;
+    if (squared > 1e-12) {
+      share = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / squared));
+    }
+    const x = start.x + dx * share;
+    const y = start.y + dy * share;
+    const away = Math.hypot(point.x - x, point.y - y);
+    if (away < best.distance - 1e-9) {
+      best = { along: lengths[segment - 1] + share * Math.sqrt(squared), distance: away };
+    }
+  }
+  return best;
+}
+
+/**
  * The right-hand normal of a direction of travel (on the map, where y points down): east's right is south.
  *
  * @param {Point} heading - a unit direction
@@ -160,9 +190,11 @@ export function slice(points, from, to) {
  * @param {Point} end - where it ends
  * @param {Point} endHeading - the unit direction it arrives in
  * @param {boolean} uTurn - true for a turn back the way it came (the curve bulges forward to make room)
+ * @param {object} settings - traffic.jsonc junctions: curveReachShare, uTurnCurveReachShare, uTurnCurveExtraMetres and
+ *   curvePieces
  * @returns {Array<Point>} the curve as a polyline
  */
-export function junctionCurve(start, startHeading, end, endHeading, uTurn) {
+export function junctionCurve(start, startHeading, end, endHeading, uTurn, settings) {
   const chord = distance(start, end);
   const alongChord = direction(start, end);
   const aligned = startHeading.x * endHeading.x + startHeading.y * endHeading.y;
@@ -170,13 +202,13 @@ export function junctionCurve(start, startHeading, end, endHeading, uTurn) {
   if (!uTurn && aligned > 0.999 && onLine > 0.999) {
     return [{ x: start.x, y: start.y }, { x: end.x, y: end.y }];
   }
-  let reach = chord * 0.4;
+  let reach = chord * settings.curveReachShare;
   if (uTurn) {
-    reach = chord * 1.2 + 2;
+    reach = chord * settings.uTurnCurveReachShare + settings.uTurnCurveExtraMetres;
   }
   const control1 = { x: start.x + startHeading.x * reach, y: start.y + startHeading.y * reach };
   const control2 = { x: end.x - endHeading.x * reach, y: end.y - endHeading.y * reach };
-  const pieces = 10;
+  const pieces = settings.curvePieces;
   const points = [];
   for (let i = 0; i <= pieces; i++) {
     const t = i / pieces;
