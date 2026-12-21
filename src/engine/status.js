@@ -25,9 +25,9 @@
 //   staffLate       its staff got to work late (stage 5: by real commutes on the streets), costing a line more than
 //                   status.lateLostShareAbove of its staff's hours; the numbers say how many were late today and by how
 //                   long
-//   heldUp          deliveries held up (stage 5): loads to it, or its exports to the road out, still on the way after
-//                   status.heldUpMinutes (economy/loads.js); the numbers name the loads, so the page can show where
-//                   their trucks are waiting
+//   heldUp          deliveries held up (stage 5): loads to it, or its exports to the road out, on the way more than
+//                   status.heldUpMinutes longer than a clear road takes (economy/loads.js); the numbers name the loads,
+//                   so the page can show where their trucks are waiting
 //   inputsShort     a line's inputs held it to less than its staff could make and it planned (line.inputShort); since
 //                   stage 3j the numbers say how many units of the input it couldn't afford, if its cash ran out
 //   fewCustomers    a line selling in town is under status.fewCustomersBelow busy, with staff, inputs, power and water
@@ -51,7 +51,7 @@ import {
 } from './economy/grid.js';
 import { moneyToDrawOn, overchargeText, overcharging } from './economy/business.js';
 import { scarcestInput } from './economy/production.js';
-import { clockMinute, loadsFor } from './economy/loads.js';
+import { clockMinute, loadsFor, minutesLate } from './economy/loads.js';
 import { lateToday } from './economy/travel.js';
 
 /** Each cause's severity and its short label (for the map's key and the card's pill), in priority order. */
@@ -508,8 +508,8 @@ function onePerCause(entries) {
 }
 
 /**
- * "Deliveries held up" (stage 5): the loads to a business, or its exports, still on the way after status.heldUpMinutes
- * (economy/loads.js). The numbers count them, give the oldest's age and its good, and list their ids (the page finds
+ * "Deliveries held up" (stage 5): the loads to a business, or its exports, on the way more than status.heldUpMinutes
+ * longer than their trucks take on a clear road (economy/loads.js minutesLate). The numbers count them, give the oldest's age and its good, and list their ids (the page finds
  * their trucks, and the junction they wait at, for Show me).
  *
  * @param {Town} town - the simulation state
@@ -519,14 +519,14 @@ function onePerCause(entries) {
  */
 function heldUpCause(town, business, found) {
   const now = clockMinute(town);
-  const late = loadsFor(town, business).filter(load => now - load.orderedMinute > SETTINGS.status.heldUpMinutes);
+  const late = loadsFor(town, business).filter(load => minutesLate(town, load) > SETTINGS.status.heldUpMinutes);
   if (!late.length) {
     return;
   }
   const oldest = late[0];
   found.push(entry('heldUp', {
-    loads: late.length, oldestMinutes: now - oldest.orderedMinute, good: oldest.good, outgoing: oldest.buyer === 'world',
-    loadIds: late.map(load => load.id),
+    loads: late.length, oldestMinutes: now - oldest.orderedMinute, clearMinutes: oldest.clearMinutes || 0,
+    good: oldest.good, outgoing: oldest.buyer === 'world', loadIds: late.map(load => load.id),
   }));
 }
 
@@ -735,7 +735,7 @@ export function causeText(found) {
     const what = GOODS[numbers.good] ? GOODS[numbers.good].label.toLowerCase() : 'goods';
     const where = numbers.outgoing ? ' to the road out' : '';
     return `Deliveries held up: ${counted(numbers.loads, 'load', 'loads')} of ${what} still on the way${where} after ` +
-      `${minutesInWords(numbers.oldestMinutes)}`;
+      `${minutesInWords(numbers.oldestMinutes)} (about ${minutesInWords(numbers.clearMinutes)} on a clear road)`;
   }
   if (found.cause === 'inputsShort') {
     if (numbers.good && numbers.unaffordable > 0) {

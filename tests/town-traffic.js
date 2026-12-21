@@ -6,6 +6,8 @@
 // network with the trips on it carrying on.
 //   node tests/town-traffic.js
 import * as C from '../src/engine-node.js';
+import { createSyntheticTown } from '../src/engine/synthetic-town.js';
+import { detailOf } from '../src/engine/traffic/view.js';
 
 let failures = 0;
 let checks = 0;
@@ -333,7 +335,74 @@ function checkAcrossMidnight() {
   check(homeAgain && homeAgain.gotThrough, 'and their new day should start from where they got to');
 }
 
+/**
+ * Rule (stage 5 review): a road laid off the middle of a busy road splits its link and renames its lanes, yet the legs
+ * heading there, or driving along it, carry on: none fails, as each is placed again on the new network by its places.
+ *
+ * @returns {void}
+ */
+function checkSplitRoad() {
+  // a 1,000-person town, for roads busy with cars at the morning rush
+  const town = createSyntheticTown(5, 1000);
+  C.runRounds(town, 2);
+  C.advanceStreet(town, C.MINUTES_PER_DAY + 7 * 60 + 40 - C.minuteOfDay(C.streetNow(town)));
+  const start = C.streetOf(town).minute;
+  const engine = C.engineOf(town);
+  const state = C.trafficOf(town);
+  const busy = new Map();
+  for (const vehicle of engine.vehicles) {
+    busy.set(vehicle.route[vehicle.index].split(':')[0], (busy.get(vehicle.route[vehicle.index].split(':')[0]) || 0) + 1);
+    for (const place of vehicle.trip.to.lanes || []) {
+      const linkId = place.lane.split(':')[0];
+      busy.set(linkId, (busy.get(linkId) || 0) + 1);
+    }
+  }
+  let laid = null;
+  for (const [linkId] of [...busy.entries()].sort((a, b) => b[1] - a[1])) {
+    const link = engine.network.spec.links.get(linkId);
+    if (!link) continue;
+    for (const key of link.tiles.slice(1, -1)) {
+      for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+        const x = C.keyX(key) + dx;
+        const y = C.keyY(key) + dy;
+        if (!laid && C.addRoadProblem(town, x, y) === null) laid = { x, y };
+      }
+    }
+    if (laid) break;
+  }
+  check(Boolean(laid), 'there should be a busy road to lay a side road off');
+  if (!laid) return;
+  const failedBefore = state.today.failed;
+  C.buildRoad(town, laid.x, laid.y);
+  C.advanceStreet(town, 30);
+  check(state.today.failed === failedBefore, `no leg should fail when a road is split (${state.today.failed - failedBefore} failed: ${JSON.stringify(state.today.why)})`);
+}
+
+/**
+ * Rule (stage 5 review): every stopped vehicle can be explained, even in a ring of queued vehicles each waiting for
+ * the one ahead (gridlock), where following the queue to its front would never end.
+ *
+ * @returns {void}
+ */
+function checkRingExplained() {
+  const lane = { id: 'L', speedLimit: 10 };
+  const queued = (id, leaderId) => ({ id, leaderId, reason: 'following', speed: 0, gap: 1, route: ['L'], index: 0, params: { speedFactor: 1 } });
+  const traffic = {
+    network: { lanes: new Map([['L', lane]]) }, config: { junctions: { stoppedSpeed: 0.5 }, view: { crawlingSpeedFactor: 1 } },
+    vehicles: [queued(1, 2), queued(2, 3), queued(3, 1)],
+  };
+  let sentence = '';
+  try {
+    sentence = detailOf(traffic, traffic.vehicles[0]);
+  } catch (error) {
+    sentence = 'threw ' + error.message;
+  }
+  check(/ring of 3 vehicles/.test(sentence), `a vehicle in a ring of queued vehicles should be explained (${sentence})`);
+}
+
 checkStreetDay();
+checkRingExplained();
+checkSplitRoad();
 checkAcrossMidnight();
 checkWalkers();
 checkLoadsOnTrucks();

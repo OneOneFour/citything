@@ -85,6 +85,8 @@ function mainRoadArms(junction, config) {
       const first = junction.arms[i];
       const second = junction.arms[j];
       const rank = config.roadTypes[first.type].rank + config.roadTypes[second.type].rank;
+      // rank first, then how nearly opposite: rank × 10 outweighs any angle (at most π), so it is an order, not a
+      // tuning number
       const score = rank * 10 + armAngle(first, second);
       if (score > bestScore + 1e-9) {
         bestScore = score;

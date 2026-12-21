@@ -150,6 +150,10 @@ export function detailOf(traffic, vehicle) {
   if (front.reason === 'junction' && front.held) {
     return `${ordinal(position)} in the queue for ${junctionName(traffic, front)}. At the front, vehicle ${front.id}: ${front.held.sentence}`;
   }
+  if (front.reason === 'following') {
+    // the queue leads back round to itself: each vehicle waits for the one ahead (gridlock)
+    return `Stuck in a ring of ${seen.size} vehicles, each waiting for the one ahead (gridlock).`;
+  }
   return `Queued behind vehicle ${leader.id} (${ordinal(position)} in a queue led by vehicle ${front.id}: ${detailOf(traffic, front)})`;
 }
 

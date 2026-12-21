@@ -120,26 +120,27 @@ function throughTraffic(town, fromMinute, minutes, perHour) {
  * @param {Town} town - the simulation state
  * @returns {ProductionLine} the line
  */
-function campLine(town) {
+function exporterLine(town) {
   return C.productionLines(town).find(line => C.productOf(line) === 'furniture' && line.business.open);
 }
 
 /**
- * Runs a scenario for some street hours with through traffic and a load of timber from the camp to the road out each
- * hour, watching minute by minute: how long each load took to land, the most loads held up at once (on the way longer
- * than status.heldUpMinutes), and the camp's "deliveries held up" sentence and its oldest held truck's way at that
- * moment.
+ * Runs a scenario for some street hours with through traffic and a load of furniture from the workshop to the road out
+ * each hour, watching minute by minute: how long each load took to land, the most loads held up at once (the
+ * workshop's exports among its "deliveries held up" loads), its sentence and its oldest held truck's way at that moment, and whether any
+ * load was sent back rather than landing.
  *
  * @param {Town} town - the simulation state
  * @param {number} hours - street hours
  * @returns {{averageMinutes: number, mostHeld: number, landed: number, sent: number, heldText: string|null,
- *   heldRoute: Array<string>}} the figures
+ *   heldRoute: Array<string>, failed: number}} the figures
  */
 function runWithTraffic(town, hours) {
-  const camp = campLine(town);
+  const exporter = exporterLine(town);
   const gateway = town.gateways[0];
   const orderedAt = new Map();
   const took = [];
+  const failedBefore = C.trafficOf(town).today.failed;
   let mostHeld = 0;
   let heldText = null;
   let heldRoute = [];
@@ -147,8 +148,8 @@ function runWithTraffic(town, hours) {
     const minute = C.streetOf(town).minute;
     throughTraffic(town, minute, 60, THROUGH_PER_HOUR);
     const [load] = C.orderLoads(town, {
-      seller: camp.id, buyer: 'world', from: camp.business.id, to: gateway.id, good: 'furniture', quality: camp.quality,
-      units: 10, price: C.exportPrice(town, 'furniture', camp.quality),
+      seller: exporter.id, buyer: 'world', from: exporter.business.id, to: gateway.id, good: 'furniture',
+      quality: exporter.quality, units: 10, price: C.exportPrice(town, 'furniture', exporter.quality),
     });
     orderedAt.set(load.id, C.clockMinute(town));
     for (let step = 0; step < 60; step++) {
@@ -160,16 +161,21 @@ function runWithTraffic(town, hours) {
           orderedAt.delete(id);
         }
       }
-      const held = C.causesOf(town, camp.business).find(found => found.cause === 'heldUp');
-      if (held && held.numbers.loads > mostHeld) {
-        mostHeld = held.numbers.loads;
+      // the cause counts every load held up to or from the workshop (its timber in is held in the same jam); what
+      // matters here is its exports among them
+      const held = C.causesOf(town, exporter.business).find(found => found.cause === 'heldUp');
+      const heldExports = held ? held.numbers.loadIds.filter(id => town.loads[id] && town.loads[id].buyer === 'world') : [];
+      if (heldExports.length > mostHeld) {
+        mostHeld = heldExports.length;
         heldText = C.causeText(held);
-        heldRoute = heldTruckWay(town, held.numbers.loadIds[0]);
+        heldRoute = heldTruckWay(town, heldExports[0]);
       }
     }
   }
   const average = took.length ? took.reduce((sum, minutes) => sum + minutes, 0) / took.length : Infinity;
-  return { averageMinutes: average, mostHeld, landed: took.length, sent: hours, heldText, heldRoute };
+  // a truck that couldn't get there sends its load back (it would also leave orderedAt): none may
+  const failed = C.trafficOf(town).today.failed - failedBefore;
+  return { averageMinutes: average, mostHeld, landed: took.length, sent: hours, heldText, heldRoute, failed };
 }
 
 /**
@@ -218,10 +224,11 @@ function checkNarrowingTheRoadOut() {
     `street minutes on average; at most ${result.mostHeld} held up at once`;
   console.log(`road out as an avenue: ${describe(wide)}; narrowed to a street with a stop sign: ${describe(narrow)} ` +
     `("${narrow.heldText}"); upgraded again: ${describe(upgraded)}`);
+  check(wide.failed + narrow.failed + upgraded.failed === 0, 'no load should be sent back: each one landed');
   check(wide.mostHeld === 0, 'as an avenue, no export should be held up');
   check(narrow.mostHeld > 0, 'narrowed with a stop sign, export loads should be held up');
   check(narrow.averageMinutes > 2 * wide.averageMinutes, `narrowed, exports should take much longer to reach the road out (${narrow.averageMinutes.toFixed(0)} against ${wide.averageMinutes.toFixed(0)} minutes)`);
-  check(Boolean(narrow.heldText) && /Deliveries held up: .* furniture still on the way to the road out/.test(narrow.heldText), `the workshop's card should say why (${narrow.heldText})`);
+  check(Boolean(narrow.heldText) && /^Deliveries held up: .* still on the way/.test(narrow.heldText), `the workshop's card should say why (${narrow.heldText})`);
   check(narrow.heldRoute.includes(`${SIDE_X},${ROAD_OUT_Y}`), 'its held truck should be on its way through the junction with the stop sign (where Show me frames)');
   check(upgraded.averageMinutes < narrow.averageMinutes / 2, `upgraded again, exports should get through quickly (${upgraded.averageMinutes.toFixed(0)} minutes)`);
 }

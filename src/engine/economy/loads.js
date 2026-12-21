@@ -21,6 +21,7 @@ import { pay, sell, ship, trade } from '../core/ledger.js';
 import { addUnits } from './inventory.js';
 import { payLocalHaulage } from './market.js';
 import { noteStockValue } from './production.js';
+import { freeFlowMinutes } from './travel.js';
 
 /**
  * A load on the way.
@@ -38,7 +39,33 @@ import { noteStockValue } from './production.js';
  * @property {number} spaces - truck spaces it takes
  * @property {number} orderedAt - the round it was ordered in
  * @property {number} orderedMinute - the street minute it was ordered at (for how long it has been on the way)
+ * @property {number} clearMinutes - how long its truck takes on a clear road (the free-flow drive), for how late it is
  */
+
+/**
+ * How long a truck takes between two places on a clear road: the free-flow drive (0 if there is no way: the load will
+ * go back).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} from - where it leaves
+ * @param {string} to - where it goes
+ * @returns {number} street minutes
+ */
+function clearRoadMinutes(town, from, to) {
+  const minutes = freeFlowMinutes(town, 'drive', from, to);
+  return Number.isFinite(minutes) ? minutes : 0;
+}
+
+/**
+ * How much longer a load has been on the way than its truck would take on a clear road.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Load} load - the load
+ * @returns {number} street minutes (negative while it is still within its clear-road time)
+ */
+export function minutesLate(town, load) {
+  return clockMinute(town) - load.orderedMinute - (load.clearMinutes || 0);
+}
 
 /**
  * The street clock's minute now (the start of the current round's stretch when the streets haven't run).
@@ -184,7 +211,7 @@ export function orderLoads(town, order) {
     const load = {
       id: 'L' + town.nextLoad, seller: order.seller, buyer: order.buyer, from: order.from, to: order.to,
       good: order.good, quality: order.quality, units, price: order.price, spaces: units * space,
-      orderedAt: town.round, orderedMinute: clockMinute(town),
+      orderedAt: town.round, orderedMinute: clockMinute(town), clearMinutes: clearRoadMinutes(town, order.from, order.to),
     };
     town.nextLoad++;
     loads[load.id] = load;
@@ -253,11 +280,22 @@ export function landLoad(town, loadId) {
     return false;
   }
   closeLoad(town, load);
-  const payerLine = town.byId[load.buyer === 'world' ? load.seller : load.buyer];
+  // who pays the load's local haulage: its buyer, or the exporter; one that has closed, by its owner
+  let haulagePayer = load.buyer === 'world' ? load.seller : load.buyer;
   if (load.buyer === 'world') {
-    // an export: the outside world pays the exporter as the goods reach the road out
-    sell(town, payerLine, 'world', load.good, load.units, load.price, load.quality);
-    payerLine.exportT = (payerLine.exportT || 0) + load.units;
+    // an export: the outside world pays the exporter as the goods reach the road out (an exporter that has closed: its
+    // owner)
+    const exporter = town.byId[load.seller];
+    if (isOpenLine(exporter)) {
+      sell(town, exporter, 'world', load.good, load.units, load.price, load.quality);
+      exporter.exportT = (exporter.exportT || 0) + load.units;
+    } else {
+      haulagePayer = ownerOf(exporter);
+      if (haulagePayer !== 'world') {
+        pay(town, 'world', haulagePayer, load.units * load.price, load.good);
+      }
+      ship(town, load.seller, 'world', load.good, load.units, load.quality);
+    }
   } else {
     const buyer = town.byId[load.buyer];
     const seller = town.byId[load.seller];
@@ -267,8 +305,7 @@ export function landLoad(town, loadId) {
       sell(town, seller, buyer.id, load.good, load.units, load.price, load.quality);
     } else {
       // a seller that has closed is paid to its owner
-      const owner = seller && seller.business && seller.business.owner ? seller.business.owner : 'world';
-      pay(town, buyer.id, owner, load.units * load.price, load.good);
+      pay(town, buyer.id, ownerOf(seller), load.units * load.price, load.good);
       ship(town, load.seller, buyer.id, load.good, load.units, load.quality);
     }
     addUnits(buyer.inputStock, load.good, load.quality, load.units);
@@ -278,10 +315,24 @@ export function landLoad(town, loadId) {
     buyer.inputPrices[load.good + '|' + (load.quality || '')] = load.price;
     noteStockValue(buyer, load.units * load.price);
   }
-  if (payerLine) {
-    payLocalHaulage(town, payerLine.id, load.spaces);
+  if (haulagePayer !== 'world') {
+    payLocalHaulage(town, haulagePayer, load.spaces);
   }
   return true;
+}
+
+/**
+ * Who stands for a production line that has closed: its business's owner (a household, the town fund), or the outside
+ * world if it has none.
+ *
+ * @param {object|undefined} line - the line
+ * @returns {string} an id
+ */
+function ownerOf(line) {
+  if (line && line.business && line.business.owner) {
+    return line.business.owner;
+  }
+  return 'world';
 }
 
 /**

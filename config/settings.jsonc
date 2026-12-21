@@ -212,8 +212,8 @@
   //   amberShareFrom      see okShare
   //   slowBelow           "staff slow" when a line's staff work at under this speed (staff.speedAt…: their happiness)
   //   lateLostShareAbove  "staff late" when getting to work late cost a line more than this share of its staff's hours
-  //   heldUpMinutes       "deliveries held up" when a load to a business (or its export) has been on the way longer than
-  //                       this many street minutes (stage 5; a truck across Riverside on a clear road takes about 15)
+  //   heldUpMinutes       "deliveries held up" when a load to a business (or its export) has been on the way this many
+  //                       street minutes longer than its truck takes on a clear road (stage 5)
   //   fewCustomersBelow   "few customers" when a line selling in town is under this share busy (its smoothed sales ÷
   //                       what it could make), with staff and inputs fine
   //   losingDays          "losing money" once a business has lost money on its average (over pricing.averagingDays)
@@ -224,7 +224,7 @@
   //                       open this long
   "status": {
     "okShare": 0.98, "amberShareFrom": 0.5, "slowBelow": 0.9, "lateLostShareAbove": 0.05, "fewCustomersBelow": 0.33,
-    "losingDays": 2, "outOfWorkDays": 2, "vacantDays": 1, "heldUpMinutes": 45
+    "losingDays": 2, "outOfWorkDays": 2, "vacantDays": 1, "heldUpMinutes": 30
   },
 
   // HOW THE PAGE SHOWS POWER AND WATER (stage 3f; the owner: in units people feel, never percentages). A unit of power

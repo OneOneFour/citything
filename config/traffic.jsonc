@@ -124,7 +124,10 @@
 
   // the Traffic tab's figures: a vehicle within queueGapMetres of the one ahead counts as in its queue, and one under
   // crawlingSpeedFactor × junctions.stoppedSpeed counts as stopped in a queue's sentence
+  // and the traffic overlay keeps the lanes' speeds for the last speedHoursKept street hours (two days: last hour and
+  // yesterday)
   "view": {
+    "speedHoursKept": 48,
     "queueGapMetres": 8,
     "crawlingSpeedFactor": 3
   },

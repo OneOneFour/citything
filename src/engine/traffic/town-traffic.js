@@ -32,6 +32,7 @@ import { isRoadOut, placeTile, travelMinutes } from '../world/roadgraph.js';
 import { buildFromTiles, drivePlacesAtTile, walkPlaceAtTile } from './builder-tiles.js';
 import { arrivalStop, planRestOfDay, planStreetDay, streetDraw } from './demand.js';
 import { addTrip, createTraffic, replaceNetwork, step } from './sim.js';
+import { buildWalkGraph } from './walk.js';
 
 // a street day, in street minutes
 const DAY_MINUTES = 1440;
@@ -110,7 +111,7 @@ export function engineOf(town) {
   let engine = town.trafficEngine;
   if (!engine) {
     engine = createTraffic(buildFromTiles(town.map, TRAFFIC), TRAFFIC);
-    // trips fail at the end of the street day, not after a fixed time
+    // no trip is given up after a fixed time: one fails only when there is no way (owner, 21 Dec 2026)
     engine.giveUpSeconds = Infinity;
     engine.roadsVersion = town.map.roadsVersion;
     engine.places = new Map();
@@ -127,7 +128,9 @@ export function engineOf(town) {
     return engine;
   }
   if (engine.roadsVersion !== town.map.roadsVersion) {
-    replaceNetwork(engine, buildFromTiles(town.map, TRAFFIC));
+    const network = buildFromTiles(town.map, TRAFFIC);
+    placeTripsOn(town, engine, network);
+    replaceNetwork(engine, network);
     engine.roadsVersion = town.map.roadsVersion;
     engine.places = new Map();
   }
@@ -186,10 +189,24 @@ function placesOf(town, engine, placeId) {
   if (known) {
     return known;
   }
+  const places = placesOn(town, engine.network, engine.walkGraph, placeId);
+  engine.places.set(placeId, places);
+  return places;
+}
+
+/**
+ * Where on a network (and its walk graph) a trip may start or end at a place: placesOf's work, for any network.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} network - the network
+ * @param {object} walkGraph - its walk graph
+ * @param {string} placeId - a building's id, a gateway's id or OUTSIDE_PLACE
+ * @returns {{driveFrom: Array, driveTo: Array, walk: object|null}} the places
+ */
+function placesOn(town, network, walkGraph, placeId) {
   const key = placeTile(town, placeId);
   let places = { driveFrom: [], driveTo: [], walk: null };
   if (key >= 0) {
-    const network = engine.network;
     let towards = null;
     const building = town.byId[placeId];
     if (building && building.lot && !isRoadOut(town, placeId)) {
@@ -201,11 +218,45 @@ function placesOf(town, engine, placeId) {
     places = {
       driveFrom: drivePlacesAtTile(network, key, true),
       driveTo: drivePlacesAtTile(network, key, false),
-      walk: walkPlaceAtTile(network, engine.walkGraph, key, towards),
+      walk: walkPlaceAtTile(network, walkGraph, key, towards),
     };
   }
-  engine.places.set(placeId, places);
   return places;
+}
+
+/**
+ * Before a new network is swapped in: every leg under way or waiting to start is given its places on the new network,
+ * from the place ids its record keeps (a road edit can rename the lanes and pavements of a road it splits), so a leg
+ * fails only if there is no way at all.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} engine - the engine (still on its old network)
+ * @param {object} network - the new network
+ * @returns {void}
+ */
+function placeTripsOn(town, engine, network) {
+  const state = trafficOf(town);
+  const walkGraph = buildWalkGraph(network);
+  const cache = new Map();
+  const on = function (placeId) {
+    if (!cache.has(placeId)) {
+      cache.set(placeId, placesOn(town, network, walkGraph, placeId));
+    }
+    return cache.get(placeId);
+  };
+  const trips = engine.pending.concat(engine.vehicles.map(vehicle => vehicle.trip), engine.walkers.map(walker => walker.trip));
+  for (const trip of trips) {
+    const record = state.trips[trip.id];
+    if (!record) continue;
+    if (trip.mode === 'drive') {
+      trip.from = driveEnd(on(record.from).driveFrom);
+      trip.to = driveEnd(on(record.to).driveTo);
+      trip.best = null;
+    } else {
+      trip.from = on(record.from).walk || { kerb: '' };
+      trip.to = on(record.to).walk || { kerb: '' };
+    }
+  }
 }
 
 /**
@@ -316,12 +367,27 @@ function startStreetDay(town, day, now) {
   }
   state.departures = carried;
   state.today = { finished: 0, failed: 0, why: {} };
-  // everyone's day is worked out fresh, from the rows as they are now
+  // everyone's day is worked out fresh, from the rows as they are now; a newcomer who hasn't walked in yet keeps that
+  // notice, so their day still starts with the walk in from the road out
+  const arrivals = [];
+  for (const personId in town.streetInbox || {}) {
+    if (town.streetInbox[personId] === 'arrived') {
+      arrivals.push(personId);
+    }
+  }
   town.streetInbox = {};
+  for (const personId of arrivals) {
+    town.streetInbox[personId] = 'arrived';
+  }
   const dayStart = day * DAY_MINUTES;
   for (const person of people(town)) {
     const row = town.tripTable.people[person.id];
     const where = state.where[person.id];
+    if (town.streetInbox[person.id] === 'arrived') {
+      state.stops[person.id] = [];
+      state.at[person.id] = -1;
+      continue;
+    }
     if (state.going[person.id] || (row && where && where !== row.home)) {
       // still on the way, or not at home: the rest of their day is planned from where they get to
       state.stops[person.id] = [];
@@ -713,7 +779,7 @@ function collectFinished(town, nextMinute) {
 /**
  * Samples, once a street minute, how fast the traffic on each lane is going as a share of what it would go free (its
  * speed ÷ the lane's limit × its type's speedFactor), into the hour's tally. Kept on the engine (a view's cache, not
- * saved): the last 48 street hours.
+ * saved): the last view.speedHoursKept street hours (traffic.jsonc).
  *
  * @param {object} engine - the engine
  * @param {number} minute - the street minute
@@ -728,7 +794,7 @@ function sampleLaneSpeeds(engine, minute) {
   if (!tally || tally.hour !== hour) {
     tally = { hour, lanes: new Map() };
     engine.speedHours.push(tally);
-    while (engine.speedHours.length > 48) {
+    while (engine.speedHours.length > TRAFFIC.view.speedHoursKept) {
       engine.speedHours.shift();
     }
   }

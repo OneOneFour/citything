@@ -410,8 +410,8 @@ function checkTopBarFigures() {
 }
 
 /**
- * Rule (stage 5): "deliveries held up" fires from loads on the way to a business longer than status.heldUpMinutes, and
- * not otherwise, with its numbers in words; "staff late" names how many got to work late today and by how long.
+ * Rule (stage 5): "deliveries held up" fires from loads on the way to a business more than status.heldUpMinutes longer
+ * than a clear road takes, and not otherwise, with its numbers in words; "staff late" names how many got to work late today and by how long.
  *
  * @returns {void}
  */
@@ -425,10 +425,11 @@ function checkTrafficCauses() {
   town.street = { minute: town.round * C.SETTINGS.time.checkInMinutes, roundMinute: 0, fraction: 0, liveDay: Math.floor(town.round / C.checkInsPerDay()) };
   C.orderLoads(town, { seller: farm.id, buyer: line.id, from: farm.business.id, to: grocery.id, good: 'produce', quality: farm.quality, units: 30, price: 2 });
   check(!keysOf(town, grocery).includes('heldUp'), 'a load just ordered should not be held up');
-  town.street.minute += C.SETTINGS.status.heldUpMinutes + 10;
+  const load = C.loadsFor(town, grocery)[0];
+  town.street.minute += C.SETTINGS.status.heldUpMinutes + load.clearMinutes + 10;
   const held = C.causesOf(town, grocery).find(found => found.cause === 'heldUp');
   check(Boolean(held), 'a load on the way past heldUpMinutes should make "deliveries held up"');
-  const after = C.SETTINGS.status.heldUpMinutes + 10;
+  const after = Math.round(C.SETTINGS.status.heldUpMinutes + load.clearMinutes + 10);
   check(held && C.causeText(held).includes(`1 load of produce still on the way after ${after} minutes`),
     `its sentence should give the numbers: ${held && C.causeText(held)}`);
   C.landWaiting(town);

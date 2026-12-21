@@ -7,7 +7,7 @@
 // - at an unmarked crossing (the main road of a priority junction), for a gap: no car will reach it while crossing.
 // Walkers don't interact with each other. A walker's trip goes from one kerb point to another.
 
-import { cumulativeLengths, offsetLine, pointAlong } from './geometry.js';
+import { cumulativeLengths, nearestAlong, offsetLine, pointAlong } from './geometry.js';
 import { pavementOffset } from './network.js';
 import { makeHeap } from './routing.js';
 import { walkerWhyNot } from './control.js';
@@ -430,7 +430,7 @@ function stepLength(walker, edge) {
 
 /**
  * How long a trip may last before it is given up as failed: the traffic's own giveUpSeconds if set (the town sets
- * none: its trips fail at the end of the street day), otherwise traffic.jsonc lab.giveUpSeconds.
+ * none: a trip there fails only when there is no way), otherwise traffic.jsonc lab.giveUpSeconds.
  *
  * @param {object} traffic - the traffic
  * @returns {number} seconds
@@ -482,7 +482,14 @@ export function replaceWalkGraph(traffic, oldNetwork) {
     if (oldEdge) {
       start = step.forward ? oldEdge.from : oldEdge.to;
     }
-    const found = start ? findWalkBetween(graph, { kerb: start }, walker.trip.to) : null;
+    let found = start && graph.nodes.has(start) ? findWalkBetween(graph, { kerb: start }, walker.trip.to) : null;
+    if (!found) {
+      // its pavement was renamed or reshaped (a road it was on was split): from the nearest pavement, where it is
+      const near = nearestPathAt(graph, walker);
+      if (near) {
+        found = findWalkBetween(graph, near, walker.trip.to);
+      }
+    }
     const path = found ? found.path : null;
     if (!path || !path.length) {
       traffic.finished.push({ id: walker.trip.id, mode: 'walk', seconds: traffic.time - walker.trip.departAt, gotThrough: false, why: 'its pavement changed under it' });
@@ -490,12 +497,35 @@ export function replaceWalkGraph(traffic, oldNetwork) {
     }
     walker.path = path;
     walker.index = 0;
-    walker.s = 0;
+    walker.s = found.startAlong;
     walker.endAlong = found.endAlong;
     walker.crossing = false;
     kept.push(walker);
   }
   traffic.walkers = kept;
+}
+
+/**
+ * The path of a walk graph nearest a walker (within a few metres), as a place part-way along it.
+ *
+ * @param {object} graph - the walk graph
+ * @param {object} walker - the walker (its x and y)
+ * @returns {{edge: string, distance: number}|null} the place, or null if no path is near
+ */
+function nearestPathAt(graph, walker) {
+  let best = null;
+  for (const edge of graph.edges.values()) {
+    if (edge.kind !== 'pavement') continue;
+    const found = nearestAlong(edge.points, edge.lengths, walker);
+    if (found.distance > 5) continue;
+    if (!best || found.distance < best.away) {
+      best = { edge: edge.id, distance: found.along, away: found.distance };
+    }
+  }
+  if (!best) {
+    return null;
+  }
+  return { edge: best.edge, distance: best.distance };
 }
 
 /**

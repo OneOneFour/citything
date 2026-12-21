@@ -98,7 +98,7 @@ export function wholeUnitsIn(work) {
 
 /**
  * What a line can make this round before its inputs are counted: its staff's work × its input quality factor ÷ the
- * recipe's worker-rounds a unit (+ for a storable good the part of a unit carried over from last round), at most its at most its
+ * recipe's worker-rounds a unit (+ for a storable good the part of a unit carried over from last round), at most its
  * output cap. Sets speed, lateShare (the share of its staff's hours lost to lateness in the flows since its last review), qualityF (from what it holds,
  * if anything), eff, staffCap, capWork, capT and limitBy.
  *

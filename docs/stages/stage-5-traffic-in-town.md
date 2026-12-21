@@ -7,6 +7,12 @@
 - **Branch** from the latest accepted stage, not `game-first`. **Read first** now lists the hand-offs of stages 3e–3i.
 - **The page's words** follow the owner's rules (below).
 
+**Changed on 21 Dec 2026** (owner, while the stage was built; these replace the lines below that say otherwise):
+- **Nothing vanishes at midnight.** A trip under way when a new street day starts carries on; a trip fails only when there is no way at all (no route, or its road taken up under it). "Trips that give up … at the end of the street day" below no longer holds.
+- **Goods arrive with the truck.** An order becomes loads that ride trucks; the goods, and their payment, change hands when the truck arrives (`economy/loads.js`). There is no "share of deliveries that got through", and nothing "arrives short": a jam delays goods and cash. "Deliveries held up" reads the loads on the way more than `status.heldUpMinutes` longer than a clear road takes. The "Done when" line about exports is met as "exports are held up (they arrive late) and the cause says why", not as a smaller volume.
+- **No car ownership:** a household's drive preference (see the owner's answers at the end).
+- **Every tuning number in the traffic code is in config.**
+
 **Changed on 20 Dec 2026** (owner, after stage 4): **the Traffic lab tab becomes a viewer of the town's own traffic and nothing else.** It loses every prototype case: the test networks, the network and demand pickers, made-up demand, Restart and Run an hour. It shows the live town's lanes, junctions, vehicles and walkers (the same engine state the map draws, never a copy with its own clock), with the stage 4 detail panel: click a vehicle for its reason, click a junction for its movements and conflicts. See "The traffic viewer" below and task 7.
 
 Read first:

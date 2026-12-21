@@ -27,6 +27,7 @@ import { findBestRoute } from './routing.js';
 import { advance, decide, decisionDistance, makeVehicle } from './vehicle.js';
 import { buildWalkGraph, crosswalkUse, giveUpSeconds, replaceWalkGraph, startWalk, stepWalkers } from './walk.js';
 import { stoppingDistance } from './carfollow.js';
+import { nearestAlong, pointAlong } from './geometry.js';
 
 /**
  * A traffic simulation on a network, with no one in it yet.
@@ -771,8 +772,17 @@ export function replaceNetwork(traffic, network) {
   useNetwork(traffic, network);
   const kept = [];
   for (const vehicle of traffic.vehicles) {
-    const laneId = vehicle.route[vehicle.index];
-    const lane = network.lanes.get(laneId);
+    let laneId = vehicle.route[vehicle.index];
+    let lane = network.lanes.get(laneId);
+    if (!lane) {
+      // its lane was renamed or reshaped (a road it was on was split): the nearest lane going its way, where it is
+      const found = nearestLaneAt(network, oldNetwork, vehicle);
+      if (found) {
+        laneId = found.lane.id;
+        lane = found.lane;
+        vehicle.s = found.distance;
+      }
+    }
     let route = null;
     if (lane) {
       const here = [{ lane: laneId, distance: Math.min(vehicle.s, lane.length) }];
@@ -794,6 +804,35 @@ export function replaceNetwork(traffic, network) {
   }
   traffic.vehicles = kept;
   replaceWalkGraph(traffic, oldNetwork);
+}
+
+/**
+ * The lane of a new network nearest a vehicle on the old one, going its way (within a lane's width and a half), and
+ * how far along it the vehicle is: for re-placing a vehicle whose lane was renamed by a road edit.
+ *
+ * @param {object} network - the new network
+ * @param {object} oldNetwork - the network it was on
+ * @param {object} vehicle - the vehicle
+ * @returns {{lane: object, distance: number}|null} the lane and distance, or null if none is near enough
+ */
+function nearestLaneAt(network, oldNetwork, vehicle) {
+  const oldLane = oldNetwork.lanes.get(vehicle.route[vehicle.index]);
+  if (!oldLane) {
+    return null;
+  }
+  const here = pointAlong(oldLane.points, oldLane.lengths, vehicle.s);
+  let best = null;
+  for (const lane of network.lanes.values()) {
+    if (lane.kind !== 'link') continue;
+    const found = nearestAlong(lane.points, lane.lengths, here);
+    if (found.distance > network.config.laneWidth * 1.5) continue;
+    const heading = pointAlong(lane.points, lane.lengths, found.along);
+    if (heading.dx * here.dx + heading.dy * here.dy < 0.5) continue;
+    if (!best || found.distance < best.away) {
+      best = { lane, distance: found.along, away: found.distance };
+    }
+  }
+  return best;
 }
 
 /**

@@ -188,7 +188,32 @@ function checkFreight() {
   check((exporter.exportT || 0) > sentBefore && exporter.business.cash > exportCash, 'and paid when it gets there');
 }
 
+/**
+ * Rule (freight): money is conserved while loads land on the streets, even when the exporter is demolished while its
+ * goods are on the way (they are paid to its owner).
+ *
+ * @returns {void}
+ */
+function checkMoneyOnTheStreets() {
+  const town = C.createTown(5, 'riverside');
+  C.advanceStreet(town, C.MINUTES_PER_DAY);
+  const line = C.productionLines(town).find(each => C.productOf(each) === 'furniture' && each.business.open);
+  const [load] = C.orderLoads(town, {
+    seller: line.id, buyer: 'world', from: line.business.id, to: town.gateways[0].id, good: 'furniture',
+    quality: line.quality, units: 10, price: C.exportPrice(town, 'furniture', line.quality),
+  });
+  C.demolishBusiness(town, line.business, 'bulldozed for a test');
+  let worst = 0;
+  for (let minute = 0; minute < C.MINUTES_PER_DAY; minute++) {
+    C.advanceStreet(town, 1);
+    worst = Math.max(worst, Math.abs(town.conservationError || 0));
+  }
+  check(!town.loads[load.id], 'the demolished exporter\'s load should still land');
+  check(worst < 1e-6, `money should be conserved on the streets as loads land (worst error ${worst})`);
+}
+
 checkChoosing();
+checkMoneyOnTheStreets();
 checkContentment();
 checkLateness();
 checkFreight();
