@@ -51,8 +51,8 @@
 import {
   BUSINESS_TYPES, CIVIC_TYPES, ROAD_KINDS, SETTINGS, TRAFFIC, ZONE_LABELS, addPipeProblem, addPylonProblem, buildingAt,
   buildingsDezonedBy, buyBackOf, checkDraft, commitDraft, estimateDraft, estimateItem, findLot, gridMap, hasPipe,
-  hasPylon, junctionControlAt, lotProblem, needsZone, newDraft, partnerOf, roadGraphOf, roadKindAt, roadKindCounts,
-  roadTypeAt, roadUpkeepPerDay, tileAt, tileKey, townWaterPrice, townWaterPriceMode, townWaterWorks, transformerTier,
+  hasPylon, junctionControlAt, lotProblem, needsZone, newDraft, partnerOf, roadGraphOf, roadKindAt,
+  roadTypeAt, tileAt, tileKey, townWaterPrice, townWaterPriceMode, townWaterWorks, transformerTier,
   transformers, waterNetworkMap, zoneAt,
 } from '../engine/index.js';
 import { app } from './state.js';
@@ -2511,36 +2511,6 @@ function draftedCountsText(kind) {
 }
 
 /**
- * The town's road upkeep a day at each tile's type and each junction control's upkeep (engine roadUpkeepPerDay), over
- * what the same tiles would cost as plain streets: the part of the upkeep the bill's own figure (every road tile at a
- * street's rate) leaves out. Worked out on the town's map now and on the map the draft would leave.
- *
- * @returns {{before: number, after: number}} $ a day, now and after the draft
- */
-function roadTypeUpkeepExtra() {
-  const before = typedUpkeepExtra(app.town.map);
-  if (!draftHas(['roadType', 'junctionControl', 'removeRoad'])) {
-    return { before, after: before };
-  }
-  return { before, after: typedUpkeepExtra(checkDraft(app.town, build.draft).view.map) };
-}
-
-/**
- * A map's road upkeep a day by type and control, less the same tiles at a street's rate.
- *
- * @param {TownMap} map - a map (the town's or a draft's)
- * @returns {number} $ a day
- */
-function typedUpkeepExtra(map) {
-  const counts = roadKindCounts(map);
-  let tiles = 0;
-  for (const type in counts.tiles) {
-    tiles += counts.tiles[type];
-  }
-  return roadUpkeepPerDay(counts) - roadUpkeepPerDay(tiles);
-}
-
-/**
  * A count in words as an ordinal: "1st", "2nd", "3rd", "4th", "11th", "22nd".
  *
  * @param {number} count - a whole number from 1
@@ -2845,7 +2815,7 @@ function renderBuildPanel() {
       html += `<p class="status" style="--tone:var(--good)">${build.lastBuilt}</p>`;
     }
     html += '<p class="facts">Nothing drafted yet. Choose a tool from the bar at the bottom of the map, then click or drag on the map.</p>';
-    html += `<p class="facts">Town fund: <b>${money(bill.fundNow)}</b> · ${upkeepLabel().toLowerCase()} <b>${dailyText(bill.upkeepBefore + roadTypeUpkeepExtra().before)} a day</b></p>`;
+    html += `<p class="facts">Town fund: <b>${money(bill.fundNow)}</b> · ${upkeepLabel().toLowerCase()} <b>${dailyText(bill.upkeepBefore)} a day</b></p>`;
     setHtml(element('#build-bill'), html);
     return;
   }
@@ -2860,8 +2830,7 @@ function renderBuildPanel() {
   html += townWaterBillHtml();
   html += pylonsHtml();
   html += pipesHtml();
-  const typedExtra = roadTypeUpkeepExtra();
-  html += `<p class="facts" data-bill-upkeep>${upkeepLabel()}: <b>${dailyText(bill.upkeepBefore + typedExtra.before)} a day</b> now → <b>${dailyText(bill.upkeepAfter + typedExtra.after)} a day</b> after</p>`;
+  html += `<p class="facts" data-bill-upkeep>${upkeepLabel()}: <b>${dailyText(bill.upkeepBefore)} a day</b> now → <b>${dailyText(bill.upkeepAfter)} a day</b> after</p>`;
   let fundAfterClass = '';
   if (bill.fundAfter < 0) {
     fundAfterClass = ' class="bad"';

@@ -150,6 +150,10 @@ function checkBuildMode() {
   const tile = link.tiles[2];
   const oneWay = C.estimateDraft(town, { items: [{ kind: 'roadType', x: C.keyX(tile), y: C.keyY(tile), type: 'oneWay', dir: 'E' }] });
   check(oneWay.total === C.SETTINGS.treasury.roadTypes.oneWay.buildPerTile, 'a one-way tile should be billed one tile');
+  // the bill's upkeep now and after counts each tile at its type
+  const lights = C.estimateDraft(town, { items: [{ kind: 'junctionControl', x: crossing.x, y: crossing.y, control: 'allWayStop' }] });
+  const change = C.SETTINGS.treasury.junctionControls.allWayStop.upkeepPerDay - prices.upkeepPerDay;
+  check(Math.abs((lights.upkeepAfter - lights.upkeepBefore) - change) < 1e-9, 'the bill\'s upkeep after should count the control at its own upkeep');
 }
 
 checkAvenue();

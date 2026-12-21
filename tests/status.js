@@ -428,7 +428,9 @@ function checkTrafficCauses() {
   town.street.minute += C.SETTINGS.status.heldUpMinutes + 10;
   const held = C.causesOf(town, grocery).find(found => found.cause === 'heldUp');
   check(Boolean(held), 'a load on the way past heldUpMinutes should make "deliveries held up"');
-  check(held && /1 load of produce still on the way after 2 h 10 min/.test(C.causeText(held)), `its sentence should give the numbers: ${held && C.causeText(held)}`);
+  const after = C.SETTINGS.status.heldUpMinutes + 10;
+  check(held && C.causeText(held).includes(`1 load of produce still on the way after ${after} minutes`),
+    `its sentence should give the numbers: ${held && C.causeText(held)}`);
   C.landWaiting(town);
   check(!keysOf(town, grocery).includes('heldUp'), 'once the load lands, it should clear');
   // staff late, from today's arrivals

@@ -20,15 +20,14 @@ import { decide, log, residentsOf, staffOf } from './core/queries.js';
 import { demolishBusiness } from './economy/business.js';
 import { demolishHome } from './economy/homes.js';
 import { rehouseOrLeave } from './economy/households.js';
-import { TOWN_FUND_ID, buildingValue, townFund } from './economy/treasury.js';
+import { TOWN_FUND_ID, buildingValue, roadUpkeepPerDay, townFund } from './economy/treasury.js';
 import { DRAFT_KINDS, applyRoadItem, buildingsDezonedBy, checkDraft, zoneTilesChanged } from './world/draft.js';
 import { ZONES } from './world/zones.js';
 import { addTransformer, checkGridSupply, removeTransformer, transformerTier, transformers } from './economy/grid.js';
 import { addTownWater, isTownOwned } from './economy/town-water.js';
-import { countRoadTiles } from './world/space.js';
 import { countPylons } from './world/coverage.js';
 import { countPipes } from './world/water-networks.js';
-import { ROAD_KINDS, junctionControlAt, roadTypeAt } from './world/road-kinds.js';
+import { ROAD_KINDS, junctionControlAt, roadKindCounts, roadTypeAt } from './world/road-kinds.js';
 
 /**
  * What one draft item costs now and what it changes the town's upkeep by, at this stage's fixed prices.
@@ -247,12 +246,12 @@ export function estimateDraft(town, draft) {
     total += price.cost;
   });
 
-  const upkeepRate = SETTINGS.treasury.roadUpkeepPerTilePerDay;
+  // road upkeep at each tile's type and each junction control's upkeep (stage 5), pylons and pipes
   const pylonRate = SETTINGS.grid.pylonUpkeepPerDay;
   const pipeRate = SETTINGS.water.pipeUpkeepPerDay;
-  const upkeepBefore = countRoadTiles(town.map) * upkeepRate + countPylons(town.map) * pylonRate +
+  const upkeepBefore = roadUpkeepPerDay(roadKindCounts(town.map)) + countPylons(town.map) * pylonRate +
     countPipes(town.map) * pipeRate;
-  const upkeepAfter = countRoadTiles(checked.view.map) * upkeepRate + countPylons(checked.view.map) * pylonRate +
+  const upkeepAfter = roadUpkeepPerDay(roadKindCounts(checked.view.map)) + countPylons(checked.view.map) * pylonRate +
     countPipes(checked.view.map) * pipeRate;
   const fundNow = townFund(town).cash;
 
