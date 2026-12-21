@@ -7,6 +7,7 @@ import { BUSINESS_TYPES, CIVIC_TYPES, HOME_TYPES } from '../core/config.js';
 import { businesses, cachedQuery, residences } from '../core/queries.js';
 import { addWireLayer, addZoneLayer, paintZone, takeUpWire, wholeLotInZone, wireLot, zoneCode } from './zones.js';
 import { addClaimLayer, claimAt, releaseClaim, releaseClaimTile } from './claims.js';
+import { clearRoadKind, roadKindAt, setJunctionControl } from './road-kinds.js';
 
 /**
  * The town's map, made by createMap() from the town's "map" in town.jsonc.
@@ -291,7 +292,11 @@ export function removeRoad(town, x, y) {
     throw new Error(`Can't remove the road at [${x}, ${y}]: ${problem}`);
   }
   town.map.tiles[y * town.map.width + x] = TILES.land;
-  roadsChanged(town.map, [{ x, y }]);
+  // its road type (a wide road's other tile goes back to a street) and any junction control go with it (stage 5)
+  const hadKind = Boolean(roadKindAt(town.map, x, y));
+  clearRoadKind(town.map, x, y);
+  setJunctionControl(town.map, x, y, null);
+  roadsChanged(town.map, hadKind ? null : [{ x, y }]);
 }
 
 /**

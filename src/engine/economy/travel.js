@@ -117,7 +117,8 @@ export function householdFreeFlowMinutes(town, household, fromId, toId) {
 }
 
 /**
- * Whether goods or people can get from one place to another at all (the free-flow estimate finds a route).
+ * Whether goods or people can get from one place to another at all: the free-flow estimate finds a way on foot or by
+ * road (a highway has no pavements, a one-way street goes one way).
  *
  * @param {Town} town - the simulation state
  * @param {string} fromId - where from: an agent's or place's id
@@ -125,7 +126,8 @@ export function householdFreeFlowMinutes(town, household, fromId, toId) {
  * @returns {boolean} true if there is a route
  */
 export function isReachable(town, fromId, toId) {
-  return Number.isFinite(freeFlowMinutes(town, 'walk', fromId, toId));
+  return Number.isFinite(freeFlowMinutes(town, 'walk', fromId, toId)) ||
+    Number.isFinite(freeFlowMinutes(town, 'drive', fromId, toId));
 }
 
 /**

@@ -22,7 +22,12 @@
 //   noStaff         nobody employed (a transformer: none of its operators)
 //   staffLimit      labour limits a line's output and one of its jobs has been open over status.vacantDays
 //   staffSlow       a line's staff work at under status.slowBelow speed (their happiness)
-//   staffLate       long commutes cost a line more than status.lateLostShareAbove of its staff's work
+//   staffLate       its staff got to work late (stage 5: by real commutes on the streets), costing a line more than
+//                   status.lateLostShareAbove of its staff's hours; the numbers say how many were late today and by how
+//                   long
+//   heldUp          deliveries held up (stage 5): loads to it, or its exports to the road out, still on the way after
+//                   status.heldUpMinutes (economy/loads.js); the numbers name the loads, so the page can show where
+//                   their trucks are waiting
 //   inputsShort     a line's inputs held it to less than its staff could make and it planned (line.inputShort); since
 //                   stage 3j the numbers say how many units of the input it couldn't afford, if its cash ran out
 //   fewCustomers    a line selling in town is under status.fewCustomersBelow busy, with staff, inputs, power and water
@@ -37,7 +42,7 @@
 // amber ("warn"); selling out is "opportunity".
 
 import { GOODS, SETTINGS, isExporter, productOf } from './core/config.js';
-import { isOwner, residentsOf, staffCount } from './core/queries.js';
+import { isOwner, residentsOf, staffCount, staffOf } from './core/queries.js';
 import { checkInsInDays, checkInsPerDay } from './core/time.js';
 import { TOWN_FUND_ID, averagingCheckIns } from './core/ledger.js';
 import { isCutOff } from './world/roadgraph.js';
@@ -46,6 +51,8 @@ import {
 } from './economy/grid.js';
 import { moneyToDrawOn, overchargeText, overcharging } from './economy/business.js';
 import { scarcestInput } from './economy/production.js';
+import { clockMinute, loadsFor } from './economy/loads.js';
+import { lateToday } from './economy/travel.js';
 
 /** Each cause's severity and its short label (for the map's key and the card's pill), in priority order. */
 export const CAUSES = {
@@ -58,6 +65,7 @@ export const CAUSES = {
   staffLimit: { severity: 'warn', label: 'staff are the limit' },
   staffSlow: { severity: 'warn', label: 'staff slow' },
   staffLate: { severity: 'warn', label: 'staff late' },
+  heldUp: { severity: 'warn', label: 'deliveries held up' },
   inputsShort: { severity: 'block', label: 'short of inputs' },
   fewCustomers: { severity: 'warn', label: 'few customers' },
   overcharging: { severity: 'warn', label: 'overcharging' },
@@ -428,6 +436,7 @@ function businessCauses(town, business) {
   for (const line of business.lines) {
     lineCauses(town, business, line, reviewedADay, found);
   }
+  heldUpCause(town, business, found);
   // a public utility (the town water works) never shows as losing money: the town fund pays its costs (stage 3j)
   const publicUtility = business.owner === TOWN_FUND_ID;
   if (!publicUtility && (business.days || 0) >= checkInsInDays(SETTINGS.status.losingDays) &&
@@ -499,6 +508,29 @@ function onePerCause(entries) {
 }
 
 /**
+ * "Deliveries held up" (stage 5): the loads to a business, or its exports, still on the way after status.heldUpMinutes
+ * (economy/loads.js). The numbers count them, give the oldest's age and its good, and list their ids (the page finds
+ * their trucks, and the junction they wait at, for Show me).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Business} business - the business
+ * @param {Array<object>} found - the causes so far (added to)
+ * @returns {void}
+ */
+function heldUpCause(town, business, found) {
+  const now = clockMinute(town);
+  const late = loadsFor(town, business).filter(load => now - load.orderedMinute > SETTINGS.status.heldUpMinutes);
+  if (!late.length) {
+    return;
+  }
+  const oldest = late[0];
+  found.push(entry('heldUp', {
+    loads: late.length, oldestMinutes: now - oldest.orderedMinute, good: oldest.good, outgoing: oldest.buyer === 'world',
+    loadIds: late.map(load => load.id),
+  }));
+}
+
+/**
  * The causes one production line adds to its business's: staff the limit, slow or late, short of inputs, few
  * customers, overcharging, selling out.
  *
@@ -521,7 +553,17 @@ function lineCauses(town, business, line, reviewedADay, found) {
     found.push(entry('staffSlow', { line: label, speed: line.speed }));
   }
   if (staff && (line.lateShare || 0) > status.lateLostShareAbove) {
-    found.push(entry('staffLate', { line: label, lost: line.lateShare }));
+    // who got in late today, and by how long
+    let late = 0;
+    let minutes = 0;
+    for (const person of staffOf(town, line)) {
+      const lateBy = lateToday(town, person, line);
+      if (lateBy !== null && lateBy >= 1) {
+        late++;
+        minutes += lateBy;
+      }
+    }
+    found.push(entry('staffLate', { line: label, lost: line.lateShare, late, staff, averageMinutes: late ? minutes / late : 0 }));
   }
   if (staff && line.inputShort) {
     const good = scarcestInput(line);
@@ -578,6 +620,24 @@ function counted(count, one, many) {
     return `1 ${one}`;
   }
   return `${count} ${many}`;
+}
+
+/**
+ * Street minutes, as a few words: "40 minutes", "2 h 15 min", "9 hours".
+ *
+ * @param {number} minutes - minutes
+ * @returns {string} the text
+ */
+function minutesInWords(minutes) {
+  if (minutes < 60) {
+    return counted(Math.round(minutes), 'minute', 'minutes');
+  }
+  const hours = Math.floor(minutes / 60);
+  const rest = Math.round(minutes - hours * 60);
+  if (rest === 0 || hours >= 6) {
+    return hoursInWords(minutes / 60);
+  }
+  return `${hours} h ${rest} min`;
 }
 
 /**
@@ -665,7 +725,17 @@ export function causeText(found) {
     return `Staff slow: working at ${percentOf(numbers.speed)} speed, because they aren’t happy`;
   }
   if (found.cause === 'staffLate') {
-    return `Staff late: long commutes cost ${percentOf(numbers.lost)} of their work`;
+    if (numbers.late > 0) {
+      return `Staff late: ${numbers.late} of ${numbers.staff} got to work late today (${Math.round(numbers.averageMinutes)} ` +
+        `minutes on average), costing ${percentOf(numbers.lost)} of their hours`;
+    }
+    return `Staff late: getting to work late cost ${percentOf(numbers.lost)} of their hours`;
+  }
+  if (found.cause === 'heldUp') {
+    const what = GOODS[numbers.good] ? GOODS[numbers.good].label.toLowerCase() : 'goods';
+    const where = numbers.outgoing ? ' to the road out' : '';
+    return `Deliveries held up: ${counted(numbers.loads, 'load', 'loads')} of ${what} still on the way${where} after ` +
+      `${minutesInWords(numbers.oldestMinutes)}`;
   }
   if (found.cause === 'inputsShort') {
     if (numbers.good && numbers.unaffordable > 0) {

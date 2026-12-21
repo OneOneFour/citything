@@ -58,6 +58,7 @@ export * from './world/claims.js';
 export * from './world/zones.js';
 export * from './world/draft.js';
 export * from './world/roadgraph.js';
+export * from './world/road-kinds.js';
 
 export * from './status.js';
 
@@ -67,6 +68,7 @@ export * from './economy/loads.js';
 export * from './traffic/town-traffic.js';
 export * from './traffic/positions.js';
 export { findWalkBetween } from './traffic/walk.js';
+export { buildFromTiles } from './traffic/builder-tiles.js';
 
 export * from './town.js';
 export * from './round.js';

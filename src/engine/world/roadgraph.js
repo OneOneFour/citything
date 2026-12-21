@@ -21,9 +21,13 @@
 
 import { SETTINGS, TRAFFIC } from '../core/config.js';
 import { TILES, isOnMap, tileCodeAt } from './space.js';
+import { DIRECTIONS, isPartnerTile, kindName, leadOf, roadKindAt } from './road-kinds.js';
 
 // the place id of the road out: where the road leaves the map for the outside world (every gateway, for now)
 export const OUTSIDE_PLACE = 'outside';
+
+// how plain each kind of road is, for where one kind meets another (isJunctionShape)
+const KIND_RANK = { street: 0, oneWay: 1, avenue: 2, highway: 3 };
 
 // the four neighbouring tiles, in the order links are traced: up, right, down, left
 const NEIGHBOURS = [
@@ -90,13 +94,55 @@ export function isRoad(map, x, y) {
  * @returns {number} from 0 to 4
  */
 function roadNeighbourCount(map, x, y) {
-  let count = 0;
+  return roadSteps(map, x, y).length;
+}
+
+/**
+ * Whether a road tile is part of the road graph: road, and not the partner tile of a two-tile road (road-kinds.js),
+ * which the graph steps over.
+ *
+ * @param {TownMap} map - the town's map
+ * @param {number} x - the tile's column
+ * @param {number} y - the tile's row
+ * @returns {boolean} true for a graph tile
+ */
+export function isGraphRoad(map, x, y) {
+  return isRoad(map, x, y) && !isPartnerTile(map, x, y);
+}
+
+/**
+ * The graph tiles a road tile leads to, one in each direction that has road (in the order up, right, down, left).
+ * Stepping onto the partner tile of a two-tile road goes on to its lead (a street meeting an avenue from the partner's
+ * side joins the avenue); a lead's own partner is stepped over to the tile beyond it.
+ *
+ * @param {TownMap} map - the town's map
+ * @param {number} x - the tile's column
+ * @param {number} y - the tile's row
+ * @returns {Array<{x: number, y: number}>} the neighbouring graph tiles
+ */
+export function roadSteps(map, x, y) {
+  const steps = [];
   for (const neighbour of NEIGHBOURS) {
-    if (isRoad(map, x + neighbour.x, y + neighbour.y)) {
-      count++;
+    const nextX = x + neighbour.x;
+    const nextY = y + neighbour.y;
+    if (!isRoad(map, nextX, nextY)) continue;
+    if (!isPartnerTile(map, nextX, nextY)) {
+      steps.push({ x: nextX, y: nextY });
+      continue;
+    }
+    const lead = leadOf(map, nextX, nextY);
+    if (lead.x === x && lead.y === y) {
+      // its own partner: the road beyond it, if any
+      const beyondX = nextX + neighbour.x;
+      const beyondY = nextY + neighbour.y;
+      if (isGraphRoad(map, beyondX, beyondY)) {
+        steps.push({ x: beyondX, y: beyondY });
+      }
+    } else if (isGraphRoad(map, lead.x, lead.y)) {
+      steps.push(lead);
     }
   }
-  return count;
+  return steps;
 }
 
 /**
@@ -108,11 +154,29 @@ function roadNeighbourCount(map, x, y) {
  * @returns {boolean} true for a road tile that is a junction
  */
 function isJunctionShape(map, x, y) {
-  if (!isRoad(map, x, y)) {
+  if (!isGraphRoad(map, x, y)) {
     return false;
   }
   const onEdge = x === 0 || y === 0 || x === map.width - 1 || y === map.height - 1;
-  return onEdge || roadNeighbourCount(map, x, y) !== 2;
+  const steps = roadSteps(map, x, y);
+  if (onEdge || steps.length !== 2) {
+    return true;
+  }
+  // where one kind of road meets another (a street becoming an avenue), the plainer road's tile is a junction (street,
+  // then one-way, avenue, highway; for two of the same type, the first in reading order), so every link is one kind of
+  // road all along and even a one-tile one-way street is a link of its own
+  const here = kindName(map, x, y);
+  const rank = KIND_RANK[here.split(':')[0]];
+  const key = tileKey(x, y);
+  for (const step of steps) {
+    const there = kindName(map, step.x, step.y);
+    if (there === here) continue;
+    const thereRank = KIND_RANK[there.split(':')[0]];
+    if (rank < thereRank || (rank === thereRank && key < tileKey(step.x, step.y))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -243,12 +307,9 @@ function addJunction(graph, x, y, anchor) {
  * @returns {void}
  */
 function traceFrom(map, graph, junction) {
-  for (const neighbour of NEIGHBOURS) {
-    const x = junction.x + neighbour.x;
-    const y = junction.y + neighbour.y;
-    if (!isRoad(map, x, y)) {
-      continue;
-    }
+  for (const step of roadSteps(map, junction.x, junction.y)) {
+    const x = step.x;
+    const y = step.y;
     const firstStep = tileKey(x, y);
     if (leavesBy(junction, firstStep)) {
       continue;
@@ -303,13 +364,10 @@ function traceLink(map, graph, from, x, y) {
     // a tile on a link has exactly two road neighbours: go on to the one it didn't come from
     let nextX = null;
     let nextY = null;
-    for (const neighbour of NEIGHBOURS) {
-      const candidateX = hereX + neighbour.x;
-      const candidateY = hereY + neighbour.y;
-      if (candidateX === previousX && candidateY === previousY) continue;
-      if (!isRoad(map, candidateX, candidateY)) continue;
-      nextX = candidateX;
-      nextY = candidateY;
+    for (const step of roadSteps(map, hereX, hereY)) {
+      if (step.x === previousX && step.y === previousY) continue;
+      nextX = step.x;
+      nextY = step.y;
       break;
     }
     previousX = hereX;
@@ -317,7 +375,7 @@ function traceLink(map, graph, from, x, y) {
     hereX = nextX;
     hereY = nextY;
   }
-  addLink(graph, tiles);
+  addLink(graph, tiles, map);
 }
 
 /**
@@ -328,7 +386,7 @@ function traceLink(map, graph, from, x, y) {
  * @param {Array<number>} traced - the tile keys, junction to junction
  * @returns {Link} the link
  */
-function addLink(graph, traced) {
+function addLink(graph, traced, map) {
   let tiles = traced;
   const first = traced[0];
   const last = traced[traced.length - 1];
@@ -338,6 +396,7 @@ function addLink(graph, traced) {
   }
   const id = keyText(tiles[0]) + '>' + keyText(tiles[1]);
   const link = { id, tiles, length: tiles.length - 1, start: tiles[0], end: tiles[tiles.length - 1] };
+  describeKind(map, link);
   graph.links.set(id, link);
   graph.junctions.get(link.start).links.push({ link, atStart: true });
   graph.junctions.get(link.end).links.push({ link, atStart: false });
@@ -345,6 +404,49 @@ function addLink(graph, traced) {
     graph.onLink.set(tiles[offset], { link, offset });
   }
   return link;
+}
+
+/**
+ * Gives a link its kind of road, from its tiles (every tile between its ends is one kind: isJunctionShape): type
+ * ('street', 'oneWay', 'avenue' or 'highway'), and for a one-way street which way it may be travelled (oneWayForward:
+ * true from its start to its end, false the other way; null for two-way roads). A link of one step (two junctions
+ * side by side) is a street unless both ends are the same kind.
+ *
+ * @param {TownMap} map - the town's map (null: a street)
+ * @param {Link} link - the link
+ * @returns {void}
+ */
+function describeKind(map, link) {
+  link.type = 'street';
+  link.oneWayForward = null;
+  link.axis = null;
+  if (!map) {
+    return;
+  }
+  let at = 1;
+  if (link.tiles.length <= 2) {
+    const first = kindName(map, keyX(link.tiles[0]), keyY(link.tiles[0]));
+    const last = kindName(map, keyX(link.tiles[1]), keyY(link.tiles[1]));
+    if (first !== last) {
+      return;
+    }
+    at = 0;
+  }
+  const key = link.tiles[at];
+  const kind = roadKindAt(map, keyX(key), keyY(key));
+  if (!kind) {
+    return;
+  }
+  link.type = kind.type;
+  link.axis = kind.axis || null;
+  if (kind.type === 'oneWay') {
+    const next = link.tiles[Math.min(at + 1, link.tiles.length - 1)];
+    const before = link.tiles[Math.max(0, at === link.tiles.length - 1 ? at - 1 : at)];
+    const stepX = Math.sign(keyX(next) - keyX(before));
+    const stepY = Math.sign(keyY(next) - keyY(before));
+    const way = DIRECTIONS[kind.dir];
+    link.oneWayForward = stepX === way.x && stepY === way.y;
+  }
 }
 
 /**
@@ -370,7 +472,7 @@ function keyText(key) {
  */
 function anchorRingAt(map, graph, x, y) {
   const key = tileKey(x, y);
-  if (!isRoad(map, x, y) || graph.junctions.has(key) || graph.onLink.has(key)) {
+  if (!isGraphRoad(map, x, y) || graph.junctions.has(key) || graph.onLink.has(key)) {
     return;
   }
   // walk round the ring to find its first tile in reading order
@@ -379,24 +481,19 @@ function anchorRingAt(map, graph, x, y) {
   let previousY = y;
   let hereX = x;
   let hereY = y;
-  for (const neighbour of NEIGHBOURS) {
-    if (isRoad(map, x + neighbour.x, y + neighbour.y)) {
-      hereX = x + neighbour.x;
-      hereY = y + neighbour.y;
-      break;
-    }
+  const firstSteps = roadSteps(map, x, y);
+  if (firstSteps.length) {
+    hereX = firstSteps[0].x;
+    hereY = firstSteps[0].y;
   }
   while (tileKey(hereX, hereY) !== key) {
     firstKey = Math.min(firstKey, tileKey(hereX, hereY));
     let nextX = null;
     let nextY = null;
-    for (const neighbour of NEIGHBOURS) {
-      const candidateX = hereX + neighbour.x;
-      const candidateY = hereY + neighbour.y;
-      if (candidateX === previousX && candidateY === previousY) continue;
-      if (!isRoad(map, candidateX, candidateY)) continue;
-      nextX = candidateX;
-      nextY = candidateY;
+    for (const step of roadSteps(map, hereX, hereY)) {
+      if (step.x === previousX && step.y === previousY) continue;
+      nextX = step.x;
+      nextY = step.y;
       break;
     }
     if (nextX === null) {
@@ -443,15 +540,20 @@ function removeLink(graph, link) {
  * @returns {void}
  */
 function rebuildAround(map, graph, changed) {
-  // the changed tiles and their neighbours: the only tiles whose shape can have changed
+  // the changed tiles and their neighbours, two tiles out (a two-tile road's partner is stepped over), and their leads:
+  // the only tiles whose shape can have changed
   const touched = new Set();
   for (const tile of changed) {
-    touched.add(tileKey(tile.x, tile.y));
-    for (const neighbour of NEIGHBOURS) {
-      const x = tile.x + neighbour.x;
-      const y = tile.y + neighbour.y;
-      if (isOnMap(map, x, y)) {
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const x = tile.x + dx;
+        const y = tile.y + dy;
+        if (Math.abs(dx) + Math.abs(dy) > 2 || !isOnMap(map, x, y)) continue;
         touched.add(tileKey(x, y));
+        const lead = leadOf(map, x, y);
+        if (lead) {
+          touched.add(tileKey(lead.x, lead.y));
+        }
       }
     }
   }
@@ -597,7 +699,13 @@ export function entranceOf(town, building) {
   }
   let entrance = -1;
   if (best) {
-    entrance = tileKey(best.x, best.y);
+    // the partner tile of a two-tile road is reached by its lead
+    const lead = leadOf(map, best.x, best.y);
+    if (lead) {
+      entrance = tileKey(lead.x, lead.y);
+    } else {
+      entrance = tileKey(best.x, best.y);
+    }
   }
   graph.entrances.set(building.id, entrance);
   return entrance;
@@ -695,13 +803,14 @@ function ensureOrder(graph) {
  * @param {number} source - the starting junction's place in the order
  * @returns {{distance: Int32Array, previous: Int32Array, via: Array<Link|null>}} the tree (distance −1: unreachable)
  */
-function treeFrom(graph, source) {
-  const known = graph.trees.get(source);
+function treeFrom(graph, source, mode) {
+  const treeKey = mode + source;
+  const known = graph.trees.get(treeKey);
   if (known) {
     return known;
   }
   const count = graph.order.length;
-  const distance = new Int32Array(count).fill(-1);
+  const distance = new Float64Array(count).fill(-1);
   const previous = new Int32Array(count).fill(-1);
   const via = new Array(count).fill(null);
   const done = new Uint8Array(count);
@@ -714,9 +823,13 @@ function treeFrom(graph, source) {
     done[index] = 1;
     const junction = graph.order[index];
     for (const end of junction.links) {
+      // leaving by a link's start is travelling it forward
+      if (!canTravel(end.link, end.atStart, mode)) continue;
+      const perStep = costPerStep(end.link, mode);
+      if (!Number.isFinite(perStep)) continue;
       const otherKey = end.atStart ? end.link.end : end.link.start;
       const other = graph.orderIndex.get(otherKey);
-      const reach = distance[index] + end.link.length;
+      const reach = distance[index] + end.link.length * perStep;
       if (distance[other] === -1 || reach < distance[other]) {
         distance[other] = reach;
         previous[other] = index;
@@ -735,8 +848,43 @@ function treeFrom(graph, source) {
       if (toDrop <= 0) break;
     }
   }
-  graph.trees.set(source, tree);
+  graph.trees.set(treeKey, tree);
   return tree;
+}
+
+/**
+ * What one step along a link costs, in steps of a street at its speed (so the free-flow minutes are cost × a street
+ * tile's minutes): 1 for 'any' and for walking (Infinity where a road has no pavements: a highway); for driving, a
+ * street's speed limit ÷ the link's (an avenue at 50 km/h costs 0.6 a step).
+ *
+ * @param {Link} link - the link
+ * @param {string} mode - 'any', 'walk' or 'drive'
+ * @returns {number} the cost of a step
+ */
+function costPerStep(link, mode) {
+  if (mode === 'any') {
+    return 1;
+  }
+  const roadType = TRAFFIC.roadTypes[link.type || 'street'];
+  if (mode === 'walk') {
+    return roadType.pavements ? 1 : Infinity;
+  }
+  return TRAFFIC.roadTypes.street.speedKmh / roadType.speedKmh;
+}
+
+/**
+ * Whether a link may be travelled one way: always, except driving the wrong way along a one-way street.
+ *
+ * @param {Link} link - the link
+ * @param {boolean} forward - true from its start to its end
+ * @param {string} mode - 'any', 'walk' or 'drive'
+ * @returns {boolean} true if it may
+ */
+function canTravel(link, forward, mode) {
+  if (mode !== 'drive' || link.oneWayForward === null || link.oneWayForward === undefined) {
+    return true;
+  }
+  return link.oneWayForward === forward;
 }
 
 /**
@@ -836,15 +984,18 @@ class MinHeap {
 }
 
 /**
- * Where a road tile is in the graph, as the junctions it can be left by and the steps to each: a junction is 0 steps
- * from itself; a tile on a link is offset steps from the link's start and (length − offset) from its end.
+ * Where a road tile is in the graph, as the junctions it can be left by (or reached from) and what getting between
+ * them costs (costPerStep): a junction is 0 from itself; a tile on a link is offset steps from the link's start and
+ * (length − offset) from its end, each that way only if the link may be travelled that way (canTravel).
  *
  * @param {RoadGraph} graph - the graph
  * @param {number} key - a road tile's key
+ * @param {string} mode - 'any', 'walk' or 'drive'
+ * @param {boolean} leaving - true for the junctions it can be left by, false for those it can be reached from
  * @returns {{link: Link|null, offset: number, ends: Array<{junction: number, steps: number}>}|null} its place, or
  *   null if the tile isn't road in the graph
  */
-function positionOf(graph, key) {
+function positionOf(graph, key, mode, leaving) {
   if (graph.junctions.has(key)) {
     return { link: null, offset: 0, ends: [{ junction: graph.orderIndex.get(key), steps: 0 }] };
   }
@@ -853,13 +1004,18 @@ function positionOf(graph, key) {
     return null;
   }
   const link = onLink.link;
-  return {
-    link, offset: onLink.offset,
-    ends: [
-      { junction: graph.orderIndex.get(link.start), steps: onLink.offset },
-      { junction: graph.orderIndex.get(link.end), steps: link.length - onLink.offset },
-    ],
-  };
+  const perStep = costPerStep(link, mode);
+  const ends = [];
+  if (Number.isFinite(perStep)) {
+    // to (or from) its start: leaving that way is travelling backward; reaching from there is travelling forward
+    if (canTravel(link, !leaving, mode)) {
+      ends.push({ junction: graph.orderIndex.get(link.start), steps: onLink.offset * perStep });
+    }
+    if (canTravel(link, leaving, mode)) {
+      ends.push({ junction: graph.orderIndex.get(link.end), steps: (link.length - onLink.offset) * perStep });
+    }
+  }
+  return { link, offset: onLink.offset, ends };
 }
 
 /**
@@ -869,12 +1025,14 @@ function positionOf(graph, key) {
  * @param {RoadGraph} graph - the graph
  * @param {number} fromKey - the first tile's key
  * @param {number} toKey - the last tile's key
- * @returns {{steps: number, direct: boolean, leave: object|null, reach: object|null}|null} the way, or null if none
+ * @param {string} mode - 'any' (steps along any road), 'walk' or 'drive' (costPerStep, canTravel)
+ * @returns {{steps: number, direct: boolean, leave: object|null, reach: object|null}|null} the way (steps: its cost),
+ *   or null if none
  */
-function shortestWay(graph, fromKey, toKey) {
+function shortestWay(graph, fromKey, toKey, mode) {
   ensureOrder(graph);
-  const from = positionOf(graph, fromKey);
-  const to = positionOf(graph, toKey);
+  const from = positionOf(graph, fromKey, mode, true);
+  const to = positionOf(graph, toKey, mode, false);
   if (!from || !to) {
     return null;
   }
@@ -883,10 +1041,14 @@ function shortestWay(graph, fromKey, toKey) {
     return { steps: 0, direct: true, leave: null, reach: null };
   }
   if (from.link && from.link === to.link) {
-    best = { steps: Math.abs(from.offset - to.offset), direct: true, leave: null, reach: null };
+    const forward = to.offset > from.offset;
+    const perStep = costPerStep(from.link, mode);
+    if (canTravel(from.link, forward, mode) && Number.isFinite(perStep)) {
+      best = { steps: Math.abs(from.offset - to.offset) * perStep, direct: true, leave: null, reach: null };
+    }
   }
   for (const leave of from.ends) {
-    const tree = treeFrom(graph, leave.junction);
+    const tree = treeFrom(graph, leave.junction, mode);
     for (const reach of to.ends) {
       const between = tree.distance[reach.junction];
       if (between < 0) continue;
@@ -900,14 +1062,17 @@ function shortestWay(graph, fromKey, toKey) {
 }
 
 /**
- * How many steps along the roads from one place to another, entrance to entrance.
+ * How many steps along the roads from one place to another, entrance to entrance: for 'any', tiles along any road;
+ * for 'walk' or 'drive', the cost in steps of a street at its speed (costPerStep: an avenue is quicker to drive, a
+ * highway can't be walked, a one-way street driven one way only).
  *
  * @param {Town} town - the simulation state
  * @param {string} fromPlace - a building's id, a gateway's id or OUTSIDE_PLACE
  * @param {string} toPlace - a building's id, a gateway's id or OUTSIDE_PLACE
+ * @param {string} [mode] - 'any' (the default), 'walk' or 'drive'
  * @returns {number|null} the steps (0 for the same place), or null if there's no way
  */
-export function stepsBetweenPlaces(town, fromPlace, toPlace) {
+export function stepsBetweenPlaces(town, fromPlace, toPlace, mode = 'any') {
   if (fromPlace === toPlace) {
     return 0;
   }
@@ -916,7 +1081,7 @@ export function stepsBetweenPlaces(town, fromPlace, toPlace) {
   if (fromKey < 0 || toKey < 0) {
     return null;
   }
-  const way = shortestWay(roadGraphOf(town.map), fromKey, toKey);
+  const way = shortestWay(roadGraphOf(town.map), fromKey, toKey, mode);
   if (!way) {
     return null;
   }
@@ -973,7 +1138,7 @@ function routeBetweenTiles(graph, fromKey, toKey) {
   if (graph.routes.has(cacheKey)) {
     return graph.routes.get(cacheKey);
   }
-  const way = shortestWay(graph, fromKey, toKey);
+  const way = shortestWay(graph, fromKey, toKey, 'any');
   let route = null;
   if (way && way.direct) {
     route = [fromKey];
@@ -984,8 +1149,8 @@ function routeBetweenTiles(graph, fromKey, toKey) {
     }
   } else if (way) {
     route = [];
-    const from = positionOf(graph, fromKey);
-    const to = positionOf(graph, toKey);
+    const from = positionOf(graph, fromKey, 'any', true);
+    const to = positionOf(graph, toKey, 'any', false);
     const leaveJunction = graph.order[way.leave.junction];
     // along the first link to the junction it leaves by
     if (from.link) {
@@ -1109,7 +1274,7 @@ export function minutesPerTile(mode) {
  * @returns {number|null} street minutes (0 for the same place), or null if there's no way
  */
 export function travelMinutes(town, fromPlace, toPlace, mode) {
-  const steps = stepsBetweenPlaces(town, fromPlace, toPlace);
+  const steps = stepsBetweenPlaces(town, fromPlace, toPlace, mode === 'walk' ? 'walk' : 'drive');
   if (steps === null) {
     return null;
   }

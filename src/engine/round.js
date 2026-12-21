@@ -25,7 +25,7 @@ import { reviewBusiness } from './economy/business-review.js';
 import { reviewHome } from './economy/home-review.js';
 import { reviewHousehold } from './economy/household-review.js';
 import { buildPass, reviewTown } from './economy/town-review.js';
-import { countRoadTiles } from './world/space.js';
+import { roadKindCounts } from './world/road-kinds.js';
 import { checkGridSupply, rollGridTallies } from './economy/grid.js';
 import { settleTill } from './economy/grid-till.js';
 import { runFlow } from './economy/flows.js';
@@ -348,7 +348,7 @@ function runReview(town, id) {
   if (id === TOWN_AGENT) {
     // the economy never reads the map: the town's review is handed the count of road tiles, pylons and pipes, for their
     // upkeep
-    reviewTown(town, countRoadTiles(town.map), countPylons(town.map), countPipes(town.map));
+    reviewTown(town, roadKindCounts(town.map), countPylons(town.map), countPipes(town.map));
     return;
   }
   const node = town.byId[id];

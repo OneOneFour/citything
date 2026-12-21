@@ -468,6 +468,7 @@ export function beginMinute(town, minute) {
     startStreetDay(town, day, minute);
   }
   readStreetInbox(town, minute);
+  sampleLaneSpeeds(engine, minute);
   sendLoads(town, minute);
   const due = state.departures[minute];
   if (due) {
@@ -701,6 +702,85 @@ function collectFinished(town, nextMinute) {
     }
   }
   return messages;
+}
+
+// ----- Lane speeds, for the traffic overlay -----
+
+/**
+ * Samples, once a street minute, how fast the traffic on each lane is going as a share of what it would go free (its
+ * speed ÷ the lane's limit × its type's speedFactor), into the hour's tally. Kept on the engine (a view's cache, not
+ * saved): the last 48 street hours.
+ *
+ * @param {object} engine - the engine
+ * @param {number} minute - the street minute
+ * @returns {void}
+ */
+function sampleLaneSpeeds(engine, minute) {
+  const hour = Math.floor(minute / 60);
+  if (!engine.speedHours) {
+    engine.speedHours = [];
+  }
+  let tally = engine.speedHours[engine.speedHours.length - 1];
+  if (!tally || tally.hour !== hour) {
+    tally = { hour, lanes: new Map() };
+    engine.speedHours.push(tally);
+    while (engine.speedHours.length > 48) {
+      engine.speedHours.shift();
+    }
+  }
+  for (const vehicle of engine.vehicles) {
+    const lane = engine.network.lanes.get(vehicle.route[vehicle.index]);
+    if (!lane || lane.kind !== 'link') continue;
+    const free = lane.speedLimit * vehicle.params.speedFactor;
+    let entry = tally.lanes.get(lane.id);
+    if (!entry) {
+      entry = { sum: 0, count: 0 };
+      tally.lanes.set(lane.id, entry);
+    }
+    entry.sum += Math.min(1, vehicle.speed / Math.max(0.1, free));
+    entry.count++;
+  }
+}
+
+/**
+ * How fast traffic went on each lane, as a share of free flow (1 is free, 0 is stopped): over the last whole street
+ * hour (or, before there is one, the hour so far), or over yesterday's 24 hours. A lane nobody drove isn't listed (the
+ * overlay shows it as free).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} when - 'lastHour' or 'yesterday'
+ * @returns {Map<string, {share: number, samples: number}>} lane id → its share and how many samples it rests on
+ */
+export function laneSpeedShares(town, when) {
+  const engine = engineOf(town);
+  const hours = engine.speedHours || [];
+  const shares = new Map();
+  if (!hours.length) {
+    return shares;
+  }
+  const now = hours[hours.length - 1].hour;
+  let chosen = [];
+  if (when === 'yesterday') {
+    const yesterday = Math.floor(now / 24) - 1;
+    chosen = hours.filter(tally => Math.floor(tally.hour / 24) === yesterday);
+  } else if (hours.length > 1) {
+    chosen = [hours[hours.length - 2]];
+  } else {
+    chosen = [hours[0]];
+  }
+  const totals = new Map();
+  for (const tally of chosen) {
+    for (const [laneId, entry] of tally.lanes) {
+      const total = totals.get(laneId) || { sum: 0, count: 0 };
+      total.sum += entry.sum;
+      total.count += entry.count;
+      totals.set(laneId, total);
+    }
+  }
+  for (const [laneId, total] of totals) {
+    shares.set(laneId, { share: total.sum / total.count, samples: total.count });
+  }
+  return shares;
 }
 
 // ----- What the page and tests read -----------------------------------------------------------------------------------

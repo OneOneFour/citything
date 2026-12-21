@@ -60,7 +60,22 @@
     "taxRatePerDay": 0.001,
     "roadBuildPerTile": 100,
     "roadRemovePerTile": 0,
-    "roadUpkeepPerTilePerDay": 0.5
+    "roadUpkeepPerTilePerDay": 0.5,
+    // ROAD TYPES (stage 5): making a road tile a type costs buildPerTile for each of its tiles (an avenue or highway is
+    // two tiles wide), and each tile of that type costs upkeepPerTilePerDay a day in place of a street's. A street is
+    // the road above.
+    "roadTypes": {
+      "oneWay":  { "buildPerTile": 50,  "upkeepPerTilePerDay": 0.5 },
+      "avenue":  { "buildPerTile": 250, "upkeepPerTilePerDay": 1.25 },
+      "highway": { "buildPerTile": 500, "upkeepPerTilePerDay": 2.5 }
+    },
+    // JUNCTION CONTROLS (stage 5): what giving a junction each control costs, and its upkeep a day (lights need
+    // keeping). Priority is yield signs on the side roads.
+    "junctionControls": {
+      "priority":   { "cost": 50,   "upkeepPerDay": 0 },
+      "allWayStop": { "cost": 150,  "upkeepPerDay": 0.1 },
+      "signal":     { "cost": 2500, "upkeepPerDay": 3 }
+    }
   },
 
   // POWER GRIDS (stage 3d, owner 19 Dec 2026): power flows across developed land and along pylons. A tile within
@@ -196,7 +211,9 @@
   //                       tint a building green from here, amber down to amberShareFrom, red below.
   //   amberShareFrom      see okShare
   //   slowBelow           "staff slow" when a line's staff work at under this speed (staff.speedAt…: their happiness)
-  //   lateLostShareAbove  "staff late" when long commutes cost a line more than this share of its staff's work
+  //   lateLostShareAbove  "staff late" when getting to work late cost a line more than this share of its staff's hours
+  //   heldUpMinutes       "deliveries held up" when a load to a business (or its export) has been on the way longer than
+  //                       this many street minutes (stage 5)
   //   fewCustomersBelow   "few customers" when a line selling in town is under this share busy (its smoothed sales ÷
   //                       what it could make), with staff and inputs fine
   //   losingDays          "losing money" once a business has lost money on its average (over pricing.averagingDays)
@@ -207,7 +224,7 @@
   //                       open this long
   "status": {
     "okShare": 0.98, "amberShareFrom": 0.5, "slowBelow": 0.9, "lateLostShareAbove": 0.05, "fewCustomersBelow": 0.33,
-    "losingDays": 2, "outOfWorkDays": 2, "vacantDays": 1
+    "losingDays": 2, "outOfWorkDays": 2, "vacantDays": 1, "heldUpMinutes": 120
   },
 
   // HOW THE PAGE SHOWS POWER AND WATER (stage 3f; the owner: in units people feel, never percentages). A unit of power

@@ -9,6 +9,7 @@
 // vehicles on it) as it was (plan, section 3.6: build mode and a growing map both need it).
 
 import { keyX, keyY, roadGraphOf } from '../world/roadgraph.js';
+import { partnerOf, roadKindAt } from '../world/road-kinds.js';
 import { buildNetwork } from './network.js';
 import { nearestAlong } from './geometry.js';
 
@@ -36,9 +37,69 @@ function tileCentre(x, y, tileMetres) {
 }
 
 /**
- * The network spec of a map's roads, from its road graph: a node for each junction (a terminal if it is on the map's
- * edge with one road), a street link for each link through its tiles' centres. Each spec link keeps its tiles' keys,
- * and each node its tile, so rebuildTiles can tell what a change touches.
+ * Where a road tile's road runs through, in metres: its centre, or for the lead tile of a two-tile road (an avenue or
+ * highway: road-kinds.js) the line between it and its partner, so the road is centred on both tiles.
+ *
+ * @param {object} map - the town's map
+ * @param {number} key - the tile's key
+ * @param {object} config - traffic.jsonc
+ * @returns {{x: number, y: number}} the point
+ */
+function roadPoint(map, key, config) {
+  const x = keyX(key);
+  const y = keyY(key);
+  const point = tileCentre(x, y, config.tileMetres);
+  const kind = roadKindAt(map, x, y);
+  if (kind && kind.axis) {
+    const partner = partnerOf(x, y, kind.axis);
+    point.x += (partner.x - x) * config.tileMetres / 2;
+    point.y += (partner.y - y) * config.tileMetres / 2;
+  }
+  return point;
+}
+
+/**
+ * Groups the road graph's crossings (three or more roads) that stand side by side (joined by a link of one step) into
+ * one junction each, as a traffic junction can't be 10 m long: each group by its first tile in key order.
+ *
+ * @param {object} graph - the road graph
+ * @returns {Map<number, number>} each junction's tile key → its group's first tile key
+ */
+function junctionGroups(graph) {
+  const groupOf = new Map();
+  for (const key of graph.junctions.keys()) {
+    groupOf.set(key, key);
+  }
+  const find = function (key) {
+    let root = key;
+    while (groupOf.get(root) !== root) {
+      root = groupOf.get(root);
+    }
+    return root;
+  };
+  const crossing = key => graph.junctions.get(key).links.length >= 3;
+  for (const link of graph.links.values()) {
+    if (link.length === 1 && link.start !== link.end && crossing(link.start) && crossing(link.end)) {
+      const a = find(link.start);
+      const b = find(link.end);
+      if (a !== b) {
+        groupOf.set(Math.max(a, b), Math.min(a, b));
+      }
+    }
+  }
+  const result = new Map();
+  for (const key of graph.junctions.keys()) {
+    result.set(key, find(key));
+  }
+  return result;
+}
+
+/**
+ * The network spec of a map's roads, from its road graph: a node for each junction (side-by-side junctions are one
+ * node, at their middle; a node on the map's edge with one road is a TERMINAL; its control the one set for it in
+ * build mode, map.junctionControls by "x,y", if any), a link for each link of the graph through its tiles' road points,
+ * of the link's road type (a one-way street written in the way it is driven). Each spec link keeps its tiles' keys,
+ * and each node its tiles, so rebuildTiles can tell what a change touches.
  *
  * @param {object} map - the town's map
  * @param {object} config - traffic.jsonc
@@ -46,26 +107,74 @@ function tileCentre(x, y, tileMetres) {
  */
 export function tileSpec(map, config) {
   const graph = roadGraphOf(map);
-  const nodes = [];
-  const links = [];
-  const junctionKeys = Array.from(graph.junctions.keys()).sort((a, b) => a - b);
-  for (const key of junctionKeys) {
-    const junction = graph.junctions.get(key);
-    const centre = tileCentre(junction.x, junction.y, config.tileMetres);
-    const onEdge = junction.x === 0 || junction.y === 0 || junction.x === map.width - 1 || junction.y === map.height - 1;
-    nodes.push({ id: nodeId(junction.x, junction.y), x: centre.x, y: centre.y, tile: key, terminal: onEdge && junction.links.length === 1 });
+  const groups = junctionGroups(graph);
+  const members = new Map();
+  for (const [key, group] of groups) {
+    if (!members.has(group)) {
+      members.set(group, []);
+    }
+    members.get(group).push(key);
   }
+  const links = [];
+  const armsOf = new Map();
   const linkIds = Array.from(graph.links.keys()).sort();
   for (const id of linkIds) {
     const link = graph.links.get(id);
-    links.push({
-      id,
-      from: nodeId(keyX(link.start), keyY(link.start)),
-      to: nodeId(keyX(link.end), keyY(link.end)),
-      type: 'street',
-      tiles: link.tiles.slice(),
-      points: link.tiles.map(key => tileCentre(keyX(key), keyY(key), config.tileMetres)),
-    });
+    const from = groups.get(link.start);
+    const to = groups.get(link.end);
+    if (from === to && link.length === 1) {
+      // inside one grouped junction
+      continue;
+    }
+    let tiles = link.tiles.slice();
+    let fromGroup = from;
+    let toGroup = to;
+    if (link.type === 'oneWay' && link.oneWayForward === false) {
+      tiles = tiles.reverse();
+      fromGroup = to;
+      toGroup = from;
+    }
+    const points = tiles.map(key => roadPoint(map, key, config));
+    links.push({ id, from: nodeId(keyX(fromGroup), keyY(fromGroup)), to: nodeId(keyX(toGroup), keyY(toGroup)), type: link.type || 'street', tiles, points });
+    armsOf.set(fromGroup, (armsOf.get(fromGroup) || 0) + 1);
+    armsOf.set(toGroup, (armsOf.get(toGroup) || 0) + 1);
+  }
+  const nodes = [];
+  const controls = map.junctionControls || {};
+  const groupKeys = Array.from(members.keys()).sort((a, b) => a - b);
+  const centres = new Map();
+  for (const group of groupKeys) {
+    const tiles = members.get(group).sort((a, b) => a - b);
+    let x = 0;
+    let y = 0;
+    let onEdge = false;
+    for (const key of tiles) {
+      const point = roadPoint(map, key, config);
+      x += point.x / tiles.length;
+      y += point.y / tiles.length;
+      const tileX = keyX(key);
+      const tileY = keyY(key);
+      if (tileX === 0 || tileY === 0 || tileX === map.width - 1 || tileY === map.height - 1) {
+        onEdge = true;
+      }
+    }
+    const id = nodeId(keyX(group), keyY(group));
+    centres.set(id, { x, y });
+    const node = { id, x, y, tile: group, tiles, terminal: onEdge && armsOf.get(group) === 1 };
+    // a control set on any of its tiles (side-by-side junctions are one)
+    for (const key of tiles) {
+      const control = controls[nodeId(keyX(key), keyY(key))];
+      if (control) {
+        node.control = control;
+        break;
+      }
+    }
+    nodes.push(node);
+  }
+  // a link's ends are its nodes' centres (a grouped junction's middle)
+  for (const link of links) {
+    link.points[0] = Object.assign({}, centres.get(link.from));
+    link.points[link.points.length - 1] = Object.assign({}, centres.get(link.to));
   }
   return { nodes, links };
 }
@@ -109,7 +218,7 @@ function nearRect(key, rect) {
 export function rebuildTiles(previous, map, config, rect) {
   const spec = tileSpec(map, config);
   const changed = { links: new Set(), nodes: new Set() };
-  const linkSources = [previous.spec.links.values(), spec.links];
+  const linkSources = [Array.from(previous.spec.links.values()), spec.links];
   for (const source of linkSources) {
     for (const link of source) {
       if (link.tiles.some(key => nearRect(key, rect))) {
@@ -120,8 +229,16 @@ export function rebuildTiles(previous, map, config, rect) {
   const nodeSources = [previous.spec.nodes.values(), spec.nodes];
   for (const source of nodeSources) {
     for (const node of source) {
-      if (nearRect(node.tile, rect)) {
+      if ((node.tiles || [node.tile]).some(key => nearRect(key, rect))) {
         changed.nodes.add(node.id);
+      }
+    }
+  }
+  // a link whose end is a changed node is built again too (its end point is the node's middle)
+  for (const source of linkSources) {
+    for (const link of source) {
+      if (changed.nodes.has(link.from) || changed.nodes.has(link.to)) {
+        changed.links.add(link.id);
       }
     }
   }
@@ -149,8 +266,8 @@ function tileIndexOf(network) {
     }
   }
   for (const node of network.spec.nodes.values()) {
-    if (node.tile !== undefined) {
-      index.set(node.tile, { node: node.id });
+    for (const key of node.tiles || (node.tile !== undefined ? [node.tile] : [])) {
+      index.set(key, { node: node.id });
     }
   }
   Object.defineProperty(network, 'tileIndex', { value: index, writable: true, configurable: true, enumerable: false });

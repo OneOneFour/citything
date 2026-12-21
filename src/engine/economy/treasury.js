@@ -159,16 +159,48 @@ export function payPropertyTax(town, building) {
 }
 
 /**
- * The town pays the check-in's share of a day's road upkeep to the outside world: every road tile ×
- * roadUpkeepPerTilePerDay. Called at the town's review; round.js hands over the count.
+ * A day's road upkeep for some road tiles: each tile at its type's upkeep (treasury.roadUpkeepPerTilePerDay for a
+ * street, roadTypes for the others), and each junction control set at its upkeep (junctionControls).
+ *
+ * @param {number|{tiles: Object<string, number>, controls: Object<string, number>}} roads - the road tiles (a number:
+ *   all streets), or their counts by type and control (road-kinds.js roadKindCounts)
+ * @returns {number} $ a day
+ */
+export function roadUpkeepPerDay(roads) {
+  const settings = treasurySettings();
+  if (typeof roads === 'number') {
+    return roads * settings.roadUpkeepPerTilePerDay;
+  }
+  let upkeep = 0;
+  for (const type in roads.tiles) {
+    const perTile = type === 'street' ? settings.roadUpkeepPerTilePerDay : settings.roadTypes[type].upkeepPerTilePerDay;
+    upkeep += roads.tiles[type] * perTile;
+  }
+  for (const control in roads.controls || {}) {
+    upkeep += roads.controls[control] * settings.junctionControls[control].upkeepPerDay;
+  }
+  return upkeep;
+}
+
+/**
+ * The town pays the check-in's share of a day's road upkeep to the outside world (roadUpkeepPerDay). Called at the
+ * town's review; round.js hands over the counts.
  *
  * @param {Town} town - the simulation state
- * @param {number} roadTiles - how many road tiles the town has
+ * @param {number|object} roads - how many road tiles the town has, or their counts by type and control
  * @returns {number} the upkeep paid, in $
  */
-export function payRoadUpkeep(town, roadTiles) {
-  town.treasury.roadTiles = roadTiles;
-  const upkeep = roadTiles * treasurySettings().roadUpkeepPerTilePerDay * dayShare();
+export function payRoadUpkeep(town, roads) {
+  let total = roads;
+  if (typeof roads !== 'number') {
+    total = 0;
+    for (const type in roads.tiles) {
+      total += roads.tiles[type];
+    }
+  }
+  town.treasury.roadTiles = total;
+  town.treasury.roadUpkeepPerDay = roadUpkeepPerDay(roads);
+  const upkeep = town.treasury.roadUpkeepPerDay * dayShare();
   pay(town, TOWN_FUND_ID, 'world', upkeep, 'road upkeep');
   return upkeep;
 }

@@ -409,8 +409,46 @@ function checkTopBarFigures() {
   check(C.outOfWorkRate(empty) === 0 && C.averageWage(empty) === null, 'a town with nobody: 0% out of work and no average wage');
 }
 
+/**
+ * Rule (stage 5): "deliveries held up" fires from loads on the way to a business longer than status.heldUpMinutes, and
+ * not otherwise, with its numbers in words; "staff late" names how many got to work late today and by how long.
+ *
+ * @returns {void}
+ */
+function checkTrafficCauses() {
+  const town = riverside();
+  C.landWaiting(town);
+  const grocery = staffedBusiness(town, 'grocery');
+  makeHealthy(town, grocery);
+  const line = grocery.lines[0];
+  const farm = C.productionLines(town).find(each => C.productOf(each) === 'produce');
+  town.street = { minute: town.round * C.SETTINGS.time.checkInMinutes, roundMinute: 0, fraction: 0, liveDay: Math.floor(town.round / C.checkInsPerDay()) };
+  C.orderLoads(town, { seller: farm.id, buyer: line.id, from: farm.business.id, to: grocery.id, good: 'produce', quality: farm.quality, units: 30, price: 2 });
+  check(!keysOf(town, grocery).includes('heldUp'), 'a load just ordered should not be held up');
+  town.street.minute += C.SETTINGS.status.heldUpMinutes + 10;
+  const held = C.causesOf(town, grocery).find(found => found.cause === 'heldUp');
+  check(Boolean(held), 'a load on the way past heldUpMinutes should make "deliveries held up"');
+  check(held && /1 load of produce still on the way after 2 h 10 min/.test(C.causeText(held)), `its sentence should give the numbers: ${held && C.causeText(held)}`);
+  C.landWaiting(town);
+  check(!keysOf(town, grocery).includes('heldUp'), 'once the load lands, it should clear');
+  // staff late, from today's arrivals
+  const day = town.street.liveDay;
+  const hours = line.profile.hours || [8, 18];
+  const staff = C.staffOf(town, line);
+  for (const person of staff) {
+    person.workArrival = { day, minute: day * 1440 + hours[0] * 60 + 45 };
+  }
+  line.lateShare = 0.2;
+  const late = C.causesOf(town, grocery).find(found => found.cause === 'staffLate');
+  check(late && late.numbers.late === staff.length && Math.round(late.numbers.averageMinutes) === 45,
+    `"staff late" should count today's late arrivals (${late && JSON.stringify(late.numbers)})`);
+  check(late && /got to work late today \(45 minutes on average\)/.test(C.causeText(late)), `and say so: ${late && C.causeText(late)}`);
+  town.street = undefined;
+}
+
 checkTopBarFigures();
 checkBusinessCauses();
+checkTrafficCauses();
 checkPriority();
 checkCafeAtNight();
 checkHomeCauses();

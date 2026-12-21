@@ -16,7 +16,7 @@
 // economy. Each buying line keeps a count of what it has on the way (line.onTheWay, by 'good|quality'), which its
 // planning counts as held, so a buyer whose truck is stuck doesn't order again.
 
-import { WORLD, truckSpaceOf } from '../core/config.js';
+import { SETTINGS, WORLD, truckSpaceOf } from '../core/config.js';
 import { pay, sell, ship, trade } from '../core/ledger.js';
 import { addUnits } from './inventory.js';
 import { payLocalHaulage } from './market.js';
@@ -37,8 +37,21 @@ import { noteStockValue } from './production.js';
  * @property {number} price - $ a unit, agreed when ordered
  * @property {number} spaces - truck spaces it takes
  * @property {number} orderedAt - the round it was ordered in
- * @property {string|null} truck - the trip id of the truck carrying it (null: waiting in the outbox)
+ * @property {number} orderedMinute - the street minute it was ordered at (for how long it has been on the way)
  */
+
+/**
+ * The street clock's minute now (the start of the current round's stretch when the streets haven't run).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {number} street minutes since the town began
+ */
+export function clockMinute(town) {
+  if (town.street) {
+    return town.street.minute + (town.street.fraction || 0);
+  }
+  return town.round * SETTINGS.time.checkInMinutes;
+}
 
 /**
  * The town's loads on the way, by id.
@@ -171,7 +184,7 @@ export function orderLoads(town, order) {
     const load = {
       id: 'L' + town.nextLoad, seller: order.seller, buyer: order.buyer, from: order.from, to: order.to,
       good: order.good, quality: order.quality, units, price: order.price, spaces: units * space,
-      orderedAt: town.round, truck: null,
+      orderedAt: town.round, orderedMinute: clockMinute(town),
     };
     town.nextLoad++;
     loads[load.id] = load;

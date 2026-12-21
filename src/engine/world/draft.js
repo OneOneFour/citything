@@ -14,7 +14,11 @@
 //   {kind: 'zone', x, y, w, h, zone} paint a rectangle one zone (stage 3j: zones joined build mode; free)
 //   {kind: 'dezone', x, y, w, h}   take the zone off a rectangle (stage 3j): a private building standing on any of it
 //                                  is bought back and demolished (build.js), and claimed land there is let go
-// Stages 5, 6 and 8 add kinds (road type, junction control, civic building): each kind is registered in DRAFT_KINDS with
+//   {kind: 'roadType', x, y, type, dir?, axis?} make a road tile a street, one-way street (dir), avenue or highway (axis;
+//                                  two tiles wide: road-kinds.js) (stage 5)
+//   {kind: 'junctionControl', x, y, control} give a junction of three or more roads priority, all-way stops or lights
+//                                  (stage 5)
+// Stages 6 and 8 add kinds (civic buildings): each kind is registered in DRAFT_KINDS with
 //   problem(town, map, item)  why it can't be done on the map as the draft leaves it so far, or null
 //   apply(town, map, item)    what it does to a map
 // and its price in build.js. The world engine doesn't read the economy: prices and paying are build.js's.
@@ -31,7 +35,10 @@ import {
 import { ZONES, ZONE_LABELS, paintZone, takeUpWire, wireLot } from './zones.js';
 import { claimCutBy, claimRules, releaseClaimTile } from './claims.js';
 import { BUSINESS_TYPES, CIVIC_TYPES } from '../core/config.js';
-import { isCutOff } from './roadgraph.js';
+import { isCutOff, roadGraphOf, tileKey } from './roadgraph.js';
+import {
+  JUNCTION_CONTROLS, clearRoadKind, roadKindAt, roadKindProblem, setJunctionControl, setRoadKind,
+} from './road-kinds.js';
 import { addPylonProblem, removePylonProblem, setPylon } from './coverage.js';
 import { addPipeProblem, removePipeProblem, setPipe } from './water-networks.js';
 
@@ -65,6 +72,8 @@ export function draftView(town) {
     pylons: real.pylons ? real.pylons.slice() : new Uint8Array(real.width * real.height),
     pipes: real.pipes ? real.pipes.slice() : new Uint8Array(real.width * real.height),
     wires: real.wires ? real.wires.slice() : new Uint8Array(real.width * real.height),
+    roadKinds: Object.assign({}, real.roadKinds || {}),
+    junctionControls: Object.assign({}, real.junctionControls || {}),
     roadsVersion: 0,
     layoutVersion: 0,
     claimsVersion: 0,
@@ -132,7 +141,38 @@ export const DRAFT_KINDS = {
     },
     apply(view, item) {
       view.map.tiles[item.y * view.map.width + item.x] = TILES.land;
-      roadsChanged(view.map, [{ x: item.x, y: item.y }]);
+      // its road type (a wide road's other tile goes back to a street) and any junction control go with it
+      const hadKind = Boolean(roadKindAt(view.map, item.x, item.y));
+      clearRoadKind(view.map, item.x, item.y);
+      setJunctionControl(view.map, item.x, item.y, null);
+      roadsChanged(view.map, hadKind ? null : [{ x: item.x, y: item.y }]);
+    },
+  },
+  roadType: {
+    label: 'Road type',
+    problem(view, item) {
+      return roadKindProblem(view.map, item);
+    },
+    apply(view, item) {
+      setRoadKind(view.map, item);
+      roadsChanged(view.map, null);
+    },
+  },
+  junctionControl: {
+    label: 'Junction control',
+    problem(view, item) {
+      if (!JUNCTION_CONTROLS.includes(item.control)) {
+        return `There is no junction control "${item.control}"`;
+      }
+      const junction = roadGraphOf(view.map).junctions.get(tileKey(item.x, item.y));
+      if (!junction || junction.links.length < 3) {
+        return 'Only a junction of three or four roads can have a stop sign or lights';
+      }
+      return null;
+    },
+    apply(view, item) {
+      setJunctionControl(view.map, item.x, item.y, item.control);
+      roadsChanged(view.map, null);
     },
   },
   addPylon: {
@@ -316,7 +356,7 @@ export function checkDraft(town, draft) {
     const before = new Set(view.demolished);
     DRAFT_KINDS[item.kind].apply(view, item);
     demolishedBy[demolishedBy.length - 1] = [...view.demolished].filter(id => !before.has(id));
-    if (item.kind === 'addRoad' || item.kind === 'removeRoad') {
+    if (item.kind === 'addRoad' || item.kind === 'removeRoad' || item.kind === 'roadType' || item.kind === 'junctionControl') {
       changedTiles.push({ x: item.x, y: item.y });
     }
     if (item.kind === 'zone' || item.kind === 'dezone') {

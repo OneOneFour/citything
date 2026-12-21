@@ -28,6 +28,7 @@ import { addTownWater, isTownOwned } from './economy/town-water.js';
 import { countRoadTiles } from './world/space.js';
 import { countPylons } from './world/coverage.js';
 import { countPipes } from './world/water-networks.js';
+import { ROAD_KINDS, junctionControlAt, roadTypeAt } from './world/road-kinds.js';
 
 /**
  * What one draft item costs now and what it changes the town's upkeep by, at this stage's fixed prices.
@@ -50,7 +51,27 @@ export function estimateItem(town, item, transformersBefore) {
     return { cost: prices.roadBuildPerTile, upkeepPerDay: prices.roadUpkeepPerTilePerDay };
   }
   if (item.kind === 'removeRoad') {
-    return { cost: prices.roadRemovePerTile, upkeepPerDay: -prices.roadUpkeepPerTilePerDay };
+    const type = roadTypeAt(town.map, item.x, item.y);
+    return { cost: prices.roadRemovePerTile, upkeepPerDay: -tileUpkeep(type) };
+  }
+  if (item.kind === 'roadType') {
+    // every tile of the road (two for an avenue or highway) is made the new type
+    const tiles = ROAD_KINDS[item.type] || 1;
+    const before = roadTypeAt(town.map, item.x, item.y);
+    let cost = 0;
+    if (item.type !== 'street') {
+      cost = prices.roadTypes[item.type].buildPerTile * tiles;
+    }
+    return { cost, upkeepPerDay: tiles * (tileUpkeep(item.type) - tileUpkeep(before)) };
+  }
+  if (item.kind === 'junctionControl') {
+    const before = junctionControlAt(town.map, item.x, item.y);
+    let upkeepBefore = 0;
+    if (before) {
+      upkeepBefore = prices.junctionControls[before].upkeepPerDay;
+    }
+    const control = prices.junctionControls[item.control];
+    return { cost: control.cost, upkeepPerDay: control.upkeepPerDay - upkeepBefore };
   }
   if (item.kind === 'addPylon') {
     return { cost: SETTINGS.grid.pylonCost, upkeepPerDay: SETTINGS.grid.pylonUpkeepPerDay };
@@ -80,6 +101,20 @@ export function estimateItem(town, item, transformersBefore) {
     return { cost, upkeepPerDay: 0 };
   }
   throw new Error(`"${item.kind}" has no price`);
+}
+
+/**
+ * A day's upkeep of one road tile of a type (settings.jsonc treasury).
+ *
+ * @param {string} type - 'street', 'oneWay', 'avenue' or 'highway'
+ * @returns {number} $ a day
+ */
+function tileUpkeep(type) {
+  const prices = SETTINGS.treasury;
+  if (type === 'street' || !prices.roadTypes[type]) {
+    return prices.roadUpkeepPerTilePerDay;
+  }
+  return prices.roadTypes[type].upkeepPerTilePerDay;
 }
 
 /**
@@ -335,7 +370,7 @@ export function commitDraft(town, draft) {
     } else {
       const labels = {
         addRoad: 'road building', removeRoad: 'road removal', addPylon: 'pylons', removePylon: 'pylon removal',
-        addPipe: 'pipes', removePipe: 'pipe removal',
+        addPipe: 'pipes', removePipe: 'pipe removal', roadType: 'road types', junctionControl: 'junction controls',
       };
       if (price.cost > 0) {
         pay(town, TOWN_FUND_ID, 'world', price.cost, labels[item.kind]);
