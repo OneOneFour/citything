@@ -22,8 +22,7 @@
 
 import { SETTINGS } from './core/config.js';
 import { roundFinished, runReviews, startRound } from './round.js';
-import { sendTravelMessage } from './economy/travel.js';
-import { isRoadOut } from './world/roadgraph.js';
+import { receiveArrival, sendTravelMessage } from './economy/travel.js';
 import { beginMinute, stepTo } from './traffic/town-traffic.js';
 
 /** Street minutes in a street day. */
@@ -163,15 +162,16 @@ function postMessages(town, messages) {
 }
 
 /**
- * Posts a travel message to the inbox of the agent it concerns: a person's trip to their household, a delivery to the
- * buying business, an export (a delivery to a gateway) to the exporting business. A message for someone who has left
- * town, or for a business that isn't open (it isn't reviewed), is dropped.
+ * Hands a travel message to the economy: first to its arrival handler (economy/travel.js receiveArrival: a truck's
+ * loads land, or go back; a worker counts as at work), then a person's trip to their household's inbox, for its
+ * opinions of how long trips take. A message for someone who has left town is dropped.
  *
  * @param {Town} town - the simulation state
  * @param {object} message - the message, from the traffic step
  * @returns {void}
  */
 function postMessage(town, message) {
+  receiveArrival(town, message);
   if (message.kind === 'trip') {
     const person = town.byId[message.who];
     if (!person || person.gone) {
@@ -181,17 +181,6 @@ function postMessage(town, message) {
     if (household && !household.gone) {
       sendTravelMessage(town, household.id, message);
     }
-    return;
-  }
-  // goods going out through a gateway: the message is for the exporter, which keeps the share of its export trucks
-  // that get through
-  let to = message.who;
-  if (isRoadOut(town, message.to)) {
-    to = message.from;
-  }
-  const buyer = town.byId[to];
-  if (buyer && buyer.kind === 'firm' && buyer.open && !buyer.gone) {
-    sendTravelMessage(town, buyer.id, message);
   }
 }
 

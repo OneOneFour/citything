@@ -372,16 +372,11 @@
   // TRAVEL (economy/travel.js): what the economy does with travel minutes. Each travel message moves a smoothed figure
   // smoothingShare of the way to its reading. A trip feels worse past walkFreeMinutes: e^(−(minutes − walkFreeMinutes) ÷
   // walkScaleMinutes); a place's appeal loses appealWeight × (1 − that), and contentmentShare of a person's contentment
-  // is how their household's trips feel. How trips feel is also × the share of a household's trips there that got
-  // through, and a place where at least unreachableFailShare of them fail is not an option. A job's wage counts for
-  // less the worse the trip there feels: × (1 − commuteWeight × (1 − how the trip feels)). Minutes are street minutes.
-  // A delivery (or an export to a gateway) counts as getting through by (its clear-road minutes + deliverySlackMinutes)
-  // ÷ its minutes, at most 1: a truck held up in traffic counts for less (nothing is dropped at midnight).
+  // is how their household's trips feel. A job's wage counts for less the worse the trip there feels:
+  // × (1 − commuteWeight × (1 − how the trip feels)). Minutes are street minutes.
   "travel": {
     "commuteWeight": 0.5,
-    "deliverySlackMinutes": 30,
     "smoothingShare": 0.3,
-    "unreachableFailShare": 0.95,
     "walkFreeMinutes": 30,
     "walkScaleMinutes": 120,
     "appealWeight": 2,

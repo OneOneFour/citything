@@ -39,7 +39,7 @@ function settledTown(seed) {
 
 /**
  * Runs only the traffic (no reviews) from one street minute up to another, as advanceStreet does it, collecting the
- * travel messages.
+ * travel messages and handing each to the economy's arrival handler (loads land, workers count as at work).
  *
  * @param {Town} town - the simulation state
  * @param {number} from - the first street minute
@@ -49,8 +49,10 @@ function settledTown(seed) {
 function runTraffic(town, from, to) {
   const messages = [];
   for (let minute = from; minute < to; minute++) {
-    for (const message of C.beginMinute(town, minute)) messages.push(message);
-    for (const message of C.stepTo(town, minute + 1)) messages.push(message);
+    for (const message of C.beginMinute(town, minute).concat(C.stepTo(town, minute + 1))) {
+      C.receiveArrival(town, message);
+      messages.push(message);
+    }
   }
   return messages;
 }
@@ -128,71 +130,67 @@ function checkWalkers() {
 }
 
 /**
- * Rule: a pair shipping 250 baskets of produce a day (a space each, 120 spaces a truck) gets 3 trucks a street day; a
- * mixed load of 100 baskets and 10 bags of groceries (2 spaces each) fills exactly 1; and every pair that traded gets
- * at least one, spread over the seller's hours.
+ * Rule (stage 5, loads): an order rides trucks of at most world.truckSpaces spaces: 250 baskets of produce (a space
+ * each, 120 a truck) go on 3 trucks; small loads going the same way share a truck; and the goods reach the buyer, and
+ * are paid for, only when their truck arrives.
  *
  * @returns {void}
  */
-function checkTruckCounts() {
+function checkLoadsOnTrucks() {
   const town = settledTown();
+  const start = 2 * C.MINUTES_PER_DAY;
+  runTraffic(town, start - 1, start + 10 * 60);
   const farm = C.productionLines(town).find(line => C.productOf(line) === 'produce');
   const grocery = C.productionLines(town).find(line => C.productOf(line) === 'groceries');
-  const diner = C.productionLines(town).find(line => C.productOf(line) === 'meals');
-  town.tripTable.freight = {
-    [grocery.business.id]: [{ from: farm.id, to: grocery.id, good: 'produce', unitsPerDay: 250 }],
-    [diner.business.id]: [
-      { from: farm.id, to: diner.id, good: 'produce', unitsPerDay: 100 },
-      { from: grocery.id, to: diner.id, good: 'groceries', unitsPerDay: 0.2 },
-    ],
-  };
-  town.tripTable.freight.mixed = [
-    { from: 'gate1', to: grocery.id, good: 'produce', unitsPerDay: 100 },
-    { from: 'gate1', to: grocery.id, good: 'groceries', unitsPerDay: 10 },
-  ];
-  const trucks = C.truckDay(town, 0);
-  const count = (from, to) => trucks.filter(truck => truck.from === from && truck.to === to).length;
-  check(count(farm.business.id, grocery.business.id) === 3, `250 baskets a day should be 3 trucks, not ${count(farm.business.id, grocery.business.id)}`);
-  check(count(farm.business.id, diner.business.id) === 1, '100 baskets a day should be 1 truck');
-  check(count(grocery.business.id, diner.business.id) === 1, 'a pair that traded a fifth of a bag a day should still get 1 truck');
-  check(count('gate1', grocery.business.id) === 1, '100 baskets and 10 bags (120 spaces) should share 1 truck');
-  const farmTrucks = trucks.filter(truck => truck.from === farm.business.id && truck.to === grocery.business.id);
-  const hours = C.openingMinutes(town, farm.business.id);
-  const spread = farmTrucks.every(truck => truck.setOffAt >= hours.open && truck.setOffAt < hours.close);
-  check(spread && new Set(farmTrucks.map(truck => truck.setOffAt)).size === 3, 'a pair\'s trucks should set off at different times in the seller\'s hours');
+  const order = { seller: farm.id, buyer: grocery.id, from: farm.business.id, to: grocery.business.id, good: 'produce', quality: farm.quality, price: 2 };
+  const loads = C.orderLoads(town, Object.assign({ units: 250 }, order));
+  check(loads.length === 3 && loads.every(load => load.spaces <= C.WORLD.truckSpaces), `250 baskets should be 3 loads of a truck or less (${loads.length})`);
+  C.orderLoads(town, Object.assign({ units: 5 }, order));
+  const before = C.trafficOf(town).trucks.length;
+  const held = C.goodTotal(grocery.inputStock, 'produce');
+  const cash = grocery.business.cash;
+  const minute = start + 10 * 60;
+  runTraffic(town, minute, minute + 1);
+  const sent = C.trafficOf(town).trucks.slice(before).filter(truck => truck.from === farm.business.id && truck.to === grocery.business.id);
+  check(sent.length === 3, `the 4 loads should go on 3 trucks (the 5 baskets sharing one), not ${sent.length}`);
+  check(C.goodTotal(grocery.inputStock, 'produce') === held && grocery.business.cash === cash, 'nothing should land or be paid before the trucks arrive');
+  let landed = 0;
+  for (let next = minute + 1; next < minute + 300 && landed < 255; next++) {
+    runTraffic(town, next, next + 1);
+    landed = C.goodTotal(grocery.inputStock, 'produce') - held;
+  }
+  check(landed === 255, `all 255 baskets should land as the trucks arrive (${landed})`);
+  check(grocery.business.cash < cash, 'and the grocery should pay for them then');
+  check(C.unitsOnTheWay(grocery, 'produce') === 0, 'with nothing left on the way');
 }
 
 /**
- * Rule: a truck bringing goods from outside enters at the gateway's terminal, drives to the buyer, writes a delivery
- * message that got through, and drives back out.
+ * Rule: goods from outside come in at the gateway's terminal on a truck and land with the buyer when it arrives.
  *
  * @returns {void}
  */
 function checkGatewayTrucks() {
   const town = settledTown();
   const start = C.MINUTES_PER_DAY;
-  runTraffic(town, start, start + 1);
-  const imported = C.trucksToday(town).find(truck => C.isRoadOut(town, truck.from));
-  if (!imported) {
-    check(false, 'Riverside should import something by truck in its first days');
-    return;
-  }
-  const setOff = Math.floor(imported.setOffAt);
-  runTraffic(town, start + 1, setOff);
+  runTraffic(town, start - 1, start + 8 * 60);
+  const grocery = C.productionLines(town).find(line => C.productOf(line) === 'groceries');
+  const gateway = town.gateways[0];
+  const minute = start + 8 * 60;
+  const [load] = C.orderLoads(town, {
+    seller: 'world', buyer: grocery.id, from: gateway.id, to: grocery.business.id, good: 'produce', quality: 'standard', units: 10, price: 3,
+  });
+  runTraffic(town, minute, minute + 1);
+  const truck = C.trucksAt(town).find(each => each.truck.id === load.id);
+  const vehicle = truck ? C.engineOf(town).vehicles.find(each => each.id === truck.vehicleId) : null;
   const outside = town.map.outside;
-  let seen = null;
-  let delivered = null;
-  for (let minute = setOff; minute < start + C.MINUTES_PER_DAY - 1 && !delivered; minute++) {
-    const messages = runTraffic(town, minute, minute + 1);
-    const position = C.trucksAt(town).find(each => each.truck.id === imported.id);
-    if (position && !seen) {
-      const vehicle = C.engineOf(town).vehicles.find(each => each.id === position.vehicleId);
-      seen = C.engineOf(town).network.lanes.get(vehicle.route[0]);
-    }
-    delivered = messages.find(message => message.kind === 'delivery' && message.from === imported.from && message.to === imported.to);
+  check(vehicle && C.engineOf(town).network.lanes.get(vehicle.route[0]).fromNode === `${outside.x},${outside.y}`,
+    'a truck from outside should enter at the gateway\'s terminal');
+  let landed = false;
+  for (let next = minute + 1; next < minute + 300 && !landed; next++) {
+    runTraffic(town, next, next + 1);
+    landed = !town.loads[load.id];
   }
-  check(seen && seen.fromNode === `${outside.x},${outside.y}`, 'a truck from outside should enter at the gateway\'s terminal');
-  check(delivered && delivered.gotThrough, 'its delivery should get through and write a message for the buyer');
+  check(landed, 'its load should land with the grocery when it arrives');
 }
 
 /**
@@ -338,7 +336,7 @@ function checkAcrossMidnight() {
 checkStreetDay();
 checkAcrossMidnight();
 checkWalkers();
-checkTruckCounts();
+checkLoadsOnTrucks();
 checkGatewayTrucks();
 checkHiredMidday();
 checkNewcomerWalksIn();
@@ -349,5 +347,5 @@ if (failures) {
   process.exit(1);
 }
 console.log(`OK: ${checks} town traffic checks: a street day of Riverside on the engine with every leg finishing and everyone ` +
-  'home at the end; a leg carries on past midnight; walkers on the pavements, no quicker than their path; trucks one per truckload, from the gateway\'s ' +
-  'terminal, delivering; hired at noon goes to work, let go walks home; a newcomer walks in; a road laid mid-day.');
+  'home at the end; a leg carries on past midnight; walkers on the pavements, no quicker than their path; loads on trucks of a truckload or less, landing ' +
+  'and paid for when the truck arrives, imports from the gateway\'s terminal; hired at noon goes to work, let go walks home; a newcomer walks in; a road laid mid-day.');

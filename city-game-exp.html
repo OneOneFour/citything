@@ -826,7 +826,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
 <script>
 (() => {
   // <define:globalThis.TOWN_CONFIG>
-  var define_globalThis_TOWN_CONFIG_default = { economy: { qualities: [{ key: "poor", label: "Poor", satisfaction: 0.6, mark: "−" }, { key: "standard", label: "Standard", satisfaction: 0.75, mark: "" }, { key: "good", label: "Good", satisfaction: 0.9, mark: "+" }, { key: "enhanced", label: "Enhanced", satisfaction: 1, mark: "++" }], inputQualityYield: { "0": 1, "1": 1.1, "2": 1.2, "3": 1.3, "-3": 0, "-2": 0, "-1": 0.5 }, goods: { shelter: { icon: "🏠", label: "Shelter", unit: "night", hasQuality: true, tags: ["shelter"] }, groceries: { icon: "🧺", label: "Groceries", unit: "bag", hasQuality: true, tags: ["food", "homeCooked"], truckSpace: 2 }, meals: { icon: "🍲", label: "Meals", unit: "meal", hasQuality: true, tags: ["food", "eatenOut"], service: true }, coffee: { icon: "☕", label: "Coffee", unit: "cup", hasQuality: true, tags: ["coffee"], service: true }, power: { icon: "⚡", label: "Power", unit: "unit", hasQuality: false, tags: ["power"], utility: true, service: true }, water: { icon: "💧", label: "Water", unit: "unit", hasQuality: false, tags: ["water"], utility: true, service: true }, labour: { icon: "👷", label: "Labour", unit: "worker-day", hasQuality: false }, produce: { icon: "🥕", label: "Produce", unit: "basket", hasQuality: true, truckSpace: 1 }, timber: { icon: "🪵", label: "Timber", unit: "log", hasQuality: true, truckSpace: 4 }, furniture: { icon: "🪑", label: "Furniture", unit: "piece", hasQuality: true, truckSpace: 15 }, oil: { icon: "🛢️", label: "Oil", unit: "barrel", hasQuality: false, truckSpace: 6 } }, propertyLabels: { cuisine: { french: "French", asian: "Asian" } }, recipes: { timber: { makes: "timber", qualities: { poor: { labour: 1, output: 20, inputs: { power: 5, water: 2.5 } }, standard: { labour: 1, output: 16, inputs: { power: 5, water: 2.5 } }, good: { labour: 1, output: 12, inputs: { power: 7.5, water: 3.75 } } } }, furniture: { makes: "furniture", qualities: { poor: { labour: 0.75, inputs: { timber: { poor: 2 }, power: 5, water: 2.5 } }, standard: { labour: 1, inputs: { timber: { standard: 3 }, power: 5, water: 2.5 } }, good: { labour: 1.25, inputs: { timber: { standard: 2, good: 2 }, power: 7.5, water: 3.75 } }, enhanced: { labour: 1.75, inputs: { timber: { standard: 2, good: 2, enhanced: 1 }, power: 12.5, water: 6.25 } } } }, produce: { makes: "produce", qualities: { poor: { labour: 1, output: 80, inputs: { power: 5, water: 7.5 } }, standard: { labour: 1, output: 50, inputs: { power: 5, water: 7.5 } }, good: { labour: 1, output: 35, inputs: { power: 7.5, water: 11.25 } }, enhanced: { labour: 1, output: 25, inputs: { power: 12.5, water: 18.75 } } } }, groceries: { makes: "groceries", qualities: { poor: { labour: 1, output: 40, inputs: { produce: { poor: 30 }, power: 5, water: 2.5 } }, standard: { labour: 1, output: 30, inputs: { produce: { standard: 30 }, power: 5, water: 2.5 } }, good: { labour: 1, output: 20, inputs: { produce: { good: 25 }, power: 7.5, water: 3.75 } }, enhanced: { labour: 1, output: 16, inputs: { produce: { enhanced: 24 }, power: 12.5, water: 6.25 } } } }, meal: { makes: "meals", qualities: { poor: { labour: 1, output: 30, inputs: { produce: { poor: 15 }, power: 5, water: 2.5 } }, standard: { labour: 1, output: 12, inputs: { produce: { standard: 12 }, power: 5, water: 2.5 } }, good: { labour: 1, output: 8, inputs: { produce: { standard: 6, good: 4 }, power: 7.5, water: 3.75 } }, enhanced: { labour: 1, output: 6, inputs: { produce: { standard: 4, good: 3, enhanced: 3 }, power: 12.5, water: 6.25 } } } }, coffee: { makes: "coffee", qualities: { poor: { labour: 1, output: 60, inputs: { produce: { poor: 2 }, power: 2.5, water: 10 } }, standard: { labour: 1, output: 40, inputs: { produce: { standard: 2 }, power: 2.5, water: 10 } }, good: { labour: 1, output: 30, inputs: { produce: { standard: 1, good: 1 }, power: 3.75, water: 15 } }, enhanced: { labour: 1, output: 20, inputs: { produce: { standard: 1, good: 1, enhanced: 1 }, power: 6.25, water: 25 } } } }, power: { makes: "power", labour: 1, output: 400, inputs: { oil: 2 } }, water: { makes: "water", labour: 1, output: 300, inputs: { power: 10 } } }, roles: { chef: { label: "Chef", education: 0, type: "culinary" }, barista: { label: "Barista", education: 0, type: "culinary" }, shopAssistant: { label: "Shop assistant", education: 0, type: "retail" }, farmHand: { label: "Farm hand", education: 0, type: "agriculture" }, logger: { label: "Logger", education: 0, type: "forestry" }, joiner: { label: "Joiner", education: 0, type: "trades" }, operator: { label: "Operator", education: 0, type: "utilities" } }, buildings: { homes: ["house", "smallFlats", "block"], businesses: ["cafe", "diner", "bistro", "noodle", "grocery", "farm", "logging", "workshop", "power", "water", "townWater"], civic: ["transformer"] }, homes: { qualityDrops: [0.7, 0.4], markupFlat: 1, markupHouse: 0 }, world: { gateways: { trucksPerDay: 8 }, truckSpaces: 120, localHaulagePrice: 2.4, gridImportPremium: 0.25, gridExportDiscount: 0, haulage: { produce: 1.2, groceries: 2.5, timber: 4, furniture: 45, oil: 7 }, localOnly: ["meals", "shelter", "coffee", "water"], importOnly: ["groceries"], prices: { produce: { poor: 2.5, standard: 3.5, good: 5, enhanced: 7 }, groceries: { poor: 6, standard: 9 }, timber: { poor: 10, standard: 13, good: 18, enhanced: 24 }, furniture: { poor: 160, standard: 230, good: 320, enhanced: 440 }, oil: 30, power: 0.48, water: 1.6 }, index: { produce: "food", groceries: "food", timber: "timber", furniture: "furniture", oil: "energy", power: ["energy", 0.5], water: ["energy", 0.1] } } }, settings: { time: { checkInMinutes: 360, streetMinutesPerSecond: 1, startHour: 6, speeds: [1, 2, 3, 5], standardSpeed: 1, buildPassesPerCheckIn: 6, flowsPerCheckIn: 6, flowsKept: 24, timeAcceleration: 10 }, treasury: { startingFund: 2e4, taxRatePerDay: 1e-3, roadBuildPerTile: 100, roadRemovePerTile: 0, roadUpkeepPerTilePerDay: 0.5 }, grid: { coverTiles: 2, pylonCost: 40, pylonRemoveCost: 0, pylonUpkeepPerDay: 0.1 }, water: { pipeCost: 30, pipeRemoveCost: 0, pipeUpkeepPerDay: 0.1 }, shopping: { incomeFloor: 30, budgetShareOfSpare: 0.5, budgetShareOfSavingsPerDay: 0.06, savingsReserve: 150 }, savings: { bankAbove: 1500, bankSharePerDay: 0.2, cashInHand: 150 }, wellbeing: { smoothingDays: 1, needsOverDays: 1, contentmentShare: 0.15 }, choice: { priceWeight: 3, satisfactionWeight: 3, busyWeight: 2, personalTasteSpread: 0.5, placeTasteSpread: 0.2, switchCost: 0.15, moveCost: 0.6, reconsiderChancePerDay: 0.3, homeCostShareMax: 0.5 }, pricing: { stepPerDay: 0.2, belowCostStepPerDay: 2, soldOutAbove: 0.05, underUsedBelow: 0.6, averagingDays: 2 }, utilities: { homeProfile: [0.5, 0.4, 0.35, 0.35, 0.35, 0.45, 0.8, 1.4, 1.3, 0.9, 0.75, 0.75, 0.85, 0.8, 0.75, 0.75, 0.85, 1.1, 1.6, 1.9, 1.8, 1.5, 1.1, 0.75], priceWithNoSupply: { power: 0.6, water: 0.4 }, idleSalesFloorShare: 0.25, warnAboveCostShare: 2, hireAfterFullDays: 2, entryMargin: 0.15, peakShortDays: 2, daysBetweenOpenings: 3, closeAfterDays: 5, graceDays: 5, shortHoursToWarn: 2 }, status: { okShare: 0.98, amberShareFrom: 0.5, slowBelow: 0.9, lateLostShareAbove: 0.05, fewCustomersBelow: 0.33, losingDays: 2, outOfWorkDays: 2, vacantDays: 1 }, display: { kWhPerPowerUnit: 1, litresPerWaterUnit: 100, cardBarFlows: 12, constructionHours: 3 }, staff: { speedAtWorstWellbeing: 0.5, speedAtBestWellbeing: 1.25 }, wages: { outsideShareOfBaseWage: 0.6, startBelowMedian: 0.25, raiseStep: 0.1, raiseAfterVacantHours: 6, cutShare: 0.1, cutEveryHours: 12, giveUpAfterHours: 24, keepShare: 0.15 }, hiring: { chancePerDay: 0.97, profitShareOfWage: 0.25, minUse: 0.85, minCashDays: 1 }, layoffs: { chancePerDay: 0.93, lossShareOfWage: 0.15, spareShare: 0.25 }, closing: { openingStakeDays: 2, openingStakeAtLeast: 100, lossDays: 2, goneAfterDays: 1 }, dividends: { reserveDays: 5, sharePerDay: 0.5 }, production: { planMargin: 0.25, inputBufferDays: 1, cheapBelowShare: 0.7 }, homes: { decayPerDay: 0.024, minCondition: 0.05, repairBelow: 0.7, repairWealthMultiple: 1.2 }, migration: { jobFindChancePerDay: 0.97, betterJobPremium: 0.1, leaving: { graceHours: 18, chancePerDay: 0.3, minChancePerDay: 6e-3, cushionDays: 3, discontentBoost: 0.5, power: 2 }, arriveChancePerDay: 0.63, mostPerPass: 3, arriveCash: 250, fullHomesUnmet: 0.1 }, entry: { noneChancePerDay: 0.97, chancePerDay: 0.63, soldOutShare: 0.15, newQualityChancePerDay: 0.39, newQualityMinProfitShareOfWage: 0.25, localInvestorWealthMultiple: 1.2, minHouseholds: 1, qualityFromHouseholds: { poor: 0, standard: 0, good: 30, enhanced: 80 } }, world: { recoverDays: 25, revertPerDay: 0.22, noisePerDay: 0.052, eventChancePerDay: 0.047 }, shocks: { timberCrash: 0.35, oilSpike: 2.5, oilSpikeCap: 3 }, earlyGame: { untilHouseholds: 30, settlersPerPass: 3, housePrice: 200, houseType: "house", houseQuality: "standard", minProfitShareOfWage: 0 }, developers: { mostPerPass: 1, quality: "standard", investorWealthMultiple: 1.2 }, housingAction: { investorWealthMultiple: 1.2 }, travel: { smoothingShare: 0.3, walkFreeMinutes: 30, walkScaleMinutes: 120, appealWeight: 2, contentmentShare: 0.2, normalCommuteMinutes: 180, workMinutes: 480 }, traffic: { walkKmPerHour: 3.5, tileMetres: 10, vanKmPerHour: 30 } }, needs: { households: { mix: { single: { label: "Single", adults: 1, share: 0.45, bedroomsNeeded: 1 }, couple: { label: "Couple", adults: 2, share: 0.55, bedroomsNeeded: 1 } } }, needs: { shelter: { label: "Shelter", for: "home", icon: "🏠", counts: { good: "shelter" }, amount: 1, per: "day", level: 0, feeds: "basic", metBy: "home" }, hunger: { label: "Hunger", for: "person", icon: "🍲", unit: "portion", counts: { tag: "food" }, amount: { trait: "portions" }, per: "day", level: 1, feeds: "basic", mustMeet: true, weight: 1, curve: 0.3, budgetFloor: { tag: "homeCooked" }, when: "eatingTimes" }, power: { label: "Power", for: "home", icon: "⚡", counts: { tag: "power" }, amount: { fromHome: "power" }, per: "day", level: 0, feeds: "basic", mustMeet: true }, water: { label: "Water", for: "home", icon: "💧", counts: { tag: "water" }, amount: { fromHome: "water" }, per: "day", level: 0, feeds: "basic", mustMeet: true }, homeCooking: { label: "Home cooking", for: "person", icon: "🧺", counts: { tag: "homeCooked" }, amount: { need: "hunger", minus: "eatingOut" }, per: "day", level: 2, feeds: "contentment", weight: 0.3, curve: 1.5, when: "eatingTimes" }, eatingOut: { label: "Meals out", for: "person", icon: "🍽️", counts: { tag: "eatenOut" }, amount: { trait: "mealsOut" }, per: "day", level: 3, feeds: "contentment", weight: 0.45, curve: 1.5, when: "eatingOut" }, coffee: { label: "Coffee", for: "person", icon: "☕", counts: { tag: "coffee" }, amount: { attitude: "coffee", max: 2 }, per: "day", level: 4, feeds: "contentment", weight: 0.5, curve: 1.5, unlock: { afterDays: 3, minIncome: 60 }, when: { afterOpening: 2 } }, goodFood: { label: "Good food", for: "person", icon: "⭐", counts: { tag: "food", minQuality: "good" }, amount: { attitude: "goodFood", shareOf: "hunger" }, per: "week", level: 4, feeds: "contentment", weight: 0.6, curve: 1.5, unlock: { afterDays: 8, minIncome: 100 } }, asian: { label: "Asian food", phrase: "Asian food", for: "person", icon: "🍜", counts: { property: { cuisine: "asian" } }, amount: { attitude: "asian", shareOf: "eatingOut" }, per: "week", level: 5, feeds: "contentment", weight: 0.65, curve: 1.5, unlock: { afterDays: 5, minIncome: 70 } }, french: { label: "French food", phrase: "French food", for: "person", icon: "🥖", counts: { property: { cuisine: "french" } }, amount: { attitude: "french", shareOf: "eatingOut" }, per: "week", level: 5, feeds: "contentment", weight: 0.7, curve: 1.5, unlock: { afterDays: 10, minIncome: 90 } } }, eatingTimes: { breakfast: { label: "Breakfast", from: 7, to: 9, share: 1, eatOutFactor: 0.4 }, lunch: { label: "Lunch", from: 11.5, to: 14, share: 1, eatOutFactor: 1 }, dinner: { label: "Dinner", from: 18, to: 21, share: 1, eatOutFactor: 1 } }, traits: { portions: { label: "Portions a day", draw: "wholeNumber", range: [2, 4], combine: "sum" }, mealsOut: { label: "Meals out a day", draw: "count", of: "portions", chance: { attitude: "eatOut" }, combine: "sum" }, moneyValue: { label: "Value of money", draw: "logUniform", range: [6e-3, 0.06], combine: "average" } }, attitudes: { eatOut: { label: "eating out", mean: 0.45, spread: 1 }, asian: { label: "Asian food", mean: 0.25, spread: 1.2 }, french: { label: "French food", mean: 0.15, spread: 1.2 }, coffee: { label: "coffee", mean: 0.35, spread: 1.2 }, goodFood: { label: "good food", mean: 0.15, spread: 1.2 } }, culture: { residentsPull: 0.5, drift: 6e-3, revert: 5e-4, stepsADay: 12 }, unlocking: { levelsMetAt: 0.8, exposure: { start: 0.4, perUnit: 0.1 }, startingDaysInTown: 30 } }, town: { default: "empty", towns: { empty: { label: "New town (an empty map with a road out)", welcome: "An empty valley with one road out. Lay roads, zone land, and the town will come.", map: { size: [128, 128], centre: [64, 60], water: [[18, 16, 22, 14], [104, 0, 3, 128]], forest: [[78, 78, 24, 30], [8, 84, 26, 30], [110, 10, 18, 30]], roads: [[64, 60, 127, 60]], outside: [127, 60] }, firms: [], homes: [], householdNames: ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo", "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"], households: [] }, riverside: { label: "Riverside (26 households, a mixed economy)", welcome: "Welcome to Riverside: twenty-six households, a sawmill, a joinery, two farms and room to grow.", map: { size: [128, 128], centre: [52, 60], water: [[84, 0, 4, 66], [80, 64, 8, 4], [80, 66, 4, 62]], forest: [[88, 8, 40, 20], [88, 28, 8, 22], [109, 28, 19, 22], [97, 42, 12, 8], [4, 20, 20, 30], [104, 70, 24, 30]], roads: [[28, 60, 127, 60], [40, 48, 40, 72], [48, 48, 48, 72], [56, 48, 56, 72], [64, 48, 64, 72], [40, 52, 64, 52], [40, 68, 64, 68], [48, 73, 48, 102], [96, 28, 96, 59]], zones: { residential: [[41, 49, 7, 11], [49, 49, 7, 11], [57, 49, 7, 11], [41, 69, 7, 4], [49, 69, 7, 4], [57, 69, 7, 4]], commercial: [[43, 61, 5, 7], [49, 61, 7, 7], [57, 61, 7, 7]], industrial: [[65, 61, 10, 7], [65, 53, 10, 7]], agricultural: [[24, 88, 24, 15], [49, 73, 14, 16], [36, 76, 12, 12], [49, 90, 12, 12], [97, 42, 12, 8], [109, 28, 19, 22]] }, pylons: [[28, 60], [32, 60], [36, 60], [40, 60], [44, 60], [48, 60], [52, 60], [56, 60], [60, 60], [64, 60], [68, 60], [72, 60], [76, 60], [80, 60], [84, 60], [88, 60], [92, 60], [96, 60], [100, 60], [104, 60], [108, 60], [112, 60], [116, 60], [120, 60], [124, 60], [127, 60], [40, 48], [40, 52], [40, 56], [40, 64], [40, 68], [40, 72], [48, 48], [48, 52], [48, 56], [48, 64], [48, 68], [48, 72], [56, 48], [56, 52], [56, 56], [56, 64], [56, 68], [56, 72], [64, 48], [64, 52], [64, 56], [64, 64], [64, 68], [64, 72], [44, 52], [52, 52], [60, 52], [44, 68], [52, 68], [60, 68], [48, 73], [48, 77], [48, 81], [48, 85], [48, 89], [48, 93], [48, 97], [48, 101], [48, 102], [96, 28], [96, 32], [96, 36], [96, 40], [96, 44], [96, 48], [96, 52], [96, 56], [96, 59]], outside: [127, 60] }, civic: [{ type: "transformer", lot: [30, 58] }], firms: [{ ref: "power", type: "power", lot: [30, 61], x: 0.3, y: 0.08, cash: 2500, owner: "world" }, { ref: "water", type: "water", lot: [79, 56], x: 0.5, y: 0.08, cash: 2500, owner: "household:3" }, { ref: "logging", type: "logging", lot: [97, 39], quality: "standard", x: 0.86, y: 0.24, cash: 2500, owner: "world" }, { ref: "workshop", type: "workshop", lot: [66, 61], quality: "standard", x: 0.7, y: 0.34, cash: 2e3, owner: "household:5" }, { ref: "farm", type: "farm", lot: [45, 76], quality: "standard", x: 0.62, y: 0.72, cash: 2e3, owner: "world" }, { ref: "orchard", type: "farm", lot: [49, 90], quality: "good", x: 0.8, y: 0.62, cash: 2e3, owner: "household:6" }, { ref: "grocery", type: "grocery", lot: [49, 61], quality: "standard", x: 0.48, y: 0.88, cash: 2e3, taste: 0, owner: "household:2" }, { ref: "diner", type: "diner", lot: [53, 61], quality: "good", x: 0.52, y: 0.5, cash: 2e3, taste: 0.25, owner: "household:0" }], homes: [{ name: "Elm block", homeType: "block", lot: [41, 53], x: 0.1, y: 0.3, tenure: "rent", built: "standard", condition: 0.95, landlord: "household:0" }, { name: "Harbour flats", homeType: "smallFlats", lot: [57, 53], x: 0.27, y: 0.44, tenure: "rent", built: "standard", condition: 0.6, landlord: "world" }, { name: "Maple flats", homeType: "smallFlats", lot: [41, 61], x: 0.1, y: 0.62, tenure: "rent", built: "good", condition: 0.95, landlord: "household:3" }, { name: "Oak court", homeType: "block", lot: [49, 53], x: 0.24, y: 0.25, tenure: "rent", built: "standard", condition: 0.9, landlord: "household:7" }, { name: "Birch row", homeType: "smallFlats", lot: [41, 65], x: 0.36, y: 0.7, tenure: "rent", built: "poor", condition: 0.9, landlord: "world" }, { name: "House 1", homeType: "house", lot: [44, 69], x: 0.07, y: 0.89, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "House 2", homeType: "house", lot: [46, 69], x: 0.2, y: 0.9, tenure: "own", built: "standard", condition: 0.95, landlord: "occupant" }, { name: "House 3", homeType: "house", lot: [50, 69], x: 0.32, y: 0.88, tenure: "own", built: "enhanced", condition: 0.95, landlord: "occupant" }, { name: "House 4", homeType: "house", lot: [52, 69], x: 0.07, y: 0.08, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "House 5", homeType: "house", lot: [54, 69], x: 0.18, y: 0.08, tenure: "own", built: "standard", condition: 0.9, landlord: "occupant" }], householdNames: ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo", "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"], households: [{ home: "House 1", job: "logging", cash: 900 }, { home: "House 2", job: "logging", cash: 900 }, { home: "House 3", job: "logging", cash: 900 }, { home: "House 4", job: "logging", cash: 900 }, { home: "House 5", job: "logging", cash: 900 }, { home: "Elm block", job: "logging", cash: 600 }, { home: "Elm block", job: "logging", cash: 600 }, { home: "Elm block", job: "workshop", cash: 600 }, { home: "Elm block", job: "workshop", cash: 600 }, { home: "Elm block", job: "workshop", cash: 600 }, { home: "Oak court", job: "farm", cash: 600 }, { home: "Oak court", job: "farm", cash: 600 }, { home: "Oak court", job: "orchard", cash: 600 }, { home: "Oak court", job: "orchard", cash: 600 }, { home: "Oak court", job: "grocery", cash: 600 }, { home: "Harbour flats", job: "grocery", cash: 600 }, { home: "Harbour flats", job: "diner", cash: 600 }, { home: "Harbour flats", job: "diner", cash: 600 }, { home: "Harbour flats", job: "diner", cash: 600 }, { home: "Birch row", job: "power", cash: 600 }, { home: "Maple flats", job: "water", cash: 600 }, { home: "Maple flats", job: "grocery", cash: 600 }, { home: "Maple flats", job: "power", cash: 600 }, { home: "Maple flats", job: "water", cash: 600 }, { home: "Birch row", job: "diner", cash: 600 }, { home: "Birch row", job: null, cash: 600 }] }, millbrook: { label: "Millbrook (72 households, the benchmark town)", welcome: "Welcome to Millbrook: 72 households, four logging camps, three workshops, five farms and a high street.", map: { size: [128, 128], centre: [52, 60], water: [[92, 0, 4, 128]], forest: [[96, 4, 32, 20], [96, 24, 4, 36], [114, 24, 14, 36], [101, 40, 13, 18], [96, 62, 4, 50], [114, 62, 14, 50], [101, 62, 13, 8], [101, 98, 13, 14], [0, 62, 20, 6], [0, 84, 20, 30], [0, 68, 7, 16], [4, 20, 20, 30]], roads: [[16, 60, 127, 60], [32, 40, 32, 80], [40, 40, 40, 80], [48, 40, 48, 80], [56, 40, 56, 80], [64, 40, 64, 80], [72, 40, 72, 80], [32, 44, 72, 44], [32, 52, 72, 52], [32, 68, 72, 68], [32, 76, 72, 76], [52, 77, 52, 124], [100, 20, 100, 59], [100, 61, 100, 100], [20, 61, 20, 100]], zones: { residential: [[33, 45, 39, 7], [33, 53, 39, 3], [33, 69, 39, 7], [33, 77, 19, 4]], commercial: [[33, 56, 39, 4], [33, 61, 39, 7]], industrial: [[73, 53, 18, 7], [73, 61, 18, 7]], agricultural: [[21, 81, 19, 30], [40, 82, 12, 12], [53, 82, 12, 12], [40, 96, 12, 12], [53, 96, 12, 12], [40, 110, 12, 12], [101, 40, 13, 18], [101, 62, 13, 8], [114, 62, 14, 20], [101, 98, 13, 14], [0, 62, 20, 6], [0, 68, 7, 16]] }, pylons: [[16, 60], [20, 60], [24, 60], [28, 60], [32, 60], [36, 60], [40, 60], [44, 60], [48, 60], [52, 60], [56, 60], [60, 60], [64, 60], [68, 60], [72, 60], [76, 60], [80, 60], [84, 60], [88, 60], [92, 60], [96, 60], [100, 60], [104, 60], [108, 60], [112, 60], [116, 60], [120, 60], [124, 60], [127, 60], [32, 40], [32, 44], [32, 48], [32, 52], [32, 56], [32, 64], [32, 68], [32, 72], [32, 76], [32, 80], [40, 40], [40, 44], [40, 48], [40, 52], [40, 56], [40, 64], [40, 68], [40, 72], [40, 76], [40, 80], [48, 40], [48, 44], [48, 48], [48, 52], [48, 56], [48, 64], [48, 68], [48, 72], [48, 76], [48, 80], [56, 40], [56, 44], [56, 48], [56, 52], [56, 56], [56, 64], [56, 68], [56, 72], [56, 76], [56, 80], [64, 40], [64, 44], [64, 48], [64, 52], [64, 56], [64, 64], [64, 68], [64, 72], [64, 76], [64, 80], [72, 40], [72, 44], [72, 48], [72, 52], [72, 56], [72, 64], [72, 68], [72, 72], [72, 76], [72, 80], [36, 44], [44, 44], [52, 44], [60, 44], [68, 44], [36, 52], [44, 52], [52, 52], [60, 52], [68, 52], [36, 68], [44, 68], [52, 68], [60, 68], [68, 68], [36, 76], [44, 76], [52, 76], [60, 76], [68, 76], [52, 77], [52, 81], [52, 85], [52, 89], [52, 93], [52, 97], [52, 101], [52, 105], [52, 109], [52, 113], [52, 117], [52, 121], [52, 124], [100, 20], [100, 24], [100, 28], [100, 32], [100, 36], [100, 40], [100, 44], [100, 48], [100, 52], [100, 56], [100, 59], [100, 61], [100, 65], [100, 69], [100, 73], [100, 77], [100, 81], [100, 85], [100, 89], [100, 93], [100, 97], [100, 100], [20, 61], [20, 65], [20, 69], [20, 73], [20, 77], [20, 81], [20, 85], [20, 89], [20, 93], [20, 97], [20, 100]], outside: [127, 60] }, civic: [{ type: "transformer", lot: [21, 58] }], firms: [{ ref: "power", type: "power", name: "Millbrook Power", lot: [74, 61], x: 0.8, y: 0.5, cash: 3e3, owner: "world" }, { ref: "water", type: "water", name: "Weir Water", lot: [74, 56], x: 0.8, y: 0.4, cash: 3e3, owner: "household:4" }, { ref: "power2", type: "power", name: "Bridge Power", lot: [80, 61], x: 0.85, y: 0.5, cash: 3e3, owner: "world" }, { ref: "water2", type: "water", name: "Spring Water", lot: [80, 56], x: 0.85, y: 0.4, cash: 3e3, owner: "world" }, { ref: "loggingN", type: "logging", name: "North Woods", lot: [101, 37], quality: "standard", x: 0.9, y: 0.15, cash: 2500, owner: "world" }, { ref: "loggingS", type: "logging", name: "Pine Ridge Timber", lot: [101, 70], quality: "standard", x: 0.9, y: 0.85, cash: 2500, owner: "world" }, { ref: "loggingW", type: "logging", name: "Westwood Timber", lot: [17, 68], quality: "standard", x: 0.05, y: 0.75, cash: 2500, owner: "world" }, { ref: "loggingG", type: "logging", name: "Ridge Hardwood", lot: [101, 95], quality: "good", x: 0.9, y: 0.9, cash: 2500, owner: "world" }, { ref: "workshopA", type: "workshop", name: "Oak Workshop", lot: [33, 61], quality: "standard", x: 0.2, y: 0.6, cash: 2e3, owner: "household:5" }, { ref: "workshopB", type: "workshop", name: "Birch Joinery", lot: [69, 61], quality: "good", x: 0.7, y: 0.6, cash: 2e3, owner: "world" }, { ref: "workshopC", type: "workshop", name: "Cedar Works", lot: [33, 73], quality: "enhanced", x: 0.2, y: 0.7, cash: 2e3, owner: "world" }, { ref: "hillFarm", type: "farm", name: "Hill Farm", lot: [49, 82], quality: "standard", x: 0.4, y: 0.85, cash: 2e3, owner: "world" }, { ref: "riverFarm", type: "farm", name: "River Farm", lot: [53, 82], quality: "good", x: 0.55, y: 0.85, cash: 2e3, owner: "household:6" }, { ref: "meadow", type: "farm", name: "Meadow Farm", lot: [49, 96], quality: "standard", x: 0.4, y: 0.95, cash: 2e3, owner: "household:7" }, { ref: "orchard", type: "farm", name: "Orchard", lot: [53, 96], quality: "good", x: 0.55, y: 0.95, cash: 2e3, owner: "world" }, { ref: "lowField", type: "farm", name: "Low Field", lot: [49, 110], quality: "poor", x: 0.4, y: 0.98, cash: 2e3, owner: "world" }, { ref: "grocery", type: "grocery", name: "Market Hall", lot: [49, 57], quality: "standard", x: 0.45, y: 0.5, cash: 2e3, taste: 0, owner: "household:2" }, { ref: "corner", type: "grocery", name: "Corner Shop", lot: [65, 61], quality: "poor", x: 0.65, y: 0.6, cash: 2e3, taste: 0, owner: "household:8" }, { ref: "diner", type: "diner", name: "Mill Diner", lot: [53, 57], quality: "good", x: 0.5, y: 0.45, cash: 2e3, taste: 0.25, owner: "household:0" }, { ref: "cafe", type: "cafe", name: "Bean There", lot: [57, 58], quality: "standard", x: 0.55, y: 0.45, cash: 1500, owner: "household:1" }, { ref: "noodle", type: "noodle", name: "Pho House", lot: [61, 58], quality: "standard", x: 0.6, y: 0.45, cash: 1500, owner: "household:3" }], homes: [{ name: "Mill block", homeType: "block", lot: [33, 45], x: 0.26, y: 0.35, tenure: "rent", built: "standard", condition: 0.95, landlord: "household:0" }, { name: "Station block", homeType: "block", lot: [37, 45], x: 0.29, y: 0.35, tenure: "rent", built: "poor", condition: 0.9, landlord: "world" }, { name: "Canal block", homeType: "block", lot: [41, 45], x: 0.32, y: 0.35, tenure: "rent", built: "standard", condition: 0.8, landlord: "world" }, { name: "Park block", homeType: "block", lot: [45, 45], x: 0.35, y: 0.35, tenure: "rent", built: "good", condition: 0.95, landlord: "household:9" }, { name: "Ash block", homeType: "block", lot: [33, 53], x: 0.26, y: 0.41, tenure: "rent", built: "standard", condition: 0.9, landlord: "world" }, { name: "Beech block", homeType: "block", lot: [37, 53], x: 0.29, y: 0.41, tenure: "rent", built: "poor", condition: 0.9, landlord: "household:14" }, { name: "Willow flats", homeType: "smallFlats", lot: [49, 45], x: 0.38, y: 0.35, tenure: "rent", built: "good", condition: 0.95, landlord: "household:4" }, { name: "Alder flats", homeType: "smallFlats", lot: [54, 45], x: 0.42, y: 0.35, tenure: "rent", built: "standard", condition: 0.9, landlord: "household:10" }, { name: "Rowan flats", homeType: "smallFlats", lot: [49, 50], x: 0.38, y: 0.39, tenure: "rent", built: "standard", condition: 0.7, landlord: "world" }, { name: "Hazel flats", homeType: "smallFlats", lot: [54, 50], x: 0.42, y: 0.39, tenure: "rent", built: "poor", condition: 0.9, landlord: "world" }, { name: "Linden flats", homeType: "smallFlats", lot: [57, 45], x: 0.45, y: 0.35, tenure: "rent", built: "good", condition: 0.9, landlord: "household:11" }, { name: "Poplar flats", homeType: "smallFlats", lot: [62, 45], x: 0.48, y: 0.35, tenure: "rent", built: "standard", condition: 0.95, landlord: "world" }, { name: "Elm block", homeType: "block", lot: [41, 53], x: 0.32, y: 0.41, tenure: "rent", built: "standard", condition: 0.95, landlord: "world" }, { name: "Larch block", homeType: "block", lot: [45, 53], x: 0.35, y: 0.41, tenure: "rent", built: "poor", condition: 0.95, landlord: "household:15" }, { name: "Holly flats", homeType: "smallFlats", lot: [57, 50], x: 0.45, y: 0.39, tenure: "rent", built: "standard", condition: 0.95, landlord: "world" }, { name: "1 Mill Lane", homeType: "house", lot: [33, 69], x: 0.26, y: 0.54, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "2 Mill Lane", homeType: "house", lot: [34, 69], x: 0.27, y: 0.54, tenure: "own", built: "standard", condition: 0.95, landlord: "occupant" }, { name: "3 Mill Lane", homeType: "house", lot: [35, 69], x: 0.27, y: 0.54, tenure: "own", built: "enhanced", condition: 0.95, landlord: "occupant" }, { name: "4 Mill Lane", homeType: "house", lot: [36, 69], x: 0.28, y: 0.54, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "5 Mill Lane", homeType: "house", lot: [37, 69], x: 0.29, y: 0.54, tenure: "own", built: "standard", condition: 0.95, landlord: "occupant" }, { name: "6 Mill Lane", homeType: "house", lot: [38, 69], x: 0.3, y: 0.54, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "7 Mill Lane", homeType: "house", lot: [39, 69], x: 0.3, y: 0.54, tenure: "own", built: "standard", condition: 0.95, landlord: "occupant" }, { name: "8 Mill Lane", homeType: "house", lot: [41, 69], x: 0.32, y: 0.54, tenure: "own", built: "standard", condition: 0.95, landlord: "occupant" }, { name: "9 Mill Lane", homeType: "house", lot: [42, 69], x: 0.33, y: 0.54, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "10 Mill Lane", homeType: "house", lot: [43, 69], x: 0.34, y: 0.54, tenure: "own", built: "standard", condition: 0.95, landlord: "occupant" }, { name: "11 Mill Lane", homeType: "house", lot: [44, 69], x: 0.34, y: 0.54, tenure: "rent", built: "standard", condition: 0.95, landlord: "household:12" }, { name: "12 Mill Lane", homeType: "house", lot: [45, 69], x: 0.35, y: 0.54, tenure: "rent", built: "poor", condition: 0.85, landlord: "world" }, { name: "13 Mill Lane", homeType: "house", lot: [46, 69], x: 0.36, y: 0.54, tenure: "rent", built: "standard", condition: 0.95, landlord: "household:13" }, { name: "14 Mill Lane", homeType: "house", lot: [47, 69], x: 0.37, y: 0.54, tenure: "rent", built: "good", condition: 0.95, landlord: "world" }], householdNames: ["Abe", "Bea", "Cal", "Dot", "Eli", "Fay", "Gil", "Hal", "Ida", "Jem", "Kay", "Leo", "Mae", "Ned", "Ora", "Pip", "Ray", "Sue", "Ted", "Una", "Val", "Wes", "Yan", "Zia", "Amos", "Bess", "Cyd", "Dina", "Ezra", "Flo", "Gwen", "Hugo", "Iris", "Jude", "Kira", "Lars", "Mona", "Nell", "Otto", "Pearl", "Rhys", "Saul", "Tova", "Ugo", "Vera", "Wynn", "Yara", "Zeke"], households: [{ home: "1 Mill Lane", job: "diner", cash: 900 }, { home: "2 Mill Lane", job: "cafe", cash: 900 }, { home: "3 Mill Lane", job: "grocery", cash: 900 }, { home: "4 Mill Lane", job: "noodle", cash: 900 }, { home: "5 Mill Lane", job: "water", cash: 900 }, { home: "6 Mill Lane", job: "workshopA", cash: 900 }, { home: "7 Mill Lane", job: "riverFarm", cash: 900 }, { home: "8 Mill Lane", job: "meadow", cash: 900 }, { home: "9 Mill Lane", job: "corner", cash: 900 }, { home: "10 Mill Lane", job: "power", cash: 900 }, { home: "11 Mill Lane", job: "power", cash: 900 }, { home: "12 Mill Lane", job: "power", cash: 900 }, { home: "13 Mill Lane", job: "water", cash: 900 }, { home: "14 Mill Lane", job: "water", cash: 900 }, { home: "Mill block", job: "power2", cash: 600 }, { home: "Mill block", job: "power2", cash: 600 }, { home: "Mill block", job: "water2", cash: 600 }, { home: "Mill block", job: "water2", cash: 600 }, { home: "Mill block", job: "loggingN", cash: 600 }, { home: "Mill block", job: "loggingN", cash: 600 }, { home: "Mill block", job: "loggingN", cash: 600 }, { home: "Mill block", job: "loggingN", cash: 600 }, { home: "Station block", job: "loggingN", cash: 600 }, { home: "Station block", job: "loggingS", cash: 600 }, { home: "Station block", job: "loggingS", cash: 600 }, { home: "Station block", job: "loggingS", cash: 600 }, { home: "Station block", job: "loggingS", cash: 600 }, { home: "Station block", job: "loggingS", cash: 600 }, { home: "Station block", job: "loggingW", cash: 600 }, { home: "Canal block", job: "loggingW", cash: 600 }, { home: "Canal block", job: "loggingW", cash: 600 }, { home: "Canal block", job: "loggingW", cash: 600 }, { home: "Canal block", job: "workshopA", cash: 600 }, { home: "Canal block", job: "workshopA", cash: 600 }, { home: "Canal block", job: "workshopA", cash: 600 }, { home: "Park block", job: "workshopB", cash: 600 }, { home: "Park block", job: "workshopB", cash: 600 }, { home: "Park block", job: "workshopB", cash: 600 }, { home: "Park block", job: "workshopC", cash: 600 }, { home: "Park block", job: "workshopC", cash: 600 }, { home: "Park block", job: "workshopC", cash: 600 }, { home: "Park block", job: "hillFarm", cash: 600 }, { home: "Ash block", job: "hillFarm", cash: 600 }, { home: "Ash block", job: "riverFarm", cash: 600 }, { home: "Ash block", job: "meadow", cash: 600 }, { home: "Ash block", job: "orchard", cash: 600 }, { home: "Ash block", job: "orchard", cash: 600 }, { home: "Ash block", job: "grocery", cash: 600 }, { home: "Beech block", job: "grocery", cash: 600 }, { home: "Beech block", job: "corner", cash: 600 }, { home: "Beech block", job: "diner", cash: 600 }, { home: "Beech block", job: "diner", cash: 600 }, { home: "Beech block", job: "cafe", cash: 600 }, { home: "Beech block", job: "noodle", cash: 600 }, { home: "Willow flats", job: "lowField", cash: 600 }, { home: "Willow flats", job: "lowField", cash: 600 }, { home: "Willow flats", job: null, cash: 600 }, { home: "Alder flats", job: "loggingG", cash: 600 }, { home: "Alder flats", job: "loggingG", cash: 600 }, { home: "Alder flats", job: null, cash: 600 }, { home: "Rowan flats", job: null, cash: 600 }, { home: "Rowan flats", job: null, cash: 600 }, { home: "Rowan flats", job: null, cash: 600 }, { home: "Hazel flats", job: null, cash: 600 }, { home: "Hazel flats", job: null, cash: 600 }, { home: "Hazel flats", job: null, cash: 600 }, { home: "Linden flats", job: null, cash: 600 }, { home: "Linden flats", job: null, cash: 600 }, { home: "Linden flats", job: null, cash: 600 }, { home: "Poplar flats", job: null, cash: 600 }, { home: "Poplar flats", job: null, cash: 600 }, { home: "Poplar flats", job: null, cash: 600 }] }, tiny: { label: "Tiny town (13 households, one sawmill)", welcome: "Welcome to town: thirteen households, one sawmill-scented economy.", map: { size: [128, 128], centre: [60, 60], water: [[0, 84, 128, 3]], forest: [[8, 32, 36, 12], [8, 44, 13, 24], [33, 44, 11, 12], [8, 57, 36, 11], [96, 20, 24, 30]], roads: [[60, 44, 60, 127], [20, 56, 76, 56], [48, 64, 72, 64], [52, 52, 52, 68], [68, 52, 68, 68]], zones: { agricultural: [[8, 44, 13, 12]] }, outside: [60, 127] }, firms: [{ ref: "power", type: "power", lot: [61, 70], x: 0.3, y: 0.08, cash: 1600, owner: "world" }, { ref: "water", type: "water", lot: [56, 70], x: 0.5, y: 0.08, cash: 1600, owner: "household:3" }, { ref: "logging", type: "logging", lot: [21, 53], quality: "standard", x: 0.78, y: 0.28, cash: 1e3, owner: "world" }, { ref: "diner", type: "diner", lot: [57, 57], quality: "good", x: 0.5, y: 0.5, cash: 1e3, taste: 0.25, owner: "household:0" }, { ref: "grocery", type: "grocery", lot: [61, 57], quality: "standard", x: 0.5, y: 0.87, cash: 1e3, taste: 0, owner: "household:2" }], homes: [{ name: "Elm block", homeType: "block", lot: [53, 57], x: 0.1, y: 0.28, tenure: "rent", built: "standard", condition: 0.9, landlord: "household:0" }, { name: "Harbour flats", homeType: "smallFlats", lot: [61, 65], x: 0.28, y: 0.42, tenure: "rent", built: "standard", condition: 0.6, landlord: "world" }, { name: "Maple flats", homeType: "smallFlats", lot: [57, 65], x: 0.1, y: 0.63, tenure: "rent", built: "good", condition: 0.9, landlord: "household:3" }, { name: "House 1", homeType: "house", lot: [53, 65], x: 0.07, y: 0.89, tenure: "own", built: "good", condition: 0.9, landlord: "occupant" }, { name: "House 2", homeType: "house", lot: [55, 65], x: 0.21, y: 0.9, tenure: "own", built: "standard", condition: 0.9, landlord: "occupant" }, { name: "House 3", homeType: "house", lot: [64, 65], x: 0.33, y: 0.8, tenure: "own", built: "enhanced", condition: 0.95, landlord: "occupant" }, { name: "House 4", homeType: "house", lot: [66, 65], x: 0.3, y: 0.63, tenure: "own", built: "standard", condition: 0.65, landlord: "occupant" }, { name: "House 5", homeType: "house", lot: [65, 57], x: 0.07, y: 0.08, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }], householdNames: ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo", "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"], households: [{ home: "House 1", job: "logging", cash: 400 }, { home: "House 2", job: "logging", cash: 400 }, { home: "House 3", job: "logging", cash: 400 }, { home: "House 4", job: "logging", cash: 400 }, { home: "House 5", job: "logging", cash: 400 }, { home: "Elm block", job: "logging", cash: 400 }, { home: "Elm block", job: "logging", cash: 400 }, { home: "Elm block", job: "diner", cash: 400 }, { home: "Elm block", job: "grocery", cash: 400 }, { home: "Elm block", job: "grocery", cash: 400 }, { home: "Harbour flats", job: "power", cash: 400 }, { home: "Harbour flats", job: "water", cash: 400 }, { home: "Harbour flats", job: "diner", cash: 400 }] } } }, behaviour: { activities: { breakfast: { for: { good: "meals", eatingTime: "breakfast" }, stayMinutes: 20, window: { eatingTime: "breakfast", fit: "wholeTrip" } }, lunch: { for: { good: "meals", eatingTime: "lunch" }, stayMinutes: 30, window: { eatingTime: "lunch", fit: "wholeTrip" } }, dinner: { for: { good: "meals", eatingTime: "dinner" }, stayMinutes: 45, window: { eatingTime: "dinner", fit: "wholeTrip" } }, groceries: { for: { stockpiled: true }, stayMinutes: 15, window: { from: 9.5, to: 11, fit: "setOff" } }, coffee: { for: { good: "coffee" }, stayMinutes: 5, window: { fromOpening: true, hours: 2, fit: "arrive" } } }, work: { arriveEarlyMinutes: 5 }, defaultOpeningHours: [8, 18], defaultStayMinutes: 10 }, traffic: { drivingSide: "right", stepSeconds: 0.25, tileMetres: 10, laneWidth: 3, pavementWidth: 2, roadTypes: { street: { tiles: 1, lanesEachWay: 1, oneWay: false, speedKmh: 30, pavements: true, rank: 1 }, oneWay: { tiles: 1, lanesEachWay: 2, oneWay: true, speedKmh: 30, pavements: true, rank: 1 }, avenue: { tiles: 2, lanesEachWay: 2, oneWay: false, speedKmh: 50, pavements: true, rank: 2 }, highway: { tiles: 2, lanesEachWay: 2, oneWay: false, speedKmh: 80, pavements: false, rank: 3 } }, vehicles: { car: { length: 4.5, maxAcceleration: 1.5, comfortableBraking: 2, hardestBraking: 9, timeHeadway: 1.2, minimumGap: 2, speedFactor: 1 }, truck: { length: 10, maxAcceleration: 0.8, comfortableBraking: 1.5, hardestBraking: 9, timeHeadway: 1.6, minimumGap: 2, speedFactor: 0.9 } }, driving: { lookaheadLeastMetres: 50, lookaheadSeconds: 4, lookaheadMarginMetres: 20, decisionSeconds: 2, decisionMarginMetres: 5, decisionBeyondArrivedMetres: 1, pullOutClearBehindMetres: 12, emptyLaneRoomExtraMetres: 50 }, junctions: { conflictClearance: 1, turnSpeedKmh: 15, arrivedDistance: 3.5, stoppedSpeed: 0.3, gapSeconds: 4, turnPenaltySeconds: { straight: 0, near: 2, across: 6, uTurn: 30 }, straightWithinDegrees: 30, deadEndTurnaroundMetres: 2, leastStopLineMetres: 1, shortestLaneMetres: 1, curveReachShare: 0.4, uTurnCurveReachShare: 1.2, uTurnCurveExtraMetres: 2, curvePieces: 10, defaultControl: "allWayStop" }, signal: { throughGreenSeconds: 16, turnGreenSeconds: 12, amberSeconds: 3, allRedSeconds: 2, turnsAcross: "protected" }, walking: { speed: 1.4, gapMarginSeconds: 2 }, routing: { fullnessWeight: 10, slowestSpeedCounted: 0.5 }, doorAtJunctionMetres: 0.5, view: { queueGapMetres: 8, crawlingSpeedFactor: 3 }, lab: { demandLevels: [{ name: "Light", vehiclesPerHourPerTerminal: 40, walkersPerHourPerCorner: 2 }, { name: "Medium", vehiclesPerHourPerTerminal: 80, walkersPerHourPerCorner: 6 }, { name: "Heavy", vehiclesPerHourPerTerminal: 160, walkersPerHourPerCorner: 12 }, { name: "Jam", vehiclesPerHourPerTerminal: 360, walkersPerHourPerCorner: 12 }], truckShare: 0.1, giveUpSeconds: 3600 } }, buildings: { homes: { house: { label: "House", footprint: [1, 1], zone: "residential", icon: "🏠", upkeep: { poor: 2.75, standard: 5.5, good: 8.25, enhanced: 11 }, buildCost: { poor: 800, standard: 1400, good: 2200, enhanced: 3200 }, value: { poor: 800, standard: 1400, good: 2200, enhanced: 3200 }, repairCost: { poor: 5e3, standard: 5e3, good: 5e3, enhanced: 5e3 }, units: [{ count: 1, bedrooms: 3, power: { poor: 3, standard: 6, good: 9, enhanced: 12 }, water: { poor: 3, standard: 6, good: 9, enhanced: 12 } }] }, smallFlats: { label: "Small flats", footprint: [2, 2], zone: "residential", icon: "🏘️", upkeep: { poor: 8.25, standard: 16.5, good: 24.75, enhanced: 33 }, buildCost: { poor: 2400, standard: 4200, good: 6600, enhanced: 9600 }, value: { poor: 2400, standard: 4200, good: 6600, enhanced: 9600 }, repairCost: { poor: 15e3, standard: 15e3, good: 15e3, enhanced: 15e3 }, units: [{ count: 4, bedrooms: 2, power: { poor: 2, standard: 4, good: 6, enhanced: 8 }, water: { poor: 2, standard: 4, good: 6, enhanced: 8 } }] }, block: { label: "Block of flats", footprint: [3, 3], zone: "residential", icon: "🏢", upkeep: { poor: 11, standard: 22, good: 33, enhanced: 44 }, buildCost: { poor: 3200, standard: 5600, good: 8800, enhanced: 12800 }, value: { poor: 3200, standard: 5600, good: 8800, enhanced: 12800 }, repairCost: { poor: 2e4, standard: 2e4, good: 2e4, enhanced: 2e4 }, units: [{ count: 8, bedrooms: 1, power: { poor: 1, standard: 2, good: 3, enhanced: 4 }, water: { poor: 1, standard: 2, good: 3, enhanced: 4 } }] } }, businesses: { cafe: { label: "Café", footprint: [2, 2], zone: "commercial", value: { poor: 1800, standard: 3e3, good: 4500, enhanced: 6600 }, names: ["Café", "Bean There", "The Daily Grind"], icons: ["☕", "🥐", "🍰"], opensBySelf: true, qualities: ["standard", "good"], fills: "coffee", lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", maxCrew: 2, maxOutput: 20, baseWage: 70, markup: 0.4, space: 8, minutesPerCustomer: 4, hours: [7, 15], storage: { produce: 10 } }, { key: "coffee", label: "Coffee bar", role: "barista", recipe: "coffee", maxCrew: 4, maxOutput: 40, baseWage: 70, markup: 0.4, space: 4, minutesPerCustomer: 2, hours: [7, 12], storage: { produce: 10 } }] }, diner: { label: "Diner", footprint: [2, 3], zone: "commercial", value: { poor: 2700, standard: 4500, good: 6800, enhanced: 9900 }, names: ["Diner", "Grill", "Canteen", "Taco stand", "Pizzeria"], icons: ["🍔", "🥩", "🥘", "🌮", "🍕"], opensBySelf: true, qualities: ["good", "enhanced"], lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", maxCrew: 6, maxOutput: 36, baseWage: 70, markup: 0.4, space: 12, minutesPerCustomer: 5, hours: [11, 22], storage: { produce: 10 } }] }, bistro: { label: "Bistro", footprint: [2, 2], zone: "commercial", value: { poor: 2400, standard: 4e3, good: 6e3, enhanced: 8800 }, names: ["Bistro", "Le Petit Coin", "Chez Marie"], icons: ["🥖", "🍷", "🧀"], opensBySelf: true, qualities: ["good"], fills: "french", lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", adds: { cuisine: "french" }, maxCrew: 5, maxOutput: 36, baseWage: 70, markup: 0.4, space: 10, minutesPerCustomer: 6, hours: [11, 22], storage: { produce: 10 } }] }, noodle: { label: "Noodle bar", footprint: [2, 2], zone: "commercial", value: { poor: 1800, standard: 3e3, good: 4500, enhanced: 6600 }, names: ["Noodle bar", "Wok & Roll", "Pho House"], icons: ["🍜", "🥢", "🍱"], opensBySelf: true, qualities: ["poor", "standard"], fills: "asian", lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", adds: { cuisine: "asian" }, maxCrew: 3, maxOutput: 36, baseWage: 70, markup: 0.4, space: 8, minutesPerCustomer: 4, hours: [11, 22], storage: { produce: 10 } }] }, grocery: { label: "Grocery", footprint: [3, 3], zone: "commercial", value: { poor: 3e3, standard: 5e3, good: 7500, enhanced: 11e3 }, names: ["Grocery", "Corner shop", "Market hall", "Food co-op"], icons: ["🛒", "🏪", "🧺", "🏬"], opensBySelf: true, qualities: ["poor", "standard"], lines: [{ key: "shop", label: "Shop floor", role: "shopAssistant", recipe: "groceries", maxCrew: 3, maxOutput: 90, baseWage: 72, markup: 0.25, space: 8, minutesPerCustomer: 3, hours: [8, 20], storage: { groceries: 300, produce: 300 } }] }, farm: { label: "Farm", rural: true, footprint: [3, 3], zone: "agricultural", claims: "land", minClaimTiles: 48, maxClaimTiles: 144, value: { poor: 4800, standard: 8e3, good: 12e3, enhanced: 17600 }, names: ["Hill Farm", "River Farm", "Orchard", "Market garden"], icons: ["🌾", "🚜", "🍎", "🥬"], opensBySelf: true, qualities: ["standard", "good", "enhanced"], lines: [{ key: "fields", label: "Fields", role: "farmHand", recipe: "produce", maxCrew: 6, maxOutput: 150, baseWage: 80, markup: 0.25, hours: [6, 14], storage: { produce: 600 } }] }, logging: { label: "Logging camp", rural: true, footprint: [3, 3], zone: "agricultural", standsInForest: true, claims: "forest", minClaimTiles: 48, maxClaimTiles: 144, value: { poor: 3600, standard: 6e3, good: 9e3, enhanced: 13200 }, names: ["Logging Co.", "Pine Ridge Timber", "North Woods"], icons: ["🌲", "🪵", "🌳"], opensBySelf: true, qualities: ["standard"], lines: [{ key: "crew", label: "Felling", role: "logger", recipe: "timber", maxCrew: 7, maxOutput: 112, baseWage: 118, markup: 0, hours: [7, 15], storage: { timber: 300 } }] }, workshop: { label: "Workshop", footprint: [3, 3], zone: "industrial", value: { poor: 3600, standard: 6e3, good: 9e3, enhanced: 13200 }, names: ["Oak Workshop", "Birch Joinery", "Pine & Co.", "Cedar Works"], icons: ["🪑"], opensBySelf: true, qualities: ["standard", "good", "enhanced"], lines: [{ key: "bench", label: "Bench", role: "joiner", recipe: "furniture", maxCrew: 7, maxOutput: 4, baseWage: 90, markup: 0, hours: [8, 16], storage: { timber: 50, furniture: 20 } }] }, power: { label: "Power", footprint: [4, 4], zone: "industrial", value: 12e3, names: ["Power Co.", "Riverside Power", "Hilltop Solar"], icons: ["⚡", "🔌", "☀️"], opensBySelf: true, lines: [{ key: "plant", label: "Plant", role: "operator", recipe: "power", maxCrew: 3, maxOutput: 1200, baseWage: 100, markup: 0.25, hours: [9, 17], storage: { oil: 10 } }] }, water: { label: "Water works", footprint: [4, 4], zone: "industrial", needsFreshWater: true, value: 1e4, names: ["Water Works", "Spring Water", "Lakeside Water"], icons: ["💧", "🚰", "🌊"], opensBySelf: true, lines: [{ key: "plant", label: "Plant", role: "operator", recipe: "water", maxCrew: 4, maxOutput: 1200, baseWage: 85, markup: 0.25, hours: [9, 17] }] }, townWater: { label: "Town water works", footprint: [4, 4], builtByTown: true, cost: 8e3, needsFreshWater: true, value: 8e3, names: ["Town Water Works"], icons: ["⛲"], opensBySelf: false, lines: [{ key: "plant", label: "Plant", role: "operator", recipe: "water", maxCrew: 4, maxOutput: 1200, baseWage: 85, markup: 0, hours: [9, 17] }] } }, civic: { transformer: { label: "Transformer", footprint: [2, 2], icon: "🔌", tiers: [{ cost: 500, capacity: 10, jobs: 0, upkeep: 2 }, { cost: 2e3, capacity: 25, jobs: 1, upkeep: 2 }, { cost: 8e3, capacity: 60, jobs: 2, upkeep: 2 }, { cost: 32e3, capacity: 60, jobs: 3, upkeep: 2 }], operators: { key: "operators", label: "Operators", role: "operator", hours: [8, 16], wage: 100 } } } } };
+  var define_globalThis_TOWN_CONFIG_default = { economy: { qualities: [{ key: "poor", label: "Poor", satisfaction: 0.6, mark: "−" }, { key: "standard", label: "Standard", satisfaction: 0.75, mark: "" }, { key: "good", label: "Good", satisfaction: 0.9, mark: "+" }, { key: "enhanced", label: "Enhanced", satisfaction: 1, mark: "++" }], inputQualityYield: { "0": 1, "1": 1.1, "2": 1.2, "3": 1.3, "-3": 0, "-2": 0, "-1": 0.5 }, goods: { shelter: { icon: "🏠", label: "Shelter", unit: "night", hasQuality: true, tags: ["shelter"] }, groceries: { icon: "🧺", label: "Groceries", unit: "bag", hasQuality: true, tags: ["food", "homeCooked"], truckSpace: 2 }, meals: { icon: "🍲", label: "Meals", unit: "meal", hasQuality: true, tags: ["food", "eatenOut"], service: true }, coffee: { icon: "☕", label: "Coffee", unit: "cup", hasQuality: true, tags: ["coffee"], service: true }, power: { icon: "⚡", label: "Power", unit: "unit", hasQuality: false, tags: ["power"], utility: true, service: true }, water: { icon: "💧", label: "Water", unit: "unit", hasQuality: false, tags: ["water"], utility: true, service: true }, labour: { icon: "👷", label: "Labour", unit: "worker-day", hasQuality: false }, produce: { icon: "🥕", label: "Produce", unit: "basket", hasQuality: true, truckSpace: 1 }, timber: { icon: "🪵", label: "Timber", unit: "log", hasQuality: true, truckSpace: 4 }, furniture: { icon: "🪑", label: "Furniture", unit: "piece", hasQuality: true, truckSpace: 15 }, oil: { icon: "🛢️", label: "Oil", unit: "barrel", hasQuality: false, truckSpace: 6 } }, propertyLabels: { cuisine: { french: "French", asian: "Asian" } }, recipes: { timber: { makes: "timber", qualities: { poor: { labour: 1, output: 20, inputs: { power: 5, water: 2.5 } }, standard: { labour: 1, output: 16, inputs: { power: 5, water: 2.5 } }, good: { labour: 1, output: 12, inputs: { power: 7.5, water: 3.75 } } } }, furniture: { makes: "furniture", qualities: { poor: { labour: 0.75, inputs: { timber: { poor: 2 }, power: 5, water: 2.5 } }, standard: { labour: 1, inputs: { timber: { standard: 3 }, power: 5, water: 2.5 } }, good: { labour: 1.25, inputs: { timber: { standard: 2, good: 2 }, power: 7.5, water: 3.75 } }, enhanced: { labour: 1.75, inputs: { timber: { standard: 2, good: 2, enhanced: 1 }, power: 12.5, water: 6.25 } } } }, produce: { makes: "produce", qualities: { poor: { labour: 1, output: 80, inputs: { power: 5, water: 7.5 } }, standard: { labour: 1, output: 50, inputs: { power: 5, water: 7.5 } }, good: { labour: 1, output: 35, inputs: { power: 7.5, water: 11.25 } }, enhanced: { labour: 1, output: 25, inputs: { power: 12.5, water: 18.75 } } } }, groceries: { makes: "groceries", qualities: { poor: { labour: 1, output: 40, inputs: { produce: { poor: 30 }, power: 5, water: 2.5 } }, standard: { labour: 1, output: 30, inputs: { produce: { standard: 30 }, power: 5, water: 2.5 } }, good: { labour: 1, output: 20, inputs: { produce: { good: 25 }, power: 7.5, water: 3.75 } }, enhanced: { labour: 1, output: 16, inputs: { produce: { enhanced: 24 }, power: 12.5, water: 6.25 } } } }, meal: { makes: "meals", qualities: { poor: { labour: 1, output: 30, inputs: { produce: { poor: 15 }, power: 5, water: 2.5 } }, standard: { labour: 1, output: 12, inputs: { produce: { standard: 12 }, power: 5, water: 2.5 } }, good: { labour: 1, output: 8, inputs: { produce: { standard: 6, good: 4 }, power: 7.5, water: 3.75 } }, enhanced: { labour: 1, output: 6, inputs: { produce: { standard: 4, good: 3, enhanced: 3 }, power: 12.5, water: 6.25 } } } }, coffee: { makes: "coffee", qualities: { poor: { labour: 1, output: 60, inputs: { produce: { poor: 2 }, power: 2.5, water: 10 } }, standard: { labour: 1, output: 40, inputs: { produce: { standard: 2 }, power: 2.5, water: 10 } }, good: { labour: 1, output: 30, inputs: { produce: { standard: 1, good: 1 }, power: 3.75, water: 15 } }, enhanced: { labour: 1, output: 20, inputs: { produce: { standard: 1, good: 1, enhanced: 1 }, power: 6.25, water: 25 } } } }, power: { makes: "power", labour: 1, output: 400, inputs: { oil: 2 } }, water: { makes: "water", labour: 1, output: 300, inputs: { power: 10 } } }, roles: { chef: { label: "Chef", education: 0, type: "culinary" }, barista: { label: "Barista", education: 0, type: "culinary" }, shopAssistant: { label: "Shop assistant", education: 0, type: "retail" }, farmHand: { label: "Farm hand", education: 0, type: "agriculture" }, logger: { label: "Logger", education: 0, type: "forestry" }, joiner: { label: "Joiner", education: 0, type: "trades" }, operator: { label: "Operator", education: 0, type: "utilities" } }, buildings: { homes: ["house", "smallFlats", "block"], businesses: ["cafe", "diner", "bistro", "noodle", "grocery", "farm", "logging", "workshop", "power", "water", "townWater"], civic: ["transformer"] }, homes: { qualityDrops: [0.7, 0.4], markupFlat: 1, markupHouse: 0 }, world: { gateways: { trucksPerDay: 8 }, truckSpaces: 120, localHaulagePrice: 2.4, gridImportPremium: 0.25, gridExportDiscount: 0, haulage: { produce: 1.2, groceries: 2.5, timber: 4, furniture: 45, oil: 7 }, localOnly: ["meals", "shelter", "coffee", "water"], importOnly: ["groceries"], prices: { produce: { poor: 2.5, standard: 3.5, good: 5, enhanced: 7 }, groceries: { poor: 6, standard: 9 }, timber: { poor: 10, standard: 13, good: 18, enhanced: 24 }, furniture: { poor: 160, standard: 230, good: 320, enhanced: 440 }, oil: 30, power: 0.48, water: 1.6 }, index: { produce: "food", groceries: "food", timber: "timber", furniture: "furniture", oil: "energy", power: ["energy", 0.5], water: ["energy", 0.1] } } }, settings: { time: { checkInMinutes: 360, streetMinutesPerSecond: 1, startHour: 6, speeds: [1, 2, 3, 5], standardSpeed: 1, buildPassesPerCheckIn: 6, flowsPerCheckIn: 6, flowsKept: 24, timeAcceleration: 10 }, treasury: { startingFund: 2e4, taxRatePerDay: 1e-3, roadBuildPerTile: 100, roadRemovePerTile: 0, roadUpkeepPerTilePerDay: 0.5 }, grid: { coverTiles: 2, pylonCost: 40, pylonRemoveCost: 0, pylonUpkeepPerDay: 0.1 }, water: { pipeCost: 30, pipeRemoveCost: 0, pipeUpkeepPerDay: 0.1 }, shopping: { incomeFloor: 30, budgetShareOfSpare: 0.5, budgetShareOfSavingsPerDay: 0.06, savingsReserve: 150 }, savings: { bankAbove: 1500, bankSharePerDay: 0.2, cashInHand: 150 }, wellbeing: { smoothingDays: 1, needsOverDays: 1, contentmentShare: 0.15 }, choice: { priceWeight: 3, satisfactionWeight: 3, busyWeight: 2, personalTasteSpread: 0.5, placeTasteSpread: 0.2, switchCost: 0.15, moveCost: 0.6, reconsiderChancePerDay: 0.3, homeCostShareMax: 0.5 }, pricing: { stepPerDay: 0.2, belowCostStepPerDay: 2, soldOutAbove: 0.05, underUsedBelow: 0.6, averagingDays: 2 }, utilities: { homeProfile: [0.5, 0.4, 0.35, 0.35, 0.35, 0.45, 0.8, 1.4, 1.3, 0.9, 0.75, 0.75, 0.85, 0.8, 0.75, 0.75, 0.85, 1.1, 1.6, 1.9, 1.8, 1.5, 1.1, 0.75], priceWithNoSupply: { power: 0.6, water: 0.4 }, idleSalesFloorShare: 0.25, warnAboveCostShare: 2, hireAfterFullDays: 2, entryMargin: 0.15, peakShortDays: 2, daysBetweenOpenings: 3, closeAfterDays: 5, graceDays: 5, shortHoursToWarn: 2 }, status: { okShare: 0.98, amberShareFrom: 0.5, slowBelow: 0.9, lateLostShareAbove: 0.05, fewCustomersBelow: 0.33, losingDays: 2, outOfWorkDays: 2, vacantDays: 1 }, display: { kWhPerPowerUnit: 1, litresPerWaterUnit: 100, cardBarFlows: 12, constructionHours: 3 }, staff: { speedAtWorstWellbeing: 0.5, speedAtBestWellbeing: 1.25 }, wages: { outsideShareOfBaseWage: 0.6, startBelowMedian: 0.25, raiseStep: 0.1, raiseAfterVacantHours: 6, cutShare: 0.1, cutEveryHours: 12, giveUpAfterHours: 24, keepShare: 0.15 }, hiring: { chancePerDay: 0.97, profitShareOfWage: 0.25, minUse: 0.85, minCashDays: 1 }, layoffs: { chancePerDay: 0.93, lossShareOfWage: 0.15, spareShare: 0.25 }, closing: { openingStakeDays: 2, openingStakeAtLeast: 100, lossDays: 2, goneAfterDays: 1 }, dividends: { reserveDays: 5, sharePerDay: 0.5 }, production: { planMargin: 0.25, inputBufferDays: 1, cheapBelowShare: 0.7 }, homes: { decayPerDay: 0.024, minCondition: 0.05, repairBelow: 0.7, repairWealthMultiple: 1.2 }, migration: { jobFindChancePerDay: 0.97, betterJobPremium: 0.1, leaving: { graceHours: 18, chancePerDay: 0.3, minChancePerDay: 6e-3, cushionDays: 3, discontentBoost: 0.5, power: 2 }, arriveChancePerDay: 0.63, mostPerPass: 3, arriveCash: 250, fullHomesUnmet: 0.1 }, entry: { noneChancePerDay: 0.97, chancePerDay: 0.63, soldOutShare: 0.15, newQualityChancePerDay: 0.39, newQualityMinProfitShareOfWage: 0.25, localInvestorWealthMultiple: 1.2, minHouseholds: 1, qualityFromHouseholds: { poor: 0, standard: 0, good: 30, enhanced: 80 } }, world: { recoverDays: 25, revertPerDay: 0.22, noisePerDay: 0.052, eventChancePerDay: 0.047 }, shocks: { timberCrash: 0.35, oilSpike: 2.5, oilSpikeCap: 3 }, earlyGame: { untilHouseholds: 30, settlersPerPass: 3, housePrice: 200, houseType: "house", houseQuality: "standard", minProfitShareOfWage: 0 }, developers: { mostPerPass: 1, quality: "standard", investorWealthMultiple: 1.2 }, housingAction: { investorWealthMultiple: 1.2 }, travel: { commuteWeight: 0.5, smoothingShare: 0.3, walkFreeMinutes: 30, walkScaleMinutes: 120, appealWeight: 2, contentmentShare: 0.2 }, modes: { drivePreferenceMean: 0.5, drivePreferenceSpread: 0.35, distanceScaleMinutes: 20, driveOverheadMinutes: 5, nudgeShare: 0.02 } }, needs: { households: { mix: { single: { label: "Single", adults: 1, share: 0.45, bedroomsNeeded: 1 }, couple: { label: "Couple", adults: 2, share: 0.55, bedroomsNeeded: 1 } } }, needs: { shelter: { label: "Shelter", for: "home", icon: "🏠", counts: { good: "shelter" }, amount: 1, per: "day", level: 0, feeds: "basic", metBy: "home" }, hunger: { label: "Hunger", for: "person", icon: "🍲", unit: "portion", counts: { tag: "food" }, amount: { trait: "portions" }, per: "day", level: 1, feeds: "basic", mustMeet: true, weight: 1, curve: 0.3, budgetFloor: { tag: "homeCooked" }, when: "eatingTimes" }, power: { label: "Power", for: "home", icon: "⚡", counts: { tag: "power" }, amount: { fromHome: "power" }, per: "day", level: 0, feeds: "basic", mustMeet: true }, water: { label: "Water", for: "home", icon: "💧", counts: { tag: "water" }, amount: { fromHome: "water" }, per: "day", level: 0, feeds: "basic", mustMeet: true }, homeCooking: { label: "Home cooking", for: "person", icon: "🧺", counts: { tag: "homeCooked" }, amount: { need: "hunger", minus: "eatingOut" }, per: "day", level: 2, feeds: "contentment", weight: 0.3, curve: 1.5, when: "eatingTimes" }, eatingOut: { label: "Meals out", for: "person", icon: "🍽️", counts: { tag: "eatenOut" }, amount: { trait: "mealsOut" }, per: "day", level: 3, feeds: "contentment", weight: 0.45, curve: 1.5, when: "eatingOut" }, coffee: { label: "Coffee", for: "person", icon: "☕", counts: { tag: "coffee" }, amount: { attitude: "coffee", max: 2 }, per: "day", level: 4, feeds: "contentment", weight: 0.5, curve: 1.5, unlock: { afterDays: 3, minIncome: 60 }, when: { afterOpening: 2 } }, goodFood: { label: "Good food", for: "person", icon: "⭐", counts: { tag: "food", minQuality: "good" }, amount: { attitude: "goodFood", shareOf: "hunger" }, per: "week", level: 4, feeds: "contentment", weight: 0.6, curve: 1.5, unlock: { afterDays: 8, minIncome: 100 } }, asian: { label: "Asian food", phrase: "Asian food", for: "person", icon: "🍜", counts: { property: { cuisine: "asian" } }, amount: { attitude: "asian", shareOf: "eatingOut" }, per: "week", level: 5, feeds: "contentment", weight: 0.65, curve: 1.5, unlock: { afterDays: 5, minIncome: 70 } }, french: { label: "French food", phrase: "French food", for: "person", icon: "🥖", counts: { property: { cuisine: "french" } }, amount: { attitude: "french", shareOf: "eatingOut" }, per: "week", level: 5, feeds: "contentment", weight: 0.7, curve: 1.5, unlock: { afterDays: 10, minIncome: 90 } } }, eatingTimes: { breakfast: { label: "Breakfast", from: 7, to: 9, share: 1, eatOutFactor: 0.4 }, lunch: { label: "Lunch", from: 11.5, to: 14, share: 1, eatOutFactor: 1 }, dinner: { label: "Dinner", from: 18, to: 21, share: 1, eatOutFactor: 1 } }, traits: { portions: { label: "Portions a day", draw: "wholeNumber", range: [2, 4], combine: "sum" }, mealsOut: { label: "Meals out a day", draw: "count", of: "portions", chance: { attitude: "eatOut" }, combine: "sum" }, moneyValue: { label: "Value of money", draw: "logUniform", range: [6e-3, 0.06], combine: "average" } }, attitudes: { eatOut: { label: "eating out", mean: 0.45, spread: 1 }, asian: { label: "Asian food", mean: 0.25, spread: 1.2 }, french: { label: "French food", mean: 0.15, spread: 1.2 }, coffee: { label: "coffee", mean: 0.35, spread: 1.2 }, goodFood: { label: "good food", mean: 0.15, spread: 1.2 } }, culture: { residentsPull: 0.5, drift: 6e-3, revert: 5e-4, stepsADay: 12 }, unlocking: { levelsMetAt: 0.8, exposure: { start: 0.4, perUnit: 0.1 }, startingDaysInTown: 30 } }, town: { default: "empty", towns: { empty: { label: "New town (an empty map with a road out)", welcome: "An empty valley with one road out. Lay roads, zone land, and the town will come.", map: { size: [128, 128], centre: [64, 60], water: [[18, 16, 22, 14], [104, 0, 3, 128]], forest: [[78, 78, 24, 30], [8, 84, 26, 30], [110, 10, 18, 30]], roads: [[64, 60, 127, 60]], outside: [127, 60] }, firms: [], homes: [], householdNames: ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo", "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"], households: [] }, riverside: { label: "Riverside (26 households, a mixed economy)", welcome: "Welcome to Riverside: twenty-six households, a sawmill, a joinery, two farms and room to grow.", map: { size: [128, 128], centre: [52, 60], water: [[84, 0, 4, 66], [80, 64, 8, 4], [80, 66, 4, 62]], forest: [[88, 8, 40, 20], [88, 28, 8, 22], [109, 28, 19, 22], [97, 42, 12, 8], [4, 20, 20, 30], [104, 70, 24, 30]], roads: [[28, 60, 127, 60], [40, 48, 40, 72], [48, 48, 48, 72], [56, 48, 56, 72], [64, 48, 64, 72], [40, 52, 64, 52], [40, 68, 64, 68], [48, 73, 48, 102], [96, 28, 96, 59]], zones: { residential: [[41, 49, 7, 11], [49, 49, 7, 11], [57, 49, 7, 11], [41, 69, 7, 4], [49, 69, 7, 4], [57, 69, 7, 4]], commercial: [[43, 61, 5, 7], [49, 61, 7, 7], [57, 61, 7, 7]], industrial: [[65, 61, 10, 7], [65, 53, 10, 7]], agricultural: [[24, 88, 24, 15], [49, 73, 14, 16], [36, 76, 12, 12], [49, 90, 12, 12], [97, 42, 12, 8], [109, 28, 19, 22]] }, pylons: [[28, 60], [32, 60], [36, 60], [40, 60], [44, 60], [48, 60], [52, 60], [56, 60], [60, 60], [64, 60], [68, 60], [72, 60], [76, 60], [80, 60], [84, 60], [88, 60], [92, 60], [96, 60], [100, 60], [104, 60], [108, 60], [112, 60], [116, 60], [120, 60], [124, 60], [127, 60], [40, 48], [40, 52], [40, 56], [40, 64], [40, 68], [40, 72], [48, 48], [48, 52], [48, 56], [48, 64], [48, 68], [48, 72], [56, 48], [56, 52], [56, 56], [56, 64], [56, 68], [56, 72], [64, 48], [64, 52], [64, 56], [64, 64], [64, 68], [64, 72], [44, 52], [52, 52], [60, 52], [44, 68], [52, 68], [60, 68], [48, 73], [48, 77], [48, 81], [48, 85], [48, 89], [48, 93], [48, 97], [48, 101], [48, 102], [96, 28], [96, 32], [96, 36], [96, 40], [96, 44], [96, 48], [96, 52], [96, 56], [96, 59]], outside: [127, 60] }, civic: [{ type: "transformer", lot: [30, 58] }], firms: [{ ref: "power", type: "power", lot: [30, 61], x: 0.3, y: 0.08, cash: 2500, owner: "world" }, { ref: "water", type: "water", lot: [79, 56], x: 0.5, y: 0.08, cash: 2500, owner: "household:3" }, { ref: "logging", type: "logging", lot: [97, 39], quality: "standard", x: 0.86, y: 0.24, cash: 2500, owner: "world" }, { ref: "workshop", type: "workshop", lot: [66, 61], quality: "standard", x: 0.7, y: 0.34, cash: 2e3, owner: "household:5" }, { ref: "farm", type: "farm", lot: [45, 76], quality: "standard", x: 0.62, y: 0.72, cash: 2e3, owner: "world" }, { ref: "orchard", type: "farm", lot: [49, 90], quality: "good", x: 0.8, y: 0.62, cash: 2e3, owner: "household:6" }, { ref: "grocery", type: "grocery", lot: [49, 61], quality: "standard", x: 0.48, y: 0.88, cash: 2e3, taste: 0, owner: "household:2" }, { ref: "diner", type: "diner", lot: [53, 61], quality: "good", x: 0.52, y: 0.5, cash: 2e3, taste: 0.25, owner: "household:0" }], homes: [{ name: "Elm block", homeType: "block", lot: [41, 53], x: 0.1, y: 0.3, tenure: "rent", built: "standard", condition: 0.95, landlord: "household:0" }, { name: "Harbour flats", homeType: "smallFlats", lot: [57, 53], x: 0.27, y: 0.44, tenure: "rent", built: "standard", condition: 0.6, landlord: "world" }, { name: "Maple flats", homeType: "smallFlats", lot: [41, 61], x: 0.1, y: 0.62, tenure: "rent", built: "good", condition: 0.95, landlord: "household:3" }, { name: "Oak court", homeType: "block", lot: [49, 53], x: 0.24, y: 0.25, tenure: "rent", built: "standard", condition: 0.9, landlord: "household:7" }, { name: "Birch row", homeType: "smallFlats", lot: [41, 65], x: 0.36, y: 0.7, tenure: "rent", built: "poor", condition: 0.9, landlord: "world" }, { name: "House 1", homeType: "house", lot: [44, 69], x: 0.07, y: 0.89, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "House 2", homeType: "house", lot: [46, 69], x: 0.2, y: 0.9, tenure: "own", built: "standard", condition: 0.95, landlord: "occupant" }, { name: "House 3", homeType: "house", lot: [50, 69], x: 0.32, y: 0.88, tenure: "own", built: "enhanced", condition: 0.95, landlord: "occupant" }, { name: "House 4", homeType: "house", lot: [52, 69], x: 0.07, y: 0.08, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "House 5", homeType: "house", lot: [54, 69], x: 0.18, y: 0.08, tenure: "own", built: "standard", condition: 0.9, landlord: "occupant" }], householdNames: ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo", "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"], households: [{ home: "House 1", job: "logging", cash: 900 }, { home: "House 2", job: "logging", cash: 900 }, { home: "House 3", job: "logging", cash: 900 }, { home: "House 4", job: "logging", cash: 900 }, { home: "House 5", job: "logging", cash: 900 }, { home: "Elm block", job: "logging", cash: 600 }, { home: "Elm block", job: "logging", cash: 600 }, { home: "Elm block", job: "workshop", cash: 600 }, { home: "Elm block", job: "workshop", cash: 600 }, { home: "Elm block", job: "workshop", cash: 600 }, { home: "Oak court", job: "farm", cash: 600 }, { home: "Oak court", job: "farm", cash: 600 }, { home: "Oak court", job: "orchard", cash: 600 }, { home: "Oak court", job: "orchard", cash: 600 }, { home: "Oak court", job: "grocery", cash: 600 }, { home: "Harbour flats", job: "grocery", cash: 600 }, { home: "Harbour flats", job: "diner", cash: 600 }, { home: "Harbour flats", job: "diner", cash: 600 }, { home: "Harbour flats", job: "diner", cash: 600 }, { home: "Birch row", job: "power", cash: 600 }, { home: "Maple flats", job: "water", cash: 600 }, { home: "Maple flats", job: "grocery", cash: 600 }, { home: "Maple flats", job: "power", cash: 600 }, { home: "Maple flats", job: "water", cash: 600 }, { home: "Birch row", job: "diner", cash: 600 }, { home: "Birch row", job: null, cash: 600 }] }, millbrook: { label: "Millbrook (72 households, the benchmark town)", welcome: "Welcome to Millbrook: 72 households, four logging camps, three workshops, five farms and a high street.", map: { size: [128, 128], centre: [52, 60], water: [[92, 0, 4, 128]], forest: [[96, 4, 32, 20], [96, 24, 4, 36], [114, 24, 14, 36], [101, 40, 13, 18], [96, 62, 4, 50], [114, 62, 14, 50], [101, 62, 13, 8], [101, 98, 13, 14], [0, 62, 20, 6], [0, 84, 20, 30], [0, 68, 7, 16], [4, 20, 20, 30]], roads: [[16, 60, 127, 60], [32, 40, 32, 80], [40, 40, 40, 80], [48, 40, 48, 80], [56, 40, 56, 80], [64, 40, 64, 80], [72, 40, 72, 80], [32, 44, 72, 44], [32, 52, 72, 52], [32, 68, 72, 68], [32, 76, 72, 76], [52, 77, 52, 124], [100, 20, 100, 59], [100, 61, 100, 100], [20, 61, 20, 100]], zones: { residential: [[33, 45, 39, 7], [33, 53, 39, 3], [33, 69, 39, 7], [33, 77, 19, 4]], commercial: [[33, 56, 39, 4], [33, 61, 39, 7]], industrial: [[73, 53, 18, 7], [73, 61, 18, 7]], agricultural: [[21, 81, 19, 30], [40, 82, 12, 12], [53, 82, 12, 12], [40, 96, 12, 12], [53, 96, 12, 12], [40, 110, 12, 12], [101, 40, 13, 18], [101, 62, 13, 8], [114, 62, 14, 20], [101, 98, 13, 14], [0, 62, 20, 6], [0, 68, 7, 16]] }, pylons: [[16, 60], [20, 60], [24, 60], [28, 60], [32, 60], [36, 60], [40, 60], [44, 60], [48, 60], [52, 60], [56, 60], [60, 60], [64, 60], [68, 60], [72, 60], [76, 60], [80, 60], [84, 60], [88, 60], [92, 60], [96, 60], [100, 60], [104, 60], [108, 60], [112, 60], [116, 60], [120, 60], [124, 60], [127, 60], [32, 40], [32, 44], [32, 48], [32, 52], [32, 56], [32, 64], [32, 68], [32, 72], [32, 76], [32, 80], [40, 40], [40, 44], [40, 48], [40, 52], [40, 56], [40, 64], [40, 68], [40, 72], [40, 76], [40, 80], [48, 40], [48, 44], [48, 48], [48, 52], [48, 56], [48, 64], [48, 68], [48, 72], [48, 76], [48, 80], [56, 40], [56, 44], [56, 48], [56, 52], [56, 56], [56, 64], [56, 68], [56, 72], [56, 76], [56, 80], [64, 40], [64, 44], [64, 48], [64, 52], [64, 56], [64, 64], [64, 68], [64, 72], [64, 76], [64, 80], [72, 40], [72, 44], [72, 48], [72, 52], [72, 56], [72, 64], [72, 68], [72, 72], [72, 76], [72, 80], [36, 44], [44, 44], [52, 44], [60, 44], [68, 44], [36, 52], [44, 52], [52, 52], [60, 52], [68, 52], [36, 68], [44, 68], [52, 68], [60, 68], [68, 68], [36, 76], [44, 76], [52, 76], [60, 76], [68, 76], [52, 77], [52, 81], [52, 85], [52, 89], [52, 93], [52, 97], [52, 101], [52, 105], [52, 109], [52, 113], [52, 117], [52, 121], [52, 124], [100, 20], [100, 24], [100, 28], [100, 32], [100, 36], [100, 40], [100, 44], [100, 48], [100, 52], [100, 56], [100, 59], [100, 61], [100, 65], [100, 69], [100, 73], [100, 77], [100, 81], [100, 85], [100, 89], [100, 93], [100, 97], [100, 100], [20, 61], [20, 65], [20, 69], [20, 73], [20, 77], [20, 81], [20, 85], [20, 89], [20, 93], [20, 97], [20, 100]], outside: [127, 60] }, civic: [{ type: "transformer", lot: [21, 58] }], firms: [{ ref: "power", type: "power", name: "Millbrook Power", lot: [74, 61], x: 0.8, y: 0.5, cash: 3e3, owner: "world" }, { ref: "water", type: "water", name: "Weir Water", lot: [74, 56], x: 0.8, y: 0.4, cash: 3e3, owner: "household:4" }, { ref: "power2", type: "power", name: "Bridge Power", lot: [80, 61], x: 0.85, y: 0.5, cash: 3e3, owner: "world" }, { ref: "water2", type: "water", name: "Spring Water", lot: [80, 56], x: 0.85, y: 0.4, cash: 3e3, owner: "world" }, { ref: "loggingN", type: "logging", name: "North Woods", lot: [101, 37], quality: "standard", x: 0.9, y: 0.15, cash: 2500, owner: "world" }, { ref: "loggingS", type: "logging", name: "Pine Ridge Timber", lot: [101, 70], quality: "standard", x: 0.9, y: 0.85, cash: 2500, owner: "world" }, { ref: "loggingW", type: "logging", name: "Westwood Timber", lot: [17, 68], quality: "standard", x: 0.05, y: 0.75, cash: 2500, owner: "world" }, { ref: "loggingG", type: "logging", name: "Ridge Hardwood", lot: [101, 95], quality: "good", x: 0.9, y: 0.9, cash: 2500, owner: "world" }, { ref: "workshopA", type: "workshop", name: "Oak Workshop", lot: [33, 61], quality: "standard", x: 0.2, y: 0.6, cash: 2e3, owner: "household:5" }, { ref: "workshopB", type: "workshop", name: "Birch Joinery", lot: [69, 61], quality: "good", x: 0.7, y: 0.6, cash: 2e3, owner: "world" }, { ref: "workshopC", type: "workshop", name: "Cedar Works", lot: [33, 73], quality: "enhanced", x: 0.2, y: 0.7, cash: 2e3, owner: "world" }, { ref: "hillFarm", type: "farm", name: "Hill Farm", lot: [49, 82], quality: "standard", x: 0.4, y: 0.85, cash: 2e3, owner: "world" }, { ref: "riverFarm", type: "farm", name: "River Farm", lot: [53, 82], quality: "good", x: 0.55, y: 0.85, cash: 2e3, owner: "household:6" }, { ref: "meadow", type: "farm", name: "Meadow Farm", lot: [49, 96], quality: "standard", x: 0.4, y: 0.95, cash: 2e3, owner: "household:7" }, { ref: "orchard", type: "farm", name: "Orchard", lot: [53, 96], quality: "good", x: 0.55, y: 0.95, cash: 2e3, owner: "world" }, { ref: "lowField", type: "farm", name: "Low Field", lot: [49, 110], quality: "poor", x: 0.4, y: 0.98, cash: 2e3, owner: "world" }, { ref: "grocery", type: "grocery", name: "Market Hall", lot: [49, 57], quality: "standard", x: 0.45, y: 0.5, cash: 2e3, taste: 0, owner: "household:2" }, { ref: "corner", type: "grocery", name: "Corner Shop", lot: [65, 61], quality: "poor", x: 0.65, y: 0.6, cash: 2e3, taste: 0, owner: "household:8" }, { ref: "diner", type: "diner", name: "Mill Diner", lot: [53, 57], quality: "good", x: 0.5, y: 0.45, cash: 2e3, taste: 0.25, owner: "household:0" }, { ref: "cafe", type: "cafe", name: "Bean There", lot: [57, 58], quality: "standard", x: 0.55, y: 0.45, cash: 1500, owner: "household:1" }, { ref: "noodle", type: "noodle", name: "Pho House", lot: [61, 58], quality: "standard", x: 0.6, y: 0.45, cash: 1500, owner: "household:3" }], homes: [{ name: "Mill block", homeType: "block", lot: [33, 45], x: 0.26, y: 0.35, tenure: "rent", built: "standard", condition: 0.95, landlord: "household:0" }, { name: "Station block", homeType: "block", lot: [37, 45], x: 0.29, y: 0.35, tenure: "rent", built: "poor", condition: 0.9, landlord: "world" }, { name: "Canal block", homeType: "block", lot: [41, 45], x: 0.32, y: 0.35, tenure: "rent", built: "standard", condition: 0.8, landlord: "world" }, { name: "Park block", homeType: "block", lot: [45, 45], x: 0.35, y: 0.35, tenure: "rent", built: "good", condition: 0.95, landlord: "household:9" }, { name: "Ash block", homeType: "block", lot: [33, 53], x: 0.26, y: 0.41, tenure: "rent", built: "standard", condition: 0.9, landlord: "world" }, { name: "Beech block", homeType: "block", lot: [37, 53], x: 0.29, y: 0.41, tenure: "rent", built: "poor", condition: 0.9, landlord: "household:14" }, { name: "Willow flats", homeType: "smallFlats", lot: [49, 45], x: 0.38, y: 0.35, tenure: "rent", built: "good", condition: 0.95, landlord: "household:4" }, { name: "Alder flats", homeType: "smallFlats", lot: [54, 45], x: 0.42, y: 0.35, tenure: "rent", built: "standard", condition: 0.9, landlord: "household:10" }, { name: "Rowan flats", homeType: "smallFlats", lot: [49, 50], x: 0.38, y: 0.39, tenure: "rent", built: "standard", condition: 0.7, landlord: "world" }, { name: "Hazel flats", homeType: "smallFlats", lot: [54, 50], x: 0.42, y: 0.39, tenure: "rent", built: "poor", condition: 0.9, landlord: "world" }, { name: "Linden flats", homeType: "smallFlats", lot: [57, 45], x: 0.45, y: 0.35, tenure: "rent", built: "good", condition: 0.9, landlord: "household:11" }, { name: "Poplar flats", homeType: "smallFlats", lot: [62, 45], x: 0.48, y: 0.35, tenure: "rent", built: "standard", condition: 0.95, landlord: "world" }, { name: "Elm block", homeType: "block", lot: [41, 53], x: 0.32, y: 0.41, tenure: "rent", built: "standard", condition: 0.95, landlord: "world" }, { name: "Larch block", homeType: "block", lot: [45, 53], x: 0.35, y: 0.41, tenure: "rent", built: "poor", condition: 0.95, landlord: "household:15" }, { name: "Holly flats", homeType: "smallFlats", lot: [57, 50], x: 0.45, y: 0.39, tenure: "rent", built: "standard", condition: 0.95, landlord: "world" }, { name: "1 Mill Lane", homeType: "house", lot: [33, 69], x: 0.26, y: 0.54, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "2 Mill Lane", homeType: "house", lot: [34, 69], x: 0.27, y: 0.54, tenure: "own", built: "standard", condition: 0.95, landlord: "occupant" }, { name: "3 Mill Lane", homeType: "house", lot: [35, 69], x: 0.27, y: 0.54, tenure: "own", built: "enhanced", condition: 0.95, landlord: "occupant" }, { name: "4 Mill Lane", homeType: "house", lot: [36, 69], x: 0.28, y: 0.54, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "5 Mill Lane", homeType: "house", lot: [37, 69], x: 0.29, y: 0.54, tenure: "own", built: "standard", condition: 0.95, landlord: "occupant" }, { name: "6 Mill Lane", homeType: "house", lot: [38, 69], x: 0.3, y: 0.54, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "7 Mill Lane", homeType: "house", lot: [39, 69], x: 0.3, y: 0.54, tenure: "own", built: "standard", condition: 0.95, landlord: "occupant" }, { name: "8 Mill Lane", homeType: "house", lot: [41, 69], x: 0.32, y: 0.54, tenure: "own", built: "standard", condition: 0.95, landlord: "occupant" }, { name: "9 Mill Lane", homeType: "house", lot: [42, 69], x: 0.33, y: 0.54, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }, { name: "10 Mill Lane", homeType: "house", lot: [43, 69], x: 0.34, y: 0.54, tenure: "own", built: "standard", condition: 0.95, landlord: "occupant" }, { name: "11 Mill Lane", homeType: "house", lot: [44, 69], x: 0.34, y: 0.54, tenure: "rent", built: "standard", condition: 0.95, landlord: "household:12" }, { name: "12 Mill Lane", homeType: "house", lot: [45, 69], x: 0.35, y: 0.54, tenure: "rent", built: "poor", condition: 0.85, landlord: "world" }, { name: "13 Mill Lane", homeType: "house", lot: [46, 69], x: 0.36, y: 0.54, tenure: "rent", built: "standard", condition: 0.95, landlord: "household:13" }, { name: "14 Mill Lane", homeType: "house", lot: [47, 69], x: 0.37, y: 0.54, tenure: "rent", built: "good", condition: 0.95, landlord: "world" }], householdNames: ["Abe", "Bea", "Cal", "Dot", "Eli", "Fay", "Gil", "Hal", "Ida", "Jem", "Kay", "Leo", "Mae", "Ned", "Ora", "Pip", "Ray", "Sue", "Ted", "Una", "Val", "Wes", "Yan", "Zia", "Amos", "Bess", "Cyd", "Dina", "Ezra", "Flo", "Gwen", "Hugo", "Iris", "Jude", "Kira", "Lars", "Mona", "Nell", "Otto", "Pearl", "Rhys", "Saul", "Tova", "Ugo", "Vera", "Wynn", "Yara", "Zeke"], households: [{ home: "1 Mill Lane", job: "diner", cash: 900 }, { home: "2 Mill Lane", job: "cafe", cash: 900 }, { home: "3 Mill Lane", job: "grocery", cash: 900 }, { home: "4 Mill Lane", job: "noodle", cash: 900 }, { home: "5 Mill Lane", job: "water", cash: 900 }, { home: "6 Mill Lane", job: "workshopA", cash: 900 }, { home: "7 Mill Lane", job: "riverFarm", cash: 900 }, { home: "8 Mill Lane", job: "meadow", cash: 900 }, { home: "9 Mill Lane", job: "corner", cash: 900 }, { home: "10 Mill Lane", job: "power", cash: 900 }, { home: "11 Mill Lane", job: "power", cash: 900 }, { home: "12 Mill Lane", job: "power", cash: 900 }, { home: "13 Mill Lane", job: "water", cash: 900 }, { home: "14 Mill Lane", job: "water", cash: 900 }, { home: "Mill block", job: "power2", cash: 600 }, { home: "Mill block", job: "power2", cash: 600 }, { home: "Mill block", job: "water2", cash: 600 }, { home: "Mill block", job: "water2", cash: 600 }, { home: "Mill block", job: "loggingN", cash: 600 }, { home: "Mill block", job: "loggingN", cash: 600 }, { home: "Mill block", job: "loggingN", cash: 600 }, { home: "Mill block", job: "loggingN", cash: 600 }, { home: "Station block", job: "loggingN", cash: 600 }, { home: "Station block", job: "loggingS", cash: 600 }, { home: "Station block", job: "loggingS", cash: 600 }, { home: "Station block", job: "loggingS", cash: 600 }, { home: "Station block", job: "loggingS", cash: 600 }, { home: "Station block", job: "loggingS", cash: 600 }, { home: "Station block", job: "loggingW", cash: 600 }, { home: "Canal block", job: "loggingW", cash: 600 }, { home: "Canal block", job: "loggingW", cash: 600 }, { home: "Canal block", job: "loggingW", cash: 600 }, { home: "Canal block", job: "workshopA", cash: 600 }, { home: "Canal block", job: "workshopA", cash: 600 }, { home: "Canal block", job: "workshopA", cash: 600 }, { home: "Park block", job: "workshopB", cash: 600 }, { home: "Park block", job: "workshopB", cash: 600 }, { home: "Park block", job: "workshopB", cash: 600 }, { home: "Park block", job: "workshopC", cash: 600 }, { home: "Park block", job: "workshopC", cash: 600 }, { home: "Park block", job: "workshopC", cash: 600 }, { home: "Park block", job: "hillFarm", cash: 600 }, { home: "Ash block", job: "hillFarm", cash: 600 }, { home: "Ash block", job: "riverFarm", cash: 600 }, { home: "Ash block", job: "meadow", cash: 600 }, { home: "Ash block", job: "orchard", cash: 600 }, { home: "Ash block", job: "orchard", cash: 600 }, { home: "Ash block", job: "grocery", cash: 600 }, { home: "Beech block", job: "grocery", cash: 600 }, { home: "Beech block", job: "corner", cash: 600 }, { home: "Beech block", job: "diner", cash: 600 }, { home: "Beech block", job: "diner", cash: 600 }, { home: "Beech block", job: "cafe", cash: 600 }, { home: "Beech block", job: "noodle", cash: 600 }, { home: "Willow flats", job: "lowField", cash: 600 }, { home: "Willow flats", job: "lowField", cash: 600 }, { home: "Willow flats", job: null, cash: 600 }, { home: "Alder flats", job: "loggingG", cash: 600 }, { home: "Alder flats", job: "loggingG", cash: 600 }, { home: "Alder flats", job: null, cash: 600 }, { home: "Rowan flats", job: null, cash: 600 }, { home: "Rowan flats", job: null, cash: 600 }, { home: "Rowan flats", job: null, cash: 600 }, { home: "Hazel flats", job: null, cash: 600 }, { home: "Hazel flats", job: null, cash: 600 }, { home: "Hazel flats", job: null, cash: 600 }, { home: "Linden flats", job: null, cash: 600 }, { home: "Linden flats", job: null, cash: 600 }, { home: "Linden flats", job: null, cash: 600 }, { home: "Poplar flats", job: null, cash: 600 }, { home: "Poplar flats", job: null, cash: 600 }, { home: "Poplar flats", job: null, cash: 600 }] }, tiny: { label: "Tiny town (13 households, one sawmill)", welcome: "Welcome to town: thirteen households, one sawmill-scented economy.", map: { size: [128, 128], centre: [60, 60], water: [[0, 84, 128, 3]], forest: [[8, 32, 36, 12], [8, 44, 13, 24], [33, 44, 11, 12], [8, 57, 36, 11], [96, 20, 24, 30]], roads: [[60, 44, 60, 127], [20, 56, 76, 56], [48, 64, 72, 64], [52, 52, 52, 68], [68, 52, 68, 68]], zones: { agricultural: [[8, 44, 13, 12]] }, outside: [60, 127] }, firms: [{ ref: "power", type: "power", lot: [61, 70], x: 0.3, y: 0.08, cash: 1600, owner: "world" }, { ref: "water", type: "water", lot: [56, 70], x: 0.5, y: 0.08, cash: 1600, owner: "household:3" }, { ref: "logging", type: "logging", lot: [21, 53], quality: "standard", x: 0.78, y: 0.28, cash: 1e3, owner: "world" }, { ref: "diner", type: "diner", lot: [57, 57], quality: "good", x: 0.5, y: 0.5, cash: 1e3, taste: 0.25, owner: "household:0" }, { ref: "grocery", type: "grocery", lot: [61, 57], quality: "standard", x: 0.5, y: 0.87, cash: 1e3, taste: 0, owner: "household:2" }], homes: [{ name: "Elm block", homeType: "block", lot: [53, 57], x: 0.1, y: 0.28, tenure: "rent", built: "standard", condition: 0.9, landlord: "household:0" }, { name: "Harbour flats", homeType: "smallFlats", lot: [61, 65], x: 0.28, y: 0.42, tenure: "rent", built: "standard", condition: 0.6, landlord: "world" }, { name: "Maple flats", homeType: "smallFlats", lot: [57, 65], x: 0.1, y: 0.63, tenure: "rent", built: "good", condition: 0.9, landlord: "household:3" }, { name: "House 1", homeType: "house", lot: [53, 65], x: 0.07, y: 0.89, tenure: "own", built: "good", condition: 0.9, landlord: "occupant" }, { name: "House 2", homeType: "house", lot: [55, 65], x: 0.21, y: 0.9, tenure: "own", built: "standard", condition: 0.9, landlord: "occupant" }, { name: "House 3", homeType: "house", lot: [64, 65], x: 0.33, y: 0.8, tenure: "own", built: "enhanced", condition: 0.95, landlord: "occupant" }, { name: "House 4", homeType: "house", lot: [66, 65], x: 0.3, y: 0.63, tenure: "own", built: "standard", condition: 0.65, landlord: "occupant" }, { name: "House 5", homeType: "house", lot: [65, 57], x: 0.07, y: 0.08, tenure: "own", built: "good", condition: 0.95, landlord: "occupant" }], householdNames: ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo", "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"], households: [{ home: "House 1", job: "logging", cash: 400 }, { home: "House 2", job: "logging", cash: 400 }, { home: "House 3", job: "logging", cash: 400 }, { home: "House 4", job: "logging", cash: 400 }, { home: "House 5", job: "logging", cash: 400 }, { home: "Elm block", job: "logging", cash: 400 }, { home: "Elm block", job: "logging", cash: 400 }, { home: "Elm block", job: "diner", cash: 400 }, { home: "Elm block", job: "grocery", cash: 400 }, { home: "Elm block", job: "grocery", cash: 400 }, { home: "Harbour flats", job: "power", cash: 400 }, { home: "Harbour flats", job: "water", cash: 400 }, { home: "Harbour flats", job: "diner", cash: 400 }] } } }, behaviour: { activities: { breakfast: { for: { good: "meals", eatingTime: "breakfast" }, stayMinutes: 20, window: { eatingTime: "breakfast", fit: "wholeTrip" } }, lunch: { for: { good: "meals", eatingTime: "lunch" }, stayMinutes: 30, window: { eatingTime: "lunch", fit: "wholeTrip" } }, dinner: { for: { good: "meals", eatingTime: "dinner" }, stayMinutes: 45, window: { eatingTime: "dinner", fit: "wholeTrip" } }, groceries: { for: { stockpiled: true }, stayMinutes: 15, window: { from: 9.5, to: 11, fit: "setOff" } }, coffee: { for: { good: "coffee" }, stayMinutes: 5, window: { fromOpening: true, hours: 2, fit: "arrive" } } }, work: { arriveEarlyMinutes: 5 }, defaultOpeningHours: [8, 18], defaultStayMinutes: 10 }, traffic: { drivingSide: "right", stepSeconds: 0.25, tileMetres: 10, laneWidth: 3, pavementWidth: 2, roadTypes: { street: { tiles: 1, lanesEachWay: 1, oneWay: false, speedKmh: 30, pavements: true, rank: 1 }, oneWay: { tiles: 1, lanesEachWay: 2, oneWay: true, speedKmh: 30, pavements: true, rank: 1 }, avenue: { tiles: 2, lanesEachWay: 2, oneWay: false, speedKmh: 50, pavements: true, rank: 2 }, highway: { tiles: 2, lanesEachWay: 2, oneWay: false, speedKmh: 80, pavements: false, rank: 3 } }, vehicles: { car: { length: 4.5, maxAcceleration: 1.5, comfortableBraking: 2, hardestBraking: 9, timeHeadway: 1.2, minimumGap: 2, speedFactor: 1 }, truck: { length: 10, maxAcceleration: 0.8, comfortableBraking: 1.5, hardestBraking: 9, timeHeadway: 1.6, minimumGap: 2, speedFactor: 0.9 } }, driving: { lookaheadLeastMetres: 50, lookaheadSeconds: 4, lookaheadMarginMetres: 20, decisionSeconds: 2, decisionMarginMetres: 5, decisionBeyondArrivedMetres: 1, pullOutClearBehindMetres: 12, emptyLaneRoomExtraMetres: 50 }, junctions: { conflictClearance: 1, turnSpeedKmh: 15, arrivedDistance: 3.5, stoppedSpeed: 0.3, gapSeconds: 4, turnPenaltySeconds: { straight: 0, near: 2, across: 6, uTurn: 30 }, straightWithinDegrees: 30, deadEndTurnaroundMetres: 2, leastStopLineMetres: 1, shortestLaneMetres: 1, curveReachShare: 0.4, uTurnCurveReachShare: 1.2, uTurnCurveExtraMetres: 2, curvePieces: 10, defaultControl: "allWayStop" }, signal: { throughGreenSeconds: 16, turnGreenSeconds: 12, amberSeconds: 3, allRedSeconds: 2, turnsAcross: "protected" }, walking: { speed: 1, gapMarginSeconds: 2 }, routing: { fullnessWeight: 10, slowestSpeedCounted: 0.5 }, doorAtJunctionMetres: 0.5, view: { queueGapMetres: 8, crawlingSpeedFactor: 3 }, lab: { demandLevels: [{ name: "Light", vehiclesPerHourPerTerminal: 40, walkersPerHourPerCorner: 2 }, { name: "Medium", vehiclesPerHourPerTerminal: 80, walkersPerHourPerCorner: 6 }, { name: "Heavy", vehiclesPerHourPerTerminal: 160, walkersPerHourPerCorner: 12 }, { name: "Jam", vehiclesPerHourPerTerminal: 360, walkersPerHourPerCorner: 12 }], truckShare: 0.1, giveUpSeconds: 3600 } }, buildings: { homes: { house: { label: "House", footprint: [1, 1], zone: "residential", icon: "🏠", upkeep: { poor: 2.75, standard: 5.5, good: 8.25, enhanced: 11 }, buildCost: { poor: 800, standard: 1400, good: 2200, enhanced: 3200 }, value: { poor: 800, standard: 1400, good: 2200, enhanced: 3200 }, repairCost: { poor: 5e3, standard: 5e3, good: 5e3, enhanced: 5e3 }, units: [{ count: 1, bedrooms: 3, power: { poor: 3, standard: 6, good: 9, enhanced: 12 }, water: { poor: 3, standard: 6, good: 9, enhanced: 12 } }] }, smallFlats: { label: "Small flats", footprint: [2, 2], zone: "residential", icon: "🏘️", upkeep: { poor: 8.25, standard: 16.5, good: 24.75, enhanced: 33 }, buildCost: { poor: 2400, standard: 4200, good: 6600, enhanced: 9600 }, value: { poor: 2400, standard: 4200, good: 6600, enhanced: 9600 }, repairCost: { poor: 15e3, standard: 15e3, good: 15e3, enhanced: 15e3 }, units: [{ count: 4, bedrooms: 2, power: { poor: 2, standard: 4, good: 6, enhanced: 8 }, water: { poor: 2, standard: 4, good: 6, enhanced: 8 } }] }, block: { label: "Block of flats", footprint: [3, 3], zone: "residential", icon: "🏢", upkeep: { poor: 11, standard: 22, good: 33, enhanced: 44 }, buildCost: { poor: 3200, standard: 5600, good: 8800, enhanced: 12800 }, value: { poor: 3200, standard: 5600, good: 8800, enhanced: 12800 }, repairCost: { poor: 2e4, standard: 2e4, good: 2e4, enhanced: 2e4 }, units: [{ count: 8, bedrooms: 1, power: { poor: 1, standard: 2, good: 3, enhanced: 4 }, water: { poor: 1, standard: 2, good: 3, enhanced: 4 } }] } }, businesses: { cafe: { label: "Café", footprint: [2, 2], zone: "commercial", value: { poor: 1800, standard: 3e3, good: 4500, enhanced: 6600 }, names: ["Café", "Bean There", "The Daily Grind"], icons: ["☕", "🥐", "🍰"], opensBySelf: true, qualities: ["standard", "good"], fills: "coffee", lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", maxCrew: 2, maxOutput: 20, baseWage: 70, markup: 0.4, space: 8, minutesPerCustomer: 4, hours: [7, 15], storage: { produce: 10 } }, { key: "coffee", label: "Coffee bar", role: "barista", recipe: "coffee", maxCrew: 4, maxOutput: 40, baseWage: 70, markup: 0.4, space: 4, minutesPerCustomer: 2, hours: [7, 12], storage: { produce: 10 } }] }, diner: { label: "Diner", footprint: [2, 3], zone: "commercial", value: { poor: 2700, standard: 4500, good: 6800, enhanced: 9900 }, names: ["Diner", "Grill", "Canteen", "Taco stand", "Pizzeria"], icons: ["🍔", "🥩", "🥘", "🌮", "🍕"], opensBySelf: true, qualities: ["good", "enhanced"], lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", maxCrew: 6, maxOutput: 36, baseWage: 70, markup: 0.4, space: 12, minutesPerCustomer: 5, hours: [11, 22], storage: { produce: 10 } }] }, bistro: { label: "Bistro", footprint: [2, 2], zone: "commercial", value: { poor: 2400, standard: 4e3, good: 6e3, enhanced: 8800 }, names: ["Bistro", "Le Petit Coin", "Chez Marie"], icons: ["🥖", "🍷", "🧀"], opensBySelf: true, qualities: ["good"], fills: "french", lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", adds: { cuisine: "french" }, maxCrew: 5, maxOutput: 36, baseWage: 70, markup: 0.4, space: 10, minutesPerCustomer: 6, hours: [11, 22], storage: { produce: 10 } }] }, noodle: { label: "Noodle bar", footprint: [2, 2], zone: "commercial", value: { poor: 1800, standard: 3e3, good: 4500, enhanced: 6600 }, names: ["Noodle bar", "Wok & Roll", "Pho House"], icons: ["🍜", "🥢", "🍱"], opensBySelf: true, qualities: ["poor", "standard"], fills: "asian", lines: [{ key: "kitchen", label: "Kitchen", role: "chef", recipe: "meal", adds: { cuisine: "asian" }, maxCrew: 3, maxOutput: 36, baseWage: 70, markup: 0.4, space: 8, minutesPerCustomer: 4, hours: [11, 22], storage: { produce: 10 } }] }, grocery: { label: "Grocery", footprint: [3, 3], zone: "commercial", value: { poor: 3e3, standard: 5e3, good: 7500, enhanced: 11e3 }, names: ["Grocery", "Corner shop", "Market hall", "Food co-op"], icons: ["🛒", "🏪", "🧺", "🏬"], opensBySelf: true, qualities: ["poor", "standard"], lines: [{ key: "shop", label: "Shop floor", role: "shopAssistant", recipe: "groceries", maxCrew: 3, maxOutput: 90, baseWage: 72, markup: 0.25, space: 8, minutesPerCustomer: 3, hours: [8, 20], storage: { groceries: 300, produce: 300 } }] }, farm: { label: "Farm", rural: true, footprint: [3, 3], zone: "agricultural", claims: "land", minClaimTiles: 48, maxClaimTiles: 144, value: { poor: 4800, standard: 8e3, good: 12e3, enhanced: 17600 }, names: ["Hill Farm", "River Farm", "Orchard", "Market garden"], icons: ["🌾", "🚜", "🍎", "🥬"], opensBySelf: true, qualities: ["standard", "good", "enhanced"], lines: [{ key: "fields", label: "Fields", role: "farmHand", recipe: "produce", maxCrew: 6, maxOutput: 150, baseWage: 80, markup: 0.25, hours: [6, 14], storage: { produce: 600 } }] }, logging: { label: "Logging camp", rural: true, footprint: [3, 3], zone: "agricultural", standsInForest: true, claims: "forest", minClaimTiles: 48, maxClaimTiles: 144, value: { poor: 3600, standard: 6e3, good: 9e3, enhanced: 13200 }, names: ["Logging Co.", "Pine Ridge Timber", "North Woods"], icons: ["🌲", "🪵", "🌳"], opensBySelf: true, qualities: ["standard"], lines: [{ key: "crew", label: "Felling", role: "logger", recipe: "timber", maxCrew: 7, maxOutput: 112, baseWage: 118, markup: 0, hours: [7, 15], storage: { timber: 300 } }] }, workshop: { label: "Workshop", footprint: [3, 3], zone: "industrial", value: { poor: 3600, standard: 6e3, good: 9e3, enhanced: 13200 }, names: ["Oak Workshop", "Birch Joinery", "Pine & Co.", "Cedar Works"], icons: ["🪑"], opensBySelf: true, qualities: ["standard", "good", "enhanced"], lines: [{ key: "bench", label: "Bench", role: "joiner", recipe: "furniture", maxCrew: 7, maxOutput: 4, baseWage: 90, markup: 0, hours: [8, 16], storage: { timber: 50, furniture: 20 } }] }, power: { label: "Power", footprint: [4, 4], zone: "industrial", value: 12e3, names: ["Power Co.", "Riverside Power", "Hilltop Solar"], icons: ["⚡", "🔌", "☀️"], opensBySelf: true, lines: [{ key: "plant", label: "Plant", role: "operator", recipe: "power", maxCrew: 3, maxOutput: 1200, baseWage: 100, markup: 0.25, hours: [9, 17], storage: { oil: 10 } }] }, water: { label: "Water works", footprint: [4, 4], zone: "industrial", needsFreshWater: true, value: 1e4, names: ["Water Works", "Spring Water", "Lakeside Water"], icons: ["💧", "🚰", "🌊"], opensBySelf: true, lines: [{ key: "plant", label: "Plant", role: "operator", recipe: "water", maxCrew: 4, maxOutput: 1200, baseWage: 85, markup: 0.25, hours: [9, 17] }] }, townWater: { label: "Town water works", footprint: [4, 4], builtByTown: true, cost: 8e3, needsFreshWater: true, value: 8e3, names: ["Town Water Works"], icons: ["⛲"], opensBySelf: false, lines: [{ key: "plant", label: "Plant", role: "operator", recipe: "water", maxCrew: 4, maxOutput: 1200, baseWage: 85, markup: 0, hours: [9, 17] }] } }, civic: { transformer: { label: "Transformer", footprint: [2, 2], icon: "🔌", tiers: [{ cost: 500, capacity: 10, jobs: 0, upkeep: 2 }, { cost: 2e3, capacity: 25, jobs: 1, upkeep: 2 }, { cost: 8e3, capacity: 60, jobs: 2, upkeep: 2 }, { cost: 32e3, capacity: 60, jobs: 3, upkeep: 2 }], operators: { key: "operators", label: "Operators", role: "operator", hours: [8, 16], wage: 100 } } } } };
 
   // src/engine/core/util.js
   function makeRng(seed) {
@@ -2755,308 +2755,141 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     seller.wasteEMA = movingAverage(seller.wasteEMA || 0, (seller.wasteT || 0) / unitShare, rounds);
   }
 
-  // src/engine/economy/travel.js
-  function travelSettings() {
-    return SETTINGS.travel;
+  // src/engine/core/modes.js
+  function modeSettings() {
+    return SETTINGS.modes;
   }
-  function placeOfAgent(town, id) {
-    const node2 = town.byId[id];
-    if (!node2) {
-      return id;
-    }
-    if (node2.business) {
-      return node2.business.id;
-    }
-    if (node2.kind === "household") {
-      return node2.home;
-    }
-    if (node2.kind === "person") {
-      return town.byId[node2.household].home;
-    }
-    return node2.id;
+  function firstDrivePreference(householdId) {
+    const settings = modeSettings();
+    const draw2 = hashText("drive|" + householdId) / 4294967296;
+    const preference = settings.drivePreferenceMean + (draw2 * 2 - 1) * settings.drivePreferenceSpread;
+    return Math.max(0, Math.min(1, preference));
   }
-  function freeFlowMinutes(town, mode, fromId, toId) {
-    const from = placeOfAgent(town, fromId);
-    const to = placeOfAgent(town, toId);
-    if (from === to) {
-      return 0;
+  function driveChance(preference, walkMinutes) {
+    if (!Number.isFinite(walkMinutes)) {
+      return preference;
     }
-    const estimate = town.travelEstimate;
-    if (!estimate) {
-      return 10;
-    }
-    if (mode === "drive") {
-      return estimate.drive(town, from, to);
-    }
-    return estimate.walk(town, from, to);
+    return preference * (1 - Math.exp(-Math.max(0, walkMinutes) / modeSettings().distanceScaleMinutes));
   }
-  function isReachable(town, fromId, toId) {
-    return Number.isFinite(freeFlowMinutes(town, "walk", fromId, toId));
-  }
-  function sendTravelMessage(town, agentId, message) {
-    if (!town.travelInbox[agentId]) {
-      town.travelInbox[agentId] = [];
-    }
-    town.travelInbox[agentId].push(message);
-  }
-  function foldReading(figure, reading) {
-    return figure + travelSettings().smoothingShare * (reading - figure);
-  }
-  function foldTravelMessages(town, agent) {
-    const inbox = town.travelInbox[agent.id];
-    if (!inbox || !inbox.length) {
-      return 0;
-    }
-    for (const message of inbox) {
-      if (message.kind === "trip") {
-        foldTrip(town, agent, message);
-      } else if (message.kind === "delivery") {
-        foldDelivery(town, agent, message);
+  function driveWasQuicker(trip, walkMinutes, driveMinutes) {
+    const overhead = modeSettings().driveOverheadMinutes;
+    if (trip.mode === "drive") {
+      if (!trip.gotThrough) {
+        return 0;
       }
+      return trip.minutes + overhead < walkMinutes ? 1 : 0;
     }
-    const count = inbox.length;
-    delete town.travelInbox[agent.id];
-    return count;
+    if (!trip.gotThrough) {
+      return 1;
+    }
+    return driveMinutes + overhead < trip.minutes ? 1 : 0;
   }
-  function foldTrip(town, household, message) {
-    if (!message.gotThrough || placeOfAgent(town, message.from) !== household.home) {
-      return;
-    }
-    const place = placeOfAgent(town, message.to);
-    if (!household.tripMinutes) {
-      household.tripMinutes = {};
-    }
-    const before = household.tripMinutes[place] ?? freeFlowMinutes(town, "walk", household.id, place);
-    household.tripMinutes[place] = foldReading(before, message.minutes);
-    const person = town.byId[message.who];
-    const toWork = person && person.job && placeOfAgent(town, person.job) === place;
-    if (message.purpose === "work" && toWork) {
-      const commuteBefore = person.commuteMinutes ?? freeFlowMinutes(town, "walk", household.id, place);
-      person.commuteMinutes = foldReading(commuteBefore, message.minutes);
-    }
-  }
-  function foldDelivery(town, business, message) {
-    const place = placeOfAgent(town, message.from);
-    if (!business.deliveries) {
-      business.deliveries = {};
-    }
-    let figure = business.deliveries[place];
-    if (!figure) {
-      figure = { share: 1, minutes: freeFlowMinutes(town, "drive", place, business.id) };
-      business.deliveries[place] = figure;
-    }
-    let reading = 0;
-    if (message.gotThrough) {
-      reading = 1;
-      figure.minutes = foldReading(figure.minutes, message.minutes);
-    }
-    figure.share = foldReading(figure.share, reading);
-  }
-  function tripMinutes(town, household, placeId) {
-    const place = placeOfAgent(town, placeId);
-    if (!isReachable(town, household.id, place)) {
-      return Infinity;
-    }
-    const known = household.tripMinutes ? household.tripMinutes[place] : void 0;
-    if (known !== void 0) {
-      return known;
-    }
-    return freeFlowMinutes(town, "walk", household.id, place);
-  }
-  function commuteMinutes(town, person) {
-    if (!person.job) {
-      return 0;
-    }
-    const household = town.byId[person.household];
-    if (!isReachable(town, household.id, person.job)) {
-      return Infinity;
-    }
-    if (person.commuteMinutes !== void 0) {
-      return person.commuteMinutes;
-    }
-    return freeFlowMinutes(town, "walk", household.id, person.job);
-  }
-  function deliveryShare(town, sellerId, buyerId) {
-    if (!isReachable(town, sellerId, buyerId)) {
-      return 0;
-    }
-    const buyer = town.byId[placeOfAgent(town, buyerId)];
-    const known = buyer && buyer.deliveries ? buyer.deliveries[placeOfAgent(town, sellerId)] : void 0;
-    if (known) {
-      return known.share;
-    }
-    return 1;
-  }
-  function lateness(town, person) {
-    const settings = travelSettings();
-    const minutes = commuteMinutes(town, person);
-    if (!Number.isFinite(minutes)) {
-      return 0;
-    }
-    const late = Math.max(0, minutes - settings.normalCommuteMinutes);
-    return Math.max(0, 1 - late / settings.workMinutes);
-  }
-  function tripFeel(town, household, placeId) {
-    const settings = travelSettings();
-    const minutes = tripMinutes(town, household, placeId);
-    if (!Number.isFinite(minutes)) {
-      return 0;
-    }
-    return Math.exp(-Math.max(0, minutes - settings.walkFreeMinutes) / settings.walkScaleMinutes);
+  function nudgedPreference(preference, reading) {
+    return preference + modeSettings().nudgeShare * (reading - preference);
   }
 
-  // src/engine/economy/market.js
-  function worldIndexFactor(town, good) {
-    const index = WORLD.index[good];
-    if (Array.isArray(index)) {
-      const indexName = index[0];
-      const share = index[1];
-      return 1 - share + share * (town.world.idx[indexName] ?? 1);
-    }
-    return town.world.idx[index] ?? 1;
+  // src/engine/economy/inventory.js
+  function stockKey(good, quality) {
+    return good + "|" + (quality || "");
   }
-  var WORLD_INDEX_NAMES = [...new Set(Object.values(WORLD.index).map(function(index) {
-    if (Array.isArray(index)) {
-      return index[0];
-    }
-    return index;
-  }))];
-  function worldQualities(side, good) {
-    const price = WORLD[side][good];
-    if (price == null) {
-      return [];
-    }
-    if (typeof price === "number") {
-      return [null];
-    }
-    return Object.keys(price);
+  function stockKeyParts(key) {
+    const parts = key.split("|");
+    return { good: parts[0], quality: parts[1] || null };
   }
-  function worldPrice(town, side, good, quality) {
-    const price = WORLD[side][good];
-    if (price == null) {
-      return null;
+  function unitsHeld(inventory, good, quality) {
+    if (!inventory) {
+      return 0;
     }
-    let base;
-    if (typeof price === "number") {
-      base = price;
-    } else {
-      base = price[quality];
-    }
-    if (base == null) {
-      return null;
-    }
-    return base * worldIndexFactor(town, good);
+    return inventory[stockKey(good, quality)] || 0;
   }
-  function haulageOf(good) {
-    return WORLD.haulage[good] || 0;
-  }
-  function importPrice(town, good, quality = null) {
-    const price = worldPrice(town, "sells", good, quality);
-    if (price == null) {
-      return null;
-    }
-    if (isUtilityGood(good)) {
-      return price * (1 + WORLD.gridImportPremium);
-    }
-    return price + haulageOf(good);
-  }
-  function exportPrice(town, good, quality = null) {
-    const price = worldPrice(town, "buys", good, quality);
-    if (price == null) {
-      return null;
-    }
-    if (isUtilityGood(good)) {
-      return price * (1 - WORLD.gridExportDiscount);
-    }
-    return Math.max(0, price - haulageOf(good));
-  }
-  function localHaulagePerUnit(good) {
-    return WORLD.localHaulagePrice * truckSpaceOf(good) / WORLD.truckSpaces;
-  }
-  function payLocalHaulage(town, payerId, spaces) {
-    const truckloads = spaces / WORLD.truckSpaces;
-    if (truckloads > 1e-9) {
-      pay(town, payerId, "world", truckloads * WORLD.localHaulagePrice, "haulage");
-    }
-    return truckloads;
-  }
-  function gatewaySpacesLeft(gateway) {
-    return Math.max(0, gateway.trucksPerDay * WORLD.truckSpaces - gateway.spacesUsed);
-  }
-  function gatewayFor(town, businessId, good) {
-    const space = truckSpaceOf(good);
-    for (const gateway of town.gateways) {
-      if (deliveryShare(town, gateway.id, businessId) <= 0) {
-        continue;
-      }
-      if (space === 0 || gatewaySpacesLeft(gateway) >= space) {
-        return gateway;
+  function goodTotal(inventory, good) {
+    let total2 = 0;
+    for (const key in inventory || {}) {
+      if (stockKeyParts(key).good === good) {
+        total2 += inventory[key];
       }
     }
-    return null;
+    return total2;
   }
-  function importGoods(town, buyerId, good, quality, units) {
-    const price = importPrice(town, good, quality);
-    if (price == null || units <= 0) {
-      return { units: 0, spaces: 0, gateway: null };
+  function addUnits(inventory, good, quality, units) {
+    if (!(units > 0)) {
+      return;
     }
-    if (isUtilityGood(good)) {
-      trade(town, "world", buyerId, good, units, price, quality);
-      return { units, spaces: 0, gateway: null };
-    }
-    const gateway = gatewayFor(town, buyerId, good);
-    if (!gateway) {
-      return { units: 0, spaces: 0, gateway: null };
-    }
-    const space = truckSpaceOf(good);
-    const fits = Math.floor(gatewaySpacesLeft(gateway) / space + 1e-9);
-    const sent = Math.min(units, fits);
-    gateway.spacesUsed += sent * space;
-    const arrived = Math.floor(sent * deliveryShare(town, gateway.id, buyerId) + 1e-9);
-    trade(town, "world", buyerId, good, arrived, price, quality);
-    return { units: arrived, spaces: sent * space, gateway };
+    const key = stockKey(good, quality);
+    inventory[key] = (inventory[key] || 0) + units;
   }
-  function exportRoom(town, sellerId, good) {
-    if (isUtilityGood(good)) {
-      return { units: 0, gateway: null };
-    }
-    const gateway = gatewayFor(town, sellerId, good);
-    if (!gateway) {
-      return { units: 0, gateway: null };
-    }
-    return { units: Math.floor(gatewaySpacesLeft(gateway) / truckSpaceOf(good) + 1e-9), gateway };
+  function setUnits(inventory, good, quality, units) {
+    inventory[stockKey(good, quality)] = units;
   }
-  function updateWorld(town) {
-    const world = town.world;
-    const settings = SETTINGS.world;
-    const recoverCheckIns = settings.recoverDays * checkInsPerDay();
-    const revert = chanceThisCheckIn(settings.revertPerDay);
-    const noiseSize = settings.noisePerDay * Math.sqrt(dayShare());
-    for (const key of WORLD_INDEX_NAMES) {
-      world.mean[key] += (1 - world.mean[key]) / recoverCheckIns;
-      const noise = (town.rng() * 2 - 1) * noiseSize;
-      world.idx[key] += revert * (world.mean[key] - world.idx[key]) + noise;
+  function removeUnits(inventory, good, quality, units) {
+    const key = stockKey(good, quality);
+    const held = inventory[key] || 0;
+    const removed = Math.max(0, Math.min(held, units));
+    inventory[key] = held - removed;
+    return removed;
+  }
+  function throwOrder(keys, order) {
+    const ordered = keys.slice();
+    if (order === "newestFirst") {
+      return ordered.reverse();
+    }
+    ordered.sort(function(a, b) {
+      return qualityIndex(stockKeyParts(a).quality) - qualityIndex(stockKeyParts(b).quality);
+    });
+    return ordered;
+  }
+  function throwAway(inventory, keys, over, keep) {
+    let left = over;
+    let thrown = 0;
+    for (const key of keys) {
+      if (left <= 0) {
+        break;
+      }
+      const free = inventory[key] - (keep[key] || 0);
+      const amount = Math.min(free, left);
+      if (amount > 0) {
+        inventory[key] -= amount;
+        left -= amount;
+        thrown += amount;
+      }
+    }
+    return thrown;
+  }
+  function trimGoodToCap(inventory, good, cap, order) {
+    const keys = Object.keys(inventory).filter((key) => stockKeyParts(key).good === good);
+    const over = goodTotal(inventory, good) - cap;
+    if (over <= 1e-9) {
+      return 0;
+    }
+    return throwAway(inventory, throwOrder(keys, order), over, {});
+  }
+  function dropEmpty(inventory) {
+    for (const key of Object.keys(inventory)) {
+      if (inventory[key] <= 0) {
+        delete inventory[key];
+      }
     }
   }
-  function timberCrash(town) {
-    town.world.mean.timber *= SETTINGS.shocks.timberCrash;
-    log(town, "World timber prices collapse: logging and furniture exports earn much less.", "bad");
-  }
-  function oilSpike(town) {
-    const shocks = SETTINGS.shocks;
-    town.world.mean.energy = Math.min(shocks.oilSpikeCap, town.world.mean.energy * shocks.oilSpike);
-    log(town, "World oil prices spike: power, which runs on imported oil, costs more to make.", "bad");
-  }
-  function maybeWorldEvent(town) {
-    if (town.rng() >= chanceThisCheckIn(SETTINGS.world.eventChancePerDay)) {
-      return null;
+  function goodsHeld(inventory) {
+    const goods = [];
+    for (const key in inventory || {}) {
+      const good = stockKeyParts(key).good;
+      if (inventory[key] > 1e-9 && !goods.includes(good)) {
+        goods.push(good);
+      }
     }
-    if (town.rng() < 0.5) {
-      timberCrash(town);
-      return "timberCrash";
+    return goods;
+  }
+  function listByQuality(inventory, good) {
+    const list = [];
+    for (const key in inventory || {}) {
+      const parts = stockKeyParts(key);
+      if (parts.good === good && inventory[key] > 1e-9) {
+        list.push({ quality: parts.quality, units: inventory[key] });
+      }
     }
-    oilSpike(town);
-    return "oilSpike";
+    list.sort((a, b) => qualityIndex(b.quality) - qualityIndex(a.quality));
+    return list;
   }
 
   // src/engine/economy/history.js
@@ -6077,7 +5910,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
 
   // src/engine/economy/trip-table.js
   function newTripTable() {
-    return { people: {}, freight: {} };
+    return { people: {} };
   }
   function workOf(town, person) {
     if (!person.job) {
@@ -6160,7 +5993,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       } else if (!sameHomeAndWork(before, household.home, work)) {
         noticeForStreet(town, personId, "changed");
       }
-      town.tripTable.people[personId] = { home: household.home, work, visits };
+      town.tripTable.people[personId] = { home: household.home, work, visits, drivePreference: drivePreferenceOf(household) };
     }
   }
   function updateHomeAndWork(town, household) {
@@ -6176,6 +6009,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       row.home = household.home;
       row.work = work;
+      row.drivePreference = drivePreferenceOf(household);
     }
   }
   function removePeopleRows(town, household) {
@@ -6185,33 +6019,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         delete town.streetInbox[personId];
       }
     }
-  }
-  function writeFreightRows(town, business, shipments) {
-    if (!business.freightAverage) {
-      business.freightAverage = {};
-    }
-    const rounds = averagingCheckIns();
-    const thisRound = {};
-    for (const shipment of shipments) {
-      const key = shipment.from + ">" + shipment.to + ">" + shipment.good;
-      thisRound[key] = (thisRound[key] || 0) + shipment.units;
-    }
-    const keys = /* @__PURE__ */ new Set([...Object.keys(business.freightAverage), ...Object.keys(thisRound)]);
-    const rows = [];
-    for (const key of [...keys].sort()) {
-      const average = movingAverage(business.freightAverage[key] || 0, (thisRound[key] || 0) / dayShare(), rounds);
-      if (!(key in thisRound) && average < 0.01) {
-        delete business.freightAverage[key];
-        continue;
-      }
-      business.freightAverage[key] = average;
-      const [from, to, good] = key.split(">");
-      rows.push({ from, to, good, unitsPerDay: average });
-    }
-    town.tripTable.freight[business.id] = rows;
-  }
-  function removeFreightRows(town, business) {
-    delete town.tripTable.freight[business.id];
   }
 
   // src/engine/economy/homes.js
@@ -6388,12 +6195,15 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (!openJobs.length || town.rng() >= chanceThisCheckIn(SETTINGS.migration.jobFindChancePerDay)) {
       return false;
     }
-    const employer = bestPaid(openJobs);
+    const employer = bestJob(town, householdOf(town, person), openJobs);
+    if (!employer) {
+      return false;
+    }
     takeJob(
       town,
       person,
       employer,
-      `${person.name} started at ${employer.name}: the best-paid open job, $${employer.wage.toFixed(0)} a day`
+      `${person.name} started at ${employer.name}: the best open job for pay and the trip, $${employer.wage.toFixed(0)} a day`
     );
     return true;
   }
@@ -6405,6 +6215,26 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     for (const line of lines) {
       if (line.wage > best.wage) {
         best = line;
+      }
+    }
+    return best;
+  }
+  function jobValue(town, household, line) {
+    if (!household || !household.home) {
+      return line.wage;
+    }
+    const feel = tripFeel(town, household, line.business.id);
+    return line.wage * (1 - SETTINGS.travel.commuteWeight * (1 - feel));
+  }
+  function bestJob(town, household, lines) {
+    let best = null;
+    let bestValue = -Infinity;
+    for (const line of lines) {
+      if (household && household.home && !Number.isFinite(tripMinutes(town, household, line.business.id))) continue;
+      const value = jobValue(town, household, line);
+      if (value > bestValue) {
+        best = line;
+        bestValue = value;
       }
     }
     return best;
@@ -6421,9 +6251,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (!person.job) return;
     const household = householdOf(town, person);
     const employer = town.byId[person.job];
-    const better = jobsLookedAt(town, person).filter((line) => line.wage >= (1 + SETTINGS.migration.betterJobPremium) * employer.wage);
+    const now = jobValue(town, household, employer);
+    const better = jobsLookedAt(town, person).filter((line) => jobValue(town, household, line) >= (1 + SETTINGS.migration.betterJobPremium) * now);
     if (!better.length) return;
-    const next = bestPaid(better);
+    const next = bestJob(town, household, better);
+    if (!next) return;
     decide(
       town,
       household,
@@ -6912,110 +6744,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
   function labelOf(type) {
     return BUSINESS_TYPES[type].label.toLowerCase();
-  }
-
-  // src/engine/economy/inventory.js
-  function stockKey(good, quality) {
-    return good + "|" + (quality || "");
-  }
-  function stockKeyParts(key) {
-    const parts = key.split("|");
-    return { good: parts[0], quality: parts[1] || null };
-  }
-  function unitsHeld(inventory, good, quality) {
-    if (!inventory) {
-      return 0;
-    }
-    return inventory[stockKey(good, quality)] || 0;
-  }
-  function goodTotal(inventory, good) {
-    let total2 = 0;
-    for (const key in inventory || {}) {
-      if (stockKeyParts(key).good === good) {
-        total2 += inventory[key];
-      }
-    }
-    return total2;
-  }
-  function addUnits(inventory, good, quality, units) {
-    if (!(units > 0)) {
-      return;
-    }
-    const key = stockKey(good, quality);
-    inventory[key] = (inventory[key] || 0) + units;
-  }
-  function setUnits(inventory, good, quality, units) {
-    inventory[stockKey(good, quality)] = units;
-  }
-  function removeUnits(inventory, good, quality, units) {
-    const key = stockKey(good, quality);
-    const held = inventory[key] || 0;
-    const removed = Math.max(0, Math.min(held, units));
-    inventory[key] = held - removed;
-    return removed;
-  }
-  function throwOrder(keys, order) {
-    const ordered = keys.slice();
-    if (order === "newestFirst") {
-      return ordered.reverse();
-    }
-    ordered.sort(function(a, b) {
-      return qualityIndex(stockKeyParts(a).quality) - qualityIndex(stockKeyParts(b).quality);
-    });
-    return ordered;
-  }
-  function throwAway(inventory, keys, over, keep) {
-    let left = over;
-    let thrown = 0;
-    for (const key of keys) {
-      if (left <= 0) {
-        break;
-      }
-      const free = inventory[key] - (keep[key] || 0);
-      const amount = Math.min(free, left);
-      if (amount > 0) {
-        inventory[key] -= amount;
-        left -= amount;
-        thrown += amount;
-      }
-    }
-    return thrown;
-  }
-  function trimGoodToCap(inventory, good, cap, order) {
-    const keys = Object.keys(inventory).filter((key) => stockKeyParts(key).good === good);
-    const over = goodTotal(inventory, good) - cap;
-    if (over <= 1e-9) {
-      return 0;
-    }
-    return throwAway(inventory, throwOrder(keys, order), over, {});
-  }
-  function dropEmpty(inventory) {
-    for (const key of Object.keys(inventory)) {
-      if (inventory[key] <= 0) {
-        delete inventory[key];
-      }
-    }
-  }
-  function goodsHeld(inventory) {
-    const goods = [];
-    for (const key in inventory || {}) {
-      const good = stockKeyParts(key).good;
-      if (inventory[key] > 1e-9 && !goods.includes(good)) {
-        goods.push(good);
-      }
-    }
-    return goods;
-  }
-  function listByQuality(inventory, good) {
-    const list = [];
-    for (const key in inventory || {}) {
-      const parts = stockKeyParts(key);
-      if (parts.good === good && inventory[key] > 1e-9) {
-        list.push({ quality: parts.quality, units: inventory[key] });
-      }
-    }
-    list.sort((a, b) => qualityIndex(b.quality) - qualityIndex(a.quality));
-    return list;
   }
 
   // src/engine/economy/business.js
@@ -7619,7 +7347,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     decide(town, business, `Closed: ${why}`);
     const jobsText = staff.length === 1 ? "job" : "jobs";
     log(town, `${business.name} closes. ${staff.length} ${jobsText} lost.`, "bad");
-    removeFreightRows(town, business);
     for (const line of business.lines) {
       line.onSale = 0;
     }
@@ -8186,13 +7913,15 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     for (const person of staff) {
       const speed2 = staffSpeed(person.wb);
       speeds += speed2;
-      work += speed2 * lateness(town, person);
+      if (canReachWork(town, person)) {
+        work += speed2;
+      }
     }
     let speed = 1;
     if (staff.length) {
       speed = speeds / staff.length;
     }
-    return { workers: staff.length, work, onTimeWork: speeds, speed };
+    return { workers: staff.length, work, speed };
   }
   function wholeUnitsIn(work) {
     return Math.max(0, Math.floor(work + 1e-9));
@@ -8203,9 +7932,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     line.speed = staff.speed;
     line.workers = staff.workers;
     line.lateShare = 0;
-    if (staff.onTimeWork > 0) {
-      line.lateShare = 1 - staff.work / staff.onTimeWork;
+    if (line.presenceFlows > 0) {
+      line.lateShare = Math.max(0, 1 - line.presenceSum / line.presenceFlows);
     }
+    line.presenceSum = 0;
+    line.presenceFlows = 0;
     if (!line.qualityF) {
       line.qualityF = 1;
     }
@@ -8399,7 +8130,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     });
     return worstIngredient(factors);
   }
-  function unitsInputsSupport(line) {
+  function unitsInputsSupport(line, withOnTheWay) {
     const recipe = recipeOf(line);
     const factor = inputFactor(line);
     let supported = Infinity;
@@ -8409,11 +8140,15 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       if (isMaterial(good)) {
         for (const ingredient of ingredientsOf(recipe, good)) {
-          const usable = usableHeld(line, ingredient);
+          const usable = usableHeld(line, ingredient, withOnTheWay);
           supported = Math.min(supported, usable / (ingredient.amount / factor));
         }
       } else {
-        supported = Math.min(supported, unitsHeld(line.inputStock, good, null) / (recipe.inputs[good] / factor));
+        let held = unitsHeld(line.inputStock, good, null);
+        if (withOnTheWay) {
+          held += unitsOnTheWay(line, good, null);
+        }
+        supported = Math.min(supported, held / (recipe.inputs[good] / factor));
       }
     }
     return supported;
@@ -8442,7 +8177,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return scarcest;
   }
-  function usableHeld(line, ingredient) {
+  function usableHeld(line, ingredient, withOnTheWay) {
     const recipe = recipeOf(line);
     const sameGood = ingredientsOf(recipe, ingredient.good);
     let totalAmount = 0;
@@ -8453,6 +8188,14 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     for (const part of listByQuality(line.inputStock, ingredient.good)) {
       if (inputYield(qualityIndex(part.quality) - qualityIndex(ingredient.quality)) > 0) {
         usable += part.units;
+      }
+    }
+    if (withOnTheWay && line.onTheWay) {
+      for (const key in line.onTheWay) {
+        const [good, quality] = key.split("|");
+        if (good === ingredient.good && inputYield(qualityIndex(quality || null) - qualityIndex(ingredient.quality)) > 0) {
+          usable += line.onTheWay[key];
+        }
       }
     }
     return usable * ingredient.amount / totalAmount;
@@ -8565,19 +8308,14 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return owed;
   }
-  function cashForInputs(town, line, spacesByPlace) {
+  function cashForInputs(town, line) {
     if (isTownOwned(line)) {
       return Infinity;
     }
-    let haulageOwed = 0;
-    for (const spaces of spacesByPlace.values()) {
-      haulageOwed += spaces * WORLD.localHaulagePrice / WORLD.truckSpaces;
-    }
-    return Math.max(0, line.business.cash - wagesOwedThisCheckIn(town, line.business) - haulageOwed);
+    return Math.max(0, line.business.cash - wagesOwedThisCheckIn(town, line.business) - owedOnLoads(line.business));
   }
   function buyInputs(town, line) {
     const recipe = recipeOf(line);
-    const spacesByPlace = /* @__PURE__ */ new Map();
     const deliveries = [];
     line.inputsUnaffordable = {};
     for (const dayTarget of inputTargets(line, false)) {
@@ -8607,9 +8345,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       let held;
       if (target.ingredient) {
-        held = usableHeld(line, target.ingredient);
+        held = usableHeld(line, target.ingredient, true);
       } else {
-        held = unitsHeld(line.inputStock, target.good, null);
+        held = unitsHeld(line.inputStock, target.good, null) + unitsOnTheWay(line, target.good, null);
       }
       let wanted = Math.max(Math.ceil(target.use - held - 1e-9), Math.floor(target.target - held + 1e-9));
       if (wanted <= 0) {
@@ -8622,11 +8360,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         const perUnit2 = (source.price || 0) + localHaulagePerUnit(target.good);
         let affordable = wanted;
         if (perUnit2 > 0) {
-          affordable = Math.floor(cashForInputs(town, line, spacesByPlace) / perUnit2 + 1e-9);
+          affordable = Math.floor(cashForInputs(town, line) / perUnit2 + 1e-9);
         }
         const order = Math.min(wanted, affordable);
         if (order > 0) {
-          const got = buyFromSource(town, line, target.good, source, order, spacesByPlace);
+          const got = buyFromSource(town, line, target.good, source, order);
           if (got.units > 0) {
             deliveries.push({ from: got.from, to: line.id, good: target.good, units: got.units });
           }
@@ -8636,16 +8374,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           line.inputsUnaffordable[target.good] = (line.inputsUnaffordable[target.good] || 0) + wanted;
           break;
         }
-      }
-    }
-    for (const [place, spaces] of spacesByPlace) {
-      if (place !== "world") {
-        payLocalHaulage(town, line.id, spaces);
-      }
-    }
-    for (const [place, spaces] of spacesByPlace) {
-      if (place === "world") {
-        payLocalHaulage(town, line.id, spaces);
       }
     }
     line.qualityF = stockQualityFactor(town, line, line.plan);
@@ -8679,57 +8407,46 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       line.ingredientFactors.push({ expected: ingredient.quality, mostly: taken.mostly, factor: taken.factor });
     }
   }
-  function buyFromSource(town, line, good, source, wanted, spacesByPlace) {
-    let arrived = 0;
-    let ordered = 0;
-    let from = "world";
-    let price = source.price;
+  function buyFromSource(town, line, good, source, wanted) {
     if (source.supplier) {
       const supplier = source.supplier;
-      from = supplier.id;
       const onSale = currentStock(supplier);
-      ordered = Math.min(wanted, onSale);
+      const ordered = Math.min(wanted, onSale);
       if (wanted > onSale) {
         supplier.unmetT = (supplier.unmetT || 0) + (wanted - onSale);
       }
-      arrived = Math.floor(ordered * deliveryShare(town, supplier.id, line.id) + 1e-9);
-      if (arrived > 0) {
-        sell(town, supplier, line.id, good, arrived, supplier.price, supplier.quality);
-        removeUnits(supplier.outputStock, good, supplier.quality, arrived);
+      if (ordered > 0) {
+        removeUnits(supplier.outputStock, good, supplier.quality, ordered);
+        orderLoads(town, {
+          seller: supplier.id,
+          buyer: line.id,
+          from: supplier.business.id,
+          to: line.business.id,
+          good,
+          quality: supplier.quality,
+          units: ordered,
+          price: supplier.price
+        });
       }
-      const place = supplier.business.id;
-      spacesByPlace.set(place, (spacesByPlace.get(place) || 0) + ordered * truckSpaceOf(good));
-    } else {
-      const result = importGoods(town, line.id, good, source.quality, wanted);
-      arrived = result.units;
-      ordered = result.spaces / Math.max(1, truckSpaceOf(good));
-      if (result.spaces > 0) {
-        spacesByPlace.set("world", (spacesByPlace.get("world") || 0) + result.spaces);
-      }
+      return { units: ordered, ordered, from: supplier.id };
     }
-    if (arrived > 0) {
-      addUnits(line.inputStock, good, source.quality, arrived);
-      if (!line.inputPrices) {
-        line.inputPrices = {};
-      }
-      line.inputPrices[good + "|" + (source.quality || "")] = price;
-      noteStockValue(line, arrived * price);
-    }
-    return { units: arrived, ordered, from };
+    const result = importGoods(town, line.id, good, source.quality, wanted);
+    return { units: result.units, ordered: result.units, from: "world" };
   }
   function makeOutput(town, line) {
     const good = productOf(line);
     const supported = unitsInputsSupport(line);
     if (isStorable(good)) {
-      const workLeft = Math.min(line.capWork, line.plan, supported);
-      line.inputShort = wholeUnitsIn(supported) < wholeUnitsIn(Math.min(line.capWork, line.plan));
+      const supportedSoon = unitsInputsSupport(line, true);
+      const workLeft = Math.min(line.capWork, line.plan, supportedSoon);
+      line.inputShort = wholeUnitsIn(supportedSoon) < wholeUnitsIn(Math.min(line.capWork, line.plan));
       const units = wholeUnitsIn(workLeft);
       line.toMake = units;
       line.madeOfPlan = 0;
       line.flowsSeen = 0;
       line.planStep = flowStepOf(town.round, (town.queue && town.queue.flowsDone || 0) + 1);
       line.onSaleStart = currentStock(line);
-      if (units >= line.capT && supported >= line.capWork - 1e-9) {
+      if (units >= line.capT && supportedSoon >= line.capWork - 1e-9) {
         line.progress = Math.min(1 - 1e-9, Math.max(0, line.capWork - units));
       } else {
         line.progress = 0;
@@ -8813,14 +8530,23 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     line.gridLostPart = Math.max(0, total2 - lost);
     return lost;
   }
-  function makeDue(town, line, due, satisfaction2) {
+  function makeDue(town, line, due, satisfaction2, presence = 1) {
     if (!(due > 0)) {
       return 0;
     }
     const lost = Math.min(due, unitsLostToGrid(line, due, satisfaction2));
     line.madeOfPlan = (line.madeOfPlan || 0) + lost;
     line.lostToGridT = (line.lostToGridT || 0) + lost;
-    return makeUnits(town, line, due - lost);
+    const late = Math.min(due - lost, unitsLostToLateness(line, due - lost, presence));
+    line.madeOfPlan += late;
+    line.lostToLatenessT = (line.lostToLatenessT || 0) + late;
+    return makeUnits(town, line, due - lost - late);
+  }
+  function unitsLostToLateness(line, units, presence) {
+    const total2 = (line.lateLostPart || 0) + units * (1 - Math.max(0, Math.min(1, presence)));
+    const lost = Math.floor(total2 + 1e-9);
+    line.lateLostPart = Math.max(0, total2 - lost);
+    return lost;
   }
   function serviceUnitsInFlow(line, step2) {
     if (!sellsByOpeningHours(line) || !(line.plan > 0) || !(line.offered > 0) || line.planStep === void 0) {
@@ -8839,11 +8565,16 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return Math.min(line.plan, line.offered) * openShareOfFlowStep(line, step2) / total2;
   }
-  function cutServiceOffer(line, units, satisfaction2) {
+  function cutServiceOffer(line, units, satisfaction2, presence = 1) {
     const lost = unitsLostToGrid(line, units, satisfaction2);
     if (lost > 0) {
       line.onSale = Math.max(0, (line.onSale || 0) - lost);
       line.lostToGridT = (line.lostToGridT || 0) + lost;
+    }
+    const late = unitsLostToLateness(line, units, presence);
+    if (late > 0) {
+      line.onSale = Math.max(0, (line.onSale || 0) - late);
+      line.lostToLatenessT = (line.lostToLatenessT || 0) + late;
     }
   }
   function catchUpOutput(town, line) {
@@ -8906,16 +8637,23 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     const price = exportPrice(town, good, line.quality);
     const room = exportRoom(town, line.id, good);
-    const units = Math.min(currentStock(line), room.units);
-    if (units <= 0) {
+    const sent = Math.min(currentStock(line), room.units);
+    if (sent <= 0) {
       return [];
     }
-    sell(town, line, "world", good, units, price, line.quality);
-    line.exportT = (line.exportT || 0) + units;
-    removeUnits(line.outputStock, good, line.quality, units);
-    room.gateway.spacesUsed += units * truckSpaceOf(good);
-    payLocalHaulage(town, line.id, units * truckSpaceOf(good));
-    return [{ from: line.id, to: room.gateway ? room.gateway.id : "world", good, units }];
+    removeUnits(line.outputStock, good, line.quality, sent);
+    room.gateway.spacesUsed += sent * truckSpaceOf(good);
+    orderLoads(town, {
+      seller: line.id,
+      buyer: "world",
+      from: line.business.id,
+      to: room.gateway.id,
+      good,
+      quality: line.quality,
+      units: sent,
+      price
+    });
+    return [{ from: line.id, to: room.gateway.id, good, units: sent }];
   }
   function trimStocks(town, line) {
     const product = productOf(line);
@@ -8965,6 +8703,538 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       total2 += ingredient.amount;
     }
     return total2;
+  }
+
+  // src/engine/economy/loads.js
+  function loadsOf(town) {
+    if (!town.loads) {
+      town.loads = {};
+      town.nextLoad = 1;
+      town.loadOutbox = [];
+    }
+    return town.loads;
+  }
+  function onTheWayKey(good, quality) {
+    return good + "|" + (quality || "");
+  }
+  function unitsOnTheWay(line, good, quality) {
+    if (!line.onTheWay) {
+      return 0;
+    }
+    if (quality !== void 0) {
+      return line.onTheWay[onTheWayKey(good, quality)] || 0;
+    }
+    let total2 = 0;
+    for (const key in line.onTheWay) {
+      if (key.split("|")[0] === good) {
+        total2 += line.onTheWay[key];
+      }
+    }
+    return total2;
+  }
+  function countOnTheWay(line, good, quality, units) {
+    if (!line.onTheWay) {
+      line.onTheWay = {};
+    }
+    const key = onTheWayKey(good, quality);
+    const left = (line.onTheWay[key] || 0) + units;
+    if (left <= 1e-9) {
+      delete line.onTheWay[key];
+    } else {
+      line.onTheWay[key] = left;
+    }
+  }
+  function owedOnLoads(business) {
+    return business.owedOnLoads || 0;
+  }
+  function costToPayer(load) {
+    const haulage = load.spaces * WORLD.localHaulagePrice / WORLD.truckSpaces;
+    if (load.buyer === "world") {
+      return haulage;
+    }
+    return load.units * load.price + haulage;
+  }
+  function payerOf(town, load) {
+    const lineId = load.buyer === "world" ? load.seller : load.buyer;
+    const line = town.byId[lineId];
+    return line && line.business ? line.business : null;
+  }
+  function orderLoads(town, order) {
+    const loads = loadsOf(town);
+    const space = truckSpaceOf(order.good);
+    const perTruck = space > 0 ? Math.max(1, Math.floor(WORLD.truckSpaces / space)) : order.units;
+    const made = [];
+    let left = order.units;
+    while (left > 0) {
+      const units = Math.min(left, perTruck);
+      left -= units;
+      const load = {
+        id: "L" + town.nextLoad,
+        seller: order.seller,
+        buyer: order.buyer,
+        from: order.from,
+        to: order.to,
+        good: order.good,
+        quality: order.quality,
+        units,
+        price: order.price,
+        spaces: units * space,
+        orderedAt: town.round,
+        truck: null
+      };
+      town.nextLoad++;
+      loads[load.id] = load;
+      town.loadOutbox.push(load.id);
+      made.push(load);
+      const payer = payerOf(town, load);
+      if (payer) {
+        payer.owedOnLoads = (payer.owedOnLoads || 0) + costToPayer(load);
+      }
+      const buyer = town.byId[load.buyer];
+      if (buyer && buyer.business) {
+        countOnTheWay(buyer, load.good, load.quality, units);
+      }
+    }
+    return made;
+  }
+  function closeLoad(town, load) {
+    const payer = payerOf(town, load);
+    if (payer) {
+      payer.owedOnLoads = Math.max(0, (payer.owedOnLoads || 0) - costToPayer(load));
+    }
+    const buyer = town.byId[load.buyer];
+    if (buyer && buyer.business) {
+      countOnTheWay(buyer, load.good, load.quality, -load.units);
+    }
+    delete town.loads[load.id];
+    const index = town.loadOutbox.indexOf(load.id);
+    if (index >= 0) {
+      town.loadOutbox.splice(index, 1);
+    }
+  }
+  function isOpenLine(line) {
+    return Boolean(line && line.business && line.business.open && !line.business.gone);
+  }
+  function landLoad(town, loadId) {
+    const load = town.loads ? town.loads[loadId] : null;
+    if (!load) {
+      return false;
+    }
+    if (load.buyer !== "world" && !isOpenLine(town.byId[load.buyer])) {
+      sendBack(town, loadId);
+      return false;
+    }
+    closeLoad(town, load);
+    const payerLine = town.byId[load.buyer === "world" ? load.seller : load.buyer];
+    if (load.buyer === "world") {
+      sell(town, payerLine, "world", load.good, load.units, load.price, load.quality);
+      payerLine.exportT = (payerLine.exportT || 0) + load.units;
+    } else {
+      const buyer = town.byId[load.buyer];
+      const seller = town.byId[load.seller];
+      if (load.seller === "world") {
+        trade(town, "world", buyer.id, load.good, load.units, load.price, load.quality);
+      } else if (isOpenLine(seller)) {
+        sell(town, seller, buyer.id, load.good, load.units, load.price, load.quality);
+      } else {
+        const owner = seller && seller.business && seller.business.owner ? seller.business.owner : "world";
+        pay(town, buyer.id, owner, load.units * load.price, load.good);
+        ship(town, load.seller, buyer.id, load.good, load.units, load.quality);
+      }
+      addUnits(buyer.inputStock, load.good, load.quality, load.units);
+      if (!buyer.inputPrices) {
+        buyer.inputPrices = {};
+      }
+      buyer.inputPrices[load.good + "|" + (load.quality || "")] = load.price;
+      noteStockValue(buyer, load.units * load.price);
+    }
+    if (payerLine) {
+      payLocalHaulage(town, payerLine.id, load.spaces);
+    }
+    return true;
+  }
+  function sendBack(town, loadId) {
+    const load = town.loads ? town.loads[loadId] : null;
+    if (!load) {
+      return;
+    }
+    closeLoad(town, load);
+    const seller = town.byId[load.seller];
+    if (isOpenLine(seller)) {
+      addUnits(seller.outputStock, load.good, load.quality, load.units);
+    }
+  }
+  function landWaiting(town) {
+    if (!town.loads) {
+      return 0;
+    }
+    let landed = 0;
+    for (const id of Object.keys(town.loads)) {
+      if (landLoad(town, id)) {
+        landed++;
+      }
+    }
+    return landed;
+  }
+
+  // src/engine/economy/travel.js
+  function travelSettings() {
+    return SETTINGS.travel;
+  }
+  function placeOfAgent(town, id) {
+    const node2 = town.byId[id];
+    if (!node2) {
+      return id;
+    }
+    if (node2.business) {
+      return node2.business.id;
+    }
+    if (node2.kind === "household") {
+      return node2.home;
+    }
+    if (node2.kind === "person") {
+      return town.byId[node2.household].home;
+    }
+    return node2.id;
+  }
+  function freeFlowMinutes(town, mode, fromId, toId) {
+    const from = placeOfAgent(town, fromId);
+    const to = placeOfAgent(town, toId);
+    if (from === to) {
+      return 0;
+    }
+    const estimate = town.travelEstimate;
+    if (!estimate) {
+      return 10;
+    }
+    if (mode === "drive") {
+      return estimate.drive(town, from, to);
+    }
+    return estimate.walk(town, from, to);
+  }
+  function drivePreferenceOf(household) {
+    if (household.drivePreference !== void 0) {
+      return household.drivePreference;
+    }
+    return firstDrivePreference(household.id);
+  }
+  function householdFreeFlowMinutes(town, household, fromId, toId) {
+    const walk2 = freeFlowMinutes(town, "walk", fromId, toId);
+    if (!Number.isFinite(walk2)) {
+      return walk2;
+    }
+    const drive = freeFlowMinutes(town, "drive", fromId, toId);
+    const chance = driveChance(drivePreferenceOf(household), walk2);
+    return chance * drive + (1 - chance) * walk2;
+  }
+  function isReachable(town, fromId, toId) {
+    return Number.isFinite(freeFlowMinutes(town, "walk", fromId, toId));
+  }
+  function sendTravelMessage(town, agentId, message) {
+    if (!town.travelInbox[agentId]) {
+      town.travelInbox[agentId] = [];
+    }
+    town.travelInbox[agentId].push(message);
+  }
+  function foldReading(figure, reading) {
+    return figure + travelSettings().smoothingShare * (reading - figure);
+  }
+  function foldTravelMessages(town, agent) {
+    const inbox = town.travelInbox[agent.id];
+    if (!inbox || !inbox.length) {
+      return 0;
+    }
+    for (const message of inbox) {
+      if (message.kind === "trip") {
+        foldTrip(town, agent, message);
+      }
+    }
+    const count = inbox.length;
+    delete town.travelInbox[agent.id];
+    return count;
+  }
+  function foldTrip(town, household, message) {
+    if (message.mode === "walk" || message.mode === "drive") {
+      const walk2 = freeFlowMinutes(town, "walk", message.from, message.to);
+      const drive = freeFlowMinutes(town, "drive", message.from, message.to);
+      if (Number.isFinite(walk2)) {
+        household.drivePreference = nudgedPreference(drivePreferenceOf(household), driveWasQuicker(message, walk2, drive));
+      }
+    }
+    if (placeOfAgent(town, message.from) !== household.home) {
+      return;
+    }
+    if (!message.gotThrough) {
+      return;
+    }
+    const place = placeOfAgent(town, message.to);
+    if (!household.tripMinutes) {
+      household.tripMinutes = {};
+    }
+    const before = household.tripMinutes[place] ?? householdFreeFlowMinutes(town, household, household.id, place);
+    household.tripMinutes[place] = foldReading(before, message.minutes);
+    const person = town.byId[message.who];
+    const toWork = person && person.job && placeOfAgent(town, person.job) === place;
+    if (message.purpose === "work" && toWork) {
+      const commuteBefore = person.commuteMinutes ?? householdFreeFlowMinutes(town, household, household.id, place);
+      person.commuteMinutes = foldReading(commuteBefore, message.minutes);
+    }
+  }
+  function tripMinutes(town, household, placeId) {
+    const place = placeOfAgent(town, placeId);
+    if (!isReachable(town, household.id, place)) {
+      return Infinity;
+    }
+    const known = household.tripMinutes ? household.tripMinutes[place] : void 0;
+    if (known !== void 0) {
+      return known;
+    }
+    return householdFreeFlowMinutes(town, household, household.id, place);
+  }
+  function commuteMinutes(town, person) {
+    if (!person.job) {
+      return 0;
+    }
+    const household = town.byId[person.household];
+    if (!isReachable(town, household.id, person.job)) {
+      return Infinity;
+    }
+    if (person.commuteMinutes !== void 0) {
+      return person.commuteMinutes;
+    }
+    return householdFreeFlowMinutes(town, household, household.id, person.job);
+  }
+  function canReachWork(town, person) {
+    if (!person.job) {
+      return false;
+    }
+    return Number.isFinite(commuteMinutes(town, person));
+  }
+  function lateToday(town, person, line) {
+    if (!person.workArrival || !town.street) {
+      return null;
+    }
+    const day = person.workArrival.day;
+    if (town.street.liveDay !== day) {
+      return null;
+    }
+    const hours = line.profile.hours || [0, 24];
+    return Math.max(0, person.workArrival.minute - (day * 1440 + hours[0] * 60));
+  }
+  function receiveArrival(town, message) {
+    if (message.kind === "delivery") {
+      for (const loadId of message.loads || []) {
+        if (message.gotThrough) {
+          landLoad(town, loadId);
+        } else {
+          sendBack(town, loadId);
+        }
+      }
+      return;
+    }
+    if (message.kind !== "trip" || message.purpose !== "work" || !message.gotThrough || message.arrivedAt === void 0) {
+      return;
+    }
+    const person = town.byId[message.who];
+    if (!person) {
+      return;
+    }
+    const day = Math.floor(message.arrivedAt / 1440);
+    if (!person.workArrival || person.workArrival.day !== day || message.arrivedAt < person.workArrival.minute) {
+      person.workArrival = { day, minute: message.arrivedAt };
+    }
+  }
+  function staffPresence(town, staff, hours, start2, end) {
+    const day = Math.floor(start2 / 1440);
+    if (!town.street || town.street.liveDay !== day || !staff.length) {
+      return null;
+    }
+    const open = day * 1440 + (hours ? hours[0] : 0) * 60;
+    const close = day * 1440 + (hours ? hours[1] : 24) * 60;
+    const from = Math.max(start2, open);
+    const to = Math.min(end, close);
+    if (to <= from) {
+      return null;
+    }
+    let present = 0;
+    for (const person of staff) {
+      const arrival = person.workArrival && person.workArrival.day === day ? person.workArrival.minute : Infinity;
+      present += Math.max(0, to - Math.max(from, arrival)) / (to - from);
+    }
+    return present / staff.length;
+  }
+  function tripFeel(town, household, placeId) {
+    const settings = travelSettings();
+    const minutes = tripMinutes(town, household, placeId);
+    if (!Number.isFinite(minutes)) {
+      return 0;
+    }
+    return Math.exp(-Math.max(0, minutes - settings.walkFreeMinutes) / settings.walkScaleMinutes);
+  }
+
+  // src/engine/economy/market.js
+  function worldIndexFactor(town, good) {
+    const index = WORLD.index[good];
+    if (Array.isArray(index)) {
+      const indexName = index[0];
+      const share = index[1];
+      return 1 - share + share * (town.world.idx[indexName] ?? 1);
+    }
+    return town.world.idx[index] ?? 1;
+  }
+  var WORLD_INDEX_NAMES = [...new Set(Object.values(WORLD.index).map(function(index) {
+    if (Array.isArray(index)) {
+      return index[0];
+    }
+    return index;
+  }))];
+  function worldQualities(side, good) {
+    const price = WORLD[side][good];
+    if (price == null) {
+      return [];
+    }
+    if (typeof price === "number") {
+      return [null];
+    }
+    return Object.keys(price);
+  }
+  function worldPrice(town, side, good, quality) {
+    const price = WORLD[side][good];
+    if (price == null) {
+      return null;
+    }
+    let base;
+    if (typeof price === "number") {
+      base = price;
+    } else {
+      base = price[quality];
+    }
+    if (base == null) {
+      return null;
+    }
+    return base * worldIndexFactor(town, good);
+  }
+  function haulageOf(good) {
+    return WORLD.haulage[good] || 0;
+  }
+  function importPrice(town, good, quality = null) {
+    const price = worldPrice(town, "sells", good, quality);
+    if (price == null) {
+      return null;
+    }
+    if (isUtilityGood(good)) {
+      return price * (1 + WORLD.gridImportPremium);
+    }
+    return price + haulageOf(good);
+  }
+  function exportPrice(town, good, quality = null) {
+    const price = worldPrice(town, "buys", good, quality);
+    if (price == null) {
+      return null;
+    }
+    if (isUtilityGood(good)) {
+      return price * (1 - WORLD.gridExportDiscount);
+    }
+    return Math.max(0, price - haulageOf(good));
+  }
+  function localHaulagePerUnit(good) {
+    return WORLD.localHaulagePrice * truckSpaceOf(good) / WORLD.truckSpaces;
+  }
+  function payLocalHaulage(town, payerId, spaces) {
+    const truckloads = spaces / WORLD.truckSpaces;
+    if (truckloads > 1e-9) {
+      pay(town, payerId, "world", truckloads * WORLD.localHaulagePrice, "haulage");
+    }
+    return truckloads;
+  }
+  function gatewaySpacesLeft(gateway) {
+    return Math.max(0, gateway.trucksPerDay * WORLD.truckSpaces - gateway.spacesUsed);
+  }
+  function gatewayFor(town, businessId, good) {
+    const space = truckSpaceOf(good);
+    for (const gateway of town.gateways) {
+      if (!isReachable(town, gateway.id, businessId)) {
+        continue;
+      }
+      if (space === 0 || gatewaySpacesLeft(gateway) >= space) {
+        return gateway;
+      }
+    }
+    return null;
+  }
+  function importGoods(town, buyerId, good, quality, units) {
+    const price = importPrice(town, good, quality);
+    if (price == null || units <= 0) {
+      return { units: 0, spaces: 0, gateway: null };
+    }
+    if (isUtilityGood(good)) {
+      trade(town, "world", buyerId, good, units, price, quality);
+      return { units, spaces: 0, gateway: null };
+    }
+    const gateway = gatewayFor(town, buyerId, good);
+    if (!gateway) {
+      return { units: 0, spaces: 0, gateway: null };
+    }
+    const space = truckSpaceOf(good);
+    const fits = Math.floor(gatewaySpacesLeft(gateway) / space + 1e-9);
+    const sent = Math.min(units, fits);
+    gateway.spacesUsed += sent * space;
+    if (sent > 0) {
+      const buyer = town.byId[buyerId];
+      orderLoads(town, {
+        seller: "world",
+        buyer: buyerId,
+        from: gateway.id,
+        to: buyer.business ? buyer.business.id : buyerId,
+        good,
+        quality,
+        units: sent,
+        price
+      });
+    }
+    return { units: sent, spaces: sent * space, gateway };
+  }
+  function exportRoom(town, sellerId, good) {
+    if (isUtilityGood(good)) {
+      return { units: 0, gateway: null };
+    }
+    const gateway = gatewayFor(town, sellerId, good);
+    if (!gateway) {
+      return { units: 0, gateway: null };
+    }
+    return { units: Math.floor(gatewaySpacesLeft(gateway) / truckSpaceOf(good) + 1e-9), gateway };
+  }
+  function updateWorld(town) {
+    const world = town.world;
+    const settings = SETTINGS.world;
+    const recoverCheckIns = settings.recoverDays * checkInsPerDay();
+    const revert = chanceThisCheckIn(settings.revertPerDay);
+    const noiseSize = settings.noisePerDay * Math.sqrt(dayShare());
+    for (const key of WORLD_INDEX_NAMES) {
+      world.mean[key] += (1 - world.mean[key]) / recoverCheckIns;
+      const noise = (town.rng() * 2 - 1) * noiseSize;
+      world.idx[key] += revert * (world.mean[key] - world.idx[key]) + noise;
+    }
+  }
+  function timberCrash(town) {
+    town.world.mean.timber *= SETTINGS.shocks.timberCrash;
+    log(town, "World timber prices collapse: logging and furniture exports earn much less.", "bad");
+  }
+  function oilSpike(town) {
+    const shocks = SETTINGS.shocks;
+    town.world.mean.energy = Math.min(shocks.oilSpikeCap, town.world.mean.energy * shocks.oilSpike);
+    log(town, "World oil prices spike: power, which runs on imported oil, costs more to make.", "bad");
+  }
+  function maybeWorldEvent(town) {
+    if (town.rng() >= chanceThisCheckIn(SETTINGS.world.eventChancePerDay)) {
+      return null;
+    }
+    if (town.rng() < 0.5) {
+      timberCrash(town);
+      return "timberCrash";
+    }
+    oilSpike(town);
+    return "oilSpike";
   }
 
   // src/engine/world/roadgraph.js
@@ -9541,20 +9811,25 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return way.steps;
   }
-  function clockMinutesToTravel(metres, kmPerHour) {
-    const metresAMinute = kmPerHour * 1e3 / 60;
-    const realMinutes = metres / metresAMinute;
-    return realMinutes * SETTINGS.time.timeAcceleration;
+  function clockMinutesToTravel(metres, metresPerSecond2) {
+    return metres / metresPerSecond2 / 60 * SETTINGS.time.timeAcceleration;
   }
-  function minutesPerTileAt(kmPerHour) {
-    return clockMinutesToTravel(SETTINGS.traffic.tileMetres, kmPerHour);
+  function freeFlowSpeed(mode) {
+    if (mode === "walk") {
+      return TRAFFIC.walking.speed;
+    }
+    const vehicle = TRAFFIC.vehicles[mode === "truck" ? "truck" : "car"];
+    return TRAFFIC.roadTypes.street.speedKmh / 3.6 * vehicle.speedFactor;
   }
-  function travelMinutes(town, fromPlace, toPlace, kmPerHour) {
+  function minutesPerTile(mode) {
+    return clockMinutesToTravel(TRAFFIC.tileMetres, freeFlowSpeed(mode));
+  }
+  function travelMinutes(town, fromPlace, toPlace, mode) {
     const steps = stepsBetweenPlaces(town, fromPlace, toPlace);
     if (steps === null) {
       return null;
     }
-    return steps * minutesPerTileAt(kmPerHour);
+    return steps * minutesPerTile(mode);
   }
 
   // src/engine/town.js
@@ -9735,8 +10010,8 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     });
   }
   function freeFlowEstimate() {
-    function minutes(town, fromId, toId, kmPerHour) {
-      const found = travelMinutes(town, fromId, toId, kmPerHour);
+    function minutes(town, fromId, toId, mode) {
+      const found = travelMinutes(town, fromId, toId, mode);
       if (found === null) {
         return Infinity;
       }
@@ -9744,10 +10019,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
     return {
       walk(town, fromId, toId) {
-        return minutes(town, fromId, toId, SETTINGS.traffic.walkKmPerHour);
+        return minutes(town, fromId, toId, "walk");
       },
       drive(town, fromId, toId) {
-        return minutes(town, fromId, toId, SETTINGS.traffic.vanKmPerHour);
+        return minutes(town, fromId, toId, "drive");
       }
     };
   }
@@ -11311,7 +11586,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         continue;
       }
       wages += pay(town, line.id, household.id, line.wage * dayShare(), "wages");
-      ship(town, household.id, line.id, "labour", lateness(town, person) * dayShare(), null);
+      ship(town, household.id, line.id, "labour", canReachWork(town, person) ? dayShare() : 0, null);
     }
     household.wagesT = wages;
     const rounds = Math.min(averagingCheckIns(), (household.roundsHere || 0) + 1);
@@ -11503,18 +11778,14 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     "workers"
   ];
   function reviewBusiness(town, business) {
-    foldTravelMessages(town, business);
     business.age = (business.age || 0) + 1;
     const endOfDay = checkInOfDay(town.round - 1) === checkInsPerDay() - 1;
-    const shipments = [];
     if (business.reviewed) {
       for (const line of business.lines) {
         catchUpOutput(town, line);
       }
       for (const line of business.lines) {
-        for (const shipment of exportLeftover(town, line)) {
-          shipments.push(shipment);
-        }
+        exportLeftover(town, line);
         line.unsoldT = 0;
         if (sellsByOpeningHours(line)) {
           line.unsoldT = line.onSale || 0;
@@ -11569,13 +11840,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       planCapacity(town, line);
       planOutput(line);
-      for (const delivery of buyInputs(town, line)) {
-        shipments.push(delivery);
-      }
+      buyInputs(town, line);
       planCapacity(town, line);
       makeOutput(town, line);
     }
-    writeFreightRows(town, business, shipments);
     const dividends = SETTINGS.dividends;
     let reserve = dividends.reserveDays * runningCostPerDay(town, business);
     if (isTownOwned(business)) {
@@ -11856,7 +12124,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       wants[good] = units * inputs[good] / inputFactor(line);
       keys[good] = gridKeyOf(town, good, line.business.id);
     }
-    return { line, kind, units, wants, keys };
+    return { line, kind, units, wants, keys, step: step2 };
   }
   function plantOffers(town, lines, good) {
     const offers = {};
@@ -11944,6 +12212,20 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       result.exported += out;
     }
   }
+  function linePresence(town, user) {
+    if (user.step === void 0) {
+      return 1;
+    }
+    const line = user.line;
+    const start2 = user.step * flowMinutes();
+    const presence = staffPresence(town, staffOf(town, line), line.profile.hours, start2, start2 + flowMinutes());
+    if (presence === null) {
+      return 1;
+    }
+    line.presenceSum = (line.presenceSum || 0) + presence;
+    line.presenceFlows = (line.presenceFlows || 0) + 1;
+    return presence;
+  }
   function settleUser(town, user, solved) {
     const line = user.line;
     let lowest = 1;
@@ -11968,10 +12250,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     } else {
       line.gridShortNow = null;
     }
+    const presence = linePresence(town, user);
     if (user.kind === "goods") {
-      makeDue(town, line, user.units, lowest);
+      makeDue(town, line, user.units, lowest, presence);
     } else if (user.kind === "service") {
-      cutServiceOffer(line, user.units, lowest);
+      cutServiceOffer(line, user.units, lowest, presence);
     }
   }
   function payPlants(town, good, result) {
@@ -12035,6 +12318,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   // src/engine/economy/flows.js
   function runFlow(town, flow) {
     const step2 = flowStepOf(town.round, flow);
+    if (!town.street || town.street.liveDay !== Math.floor(step2 * flowMinutes() / 1440)) {
+      landWaiting(town);
+    }
     runGridFlow(town, step2);
     for (const business of businesses(town)) {
       if (!business.open) {
@@ -12933,7 +13219,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return count;
   }
   function walk(town, from, to) {
-    return travelMinutes(town, from, to, SETTINGS.traffic.walkKmPerHour);
+    return travelMinutes(town, from, to, "walk");
   }
   function openingMinutes(town, placeId) {
     const building = town.byId[placeId];
@@ -13194,78 +13480,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     stops[stops.length - 1].leaveAt = leaveAt;
     stops.push({ from: here, place: home, purpose: HOME_PURPOSE, setOffAt: leaveAt, arriveAt: leaveAt + back, leaveAt: null, minutes: back });
     return stops;
-  }
-
-  // src/engine/traffic/trucks.js
-  function placeOfEnd(town, id) {
-    if (id === "world") {
-      return OUTSIDE_PLACE;
-    }
-    const node2 = town.byId[id];
-    if (node2 && node2.business) {
-      return node2.business.id;
-    }
-    return id;
-  }
-  function trucksFor(spaces) {
-    return Math.max(1, Math.ceil(spaces / WORLD.truckSpaces - 1e-9));
-  }
-  function freightPairs(town) {
-    const byPair = /* @__PURE__ */ new Map();
-    const businessIds = Object.keys(town.tripTable.freight).sort();
-    for (const businessId of businessIds) {
-      for (const row of town.tripTable.freight[businessId]) {
-        const space = GOODS[row.good] ? GOODS[row.good].truckSpace : void 0;
-        if (!space || row.unitsPerDay <= 0) continue;
-        const from = placeOfEnd(town, row.from);
-        const to = placeOfEnd(town, row.to);
-        if (from === to) continue;
-        const key = from + ">" + to;
-        let pair = byPair.get(key);
-        if (!pair) {
-          pair = { from, to, spaces: 0, goods: [] };
-          byPair.set(key, pair);
-        }
-        pair.spaces += row.unitsPerDay * space;
-        if (!pair.goods.includes(row.good)) {
-          pair.goods.push(row.good);
-        }
-      }
-    }
-    return [...byPair.values()];
-  }
-  function truckHours(town, pair) {
-    const seller = town.byId[pair.from];
-    if (seller && seller.kind === "firm" && BUSINESS_TYPES[seller.type]) {
-      return openingMinutes(town, pair.from);
-    }
-    return openingMinutes(town, pair.to);
-  }
-  function truckDay(town, day) {
-    const trucks = [];
-    const speed = SETTINGS.traffic.vanKmPerHour;
-    for (const pair of freightPairs(town)) {
-      const there = travelMinutes(town, pair.from, pair.to, speed);
-      const back = travelMinutes(town, pair.to, pair.from, speed);
-      if (there === null || back === null) continue;
-      const count = trucksFor(pair.spaces);
-      const hours = truckHours(town, pair);
-      const span = hours.close - hours.open;
-      for (let number = 0; number < count; number++) {
-        const setOffAt = hours.open + Math.floor((number + 0.5) * span / count);
-        trucks.push({
-          id: pair.from + ">" + pair.to + "#" + (number + 1),
-          from: pair.from,
-          to: pair.to,
-          goods: pair.goods.slice(),
-          setOffAt,
-          arriveAt: setOffAt + there,
-          backAt: setOffAt + there + back,
-          minutes: there
-        });
-      }
-    }
-    return trucks;
   }
 
   // src/engine/traffic/geometry.js
@@ -15319,6 +15533,15 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     if (why) {
       result.why = why;
     }
+    if (trip.waited) {
+      let worst = null;
+      for (const junctionId of Object.keys(trip.waited).sort()) {
+        if (!worst || trip.waited[junctionId] > worst.seconds) {
+          worst = { junction: junctionId, seconds: trip.waited[junctionId] };
+        }
+      }
+      result.heldAt = worst;
+    }
     traffic.finished.push(result);
   }
   function startDrive(traffic, trip) {
@@ -15594,27 +15817,19 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         if (vehicle.stoppedSince === null) {
           vehicle.stoppedSince = traffic.time;
         }
+        const junctionId = lane.kind === "link" ? lane.toNode : lane.junctionId;
+        if (junctionId) {
+          if (!vehicle.trip.waited) {
+            vehicle.trip.waited = {};
+          }
+          vehicle.trip.waited[junctionId] = (vehicle.trip.waited[junctionId] || 0) + seconds;
+        }
       } else {
         vehicle.stoppedSince = null;
       }
       kept.push(vehicle);
     }
     traffic.vehicles = kept;
-  }
-  function abandonAll(traffic, why) {
-    for (const vehicle of traffic.vehicles) {
-      finishTrip(traffic, vehicle.trip, false, why);
-    }
-    for (const walker of traffic.walkers) {
-      finishTrip(traffic, walker.trip, false, why);
-    }
-    for (const trip of traffic.pending) {
-      finishTrip(traffic, trip, false, why);
-    }
-    traffic.vehicles = [];
-    traffic.walkers = [];
-    traffic.pending = [];
-    traffic.reserved = /* @__PURE__ */ new Map();
   }
   function replaceNetwork(traffic, network) {
     const oldNetwork = traffic.network;
@@ -15659,9 +15874,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     return Math.round(steps);
   }
   function trafficOf(town) {
-    if (!town.traffic || town.traffic.version !== 5) {
+    if (!town.traffic || town.traffic.version !== 6) {
       town.traffic = {
-        version: 5,
+        version: 6,
         day: null,
         stops: {},
         at: {},
@@ -15670,6 +15885,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         trucks: [],
         trips: {},
         going: {},
+        where: {},
         nextTrip: 1,
         steps: null,
         today: { finished: 0, failed: 0, why: {} }
@@ -15688,6 +15904,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (state.steps !== null) {
         engine.time = state.steps * TRAFFIC.stepSeconds;
       }
+      if (state.engine) {
+        restoreEngine(engine, state.engine);
+        delete state.engine;
+      }
       Object.defineProperty(town, "trafficEngine", { value: engine, writable: true, configurable: true, enumerable: false });
       return engine;
     }
@@ -15697,6 +15917,25 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       engine.places = /* @__PURE__ */ new Map();
     }
     return engine;
+  }
+  var SAVED_ENGINE_FIELDS = ["vehicles", "walkers", "pending", "finished", "nextVehicleId", "nextWalkerId", "carry"];
+  function engineSnapshot(town) {
+    const engine = town.trafficEngine;
+    if (!engine) {
+      return null;
+    }
+    const snapshot = {};
+    for (const field of SAVED_ENGINE_FIELDS) {
+      snapshot[field] = engine[field];
+    }
+    return snapshot;
+  }
+  function restoreEngine(engine, snapshot) {
+    for (const field of SAVED_ENGINE_FIELDS) {
+      if (snapshot[field] !== void 0) {
+        engine[field] = snapshot[field];
+      }
+    }
   }
   function placesOf(town, engine, placeId) {
     const known = engine.places.get(placeId);
@@ -15730,6 +15969,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const id = "t" + state.nextTrip;
     state.nextTrip++;
     record2.setOffMinute = minute;
+    record2.day = state.day;
     state.trips[id] = record2;
     const from = placesOf(town, engine, record2.from);
     const to = placesOf(town, engine, record2.to);
@@ -15778,12 +16018,23 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     state.stops = {};
     state.at = {};
     state.plans = {};
-    state.departures = {};
-    state.going = {};
+    const carried = {};
+    for (const minute in state.departures) {
+      carried[minute] = state.departures[minute].filter((entry2) => entry2[0] === "truckBack");
+    }
+    state.departures = carried;
     state.today = { finished: 0, failed: 0, why: {} };
     town.streetInbox = {};
     const dayStart = day * DAY_MINUTES3;
     for (const person of people(town)) {
+      const row = town.tripTable.people[person.id];
+      const where = state.where[person.id];
+      if (state.going[person.id] || row && where && where !== row.home) {
+        state.stops[person.id] = [];
+        state.at[person.id] = -1;
+        town.streetInbox[person.id] = "changed";
+        continue;
+      }
       const stops = planStreetDay(town, person.id, day);
       if (!stops.length) continue;
       shiftStops(stops, 0, dayStart);
@@ -15795,16 +16046,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       state.at[person.id] = at;
       scheduleNext(state, person.id, now);
     }
-    state.trucks = truckDay(town, day);
-    for (let index = 0; index < state.trucks.length; index++) {
-      const truck = state.trucks[index];
-      truck.setOffAt += dayStart;
-      truck.arriveAt += dayStart;
-      truck.backAt += dayStart;
-      if (truck.setOffAt >= now) {
-        addDeparture(state, Math.floor(truck.setOffAt), ["truck", index, "there"]);
-      }
-    }
+    state.trucks = [];
   }
   function scheduleNext(state, personId, earliest) {
     const stops = state.stops[personId];
@@ -15821,6 +16063,9 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const at = state.at[personId] ?? -1;
     if (stops && at >= 0) {
       return stops[at].place;
+    }
+    if (state.where[personId]) {
+      return state.where[personId];
     }
     const row = town.tripTable.people[personId];
     if (row) {
@@ -15846,7 +16091,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       const key = stop.place + "|" + stop.purpose;
       done[key] = (done[key] || 0) + 1;
     }
-    let here = row.home;
+    let here = placeOfPerson(town, personId) || row.home;
     if (kept.length) {
       here = kept[kept.length - 1].place;
     }
@@ -15888,13 +16133,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       engine.time = state.steps * TRAFFIC.stepSeconds;
     }
     const day = Math.floor(minute / DAY_MINUTES3);
-    let messages = [];
+    const messages = [];
     if (state.day !== day) {
-      abandonAll(engine, "still under way at the end of the day");
-      messages = collectFinished(town, minute);
       startStreetDay(town, day, minute);
     }
     readStreetInbox(town, minute);
+    sendLoads(town, minute);
     const due = state.departures[minute];
     if (due) {
       delete state.departures[minute];
@@ -15932,25 +16176,85 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         from: stop.from,
         to: stop.place,
         purpose: stop.purpose,
-        mode: "walk"
+        mode: modeOfLeg(town, personId, stop, minute)
       }, minute);
       return;
     }
-    const truck = state.trucks[entry2[1]];
-    if (!truck) {
+    if (entry2[0] === "truckBack") {
+      const truck = entry2[1];
+      launch(town, {
+        kind: "truck",
+        who: truck.to,
+        leg: "back",
+        truck,
+        from: truck.to,
+        to: truck.from,
+        purpose: truck.goods.join(","),
+        mode: "drive"
+      }, minute);
       return;
     }
-    const there = entry2[2] === "there";
-    launch(town, {
-      kind: "truck",
-      who: truck.to,
-      index: entry2[1],
-      leg: entry2[2],
-      from: there ? truck.from : truck.to,
-      to: there ? truck.to : truck.from,
-      purpose: truck.goods.join(","),
-      mode: "drive"
-    }, minute);
+  }
+  function sendLoads(town, minute) {
+    const outbox = town.loadOutbox;
+    if (!outbox || !outbox.length) {
+      return;
+    }
+    const state = trafficOf(town);
+    const trucks = [];
+    const open = /* @__PURE__ */ new Map();
+    for (const loadId of outbox) {
+      const load = town.loads[loadId];
+      if (!load) continue;
+      const way = load.from + ">" + load.to;
+      let truck = open.get(way);
+      if (!truck || truck.spaces + load.spaces > WORLD.truckSpaces + 1e-9) {
+        truck = { from: load.from, to: load.to, loads: [], goods: [], spaces: 0 };
+        open.set(way, truck);
+        trucks.push(truck);
+      }
+      truck.loads.push(loadId);
+      truck.spaces += load.spaces;
+      if (!truck.goods.includes(load.good)) {
+        truck.goods.push(load.good);
+      }
+    }
+    outbox.length = 0;
+    for (const truck of trucks) {
+      const id = truck.loads[0];
+      const free = travelMinutes(town, truck.from, truck.to, "truck");
+      const shown = { id, from: truck.from, to: truck.to, goods: truck.goods, setOffAt: minute, arriveAt: minute + (free || 0) };
+      state.trucks.push(shown);
+      launch(town, {
+        kind: "truck",
+        who: truck.to,
+        leg: "there",
+        truck: { id, from: truck.from, to: truck.to, goods: truck.goods },
+        loads: truck.loads,
+        from: truck.from,
+        to: truck.to,
+        purpose: truck.goods.join(","),
+        mode: "drive"
+      }, minute);
+    }
+  }
+  function modeOfLeg(town, personId, stop, minute) {
+    const row = town.tripTable.people[personId];
+    let preference = 0;
+    if (row && row.drivePreference !== void 0) {
+      preference = row.drivePreference;
+    } else if (town.byId[personId]) {
+      preference = firstDrivePreference(town.byId[personId].household);
+    }
+    const walk2 = travelMinutes(town, stop.from, stop.place, "walk");
+    if (walk2 === null) {
+      return "walk";
+    }
+    const chance = driveChance(preference, walk2);
+    if (streetDraw("mode|" + personId + "|" + minute + "|" + stop.place) < chance) {
+      return "drive";
+    }
+    return "walk";
   }
   function stepTo(town, moment) {
     const state = trafficOf(town);
@@ -15988,6 +16292,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       }
       const minutes = result.seconds / secondsPerStreetMinute();
       const arrivedAt = record2.setOffMinute + minutes;
+      let heldAt = null;
+      if (result.heldAt) {
+        heldAt = { junction: result.heldAt.junction, minutes: result.heldAt.seconds / secondsPerStreetMinute() };
+      }
       if (record2.kind === "person") {
         if (state.going[record2.who] === result.id) {
           delete state.going[record2.who];
@@ -16001,15 +16309,19 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           mode: record2.mode,
           minutes,
           gotThrough: result.gotThrough,
-          arrivedAt
+          arrivedAt,
+          heldAt
         });
-        if (record2.plan !== (state.plans[record2.who] || 0)) continue;
+        if (result.gotThrough) {
+          state.where[record2.who] = record2.to;
+        }
+        if (record2.day !== state.day || record2.plan !== (state.plans[record2.who] || 0)) continue;
         if (result.gotThrough) {
           state.at[record2.who] = record2.index;
           scheduleNext(state, record2.who, nextMinute);
         } else {
-          state.at[record2.who] = -1;
-          state.stops[record2.who] = [];
+          const stops = state.stops[record2.who] || [];
+          state.stops[record2.who] = stops.slice(0, (state.at[record2.who] ?? -1) + 1);
         }
         continue;
       }
@@ -16023,10 +16335,12 @@ ul.workers span{color:var(--muted);font-size:.8rem}
           mode: "drive",
           minutes,
           gotThrough: result.gotThrough,
-          arrivedAt
+          arrivedAt,
+          heldAt,
+          loads: record2.loads || []
         });
         if (result.gotThrough) {
-          addDeparture(state, nextMinute, ["truck", record2.index, "back"]);
+          addDeparture(state, nextMinute, ["truckBack", record2.truck]);
         }
       }
     }
@@ -16361,7 +16675,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     const stops = state.stops[person.id] || [];
     const leg = legOf(town, person.id);
     if (leg) {
-      const stop = stops[leg.record.index] || null;
+      let stop = null;
+      if (leg.record.day === state.day) {
+        stop = stops[leg.record.index] || null;
+      }
       const moving = onTheMove(town);
       const tile = TRAFFIC.tileMetres;
       const base = {
@@ -16425,7 +16742,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (!record2 || record2.kind !== "truck") continue;
       const place = vehiclePlace(engine, vehicle);
       list.push({
-        truck: state.trucks[record2.index],
+        truck: record2.truck,
         x: place.x / tile,
         y: place.y / tile,
         headingX: place.dx,
@@ -16712,6 +17029,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         if (roundFinished(town) && street.roundMinute === 0) {
           startRound(town);
         }
+        street.liveDay = streetDayOf(street.minute);
         postMessages(town, beginMinute(town, street.minute));
       }
       const take = Math.min(left, 1 - street.fraction);
@@ -16746,6 +17064,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     }
   }
   function postMessage(town, message) {
+    receiveArrival(town, message);
     if (message.kind === "trip") {
       const person = town.byId[message.who];
       if (!person || person.gone) {
@@ -16755,11 +17074,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (household && !household.gone) {
         sendTravelMessage(town, household.id, message);
       }
-      return;
-    }
-    const buyer = town.byId[message.who];
-    if (buyer && buyer.kind === "firm" && buyer.open && !buyer.gone) {
-      sendTravelMessage(town, buyer.id, message);
     }
   }
 
@@ -17064,7 +17378,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   }
 
   // src/engine/save.js
-  var SAVE_FORMAT = 10;
+  var SAVE_FORMAT = 12;
   var NOT_SAVED = ["rng", "add", "newName", "travelEstimate", "index"];
   var CLASSES = { ProductionLine };
   for (const kind in ENTITY_CLASSES) {
@@ -17184,6 +17498,10 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (!NOT_SAVED.includes(key)) {
         state[key] = town[key];
       }
+    }
+    const engine = engineSnapshot(town);
+    if (engine) {
+      state.traffic = Object.assign({}, town.traffic, { engine });
     }
     const counts = countReferences(state);
     const paths = configObjectPaths();
@@ -24678,13 +24996,13 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       if (worker.jobSince != null && town.round - worker.jobSince <= NEW_FOR_DAYS * checkInsPerDay()) {
         newTag = ' <span class="new">new</span>';
       }
-      const onTime = lateness(town, worker);
       let commuteText = "can’t get there";
       const commute = commuteMinutes(town, worker);
       if (Number.isFinite(commute)) {
         commuteText = `${minutesText(commute)} commute`;
-        if (onTime < 0.995) {
-          commuteText += `, ${percentText2(1 - onTime)} of the day lost`;
+        const late = lateToday(town, worker, line);
+        if (late !== null && late > 0.5) {
+          commuteText += `, ${minutesText(late)} late today`;
         }
       }
       return `<li><span class="face" title="happiness ${percentText2(worker.wb)}">${face(worker.wb)}</span><span class="nm">${link(worker.id)}${newTag}</span><span class="muted">of ${nameOf(worker.household)} · speed ${percentText2(staffSpeed(worker.wb))} · ${commuteText}</span></li>`;
@@ -24700,7 +25018,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       const efficiency = line.eff ?? 1;
       const perWorker = efficiency / recipe.labour;
       const total2 = Math.min(staff.length * perWorker, maxOutputOf(line));
-      perWorkerText = facts([`Each makes <b>${shortNumber(perWorker)}</b> ${plural(GOODS[product].unit)} a day at ${percentText2(efficiency)} efficiency (${shortNumber(1 / recipe.labour)} at 100%) · ${staff.length} × ${shortNumber(perWorker)} = <b>${shortNumber(total2)}</b> a day, before lateness`]);
+      perWorkerText = facts([`Each makes <b>${shortNumber(perWorker)}</b> ${plural(GOODS[product].unit)} a day at ${percentText2(efficiency)} efficiency (${shortNumber(1 / recipe.labour)} at 100%) · ${staff.length} × ${shortNumber(perWorker)} = <b>${shortNumber(total2)}</b> a day, before anyone is late`]);
     }
     let list = "";
     if (rows || hiringRows.length) {

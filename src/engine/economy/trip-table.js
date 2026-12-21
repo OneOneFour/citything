@@ -1,32 +1,28 @@
-// trip-table.js: The trip table, the one thing the economy hands to traffic (from stage 2): who goes where and how
-// often, and what is shipped where, all per day. Each agent's review writes its own rows, so the table is always up to
-// date and nothing rebuilds it whole (no review scans every agent).
-//   town.tripTable.people[personId] = {home, work: {place, line, hours} or null, visits: [{place, purpose, perDay}]}
-//   town.tripTable.freight[businessId] = [{from, to, good, unitsPerDay}]
-// A household's review writes its members' rows at the day's last check-in, from the day's purchases; a business's
-// review writes its freight rows after buying its inputs (its deliveries in) and exporting (its exports out), each a
-// day's worth averaged over its last few days.
-// Leaving town and closing remove the rows.
+// trip-table.js: The trip table, what the economy hands to traffic about people (from stage 2): who goes where and how
+// often, per day. Each household's review writes its own rows, so the table is always up to date and nothing rebuilds
+// it whole (no review scans every agent).
+//   town.tripTable.people[personId] = {home, work: {place, line, hours} or null, visits: [{place, purpose, perDay}],
+//     drivePreference}
+// A household's review writes its members' rows at the day's last check-in, from the day's purchases. Leaving town
+// removes them. (Goods don't go through the table: from stage 5 each order is loads on trucks, economy/loads.js.)
 //
 // The street plans each person's day once, at midnight, from their row. So that a change can't wait for the next day,
 // a row whose home or work changes (a new job, a lost job, a move) or that is new (someone just arrived) leaves a
 // notice for traffic in town.streetInbox, by person id: 'arrived' for a newcomer, 'changed' otherwise. Traffic
-// re-plans the rest of that person's day when it reads the notice (traffic/trips.js). A change to visits alone leaves
+// re-plans the rest of that person's day when it reads the notice (traffic/town-traffic.js). A change to visits alone leaves
 // no notice: the next day's plan has it.
 
-import { BEHAVIOUR, SETTINGS } from '../core/config.js';
-import { averagingCheckIns, movingAverage } from '../core/ledger.js';
-import { dayShare } from '../core/time.js';
+import { BEHAVIOUR } from '../core/config.js';
 import { eatingTimeOfCheckIn } from './needs.js';
 import { drivePreferenceOf } from './travel.js';
 
 /**
  * An empty trip table.
  *
- * @returns {{people: Object<string, object>, freight: Object<string, Array<object>>}} the table
+ * @returns {{people: Object<string, object>}} the table
  */
 export function newTripTable() {
-  return { people: {}, freight: {} };
+  return { people: {} };
 }
 
 /**
@@ -202,50 +198,4 @@ export function removePeopleRows(town, household) {
       delete town.streetInbox[personId];
     }
   }
-}
-
-/**
- * Writes a business's freight rows from this check-in's deliveries in and exports out, each a day's worth folded into
- * a moving average over pricing.averagingDays (business.freightAverage, by 'from>to>good'); a flow that has stopped
- * fades out and is dropped below a hundredth of a unit a day.
- *
- * @param {Town} town - the simulation state
- * @param {Business} business - the business, after buying its inputs and exporting
- * @param {Array<{from: string, to: string, good: string, units: number}>} shipments - this round's shipments in and out
- * @returns {void}
- */
-export function writeFreightRows(town, business, shipments) {
-  if (!business.freightAverage) {
-    business.freightAverage = {};
-  }
-  const rounds = averagingCheckIns();
-  const thisRound = {};
-  for (const shipment of shipments) {
-    const key = shipment.from + '>' + shipment.to + '>' + shipment.good;
-    thisRound[key] = (thisRound[key] || 0) + shipment.units;
-  }
-  const keys = new Set([...Object.keys(business.freightAverage), ...Object.keys(thisRound)]);
-  const rows = [];
-  for (const key of [...keys].sort()) {
-    const average = movingAverage(business.freightAverage[key] || 0, (thisRound[key] || 0) / dayShare(), rounds);
-    if (!(key in thisRound) && average < 0.01) {
-      delete business.freightAverage[key];
-      continue;
-    }
-    business.freightAverage[key] = average;
-    const [from, to, good] = key.split('>');
-    rows.push({ from, to, good, unitsPerDay: average });
-  }
-  town.tripTable.freight[business.id] = rows;
-}
-
-/**
- * Removes a business's freight rows (it has closed).
- *
- * @param {Town} town - the simulation state
- * @param {Business} business - the business
- * @returns {void}
- */
-export function removeFreightRows(town, business) {
-  delete town.tripTable.freight[business.id];
 }

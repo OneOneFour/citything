@@ -127,9 +127,10 @@ function runCheckInWatching(town, notes) {
     }
     C.runReviews(town, 1);
     if (node && node.kind === 'firm' && node.open) {
-      // the rule before stage 3h made this at the review: the whole units of its capacity, plan and inputs
+      // the rule before stage 3h made this at the review: the whole units of its capacity, plan and inputs (held and, from
+      // stage 5, on the way)
       for (const line of node.lines.filter(makesStorable)) {
-        line.ruleUnits = C.wholeUnitsIn(Math.min(line.capWork, line.plan, C.unitsInputsSupport(line)));
+        line.ruleUnits = C.wholeUnitsIn(Math.min(line.capWork, line.plan, C.unitsInputsSupport(line, true)));
       }
     }
     position++;

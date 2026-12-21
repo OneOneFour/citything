@@ -2,12 +2,14 @@
 // town's roads (builder-tiles.js), fed with the day's trips, and its finished trips turned into travel messages. It
 // replaces stage 2's movers, which walked a planned day at free-flow times.
 //
-// The day's plan still comes from demand.js (each person's stops) and trucks.js (each truck trip), worked out at the
-// start of each street day. What is new is that the plan's times are only when each leg may SET OFF: a person leaves
-// for a stop at its planned time, or as soon as they reach the place before it if that is later, and gets there when
-// the engine says. Each finished leg writes a travel message with its measured minutes (a truck's also carries its
-// clear-road minutes, so the economy can tell how late it was); a leg that can't be made at all (no way there, or its
-// road taken up under it) writes one that didn't get through, and that person's day ends where they are. Nothing
+// People's day plan still comes from demand.js (each person's stops), worked out at the start of each street day.
+// Trucks come from the economy's outbox of loads (economy/loads.js): each street minute the loads ordered are put on
+// trucks at once, and a truck's arrival message names its loads, which the economy lands (goods and payment change
+// hands when the truck arrives). A person's plan gives only when each leg may SET OFF: they leave for a stop at its
+// planned time, or as soon as they reach the place before it if that is later, and get there when the engine says.
+// Each finished leg writes a travel message with its measured minutes; a leg that can't be made at all (no way there,
+// or its road taken up under it) writes one that didn't get through (a person's day then ends where they are; a
+// truck's loads go back to their senders). Nothing
 // vanishes at midnight (owner, 21 Dec 2026): a leg under way when a new street day starts carries on, and the person's
 // new day is planned from wherever it gets them.
 //
@@ -22,14 +24,13 @@
 // and the legs under way are plain data on the town (town.traffic); the engine and its network are a cache kept on
 // the town (not enumerable), built from the map when first asked for and rebuilt when the roads change.
 
-import { SETTINGS, TRAFFIC } from '../core/config.js';
+import { SETTINGS, TRAFFIC, WORLD } from '../core/config.js';
 import { people } from '../core/queries.js';
 import { driveChance, firstDrivePreference } from '../core/modes.js';
 import { isRoadOut, placeTile, travelMinutes } from '../world/roadgraph.js';
 import { buildFromTiles, drivePlacesAtTile, walkPlaceAtTile } from './builder-tiles.js';
 import { arrivalStop, planRestOfDay, planStreetDay, streetDraw } from './demand.js';
 import { addTrip, createTraffic, replaceNetwork, step } from './sim.js';
-import { truckDay } from './trucks.js';
 
 // a street day, in street minutes
 const DAY_MINUTES = 1440;
@@ -68,8 +69,9 @@ export function stepsPerMinute() {
  * @property {Object<string, number>} plans - how many times each person's day has been worked out again today (a
  *   departure from an older plan is skipped)
  * @property {Object<string, Array<Array>>} departures - by street minute: ['person', personId, stop index, plan] or
- *   ['truck', truck index] (to its buyer) or ['truckBack', truck] (back again), the legs due to set off in that minute
- * @property {Array<Truck>} trucks - today's truck trips
+ *   ['truckBack', truck] (an empty truck going back), the legs due to set off in that minute
+ * @property {Array<object>} trucks - today's trucks as they set off: {id, from, to, goods, setOffAt, arriveAt (at
+ *   the clear-road time)}, for the page
  * @property {Object<string, object>} trips - the legs handed to the engine and not yet finished, by trip id: who, what
  *   for, from, to, mode, when they set off
  * @property {Object<string, string>} going - person id → the trip id of the leg they are on
@@ -334,16 +336,8 @@ function startStreetDay(town, day, now) {
     state.at[person.id] = at;
     scheduleNext(state, person.id, now);
   }
-  state.trucks = truckDay(town, day);
-  for (let index = 0; index < state.trucks.length; index++) {
-    const truck = state.trucks[index];
-    truck.setOffAt += dayStart;
-    truck.arriveAt += dayStart;
-    truck.backAt += dayStart;
-    if (truck.setOffAt >= now) {
-      addDeparture(state, Math.floor(truck.setOffAt), ['truck', index]);
-    }
-  }
+  // today's trucks, listed as they set off (for the page)
+  state.trucks = [];
 }
 
 /**
@@ -474,6 +468,7 @@ export function beginMinute(town, minute) {
     startStreetDay(town, day, minute);
   }
   readStreetInbox(town, minute);
+  sendLoads(town, minute);
   const due = state.departures[minute];
   if (due) {
     delete state.departures[minute];
@@ -535,15 +530,51 @@ function launchDeparture(town, entry, minute) {
     }, minute);
     return;
   }
-  const planned = state.trucks[entry[1]];
-  if (!planned) {
+}
+
+/**
+ * Puts the loads the economy has ordered (town.loadOutbox: economy/loads.js) on trucks, at once: the loads going the
+ * same way share a truck up to world.truckSpaces spaces, and each truck carries its loads' ids to where they go.
+ *
+ * @param {Town} town - the simulation state
+ * @param {number} minute - the street minute now
+ * @returns {void}
+ */
+function sendLoads(town, minute) {
+  const outbox = town.loadOutbox;
+  if (!outbox || !outbox.length) {
     return;
   }
-  const truck = { id: planned.id, from: planned.from, to: planned.to, goods: planned.goods.slice() };
-  launch(town, {
-    kind: 'truck', who: truck.to, leg: 'there', truck, from: truck.from, to: truck.to, purpose: truck.goods.join(','),
-    mode: 'drive', freeMinutes: planned.minutes,
-  }, minute);
+  const state = trafficOf(town);
+  const trucks = [];
+  const open = new Map();
+  for (const loadId of outbox) {
+    const load = town.loads[loadId];
+    if (!load) continue;
+    const way = load.from + '>' + load.to;
+    let truck = open.get(way);
+    if (!truck || truck.spaces + load.spaces > WORLD.truckSpaces + 1e-9) {
+      truck = { from: load.from, to: load.to, loads: [], goods: [], spaces: 0 };
+      open.set(way, truck);
+      trucks.push(truck);
+    }
+    truck.loads.push(loadId);
+    truck.spaces += load.spaces;
+    if (!truck.goods.includes(load.good)) {
+      truck.goods.push(load.good);
+    }
+  }
+  outbox.length = 0;
+  for (const truck of trucks) {
+    const id = truck.loads[0];
+    const free = travelMinutes(town, truck.from, truck.to, 'truck');
+    const shown = { id, from: truck.from, to: truck.to, goods: truck.goods, setOffAt: minute, arriveAt: minute + (free || 0) };
+    state.trucks.push(shown);
+    launch(town, {
+      kind: 'truck', who: truck.to, leg: 'there', truck: { id, from: truck.from, to: truck.to, goods: truck.goods },
+      loads: truck.loads, from: truck.from, to: truck.to, purpose: truck.goods.join(','), mode: 'drive',
+    }, minute);
+  }
 }
 
 /**
@@ -662,7 +693,7 @@ function collectFinished(town, nextMinute) {
     if (record.leg === 'there') {
       messages.push({
         kind: 'delivery', who: record.to, from: record.from, to: record.to, purpose: record.purpose, mode: 'drive',
-        minutes, freeMinutes: record.freeMinutes, gotThrough: result.gotThrough, arrivedAt, heldAt,
+        minutes, gotThrough: result.gotThrough, arrivedAt, heldAt, loads: record.loads || [],
       });
       if (result.gotThrough) {
         addDeparture(state, nextMinute, ['truckBack', record.truck]);

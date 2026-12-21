@@ -1,7 +1,7 @@
 // The economy's four uses of travel (plan, section 3.4; stage 5 task 6), each checked as a rule: a longer commute lowers
 // a job's worth (choosing); a longer trip lowers contentment; a worker who gets to work late adds nothing to the hourly
 // flows before they arrive, and what they missed isn't made up; a delivery held up in traffic arrives short, and an
-// export held up isn't sold; and trips that fail lower a place's appeal, until it is no option at all.
+// goods, and their payment, change hands when the truck arrives (a load that can't get there goes back unpaid).
 //   node tests/travel-uses.js
 import * as C from '../src/engine-node.js';
 
@@ -32,23 +32,6 @@ function settledTown() {
   const town = C.createTown(5, 'riverside');
   C.runRounds(town, C.checkInsPerDay());
   return town;
-}
-
-/**
- * A trip message from a household's home.
- *
- * @param {Household} household - the household
- * @param {Person} person - who made it
- * @param {string} to - where to
- * @param {number} minutes - how long it took
- * @param {boolean} [gotThrough] - true unless it failed
- * @returns {object} the message
- */
-function tripFromHome(household, person, to, minutes, gotThrough) {
-  return {
-    kind: 'trip', who: person.id, from: household.home, to, purpose: 'work', mode: 'walk', minutes,
-    gotThrough: gotThrough !== false,
-  };
 }
 
 /**
@@ -147,89 +130,73 @@ function checkLateness() {
 }
 
 /**
- * Rule (freight): deliveries that don't get through lower the share that arrives, so a buyer's order arrives short;
- * an export truck that doesn't reach the gateway leaves its goods unsold.
+ * Rule (freight, stage 5): goods and their payment change hands when the truck arrives. An order leaves the seller's
+ * stock at once and waits on the way, unpaid; while it is on the way the buyer counts it as held (so it doesn't order
+ * again); when it lands, the goods are in the buyer's stock and the seller is paid (an exporter by the outside world);
+ * a load that can't get there goes back to the seller, unpaid; and money is conserved throughout.
  *
  * @returns {void}
  */
 function checkFreight() {
   const town = settledTown();
+  C.landWaiting(town);
   const shop = C.productionLines(town).find(line => C.productOf(line) === 'groceries');
-  const gateway = town.gateways[0];
-  for (let truck = 0; truck < 10; truck++) {
-    C.sendTravelMessage(town, shop.business.id, {
-      kind: 'delivery', who: shop.business.id, from: gateway.id, to: shop.business.id, purpose: 'produce', minutes: 0,
-      gotThrough: false, arrivedAt: 2000, heldAt: { junction: '10,10', minutes: 30 },
-    });
-  }
-  C.foldTravelMessages(town, shop.business);
-  const share = C.deliveryShare(town, gateway.id, shop.id);
-  check(share < 0.1, `ten trucks held up should leave the share from the gateway near 0 (${share.toFixed(3)})`);
-  check(shop.business.trucksToday && shop.business.trucksToday.heldUp === 10, 'the day\'s tally should count the trucks that didn\'t get through');
-  const bought = C.importGoods(town, shop.id, 'produce', 'standard', 50);
-  // a late truck counts for less: (clear road + slack) ÷ its minutes
-  const slack = C.SETTINGS.travel.deliverySlackMinutes;
-  const late = C.onTimeShare({ gotThrough: true, freeMinutes: 10, minutes: 3 * (10 + slack) });
-  check(Math.abs(late - 1 / 3) < 1e-9, `a truck taking three times the clear road and slack should count a third (${late})`);
-  check(C.onTimeShare({ gotThrough: true, freeMinutes: 10, minutes: 10 + slack }) === 1, 'a truck within the slack should count in full');
-  check(bought.units < 5, `of 50 units ordered, few should arrive (${bought.units})`);
-  // an export: its trucks to the gateway held up
+  const farm = C.productionLines(town).find(line => C.productOf(line) === 'produce');
+  C.setUnits(farm.outputStock, 'produce', farm.quality, 400);
+  const shopCash = shop.business.cash;
+  const farmCash = farm.business.cash;
+  const held = C.goodTotal(shop.inputStock, 'produce');
+  C.orderLoads(town, { seller: farm.id, buyer: shop.id, from: farm.business.id, to: shop.business.id, good: 'produce', quality: farm.quality, units: 300, price: 3 });
+  C.removeUnits(farm.outputStock, 'produce', farm.quality, 300);
+  check(C.unitsOnTheWay(shop, 'produce') === 300 && C.goodTotal(shop.inputStock, 'produce') === held, 'ordered goods should be on the way, not yet in stock');
+  check(shop.business.cash === shopCash && farm.business.cash === farmCash, 'nothing should be paid while the goods are on the way');
+  check(C.owedOnLoads(shop.business) > 150, 'the buyer should keep cash back for what it owes on the way');
+  // the buyer counts what is on the way: asked to buy again, it orders nothing more of what is coming
+  const produceLoads = () => Object.values(town.loads).filter(load => load.buyer === shop.id && load.good === 'produce').length;
+  const loadsBefore = produceLoads();
+  C.planCapacity(town, shop);
+  shop.plan = 5;
+  C.buyInputs(town, shop);
+  check(produceLoads() === loadsBefore, `a buyer with enough on the way should order no more (${produceLoads() - loadsBefore} new loads)`);
+  C.landWaiting(town);
+  check(C.goodTotal(shop.inputStock, 'produce') >= held + 300, 'landed, the goods should be in the buyer\'s stock');
+  check(farm.business.cash > farmCash, 'and the seller paid');
+  // a load that can't get there goes back, unpaid
+  const stockBack = C.currentStock(farm);
+  const cashBack = farm.business.cash;
+  const [lost] = C.orderLoads(town, { seller: farm.id, buyer: shop.id, from: farm.business.id, to: shop.business.id, good: 'produce', quality: farm.quality, units: 10, price: 3 });
+  C.removeUnits(farm.outputStock, 'produce', farm.quality, 10);
+  C.receiveArrival(town, { kind: 'delivery', gotThrough: false, loads: [lost.id] });
+  check(C.currentStock(farm) === stockBack && farm.business.cash === cashBack && !town.loads[lost.id], 'a load with no way there should go back to the seller, unpaid');
+  // an export is paid when it reaches the road out
   const exporter = C.productionLines(town).find(line => C.isExporter(line) && C.isStorable(C.productOf(line)));
   if (!exporter) {
     check(false, 'Riverside should have an exporter');
     return;
   }
-  for (let truck = 0; truck < 10; truck++) {
-    C.sendTravelMessage(town, exporter.business.id, {
-      kind: 'delivery', who: exporter.business.id, from: exporter.business.id, to: gateway.id, purpose: C.productOf(exporter),
-      minutes: 0, gotThrough: false, arrivedAt: 2000,
-    });
-  }
-  C.foldTravelMessages(town, exporter.business);
-  check(C.exportShare(town, exporter.id, gateway.id) < 0.1, 'held-up export trucks should lower the exporter\'s share to the gateway');
   C.addUnits(exporter.outputStock, C.productOf(exporter), exporter.quality, 40);
   exporter.exportPays = true;
-  const stockBefore = C.currentStock(exporter);
-  const soldBefore = exporter.exportT || 0;
+  const exportCash = exporter.business.cash;
+  const sentBefore = exporter.exportT || 0;
   C.exportLeftover(town, exporter);
-  const sold = (exporter.exportT || 0) - soldBefore;
-  check(sold < 4 && C.currentStock(exporter) >= stockBefore - 4, `held-up exports should mostly stay unsold (sold ${sold} of ${stockBefore})`);
-}
-
-/**
- * Rule (failed trips): the share of a household's trips to a place that fail lowers its appeal; past
- * travel.unreachableFailShare the place is no option (its minutes are Infinity).
- *
- * @returns {void}
- */
-function checkFailedTrips() {
-  const town = settledTown();
-  const household = C.households(town)[0];
-  const person = town.byId[household.members[0]];
-  const shop = C.productionLines(town).find(line => C.productOf(line) === 'groceries');
-  const before = C.tripFeel(town, household, shop.business.id);
-  C.sendTravelMessage(town, household.id, tripFromHome(household, person, shop.business.id, 0, false));
-  C.foldTravelMessages(town, household);
-  const after = C.tripFeel(town, household, shop.business.id);
-  check(after < before, `a failed trip should make the place feel worse (${before.toFixed(3)} → ${after.toFixed(3)})`);
-  for (let trip = 0; trip < 20; trip++) {
-    C.sendTravelMessage(town, household.id, tripFromHome(household, person, shop.business.id, 0, false));
+  check((exporter.exportT || 0) === sentBefore && exporter.business.cash === exportCash, 'an export should not be paid until it reaches the road out');
+  const exports = Object.values(town.loads).filter(load => load.buyer === 'world' && load.seller === exporter.id);
+  check(exports.length > 0, 'the export should be on the way to the road out');
+  for (const load of exports) {
+    C.receiveArrival(town, { kind: 'delivery', gotThrough: true, loads: [load.id] });
   }
-  C.foldTravelMessages(town, household);
-  check(C.tripMinutes(town, household, shop.business.id) === Infinity, 'a place none of its trips reach should be no option');
-  check(!C.isReachableFrom(town, household, shop), 'and choosing should leave it out');
+  check((exporter.exportT || 0) > sentBefore && exporter.business.cash > exportCash, 'and paid when it gets there');
 }
 
 checkChoosing();
 checkContentment();
 checkLateness();
 checkFreight();
-checkFailedTrips();
 
 if (failures) {
   console.log(`${failures} of ${checks} travel use checks FAILED`);
   process.exit(1);
 }
 console.log(`OK: ${checks} travel use checks: a longer commute makes a job worth less; long trips lower contentment; a late ` +
-  'worker adds nothing to the hours before they arrive and the hours missed aren\'t made up; held-up deliveries arrive ' +
-  'short and held-up exports stay unsold; failed trips lower a place\'s appeal until it is no option.');
+  'worker adds nothing to the hours before they arrive and the hours missed aren\'t made up; goods and their payment ' +
+  'change hands when the truck arrives, and a load with no way there goes back unpaid.');

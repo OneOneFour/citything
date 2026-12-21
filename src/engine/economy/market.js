@@ -23,7 +23,8 @@
 import { SETTINGS, WORLD, isUtilityGood, truckSpaceOf } from '../core/config.js';
 import { log } from '../core/queries.js';
 import { pay, trade } from '../core/ledger.js';
-import { deliveryShare } from './travel.js';
+import { isReachable } from './travel.js';
+import { orderLoads } from './loads.js';
 import { chanceThisCheckIn, checkInsPerDay, dayShare } from '../core/time.js';
 
 // --- outside prices
@@ -212,7 +213,7 @@ export function gatewaySpacesLeft(gateway) {
 export function gatewayFor(town, businessId, good) {
   const space = truckSpaceOf(good);
   for (const gateway of town.gateways) {
-    if (deliveryShare(town, gateway.id, businessId) <= 0) {
+    if (!isReachable(town, gateway.id, businessId)) {
       continue;
     }
     if (space === 0 || gatewaySpacesLeft(gateway) >= space) {
@@ -223,18 +224,17 @@ export function gatewayFor(town, businessId, good) {
 }
 
 /**
- * A business imports whole units of a good: power and water through the network (any amount); anything else through
- * a gateway, as many as its trucks have room for today, of which the share that gets through arrives (and only
- * that is paid for). The import price is paid to the outside world now; local haulage is the buyer's to pay for the
- * delivery as a whole (see payLocalHaulage).
+ * A business imports whole units of a good: power and water through the network (any amount, paid now); anything
+ * else through a gateway, as many as its trucks have room for today, ordered as loads (loads.js): the goods, the import
+ * price and their local haulage change hands when the truck arrives.
  *
  * @param {Town} town - the simulation state
  * @param {string} buyerId - the buying production line (or business)
  * @param {string} good - e.g. 'oil'
  * @param {string|null} quality - its quality, or null
  * @param {number} units - whole units wanted
- * @returns {{units: number, spaces: number, gateway: (object|null)}} units that arrived, the truck spaces they took and
- *   the gateway they came through
+ * @returns {{units: number, spaces: number, gateway: (object|null)}} units ordered (or, for power and water, bought),
+ *   the truck spaces they take and the gateway they come through
  */
 export function importGoods(town, buyerId, good, quality, units) {
   const price = importPrice(town, good, quality);
@@ -253,9 +253,15 @@ export function importGoods(town, buyerId, good, quality, units) {
   const fits = Math.floor(gatewaySpacesLeft(gateway) / space + 1e-9);
   const sent = Math.min(units, fits);
   gateway.spacesUsed += sent * space;
-  const arrived = Math.floor(sent * deliveryShare(town, gateway.id, buyerId) + 1e-9);
-  trade(town, 'world', buyerId, good, arrived, price, quality);
-  return { units: arrived, spaces: sent * space, gateway };
+  if (sent > 0) {
+    // the goods come in on trucks from the road out; they are paid for when they arrive (stage 5: loads.js)
+    const buyer = town.byId[buyerId];
+    orderLoads(town, {
+      seller: 'world', buyer: buyerId, from: gateway.id, to: buyer.business ? buyer.business.id : buyerId, good,
+      quality, units: sent, price,
+    });
+  }
+  return { units: sent, spaces: sent * space, gateway };
 }
 
 /**

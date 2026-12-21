@@ -39,7 +39,8 @@ import { sell } from '../core/ledger.js';
 import {
   exportPrice, exportRoom, importGoods, importPrice, localHaulagePerUnit, payLocalHaulage, worldQualities,
 } from './market.js';
-import { canReachWork, deliveryShare, exportShare } from './travel.js';
+import { canReachWork } from './travel.js';
+import { orderLoads, owedOnLoads, unitsOnTheWay } from './loads.js';
 import {
   checkInOfDay, dayShare, dueShareByEndOf, flowMinutes, flowStepOf, flowsPerCheckIn, wholeUnitsInCheckIn,
 } from '../core/time.js';
@@ -390,7 +391,7 @@ function paidPrice(town, line, good, quality) {
  * @param {number} value - $ added to stock (negative when taken out)
  * @returns {void}
  */
-function noteStockValue(line, value) {
+export function noteStockValue(line, value) {
   line.stockValueChangeT = (line.stockValueChangeT || 0) + value;
   line.business.stockValueChangeT = (line.business.stockValueChangeT || 0) + value;
   // what the inputs it holds cost it, all told (part of what it has, with its cash, when it decides whether to close)
@@ -488,7 +489,7 @@ export function stockQualityFactor(town, line, units) {
  * @param {ProductionLine} line - the production line (its eff set)
  * @returns {number} units of output, possibly fractional (Infinity with no storable inputs)
  */
-export function unitsInputsSupport(line) {
+export function unitsInputsSupport(line, withOnTheWay) {
   const recipe = recipeOf(line);
   const factor = inputFactor(line);
   let supported = Infinity;
@@ -498,11 +499,15 @@ export function unitsInputsSupport(line) {
     }
     if (isMaterial(good)) {
       for (const ingredient of ingredientsOf(recipe, good)) {
-        const usable = usableHeld(line, ingredient);
+        const usable = usableHeld(line, ingredient, withOnTheWay);
         supported = Math.min(supported, usable / (ingredient.amount / factor));
       }
     } else {
-      supported = Math.min(supported, unitsHeld(line.inputStock, good, null) / (recipe.inputs[good] / factor));
+      let held = unitsHeld(line.inputStock, good, null);
+      if (withOnTheWay) {
+        held += unitsOnTheWay(line, good, null);
+      }
+      supported = Math.min(supported, held / (recipe.inputs[good] / factor));
     }
   }
   return supported;
@@ -548,7 +553,7 @@ export function scarcestInput(line) {
  * @param {object} ingredient - {good, quality, amount}
  * @returns {number} units
  */
-function usableHeld(line, ingredient) {
+function usableHeld(line, ingredient, withOnTheWay) {
   const recipe = recipeOf(line);
   const sameGood = ingredientsOf(recipe, ingredient.good);
   let totalAmount = 0;
@@ -559,6 +564,14 @@ function usableHeld(line, ingredient) {
   for (const part of listByQuality(line.inputStock, ingredient.good)) {
     if (inputYield(qualityIndex(part.quality) - qualityIndex(ingredient.quality)) > 0) {
       usable += part.units;
+    }
+  }
+  if (withOnTheWay && line.onTheWay) {
+    for (const key in line.onTheWay) {
+      const [good, quality] = key.split('|');
+      if (good === ingredient.good && inputYield(qualityIndex(quality || null) - qualityIndex(ingredient.quality)) > 0) {
+        usable += line.onTheWay[key];
+      }
     }
   }
   return usable * ingredient.amount / totalAmount;
@@ -763,23 +776,18 @@ export function wagesOwedThisCheckIn(town, business) {
 
 /**
  * The cash a line may spend on inputs now (stage 3j: no purchase takes a business's cash below zero): its business's
- * cash, less the wages it owes for the check-in and the local haulage still to pay on what it has ordered so far.
- * Unlimited for a town utility, whose costs the town fund pays.
+ * cash, less the wages it owes for the check-in and what it will owe when the loads on the way to it land (their price
+ * and local haulage: loads.js). Unlimited for a town utility, whose costs the town fund pays.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the buying line
- * @param {Map<string, number>} spacesByPlace - truck spaces ordered from each place this check-in
  * @returns {number} $, 0 or more (Infinity for a town utility)
  */
-function cashForInputs(town, line, spacesByPlace) {
+function cashForInputs(town, line) {
   if (isTownOwned(line)) {
     return Infinity;
   }
-  let haulageOwed = 0;
-  for (const spaces of spacesByPlace.values()) {
-    haulageOwed += spaces * WORLD.localHaulagePrice / WORLD.truckSpaces;
-  }
-  return Math.max(0, line.business.cash - wagesOwedThisCheckIn(town, line.business) - haulageOwed);
+  return Math.max(0, line.business.cash - wagesOwedThisCheckIn(town, line.business) - owedOnLoads(line.business));
 }
 
 /**
@@ -797,7 +805,6 @@ function cashForInputs(town, line, spacesByPlace) {
  */
 export function buyInputs(town, line) {
   const recipe = recipeOf(line);
-  const spacesByPlace = new Map();
   const deliveries = [];
   line.inputsUnaffordable = {};
   for (const dayTarget of inputTargets(line, false)) {
@@ -818,11 +825,12 @@ export function buyInputs(town, line) {
         return full.good === dayTarget.good && full.ingredient === dayTarget.ingredient;
       });
     }
+    // what it holds and what is on the way to it both count (so a buyer whose truck is held up doesn't order again)
     let held;
     if (target.ingredient) {
-      held = usableHeld(line, target.ingredient);
+      held = usableHeld(line, target.ingredient, true);
     } else {
-      held = unitsHeld(line.inputStock, target.good, null);
+      held = unitsHeld(line.inputStock, target.good, null) + unitsOnTheWay(line, target.good, null);
     }
     // whole units: enough for the check-in's use, and as near the target as whole units go without passing it
     let wanted = Math.max(Math.ceil(target.use - held - 1e-9), Math.floor(target.target - held + 1e-9));
@@ -836,11 +844,11 @@ export function buyInputs(town, line) {
       const perUnit = (source.price || 0) + localHaulagePerUnit(target.good);
       let affordable = wanted;
       if (perUnit > 0) {
-        affordable = Math.floor(cashForInputs(town, line, spacesByPlace) / perUnit + 1e-9);
+        affordable = Math.floor(cashForInputs(town, line) / perUnit + 1e-9);
       }
       const order = Math.min(wanted, affordable);
       if (order > 0) {
-        const got = buyFromSource(town, line, target.good, source, order, spacesByPlace);
+        const got = buyFromSource(town, line, target.good, source, order);
         if (got.units > 0) {
           deliveries.push({ from: got.from, to: line.id, good: target.good, units: got.units });
         }
@@ -851,16 +859,6 @@ export function buyInputs(town, line) {
         line.inputsUnaffordable[target.good] = (line.inputsUnaffordable[target.good] || 0) + wanted;
         break;
       }
-    }
-  }
-  for (const [place, spaces] of spacesByPlace) {
-    if (place !== 'world') {
-      payLocalHaulage(town, line.id, spaces);
-    }
-  }
-  for (const [place, spaces] of spacesByPlace) {
-    if (place === 'world') {
-      payLocalHaulage(town, line.id, spaces);
     }
   }
   line.qualityF = stockQualityFactor(town, line, line.plan);
@@ -907,57 +905,38 @@ function noteSupply(town, line) {
 }
 
 /**
- * Buys whole units of an input from one source: a local maker's stock (as much as it has, the rest counted as turned
- * away) or a gateway (as much as its trucks have room for). Of what is ordered, the share of deliveries from there
- * that get through arrives and is paid for; the rest stays with the seller. Adds the delivery's truck spaces to its
- * place's tally (for local haulage) and the inputs to the line's stock, at their value.
+ * Orders whole units of an input from one source (stage 5: the goods come on a truck, loads.js): from a local maker's
+ * stock (as much as it has, the rest counted as turned away), or through a gateway (as much as its trucks have room
+ * for today). The goods leave the maker's stock now; they reach this line's stock, and are paid for with their local
+ * haulage, when their truck arrives.
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the buying production line
  * @param {string} good - the input
  * @param {object} source - from materialSources (a supplier line, or the world at a quality)
  * @param {number} wanted - whole units still wanted
- * @param {Map<string, number>} spacesByPlace - truck spaces bought from each place this round, by place id
- * @returns {{units: number, ordered: number, from: string}} units that arrived, units ordered (arrived or not) and
- *   where from
+ * @returns {{units: number, ordered: number, from: string}} units ordered (twice, for the callers' two uses) and where
+ *   from
  */
-function buyFromSource(town, line, good, source, wanted, spacesByPlace) {
-  let arrived = 0;
-  let ordered = 0;
-  let from = 'world';
-  let price = source.price;
+function buyFromSource(town, line, good, source, wanted) {
   if (source.supplier) {
     const supplier = source.supplier;
-    from = supplier.id;
     const onSale = currentStock(supplier);
-    ordered = Math.min(wanted, onSale);
+    const ordered = Math.min(wanted, onSale);
     if (wanted > onSale) {
       supplier.unmetT = (supplier.unmetT || 0) + (wanted - onSale);
     }
-    arrived = Math.floor(ordered * deliveryShare(town, supplier.id, line.id) + 1e-9);
-    if (arrived > 0) {
-      sell(town, supplier, line.id, good, arrived, supplier.price, supplier.quality);
-      removeUnits(supplier.outputStock, good, supplier.quality, arrived);
+    if (ordered > 0) {
+      removeUnits(supplier.outputStock, good, supplier.quality, ordered);
+      orderLoads(town, {
+        seller: supplier.id, buyer: line.id, from: supplier.business.id, to: line.business.id, good,
+        quality: supplier.quality, units: ordered, price: supplier.price,
+      });
     }
-    const place = supplier.business.id;
-    spacesByPlace.set(place, (spacesByPlace.get(place) || 0) + ordered * truckSpaceOf(good));
-  } else {
-    const result = importGoods(town, line.id, good, source.quality, wanted);
-    arrived = result.units;
-    ordered = result.spaces / Math.max(1, truckSpaceOf(good));
-    if (result.spaces > 0) {
-      spacesByPlace.set('world', (spacesByPlace.get('world') || 0) + result.spaces);
-    }
+    return { units: ordered, ordered, from: supplier.id };
   }
-  if (arrived > 0) {
-    addUnits(line.inputStock, good, source.quality, arrived);
-    if (!line.inputPrices) {
-      line.inputPrices = {};
-    }
-    line.inputPrices[good + '|' + (source.quality || '')] = price;
-    noteStockValue(line, arrived * price);
-  }
-  return { units: arrived, ordered, from };
+  const result = importGoods(town, line.id, good, source.quality, wanted);
+  return { units: result.units, ordered: result.units, from: 'world' };
 }
 
 // --- making and selling
@@ -979,8 +958,11 @@ export function makeOutput(town, line) {
   const good = productOf(line);
   const supported = unitsInputsSupport(line);
   if (isStorable(good)) {
-    const workLeft = Math.min(line.capWork, line.plan, supported);
-    line.inputShort = wholeUnitsIn(supported) < wholeUnitsIn(Math.min(line.capWork, line.plan));
+    // a storable good plans on its inputs held and on the way: the flows make it as the loads land (makeUnits never
+    // makes more than the inputs held support)
+    const supportedSoon = unitsInputsSupport(line, true);
+    const workLeft = Math.min(line.capWork, line.plan, supportedSoon);
+    line.inputShort = wholeUnitsIn(supportedSoon) < wholeUnitsIn(Math.min(line.capWork, line.plan));
     const units = wholeUnitsIn(workLeft);
     line.toMake = units;
     line.madeOfPlan = 0;
@@ -991,7 +973,7 @@ export function makeOutput(town, line) {
     line.onSaleStart = currentStock(line);
     // a storable good's unfinished unit carries over when the line made all it could (so a joiner who makes 0.8 of a
     // chair a round finishes one in the next round); a line that made less than it could starts afresh
-    if (units >= line.capT && supported >= line.capWork - 1e-9) {
+    if (units >= line.capT && supportedSoon >= line.capWork - 1e-9) {
       line.progress = Math.min(1 - 1e-9, Math.max(0, line.capWork - units));
     } else {
       line.progress = 0;
@@ -1335,16 +1317,14 @@ export function exportLeftover(town, line) {
   if (sent <= 0) {
     return [];
   }
-  // of what is sent, the share of its trucks that get through to the gateway is sold (stage 5: traffic); the rest comes
-  // back to its stock
-  const units = Math.floor(sent * exportShare(town, line.id, room.gateway.id) + 1e-9);
-  if (units > 0) {
-    sell(town, line, 'world', good, units, price, line.quality);
-    line.exportT = (line.exportT || 0) + units;
-    removeUnits(line.outputStock, good, line.quality, units);
-  }
+  // the goods go on trucks to the road out; the outside world pays for them, and the exporter for their local haulage,
+  // when they get there (stage 5: loads.js)
+  removeUnits(line.outputStock, good, line.quality, sent);
   room.gateway.spacesUsed += sent * truckSpaceOf(good);
-  payLocalHaulage(town, line.id, sent * truckSpaceOf(good));
+  orderLoads(town, {
+    seller: line.id, buyer: 'world', from: line.business.id, to: room.gateway.id, good, quality: line.quality,
+    units: sent, price,
+  });
   return [{ from: line.id, to: room.gateway.id, good, units: sent }];
 }
 

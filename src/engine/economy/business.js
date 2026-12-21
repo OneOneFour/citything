@@ -26,7 +26,6 @@ import { clearLot, graphPosition, placeBuilding } from '../world/space.js';
 import { endFitCache, fitFor, startFitCache } from '../world/fit.js';
 import { claimRules, spreadClaim } from '../world/claims.js';
 import { goodsHeld, listByQuality } from './inventory.js';
-import { removeFreightRows } from './trip-table.js';
 import { wealth } from '../core/queries.js';
 import { isTownOwned } from './town-water.js';
 import { tradesOutside } from './grid.js';
@@ -1195,7 +1194,6 @@ export function closeBusiness(town, business, why) {
   decide(town, business, `Closed: ${why}`);
   const jobsText = staff.length === 1 ? 'job' : 'jobs';
   log(town, `${business.name} closes. ${staff.length} ${jobsText} lost.`, 'bad');
-  removeFreightRows(town, business);
   for (const line of business.lines) {
     line.onSale = 0;
   }

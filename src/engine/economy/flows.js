@@ -11,9 +11,9 @@
 
 import { SETTINGS } from '../core/config.js';
 import { businesses } from '../core/queries.js';
-import { flowStepOf } from '../core/time.js';
+import { flowMinutes, flowStepOf } from '../core/time.js';
 import { runGridFlow } from './dispatch.js';
-import { noteWorkArrivals } from './travel.js';
+import { landWaiting } from './loads.js';
 
 /**
  * One flow (see the top of this file).
@@ -24,8 +24,11 @@ import { noteWorkArrivals } from './travel.js';
  */
 export function runFlow(town, flow) {
   const step = flowStepOf(town.round, flow);
-  // the travel messages since the last flow: who has got to work (stage 5: lateness by hours missed)
-  noteWorkArrivals(town);
+  // headless (no streets running today), the loads on the way land as if the roads were clear; on the streets they
+  // land as their trucks arrive (stage 5: loads.js)
+  if (!town.street || town.street.liveDay !== Math.floor(step * flowMinutes() / 1440)) {
+    landWaiting(town);
+  }
   runGridFlow(town, step);
   for (const business of businesses(town)) {
     if (!business.open) {

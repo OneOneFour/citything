@@ -29,8 +29,6 @@ import {
   buyInputs, catchUpOutput, exportLeftover, makeOutput, noteExportPays, planCapacity, planOutput, sellsByOpeningHours,
   trimStocks,
 } from './production.js';
-import { foldTravelMessages } from './travel.js';
-import { writeFreightRows } from './trip-table.js';
 import { payPropertyTax } from './treasury.js';
 import { tradesOutside } from './grid.js';
 import { isTownOwned } from './town-water.js';
@@ -53,21 +51,17 @@ const DAY_LAST_FIELDS = [
  * @returns {void}
  */
 export function reviewBusiness(town, business) {
-  foldTravelMessages(town, business);
   business.age = (business.age || 0) + 1;
   // whether the check-in just ended was the last of its day
   const endOfDay = checkInOfDay(town.round - 1) === checkInsPerDay() - 1;
 
   // 0. the catch-up, then 1. close the books on the round just ended (nothing to close at its first review)
-  const shipments = [];
   if (business.reviewed) {
     for (const line of business.lines) {
       catchUpOutput(town, line);
     }
     for (const line of business.lines) {
-      for (const shipment of exportLeftover(town, line)) {
-        shipments.push(shipment);
-      }
+      exportLeftover(town, line);
       // what a meal or coffee line offered and didn't sell is lost at the end of each check-in (stage 3g: by opening
       // hours)
       line.unsoldT = 0;
@@ -133,13 +127,10 @@ export function reviewBusiness(town, business) {
     }
     planCapacity(town, line);
     planOutput(line);
-    for (const delivery of buyInputs(town, line)) {
-      shipments.push(delivery);
-    }
+    buyInputs(town, line);
     planCapacity(town, line);
     makeOutput(town, line);
   }
-  writeFreightRows(town, business, shipments);
 
   // 6. dividends from cash above its reserve (days of running costs), then closing
   // (a public utility has no till, so no reserve and no payouts: its money is the town fund's, stage 3j)

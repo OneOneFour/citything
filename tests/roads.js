@@ -93,7 +93,7 @@ function checkCutOff() {
   const reachers = C.households(town).filter(household => C.isReachable(town, household.id, diner.id));
   check(reachers.length === 0, `${reachers.length} households can still reach the diner`);
   check(staff.every(person => !C.canReachWork(town, person)), 'its workers add nothing (they can\'t get to work)');
-  check(C.deliveryShare(town, 'gate1', kitchen.id) === 0, 'nothing is delivered to it from the road out');
+  check(!C.isReachable(town, 'gate1', kitchen.id), 'nothing is carried to it from the road out');
   C.runRounds(town, 8);
   check(kitchen.lastRound.servedT === 0, `the cut-off diner served ${kitchen.lastRound.servedT} meals in a whole day`);
 

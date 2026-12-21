@@ -63,7 +63,7 @@ export * from './status.js';
 
 export * from './core/modes.js';
 export * from './traffic/demand.js';
-export * from './traffic/trucks.js';
+export * from './economy/loads.js';
 export * from './traffic/town-traffic.js';
 export * from './traffic/positions.js';
 export { findWalkBetween } from './traffic/walk.js';

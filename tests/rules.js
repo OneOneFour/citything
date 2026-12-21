@@ -522,6 +522,18 @@ function groceryReadyToBuy() {
 }
 
 /**
+ * Buys a line's inputs and lands them, as if the roads were clear (stage 5: goods come on trucks, loads.js).
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - the buying line
+ * @returns {void}
+ */
+function buyAndLand(town, line) {
+  C.buyInputs(town, line);
+  C.landWaiting(town);
+}
+
+/**
  * What a line buys a day of an input beyond the check-in's use, as inputTargets works it out: its expected output a
  * day × the input a unit ÷ its input quality factor × production.inputBufferDays, never past its store's cap.
  *
@@ -547,7 +559,7 @@ function checkInputsForADay() {
   const factorWhenBuying = C.inputFactor(shop);
   const use = shop.plan * C.recipeOf(shop).inputs.produce / factorWhenBuying;
   const day = dayOfUse(shop, 'produce');
-  C.buyInputs(town, shop);
+  buyAndLand(town, shop);
   const held = C.goodTotal(shop.inputStock, 'produce');
   const cap = C.storageCap(shop.profile, 'produce');
   check(held >= use - 1e-6, `the shop should hold at least the check-in's use of produce (${use.toFixed(1)}), not ${held}`);
@@ -559,7 +571,7 @@ function checkInputsForADay() {
   const second = groceryReadyToBuy();
   C.SETTINGS.production.inputBufferDays = days * 2;
   const doubleDay = dayOfUse(second.shop, 'produce');
-  C.buyInputs(second.town, second.shop);
+  buyAndLand(second.town, second.shop);
   C.SETTINGS.production.inputBufferDays = days;
   const heldTwoDays = C.goodTotal(second.shop.inputStock, 'produce');
   check(Math.abs(heldTwoDays - (use + doubleDay)) <= 1,
@@ -572,7 +584,7 @@ function checkInputsForADay() {
     farm.price = usual * C.SETTINGS.production.cheapBelowShare * 0.5;
   }
   const cheapUse = cheap.shop.plan * C.recipeOf(cheap.shop).inputs.produce / C.inputFactor(cheap.shop);
-  C.buyInputs(cheap.town, cheap.shop);
+  buyAndLand(cheap.town, cheap.shop);
   const heldCheap = C.goodTotal(cheap.shop.inputStock, 'produce');
   check(Math.abs(heldCheap - (cheapUse + cap)) <= 1,
     `with produce at half the cheap share of its usual price the shop should fill its store (${(cheapUse + cap).toFixed(1)}), not ${heldCheap}`);
@@ -592,7 +604,7 @@ function checkNoBuyingPastZero() {
   shop.business.cash = owed + 12;
   const moneyBefore = C.townMoney(town);
   const worldBefore = C.sum(Object.values(town.worldThisRound.in)) - C.sum(Object.values(town.worldThisRound.out));
-  C.buyInputs(town, shop);
+  buyAndLand(town, shop);
   const worldAfter = C.sum(Object.values(town.worldThisRound.in)) - C.sum(Object.values(town.worldThisRound.out));
   check(shop.business.cash >= owed - 1e-6, `buying inputs should leave the wages it owes ($${owed.toFixed(2)}), not $${shop.business.cash.toFixed(2)}`);
   check(shop.business.cash >= -1e-9, `buying inputs should never take cash below zero: $${shop.business.cash.toFixed(2)}`);

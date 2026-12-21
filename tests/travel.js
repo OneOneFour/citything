@@ -1,6 +1,6 @@
 // Travel (economy/travel.js) and the trip table (economy/trip-table.js): with no messages every figure is the
 // free-flow estimate; a message moves a figure by the smoothing share and one equal to the figure leaves it exactly
-// unchanged; deliveries that don't get through lower the delivery share; a place with no route is unreachable; and
+// unchanged; a place with no route is unreachable; and
 // the trip table's rows are written by the agent's own review and removed when it goes.
 //   node tests/travel.js
 import * as C from '../src/engine-node.js';
@@ -35,7 +35,7 @@ function near(a, b) {
 }
 
 /**
- * Rule: with no messages, trip and commute minutes are the free-flow walk, and every delivery share is 1.
+ * Rule: with no messages, trip and commute minutes are the household's free-flow minutes.
  *
  * @returns {void}
  */
@@ -52,8 +52,6 @@ function checkFreeFlowFallback() {
   const commuteWalk = C.householdFreeFlowMinutes(town, workerHousehold, workerHousehold.home, town.byId[worker.job].business.id);
   check(near(C.commuteMinutes(town, worker), commuteWalk), 'with no messages a commute should be the household\'s free-flow minutes');
   const farm = C.productionLines(town).find(line => C.productOf(line) === 'produce');
-  check(C.deliveryShare(town, farm.id, shop.id) === 1, 'with no messages every delivery should get through');
-  check(C.deliveryShare(town, town.gateways[0].id, shop.id) === 1, 'deliveries from the gateway should get through');
   console.log(`free flow: ${household.name}'s walk to ${shop.name} ${walk.toFixed(1)} minutes; ` +
     `${worker.name}'s commute ${commuteWalk.toFixed(1)}`);
 }
@@ -150,31 +148,6 @@ function checkOnlyTripsFromHome() {
 }
 
 /**
- * Rule: a delivery that didn't get through moves the buyer's delivery share towards 0 by the smoothing share; one that
- * did moves it back towards 1.
- *
- * @returns {void}
- */
-function checkDeliveryShare() {
-  const town = C.createTown(5, 'riverside');
-  const shop = C.productionLines(town).find(line => C.productOf(line) === 'groceries');
-  const farm = C.productionLines(town).find(line => C.productOf(line) === 'produce');
-  const share = C.SETTINGS.travel.smoothingShare;
-  C.sendTravelMessage(town, shop.business.id, {
-    kind: 'delivery', who: shop.business.id, from: farm.id, to: shop.id, purpose: 'produce', minutes: 0, gotThrough: false,
-  });
-  C.foldTravelMessages(town, shop.business);
-  check(near(C.deliveryShare(town, farm.id, shop.id), 1 - share),
-    `a failed delivery should lower the share to ${1 - share}, not ${C.deliveryShare(town, farm.id, shop.id)}`);
-  C.sendTravelMessage(town, shop.business.id, {
-    kind: 'delivery', who: shop.business.id, from: farm.id, to: shop.id, purpose: 'produce', minutes: 20, gotThrough: true,
-  });
-  C.foldTravelMessages(town, shop.business);
-  check(near(C.deliveryShare(town, farm.id, shop.id), (1 - share) + share * share),
-    'a delivery that got through should raise the share again');
-}
-
-/**
  * Rule: a place with no route to it is unreachable: its trip minutes are Infinity, nothing is delivered to it, and a
  * worker there adds nothing.
  *
@@ -197,7 +170,7 @@ function checkUnreachable() {
   };
   check(C.tripMinutes(town, household, work.id) === Infinity, 'a cut-off place should be Infinity minutes away');
   check(!C.canReachWork(town, worker) && C.staffWork(town, work).work === 0, 'a worker who can\'t reach work should add nothing');
-  check(C.deliveryShare(town, town.gateways[0].id, work.id) === 0, 'nothing should be delivered to a cut-off place');
+  check(!C.isReachable(town, town.gateways[0].id, work.id), 'nothing should be carried to a cut-off place');
 }
 
 /**
@@ -234,23 +207,11 @@ function checkTripTable() {
   C.removePeopleRows(town, household);
   check(!town.tripTable.people[worker.id], 'leaving should remove the people\'s rows');
 
-  const business = shop.business;
-  // 80 baskets in one check-in is a day's worth of 80 ÷ (the share of a day a check-in is), folded into an average over
-  // the averaging window from nothing
-  const checkIns = C.averagingCheckIns();
-  const expected = 80 / C.dayShare() / checkIns;
-  C.writeFreightRows(town, business, [{ from: 'n5:fields', to: shop.id, good: 'produce', units: 80 }]);
-  const freight = town.tripTable.freight[business.id];
-  check(freight.length === 1 && near(freight[0].unitsPerDay, expected),
-    `80 baskets in a business's first check-in should average ${expected} a day, not ${freight[0] && freight[0].unitsPerDay}`);
-  C.removeFreightRows(town, business);
-  check(!town.tripTable.freight[business.id], 'closing should remove the freight rows');
 }
 
 checkFreeFlowFallback();
 checkFolding();
 checkOnlyTripsFromHome();
-checkDeliveryShare();
 checkUnreachable();
 checkTripTable();
 
@@ -258,4 +219,4 @@ if (failures) {
   console.log(`${failures} of ${checks} travel checks failed`);
   process.exit(1);
 }
-console.log(`OK: ${checks} travel checks: with no messages every figure is the free-flow estimate; messages move figures by the smoothing share (and a reading equal to the figure changes nothing); failed deliveries lower the delivery share; a cut-off place is unreachable; and each agent writes and removes its own rows of the trip table.`);
+console.log(`OK: ${checks} travel checks: with no messages every figure is the free-flow estimate; messages move figures by the smoothing share (and a reading equal to the figure changes nothing); a cut-off place is unreachable; and each agent writes and removes its own rows of the trip table.`);
