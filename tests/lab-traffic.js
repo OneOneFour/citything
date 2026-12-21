@@ -1,13 +1,13 @@
-// The traffic engine's vehicles (src/engine/traffic/lab/, stage 4): car-following on one lane (ten cars behind a
+// The traffic engine's vehicles (src/engine/traffic/, stage 4): car-following on one lane (ten cars behind a
 // stopped leader stop without overlapping, the minimum gap apart, and start again when it leaves); controls and the
 // two gates (an all-way stop serves arrivals in order; a signalled cross never has two conflicting movements in use);
 // routing (on the 4×4 grid a route goes round a lane marked full in a snapshot).
 //   node tests/lab-traffic.js
 import { readConfig } from '../src/config-files.js';
 import { buildNetwork } from '../src/engine/traffic/network.js';
-import { avenueSpec, crossSpec, gridSpec, parallelRoadsSpec, tJunctionSpec } from '../src/engine/traffic/lab/builder-test.js';
+import { avenueSpec, crossSpec, gridSpec, parallelRoadsSpec, tJunctionSpec } from './traffic-lab/builder-test.js';
 import { addTrip, createTraffic, findOverlaps, onLane, step } from '../src/engine/traffic/sim.js';
-import { addDemand } from '../src/engine/traffic/lab/demand.js';
+import { addDemand } from './traffic-lab/demand.js';
 import { findBestRoute, findRoute } from '../src/engine/traffic/routing.js';
 import { signalState } from '../src/engine/traffic/control.js';
 import { findWalk } from '../src/engine/traffic/walk.js';

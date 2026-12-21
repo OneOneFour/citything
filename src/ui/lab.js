@@ -1,37 +1,24 @@
-// lab.js: The Traffic lab tab (stage 4): a test bench for the traffic engine, beside the Economy graph tab. It runs
-// its own small traffic simulation on a test network (or on the town's roads, built from the map), only while its tab
-// is open; the town is untouched. Pick a network and a demand level; play, pause, change speed, or run an hour at once.
-// It draws lanes, junction curves, crosswalks, signal lights, vehicles coloured by their reason and walkers. Click a
-// vehicle for its route, speed, reason and a sentence explaining it; click a junction for its movements and conflicts,
-// and to change its control. Mainly for debugging: it reads the engine only through view.js.
+// lab.js: The Traffic tab (stage 4's Traffic lab; stage 5, owner 20 Dec 2026: a viewer of the town's own traffic and
+// nothing else). It draws the town's traffic engine as the street steps it (engineOf: the same state the map draws,
+// never a copy with a clock of its own): lanes, junction curves, crosswalks, a light or sign per movement, vehicles
+// coloured by their reason and walkers. It never builds or steps a network: the town's clock runs it. Beside the canvas,
+// the figures (vehicles moving and stopped, walkers), the longest queues, and the detail of what was clicked: a
+// vehicle's sentence and route (linking to its driver or its truck's businesses), a walker's, or a junction's control
+// and its movements with their conflicts. A junction's control is changed in Build mode (Roads → Junction), not here.
 //
 // Its styles are here, not in shell.html, so the shared page files only gain the tab itself.
 
 import { app } from './state.js';
-import { buildNetwork } from '../engine/traffic/network.js';
-import { TEST_NETWORKS } from '../engine/traffic/lab/builder-test.js';
-import { buildFromTiles } from '../engine/traffic/builder-tiles.js';
-import { createTraffic, replaceNetwork, step } from '../engine/traffic/sim.js';
-import { addDemand } from '../engine/traffic/lab/demand.js';
+import { TRAFFIC, engineOf, tripRecord } from '../engine/index.js';
 import { signalState } from '../engine/traffic/control.js';
 import {
   describeVehicle, describeWalker, movementStates, queues, tripSummary, vehicleViews, walkerViews,
 } from '../engine/traffic/view.js';
+import { clockText, placeName } from './street-view.js';
+import { minutesText } from './format.js';
+import { selectById, selectNode } from './selection.js';
+import { loadWords, loadsOnTruck, streetMinutesOf, truckNode } from './traffic-view.js';
 
-const CONFIG = globalThis.TOWN_CONFIG.traffic;
-// seconds of movement time a real second at the town's speeds: at 1× one street minute a real second, and the street
-// clock runs time.timeAcceleration (10) times faster than the movement in it
-const MOVEMENT_AT_1X = 60 / 10;
-const SPEEDS = [
-  { label: 'Real time', perSecond: 1 },
-  { label: '1×', perSecond: MOVEMENT_AT_1X },
-  { label: '2×', perSecond: MOVEMENT_AT_1X * 2 },
-  { label: '3×', perSecond: MOVEMENT_AT_1X * 3 },
-  { label: '5×', perSecond: MOVEMENT_AT_1X * 5 },
-];
-// demand is added this many seconds at a time, ahead of the clock
-const DEMAND_CHUNK = 600;
-const TOWN_KEY = 'town';
 // what each reason is called in the key, and the colour token it is drawn in
 const REASONS = [
   { reason: 'cruising', label: 'free road', color: '--good' },
@@ -40,6 +27,17 @@ const REASONS = [
   { reason: 'junction', label: 'held at a junction', color: '--bad' },
   { reason: 'arriving', label: 'pulling in', color: '--best' },
 ];
+// each junction control in words
+const CONTROL_WORDS = {
+  none: 'No control: everyone goes',
+  priority: 'Priority: yield signs on the side roads',
+  allWayStop: 'All-way stop',
+  signal: 'Lights',
+};
+// how many of the longest queues the panel lists
+const QUEUES_SHOWN = 4;
+// how often the panel's figures are written again, in seconds
+const PANEL_SECONDS = 0.25;
 
 const STYLE = `
 .lab-page{overflow:hidden}
@@ -47,11 +45,6 @@ const STYLE = `
 .lab-side{overflow-y:auto;padding:12px 14px 24px;background:var(--panel);border-right:1px solid var(--line);font-size:.88rem}
 .lab-side h2{font:400 1.6rem/1.1 var(--hand);color:var(--ink);margin:0 0 2px}
 .lab-side h3{font-size:.9rem;margin:14px 0 4px}
-.lab-side label{display:flex;flex-direction:column;gap:2px;color:var(--muted);font-size:.8rem;margin:8px 0 0}
-.lab-side select{font:inherit;font-size:.9rem;padding:4px 6px;border:1.4px solid var(--line);border-radius:8px;background:var(--sheet);color:var(--text)}
-.lab-row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}
-.lab-row button{padding:4px 10px;font-size:.85rem}
-.lab-row button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 .lab-figures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;margin:10px 0 0}
 .lab-figures div{display:flex;flex-direction:column}
 .lab-figures b{font:400 1.3rem/1.05 var(--hand);color:var(--ink);font-variant-numeric:tabular-nums}
@@ -75,22 +68,18 @@ const STYLE = `
 // the tab's markup, put into its section (shell.html holds only the empty section)
 const MARKUP = `<div class="lab">
   <div class="lab-side">
-    <h2>Traffic lab</h2>
-    <p class="lab-note">A test bench for the traffic engine: its own small simulation, apart from the town, running only while this tab is open.</p>
-    <label>Network<select id="lab-network"></select></label>
-    <label>Demand<select id="lab-demand"></select></label>
-    <div class="lab-row"><button id="lab-play">Pause</button><button id="lab-restart">Restart</button><button id="lab-hour">Run an hour</button></div>
-    <div class="lab-row" id="lab-speeds" role="group" aria-label="Speed"></div>
+    <h2>Traffic</h2>
+    <p class="lab-note" id="lab-clock"></p>
     <div class="lab-figures" id="lab-figures"></div>
-    <div id="lab-hour-result"></div>
     <h3>Longest queues</h3>
     <ul id="lab-queues"></ul>
     <div class="lab-detail" id="lab-detail"></div>
     <h3>Vehicle colours</h3>
     <div class="lab-key" id="lab-key"></div>
+    <p class="lab-note">A junction’s stop signs or lights are set in Build mode (Roads → Junction).</p>
   </div>
   <div class="lab-stage">
-    <canvas id="lab-canvas" aria-label="The traffic lab's network. Click a vehicle, a walker or a junction to see it; drag to move, scroll to zoom."></canvas>
+    <canvas id="lab-canvas" aria-label="The town's traffic. Click a vehicle, a walker or a junction to see it; drag to move, scroll to zoom."></canvas>
     <button id="lab-fit" class="lab-fit">Fit</button>
   </div>
 </div>`;
@@ -98,13 +87,8 @@ const MARKUP = `<div class="lab">
 const lab = {
   ready: false,
   open: false,
-  traffic: null,
-  networkKey: 'gridStop',
-  demandIndex: 1,
-  demandUntil: 0,
-  demandChunks: 0,
-  playing: true,
-  speedIndex: 1,
+  /** the engine the view was last fitted to (a new town has a new engine) */
+  engine: null,
   selected: null,
   highlight: null,
   camera: { x: 0, y: 0, scale: 2 },
@@ -112,16 +96,13 @@ const lab = {
   context: null,
   frameId: 0,
   lastTime: 0,
-  stepMs: 0,
   sincePanel: 0,
   colors: {},
-  hourResult: null,
-  running: false,
   drag: null,
 };
 
 /**
- * An element of the lab by selector.
+ * An element of the tab by selector.
  *
  * @param {string} selector - a CSS selector
  * @returns {HTMLElement} the element
@@ -141,22 +122,19 @@ function escapeHtml(value) {
 }
 
 /**
- * Seconds of movement time as a clock, h:mm:ss.
+ * The town's traffic engine, as the street steps it.
  *
- * @param {number} seconds - seconds
- * @returns {string} the clock
+ * @returns {object|null} the engine (sim.js traffic), or null before a town is open
  */
-function clockOf(seconds) {
-  const whole = Math.floor(seconds);
-  const hours = Math.floor(whole / 3600);
-  const minutes = Math.floor((whole % 3600) / 60);
-  const rest = whole % 60;
-  return `${hours}:${String(minutes).padStart(2, '0')}:${String(rest).padStart(2, '0')}`;
+function townTraffic() {
+  if (!app.town) {
+    return null;
+  }
+  return engineOf(app.town);
 }
 
 /**
- * Sets up the lab: its styles, its panel's controls and the canvas's pointer handling. The simulation starts when
- * the tab first opens.
+ * Sets up the tab: its styles, its panel and the canvas's pointer handling. It draws only while its tab is open.
  *
  * @returns {void}
  */
@@ -166,45 +144,8 @@ export function initLab() {
   document.head.appendChild(style);
   element('#view-lab').innerHTML = MARKUP;
   element('#lab-key').innerHTML = keyHtml();
-  const networkPicker = element('#lab-network');
-  for (const entry of TEST_NETWORKS) {
-    networkPicker.add(new Option(entry.name, entry.key));
-  }
-  networkPicker.add(new Option('The town’s roads (from the map)', TOWN_KEY));
-  networkPicker.value = lab.networkKey;
-  networkPicker.addEventListener('change', function () {
-    chooseNetwork(networkPicker.value);
-  });
-  const demandPicker = element('#lab-demand');
-  CONFIG.lab.demandLevels.forEach(function (level, index) {
-    demandPicker.add(new Option(`${level.name}: ${level.vehiclesPerHourPerTerminal} vehicles an hour from each road in`, String(index)));
-  });
-  demandPicker.value = String(lab.demandIndex);
-  demandPicker.addEventListener('change', function () {
-    setDemand(Number(demandPicker.value));
-  });
-  element('#lab-play').addEventListener('click', function () {
-    lab.playing = !lab.playing;
-    renderPanel();
-  });
-  element('#lab-restart').addEventListener('click', function () {
-    chooseNetwork(lab.networkKey);
-  });
-  element('#lab-hour').addEventListener('click', runAnHour);
-  const speeds = element('#lab-speeds');
-  SPEEDS.forEach(function (speed, index) {
-    const button = document.createElement('button');
-    button.textContent = speed.label;
-    button.dataset.speed = String(index);
-    button.addEventListener('click', function () {
-      lab.speedIndex = index;
-      renderPanel();
-    });
-    speeds.appendChild(button);
-  });
   element('#lab-fit').addEventListener('click', fitView);
   element('#lab-detail').addEventListener('click', onDetailClick);
-  element('#lab-detail').addEventListener('change', onDetailChange);
   lab.canvas = element('#lab-canvas');
   lab.context = lab.canvas.getContext('2d');
   bindCanvas(lab.canvas);
@@ -215,11 +156,11 @@ export function initLab() {
   });
   lab.ready = true;
   // for the smoke test and the browser console
-  window.trafficLab = { choose: chooseNetwork, setDemand, runFor, summary: () => tripSummary(lab.traffic), firstStopped, select, panelText, state: lab };
+  window.trafficLab = { firstStopped, select, panelText, screenPointOf, state: lab, traffic: townTraffic };
 }
 
 /**
- * Tells the lab which tab is showing: it runs only while its own is.
+ * Tells the tab which tab is showing: it draws only while its own is.
  *
  * @param {string} view - the tab now showing
  * @returns {void}
@@ -237,145 +178,20 @@ export function labViewChanged(view) {
     cancelAnimationFrame(lab.frameId);
     return;
   }
-  if (!lab.traffic) {
-    chooseNetwork(lab.networkKey);
-  }
   lab.lastTime = performance.now();
+  if (lab.engine !== townTraffic()) {
+    lab.engine = townTraffic();
+    lab.selected = null;
+    lab.highlight = null;
+    fitView();
+  }
+  renderPanel();
   lab.frameId = requestAnimationFrame(frame);
 }
 
 /**
- * Starts a fresh simulation on a network: a test network by key, or the town's roads.
- *
- * @param {string} key - a key from TEST_NETWORKS, or 'town'
- * @returns {void}
- */
-function chooseNetwork(key) {
-  lab.networkKey = key;
-  element('#lab-network').value = key;
-  let network = null;
-  if (key === TOWN_KEY) {
-    network = buildFromTiles(app.town.map, CONFIG);
-  } else {
-    const entry = TEST_NETWORKS.find(each => each.key === key);
-    network = buildNetwork(entry.spec(), CONFIG);
-  }
-  lab.traffic = createTraffic(network, CONFIG);
-  lab.demandUntil = 0;
-  lab.demandChunks = 0;
-  lab.selected = null;
-  lab.highlight = null;
-  lab.hourResult = null;
-  topUpDemand();
-  fitView();
-  renderPanel();
-}
-
-/**
- * Changes the demand level from now on: trips not yet started are dropped and new ones added at the new rate.
- *
- * @param {number} index - the level's index in traffic.jsonc lab.demandLevels
- * @returns {void}
- */
-function setDemand(index) {
-  lab.demandIndex = index;
-  element('#lab-demand').value = String(index);
-  const traffic = lab.traffic;
-  traffic.pending = traffic.pending.filter(trip => trip.departAt <= traffic.time);
-  lab.demandUntil = traffic.time;
-  topUpDemand();
-  renderPanel();
-}
-
-/**
- * Keeps demand added at least a minute ahead of the clock, a chunk at a time.
- *
- * @returns {void}
- */
-function topUpDemand() {
-  const traffic = lab.traffic;
-  const level = CONFIG.lab.demandLevels[lab.demandIndex];
-  while (lab.demandUntil < traffic.time + 60) {
-    addDemand(traffic, {
-      vehiclesPerHourPerTerminal: level.vehiclesPerHourPerTerminal, walkersPerHourPerCorner: level.walkersPerHourPerCorner,
-      from: lab.demandUntil, seconds: DEMAND_CHUNK, seed: 1000 + lab.demandChunks, truckShare: CONFIG.lab.truckShare,
-      prefix: `c${lab.demandChunks}-`,
-    });
-    lab.demandUntil += DEMAND_CHUNK;
-    lab.demandChunks++;
-  }
-}
-
-/**
- * Moves the lab's simulation on by some seconds of movement time (topping up demand as it goes), timing the steps.
- *
- * @param {number} seconds - seconds of movement time
- * @returns {void}
- */
-function runFor(seconds) {
-  let left = seconds;
-  while (left > 0) {
-    const chunk = Math.min(left, 30);
-    topUpDemand();
-    const started = performance.now();
-    const steps = step(lab.traffic, chunk);
-    if (steps) {
-      const perStep = (performance.now() - started) / steps;
-      lab.stepMs = lab.stepMs ? lab.stepMs * 0.9 + perStep * 0.1 : perStep;
-    }
-    left -= chunk;
-  }
-}
-
-/**
- * Runs an hour of movement time at once, a little each frame so the page stays responsive, then reports whether it
- * got through without a deadlock (no vehicle stopped for more than 5 minutes).
- *
- * @returns {void}
- */
-function runAnHour() {
-  if (lab.running) {
-    return;
-  }
-  lab.running = true;
-  const target = lab.traffic.time + 3600;
-  let longestStop = 0;
-  const before = tripSummary(lab.traffic);
-
-  /**
-   * Runs the next piece of the hour.
-   *
-   * @returns {void}
-   */
-  function piece() {
-    const until = Math.min(target, lab.traffic.time + 120);
-    while (lab.traffic.time < until - 1e-9) {
-      runFor(Math.min(10, until - lab.traffic.time));
-      longestStop = Math.max(longestStop, tripSummary(lab.traffic).longestStop);
-    }
-    element('#lab-hour').textContent = `Running… ${Math.round(100 - (target - lab.traffic.time) / 36)}%`;
-    if (lab.traffic.time < target - 1e-9) {
-      setTimeout(piece, 0);
-      return;
-    }
-    const after = tripSummary(lab.traffic);
-    lab.hourResult = {
-      drives: after.drivesThrough - before.drivesThrough,
-      failed: after.drivesFailed - before.drivesFailed,
-      walks: after.walksThrough - before.walksThrough,
-      longestStop,
-    };
-    lab.running = false;
-    element('#lab-hour').textContent = 'Run an hour';
-    renderPanel();
-    draw();
-  }
-
-  setTimeout(piece, 0);
-}
-
-/**
- * One animation frame: moves the simulation on at the chosen speed, draws, and refreshes the panel a few times a second.
+ * One animation frame: draws the town's traffic as it is now, and writes the panel again a few times a second. (The
+ * page's loop runs the town; this only looks.)
  *
  * @param {number} now - the frame's time, in milliseconds
  * @returns {void}
@@ -386,12 +202,16 @@ function frame(now) {
   }
   const seconds = Math.min(0.1, (now - lab.lastTime) / 1000);
   lab.lastTime = now;
-  if (lab.playing && !lab.running) {
-    runFor(seconds * SPEEDS[lab.speedIndex].perSecond);
+  if (lab.engine !== townTraffic()) {
+    // a new town (or one loaded): a new engine
+    lab.engine = townTraffic();
+    lab.selected = null;
+    lab.highlight = null;
+    fitView();
   }
   draw();
   lab.sincePanel += seconds;
-  if (lab.sincePanel > 0.25) {
+  if (lab.sincePanel > PANEL_SECONDS) {
     lab.sincePanel = 0;
     renderPanel();
   }
@@ -401,57 +221,65 @@ function frame(now) {
 // ----- The panel ------------------------------------------------------------------------------------------------------
 
 /**
- * Draws the panel: the play controls' state, the figures, the longest queues, the selection and the last hour run.
+ * Draws the panel: the town's clock, the figures, the longest queues and the selection.
  *
  * @returns {void}
  */
 function renderPanel() {
-  if (!lab.traffic) {
+  const traffic = townTraffic();
+  if (!traffic) {
     return;
   }
-  element('#lab-play').textContent = lab.playing ? 'Pause' : 'Play';
-  for (const button of document.querySelectorAll('#lab-speeds button')) {
-    button.setAttribute('aria-pressed', String(Number(button.dataset.speed) === lab.speedIndex));
+  let paused = '';
+  if (app.buildMode) {
+    paused = ' · the town is paused in Build mode';
+  } else if (!app.playing) {
+    paused = ' · the town is paused';
   }
-  const summary = tripSummary(lab.traffic);
+  element('#lab-clock').textContent = `The town’s own traffic, live: ${clockText(app.streetTime)} on the streets${paused}.`;
+  const summary = tripSummary(traffic);
+  let stopped = 0;
+  let trucks = 0;
+  for (const vehicle of vehicleViews(traffic)) {
+    if (vehicle.stopped) {
+      stopped++;
+    }
+    if (vehicle.type === 'truck') {
+      trucks++;
+    }
+  }
   const figures = [
-    [clockOf(lab.traffic.time), 'movement time'],
-    [summary.onRoad, 'vehicles on the road'],
+    [summary.onRoad - stopped, 'vehicles moving'],
+    [stopped, 'vehicles stopped'],
     [summary.walking, 'walkers'],
-    [summary.drivesThrough, 'drives finished'],
-    [summary.drivesFailed, 'drives failed'],
+    [trucks, 'trucks on the road'],
+    [minutesText(streetMinutesOf(summary.longestStop)), 'longest stopped now'],
     [summary.waitingToStart, 'waiting to drive in'],
-    [`${Math.round(summary.longestStop)} s`, 'longest stopped now'],
-    [`${lab.stepMs.toFixed(2)} ms`, 'a step takes'],
   ];
   element('#lab-figures').innerHTML = figures.map(item => `<div><b>${escapeHtml(item[0])}</b><span>${escapeHtml(item[1])}</span></div>`).join('');
-  const longest = queues(lab.traffic).slice(0, 4);
+  const longest = queues(traffic).slice(0, QUEUES_SHOWN);
   let queueHtml = '<li>No queues.</li>';
   if (longest.length) {
-    queueHtml = longest.map(queue => `<li><b>${queue.vehicles}</b> ${queue.vehicles === 1 ? 'vehicle' : 'vehicles'} (${Math.round(queue.metres)} m) on ${escapeHtml(queue.laneId)} into ${escapeHtml(queue.junctionId)}</li>`).join('');
+    queueHtml = longest.map(function (queue) {
+      let word = 'vehicles';
+      if (queue.vehicles === 1) {
+        word = 'vehicle';
+      }
+      return `<li><b>${queue.vehicles}</b> ${word} (${Math.round(queue.metres)} m) into <button class="lnk" data-junction="${escapeHtml(queue.junctionId)}">the junction at ${escapeHtml(queue.junctionId)}</button></li>`;
+    }).join('');
   }
   element('#lab-queues').innerHTML = queueHtml;
-  let hourHtml = '';
-  if (lab.hourResult) {
-    const result = lab.hourResult;
-    let verdict = 'no deadlock: no vehicle stood still for more than 5 minutes.';
-    if (result.longestStop > 300) {
-      verdict = `a vehicle stood still for ${Math.round(result.longestStop / 60)} minutes: look for a deadlock.`;
-    }
-    result.verdict = verdict;
-    hourHtml = `<p class="lab-note">Last hour run: <b>${result.drives}</b> drives and <b>${result.walks}</b> walks finished, <b>${result.failed}</b> drives failed; longest stop ${Math.round(result.longestStop)} s; ${verdict}</p>`;
-  }
-  element('#lab-hour-result').innerHTML = hourHtml;
-  renderDetail();
+  renderDetail(traffic);
 }
 
 /**
- * Draws the selection's details: a vehicle (speed, reason, the sentence, its trip and the junctions on its route), a
- * walker, or a junction (its control, which can be changed, and its movements with their conflicts).
+ * Draws the selection's details: a vehicle (its speed, the sentence saying why, whose it is and the junctions still on
+ * its route), a walker, or a junction (its control and its movements with their conflicts).
  *
+ * @param {object} traffic - the town's traffic engine
  * @returns {void}
  */
-function renderDetail() {
+function renderDetail(traffic) {
   const box = element('#lab-detail');
   const selected = lab.selected;
   if (!selected) {
@@ -459,40 +287,96 @@ function renderDetail() {
     return;
   }
   if (selected.kind === 'vehicle') {
-    const vehicle = describeVehicle(lab.traffic, selected.id);
-    if (!vehicle) {
-      box.innerHTML = `<p class="lab-note">Vehicle ${selected.id} has finished its trip.</p>`;
-      return;
-    }
-    const junctions = [];
-    for (let index = vehicle.at; index < vehicle.route.length; index++) {
-      const lane = lab.traffic.network.lanes.get(vehicle.route[index]);
-      if (lane.kind === 'connection') {
-        junctions.push(lane.junctionId);
-      }
-    }
-    let stopped = '';
-    if (vehicle.stoppedFor > 0) {
-      stopped = `, stopped for ${Math.round(vehicle.stoppedFor)} s`;
-    }
-    box.innerHTML = `<h3>Vehicle ${vehicle.id} · ${vehicle.type}</h3>`
-      + `<p><b>${vehicle.speedKmh} km/h</b>${stopped} · ${escapeHtml(reasonLabel(vehicle.reason))}</p>`
-      + `<p class="why">${escapeHtml(vehicle.detail)}</p>`
-      + `<p>From ${escapeHtml(placeName(vehicle.trip.from))} to ${escapeHtml(placeName(vehicle.trip.to))}, ${Math.round(vehicle.secondsOnRoad)} s on the road.</p>`
-      + `<p>Junctions still ahead: ${escapeHtml(junctions.join(', ') || 'none')}.</p>`;
+    box.innerHTML = vehicleDetailHtml(traffic, selected.id);
     return;
   }
   if (selected.kind === 'walker') {
-    const walker = describeWalker(lab.traffic, selected.id);
+    const walker = describeWalker(traffic, selected.id);
     if (!walker) {
-      box.innerHTML = `<p class="lab-note">Walker ${selected.id} has got where they were going.</p>`;
+      box.innerHTML = '<p class="lab-note">They have got where they were going.</p>';
       return;
     }
-    box.innerHTML = `<h3>Walker ${walker.id}</h3><p class="why">${escapeHtml(walker.detail)}</p>`
-      + `<p>${walker.path.length - walker.at} stretches of pavement and crossings to go.</p>`;
+    const record = tripRecord(app.town, walker.trip.id);
+    let who = '';
+    if (record && record.kind === 'person') {
+      who = `<p>${personButton(record.who)}, walking to ${placeButton(record.to)}.</p>`;
+    }
+    box.innerHTML = `<h3>Walking</h3>${who}<p class="why">${escapeHtml(walker.detail)}</p>`;
     return;
   }
-  renderJunctionDetail(box, selected.id);
+  renderJunctionDetail(box, traffic, selected.id);
+}
+
+/**
+ * A person as a button to their card.
+ *
+ * @param {string} personId - the person
+ * @returns {string} the HTML
+ */
+function personButton(personId) {
+  const person = app.town.byId[personId];
+  if (!person) {
+    return 'Someone';
+  }
+  return `<button class="lnk" data-id="${escapeHtml(personId)}">${escapeHtml(person.name)}</button>`;
+}
+
+/**
+ * A place as a button to its card, or "the road out".
+ *
+ * @param {string} placeId - a building's or gateway's id
+ * @returns {string} the HTML
+ */
+function placeButton(placeId) {
+  if (!app.town.byId[placeId]) {
+    return escapeHtml(placeName(placeId));
+  }
+  return `<button class="lnk" data-id="${escapeHtml(placeId)}">${escapeHtml(placeName(placeId))}</button>`;
+}
+
+/**
+ * A vehicle's details: whose it is (a person driving, or a truck with its loads, linking to their cards), its speed,
+ * how long it has stood still, the sentence saying why, and the junctions still on its route.
+ *
+ * @param {object} traffic - the town's traffic engine
+ * @param {number} vehicleId - the vehicle
+ * @returns {string} the HTML
+ */
+function vehicleDetailHtml(traffic, vehicleId) {
+  const vehicle = describeVehicle(traffic, vehicleId);
+  if (!vehicle) {
+    return '<p class="lab-note">That vehicle has finished its trip.</p>';
+  }
+  const record = tripRecord(app.town, vehicle.trip.id);
+  let heading = vehicle.type === 'truck' ? 'Truck' : 'Car';
+  let who = '';
+  if (record && record.kind === 'person') {
+    heading = 'Car';
+    who = `<p>${personButton(record.who)} driving to ${placeButton(record.to)}.</p>`;
+  } else if (record && record.kind === 'truck') {
+    heading = 'Truck';
+    const loads = loadsOnTruck(record).map(load => escapeHtml(loadWords(load)));
+    let carrying = 'empty, going back';
+    if (loads.length) {
+      carrying = `carrying ${loads.join(', ')}`;
+    }
+    who = `<p>From ${placeButton(record.from)} to ${placeButton(record.to)}, ${carrying}. <button class="lnk" data-truck="${vehicleId}">Its card</button></p>`;
+  }
+  const junctions = [];
+  for (let index = vehicle.at; index < vehicle.route.length; index++) {
+    const lane = traffic.network.lanes.get(vehicle.route[index]);
+    if (lane.kind === 'connection') {
+      junctions.push(lane.junctionId);
+    }
+  }
+  let stopped = '';
+  if (streetMinutesOf(vehicle.stoppedFor) >= 1) {
+    stopped = `, stopped for ${minutesText(streetMinutesOf(vehicle.stoppedFor))}`;
+  }
+  return `<h3>${heading}</h3>${who}`
+    + `<p><b>${vehicle.speedKmh} km/h</b>${stopped} · ${escapeHtml(reasonLabel(vehicle.reason))}</p>`
+    + `<p class="why">${escapeHtml(vehicle.detail)}</p>`
+    + `<p>On the road ${minutesText(streetMinutesOf(vehicle.secondsOnRoad))}. Junctions still ahead: ${escapeHtml(junctions.join(' · ') || 'none')}.</p>`;
 }
 
 /**
@@ -507,47 +391,31 @@ function reasonLabel(reason) {
 }
 
 /**
- * A trip's start or end, in words.
- *
- * @param {object} place - {terminal} or {lane, distance}
- * @returns {string} the words
- */
-function placeName(place) {
-  if (place.terminal) {
-    return `the road in at ${place.terminal}`;
-  }
-  return `the kerb on ${place.lane}`;
-}
-
-/**
- * Draws a junction's details: its kind, its control (a picker to change it; a signal's phase now), and its movements,
- * each a button that highlights it and its conflicts on the map.
+ * Draws a junction's details: its control in words (a signal's phase now; a priority junction's main road), and its
+ * movements, each a button that highlights it and its conflicts on the canvas.
  *
  * @param {HTMLElement} box - where to draw
+ * @param {object} traffic - the town's traffic engine
  * @param {string} junctionId - the junction
  * @returns {void}
  */
-function renderJunctionDetail(box, junctionId) {
-  const network = lab.traffic.network;
+function renderJunctionDetail(box, traffic, junctionId) {
+  const network = traffic.network;
   const junction = network.junctions.get(junctionId);
   if (!junction) {
-    box.innerHTML = '';
+    box.innerHTML = '<p class="lab-note">That junction is no longer on the roads.</p>';
     return;
   }
   const plan = junction.control;
-  const controls = [['none', 'No control (everyone goes)'], ['priority', 'Priority (yield signs on the side roads)'], ['allWayStop', 'All-way stop'], ['signal', 'Signal']];
-  let controlHtml = `<p>${escapeHtml(junction.kind)}, ${junction.arms.length} roads.</p>`;
+  const kinds = { junction: 'A junction', terminal: 'The road out', deadEnd: 'A dead end', turnaround: 'A turning place' };
+  let controlHtml = `<p>${kinds[junction.kind] || 'A junction'} of ${junction.arms.length} ${junction.arms.length === 1 ? 'road' : 'roads'}.</p>`;
   if (junction.kind === 'junction') {
-    const options = controls.map(item => `<option value="${item[0]}"${item[0] === plan.type ? ' selected' : ''}>${item[1]}</option>`).join('');
-    controlHtml += `<label>Control<select data-junction-control="${escapeHtml(junction.id)}">${options}</select></label>`;
+    controlHtml += `<p><b>${escapeHtml(CONTROL_WORDS[plan.type] || plan.type)}</b></p>`;
     if (plan.type === 'signal') {
-      const turnOptions = [['protected', 'Turns across get their own green'], ['permissive', 'Turns across go in a gap'], ['both', 'Their own green, then in a gap']]
-        .map(item => `<option value="${item[0]}"${item[0] === plan.turnsAcross ? ' selected' : ''}>${item[1]}</option>`).join('');
-      const state = signalState(plan, lab.traffic.time);
-      controlHtml += `<label>Turns across oncoming traffic<select data-junction-turns="${escapeHtml(junction.id)}">${turnOptions}</select></label>`;
+      const state = signalState(plan, traffic.time);
       controlHtml += `<p>${plan.phases.length} phases, a ${plan.cycle} s cycle. Now phase ${state.phase + 1} (${state.stage}, ${Math.ceil(state.left)} s left).</p>`;
     }
-    if (plan.type === 'priority') {
+    if (plan.type === 'priority' && plan.major) {
       controlHtml += `<p>Main road: ${escapeHtml(plan.major.join(' and '))}.</p>`;
     }
   }
@@ -555,7 +423,11 @@ function renderJunctionDetail(box, junctionId) {
     const connection = network.lanes.get(id);
     const conflicts = junction.conflicts.get(id).length;
     const pressed = lab.highlight === id;
-    return `<button data-movement="${escapeHtml(id)}" aria-pressed="${pressed}">${escapeHtml(connection.fromArm)} → ${escapeHtml(connection.toArm)} · ${connection.turn} · ${conflicts} conflicts</button>`;
+    let conflictWord = 'conflicts';
+    if (conflicts === 1) {
+      conflictWord = 'conflict';
+    }
+    return `<button data-movement="${escapeHtml(id)}" aria-pressed="${pressed}">${escapeHtml(connection.fromArm)} → ${escapeHtml(connection.toArm)} · ${connection.turn} · ${conflicts} ${conflictWord}</button>`;
   }).join('');
   let movesHtml = '<p class="lab-note">No movements (vehicles appear and leave here).</p>';
   if (junction.connections.length) {
@@ -565,59 +437,43 @@ function renderJunctionDetail(box, junctionId) {
 }
 
 /**
- * A click in the detail box: a movement button highlights that movement.
+ * A click in the panel: a movement button highlights that movement; a person or place opens its card on the map; a
+ * truck's "Its card" opens the truck card; a queue's junction is selected.
  *
  * @param {MouseEvent} event - the click
  * @returns {void}
  */
 function onDetailClick(event) {
-  const button = event.target.closest('[data-movement]');
-  if (!button) {
+  const movement = event.target.closest('[data-movement]');
+  if (movement) {
+    const id = movement.dataset.movement;
+    lab.highlight = lab.highlight === id ? null : id;
+    renderPanel();
+    draw();
     return;
   }
-  const id = button.dataset.movement;
-  lab.highlight = lab.highlight === id ? null : id;
-  renderPanel();
-  draw();
-}
-
-/**
- * A change in the detail box: a junction's control or a signal's turns across, which builds the network again with
- * that junction changed (the vehicles are kept, re-placed by lane).
- *
- * @param {Event} event - the change
- * @returns {void}
- */
-function onDetailChange(event) {
-  const target = event.target;
-  if (target.dataset.junctionControl) {
-    changeJunction(target.dataset.junctionControl, { control: target.value });
-  } else if (target.dataset.junctionTurns) {
-    changeJunction(target.dataset.junctionTurns, { turnsAcross: target.value });
+  const node = event.target.closest('[data-id]');
+  if (node) {
+    selectById(node.dataset.id);
+    return;
+  }
+  const truck = event.target.closest('[data-truck]');
+  if (truck) {
+    selectNode(truckNode(Number(truck.dataset.truck)), { pan: true });
   }
 }
 
 /**
- * Rebuilds the network with one junction's spec changed, and swaps it in.
+ * A click on a queue's junction in the list.
  *
- * @param {string} junctionId - the junction
- * @param {object} change - control and/or turnsAcross
+ * @param {MouseEvent} event - the click
  * @returns {void}
  */
-function changeJunction(junctionId, change) {
-  const old = lab.traffic.network;
-  const nodes = Array.from(old.spec.nodes.values()).map(function (node) {
-    if (node.id !== junctionId) {
-      return node;
-    }
-    return Object.assign({}, node, change);
-  });
-  const spec = { nodes, links: Array.from(old.spec.links.values()) };
-  const network = buildNetwork(spec, CONFIG, old, { links: new Set(), nodes: new Set([junctionId]) });
-  replaceNetwork(lab.traffic, network);
-  lab.highlight = null;
-  renderPanel();
-  draw();
+function onQueueClick(event) {
+  const button = event.target.closest('[data-junction]');
+  if (button) {
+    select({ kind: 'junction', id: button.dataset.junction });
+  }
 }
 
 /**
@@ -630,12 +486,13 @@ function panelText() {
 }
 
 /**
- * The first vehicle that is standing still, or null.
+ * The first vehicle standing still, or null.
  *
  * @returns {number|null} its id
  */
 function firstStopped() {
-  const found = lab.traffic.vehicles.find(vehicle => vehicle.stoppedSince !== null);
+  const traffic = townTraffic();
+  const found = traffic.vehicles.find(vehicle => vehicle.stoppedSince !== null);
   return found ? found.id : null;
 }
 
@@ -650,6 +507,24 @@ function select(selection) {
   lab.highlight = null;
   renderPanel();
   draw();
+}
+
+/**
+ * Where a vehicle is drawn on the screen, in client pixels (for the smoke test, which clicks it).
+ *
+ * @param {number} vehicleId - the vehicle
+ * @returns {{x: number, y: number}|null} the point, or null if it isn't on the road
+ */
+function screenPointOf(vehicleId) {
+  const view = vehicleViews(townTraffic()).find(each => each.id === vehicleId);
+  if (!view) {
+    return null;
+  }
+  const box = lab.canvas.getBoundingClientRect();
+  return {
+    x: box.left + box.width / 2 + (view.x - lab.camera.x) * lab.camera.scale,
+    y: box.top + box.height / 2 + (view.y - lab.camera.y) * lab.camera.scale,
+  };
 }
 
 // ----- The canvas -----------------------------------------------------------------------------------------------------
@@ -669,19 +544,20 @@ function readLabColors() {
 }
 
 /**
- * Frames the whole network in the canvas.
+ * Frames the town's whole network in the canvas.
  *
  * @returns {void}
  */
 function fitView() {
-  if (!lab.traffic || !lab.canvas) {
+  const traffic = townTraffic();
+  if (!traffic || !lab.canvas) {
     return;
   }
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (const lane of lab.traffic.network.lanes.values()) {
+  for (const lane of traffic.network.lanes.values()) {
     for (const point of lane.points) {
       minX = Math.min(minX, point.x);
       minY = Math.min(minY, point.y);
@@ -718,12 +594,13 @@ function toWorld(px, py) {
 }
 
 /**
- * Wires the canvas: drag to pan, wheel to zoom (about the pointer), click to select.
+ * Wires the canvas: drag to pan, wheel to zoom (about the pointer), click to select; and the queue list's junctions.
  *
  * @param {HTMLCanvasElement} canvas - the canvas
  * @returns {void}
  */
 function bindCanvas(canvas) {
+  element('#lab-queues').addEventListener('click', onQueueClick);
   canvas.addEventListener('pointerdown', function (event) {
     lab.drag = { x: event.clientX, y: event.clientY, cameraX: lab.camera.x, cameraY: lab.camera.y, moved: false };
     canvas.setPointerCapture(event.pointerId);
@@ -763,17 +640,18 @@ function bindCanvas(canvas) {
 }
 
 /**
- * Selects what is under a point: the nearest vehicle within 3 m, else walker within 2 m, else junction within 12 m of
- * its centre; or nothing.
+ * Selects what is under a point: the nearest vehicle within a few metres, else walker, else junction near its centre;
+ * or nothing.
  *
  * @param {{x: number, y: number}} point - in metres
  * @returns {void}
  */
 function pick(point) {
+  const traffic = townTraffic();
   const near = 3 + 6 / lab.camera.scale;
   let best = null;
   let bestDistance = near;
-  for (const vehicle of vehicleViews(lab.traffic)) {
+  for (const vehicle of vehicleViews(traffic)) {
     const distance = Math.hypot(vehicle.x - point.x, vehicle.y - point.y);
     if (distance < bestDistance) {
       bestDistance = distance;
@@ -782,7 +660,7 @@ function pick(point) {
   }
   if (!best) {
     bestDistance = near;
-    for (const walker of walkerViews(lab.traffic)) {
+    for (const walker of walkerViews(traffic)) {
       const distance = Math.hypot(walker.x - point.x, walker.y - point.y);
       if (distance < bestDistance) {
         bestDistance = distance;
@@ -791,8 +669,8 @@ function pick(point) {
     }
   }
   if (!best) {
-    bestDistance = 12 + 6 / lab.camera.scale;
-    for (const junction of lab.traffic.network.junctions.values()) {
+    bestDistance = TRAFFIC.tileMetres + 6 / lab.camera.scale;
+    for (const junction of traffic.network.junctions.values()) {
       const distance = Math.hypot(junction.x - point.x, junction.y - point.y);
       if (distance < bestDistance) {
         bestDistance = distance;
@@ -804,6 +682,20 @@ function pick(point) {
 }
 
 /**
+ * Adds a polyline in metres to the current path.
+ *
+ * @param {CanvasRenderingContext2D} context - where to draw (already scaled to metres)
+ * @param {Array<{x: number, y: number}>} points - the line
+ * @returns {void}
+ */
+function addLine(context, points) {
+  context.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length; i++) {
+    context.lineTo(points[i].x, points[i].y);
+  }
+}
+
+/**
  * Strokes a polyline in metres.
  *
  * @param {CanvasRenderingContext2D} context - where to draw (already scaled to metres)
@@ -812,22 +704,20 @@ function pick(point) {
  */
 function strokeLine(context, points) {
   context.beginPath();
-  context.moveTo(points[0].x, points[0].y);
-  for (let i = 1; i < points.length; i++) {
-    context.lineTo(points[i].x, points[i].y);
-  }
+  addLine(context, points);
   context.stroke();
 }
 
 /**
- * Draws the lab's canvas: pavements, lanes and junction curves, crosswalks, the selected vehicle's route or junction's
- * movements, signal lights and signs, vehicles and walkers.
+ * Draws the canvas: pavements, lanes and junction curves, crosswalks, the selected vehicle's route or junction's
+ * movements, lights and signs, vehicles and walkers, all from the town's engine as it is now.
  *
  * @returns {void}
  */
 function draw() {
   const canvas = lab.canvas;
-  if (!canvas || !lab.traffic || !lab.open) {
+  const traffic = townTraffic();
+  if (!canvas || !traffic || !lab.open) {
     return;
   }
   readLabColors();
@@ -847,39 +737,45 @@ function draw() {
   context.setTransform(ratio * scale, 0, 0, ratio * scale, ratio * (width / 2 - lab.camera.x * scale), ratio * (height / 2 - lab.camera.y * scale));
   context.lineCap = 'round';
   context.lineJoin = 'round';
-  const network = lab.traffic.network;
-  const graph = lab.traffic.walkGraph;
+  const network = traffic.network;
+  const graph = traffic.walkGraph;
 
-  // pavements and corners
+  // pavements and corners (one path: a town has many)
   context.strokeStyle = colors['--grid'];
-  context.lineWidth = CONFIG.pavementWidth;
+  context.lineWidth = TRAFFIC.pavementWidth;
+  context.beginPath();
   for (const edge of graph.edges.values()) {
     if (edge.kind !== 'crossing') {
-      strokeLine(context, edge.points);
+      addLine(context, edge.points);
     }
   }
+  context.stroke();
   // road: every lane's surface, links and junction curves alike
   context.strokeStyle = colors['--map-road'];
-  context.lineWidth = CONFIG.laneWidth;
+  context.lineWidth = TRAFFIC.laneWidth;
   context.lineCap = 'butt';
+  context.beginPath();
   for (const lane of network.lanes.values()) {
-    strokeLine(context, lane.points);
+    addLine(context, lane.points);
   }
+  context.stroke();
   context.lineCap = 'round';
   // lane centre lines, faint, so lanes and turns can be told apart
   context.strokeStyle = colors['--map-road-line'];
   context.globalAlpha = 0.45;
   context.lineWidth = Math.max(0.12, 1 / scale);
+  context.beginPath();
   for (const lane of network.lanes.values()) {
-    strokeLine(context, lane.points);
+    addLine(context, lane.points);
   }
+  context.stroke();
   context.globalAlpha = 1;
   // crosswalks: zebra stripes where marked, a dashed line where not
   for (const junction of network.junctions.values()) {
     for (const crosswalk of junction.crosswalks) {
       context.strokeStyle = colors['--map-road-line'];
       if (crosswalk.marked) {
-        context.lineWidth = CONFIG.pavementWidth * 0.9;
+        context.lineWidth = TRAFFIC.pavementWidth * 0.9;
         context.setLineDash([0.5, 0.5]);
         context.lineCap = 'butt';
       } else {
@@ -891,10 +787,10 @@ function draw() {
       context.lineCap = 'round';
     }
   }
-  drawSelection(context);
-  drawLights(context);
+  drawSelection(context, traffic);
+  drawLights(context, traffic);
   // vehicles
-  for (const vehicle of vehicleViews(lab.traffic)) {
+  for (const vehicle of vehicleViews(traffic)) {
     const reason = REASONS.find(each => each.reason === vehicle.reason) || REASONS[0];
     context.save();
     context.translate(vehicle.x, vehicle.y);
@@ -909,12 +805,17 @@ function draw() {
     context.restore();
   }
   // walkers
-  for (const walker of walkerViews(lab.traffic)) {
-    context.beginPath();
+  context.fillStyle = colors['--person-walking'];
+  context.beginPath();
+  for (const walker of walkerViews(traffic)) {
+    context.moveTo(walker.x + 0.7, walker.y);
     context.arc(walker.x, walker.y, 0.7, 0, Math.PI * 2);
-    context.fillStyle = colors['--person-walking'];
-    context.fill();
+  }
+  context.fill();
+  for (const walker of walkerViews(traffic)) {
     if (walker.waiting || (lab.selected && lab.selected.kind === 'walker' && lab.selected.id === walker.id)) {
+      context.beginPath();
+      context.arc(walker.x, walker.y, 0.7, 0, Math.PI * 2);
       context.strokeStyle = colors['--ink'];
       context.lineWidth = 0.3;
       context.stroke();
@@ -927,17 +828,18 @@ function draw() {
  * one in orange and its conflicts in red).
  *
  * @param {CanvasRenderingContext2D} context - where to draw
+ * @param {object} traffic - the town's traffic engine
  * @returns {void}
  */
-function drawSelection(context) {
+function drawSelection(context, traffic) {
   const colors = lab.colors;
-  const network = lab.traffic.network;
+  const network = traffic.network;
   const selected = lab.selected;
   if (!selected) {
     return;
   }
   if (selected.kind === 'vehicle') {
-    const vehicle = lab.traffic.vehicles.find(each => each.id === selected.id);
+    const vehicle = traffic.vehicles.find(each => each.id === selected.id);
     if (!vehicle) {
       return;
     }
@@ -945,7 +847,10 @@ function drawSelection(context) {
     context.globalAlpha = 0.7;
     context.lineWidth = 1.2;
     for (let index = vehicle.index; index < vehicle.route.length; index++) {
-      strokeLine(context, network.lanes.get(vehicle.route[index]).points);
+      const lane = network.lanes.get(vehicle.route[index]);
+      if (lane) {
+        strokeLine(context, lane.points);
+      }
     }
     context.globalAlpha = 1;
     return;
@@ -980,12 +885,13 @@ function drawSelection(context) {
  * a red square for an all-way stop; a hollow triangle for a movement that gives way at a priority junction.
  *
  * @param {CanvasRenderingContext2D} context - where to draw
+ * @param {object} traffic - the town's traffic engine
  * @returns {void}
  */
-function drawLights(context) {
+function drawLights(context, traffic) {
   const colors = lab.colors;
-  const network = lab.traffic.network;
-  const states = movementStates(lab.traffic);
+  const network = traffic.network;
+  const states = movementStates(traffic);
   const fills = { green: '--good', gap: '--good', amber: '--warn', red: '--bad' };
   const across = { across: -1, uTurn: -1, straight: 0, near: 1 };
   for (const junction of network.junctions.values()) {

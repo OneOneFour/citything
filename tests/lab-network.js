@@ -4,7 +4,7 @@
 //   node tests/lab-network.js
 import { readConfig } from '../src/config-files.js';
 import { buildNetwork, describeNetwork } from '../src/engine/traffic/network.js';
-import { avenueSpec, crossSpec, gridSpec, tJunctionSpec } from '../src/engine/traffic/lab/builder-test.js';
+import { avenueSpec, crossSpec, gridSpec, tJunctionSpec } from './traffic-lab/builder-test.js';
 
 const CONFIG = readConfig().traffic;
 

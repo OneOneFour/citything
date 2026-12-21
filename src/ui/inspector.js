@@ -24,7 +24,7 @@ import {
   causeText, gridKeyOf, gridName, gridReport, minuteOfDay, placePrice, plantPerHour, transformerCapacity, isRoadOut,
   claimRules,
   isTownOwned, publicUtilityDay, setTownWaterPrice, setTownWaterPriceMode, townWaterPrice, townWaterPriceMode,
-  flowMinutes, flowsPerCheckIn, lastFlows,
+  flowMinutes, flowsPerCheckIn, lastFlows, drivePreferenceOf, freeFlowMinutes, engineOf,
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
@@ -38,7 +38,12 @@ import { bindTabs, tabbedCard } from './tabs.js';
 import { sparklineSvg } from './sparkline.js';
 import { builtText } from './construction.js';
 import { clockText, doingText, insidePlaceNow, placeName, positionOfPerson, stayText } from './street-view.js';
-import { causeList, causesNow, householdCausesNow, otherCauses, statusPill } from './status-view.js';
+import { causeList, causePlace, causesNow, householdCausesNow, otherCauses, statusPill } from './status-view.js';
+import { showPlace } from './map.js';
+import {
+  carOfPosition, loadWords, loadsOnTruck, minutesOnTheWay, streetMinutesOf, vehicleFacts,
+} from './traffic-view.js';
+import { describeWalker } from '../engine/traffic/view.js';
 import {
   amountText, buildingGridLine, displayPerUnit, flowRate, hourlyRate, rateText, transformerUseLine, unitPriceText,
 } from './grid-report.js';
@@ -745,7 +750,7 @@ function businessOverview(business) {
     townOwned = townPriceControl(business);
   }
   const decisions = decisionList(business, 3) || '<p class="facts">None yet.</p>';
-  return statusPill(causes) + tiles(numbers, 'now') + bars + otherCauses(causes) + townOwned + '<h3>Latest decisions</h3>' + decisions + debugButtons(business);
+  return statusPill(causes, business) + tiles(numbers, 'now') + bars + otherCauses(causes, business) + townOwned + '<h3>Latest decisions</h3>' + decisions + debugButtons(business);
 }
 
 /**
@@ -1118,7 +1123,7 @@ function capacityBar(line) {
     const chips = [`<span class="ef" title="Its staff at 100%, a day">👷 <b>${shortNumber(atFull)}</b></span>`];
     chips.push(`<span class="ef" title="Staff speed (50–125%, by their happiness)">⚙️ <b>${percentText(line.speed ?? 1)}</b></span>`);
     if (onTime < 0.995) {
-      chips.push(`<span class="ef short" title="The share of the working day left after long commutes">🚶 <b>${percentText(onTime)}</b></span>`);
+      chips.push(`<span class="ef short" title="The share of its staff who can get to work at all (one with no way there adds nothing)">🚶 <b>${percentText(onTime)}</b></span>`);
     }
     if ((line.qualityF ?? 1) < 0.995 || (line.qualityF ?? 1) > 1.005) {
       chips.push(`<span class="ef" title="Input quality factor">${goodIcon(materialOf(recipe) || product)} <b>${percentText(line.qualityF ?? 1)}</b></span>`);
@@ -1650,7 +1655,7 @@ function renderBusiness(business) {
   header += `<p class="sub">${entry.label} · owned by ${owner} · ${openText} · ${openedWith}</p>`;
   header += builtLine(business);
   if (!business.open) {
-    return header + statusPill(causesNow(business)) + '<h3>Log</h3>' + decisionList(business);
+    return header + statusPill(causesNow(business), business) + '<h3>Log</h3>' + decisionList(business);
   }
   return tabbedCard('business', header, [
     {
@@ -1808,6 +1813,41 @@ function nowText(person) {
   return `${doing.charAt(0).toUpperCase()}${doing.slice(1)}.`;
 }
 
+/**
+ * What holds someone up on the way, from the traffic engine (stage 5): driving, their car's speed and, when it is
+ * stopped or slowed, its sentence saying why ("2nd in the queue for the all-way stop at 12,7 ..."); walking and waiting
+ * to cross, the walker's sentence. '' when nothing holds them up, or they are indoors.
+ *
+ * @param {Person} person - the person
+ * @returns {string} the HTML
+ */
+function onTheRoadText(person) {
+  const position = positionOfPerson(person);
+  if (!position || !position.moving) {
+    return '';
+  }
+  const car = carOfPosition(position);
+  if (car) {
+    const description = car.description;
+    let stopped = '';
+    if (streetMinutesOf(description.stoppedFor) >= 1) {
+      stopped = `, stopped for ${minutesText(streetMinutesOf(description.stoppedFor))}`;
+    }
+    const facts = `<p class="facts">In their car at <b>${description.speedKmh} km/h</b>${stopped}, on the road ${minutesText(streetMinutesOf(description.secondsOnRoad))}.</p>`;
+    if (description.reason === 'cruising') {
+      return facts;
+    }
+    return facts + `<p class="status why" style="--tone:var(--warn)">${description.detail}</p>`;
+  }
+  if (position.walkerId !== null) {
+    const walker = describeWalker(engineOf(app.town), position.walkerId);
+    if (walker && walker.detail !== 'Walking along the pavement.') {
+      return `<p class="facts">${walker.detail}</p>`;
+    }
+  }
+  return '';
+}
+
 // ----- People ----------------------------------------------------------------------------------------------------------
 
 /**
@@ -1897,7 +1937,7 @@ function renderPerson(person) {
       label: 'Today',
       render: function () {
         const now = `<p class="now-line"><span class="muted">${clockText(app.streetTime)}</span> ${nowText(person)}</p>`;
-        return keyNumbers + now + '<h3>Stops today</h3>' + stopsTable(person);
+        return keyNumbers + now + onTheRoadText(person) + '<h3>Stops today</h3>' + stopsTable(person);
       },
     },
     {
@@ -2333,12 +2373,75 @@ function membersBlock(household) {
   });
   const lines = [];
   if (trips.length) {
-    lines.push(`Walks to: ${trips.join(' · ')}`);
+    lines.push(`Trips to: ${trips.join(' · ')}`);
   }
   if (household.travelFeel != null) {
     lines.push(`How trips feel: ${percentText(household.travelFeel)} (${percentPrecise(SETTINGS.travel.contentmentShare)} of contentment)`);
   }
-  return `<ul class="people">${rows}</ul>` + facts(lines);
+  return `<ul class="people">${rows}</ul>` + facts(lines) + drivingBlock(household, places);
+}
+
+/**
+ * How a household gets about (stage 5, owner 20 Dec 2026: no car to own, a drive preference instead): how many of its
+ * longer trips it drives, in plain words, and what driving saves on its usual trips (to work and the places it uses
+ * most), on clear roads: the walk and the drive, in minutes.
+ *
+ * @param {Household} household - the household
+ * @param {Array<string>} places - the places it uses most
+ * @returns {string} the HTML
+ */
+function drivingBlock(household, places) {
+  const town = app.town;
+  const inTen = Math.round(drivePreferenceOf(household) * 10);
+  let leaning = `Drives about <b>${inTen} trips in 10</b> of the longer ones; short trips are mostly walked.`;
+  if (inTen === 0) {
+    leaning = 'Walks nearly everywhere: it hardly ever drives, even the longer trips.';
+  } else if (inTen === 10) {
+    leaning = 'Drives nearly every longer trip; short trips are mostly walked.';
+  }
+  const destinations = [];
+  for (const person of membersOf(town, household)) {
+    if (person.job && town.byId[person.job]) {
+      const businessId = town.byId[person.job].business.id;
+      if (!destinations.includes(businessId)) {
+        destinations.push(businessId);
+      }
+    }
+  }
+  for (const id of places) {
+    if (!destinations.includes(id)) {
+      destinations.push(id);
+    }
+  }
+  const rows = [];
+  let walkTotal = 0;
+  let driveTotal = 0;
+  for (const id of destinations) {
+    const walk = freeFlowMinutes(town, 'walk', household.id, id);
+    const drive = freeFlowMinutes(town, 'drive', household.id, id);
+    let walkText = 'no way on foot';
+    if (Number.isFinite(walk)) {
+      walkText = `${minutesText(walk)} on foot`;
+    }
+    let driveText = 'no way by road';
+    if (Number.isFinite(drive)) {
+      driveText = `${minutesText(drive)} by car`;
+    }
+    if (Number.isFinite(walk) && Number.isFinite(drive)) {
+      walkTotal += walk;
+      driveTotal += drive;
+    }
+    rows.push(`<tr><td>${partyLink(id)}</td><td class="num">${walkText}</td><td class="num">${driveText}</td></tr>`);
+  }
+  let html = `<h3>Getting about</h3><p class="facts">${leaning} The more often driving turns out quicker, the more it drives.</p>`;
+  if (!rows.length) {
+    return html;
+  }
+  let saves = 'Driving saves nothing on its usual trips on clear roads.';
+  if (walkTotal - driveTotal >= 1) {
+    saves = `Driving saves about <b>${minutesText((walkTotal - driveTotal) / Math.max(1, rows.length))}</b> a trip on its usual trips, on clear roads:`;
+  }
+  return html + `<p class="facts">${saves}</p><table class="ledger">${rows.join('')}</table>`;
 }
 
 /**
@@ -2857,10 +2960,64 @@ function renderWorldNode(world) {
   return html;
 }
 
+// ----- Trucks ----------------------------------------------------------------------------------------------------------
+
+/**
+ * The card of a truck on the road (stage 5): where it is going and from where (links to the businesses), its loads
+ * (good, units, from → to, how long each has been on the way), its speed and, when it is stopped or slowed, the
+ * sentence saying why. The goods and their payment change hands when it arrives.
+ *
+ * @param {{vehicleId: number}} node - the truck's stand-in (traffic-view.js truckNode)
+ * @returns {string} the HTML
+ */
+function renderTruck(node) {
+  const header = '<h2><span class="em">🚚</span>Truck</h2>';
+  const found = vehicleFacts(node.vehicleId);
+  if (!found || !found.record || found.record.kind !== 'truck') {
+    return header + '<p class="facts">It has got where it was going: its goods, and their payment, changed hands when it arrived.</p>';
+  }
+  const record = found.record;
+  const description = found.description;
+  const loads = loadsOnTruck(record);
+  let sub = `From ${placeLink(record.from)} to ${placeLink(record.to)}`;
+  if (record.leg === 'back') {
+    sub = `Empty, going back from ${placeLink(record.from)} to ${placeLink(record.to)}`;
+  }
+  let stopped = '';
+  if (streetMinutesOf(description.stoppedFor) >= 1) {
+    stopped = ` (stopped for ${minutesText(streetMinutesOf(description.stoppedFor))})`;
+  }
+  let oldest = 0;
+  for (const load of loads) {
+    oldest = Math.max(oldest, minutesOnTheWay(load));
+  }
+  const numbers = [
+    [`${description.speedKmh} km/h`, 'now'],
+    [minutesText(streetMinutesOf(description.secondsOnRoad)), 'on the road'],
+  ];
+  if (loads.length) {
+    numbers.push([minutesText(oldest), 'since ordered']);
+  }
+  let html = `${header}<p class="sub">${sub}</p>` + tiles(numbers);
+  let tone = 'var(--good)';
+  if (description.reason !== 'cruising') {
+    tone = 'var(--warn)';
+  }
+  html += `<p class="status why" style="--tone:${tone}">${description.detail}${stopped}</p>`;
+  if (loads.length) {
+    const rows = loads.map(function (load) {
+      return `<tr><td>${goodIcon(load.good)} ${loadWords(load)}</td><td>${placeLink(load.from)} → ${placeLink(load.to)}</td><td class="num">${minutesText(minutesOnTheWay(load))}</td></tr>`;
+    }).join('');
+    html += `<h3>Its loads</h3><table class="ledger">${rows}</table>`;
+    html += '<p class="facts">The goods, and their payment, change hands when it arrives.</p>';
+  }
+  return html;
+}
+
 /**
  * The view for any node.
  *
- * @param {object} node - a business, household, person, home, transformer or the outside world
+ * @param {object} node - a business, household, person, home, transformer, truck or the outside world
  * @returns {string} the HTML
  */
 export function inspectorHtml(node) {
@@ -2879,6 +3036,9 @@ export function inspectorHtml(node) {
   if (node.kind === 'civic') {
     return renderTransformer(node);
   }
+  if (node.kind === 'truck') {
+    return renderTruck(node);
+  }
   return renderWorldNode(node);
 }
 
@@ -2893,6 +3053,11 @@ export function inspectorHtml(node) {
  */
 export function bindInspector(container, redraw, afterAction) {
   bindTabs(container, redraw);
+  for (const button of container.querySelectorAll('[data-cause-show]')) {
+    button.addEventListener('click', function () {
+      showPlace(causePlace(app.town.byId[button.dataset.building], button.dataset.causeShow));
+    });
+  }
   for (const button of container.querySelectorAll('.lnk')) {
     button.addEventListener('click', function () {
       selectById(button.dataset.id);

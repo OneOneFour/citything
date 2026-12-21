@@ -17,12 +17,17 @@
 //                pointer, else the one clicked (on the map or in the list), else the grid with the most buildings
 //   water        (stage 3f; stage 3i: a network each) the same tints for water; each water network (its roads and pipes)
 //                outlined with a name chip, pipes drawn, and its dial, 24-hour chart and offer stack in litres an hour
+//   traffic      (stage 5) each lane of the town's roads coloured by how fast its traffic went against its limit (engine
+//                laneSpeedShares): over the last hour first, or yesterday with the key's second button. The key gives
+//                each band in km/h on a street (the same shares of the limit elsewhere). Lanes nobody drove are left
+//                plain; buildings are faded
 // Buildings an overlay doesn't measure are faded, so the coloured ones stand out. The figures are worked out again
 // whenever the page refreshes its numbers (refreshOverlay), not every frame.
 
 import {
-  BUSINESS_TYPES, NO_GRID, SETTINGS, ZONE_LABELS, ZONE_NAMES, buildingAt, buildings, gridKeyOf, gridOfTile, gridReport,
-  linesOfKind, membersOf, productOf, rentals, residences, residentsOf, servedShare, waterNetworkOfTile, zoneCounts,
+  BUSINESS_TYPES, NO_GRID, SETTINGS, TRAFFIC, ZONE_LABELS, ZONE_NAMES, buildingAt, buildings, gridKeyOf, gridOfTile,
+  gridReport, laneSpeedShares, linesOfKind, membersOf, productOf, rentals, residences, residentsOf, servedShare,
+  waterNetworkOfTile, zoneCounts,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { percentText, priceText, shortNumber } from './format.js';
@@ -44,6 +49,15 @@ const OVERLAYS = [
   { key: 'prices', label: 'Shop prices' },
   { key: 'power', label: 'Power' },
   { key: 'water', label: 'Water' },
+  { key: 'traffic', label: 'Traffic' },
+];
+// traffic: the bands of a lane's speed as a share of its free speed (engine laneSpeedShares), fastest first, each with
+// its colour token; a lane at or over a band's share is in it
+const TRAFFIC_BANDS = [
+  { from: 0.8, word: 'free', token: 'good' },
+  { from: 0.5, word: 'slow', token: 'warn' },
+  { from: 0.2, word: 'crawling', token: 'bad' },
+  { from: 0, word: 'stopped', token: 'ink' },
 ];
 // happiness bands: the cards' faces change at 75% (🙂) and 60% (😐)
 const HAPPINESS_GOOD_FROM = 0.75;
@@ -86,6 +100,10 @@ const overlay = {
   chosenKey: null,
   /** the power and water overlays: whether the key shows the list and the report (it folds away on a small screen) */
   keyOpen: true,
+  /** the traffic overlay: which stretch it shows, 'lastHour' (first) or 'yesterday' */
+  trafficWhen: 'lastHour',
+  /** the traffic overlay: each lane driven, by id: the index of its band in TRAFFIC_BANDS */
+  laneBands: new Map(),
 };
 
 /**
@@ -133,6 +151,12 @@ function onKeyClick(event) {
   if (event.target.closest('[data-key-toggle]')) {
     overlay.keyOpen = !overlay.keyOpen;
     renderKey();
+    return;
+  }
+  const whenButton = event.target.closest('[data-traffic-when]');
+  if (whenButton) {
+    overlay.trafficWhen = whenButton.dataset.trafficWhen;
+    refreshOverlay();
     return;
   }
   const gridButton = event.target.closest('[data-grid]');
@@ -183,7 +207,7 @@ export function showGrid(key) {
 /**
  * The overlay showing.
  *
- * @returns {string} one of 'none', 'zones', 'happiness', 'outOfWork', 'rent', 'prices', 'power', 'water'
+ * @returns {string} one of 'none', 'zones', 'happiness', 'outOfWork', 'rent', 'prices', 'power', 'water', 'traffic'
  */
 export function currentOverlay() {
   return overlay.kind;
@@ -214,6 +238,20 @@ export function overlayMark(building) {
     return { faded: true };
   }
   return mark;
+}
+
+/**
+ * The traffic overlay's lanes for the map: each lane driven over the stretch shown, with its band's colour token and
+ * how strongly it is drawn (stopped and crawling lanes a little wider), or null with another overlay showing.
+ *
+ * @returns {{bands: Array<{token: string, word: string}>, laneBands: Map<string, number>}|null} the bands and each
+ *   lane's band index
+ */
+export function overlayTrafficLanes() {
+  if (overlay.kind !== 'traffic') {
+    return null;
+  }
+  return { bands: TRAFFIC_BANDS, laneBands: overlay.laneBands };
 }
 
 /**
@@ -429,6 +467,8 @@ export function refreshOverlay() {
       describeZones();
     } else if (overlay.kind === 'power' || overlay.kind === 'water') {
       measureUtility(overlay.kind);
+    } else if (overlay.kind === 'traffic') {
+      measureTraffic();
     }
   }
   renderKey();
@@ -678,6 +718,60 @@ function measurePrices() {
 }
 
 /**
+ * A speed on a kind of road at a share of its limit, in whole km/h (traffic.jsonc roadTypes).
+ *
+ * @param {string} type - 'street', 'avenue' ...
+ * @param {number} share - from 0 to 1
+ * @returns {number} km/h
+ */
+function kmhAt(type, share) {
+  return Math.round(TRAFFIC.roadTypes[type].speedKmh * share);
+}
+
+/**
+ * Traffic: each lane driven over the last hour (or yesterday) put in a band by how fast its traffic went against its
+ * free speed (engine laneSpeedShares), counting the lanes in each; the key gives each band in km/h on a street, and
+ * says the bands are the same shares of an avenue's and a highway's limits.
+ *
+ * @returns {void}
+ */
+function measureTraffic() {
+  const shares = laneSpeedShares(app.town, overlay.trafficWhen);
+  overlay.laneBands = new Map();
+  let when = 'over the last hour';
+  if (overlay.trafficWhen === 'yesterday') {
+    when = 'yesterday';
+  }
+  overlay.title = `Traffic: how fast each lane went ${when}`;
+  overlay.bands = TRAFFIC_BANDS.map(function (entry, index) {
+    let range = `${kmhAt('street', entry.from)} km/h and over`;
+    if (index > 0 && entry.from === 0) {
+      range = `under ${kmhAt('street', TRAFFIC_BANDS[index - 1].from)} km/h`;
+    } else if (index > 0) {
+      range = `${kmhAt('street', entry.from)}–${kmhAt('street', TRAFFIC_BANDS[index - 1].from)} km/h`;
+    }
+    return band(`${entry.word}: ${range}`, entry.token, 1);
+  });
+  for (const [laneId, figure] of shares) {
+    let bandIndex = TRAFFIC_BANDS.length - 1;
+    for (let index = 0; index < TRAFFIC_BANDS.length; index++) {
+      if (figure.share >= TRAFFIC_BANDS[index].from) {
+        bandIndex = index;
+        break;
+      }
+    }
+    overlay.laneBands.set(laneId, bandIndex);
+    overlay.bands[bandIndex].count++;
+  }
+  const limits = `The speeds are a street’s (its limit ${TRAFFIC.roadTypes.street.speedKmh} km/h); on an avenue ` +
+    `(${TRAFFIC.roadTypes.avenue.speedKmh} km/h) or a highway (${TRAFFIC.roadTypes.highway.speedKmh} km/h) each band is the same share of the limit.`;
+  overlay.note = `${limits} Lanes nobody drove are left plain.`;
+  if (!shares.size) {
+    overlay.note = `Nobody has driven ${when} yet. ${limits}`;
+  }
+}
+
+/**
  * Zones: the key names each zone's colour and how many tiles are zoned for it.
  *
  * @returns {void}
@@ -795,6 +889,19 @@ function utilityKeyHtml() {
 }
 
 /**
+ * The traffic overlay's two buttons: the last hour (first) and yesterday.
+ *
+ * @returns {string} the HTML
+ */
+function trafficWhenButtons() {
+  const choices = [['lastHour', 'Last hour'], ['yesterday', 'Yesterday']];
+  const buttons = choices.map(function (choice) {
+    return `<button class="small" data-traffic-when="${choice[0]}" aria-pressed="${overlay.trafficWhen === choice[0]}">${choice[1]}</button>`;
+  });
+  return `<p class="ok-when">${buttons.join(' ')}</p>`;
+}
+
+/**
  * Draws the overlay's key in the map's corner, in place of the usual legend (or hides it with no overlay).
  *
  * @returns {void}
@@ -818,6 +925,9 @@ function renderKey() {
     return;
   }
   let html = `<p class="ok-title">${overlay.title}</p><ul>`;
+  if (overlay.kind === 'traffic') {
+    html = `<p class="ok-title">${overlay.title}</p>` + trafficWhenButtons() + '<ul>';
+  }
   if (overlay.kind === 'zones') {
     for (const zone of ZONE_NAMES) {
       if (zone === 'none') {
@@ -836,6 +946,8 @@ function renderKey() {
     let word = 'home';
     if (overlay.kind === 'prices') {
       word = 'shop';
+    } else if (overlay.kind === 'traffic') {
+      word = 'lane';
     }
     for (const entry of overlay.bands) {
       let counted = `${entry.count} ${word}s`;

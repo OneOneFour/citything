@@ -149,7 +149,8 @@ export function stayText(purpose) {
 }
 
 /**
- * What someone is doing, in plain words: "walking to work at Corner Grocery", "having lunch at the Diner", "at home".
+ * What someone is doing, in plain words: "walking to work at Corner Grocery", "driving home", "having lunch at the
+ * Diner", "at home".
  *
  * @param {PersonPosition} position - where they are and what they're doing
  * @param {function(string): string} placeText - a place's id in words (its name, or a link to it)
@@ -158,16 +159,21 @@ export function stayText(purpose) {
 export function doingText(position, placeText) {
   const purpose = position.purpose;
   if (position.moving) {
+    // stage 5: a leg is walked or driven (the household's drive preference)
+    let going = 'walking';
+    if (position.driving) {
+      going = 'driving';
+    }
     if (isRoadOut(app.town, position.from)) {
-      return `arriving in town, walking in from the road out to their new home, ${placeText(position.place)}`;
+      return `arriving in town, ${going} in from the road out to their new home, ${placeText(position.place)}`;
     }
     if (purpose === 'home') {
-      return 'walking home';
+      return `${going} home`;
     }
     if (purpose === 'work') {
-      return `walking to work at ${placeText(position.place)}`;
+      return `${going} to work at ${placeText(position.place)}`;
     }
-    return `walking to ${placeText(position.place)} ${purposeText(purpose)}`;
+    return `${going} to ${placeText(position.place)} ${purposeText(purpose)}`;
   }
   if (purpose === 'home') {
     return 'at home';

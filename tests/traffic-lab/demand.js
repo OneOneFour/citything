@@ -1,10 +1,11 @@
-// demand.js: Random trips for the traffic lab and its tests (stage 4): vehicles from every terminal to another at a
+// demand.js: Random trips for the traffic engine's tests only (stage 4; moved here from src/engine/traffic/lab/ in
+// stage 5): vehicles from every terminal to another at a
 // steady rate, and walkers from kerb to kerb. A network with fewer than two roads out (a town's, built from the map)
 // gets its drives between kerbs and its road out instead: four sources at the same rate, each trip between two random
 // places of those. Seeded, so the same seed gives the same trips. In stage 5 the town's trip table takes its place.
 
-import { makeRng } from '../../core/util.js';
-import { addTrip } from '../sim.js';
+import { makeRng } from '../../src/engine/core/util.js';
+import { addTrip } from '../../src/engine/traffic/sim.js';
 
 /**
  * Adds a stretch of random trips: from each terminal, vehicles at a steady rate (evenly spaced, starting at a random
