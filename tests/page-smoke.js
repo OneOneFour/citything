@@ -39,6 +39,12 @@
 // overlay draws a chip per water network; before any water works an alert names a water network with no water and its
 // Show me opens the Water overlay; on the empty town, two road stubs are two water networks until pipes drafted with
 // the mouse join them (bill rows, cost, upkeep, the count of networks), and the pipes are drawn.
+// Stage 5 task 7: the Traffic tab is a viewer of the town's own traffic (it draws the town's lanes, from the engine the
+// map draws; it has no test networks, demand picker or Run an hour; a stopped vehicle clicked explains itself; a
+// junction lists its movements; the town's clock runs it); and, on Riverside after the reload, the Traffic overlay draws
+// lanes and its key in km/h (last hour, then yesterday), a truck clicked opens its card and a car its driver's, and in
+// build mode the Road type tool drafts and bills one-way tiles and the Junction tool lights, which once built the map
+// signs.
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // With SMOKE_SHOTS set to a folder, some checks save screenshots there (the town water bill and treasury; stage 3i: the
 // Power and Water overlays, a pipe drafted, the water networks with pipes, in light and dark).
@@ -1132,19 +1138,33 @@ async function saveShot(client, name) {
   fs.writeFileSync(path.join(process.env.SMOKE_SHOTS, name + '.png'), Buffer.from(shot.data, 'base64'));
 }
 
-// Stage 4, the Traffic lab tab: on the 4×4 grid of all-way stops at heavy demand, ten minutes of movement time run, the
-// canvas draws, and a stopped vehicle clicked with the mouse shows its card in the panel with a sentence saying why
-// (no "undefined" or "NaN"); a junction clicked shows its movements; then the grid of signals runs an hour ("Run an
-// hour") with no vehicle stopped for more than 5 minutes. With SMOKE_SHOTS set, saves the lab in light and dark.
+// Stage 5, the Traffic tab (owner, 20 Dec 2026: a viewer of the town's own traffic only), on Riverside: the tab draws
+// the town's own lanes (the same engine the map draws: as many lanes as engineOf(app.town) has), with no test network,
+// demand picker, Play, Restart or Run an hour on it; the street is moved on to the morning until a vehicle stands still;
+// that vehicle clicked with the mouse shows its sentence saying why in the panel (no "undefined" or "NaN"); and a
+// junction of three or more roads, selected, lists its movements. The town's clock moves while the tab is open (it
+// never steps traffic of its own). With SMOKE_SHOTS set, saves the tab in light and dark.
 async function checkLab(client) {
   const evaluate = async function (expression) {
     const read = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     return JSON.parse(read.result.value);
   };
-  await evaluate(`(() => { window.tinyTown.showView('lab'); return 'null'; })()`);
-  await sleep(400);
-  await evaluate(`(() => { const lab = window.trafficLab; lab.choose('gridStop'); lab.setDemand(2); lab.state.playing = false; lab.runFor(600); return 'null'; })()`);
-  await sleep(400);
+  // from the start of the morning commute, a street minute at a time (at most a day) until a vehicle stands still
+  const stoppedId = await evaluate(`(() => {
+    const page = window.tinyTown;
+    const minute = page.app.town.street.minute;
+    page.skipStreet((7 * 60 - (minute % 1440) + 1440) % 1440);
+    for (let step = 0; step < 1440; step++) {
+      const engine = page.engineOf(page.app.town);
+      // standing still now (not just setting off again)
+      const found = engine.vehicles.find(each => each.stoppedSince !== null && each.speed < engine.config.junctions.stoppedSpeed);
+      if (found) return JSON.stringify(found.id);
+      page.skipStreet(1);
+    }
+    return JSON.stringify(null);
+  })()`);
+  await evaluate(`(() => { window.tinyTown.setSpeed(1); window.tinyTown.app.playing = false; window.tinyTown.showView('lab'); return 'null'; })()`);
+  await sleep(500);
   const drawn = await evaluate(`(() => {
     const canvas = document.querySelector('#lab-canvas');
     const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
@@ -1155,46 +1175,248 @@ async function checkLab(client) {
     }
     return JSON.stringify(painted);
   })()`);
-  const target = await evaluate(`(() => {
-    const lab = window.trafficLab.state;
-    const id = window.trafficLab.firstStopped();
-    const vehicle = lab.traffic.vehicles.find(each => each.id === id);
-    const lane = lab.traffic.network.lanes.get(vehicle.route[vehicle.index]);
-    const box = document.querySelector('#lab-canvas').getBoundingClientRect();
-    // the middle of its body
-    let along = vehicle.s - vehicle.length / 2;
-    let points = lane.points;
-    let lengths = lane.lengths;
-    if (along < 0 && vehicle.index > 0) {
-      const before = lab.traffic.network.lanes.get(vehicle.route[vehicle.index - 1]);
-      points = before.points;
-      lengths = before.lengths;
-      along += before.length;
-    }
-    let segment = 1;
-    while (segment < points.length - 1 && lengths[segment] < along) segment++;
-    const share = (along - lengths[segment - 1]) / Math.max(1e-9, lengths[segment] - lengths[segment - 1]);
-    const x = points[segment - 1].x + (points[segment].x - points[segment - 1].x) * share;
-    const y = points[segment - 1].y + (points[segment].y - points[segment - 1].y) * share;
-    return JSON.stringify({ id, x: box.left + box.width / 2 + (x - lab.camera.x) * lab.camera.scale, y: box.top + box.height / 2 + (y - lab.camera.y) * lab.camera.scale });
+  const page = await evaluate(`(() => {
+    const engine = window.trafficLab.traffic();
+    const town = window.tinyTown.app.town;
+    return JSON.stringify({
+      sameEngine: engine === window.tinyTown.engineOf(town),
+      lanes: engine.network.lanes.size,
+      controls: [...document.querySelectorAll('#view-lab select, #view-lab button')].map(each => each.id || each.textContent.trim()).filter(Boolean),
+      text: window.trafficLab.panelText(),
+    });
   })()`);
-  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
-    await client.send('Input.dispatchMouseEvent', { type, x: target.x, y: target.y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+  let target = null;
+  if (stoppedId !== null) {
+    target = await evaluate(`JSON.stringify(Object.assign({ id: ${stoppedId} }, window.trafficLab.screenPointOf(${stoppedId})))`);
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+      await client.send('Input.dispatchMouseEvent', { type, x: target.x, y: target.y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+    }
+    await sleep(300);
   }
-  await sleep(300);
   const vehicle = await evaluate(`JSON.stringify({ selected: window.trafficLab.state.selected, why: document.querySelector('#lab-detail .why')?.textContent || '',
     text: window.trafficLab.panelText() })`);
-  await saveShotBothThemes(client, 'lab-grid-stops');
-  const junction = await evaluate(`(() => { window.trafficLab.select({ kind: 'junction', id: 'J11' }); return JSON.stringify({ moves: document.querySelectorAll('#lab-detail [data-movement]').length, text: window.trafficLab.panelText() }); })()`);
-  await evaluate(`(() => { window.trafficLab.choose('gridSignal'); window.trafficLab.setDemand(1); document.querySelector('#lab-hour').click(); return 'null'; })()`);
-  let hour = null;
-  for (let attempt = 0; attempt < 120 && !hour; attempt++) {
-    await sleep(250);
-    hour = await evaluate(`JSON.stringify(window.trafficLab.state.hourResult)`);
-  }
-  await saveShotBothThemes(client, 'lab-grid-signals');
+  await saveShotBothThemes(client, 'traffic-tab');
+  const junction = await evaluate(`(() => {
+    const engine = window.trafficLab.traffic();
+    let busiest = null;
+    for (const each of engine.network.junctions.values()) {
+      if (each.kind === 'junction' && (!busiest || each.connections.length > busiest.connections.length)) busiest = each;
+    }
+    window.trafficLab.select({ kind: 'junction', id: busiest.id });
+    return JSON.stringify({ id: busiest.id, arms: busiest.arms.length, moves: document.querySelectorAll('#lab-detail [data-movement]').length,
+      expected: busiest.connections.length, text: window.trafficLab.panelText() });
+  })()`);
+  // the town's clock runs the tab: a few seconds at 1× move the street on
+  const before = await evaluate(`JSON.stringify(window.tinyTown.app.town.street.minute)`);
+  await evaluate(`(() => { window.tinyTown.app.playing = true; return 'null'; })()`);
+  await sleep(1500);
+  const after = await evaluate(`JSON.stringify(window.tinyTown.app.town.street.minute)`);
   await evaluate(`(() => { window.tinyTown.showView('map'); return 'null'; })()`);
-  return { drawn, target, vehicle, junction, hour };
+  return { drawn, page, stoppedId, target, vehicle, junction, clock: { before, after } };
+}
+
+// Stage 5 task 7, on Riverside (continued after the reload): the Traffic overlay draws the town's lanes and its key in
+// km/h, with Last hour and Yesterday; a truck clicked on the map opens its card (its loads, or that it is going back,
+// and the sentence saying why it goes the speed it does), and a car clicked opens its driver's card saying they are
+// driving; in build mode the Road type tool, dragged along three street tiles as one-way, drafts three road types
+// billed at the one-way price, and the Junction tool, clicked on a junction of three or more roads with lights chosen,
+// drafts a junction control billed at the lights' price with the upkeep after going up; built, the map draws its sign.
+async function checkRoadTools(client) {
+  const evaluate = async expression => {
+    const result = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (result.exceptionDetails) {
+      return { error: JSON.stringify(result.exceptionDetails).slice(0, 400) };
+    }
+    return JSON.parse(result.result.value);
+  };
+  const click = async function (point) {
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+      await client.send('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+    }
+    await sleep(250);
+  };
+  // a busy hour, paused, the village framed
+  await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    page.showView('map');
+    page.selectNode(null);
+    // at least an hour and a half of streets (the lane speeds are sampled as the street runs, and a reload starts afresh)
+    const minute = page.app.town.street.minute;
+    let toMorning = (8 * 60 + 30 - (minute % 1440) + 1440) % 1440;
+    if (toMorning < 90) toMorning += 1440;
+    page.skipStreet(toMorning);
+    if (page.app.playing) document.querySelector('#play').click();
+    page.frameVillage();
+    page.zoomBy(1.6);
+    await wait(300);
+    return 'null';
+  })()`);
+  const overlay = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    page.chooseOverlay('traffic');
+    await wait(400);
+    const key = document.querySelector('#overlay-key');
+    const lastHour = { text: key.textContent, lanes: page.drawnTrafficLanes(), buttons: key.querySelectorAll('[data-traffic-when]').length };
+    key.querySelector('[data-traffic-when="yesterday"]').click();
+    await wait(300);
+    const yesterday = { text: key.textContent };
+    key.querySelector('[data-traffic-when="lastHour"]').click();
+    await wait(200);
+    return JSON.stringify({ lastHour, yesterday, bad: /undefined|NaN/.test(lastHour.text + yesterday.text) });
+  })()`);
+  await saveShotBothThemes(client, 'traffic-overlay');
+  await evaluate(`(() => { window.tinyTown.chooseOverlay('none'); return 'null'; })()`);
+  // a truck on the screen: move the street on a minute at a time (at most a day) until one is drawn
+  const truckPoint = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const canvas = document.querySelector('#map');
+    const town = page.app.town;
+    for (let step = 0; step < 1440; step++) {
+      const engine = page.engineOf(town);
+      const anyTruck = engine.vehicles.some(each => town.traffic.trips[each.trip.id] && town.traffic.trips[each.trip.id].kind === 'truck');
+      if (anyTruck) {
+        await wait(60);
+        const shown = page.drawnTrucks().find(each => document.elementFromPoint(each.x, each.y) === canvas);
+        if (shown) return JSON.stringify(shown);
+      }
+      page.skipStreet(1);
+    }
+    return JSON.stringify(null);
+  })()`);
+  let truck = null;
+  if (truckPoint) {
+    await click(truckPoint);
+    truck = await evaluate(`JSON.stringify({ selected: window.tinyTown.app.selected ? window.tinyTown.app.selected.kind : null,
+      text: document.querySelector('#card').hidden ? '' : document.querySelector('#card').textContent })`);
+    await saveShotBothThemes(client, 'truck-card');
+  }
+  // a car on the screen (someone driving: drawn as their car), a street minute at a time (at most a day)
+  const carPoint = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    page.selectNode(null);
+    const town = page.app.town;
+    const canvas = document.querySelector('#map');
+    for (let step = 0; step < 1440; step++) {
+      const engine = page.engineOf(town);
+      const drivers = new Set();
+      for (const vehicle of engine.vehicles) {
+        const record = town.traffic.trips[vehicle.trip.id];
+        if (record && record.kind === 'person') drivers.add(record.who);
+      }
+      if (drivers.size) {
+        await wait(60);
+        const shown = page.drawnPeople().find(each => drivers.has(each.id) && document.elementFromPoint(each.x, each.y) === canvas);
+        if (shown) return JSON.stringify(shown);
+      }
+      page.skipStreet(1);
+    }
+    return JSON.stringify(null);
+  })()`);
+  let car = null;
+  if (carPoint) {
+    await click(carPoint);
+    car = await evaluate(`JSON.stringify({ selected: window.tinyTown.app.selected ? window.tinyTown.app.selected.id : null,
+      text: document.querySelector('#card').hidden ? '' : document.querySelector('#card').textContent })`);
+  }
+  // build mode: three street tiles in a row, on the screen, made one-way with a drag
+  const spot = await evaluate(`(async () => {
+    const page = window.tinyTown;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    page.selectNode(null);
+    document.querySelector('.tool[aria-controls="fly-build"]').click();
+    await wait(300);
+    document.querySelector('[data-build-category="roads"]').click();
+    document.querySelector('[data-build-tool="roadType"]').click();
+    page.chooseBuildOptions({ roadType: 'oneWay' });
+    await wait(100);
+    const town = page.app.town;
+    const map = town.map;
+    const canvas = document.querySelector('#map');
+    const street = (x, y) => {
+      if (x < 1 || y < 1 || x >= map.width - 1 || y >= map.height - 1) return false;
+      if (map.tiles[y * map.width + x] !== 1 || (map.roadKinds && map.roadKinds[x + ',' + y])) return false;
+      const point = page.tileClientPoint(x, y);
+      return document.elementFromPoint(point.x, point.y) === canvas;
+    };
+    const engine = page.engineOf(town);
+    let run = null;
+    for (let y = 0; y < map.height && !run; y++) {
+      for (let x = 0; x < map.width - 2 && !run; x++) {
+        if (street(x, y) && street(x + 1, y) && street(x + 2, y) && !street(x, y - 1) && !street(x, y + 1)) run = { x, y };
+      }
+    }
+    let junction = null;
+    for (const each of engine.network.junctions.values()) {
+      if (each.kind !== 'junction' || each.arms.length < 3) continue;
+      const [x, y] = each.id.split(',').map(Number);
+      const point = page.tileClientPoint(x, y);
+      if (document.elementFromPoint(point.x, point.y) === canvas && !(map.junctionControls && map.junctionControls[each.id])) {
+        junction = { x, y };
+        break;
+      }
+    }
+    return JSON.stringify({ run, junction, tool: page.currentTool(), options: document.querySelectorAll('#build-options [data-road-type]').length });
+  })()`);
+  let roadType = null;
+  let control = null;
+  if (spot && spot.run) {
+    await dragTiles(client, spot.run, { x: spot.run.x + 2, y: spot.run.y });
+    await saveShotBothThemes(client, 'road-type-drafted');
+    roadType = await evaluate(`(async () => {
+      const page = window.tinyTown;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const items = page.currentDraft().items.map(item => ({ kind: item.kind, type: item.type, dir: item.dir }));
+      const bill = page.currentBill();
+      const text = document.querySelector('#build-bill').textContent;
+      const row = document.querySelector('[data-bill-row="roadType"]');
+      const result = { items, total: bill.total, canCommit: bill.canCommit, row: row ? row.textContent : '', bad: /undefined|NaN/.test(text),
+                       price: page.settings.treasury.roadTypes.oneWay.buildPerTile };
+      document.querySelector('#build-discard').click();
+      await wait(100);
+      return JSON.stringify(result);
+    })()`);
+  }
+  if (spot && spot.junction) {
+    await evaluate(`(() => {
+      document.querySelector('[data-build-tool="junctionControl"]').click();
+      window.tinyTown.chooseBuildOptions({ junctionControl: 'signal' });
+      return 'null';
+    })()`);
+    await dragTiles(client, spot.junction, spot.junction);
+    control = await evaluate(`(async () => {
+      const page = window.tinyTown;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const town = page.app.town;
+      const items = page.currentDraft().items.map(item => ({ kind: item.kind, control: item.control, x: item.x, y: item.y }));
+      const bill = page.currentBill();
+      const text = document.querySelector('#build-bill').textContent;
+      const row = document.querySelector('[data-bill-row="junctionControl"]');
+      const upkeep = (document.querySelector('[data-bill-upkeep]')?.textContent || '').match(/([0-9.,]+) a day now → [^0-9]*([0-9.,]+) a day after/);
+      const fundBefore = town.byId.town.cash;
+      const result = { items, total: bill.total, canCommit: bill.canCommit, row: row ? row.textContent : '', bad: /undefined|NaN/.test(text),
+                       price: page.settings.treasury.junctionControls.signal.cost,
+                       upkeep: upkeep ? [Number(upkeep[1].replace(',', '')), Number(upkeep[2].replace(',', ''))] : null };
+      document.querySelector('#build-commit').click();
+      await wait(300);
+      result.fall = fundBefore - town.byId.town.cash;
+      result.set = town.map.junctionControls ? town.map.junctionControls[${spot.junction.x} + ',' + ${spot.junction.y}] : null;
+      document.querySelector('#build-leave').click();
+      page.showPlace({ x: ${spot.junction.x} - 2, y: ${spot.junction.y} - 2, w: 5, h: 5 });
+      await wait(800);
+      result.signs = page.drawnRoadMarks().signs;
+      return JSON.stringify(result);
+    })()`);
+    await saveShotBothThemes(client, 'junction-lights-built');
+  } else {
+    await evaluate(`(() => { document.querySelector('#build-leave').click(); return 'null'; })()`);
+  }
+  // the town runs on, as the checks after this expect
+  await evaluate(`(() => { window.tinyTown.selectNode(null); if (!window.tinyTown.app.playing) document.querySelector('#play').click(); return 'null'; })()`);
+  return { overlay, truck, car, spot, roadType, control };
 }
 
 // Stage 3d on the empty town, after checkTransformer: the town water works tool is enabled (the road out crosses the
@@ -2381,7 +2603,7 @@ try {
   const graphView = await checkGraph(client);
   console.log('graph:', JSON.stringify(graphView));
   const labView = await checkLab(client);
-  console.log('traffic lab:', JSON.stringify({ drawn: labView.drawn, selected: labView.vehicle.selected, why: labView.vehicle.why, moves: labView.junction.moves, hour: labView.hour }));
+  console.log('traffic tab:', JSON.stringify({ drawn: labView.drawn, lanes: labView.page.lanes, sameEngine: labView.page.sameEngine, controls: labView.page.controls, selected: labView.vehicle.selected, why: labView.vehicle.why, junction: { id: labView.junction.id, moves: labView.junction.moves }, clock: labView.clock }));
   const whyAndTrends = await checkWhyAndTrends(client);
   console.log('why and trends:', JSON.stringify(whyAndTrends));
   const staffText = await checkStaffText(client);
@@ -2408,6 +2630,8 @@ try {
   console.log('download and load:', files);
   const reload = await checkReload(client);
   console.log('reload:', JSON.stringify(reload));
+  const roadTools = await checkRoadTools(client);
+  console.log('road tools:', JSON.stringify({ overlay: roadTools.overlay.lastHour ? roadTools.overlay.lastHour.lanes : roadTools.overlay, truck: roadTools.truck, car: roadTools.car ? roadTools.car.selected : null, spot: roadTools.spot, roadType: roadTools.roadType, control: roadTools.control }));
   // the speed buttons are settings.jsonc time.speeds (1× 2× 3× 5×, owner 19 Dec 2026), and nothing else; pressing 5× runs
   // at 5×
   const speedRead = await client.send('Runtime.evaluate', {
@@ -2496,12 +2720,22 @@ try {
   } else if (!views.graphShown || views.recipeCards < 5) {
     console.log('The Economy graph or the Recipe book tab did not draw.');
     process.exitCode = 1;
-  } else if (labView.drawn < 1000 || !labView.vehicle.selected || labView.vehicle.selected.id !== labView.target.id || labView.vehicle.why.length < 10
-    || /undefined|NaN/.test(labView.vehicle.text) || labView.junction.moves < 12 || /undefined|NaN/.test(labView.junction.text)) {
-    console.log('The Traffic lab did not draw, or a stopped vehicle clicked did not show a sentence saying why, or a junction its movements.');
+  } else if (labView.drawn < 1000 || !labView.page.sameEngine || labView.page.lanes < 10) {
+    console.log('The Traffic tab did not draw the town’s own lanes.');
     process.exitCode = 1;
-  } else if (!labView.hour || labView.hour.longestStop > 300 || labView.hour.drives < 100) {
-    console.log(`The Traffic lab's grid of signals did not run an hour without a vehicle stopped over 5 minutes: ${JSON.stringify(labView.hour)}.`);
+  } else if (labView.page.controls.some(each => /^(lab-network|lab-demand|lab-hour|lab-play|lab-restart|Play|Pause|Restart|Run an hour|Real time|[1-5]×)$/.test(each))
+    || /Run an hour|test network|Demand/.test(labView.page.text)) {
+    console.log(`The Traffic tab still has a lab control: ${labView.page.controls.join(', ')}.`);
+    process.exitCode = 1;
+  } else if (labView.stoppedId === null || !labView.vehicle.selected || labView.vehicle.selected.id !== labView.stoppedId
+    || labView.vehicle.why.length < 10 || /undefined|NaN/.test(labView.vehicle.text)) {
+    console.log(`A stopped vehicle clicked on the Traffic tab did not explain itself: ${JSON.stringify(labView.vehicle)}.`);
+    process.exitCode = 1;
+  } else if (labView.junction.moves < 3 || labView.junction.moves !== labView.junction.expected || /undefined|NaN/.test(labView.junction.text)) {
+    console.log(`A junction on the Traffic tab did not list its movements: ${JSON.stringify(labView.junction)}.`);
+    process.exitCode = 1;
+  } else if (!(labView.clock.after > labView.clock.before)) {
+    console.log('The town’s clock did not run while the Traffic tab was open.');
     process.exitCode = 1;
   } else if (graphView.drawn < 1000 || graphView.framed.nodes < 5) {
     console.log('The Economy graph tab did not draw its nodes.');
@@ -2549,7 +2783,7 @@ try {
     || !/^cuts \d+ tiles? from .+ \(output −\d+%\)$/.test(claims.bill.cuts[0]) || !claims.bill.shown || claims.bill.bad) {
     console.log('On Riverside, the farms’ and logging camp’s land was not drawn as the engine claims it, a click on a field did not open its farm’s card with "N tiles: M% of a full farm", or a road drafted across the fields did not say "Cuts N tiles from … (output −M%)" on the bill: ' + JSON.stringify(claims).slice(0, 500));
     process.exitCode = 1;
-  } else if (overlays.length !== 8 || overlays.some(overlay => overlay.bad)) {
+  } else if (overlays.length !== 9 || overlays.some(overlay => overlay.bad)) {
     console.log('An overlay did not show its key, or its key showed "undefined" or "NaN".');
     process.exitCode = 1;
   } else if (!power.spot || !power.spot.point || !power.spot.keyShown) {
@@ -2592,6 +2826,29 @@ try {
     || reload.after.continued.households !== reload.saved.households || reload.after.day !== reload.saved.day
     || !reload.after.notice.includes('Continued your saved town from day')) {
     console.log('After the automatic save, reloading the page did not continue the town as it was.');
+    process.exitCode = 1;
+  } else if (roadTools.overlay.error || roadTools.overlay.bad || roadTools.overlay.lastHour.buttons !== 2 || !/km\/h/.test(roadTools.overlay.lastHour.text)
+    || !/last hour/.test(roadTools.overlay.lastHour.text) || !/yesterday/.test(roadTools.overlay.yesterday.text) || roadTools.overlay.lastHour.lanes < 1) {
+    console.log(`The Traffic overlay did not draw the lanes and its key in km/h, last hour then yesterday: ${JSON.stringify(roadTools.overlay)}.`);
+    process.exitCode = 1;
+  } else if (!roadTools.truck || roadTools.truck.selected !== 'truck' || !/Truck/.test(roadTools.truck.text)
+    || !/(Its loads|going back|got where it was going)/.test(roadTools.truck.text) || /undefined|NaN/.test(roadTools.truck.text)) {
+    console.log(`A truck clicked on the map did not open its card: ${JSON.stringify(roadTools.truck)}.`);
+    process.exitCode = 1;
+  } else if (!roadTools.car || !/driving|In their car/.test(roadTools.car.text) || /undefined|NaN/.test(roadTools.car.text)) {
+    console.log(`A car clicked on the map did not open its driver's card saying they are driving: ${JSON.stringify(roadTools.car)}.`);
+    process.exitCode = 1;
+  } else if (!roadTools.spot || roadTools.spot.tool !== 'roadType' || roadTools.spot.options !== 4 || !roadTools.roadType
+    || roadTools.roadType.items.filter(item => item.kind === 'roadType' && item.type === 'oneWay' && item.dir === 'E').length !== 3
+    || Math.abs(roadTools.roadType.total - 3 * roadTools.roadType.price) > 0.01 || !roadTools.roadType.canCommit
+    || !/one-way street 3/.test(roadTools.roadType.row) || roadTools.roadType.bad) {
+    console.log(`The Road type tool did not draft and bill three one-way tiles: ${JSON.stringify({ spot: roadTools.spot, roadType: roadTools.roadType })}.`);
+    process.exitCode = 1;
+  } else if (!roadTools.control || roadTools.control.items.length !== 1 || roadTools.control.items[0].control !== 'signal'
+    || Math.abs(roadTools.control.total - roadTools.control.price) > 0.01 || !/lights 1/.test(roadTools.control.row) || roadTools.control.bad
+    || !roadTools.control.upkeep || !(roadTools.control.upkeep[1] > roadTools.control.upkeep[0])
+    || Math.abs(roadTools.control.fall - roadTools.control.price) > 0.01 || roadTools.control.set !== 'signal' || roadTools.control.signs < 1) {
+    console.log(`The Junction tool did not draft, bill and build lights, or the map did not draw their sign: ${JSON.stringify(roadTools.control)}.`);
     process.exitCode = 1;
   } else if (finances.cards.some(card => card.bad || !card.bigNumbers || card.reserveOnTop
     || card.grey > (card.lines === 1 ? FINANCES_GREY_MOST : 1 + 2 * card.lines))) {
@@ -2773,7 +3030,7 @@ try {
     console.log('On the empty town at 3×, no building site showed within 75 seconds of zoning, or its card did not say when it was built.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round", "check-in" or "wellbeing" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Traffic lab drew, a stopped vehicle clicked said “${labView.vehicle.why}”, junction J11 listed ${labView.junction.moves} movements and the grid of signals ran an hour (${labView.hour.drives} drives, longest stop ${Math.round(labView.hour.longestStop)} s), the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their status pill and show ${whyAndTrends.why.map(entry => entry.bigNumbers).join('/')} big numbers and no "yesterday", their "last hour" changed within a street hour and the bars read “${whyAndTrends.barsTitle}”, after ${whyAndTrends.days} days every price row has a trend, ${finances.cards.length} Finances tabs start with money left, profit a day and profit yesterday (no reserve on top, at most ${FINANCES_GREY_MOST} grey paragraphs a one-line business), a business losing money says “${finances.why[0]}”, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; build mode opened with no tool, a drag panned the map ${Math.round(moving.panned)} px and a click opened a card, the wheel zoomed ×${moving.zoomedBy.toFixed(2)} with the road tool, and Escape dropped the tool then left; the commercial zone tool drafted ${zoning.zones.length} tiles for $0, zoned once built; one Demolish drag drafted “${demolishing.group}”, a house clicked billed its buy-back of $${demolishing.house.buyBack}, Dezone freed an empty tile for $0 and billed $${demolishing.dezoneHouse.buyBack} under a house; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up by ${growth.when}; a settler’s home showed the "power short" disc before the town had power (${transformer.before.homes} homes short) and an alert said “${transformer.before.alert}”, a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after a grid had power in its last hour; a town water works drafted beside the river billed $8,000, was built for the town as a public utility following the market (its Finances a town utility's takings and costs, nothing red), the treasury gave it a line of its own and Set price showed the price box, and the lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and ${power.hovered.chips.length} grid chips, and hovering over grid ${power.spot.grid + 1} showed its dial (“${power.hovered.chips[0] ? power.hovered.chips[0].text : ''}”, using ${power.hovered.using.join(' of ')} kW, as gridReport says), and the Water overlay its dial in litres an hour; a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; two road stubs were ${pipes.spot.after - pipes.spot.before} more water networks until 3 pipes drafted with the mouse ($${Math.round(pipes.built.fall)}) joined them, drawn in build mode and on the Water overlay; before any water works an alert said “${transformer.before.water.alert}” and its Show me opened the Water overlay; the Power overlay’s dial read the last hour (${power.hovered.using ? power.hovered.using.join(' of ') : ''} kW), with its 24-hour chart (${power.hovered.chart} hours) and offer stack (${power.hovered.stack ? power.hovered.stack.blocks : 0} blocks); on Riverside ${riversideBadges.discs} status discs were drawn, ${claims.claimers} farms and logging camps drew their land, a click on ${claims.name}’s field opened its card (“${claims.card.landTile}”) and a road across it billed “${claims.bill.cuts[0]}”, and ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore the causes the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round", "check-in" or "wellbeing" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Traffic tab drew the town’s ${labView.page.lanes} lanes with no lab controls, a stopped vehicle clicked said “${labView.vehicle.why}”, junction ${labView.junction.id} listed ${labView.junction.moves} movements and the town’s clock ran on under it, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their status pill and show ${whyAndTrends.why.map(entry => entry.bigNumbers).join('/')} big numbers and no "yesterday", their "last hour" changed within a street hour and the bars read “${whyAndTrends.barsTitle}”, after ${whyAndTrends.days} days every price row has a trend, ${finances.cards.length} Finances tabs start with money left, profit a day and profit yesterday (no reserve on top, at most ${FINANCES_GREY_MOST} grey paragraphs a one-line business), a business losing money says “${finances.why[0]}”, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; the Traffic overlay drew ${roadTools.overlay.lastHour.lanes} lanes with its key in km/h (last hour, then yesterday), a truck clicked opened its card and a car its driver’s, the Road type tool billed three one-way tiles $${Math.round(roadTools.roadType.total)} and the Junction tool lights $${Math.round(roadTools.control.total)} (upkeep $${roadTools.control.upkeep[0]} → $${roadTools.control.upkeep[1]} a day), built and signed on the map; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; build mode opened with no tool, a drag panned the map ${Math.round(moving.panned)} px and a click opened a card, the wheel zoomed ×${moving.zoomedBy.toFixed(2)} with the road tool, and Escape dropped the tool then left; the commercial zone tool drafted ${zoning.zones.length} tiles for $0, zoned once built; one Demolish drag drafted “${demolishing.group}”, a house clicked billed its buy-back of $${demolishing.house.buyBack}, Dezone freed an empty tile for $0 and billed $${demolishing.dezoneHouse.buyBack} under a house; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up by ${growth.when}; a settler’s home showed the "power short" disc before the town had power (${transformer.before.homes} homes short) and an alert said “${transformer.before.alert}”, a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after a grid had power in its last hour; a town water works drafted beside the river billed $8,000, was built for the town as a public utility following the market (its Finances a town utility's takings and costs, nothing red), the treasury gave it a line of its own and Set price showed the price box, and the lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and ${power.hovered.chips.length} grid chips, and hovering over grid ${power.spot.grid + 1} showed its dial (“${power.hovered.chips[0] ? power.hovered.chips[0].text : ''}”, using ${power.hovered.using.join(' of ')} kW, as gridReport says), and the Water overlay its dial in litres an hour; a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; two road stubs were ${pipes.spot.after - pipes.spot.before} more water networks until 3 pipes drafted with the mouse ($${Math.round(pipes.built.fall)}) joined them, drawn in build mode and on the Water overlay; before any water works an alert said “${transformer.before.water.alert}” and its Show me opened the Water overlay; the Power overlay’s dial read the last hour (${power.hovered.using ? power.hovered.using.join(' of ') : ''} kW), with its 24-hour chart (${power.hovered.chart} hours) and offer stack (${power.hovered.stack ? power.hovered.stack.blocks : 0} blocks); on Riverside ${riversideBadges.discs} status discs were drawn, ${claims.claimers} farms and logging camps drew their land, a click on ${claims.name}’s field opened its card (“${claims.card.landTile}”) and a road across it billed “${claims.bill.cuts[0]}”, and ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore the causes the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

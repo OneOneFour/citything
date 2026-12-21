@@ -14,13 +14,14 @@
 import {
   STARTING_TOWNS, SETTINGS, actions, advanceStreet, buildRoad, createTown, gridOfTile, gridReport, households, loadTown,
   reviewsLeftInRound, paintZone, roundFinished, runReviews, runRound, saveTown, streetDayOf, streetNow, streetOf,
-  flowHours, trucksToday, waterNetworkMap, zoneAt,
+  engineOf, flowHours, trucksToday, waterNetworkMap, zoneAt,
 } from '../engine/index.js';
 import { createSyntheticTown } from '../engine/synthetic-town.js';
 import { app, readColors } from './state.js';
 import { onSelect, selectNode } from './selection.js';
 import {
   anchorRect, cameraVersion, drawMap, drawnActivity, drawnChips, drawnClaims, drawnStatus, drawnCivic, drawnPeople, drawnPipes, drawnPylons, drawnTrucks, frameVillage,
+  drawnRoadMarks, drawnTrafficLanes,
   initMap, isFramed, panToNode, resetMapView, showPlace, shownPlace, tileClientPoint, updateMap, zoomBy,
 } from './map.js';
 import { drawGraph, graphAnchorRect, graphVersion, initGraph, resetGraph, spawnGraphGood, updateGraph } from './graph.js';
@@ -31,7 +32,9 @@ import {
 } from './controls.js';
 import { initRecipeBook, renderChart, renderLog, renderRecipes, renderTownPrices } from './panels.js';
 import { isSelectable } from './relations.js';
-import { currentBill, currentDraft, currentTool, draftItems, initBuildMode, redo, resetBuildMode, undo } from './build-mode.js';
+import {
+  chooseBuildOptions, currentBill, currentDraft, currentTool, draftItems, initBuildMode, redo, resetBuildMode, undo,
+} from './build-mode.js';
 import { renderZoneTool, zoneGhost } from './zone-tool.js';
 import { noteZonesPainted } from './zone-hatch.js';
 import { constructionSites } from './construction.js';
@@ -451,8 +454,8 @@ function frame(now) {
     }
     updateMap(seconds);
     drawMap();
-    // a selected person moves, so their card follows them
-    if (cameraVersion() !== loop.seenCamera || (app.selected && app.selected.kind === 'person')) {
+    // a selected person or truck moves, so their card follows them
+    if (cameraVersion() !== loop.seenCamera || (app.selected && (app.selected.kind === 'person' || app.selected.kind === 'truck'))) {
       loop.seenCamera = cameraVersion();
       positionCard();
     }
@@ -547,6 +550,9 @@ function start() {
   // (stage 3g: drawnClaims() counts the claimed tiles by business; draftItems(items) replaces the draft's items)
   // (stage 3i: drawnPipes() lists the pipes drawn in the last frame; gridReport(app.town) and waterNetworkMap(app.town)
   // are the engine's grids and water networks; flowHours() the street hours a flow covers; settings the config)
+  // (stage 5: engineOf(app.town) is the town's traffic engine; chooseBuildOptions({roadType, oneWayDir,
+  // junctionControl}) picks the road type and junction tools' choices; drawnRoadMarks() counts the one-way arrows, wide
+  // roads' medians and junction signs drawn, drawnTrafficLanes() the lanes the Traffic overlay drew)
   // (new games and saving: newGame(key) starts one at once; chooseOverlay(kind); cutOffBuildings(); saveTown and
   // loadTown; autosaveNow() and autosaveSettled() write the automatic save and wait for it; continued is the town
   // continued from it on page load)
@@ -556,7 +562,7 @@ function start() {
     currentBill, currentTool, undo, redo, draftItems, drawnClaims,
     tileClientPoint, zoneAt, paintZone: paintZoneFromConsole, buildRoad, constructionSites, newGame, chooseOverlay, cutOffBuildings, saveTown, loadTown, saveFileName, autosaveNow,
     autosaveSettled, continued, zoneGhost, showPlace, shownPlace, drawnChips, gridFiguresOf, drawnPipes, gridReport,
-    waterNetworkMap, flowHours, settings: SETTINGS,
+    waterNetworkMap, flowHours, settings: SETTINGS, engineOf, chooseBuildOptions, drawnRoadMarks, drawnTrafficLanes,
   };
   openFirstTown().then(function () {
     requestAnimationFrame(function (time) {

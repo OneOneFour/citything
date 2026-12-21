@@ -6,9 +6,10 @@
 // amber ones hold it back, and selling out is a green sign of opportunity.
 
 import {
-  CAUSES, buildings, causeText, causesOf, gridReport, householdCauses, mainCause, transformers,
+  CAUSES, buildings, causeText, causesOf, claimBox, gridReport, householdCauses, mainCause, transformers,
 } from '../engine/index.js';
 import { app } from './state.js';
+import { heldPlaceOf, vehicleCarrying } from './traffic-view.js';
 
 /** Each cause's icon, for the map's discs, the key and the cards. */
 export const CAUSE_ICONS = {
@@ -21,6 +22,7 @@ export const CAUSE_ICONS = {
   staffLimit: '🧑‍🔧',
   staffSlow: '🐢',
   staffLate: '🚶',
+  heldUp: '🚚',
   inputsShort: '📦',
   fewCustomers: '🪑',
   overcharging: '🏷️',
@@ -29,6 +31,10 @@ export const CAUSE_ICONS = {
   outOfWork: '💼',
   sellingOut: '📈',
 };
+
+// the causes whose line on a card has a Show me (stage 5): deliveries held up frames where the oldest held load's truck
+// is; staff late frames the business
+const SHOW_ME_CAUSES = ['heldUp', 'staffLate'];
 
 const status = {
   /** each building's causes, by id, as of the last refresh */
@@ -106,36 +112,83 @@ export function severityTone(severity) {
 }
 
 /**
- * A card's status pill: the main cause's icon and its sentence, in its colour, or "Running well" in green.
+ * A cause's Show me button, for the causes that have one (SHOW_ME_CAUSES), or ''.
  *
- * @param {Array<{cause: string, severity: string, numbers: object}>} causes - the building's or household's causes
+ * @param {{cause: string}} found - the cause
+ * @param {object} [building] - the building it is a cause of (no building: no button)
  * @returns {string} the HTML
  */
-export function statusPill(causes) {
+function showMeButton(found, building) {
+  if (!building || !SHOW_ME_CAUSES.includes(found.cause)) {
+    return '';
+  }
+  return ` <button class="small" data-cause-show="${found.cause}" data-building="${building.id}">Show me</button>`;
+}
+
+/**
+ * A card's status pill: the main cause's icon and its sentence, in its colour (with a Show me for the causes that have
+ * one), or "Running well" in green.
+ *
+ * @param {Array<{cause: string, severity: string, numbers: object}>} causes - the building's or household's causes
+ * @param {object} [building] - the building they are the causes of (for Show me)
+ * @returns {string} the HTML
+ */
+export function statusPill(causes, building) {
   const main = mainCause(causes);
   if (!main) {
     return '<p class="pill good"><span class="pi" aria-hidden="true">✓</span>Running well</p>';
   }
   const tone = severityTone(main.severity);
-  return `<p class="pill ${tone}"><span class="pi" aria-hidden="true">${CAUSE_ICONS[main.cause]}</span>${causeText(main)}</p>`;
+  return `<p class="pill ${tone}"><span class="pi" aria-hidden="true">${CAUSE_ICONS[main.cause]}</span>${causeText(main)}${showMeButton(main, building)}</p>`;
 }
 
 /**
- * A card's other causes after the main one (and selling out, as an opportunity), one short line each with its icon.
+ * A card's other causes after the main one (and selling out, as an opportunity), one short line each with its icon
+ * (and a Show me for the causes that have one).
  *
  * @param {Array<{cause: string, severity: string, numbers: object}>} causes - the building's or household's causes
+ * @param {object} [building] - the building they are the causes of (for Show me)
  * @returns {string} the HTML, or '' with none
  */
-export function otherCauses(causes) {
+export function otherCauses(causes, building) {
   const main = mainCause(causes);
   const rest = causes.filter(found => found !== main);
   if (!rest.length) {
     return '';
   }
   const items = rest.map(function (found) {
-    return `<li class="${severityTone(found.severity)}"><span aria-hidden="true">${CAUSE_ICONS[found.cause]}</span> ${causeText(found)}</li>`;
+    return `<li class="${severityTone(found.severity)}"><span aria-hidden="true">${CAUSE_ICONS[found.cause]}</span> ${causeText(found)}${showMeButton(found, building)}</li>`;
   });
   return `<ul class="causes">${items.join('')}</ul>`;
+}
+
+/**
+ * Where a cause's Show me frames the map: for deliveries held up, the oldest held load's truck (the junction it waits
+ * at or queues for, or the truck itself), or the business when that load is still waiting for a truck; for staff late
+ * and anything else, the business (a farm or logging camp with its land).
+ *
+ * @param {object} building - the business
+ * @param {string} cause - the cause's key
+ * @returns {{x: number, y: number, w: number, h: number}|null} the tiles to frame, or null
+ */
+export function causePlace(building, cause) {
+  if (!building || !building.lot) {
+    return null;
+  }
+  if (cause === 'heldUp') {
+    const found = causesNow(building).find(each => each.cause === 'heldUp');
+    const loadIds = (found && found.numbers.loadIds) || [];
+    if (loadIds.length) {
+      const vehicle = vehicleCarrying(loadIds[0]);
+      if (vehicle) {
+        return heldPlaceOf(vehicle);
+      }
+    }
+  }
+  if (building.kind === 'firm') {
+    return claimBox(building);
+  }
+  return building.lot;
 }
 
 /**

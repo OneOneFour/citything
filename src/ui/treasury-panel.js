@@ -1,14 +1,14 @@
 // treasury-panel.js: The treasury tool (stage 3): the town fund now; yesterday's money in and out a day by what for;
-// road upkeep a day; the property tax rate, with a control to change it; and, when spending beats income, a plain line
-// saying why the fund is falling. The figures come from the engine's treasury.js. The top bar's "Town fund" opens it.
+// road upkeep a day (stage 5: a row for each road type and each kind of junction control set); the property tax rate,
+// with a control to change it; and, when spending beats income, a plain line saying why the fund is falling. The figures come from the engine's treasury.js. The top bar's "Town fund" opens it.
 // Its "Power and water" section (stage 3c, engine grid.js) shows each power grid and water network in a line (stage 3d:
 // power stays within its grid; stage 3i: water within its network; grid-report.js), with a button to the overlays for
 // the full figures; the transformers' last hour, the pylons' and pipes' upkeep, and what would help; with a town water works
 // standing (stage 3d, engine town-water.js), the price of the town's water, with a control to change it.
 
 import {
-  SETTINGS, buildingValue, buildings, countPipes, countPylons, countRoadTiles, gridCapacity, gridReport, isTownOwned,
-  linesMaking, setTaxRate, setTownWaterPrice, setTownWaterPriceMode, taxRate, townFund, townWaterCharged,
+  SETTINGS, buildingValue, buildings, countPipes, countPylons, gridCapacity, gridReport, isTownOwned,
+  linesMaking, roadKindCounts, roadUpkeepPerDay, setTaxRate, setTownWaterPrice, setTownWaterPriceMode, taxRate, townFund, townWaterCharged,
   townWaterPrice, townWaterPriceMode, townWaterWorks, transformers, treasuryYesterday, whatHoldsTownBack,
 } from '../engine/index.js';
 import { app } from './state.js';
@@ -37,6 +37,8 @@ const CATEGORY_LABELS = {
   'road upkeep': 'Road upkeep',
   'road building': 'Building roads',
   'road removal': 'Taking up roads',
+  'road types': 'Changing road types',
+  'junction controls': 'Stop signs and lights',
   demolition: 'Demolition',
   'buying back': 'Buying back buildings',
   transformer: 'Building transformers',
@@ -524,6 +526,51 @@ function powerAndWaterHelp(transformerCount, report) {
   return '<p class="status" style="--tone:var(--good)">Every grid has enough power, and every water network enough water.</p>';
 }
 
+// each road type and junction control as the treasury lists them
+const ROAD_TYPE_LABELS = { street: 'Street', oneWay: 'One-way street', avenue: 'Avenue', highway: 'Highway' };
+const CONTROL_LABELS = { priority: 'Priority (yield signs)', allWayStop: 'All-way stop', signal: 'Lights' };
+
+/**
+ * The town's road upkeep (stage 5: by type, engine roadUpkeepPerDay): a row for each road type the town has (its tiles
+ * and their upkeep a day) and each junction control set (how many and their upkeep), then the total.
+ *
+ * @param {{tiles: Object<string, number>, controls: Object<string, number>}} roads - the counts (engine roadKindCounts)
+ * @param {number} upkeep - the total a day
+ * @returns {string} the HTML
+ */
+function roadUpkeepHtml(roads, upkeep) {
+  const prices = SETTINGS.treasury;
+  const rows = [];
+  for (const type of Object.keys(ROAD_TYPE_LABELS)) {
+    const count = roads.tiles[type] || 0;
+    if (!count) {
+      continue;
+    }
+    let perTile = prices.roadUpkeepPerTilePerDay;
+    if (type !== 'street') {
+      perTile = prices.roadTypes[type].upkeepPerTilePerDay;
+    }
+    let tilesWord = `${count} tiles`;
+    if (count === 1) {
+      tilesWord = '1 tile';
+    }
+    rows.push(`<tr data-road-type="${type}"><td>${ROAD_TYPE_LABELS[type]}, ${tilesWord} at ${priceText(perTile)}</td><td class="num">${dailyText(count * perTile)}</td></tr>`);
+  }
+  for (const control of Object.keys(CONTROL_LABELS)) {
+    const count = roads.controls[control] || 0;
+    if (!count) {
+      continue;
+    }
+    const each = prices.junctionControls[control].upkeepPerDay;
+    rows.push(`<tr data-junction-control="${control}"><td>${CONTROL_LABELS[control]}, ${count} at ${priceText(each)}</td><td class="num">${dailyText(count * each)}</td></tr>`);
+  }
+  if (!rows.length) {
+    return '<p class="facts">No roads yet: no road upkeep.</p>';
+  }
+  return '<h4>Road upkeep a day</h4><table class="bill" data-road-upkeep>' + rows.join('') +
+    `<tr class="tot"><td>Road upkeep, paid to the outside world</td><td class="num">${dailyText(upkeep)}</td></tr></table>`;
+}
+
 /**
  * Draws the treasury's numbers (when its flyout is open): the fund, yesterday's money in and out, road upkeep, power
  * and water, what the tax rate brings in, and why the fund is falling. The rate box is left alone while it is being typed in.
@@ -537,8 +584,8 @@ export function renderTreasuryPanel() {
   const town = app.town;
   const fund = townFund(town);
   const yesterday = treasuryYesterday(town);
-  const roadTiles = countRoadTiles(town.map);
-  const upkeepNow = roadTiles * SETTINGS.treasury.roadUpkeepPerTilePerDay;
+  const roads = roadKindCounts(town.map);
+  const upkeepNow = roadUpkeepPerDay(roads);
   let fundTone = '';
   if (fund.cash < 0) {
     fundTone = 'bad';
@@ -570,7 +617,7 @@ export function renderTreasuryPanel() {
   }
   html += `<tr class="tot"><td>Net</td><td class="num">${dailyText(yesterday.incomeTotal - yesterday.spendingTotal)}</td></tr>`;
   html += '</table>';
-  html += `<p class="facts">${roadTiles} road tiles at ${priceText(SETTINGS.treasury.roadUpkeepPerTilePerDay)} a tile a day: road upkeep <b>${dailyText(upkeepNow)} a day</b>, paid to the outside world.</p>`;
+  html += roadUpkeepHtml(roads, upkeepNow);
   html += powerAndWaterHtml();
   setHtml(element('#treasury-numbers'), html);
   renderTownWaterControl();

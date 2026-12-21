@@ -27,8 +27,8 @@
 // round each claim (in the selection colour when its business is selected). Clicking claimed land selects its business.
 
 import {
-  CAUSES, TILES, ZONE_NAMES, buildingAt, buildings, claimAt, households, mainCause, minuteOfDay, qualityIndex,
-  residentOf, tileAt, transformers, trucksAt,
+  CAUSES, TILES, TRAFFIC, ZONE_NAMES, buildingAt, buildings, claimAt, engineOf, households, mainCause, minuteOfDay,
+  qualityIndex, residentOf, tileAt, transformers, trucksAt,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { EDGE_COLOR, edges, isVisible } from './relations.js';
@@ -38,12 +38,14 @@ import { selectNode } from './selection.js';
 import { doingText, placeName, positionOfPerson, positionsNow } from './street-view.js';
 import {
   clickOverlayTile, currentOverlay, hoverOverlayTile, overlayGridChips, overlayGridGood, overlayGridShown, overlayHoverText,
-  overlayMark, overlayShowsZones, unmeasuredAlpha,
+  overlayMark, overlayShowsZones, overlayTrafficLanes, unmeasuredAlpha,
 } from './overlays.js';
 import { gridBoxes, gridColorToken, gridTilesOf } from './grid-report.js';
 import { unusableFlags } from './zone-hatch.js';
 import { builtShare, constructionProgress, noteBuildings } from './construction.js';
 import { CAUSE_ICONS, causesNow, severityTone } from './status-view.js';
+import { truckNode, vehicleById, vehicleTile } from './traffic-view.js';
+import { addOneWayArrow, drawJunctionSign, roadMarks } from './road-marks.js';
 
 // pixels per tile: the camera's zoom range
 const MIN_SCALE = 3;
@@ -73,6 +75,11 @@ const ACTIVITY_BAR_GAP = 2;
 const ACTIVITY_GOOD_FROM = 0.5;
 // an overlay's number is drawn on a building once its block is at least this many pixels across
 const OVERLAY_LABEL_FROM_PIXELS = 22;
+// the roads' centre lines are drawn from this zoom (pixels per tile); one-way arrows and wide roads' medians from the
+// next; junction signs (stop signs, lights) from the last
+const ROAD_LINES_FROM_SCALE = 16;
+const ROAD_ARROWS_FROM_SCALE = 9;
+const JUNCTION_SIGNS_FROM_SCALE = 6;
 // pylons are drawn as a small tower from this zoom (pixels per tile), and as a dot below it
 const PYLON_TOWER_FROM_SCALE = 7;
 // how strongly a power grid's land is tinted, and the grid the key shows: with the pylon tools, and (fainter) with the
@@ -474,7 +481,7 @@ function onPointerMove(event) {
       hoverOverlayTile(view.hoverTile);
     }
     let cursor = restingCursor();
-    if (cursor !== 'crosshair' && !view.spaceHeld && (view.hover || view.hoverPerson)) {
+    if (cursor !== 'crosshair' && !view.spaceHeld && (view.hover || view.hoverPerson || truckAtScreen(point.x, point.y))) {
       cursor = 'pointer';
     }
     view.canvas.style.cursor = cursor;
@@ -533,9 +540,15 @@ function onPointerUp(event) {
   const wasClick = drag && !drag.moved && view.pointers.size === 1 && !toolTakesPresses() && !view.spaceHeld;
   endPointer(event);
   if (wasClick) {
+    // a walker opens their card, and so does someone driving (their car is drawn as them)
     const walker = personAtScreen(point.x, point.y);
     if (walker) {
       selectNode(walker.person, { from: 'map' });
+      return;
+    }
+    const truck = truckAtScreen(point.x, point.y);
+    if (truck) {
+      selectNode(truckNode(truck.vehicleId), { from: 'map' });
       return;
     }
     const node = nodeAtScreen(point.x, point.y);
@@ -662,6 +675,15 @@ export function lotOf(node) {
   if (node.kind === 'world') {
     const outside = town.map.outside;
     return { x: outside.x, y: outside.y, w: 1, h: 1 };
+  }
+  if (node.kind === 'truck') {
+    // a truck on the road, around where it is now (none once it has arrived)
+    const vehicle = vehicleById(node.vehicleId);
+    if (!vehicle) {
+      return null;
+    }
+    const at = vehicleTile(vehicle);
+    return { x: at.x - 0.5, y: at.y - 0.5, w: 1, h: 1 };
   }
   return node.lot || null;
 }
@@ -970,6 +992,7 @@ export function drawMap() {
   drawTerrain(range);
   drawTileGrid(range);
   drawRoadLines(range);
+  drawTrafficLanes(range);
   let scene = null;
   if (mapTool) {
     scene = mapTool.scene();
@@ -1268,7 +1291,16 @@ function drawTrucks() {
     }
     context.fill();
     context.stroke();
-    view.drawnTrucks.push({ truck: truck.truck, loaded: truck.loaded, x, y, radius: size * 1.1 });
+    view.drawnTrucks.push({ truck: truck.truck, loaded: truck.loaded, vehicleId: truck.vehicleId, x, y, radius: size * 1.1 });
+    if (app.selected && app.selected.kind === 'truck' && app.selected.vehicleId === truck.vehicleId) {
+      context.save();
+      context.strokeStyle = colors['map-select'];
+      context.lineWidth = 2.5;
+      context.beginPath();
+      context.arc(x, y, size * 1.6 + 3, 0, Math.PI * 2);
+      context.stroke();
+      context.restore();
+    }
   }
   if (view.hoverPoint) {
     for (const drawn of view.drawnTrucks) {
@@ -1300,6 +1332,26 @@ function personAtScreen(pointX, pointY) {
 }
 
 /**
+ * The truck drawn nearest a point on the screen, if one is close enough to point at.
+ *
+ * @param {number} pointX - in CSS pixels from the canvas's left
+ * @param {number} pointY - in CSS pixels from the canvas's top
+ * @returns {{truck: object, vehicleId: number, x: number, y: number, radius: number}|null} the truck, or null
+ */
+function truckAtScreen(pointX, pointY) {
+  let nearest = null;
+  let nearestDistance = Infinity;
+  for (const drawn of view.drawnTrucks) {
+    const distance = Math.hypot(drawn.x - pointX, drawn.y - pointY);
+    if (distance <= drawn.radius + 4 && distance < nearestDistance) {
+      nearest = drawn;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
+/**
  * The walkers drawn in the last frame and where on the screen, in client pixels (for the smoke test and the browser
  * console).
  *
@@ -1316,12 +1368,12 @@ export function drawnPeople() {
  * The trucks drawn in the last frame and where on the screen, in client pixels (for the smoke test and the browser
  * console).
  *
- * @returns {Array<{id: string, loaded: boolean, x: number, y: number}>} one entry per truck
+ * @returns {Array<{id: string, vehicleId: number, loaded: boolean, x: number, y: number}>} one entry per truck
  */
 export function drawnTrucks() {
   const box = view.canvas.getBoundingClientRect();
   return view.drawnTrucks.map(function (drawn) {
-    return { id: drawn.truck.id, loaded: drawn.loaded, x: box.left + drawn.x, y: box.top + drawn.y };
+    return { id: drawn.truck.id, vehicleId: drawn.vehicleId, loaded: drawn.loaded, x: box.left + drawn.x, y: box.top + drawn.y };
   });
 }
 
@@ -1501,41 +1553,173 @@ function drawTileGrid(range) {
 }
 
 /**
- * Draws a dashed centre line along the roads when zoomed in: from each road tile's centre to its road neighbours'.
+ * Draws the roads' marks (road-marks.js): when zoomed in, a dashed centre line along streets and a solid median down
+ * the middle of each avenue (a double one for a highway), each drawn as one wide road across its two tiles; an arrow
+ * on each one-way tile; and, from further out, a small sign at each junction with a control set.
  *
  * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
  * @returns {void}
  */
 function drawRoadLines(range) {
   const scale = view.camera.scale;
-  if (scale < 16) {
-    return;
-  }
   const town = app.town;
   const context = view.context;
-  context.strokeStyle = app.colors['map-road-line'];
-  context.lineWidth = Math.max(1, scale * 0.06);
-  context.setLineDash([scale * 0.28, scale * 0.22]);
-  context.beginPath();
-  for (let y = range.top; y <= range.bottom; y++) {
-    for (let x = range.left; x <= range.right; x++) {
-      if (tileAt(town, x, y) !== 'road') {
-        continue;
+  const colors = app.colors;
+  view.drawnRoadMarks = { arrows: 0, wide: 0, signs: 0 };
+  if (scale >= ROAD_ARROWS_FROM_SCALE) {
+    const marks = roadMarks(town, range);
+    view.drawnRoadMarks.arrows = marks.arrows.length;
+    view.drawnRoadMarks.wide = marks.avenue.length + marks.highway.length;
+    context.strokeStyle = colors['map-road-line'];
+    if (scale >= ROAD_LINES_FROM_SCALE) {
+      context.lineWidth = Math.max(1, scale * 0.06);
+      context.setLineDash([scale * 0.28, scale * 0.22]);
+      context.beginPath();
+      for (const line of marks.dashed) {
+        context.moveTo(screenX(line[0]), screenY(line[1]));
+        context.lineTo(screenX(line[2]), screenY(line[3]));
       }
-      const centreX = screenX(x + 0.5);
-      const centreY = screenY(y + 0.5);
-      if (tileAt(town, x + 1, y) === 'road') {
-        context.moveTo(centreX, centreY);
-        context.lineTo(centreX + scale, centreY);
+      context.stroke();
+      context.setLineDash([]);
+    }
+    // an avenue's median: one solid line; a highway's: two, a little apart
+    context.lineWidth = Math.max(1, scale * 0.07);
+    context.beginPath();
+    for (const line of marks.avenue) {
+      context.moveTo(screenX(line[0]), screenY(line[1]));
+      context.lineTo(screenX(line[2]), screenY(line[3]));
+    }
+    const apart = 0.08;
+    for (const line of marks.highway) {
+      // two lines either side of the seam: above and below it on a road running across, left and right of it on one
+      // running down
+      let acrossX = apart;
+      let acrossY = 0;
+      if (line[1] === line[3]) {
+        acrossX = 0;
+        acrossY = apart;
       }
-      if (tileAt(town, x, y + 1) === 'road') {
-        context.moveTo(centreX, centreY);
-        context.lineTo(centreX, centreY + scale);
+      context.moveTo(screenX(line[0] - acrossX), screenY(line[1] - acrossY));
+      context.lineTo(screenX(line[2] - acrossX), screenY(line[3] - acrossY));
+      context.moveTo(screenX(line[0] + acrossX), screenY(line[1] + acrossY));
+      context.lineTo(screenX(line[2] + acrossX), screenY(line[3] + acrossY));
+    }
+    context.stroke();
+    // one-way arrows
+    context.lineWidth = Math.max(1.2, scale * 0.07);
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+    context.beginPath();
+    for (const arrow of marks.arrows) {
+      addOneWayArrow(context, screenX(arrow.x), screenY(arrow.y), arrow.dir, scale * 0.5);
+    }
+    context.stroke();
+    context.lineCap = 'butt';
+  }
+  drawJunctionSigns(range, town.map.junctionControls || {});
+}
+
+/**
+ * With the Traffic overlay (stage 5), draws each lane driven over the stretch it shows in its band's colour (overlays.js
+ * overlayTrafficLanes): the town's engine lanes, on the side of the road they run, a little wider for the slower
+ * bands. Remembers how many lanes it drew (for the smoke test).
+ *
+ * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
+ * @returns {void}
+ */
+function drawTrafficLanes(range) {
+  view.drawnTrafficLanes = 0;
+  const shown = overlayTrafficLanes();
+  if (!shown || !shown.laneBands.size) {
+    return;
+  }
+  const context = view.context;
+  const scale = view.camera.scale;
+  const tile = TRAFFIC.tileMetres;
+  const network = engineOf(app.town).network;
+  const byBand = shown.bands.map(() => []);
+  for (const [laneId, bandIndex] of shown.laneBands) {
+    const lane = network.lanes.get(laneId);
+    if (!lane) {
+      continue;
+    }
+    const first = lane.points[0];
+    const last = lane.points[lane.points.length - 1];
+    const left = Math.min(first.x, last.x) / tile;
+    const right = Math.max(first.x, last.x) / tile;
+    const top = Math.min(first.y, last.y) / tile;
+    const bottom = Math.max(first.y, last.y) / tile;
+    if (right < range.left - 1 || left > range.right + 1 || bottom < range.top - 1 || top > range.bottom + 1) {
+      continue;
+    }
+    byBand[bandIndex].push(lane);
+  }
+  context.save();
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  byBand.forEach(function (lanes, bandIndex) {
+    if (!lanes.length) {
+      return;
+    }
+    context.strokeStyle = app.colors[shown.bands[bandIndex].token];
+    context.lineWidth = Math.max(1.5, scale * (0.14 + bandIndex * 0.03));
+    context.beginPath();
+    for (const lane of lanes) {
+      context.moveTo(screenX(lane.points[0].x / tile), screenY(lane.points[0].y / tile));
+      for (let index = 1; index < lane.points.length; index++) {
+        context.lineTo(screenX(lane.points[index].x / tile), screenY(lane.points[index].y / tile));
       }
     }
+    context.stroke();
+    view.drawnTrafficLanes += lanes.length;
+  });
+  context.restore();
+}
+
+/**
+ * How many lanes the Traffic overlay drew in the last frame (for the smoke test).
+ *
+ * @returns {number} the lanes
+ */
+export function drawnTrafficLanes() {
+  return view.drawnTrafficLanes || 0;
+}
+
+/**
+ * Draws a small sign at each junction in view with a control set (road-marks.js drawJunctionSign), at its tile's
+ * top-right corner, from a middling zoom.
+ *
+ * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
+ * @param {Object<string, string>} controls - each junction tile's control, by "x,y"
+ * @returns {void}
+ */
+function drawJunctionSigns(range, controls) {
+  const scale = view.camera.scale;
+  if (scale < JUNCTION_SIGNS_FROM_SCALE) {
+    return;
   }
-  context.stroke();
-  context.setLineDash([]);
+  const size = Math.max(10, Math.min(16, scale * 0.42));
+  for (const key in controls) {
+    const [x, y] = key.split(',').map(Number);
+    if (x < range.left - 1 || x > range.right + 1 || y < range.top - 1 || y > range.bottom + 1) {
+      continue;
+    }
+    if (tileAt(app.town, x, y) !== 'road') {
+      continue;
+    }
+    drawJunctionSign(view.context, controls[key], screenX(x + 1) - size * 0.2, screenY(y) + size * 0.2, size, app.colors);
+    view.drawnRoadMarks.signs++;
+  }
+}
+
+/**
+ * The road marks drawn in the last frame (for the smoke test): how many one-way arrows, wide-road median pieces and
+ * junction signs.
+ *
+ * @returns {{arrows: number, wide: number, signs: number}} the counts
+ */
+export function drawnRoadMarks() {
+  return Object.assign({}, view.drawnRoadMarks || { arrows: 0, wide: 0, signs: 0 });
 }
 
 /**
@@ -2319,7 +2503,7 @@ export function drawnClaims() {
  */
 function selectedConnections() {
   const selected = app.selected;
-  if (!selected || selected.kind === 'person') {
+  if (!selected || selected.kind === 'person' || selected.kind === 'truck') {
     return null;
   }
   const fromLot = lotOf(selected);
@@ -3085,6 +3269,12 @@ function drawToolScene(scene) {
   for (const road of scene.roads || []) {
     drawRoadGhost(road);
   }
+  for (const roadType of scene.roadTypes || []) {
+    drawRoadTypeGhost(roadType);
+  }
+  for (const control of scene.controls || []) {
+    drawControlGhost(control);
+  }
   for (const pylon of scene.pylons || []) {
     drawPylonGhost(pylon);
   }
@@ -3159,6 +3349,114 @@ function drawRoadGhost(road) {
     context.stroke();
   }
   context.restore();
+}
+
+/**
+ * One drafted road type (stage 5): a dashed outline in the selection colour round its tile, or round both tiles of an
+ * avenue or highway with its median down the middle; a one-way street's arrow; red and crossed out if it can't be done;
+ * fainter while it is still being dragged out.
+ *
+ * @param {{x: number, y: number, type: string, dir: (string|null), axis: (string|null), problem: (string|null),
+ *   pending: boolean}} ghost - the item
+ * @returns {void}
+ */
+function drawRoadTypeGhost(ghost) {
+  const context = view.context;
+  const colors = app.colors;
+  const scale = view.camera.scale;
+  let width = 1;
+  let height = 1;
+  if (ghost.axis === 'x') {
+    height = 2;
+  } else if (ghost.axis === 'y') {
+    width = 2;
+  }
+  const left = screenX(ghost.x);
+  const top = screenY(ghost.y);
+  let edge = colors['map-select'];
+  if (ghost.problem) {
+    edge = colors.bad;
+  }
+  let alpha = 1;
+  if (ghost.pending) {
+    alpha = 0.7;
+  }
+  context.save();
+  context.fillStyle = edge;
+  context.globalAlpha = alpha * 0.22;
+  context.fillRect(left, top, width * scale, height * scale);
+  context.globalAlpha = alpha;
+  const inset = Math.max(1, scale * 0.06);
+  context.strokeStyle = edge;
+  context.lineWidth = Math.max(1.2, Math.min(2.5, scale * 0.08));
+  context.setLineDash([Math.max(2, scale * 0.18), Math.max(2, scale * 0.12)]);
+  context.strokeRect(left + inset, top + inset, width * scale - inset * 2, height * scale - inset * 2);
+  context.setLineDash([]);
+  context.lineCap = 'round';
+  context.beginPath();
+  if (ghost.axis === 'x') {
+    context.moveTo(left + scale * 0.15, top + scale);
+    context.lineTo(left + scale * 0.85, top + scale);
+  } else if (ghost.axis === 'y') {
+    context.moveTo(left + scale, top + scale * 0.15);
+    context.lineTo(left + scale, top + scale * 0.85);
+  } else if (ghost.dir) {
+    addOneWayArrow(context, left + scale / 2, top + scale / 2, ghost.dir, scale * 0.55);
+  }
+  context.stroke();
+  if (ghost.problem) {
+    const pad = scale * 0.28;
+    context.beginPath();
+    context.moveTo(left + pad, top + pad);
+    context.lineTo(left + scale - pad, top + scale - pad);
+    context.moveTo(left + scale - pad, top + pad);
+    context.lineTo(left + pad, top + scale - pad);
+    context.stroke();
+  }
+  context.restore();
+}
+
+/**
+ * One drafted junction control (stage 5): its sign at the junction tile's corner, with a dashed ring round the tile in
+ * the selection colour (red and crossed out if it can't go there).
+ *
+ * @param {{x: number, y: number, control: string, problem: (string|null)}} ghost - the item
+ * @returns {void}
+ */
+function drawControlGhost(ghost) {
+  const context = view.context;
+  const colors = app.colors;
+  const scale = view.camera.scale;
+  const centreX = screenX(ghost.x + 0.5);
+  const centreY = screenY(ghost.y + 0.5);
+  let edge = colors['map-select'];
+  if (ghost.problem) {
+    edge = colors.bad;
+  }
+  context.save();
+  context.strokeStyle = edge;
+  context.lineWidth = Math.max(1.2, Math.min(2.5, scale * 0.08));
+  context.setLineDash([Math.max(2, scale * 0.18), Math.max(2, scale * 0.12)]);
+  context.beginPath();
+  context.arc(centreX, centreY, scale * 0.75, 0, Math.PI * 2);
+  context.stroke();
+  context.setLineDash([]);
+  context.restore();
+  const size = Math.max(9, Math.min(18, scale * 0.5));
+  drawJunctionSign(context, ghost.control, screenX(ghost.x + 1) - size * 0.2, screenY(ghost.y) + size * 0.2, size, colors);
+  if (ghost.problem) {
+    context.save();
+    context.strokeStyle = colors.bad;
+    context.lineWidth = 2;
+    const pad = scale * 0.3;
+    context.beginPath();
+    context.moveTo(centreX - pad, centreY - pad);
+    context.lineTo(centreX + pad, centreY + pad);
+    context.moveTo(centreX + pad, centreY - pad);
+    context.lineTo(centreX - pad, centreY + pad);
+    context.stroke();
+    context.restore();
+  }
 }
 
 /**
