@@ -27,6 +27,7 @@
 import { SETTINGS, TRAFFIC, WORLD } from '../core/config.js';
 import { people } from '../core/queries.js';
 import { driveChance, firstDrivePreference } from '../core/modes.js';
+import { hashText } from '../core/util.js';
 import { isRoadOut, placeTile, travelMinutes } from '../world/roadgraph.js';
 import { buildFromTiles, drivePlacesAtTile, walkPlaceAtTile } from './builder-tiles.js';
 import { arrivalStop, planRestOfDay, planStreetDay, streetDraw } from './demand.js';
@@ -226,7 +227,10 @@ function launch(town, record, minute) {
   state.trips[id] = record;
   const from = placesOf(town, engine, record.from);
   const to = placesOf(town, engine, record.to);
-  const departAt = minute * secondsPerStreetMinute();
+  // each leg sets off at its own step within the minute (from a hash of its id), so a crowd leaving at closing time
+  // starts over the minute's steps, not all in its first
+  const step = hashText(id) % stepsPerMinute();
+  const departAt = (minute + step / stepsPerMinute()) * secondsPerStreetMinute();
   if (record.mode === 'drive') {
     addTrip(engine, {
       id, mode: 'drive', from: driveEnd(from.driveFrom), to: driveEnd(to.driveTo), departAt,

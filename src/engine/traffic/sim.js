@@ -150,9 +150,8 @@ function stepOnce(traffic, seconds) {
  */
 function buildSnapshot(traffic) {
   const occupancy = traffic.occupancy;
-  for (const list of occupancy.values()) {
-    list.length = 0;
-  }
+  // emptied whole: it holds only lanes with vehicles on them (a town has thousands of lanes, most of them empty)
+  occupancy.clear();
   for (const vehicle of traffic.vehicles) {
     addToSnapshot(traffic, vehicle);
   }
@@ -354,7 +353,16 @@ function startDrive(traffic, trip) {
     return true;
   }
   const params = traffic.config.vehicles[trip.vehicleType];
-  const best = findBestRoute(network, starts, ends, { cache: traffic.routeCache });
+  // a trip waiting for room to pull out keeps the route it found (until the network changes), rather than finding it
+  // again every step
+  let best = null;
+  if (trip.best && trip.bestVersion === network.version) {
+    best = trip.best;
+  } else {
+    best = findBestRoute(network, starts, ends, { cache: traffic.routeCache });
+    trip.best = best;
+    trip.bestVersion = network.version;
+  }
   if (!best) {
     finishTrip(traffic, trip, false, 'no way there by road');
     return true;

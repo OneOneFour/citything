@@ -224,29 +224,111 @@ export function routeCost(network, route) {
 
 /**
  * The cheapest route between any of some starting places and any of some ending places (a terminal offers each of its
- * lanes), as findRoute finds them; ties go to the first listed.
+ * lanes; a building's door every lane of its road), in one search from all the starts at once: the cost of a route is
+ * its lanes after the first, as findRoute counts it. Without a fullness snapshot it is kept in the cache, by the two
+ * sets of places. Ties go to the start and end listed first.
  *
  * @param {object} network - the network
  * @param {Array<{lane: string, distance: number}>} starts - where it may start
  * @param {Array<{lane: string, distance: number}>} ends - where it may end
- * @param {object} [options] - as findRoute
+ * @param {object} [options] - fullness: a snapshot, lane id → 0 to 1; cache: a Map to keep routes in
  * @returns {{route: Array<string>, start: object, end: object}|null} the route and the places it uses, or null
  */
 export function findBestRoute(network, starts, ends, options) {
-  let best = null;
-  let bestCost = Infinity;
+  const settings = options || {};
+  const fullness = settings.fullness || null;
+  let key = null;
+  if (!fullness && settings.cache) {
+    key = network.version + '|' + starts.map(place => place.lane + '@' + place.distance).join(',') + '>' +
+      ends.map(place => place.lane + '@' + place.distance).join(',');
+    if (settings.cache.has(key)) {
+      return settings.cache.get(key);
+    }
+  }
+  const found = searchBest(network, starts, ends, fullness);
+  if (key !== null) {
+    settings.cache.set(key, found);
+  }
+  return found;
+}
+
+/**
+ * The search behind findBestRoute: a start and an end on the same lane with the end ahead is a route of that one lane
+ * (cost 0); otherwise the cheapest way from any start lane onto any end lane.
+ *
+ * @param {object} network - the network
+ * @param {Array<{lane: string, distance: number}>} starts - where it may start
+ * @param {Array<{lane: string, distance: number}>} ends - where it may end
+ * @param {Object<string, number>|null} fullness - a snapshot, or null
+ * @returns {{route: Array<string>, start: object, end: object}|null} the route, or null
+ */
+function searchBest(network, starts, ends, fullness) {
   for (const start of starts) {
     for (const end of ends) {
-      const route = findRoute(network, start.lane, start.distance, end.lane, end.distance, options);
-      if (!route) {
-        continue;
-      }
-      const cost = routeCost(network, route);
-      if (cost < bestCost - 1e-9) {
-        bestCost = cost;
-        best = { route, start, end };
+      if (start.lane === end.lane && end.distance >= start.distance) {
+        return { route: [start.lane], start, end };
       }
     }
   }
-  return best;
+  const endsByLane = new Map();
+  for (const end of ends) {
+    if (!endsByLane.has(end.lane)) {
+      endsByLane.set(end.lane, end);
+    }
+  }
+  const best = new Map();
+  const previous = new Map();
+  const startOf = new Map();
+  const heap = makeHeap();
+  for (const start of starts) {
+    if (!network.lanes.has(start.lane) || best.has(start.lane)) continue;
+    best.set(start.lane, 0);
+    startOf.set(start.lane, start);
+    heap.push(0, start.lane);
+  }
+  let bestToEnd = Infinity;
+  let endLane = null;
+  let beforeEnd = null;
+  while (heap.size()) {
+    const [cost, laneId] = heap.pop();
+    if (cost >= bestToEnd) {
+      break;
+    }
+    if (cost > best.get(laneId)) {
+      continue;
+    }
+    const lane = network.lanes.get(laneId);
+    for (const nextId of nextLanes(network, lane)) {
+      const nextCost = cost + laneCost(network, network.lanes.get(nextId), fullness);
+      if (endsByLane.has(nextId) && nextCost < bestToEnd) {
+        bestToEnd = nextCost;
+        endLane = nextId;
+        beforeEnd = laneId;
+      }
+      const known = best.get(nextId);
+      if (known === undefined || nextCost < known) {
+        best.set(nextId, nextCost);
+        previous.set(nextId, laneId);
+        heap.push(nextCost, nextId);
+      }
+    }
+  }
+  if (endLane === null) {
+    return null;
+  }
+  const route = [endLane];
+  let at = beforeEnd;
+  for (;;) {
+    route.push(at);
+    if (startOf.has(at) && !previous.has(at)) {
+      break;
+    }
+    const before = previous.get(at);
+    if (before === undefined) {
+      break;
+    }
+    at = before;
+  }
+  route.reverse();
+  return { route, start: startOf.get(route[0]), end: endsByLane.get(endLane) };
 }

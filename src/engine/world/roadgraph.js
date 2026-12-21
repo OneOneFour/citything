@@ -3,8 +3,8 @@
 // with the roads, not with the map, and the traffic network of stage 4 is built from it, so the tiles are read in one
 // place.
 //
-// A JUNCTION is a road tile with three or four road neighbours, a dead end (one neighbour, or none), or a road tile on
-// the edge of the map (where a road leaves the town's land). A LINK is the run of road tiles between two junctions,
+// A JUNCTION is a road tile with three or four road neighbours, a dead end (one neighbour, or none: a road leaving the
+// town's land ends at the map's edge, so its last tile is one), or where one kind of road meets another (stage 5). A LINK is the run of road tiles between two junctions,
 // both ends included; its length is its number of steps (tiles − 1). A ring of road with no junction on it gets one at
 // its first tile in reading order, so every road tile is a junction or on a link. Junctions and links are named from
 // their tiles' x and y, never from an index into the map's arrays, so they keep their names when land is added.
@@ -146,7 +146,7 @@ export function roadSteps(map, x, y) {
 }
 
 /**
- * Whether a road tile is a junction by its shape: not exactly two road neighbours, or on the edge of the map.
+ * Whether a road tile is a junction by its shape: not exactly two road neighbours, or where kinds of road meet.
  *
  * @param {TownMap} map - the town's map
  * @param {number} x - the tile's column
@@ -157,9 +157,10 @@ function isJunctionShape(map, x, y) {
   if (!isGraphRoad(map, x, y)) {
     return false;
   }
-  const onEdge = x === 0 || y === 0 || x === map.width - 1 || y === map.height - 1;
+  // (a road leaving the map at an edge tile has one road neighbour, so it is a junction by this rule; a road running
+  // along the edge is an ordinary road: stage 5, its tiny links between junctions on every tile gridlocked traffic)
   const steps = roadSteps(map, x, y);
-  if (onEdge || steps.length !== 2) {
+  if (steps.length !== 2) {
     return true;
   }
   // where one kind of road meets another (a street becoming an avenue), the plainer road's tile is a junction (street,
