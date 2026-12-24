@@ -88,6 +88,7 @@ Headless runs on the same made-up layout as the review (land, roads and money fr
 ### Left undone, or found along the way
 
 1. **Money now stops a real town, not trade.** The scripted village (`tests/bot.js`, a $20,000 fund and the default tax) reaches 43 people and stalls: tax of about $130 a day against $113 of road upkeep. At 0.3% tax instead of 0.1% it has $16,600 on day 80 and 54 people, and what stops it is unzoned land. The lever works but nothing on the page points to it. Options: say so on stage 5c's Budget page (planned); a higher starting rate; cheaper road upkeep.
+   - **Changed later the same day (owner):** the starting fund is $50,000, not $20,000. Corrected too: money was not the main limit. The scripted village on seeds 5, 6 and 7 has 39, 36 and 39 people on day 80 with $20,000, and 32, 41 and 43 with $50,000. No step waits for money any more, and it is left with about $27,000; what holds it is jobs and free industrial land, because the script zones no more.
 2. **Oil plants still open and close** (5 of 8 to 10 opened in a 100-day run): imports at $0.60 a kWh are cheaper, so they sell only at the evening peak.
 3. **The Treasury panel sets only the water price.** The town's power price is set on a town plant's card until stage 5c's Budget page.
 4. **An avenue along the whole road out costs about $32,000** (64 tiles, two wide). Nobody needs one yet.

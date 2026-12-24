@@ -22,6 +22,9 @@ const MILESTONE_DAYS = 2;
 // tax
 const BUDGET_DAYS = 60;
 
+// the fund the two "goes broke" checks start with: small enough to run out within the days played
+const SMALL_FUND = 20000;
+
 let failures = 0;
 // the largest money-check error seen in any round of any run
 let worstMoneyError = 0;
@@ -46,7 +49,7 @@ function check(condition, message) {
 // road out, homes either side of the cross street, shops along the main street, workshops by the road out, farmland on
 // the clear land west of the main street, and a track south from the road out into the south-east woods, zoned
 // agricultural for a logging camp, with pylons along the road out and the track (stage 3d: power flows across
-// developed land and along pylons). About $7,400 of the $20,000 fund, and $33 a day of upkeep. Then, as the town grows
+// developed land and along pylons). About $7,400 of the fund, and $33 a day of upkeep. Then, as the town grows
 // and the fund allows: a second cross street with more homes and shops (day 5), a loop north with more homes (day
 // 12), a farm lane south with more farmland and the track on into the woods (day 20), a second transformer (day 25),
 // and more homes to the north-west (day 35). A step the fund can't pay for yet waits, as a player would.
@@ -161,12 +164,17 @@ function pylonItems(town, segment) {
  *
  * @param {Array<object>} script - the steps
  * @param {object} [options] - taxRate: a tax rate a day set at the start (the default rate if not given);
+ *   fund: what the town fund starts with (the settings' startingFund if not given);
  *   ignoreBudget: true to build each step as soon as the fund can pay, whatever the upkeep
  * @returns {{town: Town, days: Array<object>, refused: Array<string>, built: Array<string>, waiting: Array<object>}} the
  *   town, each day's figures, why a step had to wait, when a step that waited was built, and steps never built
  */
 function play(script, options) {
+  const settings = C.SETTINGS.treasury;
+  const usualFund = settings.startingFund;
+  if (options && options.fund !== undefined) settings.startingFund = options.fund;
   const town = C.createTown(SEED, 'empty');
+  settings.startingFund = usualFund;
   if (options && options.taxRate !== undefined) C.setTaxRate(town, options.taxRate);
   const milestones = {};
   const days = [];
@@ -411,13 +419,13 @@ check(nobodyLast.households === 0 && nobodyLast.businesses === 0, 'with no playe
 
 // 2. the same village with no tax
 // (a player who builds the whole script as soon as the fund pays, whatever the upkeep)
-const untaxed = play(VILLAGE, { taxRate: 0, ignoreBudget: true });
+const untaxed = play(VILLAGE, { taxRate: 0, ignoreBudget: true, fund: SMALL_FUND });
 const belowZero = untaxed.days.find(each => each.fund < 0);
 console.log(`The village with a zero tax rate: ${belowZero ? 'the fund went below zero on day ' + belowZero.day : 'the fund never went below zero'}; ${figuresText(untaxed.days[untaxed.days.length - 1])}`);
 check(Boolean(belowZero), 'with roads and zones but a zero tax rate, the fund runs out');
 
 // 3. overbuilding road
-const over = play(OVERBUILD);
+const over = play(OVERBUILD, { fund: SMALL_FUND });
 const broke = over.days.find(each => each.fund < 0);
 console.log(`Overbuilding road: ${broke ? 'the fund went below zero on day ' + broke.day : 'the fund never went below zero'}; ${figuresText(over.days[over.days.length - 1])}`);
 check(Boolean(broke), 'building far more road than the tax pays for runs the fund below zero');

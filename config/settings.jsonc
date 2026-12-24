@@ -56,7 +56,7 @@
   // in the town's review; all paid to the outside world. DEMOLISHING a building costs its value, paid to its owner.
   // While the fund is below zero no draft can be committed; upkeep and tax carry on.
   "treasury": {
-    "startingFund": 20000,
+    "startingFund": 50000,
     "taxRatePerDay": 0.001,
     "roadBuildPerTile": 100,
     "roadRemovePerTile": 0,
