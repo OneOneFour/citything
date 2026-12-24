@@ -11,7 +11,7 @@ import { hasRoomFor } from './needs.js';
 import { drawHouseholdMakeup, newHousehold } from '../town.js';
 import {
   OPTIONS_LOOKED_AT, businesses, decide, freeHomes, hasWork, householdOf, isOpen, isOwner, log, membersOf, occupants, placeName, rentals,
-  residences, sampleOf, staffCount, unitOf, unitRent, vacancies, wealth,
+  openJobCount, outOfWorkCount, residences, sampleOf, unitOf, unitRent, vacancies, wealth,
 } from '../core/queries.js';
 import { pay } from '../core/ledger.js';
 import { appeal, choose } from './choice.js';
@@ -58,6 +58,30 @@ export function leaveChance(household) {
 }
 
 /**
+ * Whether a household is still in its first migration.leaving.settleHours in town. It never leaves in them (owner, 24
+ * Dec 2026: "a new person should never leave on their first day"), unless its home is demolished and it has nowhere to
+ * go.
+ *
+ * @param {Town} town - the simulation state
+ * @param {Household} household - the household
+ * @returns {boolean} true if it has just come
+ */
+export function justArrived(town, household) {
+  return town.round - household.since < checkInsIn(SETTINGS.migration.leaving.settleHours);
+}
+
+/**
+ * How many open jobs are left for people from outside: the jobs open beyond the people in town looking for work, who
+ * come first (stage 5b).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {number} jobs, at least 0
+ */
+export function jobsForNewcomers(town) {
+  return Math.max(0, openJobCount(town) - outOfWorkCount(town));
+}
+
+/**
  * Whether a household may leave town for want of work this round: nobody in it has a job, it owns nothing that keeps
  * it (an open business, homes it rents out), it has been out of work for more than graceRounds, and the round's chance
  * (leaveChance) comes up. If so it leaves.
@@ -69,7 +93,7 @@ export function leaveChance(household) {
 export function maybeLeaveForWork(town, household) {
   const leaving = SETTINGS.migration.leaving;
   const outOfWork = !hasWork(town, household) && !isOwner(town, household);
-  if (!outOfWork || household.unempRounds <= checkInsIn(leaving.graceHours)) {
+  if (!outOfWork || justArrived(town, household) || household.unempRounds <= checkInsIn(leaving.graceHours)) {
     return false;
   }
   if (town.rng() >= leaveChance(household)) {
@@ -508,8 +532,8 @@ export function valueForMoney(town, place) {
 // --- newcomers
 
 /**
- * Newcomers: jobs pull people in, at most one household a round (a single or a couple, drawn from the mix), and only
- * when there is both an open job and a free home. Each open job has arriveChancePerDay of drawing one in (its share at
+ * Newcomers: jobs pull people in (a single or a couple, drawn from the mix), only when there is a free home and more
+ * open jobs than people in town looking for one (jobsForNewcomers). Each of those jobs has arriveChancePerDay of drawing one in (its share at
  * each building pass: round.js), up to mostPerPass newcomers at a pass. It moves
  * into the empty unit with enough bedrooms and the best quality for what it costs (rent + bills), among those its new
  * wage can afford; one adult takes the best-paid open job, a second looks for work like anyone else. If every home is
@@ -554,10 +578,7 @@ function arriveOne(town) {
   if (!emptyHomes.length) {
     return null;
   }
-  let jobCount = 0;
-  for (const line of openJobs) {
-    jobCount += openJobsOn(town, line);
-  }
+  const jobCount = jobsForNewcomers(town);
   if (town.rng() >= 1 - Math.pow(1 - chanceThisBuildPass(migration.arriveChancePerDay), jobCount)) {
     return null;
   }
@@ -584,15 +605,4 @@ function arriveOne(town) {
   decide(town, newcomer, `Moved to ${placeName(home, place.unit)} from outside for a job at ${employer.name}`);
   log(town, `${newcomer.name} moves into ${home.name} for a job at ${employer.name}.`, 'good');
   return newcomer;
-}
-
-/**
- * How many jobs a line has open: the staff it wants less the staff it has.
- *
- * @param {Town} town - the simulation state
- * @param {ProductionLine} line - the line
- * @returns {number} open jobs
- */
-function openJobsOn(town, line) {
-  return Math.max(0, line.wanted - staffCount(town, line));
 }

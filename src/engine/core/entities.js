@@ -23,7 +23,7 @@
  * @property {number} round - rounds since the start, from 0 (round.js)
  * @property {object|null} queue - this round's review queue: {round, ids, next} (round.js)
  * @property {number} seed - the seed the town was made with
- * @property {Array<object>} gateways - the roads out to the outside world: {id, name, trucksPerDay, spacesUsed}
+ * @property {Array<object>} gateways - the roads out to the outside world: {id, name, spacesUsed}
  * @property {Object<string, Array<object>>} travelInbox - travel messages waiting for each agent's review (travel.js)
  * @property {Object<string, string>} streetInbox - notices for traffic, by person id: their home or work changed, or
  *   they just arrived (economy/trip-table.js)

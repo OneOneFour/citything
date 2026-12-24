@@ -1,6 +1,6 @@
 // Gateways (economy/market.js): the import price is the outside price plus haulage and the export price the outside
-// price less it, so local prices have a wide band to float in; a gateway moves at most its trucks' worth of spaces a
-// round, imports and exports together, and orders past that aren't filled; local haulage is one flat price a truckload,
+// price less it, so local prices have a wide band to float in; a gateway has no limit of its own, and orders ride
+// trucks as loads; local haulage is one flat price a truckload,
 // rounded up, wherever the goods go; and households can't buy at a gateway.
 //   node tests/gateways.js
 import * as C from '../src/engine-node.js';
@@ -57,40 +57,30 @@ function checkBand() {
 }
 
 /**
- * Rule: a gateway moves at most trucksPerDay truckloads a day, imports and exports together, first come first served
- * through the day; orders past that are not filled that day, the rest of the day's check-ins have no room, and the next
- * day has room again.
+ * Rule (stage 5b): a gateway has no limit of its own; every order goes on trucks as loads of at most one truckload, and
+ * the gateway only counts the day's truckloads, starting again at midnight.
  *
  * @returns {void}
  */
-function checkTruckLimit() {
+function checkNoTruckLimit() {
   const town = C.createTown(5, 'riverside');
   C.startRound(town);
   const gateway = town.gateways[0];
-  const room = gateway.trucksPerDay * C.WORLD.truckSpaces;
   const kitchen = C.productionLines(town).find(line => C.productOf(line) === 'meals');
-  // timber takes 4 spaces a log: a round's room is room ÷ 4 logs
-  const wanted = room;
-  const got = C.importGoods(town, kitchen.id, 'timber', 'standard', wanted);
-  check(got.units === Math.floor(room / C.truckSpaceOf('timber')),
-    `a gateway with ${room} spaces should let ${room / C.truckSpaceOf('timber')} logs through, not ${got.units}`);
-  check(C.gatewaySpacesLeft(gateway) === 0, 'the gateway should be full');
-  const more = C.importGoods(town, kitchen.id, 'produce', 'standard', 10);
-  check(more.units === 0, 'an order past the trucks\' room should not be filled today');
-  const exportRoom = C.exportRoom(town, kitchen.id, 'timber');
-  check(exportRoom.units === 0, 'exports share the trucks with imports: no room left to export');
-  // the rest of the day's check-ins: still full; the first check-in of the next day: room again
-  let fullAllDay = true;
+  const logs = 3000;
+  const got = C.importGoods(town, kitchen.id, 'timber', 'standard', logs);
+  check(got.units === logs, `an order for ${logs} logs should all be sent, not ${got.units}`);
+  const loads = Object.values(town.loads).filter(load => load.buyer === kitchen.id);
+  check(loads.length === logs * C.truckSpaceOf('timber') / C.WORLD.truckSpaces, `it should ride ${logs * C.truckSpaceOf('timber') / C.WORLD.truckSpaces} trucks, not ${loads.length}`);
+  check(loads.every(load => load.spaces <= C.WORLD.truckSpaces), 'no load should be more than a truckload');
+  check(gateway.spacesUsed >= logs * C.truckSpaceOf('timber'), 'the gateway should count what went through it');
   while (C.checkInOfDay(town.round + 1) !== 0) {
     C.runReviews(town, C.reviewsLeftInRound(town));
     C.startRound(town);
-    if (C.gatewaySpacesLeft(gateway) !== 0) fullAllDay = false;
   }
-  check(fullAllDay, 'the day\'s trucks should stay used for the rest of the day');
   C.runReviews(town, C.reviewsLeftInRound(town));
   C.startRound(town);
-  check(C.gatewaySpacesLeft(gateway) === room, 'a new day should have the trucks\' full room again');
-  console.log(`a gateway with ${gateway.trucksPerDay} trucks of ${C.WORLD.truckSpaces} spaces let ${got.units} logs through in a day, then nothing more until the next`);
+  check(gateway.spacesUsed === 0, 'a new day should start the count again');
 }
 
 /**
@@ -156,7 +146,7 @@ function checkExporterPricesInBand() {
 }
 
 checkBand();
-checkTruckLimit();
+checkNoTruckLimit();
 checkLocalHaulage();
 checkHouseholdsBuyOnlyInTown();
 checkExporterPricesInBand();
@@ -165,4 +155,4 @@ if (failures) {
   console.log(`${failures} of ${checks} gateway checks failed`);
   process.exit(1);
 }
-console.log(`OK: ${checks} gateway checks: import and export prices are the outside price ± haulage; a gateway's trucks limit imports and exports together, day by day; local haulage is a flat price a truckload, by the share filled; households buy only in town; exporters price inside their band.`);
+console.log(`OK: ${checks} gateway checks: import and export prices are the outside price ± haulage; a gateway sends every order, as truckloads; local haulage is a flat price a truckload, by the share filled; households buy only in town; exporters price inside their band.`);

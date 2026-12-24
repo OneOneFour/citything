@@ -123,7 +123,7 @@ function townDescription(plan) {
     label: 'A synthetic town',
     welcome: 'A synthetic town, built to measure speed.',
     map: { size: [side, height], roads, forest, zones: { agricultural }, outside: [0, ROAD_EVERY_DOWN] },
-    gateways: [{ name: 'Road out', trucksPerDay: 1000000 }],
+    gateways: [{ name: 'Road out' }],
     firms: [],
     homes: [],
     households: [],

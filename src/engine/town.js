@@ -3,7 +3,7 @@
 
 import { rngFrom, rngState } from './core/util.js';
 import {
-  BUSINESS_TYPES, CIVIC_TYPES, HOMES, HOME_TYPES, QUALITY_KEYS, SETTINGS, STARTING_TOWNS, STARTING_WELLBEING, WORLD,
+  BUSINESS_TYPES, CIVIC_TYPES, HOMES, HOME_TYPES, QUALITY_KEYS, SETTINGS, STARTING_TOWNS, STARTING_WELLBEING,
   canExport, lineAdds, productOf, propertiesKey, qualityIndex, typeHasQuality,
 } from './core/config.js';
 import {
@@ -242,21 +242,17 @@ export function attachTownFunctions(town) {
 
 /**
  * A town's gateways: one for each road that crosses the edge of the town's land (its "gateways" in town.jsonc), each
- * with its name and how many truckloads it moves a day (its own trucksPerDay, or the default in economy.jsonc
- * world.gateways). With none listed, the map's road out is the one gateway.
+ * with its name. With none listed, the map's road out is the one gateway. It has no limit of its own (stage 5b): the
+ * roads are the limit.
  *
  * @param {object} townConfig - the town's entry in town.jsonc
- * @returns {Array<{id: string, name: string, trucksPerDay: number, spacesUsed: number}>} the gateways (spacesUsed:
- *   today's)
+ * @returns {Array<{id: string, name: string, spacesUsed: number}>} the gateways (spacesUsed: the truck spaces of the
+ *   goods sent through it today, for the page)
  */
 export function gatewaysOf(townConfig) {
-  const defaults = WORLD.gateways || { trucksPerDay: 8 };
   const listed = townConfig.gateways || [{ name: 'Road out' }];
   return listed.map(function (entry, index) {
-    return {
-      id: 'gate' + (index + 1), name: entry.name, trucksPerDay: entry.trucksPerDay ?? defaults.trucksPerDay,
-      spacesUsed: 0,
-    };
+    return { id: 'gate' + (index + 1), name: entry.name, spacesUsed: 0 };
   });
 }
 

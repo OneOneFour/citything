@@ -24,7 +24,7 @@ import { chanceThisCheckIn, checkInOfDay, checkInsPerDay } from '../core/time.js
 import { isUtility, staffOf } from '../core/queries.js';
 import { pay, updateAverages } from '../core/ledger.js';
 import { setPrice } from './pricing.js';
-import { considerClosing, decideStaff, runningCostPerDay, setWage } from './business.js';
+import { considerClosing, decideStaff, noteLossDay, runningCostPerDay, setWage } from './business.js';
 import {
   buyInputs, catchUpOutput, exportLeftover, makeOutput, noteExportPays, planCapacity, planOutput, sellsByOpeningHours,
   trimStocks,
@@ -32,7 +32,6 @@ import {
 import { payPropertyTax } from './treasury.js';
 import { tradesOutside } from './grid.js';
 import { isTownOwned } from './town-water.js';
-import { notePlantDay } from './plants.js';
 import { spreadClaim } from '../world/claims.js';
 
 // a line's tallies for a check-in that add up over a day into yesterday's (line.lastRound, for the card)
@@ -78,9 +77,9 @@ export function reviewBusiness(town, business) {
     for (const line of business.lines) {
       addToDayTally(line, endOfDay);
     }
-    // a power plant or water works counts the days running it has lost money (stage 3i: plants.js)
-    if (endOfDay && business.lines.every(isUtility)) {
-      notePlantDay(business);
+    // it counts the days running it has lost money, for closing
+    if (endOfDay) {
+      noteLossDay(business);
     }
   }
   business.reviewed = true;

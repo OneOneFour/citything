@@ -199,13 +199,13 @@
   },
 
   // THE OUTSIDE WORLD (economy/market.js), reached through GATEWAYS: each road that crosses the edge of the town's land
-  // is one (a town lists them in town.jsonc; gateways here holds the defaults). Only businesses trade through a gateway;
+  // is one (a town lists them in town.jsonc). Only businesses trade through a gateway;
   // households buy only from shops in town. prices are the outside prices (Standard and the rest), each × a drifting
   // index (below). haulage is the cost per unit of bringing a good from the outside to the gateway: the town imports at
   // the outside price + haulage and exports at the outside price − haulage, so local prices float in a wide band between
-  // (Standard produce: $3.50 outside, $4.70 to import, $2.30 to export). A gateway moves at most trucksPerDay
-  // truckloads a day, imports and exports together (truckSpaces spaces each; goods' truckSpace in goods above), first
-  // come first served through the day; orders past that wait for the next day. LOCAL HAULAGE: every delivery between
+  // (Standard produce: $3.50 outside, $4.70 to import, $2.30 to export). A gateway has no limit
+  // of its own (stage 5b): goods ride trucks (truckSpaces spaces each; goods' truckSpace in goods above), and the roads
+  // carry what they can. LOCAL HAULAGE: every delivery between
   // two businesses, or between a business and a gateway, pays for the share of a truckload it fills (its spaces ÷
   // truckSpaces) at localHaulagePrice a truckload, from the outside world, wherever it goes. (Billing the exact share
   // keeps a day's deliveries, made a quarter at each check-in, from paying for four part-empty trucks.) Power comes
@@ -213,7 +213,6 @@
   // comes from outside. importOnly goods are sold to the town but never bought from
   // it (a shop doesn't export). Outside groceries come only at the qualities listed (Poor and Standard).
   "world": {
-    "gateways": {"trucksPerDay": 8},
     "truckSpaces": 120,
     "localHaulagePrice": 2.4,
     // POWER through the town's transformers (stage 3c; there is none until the player builds one): bought at the outside

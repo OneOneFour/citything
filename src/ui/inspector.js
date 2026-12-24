@@ -1574,7 +1574,7 @@ function moneyBlock(business) {
   }
   const moneyLeft = moneyToDrawOn(business);
   const held = business.inputStockValue || 0;
-  const leftTitle = `${money(business.cash)} in cash and ${money(held)} of inputs held (at what they cost). It closes when this is gone and it has lost money over the last ${daysText(SETTINGS.closing.lossDays)}.`;
+  const leftTitle = `${money(business.cash)} in cash and ${money(held)} of inputs held (at what they cost). It closes when this is gone and it has lost money ${daysText(SETTINGS.closing.lossDays)} running.`;
   const runningCost = runningCostPerDay(town, business);
   const profitTitle = `Costs about ${money(runningCost)} a day to run. ${propertyTaxText(business)}.`;
   let leftTone = '';
@@ -2250,7 +2250,9 @@ function householdStatus(household, basics) {
       look = `Looking for work: ${link(openJobs[0].business.id)} is hiring at ${priceText(openJobs[0].wage)}.`;
     }
     // check-ins out of work before it may leave (households.js maybeLeaveForWork)
-    const grace = checkInsIn(SETTINGS.migration.leaving.graceHours) + 1 - (household.unempRounds || 0);
+    const leavingRules = SETTINGS.migration.leaving;
+    const grace = Math.max(checkInsIn(leavingRules.graceHours) + 1 - (household.unempRounds || 0),
+      checkInsIn(leavingRules.settleHours) - (town.round - household.since));
     // livingCost is a day's
     const savingsDays = wealth(household) / livingCost(household);
     // leaveChance is a check-in's chance: over a day's check-ins
@@ -2942,7 +2944,7 @@ function renderWorldNode(world) {
   const haulage = total(moneyIn, category => category === 'haulage');
   const leaks = total(moneyIn, category => ['dividends', 'shelter', 'savings', 'upkeep', 'repairs'].includes(category));
   let html = '<h2><span class="em">🌍</span>Outside world</h2><p class="sub">Trades with the town’s businesses through its gateways; households buy only in town</p>';
-  const gateways = town.gateways.map(gateway => `${gateway.name}: ${shortNumber(gateway.spacesUsed / WORLD.truckSpaces)} of ${gateway.trucksPerDay} truckloads used today`);
+  const gateways = town.gateways.map(gateway => `${gateway.name}: ${shortNumber(gateway.spacesUsed / WORLD.truckSpaces)} truckloads today`);
   if (!anyDay) {
     return html + facts([NO_WHOLE_DAY, ...gateways, 'Today’s import and export price of every good is on the Town tab.']);
   }

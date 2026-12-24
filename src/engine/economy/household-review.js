@@ -21,7 +21,7 @@ import { takeShelter } from './homes.js';
 import { householdScore, shopForRound } from './shopping.js';
 import {
   leaveUnaffordableHome, lookForWork, maybeLeaveForWork, reconsiderHome, reconsiderJob, reconsiderShops,
-  rehouseOrLeave,
+  justArrived, rehouseOrLeave,
 } from './households.js';
 import { canReachWork, foldTravelMessages, tripFeel } from './travel.js';
 import { updateHomeAndWork, writePeopleRows } from './trip-table.js';
@@ -49,7 +49,8 @@ export function reviewHousehold(town, household) {
   // 3. rent
   let home = town.byId[household.home];
   let shelter = takeShelter(town, household, home);
-  if (!shelter.paid) {
+  // (one that has just arrived stays its first day whatever happens, and owes nothing for it)
+  if (!shelter.paid && !justArrived(town, household)) {
     const moved = rehouseOrLeave(town, household, "couldn't pay the rent");
     if (!moved) {
       return;

@@ -29,7 +29,7 @@
 // Standard baskets", each sourced on its own.
 
 import {
-  inputYield, isExporter, isMaterial, isStorable, isUtilityGood, ingredientsOf, maxOutputOf, productOf, materialOf,
+  GOODS, inputYield, isExporter, isMaterial, isStorable, isUtilityGood, ingredientsOf, maxOutputOf, productOf, materialOf,
   qualityIndex, recipeOf, staffSpeed, storageCap, truckSpaceOf, SETTINGS, WORLD,
 } from '../core/config.js';
 import { decide, inputPrice, isUtility, linesMaking, staffOf } from '../core/queries.js';
@@ -37,10 +37,11 @@ import { usualPrice } from './history.js';
 import { isTownOwned } from './town-water.js';
 import { sell } from '../core/ledger.js';
 import {
-  exportPrice, exportRoom, importGoods, importPrice, localHaulagePerUnit, payLocalHaulage, worldQualities,
+  countThroughGateway, exportPrice, gatewayFor, importGoods, importPrice, localHaulagePerUnit, payLocalHaulage,
+  worldQualities,
 } from './market.js';
 import { canReachWork } from './travel.js';
-import { orderLoads, owedOnLoads, unitsOnTheWay } from './loads.js';
+import { exportsOnTheWay, orderLoads, owedOnLoads, unitsOnTheWay } from './loads.js';
 import {
   checkInOfDay, dayShare, dueShareByEndOf, flowMinutes, flowStepOf, flowsPerCheckIn, wholeUnitsInCheckIn,
 } from '../core/time.js';
@@ -184,18 +185,19 @@ export function openShareInCheckIn(line, checkIn) {
 }
 
 /**
- * Whether a line serves customers at this check-in: a line selling by opening hours only when some of its hours fall
- * in it; any other open line always (its stock or allowance is on sale until it runs out).
+ * Whether a line serves customers at a check-in of the day: a line selling by opening hours only when some of its hours
+ * fall in it; any other open line always (its stock or allowance is on sale until it runs out).
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the production line
- * @returns {boolean} true if customers can buy from it now
+ * @param {number} [checkIn] - which check-in of the day (default: this one)
+ * @returns {boolean} true if customers can buy from it then
  */
-export function servesThisCheckIn(town, line) {
+export function servesThisCheckIn(town, line, checkIn) {
   if (!sellsByOpeningHours(line)) {
     return true;
   }
-  return openShareInCheckIn(line, checkInOfDay(town.round)) > 1e-9;
+  return openShareInCheckIn(line, checkIn ?? checkInOfDay(town.round)) > 1e-9;
 }
 
 // --- per-unit costs, and ranking a material's sources
@@ -1294,9 +1296,33 @@ export function noteExportPays(town, line) {
 }
 
 /**
+ * Whether an exporter is holding back (stage 5b, the one rule that makes a jam bite): it sends no more while a day's
+ * worth of its exports (what its staff can make in a day) is still on the way to the road out. Sets exportsHeld, and
+ * logs a decision when it changes.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - a production line that can export
+ * @returns {void}
+ */
+function noteExportsHeld(town, line) {
+  const onTheWay = exportsOnTheWay(line);
+  const aDaysWorth = Math.max(1, line.capDay || maxOutputOf(line));
+  const held = onTheWay >= aDaysWorth;
+  if (held !== Boolean(line.exportsHeld)) {
+    const good = GOODS[productOf(line)].label.toLowerCase();
+    if (held) {
+      decide(town, line, `Holding back exports: ${onTheWay} of ${good}, a day's worth, still on the way to the road out`);
+    } else {
+      decide(town, line, `Exporting again: its ${good} got through to the road out`);
+    }
+  }
+  line.exportsHeld = held;
+}
+
+/**
  * At a line's review, what the town left unsold goes abroad, if the line can export and exporting pays: a storable
- * good's stock, as many as the gateway's trucks have room for today (the exporter pays local haulage to the gateway).
- * The rest stays in stock. (Power goes out at each flow, through the transformers: dispatch.js.)
+ * good's stock (the exporter pays local haulage to the gateway), unless a day's worth of its exports is still on the
+ * way (noteExportsHeld): then it stays in stock. (Power goes out at each flow, through the transformers: dispatch.js.)
  *
  * @param {Town} town - the simulation state
  * @param {ProductionLine} line - the line
@@ -1312,20 +1338,21 @@ export function exportLeftover(town, line) {
     return [];
   }
   const price = exportPrice(town, good, line.quality);
-  const room = exportRoom(town, line.id, good);
-  const sent = Math.min(currentStock(line), room.units);
-  if (sent <= 0) {
+  const gateway = gatewayFor(town, line.id);
+  const sent = currentStock(line);
+  noteExportsHeld(town, line);
+  if (sent <= 0 || !gateway || line.exportsHeld) {
     return [];
   }
   // the goods go on trucks to the road out; the outside world pays for them, and the exporter for their local haulage,
   // when they get there (stage 5: loads.js)
   removeUnits(line.outputStock, good, line.quality, sent);
-  room.gateway.spacesUsed += sent * truckSpaceOf(good);
+  countThroughGateway(gateway, good, sent);
   orderLoads(town, {
-    seller: line.id, buyer: 'world', from: line.business.id, to: room.gateway.id, good, quality: line.quality,
+    seller: line.id, buyer: 'world', from: line.business.id, to: gateway.id, good, quality: line.quality,
     units: sent, price,
   });
-  return [{ from: line.id, to: room.gateway.id, good, units: sent }];
+  return [{ from: line.id, to: gateway.id, good, units: sent }];
 }
 
 /**

@@ -288,7 +288,7 @@ function consideredHtml(town) {
   if (!keys.length) {
     return '';
   }
-  let html = '<h4>Considered, but wouldn’t pay</h4><ul class="wants considered">';
+  let html = '<h4>Considered, but not opening</h4><ul class="wants considered">';
   for (const key of keys) {
     const entry = BUSINESS_TYPES[key];
     html += `<li><p class="wl"><span class="wi" aria-hidden="true">${entry.icons[0]}</span><b>${entry.label}</b></p>` +

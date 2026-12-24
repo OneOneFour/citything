@@ -300,8 +300,8 @@ function checkUtilityAffordsAtTownPrice() {
 }
 
 /**
- * Rule (closing): a business closes when its money is gone (cash and the inputs it holds) and it has lost money on
- * average over the last closing.lossDays, having been open that long; with money in hand, or making money, or too new,
+ * Rule (closing): a business closes when its money is gone (cash and the inputs it holds) and it has lost money
+ * closing.lossDays days running, having been open that long (so never on its first day); with money in hand, or making money, or too new,
  * it doesn't. Its card says why, in numbers that match its figures.
  *
  * @returns {void}
@@ -317,6 +317,7 @@ function checkClosingRule() {
   for (const business of [broke, withCash, profitable, young]) {
     business.age = oldEnough;
     business.inputStockValue = 0;
+    business.lossDays = C.SETTINGS.closing.lossDays;
   }
   broke.cash = -50;
   broke.profitEMA = -40;
@@ -324,6 +325,7 @@ function checkClosingRule() {
   withCash.profitEMA = -40;
   profitable.cash = -50;
   profitable.profitEMA = 30;
+  profitable.lossDays = 0;
   young.cash = -50;
   young.profitEMA = -40;
   young.age = oldEnough - 1;
@@ -337,8 +339,10 @@ function checkClosingRule() {
   const why = broke.decisions[0].text;
   check(why.startsWith('Closed:') && why.includes('$40 a day'), `closing should say why, in its own numbers: "${why}"`);
   // inputs it holds count as money: a shop that has just filled its stores isn't broke
-  const stocked = C.businesses(town).find(business => business.open && business !== broke && business.type !== 'power');
+  const stocked = C.businesses(town).find(business => business.open && business !== broke &&
+    !business.lines.every(line => C.isUtility(line)));
   stocked.age = oldEnough;
+  stocked.lossDays = C.SETTINGS.closing.lossDays;
   stocked.cash = -50;
   stocked.profitEMA = -40;
   stocked.inputStockValue = 200;
@@ -446,7 +450,8 @@ function checkHomeRules() {
 }
 
 /**
- * Rule (newcomers): a newcomer arrives only when there is both an open job and a free home.
+ * Rule (newcomers): a newcomer arrives only when there is a free home and more open jobs than people in town looking for
+ * one.
  *
  * @returns {void}
  */
@@ -462,22 +467,31 @@ function checkNewcomerRule() {
   }
   check(C.freeHomes(town).length > 0, 'the town should have a free home for this test');
   check(C.arrivals(town) === null, 'with no open job, nobody should arrive');
-  // an open job and a free home: someone comes
-  line.wanted = C.staffCount(town, line) + 1;
+  // an open job beyond the people looking for one, and a free home: someone comes
+  line.wanted = C.staffCount(town, line) + C.outOfWorkCount(town) + 1;
   const newcomer = C.arrivals(town);
   check(Boolean(newcomer), 'with an open job and a free home, a newcomer should arrive');
   check(newcomer && C.membersOf(town, newcomer)[0].job === line.id, 'the newcomer should take the open job');
+  // the job is taken by someone in town first: with as many people looking as jobs open, nobody comes
+  while (C.outOfWorkCount(town) === 0) {
+    C.membersOf(town, C.households(town)[0])[0].job = null;
+  }
+  line.wanted = C.staffCount(town, line) + C.outOfWorkCount(town);
+  check(C.jobsForNewcomers(town) === 0 && C.arrivals(town) === null, 'with someone in town looking for every open job, nobody should arrive');
+  line.wanted++;
+  check(C.jobsForNewcomers(town) === 1, 'one job more than people looking is one for a newcomer');
   // an open job but no free home: nobody comes
   for (const home of C.freeHomes(town)) {
     home.tenure = 'own';
   }
-  line.wanted = C.staffCount(town, line) + 1;
+  line.wanted = C.staffCount(town, line) + C.outOfWorkCount(town) + 1;
   check(C.arrivals(town) === null, 'with no free home, nobody should arrive');
 }
 
 /**
- * Rule (exports): an exporter sends what the town left unsold abroad, as far as the gateway's trucks have room, when
- * exporting pays; with the gateway full, the rest stays in stock.
+ * Rule (exports): an exporter sends what the town left unsold abroad when exporting pays; while a day's worth of its
+ * exports is still on the way (stage 5b: the road is the limit) it sends no more, no other exporter opens, and once they
+ * land it sends again.
  *
  * @returns {void}
  */
@@ -487,16 +501,21 @@ function checkExportRule() {
   const farm = lineMaking(town, 'produce');
   farm.cost = null;
   C.setUnits(farm.outputStock, 'produce', farm.quality, 100);
-  // the gateway has room today, whatever the town has shipped so far
-  for (const gateway of town.gateways) {
-    gateway.spacesUsed = 0;
-  }
+  farm.exportsOut = 0;
   const shipped = C.exportLeftover(town, farm);
   check(shipped.length === 1 && shipped[0].units === 100 && C.currentStock(farm) === 0, 'an exporter should export its unsold stock');
-  town.gateways[0].spacesUsed = town.gateways[0].trucksPerDay * C.WORLD.truckSpaces;
-  C.setUnits(farm.outputStock, 'produce', farm.quality, 100);
+  check(C.exportsOnTheWay(farm) === 100, 'what it sent is on the way until its trucks reach the road out');
+  farm.capDay = 100;
+  C.setUnits(farm.outputStock, 'produce', farm.quality, 80);
   const none = C.exportLeftover(town, farm);
-  check(none.length === 0 && C.currentStock(farm) === 100, 'with the gateway full, the stock should stay');
+  check(none.length === 0 && C.currentStock(farm) === 80 && farm.exportsHeld, 'with a day\'s exports still on the way, the stock should stay');
+  check(farm.decisions[0].text.startsWith('Holding back exports: 100 of produce'), `and it says why: "${farm.decisions[0].text}"`);
+  town.roundCache = null;
+  check(C.exportsStuck(town), 'the town\'s exports count as stuck, so no other exporter opens');
+  C.landWaiting(town);
+  check(C.exportsOnTheWay(farm) === 0, 'once the trucks arrive nothing is on the way');
+  const again = C.exportLeftover(town, farm);
+  check(again.length === 1 && again[0].units === 80 && !farm.exportsHeld, 'and it sends again');
 }
 
 /**

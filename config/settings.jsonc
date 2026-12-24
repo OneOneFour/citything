@@ -269,12 +269,12 @@
   "layoffs": {"chancePerDay": 0.93, "lossShareOfWage": 0.15, "spareShare": 0.25},
   // MONEY IN DAYS (stage 2b). A business's RUNNING COSTS are what a day at its plan costs: wages, inputs, power, water
   // and haulage (estimated from its plan when it is new, then its own average). A new business opens with
-  // openingStakeDays of running costs. It CLOSES when its cash is gone and it has lost money on average over the last
-  // lossDays, having been open at least that long: no chance involved, and a run of bad days with cash in hand never
-  // closes it. A closed business is gone after goneAfterDays, its lot free (a farm or logging camp keeps its claimed
+  // openingStakeDays of running costs. It CLOSES when its cash is gone and it has lost money lossDays days running, having
+  // been open at least that long (so never on its first day): no chance involved, and a run of bad days with cash in
+  // hand never closes it. A closed business is gone after goneAfterDays, its lot free (a farm or logging camp keeps its claimed
   // land until then; stage 3g: outside companies no longer reopen closed logging camps).
   // (openingStakeAtLeast: the least any new business opens with, in $.)
-  "closing": {"openingStakeDays": 2, "openingStakeAtLeast": 100, "lossDays": 2, "goneAfterDays": 1},
+  "closing": {"openingStakeDays": 6, "openingStakeAtLeast": 100, "lossDays": 5, "goneAfterDays": 1},
   // An owner is paid sharePerDay of the cash above reserveDays of running costs, a day (a check-in's share at each
   // check-in): a healthy business builds a cushion first, then pays out.
   "dividends": {"reserveDays": 5, "sharePerDay": 0.5},
@@ -317,9 +317,11 @@
     // Leaving town is a chance, not a deadline. After graceHours out of work, a household (not an owner) leaves with
     // chancePerDay × (savings shortfall)^power, where the shortfall is 1 − savings ÷ (cushionDays of living), but never
     // less than minChancePerDay: so the chance stays small while savings last and rises quickly as they run out. A
-    // discontented household (contentment under 50%) is up to discontentBoost more likely to go.
-    "leaving": {"graceHours": 18, "chancePerDay": 0.3, "minChancePerDay": 0.006, "cushionDays": 3, "discontentBoost": 0.5, "power": 2},
-    // when a home is free, each open job has this chance a day of drawing a newcomer in (at most mostPerPass
+    // discontented household (contentment under 50%) is up to discontentBoost more likely to go. Nobody leaves in their
+    // first settleHours in town, whatever happens (only losing their home to the bulldozer overrides it).
+    "leaving": {"settleHours": 24, "graceHours": 18, "chancePerDay": 0.3, "minChancePerDay": 0.006, "cushionDays": 3, "discontentBoost": 0.5, "power": 2},
+    // when a home is free, each open job beyond the people in town looking for one has this chance a day of drawing a
+    // newcomer in (at most mostPerPass
     // households at each of the town's building passes)
     "arriveChancePerDay": 0.63,
     "mostPerPass": 3,

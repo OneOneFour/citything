@@ -57,6 +57,49 @@ function checkOneWageEachRound() {
 }
 
 /**
+ * Rule (stage 5b): nobody leaves town in their first day, out of work or unable to pay the rent; after it, they may.
+ *
+ * @returns {void}
+ */
+function checkNobodyLeavesOnTheirFirstDay() {
+  const town = C.createTown(9, 'riverside');
+  C.runRounds(town, 4);
+  C.startRound(town);
+  // every chance comes up, so only the rule can keep them
+  town.rng = function () {
+    return 0;
+  };
+  const renters = C.households(town).filter(household => town.byId[household.home].tenure === 'rent' && !C.isOwner(town, household));
+  const [jobless, broke] = renters;
+  const settleRounds = C.checkInsIn(C.SETTINGS.migration.leaving.settleHours);
+  for (const person of C.membersOf(town, jobless)) {
+    person.job = null;
+  }
+  jobless.unempRounds = 40;
+  jobless.cash = 0;
+  jobless.bank = 0;
+  jobless.since = town.round - settleRounds + 1;
+  check(!C.maybeLeaveForWork(town, jobless), 'someone out of work with no savings stays through their first day');
+  jobless.since = town.round - settleRounds;
+  check(C.maybeLeaveForWork(town, jobless) && jobless.gone, 'and may leave after it');
+  for (const person of C.membersOf(town, broke)) {
+    person.job = null;
+  }
+  for (const home of C.residences(town)) {
+    home.price = 1e6;
+  }
+  broke.cash = 0;
+  broke.bank = 0;
+  broke.since = town.round;
+  C.reviewHousehold(town, broke);
+  check(!broke.gone, 'someone who can\'t pay the rent stays through their first day');
+  broke.since = town.round - settleRounds;
+  broke.cash = 0;
+  C.reviewHousehold(town, broke);
+  check(broke.gone, 'and leaves after it, with nowhere they can afford');
+}
+
+/**
  * Rule: a person who changes job between their household's reviews is paid one wage the next round, by their new
  * employer only.
  *
@@ -139,6 +182,7 @@ function checkRentNeverDebt() {
 }
 
 checkOneWageEachRound();
+checkNobodyLeavesOnTheirFirstDay();
 checkJobChangeBetweenReviews();
 checkJobChangeDuringReview();
 checkRentNeverDebt();

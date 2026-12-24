@@ -312,8 +312,8 @@ export function startRound(town) {
   town.goods = [];
   town.worldThisRound = { in: {}, out: {} };
   resetFlows(town.byId.world);
-  // a gateway's trucks are a day's allowance: they start again at midnight; so do each home's and business's counts
-  // of power and water, and the grid till's day is settled with the town fund (stage 3i); at every check-in the news
+  // a gateway's count of the day's truckloads starts again at midnight; so do each home's and business's counts of power
+  // and water, and the grid till's day is settled with the town fund (stage 3i); at every check-in the news
   // says if a grid has lost its supply
   if (checkInOfDay(town.round) === 0) {
     for (const gateway of town.gateways) {

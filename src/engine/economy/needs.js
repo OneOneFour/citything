@@ -27,6 +27,7 @@ import {
   propertiesLabel, qualityIndex, qualityLabel, unitSpecOf,
 } from '../core/config.js';
 import { checkInOfDay, checkInsPerDay, unitsDue } from '../core/time.js';
+import { hashText } from '../core/util.js';
 import { linesMaking, roundCached } from '../core/queries.js';
 
 export const HOUSEHOLD_MIX = NEEDS_CONFIG.households.mix;
@@ -1017,6 +1018,41 @@ export function drawTodaysWants(town, household, rates) {
       amount = 0;
     }
     return { ...row, amount };
+  });
+}
+
+/**
+ * What a household's people want at one check-in of today, in whole units, for an estimate (stage 5b): the same units
+ * the due rule gives them there, without drawing anything or changing the household. Units handed out by chance (which
+ * meals out are a cuisine) are handed out by a hash of the person and the check-in, so asking again gives the same.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} household - the household
+ * @param {Array<object>} rates - its people's wants as rates a day (household.wantRates)
+ * @param {number} checkIn - which check-in of the day
+ * @returns {Array<object>} the same rows with amount = that check-in's whole amount
+ */
+export function wantsDueAt(town, household, rates, checkIn) {
+  const round = town.round - checkInOfDay(town.round) + checkIn;
+  const due = {};
+  for (const personId of household.members) {
+    const personRates = {};
+    for (const row of rates) {
+      if (row.person === personId) {
+        personRates[row.key] = row.rate;
+      }
+    }
+    let draws = 0;
+    due[personId] = drawPersonWants(personRates, function (key, rate) {
+      return unitsDue(rate, round, personId + '|' + key, wantWindows(town, NEED_BY_KEY[key]));
+    }, function () {
+      draws++;
+      return hashText(`${personId}|${round}|${draws}`) / 4294967296;
+    });
+  }
+  return rates.map(function (row) {
+    const amounts = due[row.person];
+    return { ...row, amount: row.on && amounts ? amounts[row.key] || 0 : 0 };
   });
 }
 

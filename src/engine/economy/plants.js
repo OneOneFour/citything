@@ -133,25 +133,6 @@ export function decidePlantStaff(town, line, staff, letGo) {
 // --- closing
 
 /**
- * Notes, at the end of each day, how many days running a plant has lost money (business.lossDays), from yesterday's
- * profit of its lines.
- *
- * @param {Business} business - a power plant or water works
- * @returns {void}
- */
-export function notePlantDay(business) {
-  let profit = 0;
-  for (const line of business.lines) {
-    profit += (line.lastRound && line.lastRound.profitT) || 0;
-  }
-  if (profit < 0) {
-    business.lossDays = (business.lossDays || 0) + 1;
-  } else {
-    business.lossDays = 0;
-  }
-}
-
-/**
  * Whether a private plant should close: closeAfterDays days running at a loss, and open at least graceDays.
  *
  * @param {Business} business - a power plant or water works

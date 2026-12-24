@@ -525,10 +525,10 @@ function checkClosing() {
   check(!C.plantShouldClose(business), `never in its first ${rules.graceDays} days`);
   // a day's loss counts, a day's profit starts again
   const plant = { lines: [{ lastRound: { profitT: -5 } }], lossDays: 2 };
-  C.notePlantDay(plant);
+  C.noteLossDay(plant);
   check(plant.lossDays === 3, 'a day at a loss adds one');
   plant.lines[0].lastRound.profitT = 1;
-  C.notePlantDay(plant);
+  C.noteLossDay(plant);
   check(plant.lossDays === 0, 'a day in profit starts again');
 }
 

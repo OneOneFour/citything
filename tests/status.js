@@ -207,8 +207,9 @@ function checkPriority() {
  */
 function checkCafeAtNight() {
   const town = riverside();
-  const cafe = C.businesses(town).find(business => business.type === 'cafe' && business.open
-    && business.lines.some(line => line.util != null && line.util >= C.SETTINGS.status.fewCustomersBelow + 0.1));
+  const isBusy = line => line.util != null && line.util >= C.SETTINGS.status.fewCustomersBelow + 0.1;
+  const cafe = C.businesses(town).find(business => business.type === 'cafe' && business.open && business.lines.some(isBusy));
+  const busy = cafe && cafe.lines.find(isBusy).profile.label.toLowerCase();
   if (!cafe) {
     check(false, 'Riverside should have a busy café after 10 days');
     return;
@@ -220,7 +221,9 @@ function checkCafeAtNight() {
     tries++;
   } while (C.checkInOfDay(town.round) !== 0 && tries < 8);
   check(C.checkInOfDay(town.round) === 0, 'reached the night check-in');
-  check(cafe.open && !keysOf(town, cafe).includes('fewCustomers'), `a busy café doesn't show few customers at night (got ${keysOf(town, cafe).join(', ')})`);
+  // (its other line may be quiet: a café's kitchen and coffee bar each have customers of their own)
+  const quiet = C.causesOf(town, cafe).filter(found => found.cause === 'fewCustomers').map(found => String(found.numbers.line).toLowerCase());
+  check(cafe.open && !quiet.includes(busy), `a busy ${busy} doesn't show few customers at night (quiet: ${quiet.join(', ') || 'none'})`);
 }
 
 /**

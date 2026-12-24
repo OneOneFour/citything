@@ -1,19 +1,21 @@
 // pricing.js: Pricing: unit cost, the one pricing rule for every seller (each business's production lines price
 // separately, and so does every rented home), and estimates for businesses that do not exist yet.
 
-import { stepThisCheckIn } from '../core/time.js';
+import { checkInsPerDay, stepThisCheckIn } from '../core/time.js';
 import { formatPrice, percent, sum } from '../core/util.js';
 import {
   BUSINESS_TYPES, GOODS, lineAdds, LOCAL_MATERIALS, RECIPES, SETTINGS, buildingUpkeep, canExport, inputYield,
-  isExporter, isMaterial, isUtilityGood, ingredientsOf, productOf, materialOf, propertiesKey, qualityIndex,
+  isExporter, isMaterial, isStorable, isUtilityGood, ingredientsOf, productOf, materialOf, propertiesKey, qualityIndex,
   qualityRecipe, recipeOf, satisfaction, scaledCaps, selfOpeningQualities, staffSpeed, STARTING_WELLBEING,
 } from '../core/config.js';
 import { SHOP_GOODS, STAPLE_GOODS } from './needs.js';
 import { exportPrice, importPrice } from './market.js';
 import { decide, freeHomes, households, inputPrice, isUtility, linesMaking, rentals, staffOf } from '../core/queries.js';
 import { gridCapacity, townDemandADay, tradesOutside } from './grid.js';
-import { bestMaterial, inputFactor, labourCostAtFullEfficiency, materialSources, otherInputsPerUnit } from './production.js';
-import { moneyValueToday, mustMeetAmounts, planShopping, shopOptions } from './shopping.js';
+import {
+  bestMaterial, inputFactor, labourCostAtFullEfficiency, materialSources, openShareInCheckIn, otherInputsPerUnit,
+} from './production.js';
+import { wouldBuyInADay } from './shopping.js';
 import { propertyTaxPerDay } from './treasury.js';
 import { expectedWage, qualitiesOpenNow } from './business.js';
 import { chargeTownPrice, followsMarket, isTownOwned, marketMarkup } from './town-water.js';
@@ -376,15 +378,16 @@ export function expectedProfit(town, type, quality, claimShare) {
 const DEMAND_SAMPLE = 40;
 
 /**
- * How much a new production line selling to households (food, coffee) would sell a round at this price: households'
- * planners are offered it alongside what they can already buy, for their people's wants as drawn this round (nothing
- * is drawn again). Worked out from an even sample of at most DEMAND_SAMPLE households and scaled up to the town.
+ * How much a new production line selling to households (food, coffee) would sell a day at this price: each household
+ * plans a whole day's wants, at the check-ins the line would be open, with it offered alongside what they can already
+ * buy (shopping.js wouldBuyInADay). Worked out from an even sample of at most DEMAND_SAMPLE households and scaled up to
+ * the town.
  *
  * @param {Town} town - the simulation state
- * @param {object} profile - the line's set-up from the business catalogue (its recipe and what it adds)
+ * @param {object} profile - the line's set-up from the business catalogue (its recipe, its hours and what it adds)
  * @param {string|null} quality - the quality it would sell
  * @param {number} price - its price per unit, in $
- * @returns {number} units a round
+ * @returns {number} units a day
  */
 export function shopDemandAt(town, profile, quality, price) {
   const good = RECIPES[profile.recipe].makes;
@@ -396,18 +399,19 @@ export function shopDemandAt(town, profile, quality, price) {
   if (!all.length) {
     return 0;
   }
+  const openCheckIns = [];
+  for (let checkIn = 0; checkIn < checkInsPerDay(); checkIn++) {
+    // a shop selling from stock sells at any check-in; a kitchen or coffee bar only in its hours
+    if (isStorable(good) || openShareInCheckIn(profile, checkIn) > 1e-9) {
+      openCheckIns.push(checkIn);
+    }
+  }
   const stride = Math.max(1, Math.floor(all.length / DEMAND_SAMPLE));
   let demand = 0;
   let sampled = 0;
   for (let i = 0; i < all.length; i += stride) {
-    const household = all[i];
     sampled++;
-    const budget = household.shopping && household.shopping.budget;
-    const wants = household.wantsToday;
-    if (!budget || !wants) continue;
-    const options = [...shopOptions(town, household, true), candidate];
-    const plan = planShopping(wants, {}, options, mustMeetAmounts(wants), budget.total, moneyValueToday(household));
-    demand += plan.units.candidate || 0;
+    demand += wouldBuyInADay(town, all[i], candidate, openCheckIns);
   }
   return demand * all.length / sampled;
 }

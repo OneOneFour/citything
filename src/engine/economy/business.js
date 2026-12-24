@@ -15,7 +15,7 @@ import { exportPrice } from './market.js';
 import { newBusiness, openingPrice } from '../town.js';
 import {
   decide, businesses, householdOf, households, isUtility, linesMaking, localInvestor, log, openJobCount,
-  outOfWorkCount, people, roomForNewcomers, roundCached, staffCount, staffOf,
+  outOfWorkCount, people, productionLines, roomForNewcomers, roundCached, staffCount, staffOf,
 } from '../core/queries.js';
 import { averagingCheckIns, pay, spend } from '../core/ledger.js';
 import { chanceThisBuildPass, chanceThisCheckIn, checkInsIn, checkInsInDays, checkInsPerDay } from '../core/time.js';
@@ -609,9 +609,29 @@ export function moneyToDrawOn(business) {
 }
 
 /**
+ * Notes, at the end of each day, how many days running a business has lost money (business.lossDays), from the day's
+ * profit of its lines. A day without a loss starts the count again.
+ *
+ * @param {Business} business - the business
+ * @returns {void}
+ */
+export function noteLossDay(business) {
+  let profit = 0;
+  for (const line of business.lines) {
+    profit += (line.lastRound && line.lastRound.profitT) || 0;
+  }
+  if (profit < 0) {
+    business.lossDays = (business.lossDays || 0) + 1;
+  } else {
+    business.lossDays = 0;
+  }
+}
+
+/**
  * Whether a business has run out of money while losing it: its money is gone (cash, counting the inputs it holds at
- * what they cost), it has lost money on average over the last closing.lossDays (its profit average), and it has been
- * open at least that long. No chance is involved, and a run of bad days with money in hand never closes a business.
+ * what they cost), it has lost money closing.lossDays days running, and it has been open at least that long (so never on
+ * its first day: owner, 24 Dec 2026). No chance is involved, and a run of bad days with money in hand never closes a
+ * business.
  *
  * @param {Business} business - the business
  * @returns {boolean} true if it should close
@@ -619,7 +639,7 @@ export function moneyToDrawOn(business) {
 export function shouldClose(business) {
   const lossDays = SETTINGS.closing.lossDays;
   const oldEnough = (business.age || 0) >= checkInsInDays(lossDays);
-  return oldEnough && moneyToDrawOn(business) <= 0 && business.profitEMA < 0;
+  return oldEnough && moneyToDrawOn(business) <= 0 && (business.lossDays || 0) >= lossDays;
 }
 
 /**
@@ -645,10 +665,12 @@ export function considerClosing(town, business) {
   if (!shouldClose(business)) {
     return;
   }
-  const lossDays = SETTINGS.closing.lossDays;
   const loss = Math.round(-business.profitEMA);
-  const daysText = lossDays === 1 ? 'day' : `${lossDays} days`;
-  closeBusiness(town, business, `lost $${loss} a day on average over the last ${daysText}, and ran out of money`);
+  let lately = '';
+  if (loss > 0) {
+    lately = ` (lately $${loss} a day)`;
+  }
+  closeBusiness(town, business, `lost money ${business.lossDays} days running${lately}, and ran out of money`);
 }
 
 // --- saying why (stage 3b)
@@ -890,6 +912,52 @@ function recordConsidered(town, estimate, needed, situation) {
 }
 
 /**
+ * Records an exporter the town would have considered, but for the exports already stuck on the road out (stage 5b).
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} type - the kind of business
+ * @param {string|null} quality - the quality it would make
+ * @returns {void}
+ */
+function recordStuck(town, type, quality) {
+  if (!town.considered) {
+    town.considered = {};
+  }
+  town.considered[type] = {
+    quality, stuck: true,
+    why: `No new ${BUSINESS_TYPES[type].label.toLowerCase()} while the town's exports are stuck on the way to the road out`,
+  };
+}
+
+/**
+ * Whether exports are stuck: an exporter in town is holding back because a day's worth of what it sent is still on the
+ * way (stage 5b: production.js noteExportsHeld). Another exporter would only join the queue, so none opens (once a
+ * check-in).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {boolean} true if one is
+ */
+export function exportsStuck(town) {
+  return roundCached(town, 'exportsStuck', function () {
+    return productionLines(town).some(line => line.open && line.exportsHeld);
+  });
+}
+
+/**
+ * Whether a kind of business would sell abroad at a quality, power and water aside.
+ *
+ * @param {string} type - the kind of business
+ * @param {string|null} quality - the quality it would make
+ * @returns {boolean} true if one of its lines would
+ */
+function wouldExport(type, quality) {
+  return BUSINESS_TYPES[type].lines.some(function (lineSetup) {
+    const product = RECIPES[lineSetup.recipe].makes;
+    return canExport(product, quality) && !isUtilityGood(product);
+  });
+}
+
+/**
  * How much a would-be business must expect to make a day, as a share of a worker's wage, to open where nobody runs its
  * kind (or as another fully staffed exporter): entry.newQualityMinProfitShareOfWage, or in the early game
  * earlyGame.minProfitShareOfWage (0: any profit will do; businesses are eager then).
@@ -1064,6 +1132,10 @@ function openWhereSoldOut(town, type, existing) {
 function openMoreExporters(town, type, existing) {
   const entry = SETTINGS.entry;
   const exporters = existing.filter(business => business.lines.some(isExporter));
+  if (exporters.length && exportsStuck(town)) {
+    recordStuck(town, type, exporters[0].quality);
+    return;
+  }
   const qualities = new Set(exporters.map(business => business.quality));
   for (const quality of qualities) {
     const sameKind = exporters.filter(business => business.quality === quality);
@@ -1098,7 +1170,12 @@ function openMissingKind(town, good) {
     if (!typeProducts(type).includes(good)) continue;
     for (const quality of qualitiesOpenNow(town, type)) {
       const running = businesses(town).some(business => business.open && business.type === type && business.quality === quality);
-      if (!running) missing.push({ type, quality });
+      if (running) continue;
+      if (wouldExport(type, quality) && exportsStuck(town)) {
+        recordStuck(town, type, quality);
+        continue;
+      }
+      missing.push({ type, quality });
     }
   }
   if (!missing.length) return;

@@ -7,9 +7,9 @@ import { checkInOfDay, checkInsPerDay, dayShare } from '../core/time.js';
 import { SETTINGS, satisfaction } from '../core/config.js';
 import {
   EXPOSURE, NEED_BY_KEY, SHOP_GOODS, countsTowards, curveOf, drawTodaysWants, eatingTimeOfRound, matchesCounts,
-  needPoints, todaysWants, wantRowKey,
+  needPoints, todaysWants, wantRowKey, wantsDueAt,
 } from './needs.js';
-import { OPTIONS_LOOKED_AT, kindsOnSale, linesOfKind, sampleOf, unitOf, unitRent } from '../core/queries.js';
+import { OPTIONS_LOOKED_AT, kindsOnSale, linesOfKind, roundCached, sampleOf, unitOf, unitRent } from '../core/queries.js';
 import { sell } from '../core/ledger.js';
 import { appeal, choose, isReachableFrom, usualFirm, usualKey } from './choice.js';
 import { noteTurnedAway, servesThisCheckIn, takeSold, unitsOnSale } from './production.js';
@@ -54,6 +54,45 @@ export function slotNeedOf(option, wants) {
 }
 
 /**
+ * What a household would buy of something nobody sells yet over a whole day (stage 5b), for a would-be shop's estimate:
+ * at each check-in of the day the shop would be open, the household plans that check-in's wants with the shop's goods
+ * offered alongside what else is open then. (One check-in alone is no guide to a day: nobody eats between midnight and
+ * six.) Nothing about the household changes.
+ *
+ * @param {Town} town - the simulation state
+ * @param {object} household - the household
+ * @param {object} candidate - the would-be shop's option ({key, good, quality, adds, addsKey, firm, price, q})
+ * @param {Array<number>} openCheckIns - the check-ins of the day it would be open in
+ * @returns {number} units a day
+ */
+export function wouldBuyInADay(town, household, candidate, openCheckIns) {
+  const lastBudget = household.shopping && household.shopping.budget;
+  if (!lastBudget || !household.wantRates) {
+    return 0;
+  }
+  const moneyValue = moneyValueToday(household);
+  let units = 0;
+  for (const checkIn of openCheckIns) {
+    // the wants and the places open are the same for every would-be shop asked about: worked out once a check-in, until
+    // something opens
+    const day = roundCached(town, `dayWants|${household.id}|${checkIn}|${town.nodes.length}`, function () {
+      return {
+        wants: wantsDueAt(town, household, household.wantRates, checkIn),
+        options: shopOptions(town, household, true, checkIn),
+      };
+    });
+    if (!day.wants.some(want => want.amount > 0)) {
+      continue;
+    }
+    const options = [...day.options, candidate];
+    const budget = budgetFor(household, day.wants, options, lastBudget.fixed);
+    const plan = planShopping(day.wants, {}, options, mustMeetAmounts(day.wants), budget.total, moneyValue);
+    units += plan.units[candidate.key] || 0;
+  }
+  return units;
+}
+
+/**
  * The ways to buy things this round: for each good households shop for, each quality and set of properties on sale in
  * town, from the household's usual place for it (a production line: a café's kitchen for its meals, its coffee bar
  * for its cups). Only shops in town: households can't buy at a gateway. May pick a new usual place, unless only
@@ -64,11 +103,12 @@ export function slotNeedOf(option, wants) {
  * @param {Town} town - the simulation state
  * @param {object} household - the household
  * @param {boolean} [estimating] - true when another agent is estimating demand: nothing about the household changes
+ * @param {number} [checkIn] - which check-in of the day the places must serve in (default: this one)
  * @returns {Array<object>} the options with a price above 0. Each has key (also its usual place's key), good, quality,
  *   adds and addsKey (the properties its maker added), firm (the usual place's production line), price and q
  *   (satisfaction)
  */
-export function shopOptions(town, household, estimating) {
+export function shopOptions(town, household, estimating, checkIn) {
   const options = [];
   for (const good of SHOP_GOODS) {
     for (const kind of kindsOnSale(town, good)) {
@@ -82,8 +122,8 @@ export function shopOptions(town, household, estimating) {
       } else {
         place = usualFirm(town, household, good, kind.quality, kind.addsKey);
       }
-      if (place && !servesThisCheckIn(town, place)) {
-        place = placeServingNow(town, household, good, kind);
+      if (place && !servesThisCheckIn(town, place, checkIn)) {
+        place = placeServingNow(town, household, good, kind, checkIn);
       }
       if (!place || !(place.price > 0)) {
         continue;
@@ -105,13 +145,14 @@ export function shopOptions(town, household, estimating) {
  * @param {object} household - the household
  * @param {string} good - the good
  * @param {{quality: (string|null), addsKey: string}} kind - the kind (quality and properties)
+ * @param {number} [checkIn] - which check-in of the day it must serve in (default: this one)
  * @returns {ProductionLine|null} the place's line
  */
-function placeServingNow(town, household, good, kind) {
+function placeServingNow(town, household, good, kind, checkIn) {
   let best = null;
   let bestAppeal = -Infinity;
   for (const line of linesOfKind(town, good, kind.quality, kind.addsKey)) {
-    if (!servesThisCheckIn(town, line) || !isReachableFrom(town, household, line)) continue;
+    if (!servesThisCheckIn(town, line, checkIn) || !isReachableFrom(town, household, line)) continue;
     const lineAppeal = appeal(town, household, line, satisfaction(kind.quality), 0, undefined, true);
     if (lineAppeal > bestAppeal) {
       bestAppeal = lineAppeal;
@@ -189,15 +230,25 @@ export function mealsNowhereOpen(town) {
  *   (basicByPerson: each person's part of it, by person id); fixed = rent and utilities a day
  */
 export function shoppingBudget(town, household, home, wants, options, utilities) {
-  const shopping = SETTINGS.shopping;
-
   let utilitiesCost = 0;
   for (const utility of utilities) {
     utilitiesCost = utilitiesCost + placePrice(town, utility.good, household.id) * utility.amount;
   }
   const rent = home.tenure === 'rent' ? unitRent(home, unitOf(town, household)) : 0;
-  const fixed = rent + utilitiesCost;
+  return budgetFor(household, wants, options, rent + utilitiesCost);
+}
 
+/**
+ * A check-in's budget (shoppingBudget) once rent and utilities are known.
+ *
+ * @param {object} household - the household
+ * @param {Array<object>} wants - the check-in's wants
+ * @param {Array<object>} options - what it can buy
+ * @param {number} fixed - its rent and utilities a day, in $
+ * @returns {object} the budget (see shoppingBudget)
+ */
+function budgetFor(household, wants, options, fixed) {
+  const shopping = SETTINGS.shopping;
   let basic = 0;
   const basicByPerson = {};
   for (const want of wants) {

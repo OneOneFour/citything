@@ -18,7 +18,7 @@
 // what stopped it was having no zoned land to build on. The "What the town wants" panel and the alerts read it.
 
 import { BUSINESS_TYPES, HOME_TYPES, SETTINGS } from '../core/config.js';
-import { bestPaid } from './households.js';
+import { bestPaid, jobsForNewcomers } from './households.js';
 import { decide, households, linesMaking, localInvestor, log, openJobCount, outOfWorkCount, roomForNewcomers, vacancies } from '../core/queries.js';
 import { townHasSupply, townSatisfaction } from './grid.js';
 import { pay, spend } from '../core/ledger.js';
@@ -130,7 +130,7 @@ export function developerRoom(town) {
 }
 
 /**
- * Developers at a building pass, once the early game is over: while a job is open and every rented home is full, build the
+ * Developers at a building pass, once the early game is over: while a job is left for a newcomer and every rented home is full, build the
  * biggest home building a free residential lot fits (up to developers.mostPerPass of them). Records what the town
  * wants of homes.
  *
@@ -144,7 +144,8 @@ export function developHomes(town) {
     return built;
   }
   for (let count = 0; count < settings.mostPerPass; count++) {
-    const openJobs = openJobCount(town);
+    // homes are short when jobs are left over for newcomers and there is nowhere for them to live
+    const openJobs = jobsForNewcomers(town);
     if (openJobs === 0 || roomForNewcomers(town) > 0) {
       break;
     }

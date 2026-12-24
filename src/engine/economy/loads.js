@@ -3,7 +3,7 @@
 //
 // When a business buys an input (from a local maker or through a gateway) or exports, the order becomes LOADS: plain
 // records of who sends, who receives, the good, its quality, units and price, each at most one truckload. The goods
-// leave the sender at once (a maker's stock, or the gateway's room for the day); nothing is paid yet. Each load waits
+// leave the sender at once; nothing is paid yet. Each load waits
 // in the OUTBOX (town.loadOutbox) until traffic puts it on a truck.
 //
 // A load LANDS when its truck reaches the buyer (or the road out, for an export): the goods go into the buyer's stock,
@@ -131,6 +131,32 @@ export function unitsOnTheWay(line, good, quality) {
 }
 
 /**
+ * Units a line has sent abroad that haven't reached the road out yet.
+ *
+ * @param {ProductionLine} line - the exporting line
+ * @returns {number} units
+ */
+export function exportsOnTheWay(line) {
+  return line.exportsOut || 0;
+}
+
+/**
+ * Moves an exporting line's count of what it has on the way to the road out (exportsOut, kept as loads go and land, so
+ * its review never looks through the town's loads).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Load} load - a load; one that isn't an export changes nothing
+ * @param {number} units - units to add (negative to take off)
+ * @returns {void}
+ */
+function countExport(town, load, units) {
+  const seller = town.byId[load.seller];
+  if (load.buyer === 'world' && seller && seller.business) {
+    seller.exportsOut = Math.max(0, (seller.exportsOut || 0) + units);
+  }
+}
+
+/**
  * Moves a line's count of goods on the way.
  *
  * @param {ProductionLine} line - the buying line
@@ -193,7 +219,7 @@ function payerOf(town, load) {
 
 /**
  * Orders goods: makes the loads (each at most one truckload) and puts them in the outbox. The sender's goods should
- * already be out of its stock (a maker's) or counted against the gateway's room (an import or export).
+ * already be out of its stock (a maker's).
  *
  * @param {Town} town - the simulation state
  * @param {object} order - {seller, buyer, from, to, good, quality, units, price}
@@ -225,6 +251,7 @@ export function orderLoads(town, order) {
     if (buyer && buyer.business) {
       countOnTheWay(buyer, load.good, load.quality, units);
     }
+    countExport(town, load, units);
   }
   return made;
 }
@@ -245,6 +272,7 @@ function closeLoad(town, load) {
   if (buyer && buyer.business) {
     countOnTheWay(buyer, load.good, load.quality, -load.units);
   }
+  countExport(town, load, -load.units);
   delete town.loads[load.id];
   const index = town.loadOutbox.indexOf(load.id);
   if (index >= 0) {
@@ -336,8 +364,8 @@ function ownerOf(line) {
 }
 
 /**
- * Sends a load back to its sender, unpaid: a maker's goods go back into its stock (if it is still open), a gateway's
- * room is not given back (the truck went), an import simply isn't bought.
+ * Sends a load back to its sender, unpaid: a maker's goods go back into its stock (if it is still open), an import
+ * simply isn't bought.
  *
  * @param {Town} town - the simulation state
  * @param {string} loadId - the load

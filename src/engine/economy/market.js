@@ -9,9 +9,10 @@
 // within the transformers' capacity, and uses no trucks. Water never comes from outside; its outside price is only what
 // plans are costed at while the town has none.
 //
-// Trucks. A gateway moves at most trucksPerDay truckloads a day, imports and exports together, first come first served
-// through the day (its spacesUsed starts again at midnight); a truck holds world.truckSpaces spaces and each unit of a
-// good takes its truckSpace. Orders past that wait for the next day.
+// Trucks. A gateway has no limit of its own (stage 5b): the roads are the limit. A truck holds world.truckSpaces spaces
+// and each unit of a good takes its truckSpace; the trucks drive the town's roads (stage 5), and an exporter with a
+// day's worth of loads still on the way sends no more (production.js noteExportsHeld). spacesUsed only counts the day's
+// truckloads, for the page.
 //
 // Local haulage. Every delivery between two businesses, or between a business and a gateway, pays for the share of a
 // truckload it fills (its spaces ÷ world.truckSpaces) at one flat price a truckload (world.localHaulagePrice), from
@@ -192,31 +193,17 @@ export function payLocalHaulage(town, payerId, spaces) {
 }
 
 /**
- * How many truck spaces a gateway has left today.
- *
- * @param {object} gateway - one of town.gateways
- * @returns {number} spaces
- */
-export function gatewaySpacesLeft(gateway) {
-  return Math.max(0, gateway.trucksPerDay * WORLD.truckSpaces - gateway.spacesUsed);
-}
-
-/**
- * The gateway a business trades through: the first one that it can reach and that has room for a unit of the good
- * today, or null.
+ * The gateway a business trades through: the first one it can reach, or null. A gateway has no limit of its own
+ * (stage 5b, owner, 24 Dec 2026: "whatever the road can support"): what limits trade is how fast trucks get along the
+ * roads, and an exporter whose loads are stuck sends no more (production.js noteExportsHeld).
  *
  * @param {Town} town - the simulation state
  * @param {string} businessId - the business (or one of its lines)
- * @param {string} good - the good to move
  * @returns {object|null} the gateway
  */
-export function gatewayFor(town, businessId, good) {
-  const space = truckSpaceOf(good);
+export function gatewayFor(town, businessId) {
   for (const gateway of town.gateways) {
-    if (!isReachable(town, gateway.id, businessId)) {
-      continue;
-    }
-    if (space === 0 || gatewaySpacesLeft(gateway) >= space) {
+    if (isReachable(town, gateway.id, businessId)) {
       return gateway;
     }
   }
@@ -224,8 +211,20 @@ export function gatewayFor(town, businessId, good) {
 }
 
 /**
+ * Counts goods through a gateway today, in truckloads (for the page: nothing is limited by it).
+ *
+ * @param {object} gateway - one of town.gateways
+ * @param {string} good - the good
+ * @param {number} units - units sent
+ * @returns {void}
+ */
+export function countThroughGateway(gateway, good, units) {
+  gateway.spacesUsed += units * truckSpaceOf(good);
+}
+
+/**
  * A business imports whole units of a good: power and water through the network (any amount, paid now); anything
- * else through a gateway, as many as its trucks have room for today, ordered as loads (loads.js): the goods, the import
+ * else through a gateway, ordered as loads (loads.js): the goods, the import
  * price and their local haulage change hands when the truck arrives.
  *
  * @param {Town} town - the simulation state
@@ -245,43 +244,18 @@ export function importGoods(town, buyerId, good, quality, units) {
     trade(town, 'world', buyerId, good, units, price, quality);
     return { units, spaces: 0, gateway: null };
   }
-  const gateway = gatewayFor(town, buyerId, good);
+  const gateway = gatewayFor(town, buyerId);
   if (!gateway) {
     return { units: 0, spaces: 0, gateway: null };
   }
-  const space = truckSpaceOf(good);
-  const fits = Math.floor(gatewaySpacesLeft(gateway) / space + 1e-9);
-  const sent = Math.min(units, fits);
-  gateway.spacesUsed += sent * space;
-  if (sent > 0) {
-    // the goods come in on trucks from the road out; they are paid for when they arrive (stage 5: loads.js)
-    const buyer = town.byId[buyerId];
-    orderLoads(town, {
-      seller: 'world', buyer: buyerId, from: gateway.id, to: buyer.business ? buyer.business.id : buyerId, good,
-      quality, units: sent, price,
-    });
-  }
-  return { units: sent, spaces: sent * space, gateway };
-}
-
-/**
- * Room through a gateway to export a good today, in whole units (power and water: none here; power goes out through
- * the transformers at each flow: dispatch.js).
- *
- * @param {Town} town - the simulation state
- * @param {string} sellerId - the exporting production line
- * @param {string} good - the good
- * @returns {{units: number, gateway: (object|null)}} the most units that could go, and through which gateway
- */
-export function exportRoom(town, sellerId, good) {
-  if (isUtilityGood(good)) {
-    return { units: 0, gateway: null };
-  }
-  const gateway = gatewayFor(town, sellerId, good);
-  if (!gateway) {
-    return { units: 0, gateway: null };
-  }
-  return { units: Math.floor(gatewaySpacesLeft(gateway) / truckSpaceOf(good) + 1e-9), gateway };
+  countThroughGateway(gateway, good, units);
+  // the goods come in on trucks from the road out; they are paid for when they arrive (stage 5: loads.js)
+  const buyer = town.byId[buyerId];
+  orderLoads(town, {
+    seller: 'world', buyer: buyerId, from: gateway.id, to: buyer.business ? buyer.business.id : buyerId, good,
+    quality, units, price,
+  });
+  return { units, spaces: units * truckSpaceOf(good), gateway };
 }
 
 // --- drift and world events
