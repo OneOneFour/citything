@@ -1,5 +1,12 @@
 # Stage 7: household levels
 
+**Added on 24 Dec 2026** (the owner's comments after stage 5):
+- **Two blue-collar chains,** so rising levels make local jobs that need few trucks: a **brewery** (produce → beer) supplying a **pub**, and a **textile mill** supplying a **workwear shop**. Beer at the pub and work clothes are two new wants on the ladder. Bring recipes and numbers to the owner first.
+- **Owners work in their business.** Whoever opens one leaves their old job and takes its first job, on a wage. (On 24 Dec one Riverside household owned 15 of its 22 locally owned businesses, and an owner worked in 1 of the 22.)
+- **No more than one business per adult, for now** (decided): a couple can own two. The next-richest household, or an outside company, opens the rest. Outside companies need no manager.
+- **A business whose owner works there can save up to expand.**
+- **Not here:** managers and branches. They come with education levels, after stage 8's school: a manager is a job educated people grow into; a branch keeps its own money.
+
 **Changed on 19 Dec 2026** (after an independent review, and the owner's decisions of that day):
 - **Days, not rounds.** This was written before stage 2b. The economy checks in 4 times a day (every 6 street hours; the code calls a check-in a round). A household's level is now judged **once a day**, at its last check-in of the day, because stage 3g's breakfast, lunch and dinner windows make judging at every check-in noisy. `riseAfterRounds` (10) becomes `riseAfterDays` (3) and `fallAfterRounds` (5) becomes `fallAfterDays` (2): the owner accepted the recommended pace, rise after 3 good days, fall at a count of 2 short days. Card text, history, the run report and "Done when" count days.
 - **Meals out grow with level** (owner, 19 Dec: "scaling demands as citizens level up"). People still eat about 3 portions a day (2 to 4). The share eaten out is the level's factor × their liking for eating out: about 0.5 meals out a day at level 1, 1 at level 2, 1.5 at level 3, 2 or more at level 5. So level 1 is not "needs only" for food: the ladder table is fixed so meals out start small at level 1 and grow. Coffee, good food and cuisines still open at higher levels, as before.

@@ -33,6 +33,7 @@ import {
   cutServiceOffer, flowDue, inputFactor, makeDue, serviceUnitsInFlow, unitsInputsSupport, useInputs,
 } from './production.js';
 import { notePeaks } from './plants.js';
+import { drawKindOf, rekeyGridRecord } from './grid-now.js';
 import { staffPresence } from './travel.js';
 
 /**
@@ -45,7 +46,9 @@ import { staffPresence } from './travel.js';
 export function runGridFlow(town, step) {
   ensureHomeLoad(town);
   const grid = gridOf(town);
+  rekeyGridRecord(town);
   const demand = emptyByGood();
+  grid.draws = emptyByGood();
 
   /**
    * Adds to a grid's demand in this flow.
@@ -53,16 +56,18 @@ export function runGridFlow(town, step) {
    * @param {string} good - 'power' or 'water'
    * @param {string} key - the grid's key
    * @param {number} units - units asked for
-   * @param {boolean} fromHomes - whether homes asked
+   * @param {string} kind - who asked: one of DRAW_KINDS
+   * @param {string} [businessId] - the business that asked, if one did
    * @returns {void}
    */
-  function addDemand(good, key, units, fromHomes) {
+  function addDemand(good, key, units, kind, businessId) {
     if (!demand[good][key]) {
-      demand[good][key] = { asked: 0, homes: 0 };
+      demand[good][key] = { asked: 0, homes: 0, shops: 0, farms: 0, industry: 0 };
     }
     demand[good][key].asked += units;
-    if (fromHomes) {
-      demand[good][key].homes += units;
+    demand[good][key][kind] += units;
+    if (businessId) {
+      grid.draws[good][businessId] = (grid.draws[good][businessId] || 0) + units;
     }
   }
 
@@ -72,7 +77,7 @@ export function runGridFlow(town, step) {
     for (const key in grid.homeLoad[good]) {
       const units = Math.max(0, grid.homeLoad[good][key]) * homeShare;
       if (units > 1e-12) {
-        addDemand(good, key, units, true);
+        addDemand(good, key, units, 'homes');
       }
     }
   }
@@ -89,13 +94,13 @@ export function runGridFlow(town, step) {
       if (!user) continue;
       users.push(user);
       for (const good in user.wants) {
-        addDemand(good, user.keys[good], user.wants[good], false);
+        addDemand(good, user.keys[good], user.wants[good], drawKindOf(business), business.id);
       }
     }
   }
 
   // 2. water's plan, and the power it needs
-  const waterOffers = plantOffers(town, plants.water, 'water');
+  const waterOffers = plantOffers(town, plants.water, 'water', step);
   const waterPlan = {};
   for (const key of new Set([...Object.keys(waterOffers), ...Object.keys(demand.water)])) {
     const asked = demand.water[key] ? demand.water[key].asked : 0;
@@ -115,13 +120,13 @@ export function runGridFlow(town, step) {
         keys: { power: gridKeyOf(town, 'power', line.business.id) },
       };
       pumping.push(user);
-      addDemand('power', user.keys.power, user.wants.power, false);
+      addDemand('power', user.keys.power, user.wants.power, 'industry', line.business.id);
     }
   }
 
   // 3. power, per grid
   const solved = emptyByGood();
-  const powerOffers = plantOffers(town, plants.power, 'power');
+  const powerOffers = plantOffers(town, plants.power, 'power', step);
   addImportOffers(town, powerOffers);
   for (const key of new Set([...Object.keys(powerOffers), ...Object.keys(demand.power)])) {
     solved.power[key] = solveGrid(powerOffers[key] || [], demand.power[key]);
@@ -167,14 +172,17 @@ export function runGridFlow(town, step) {
     hour[good] = {};
     for (const key in solved[good]) {
       const result = solved[good][key];
+      const wanted = demand[good][key] || {};
       hour[good][key] = {
-        asked: result.asked, homes: demand[good][key] ? demand[good][key].homes : 0, got: result.got,
+        asked: result.asked, homes: wanted.homes || 0, shops: wanted.shops || 0, farms: wanted.farms || 0,
+        industry: wanted.industry || 0, got: result.got,
         supply: result.supply, price: result.price, s: result.s, imported: result.imported,
         exported: result.exported,
       };
     }
   }
   grid.hours.push(hour);
+  grid.solvedVersion = hour.version;
   while (grid.hours.length > SETTINGS.time.flowsKept) {
     grid.hours.shift();
   }
@@ -219,13 +227,14 @@ export function lineDraws(town, line, step) {
  * @param {Town} town - the simulation state
  * @param {Object<string, ProductionLine>} lines - the plants of one utility, by id
  * @param {string} good - 'power' or 'water'
+ * @param {number} step - the flow step (for the wind)
  * @returns {Object<string, Array<object>>} by grid key: offers {line, transformer: null, units, full, price, id}
  */
-function plantOffers(town, lines, good) {
+function plantOffers(town, lines, good, step) {
   const offers = {};
   for (const id in lines) {
     const line = lines[id];
-    const full = plantPerHour(line) * flowHours();
+    const full = plantPerHour(town, line, step) * flowHours();
     const units = Math.max(0, Math.min(full, unitsInputsSupport(line)));
     const key = gridKeyOf(town, good, line.business.id);
     if (!offers[key]) {

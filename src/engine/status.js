@@ -47,8 +47,9 @@ import { checkInsInDays, checkInsPerDay } from './core/time.js';
 import { TOWN_FUND_ID, averagingCheckIns } from './core/ledger.js';
 import { isCutOff } from './world/roadgraph.js';
 import {
-  currentShare, gridKeyOf, gridNumber, hasSupply, townHasSupply, transformerCapacity,
+  gridKeyOf, gridNumber, hasSupply, townHasSupply, transformerCapacity,
 } from './economy/grid.js';
+import { connectionOf } from './economy/grid-now.js';
 import { moneyToDrawOn, overchargeText, overcharging } from './economy/business.js';
 import { scarcestInput } from './economy/production.js';
 import { clockMinute, loadsFor, minutesLate } from './economy/loads.js';
@@ -193,32 +194,11 @@ function askersOf(town, building) {
 }
 
 /**
- * The share of what a building (or household) asked for of a utility, over today and yesterday, that it was served:
- * 1 less what went short or couldn't be paid for, ÷ what was asked; null when it asked for nothing. The Power and Water
- * overlays tint buildings by it.
- *
- * @param {Town} town - the simulation state
- * @param {object} asker - a home, business or household
- * @param {string} good - 'power' or 'water'
- * @returns {number|null} from 0 to 1, or null
- */
-export function servedShare(town, asker, good) {
-  let askers = [asker];
-  if (asker.kind === 'residence') {
-    askers = askersOf(town, asker);
-  }
-  const tally = utilityTally(askers, good);
-  if (!(tally.asked > 0)) {
-    return null;
-  }
-  return Math.max(0, 1 - (tally.short + tally.cantPay) / tally.asked);
-}
-
-/**
- * The "power short" or "water short" cause for some askers, if they got under status.okShare of what they asked for
- * over today and yesterday because their grid was short (what couldn't be paid for is its own cause), and their grid
- * is still short now (its latest hour's satisfaction under okShare: stage 3i, so a transformer or pylons that give it
- * enough clear the cause within the hour); the grid is named, and whether it has no supply at all.
+ * The "power short" or "water short" cause for some askers: at once when nothing supplies their grid (not connected);
+ * otherwise when they got under status.okShare of what they asked for over today and yesterday because their grid was
+ * short (what couldn't be paid for is its own cause) and it is short now too. Now is this minute (grid-now.js
+ * connectionOf), so building what it needs clears it as soon as Build is pressed (stage 5b). The grid is named, and
+ * whether it has no supply at all.
  *
  * @param {Town} town - the simulation state
  * @param {Array<object>} askers - households or a business
@@ -227,17 +207,20 @@ export function servedShare(town, asker, good) {
  * @returns {object|null} the entry, or null
  */
 function utilityCause(town, askers, placeId, good) {
+  if (!askers.length) {
+    return null;
+  }
+  const standing = connectionOf(town, good, placeId);
+  if (standing === 'on') {
+    return null;
+  }
   const tally = utilityTally(askers, good);
-  if (!(tally.asked > 0)) {
-    return null;
-  }
   const short = tally.short;
-  const share = 1 - short / tally.asked;
-  if (share >= SETTINGS.status.okShare) {
-    return null;
+  let share = 0;
+  if (tally.asked > 0) {
+    share = 1 - short / tally.asked;
   }
-  const shareNow = currentShare(town, good, placeId);
-  if (shareNow !== null && shareNow >= SETTINGS.status.okShare) {
+  if (standing === 'short' && (!(tally.asked > 0) || share >= SETTINGS.status.okShare)) {
     return null;
   }
   const key = gridKeyOf(town, good, placeId);

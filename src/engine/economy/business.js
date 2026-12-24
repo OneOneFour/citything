@@ -27,7 +27,7 @@ import { endFitCache, fitFor, startFitCache } from '../world/fit.js';
 import { claimRules, spreadClaim } from '../world/claims.js';
 import { goodsHeld, listByQuality } from './inventory.js';
 import { wealth } from '../core/queries.js';
-import { isTownOwned } from './town-water.js';
+import { isTownOwned } from './town-works.js';
 import { tradesOutside } from './grid.js';
 import { townDemand } from './production.js';
 

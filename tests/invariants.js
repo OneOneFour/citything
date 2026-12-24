@@ -120,8 +120,8 @@ function startTown(label) {
   }
   const town = C.createTown(SEED, 'riverside');
   const spot = C.findLot(town, C.BUSINESS_TYPES.townWater.footprint, undefined, true);
-  C.addTownWater(town, spot.x, spot.y);
-  C.setTownWaterPrice(town, 1);
+  C.addTownWorks(town, 'townWater', spot.x, spot.y);
+  C.setTownPrice(town, 'water', 1);
   return town;
 }
 

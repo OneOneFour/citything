@@ -71,7 +71,7 @@ function checkNoLinkNoPower() {
     paid += paidOutsideFor(town, 'power') + paidOutsideFor(town, 'water');
   }
   check(paid === 0, `with no transformer, nothing was paid outside for power or water (got $${paid})`);
-  check(C.townSatisfaction(town, 'power') === 0, `it got none of the power it asked for (${C.townSatisfaction(town, 'power')})`);
+  check(C.currentShare(town, 'power', C.households(town)[0].id) === 0, 'it gets none of the power it asks for');
   check(C.whatHoldsTownBack(town).some(reason => /power/i.test(reason)), 'what\'s holding the town back names power');
 }
 
@@ -88,11 +88,20 @@ function checkTransformerLever() {
   const bill = C.estimateDraft(town, draft);
   const first = C.CIVIC_TYPES.transformer.tiers[0];
   check(bill.total === first.cost, `the first transformer costs $${first.cost} (bill $${bill.total})`);
+  // what's held up before it: a home on the land it will power
+  const homeNear = C.residences(town).find(home => C.residentsOf(town, home).length);
+  check(C.connectionOf(town, 'power', homeNear.id) === 'none', 'before it, a home isn\'t connected');
+  check(C.causesOf(town, homeNear).some(found => found.cause === 'powerShort' && found.numbers.noSupply), 'and its icon says so');
   check(C.commitDraft(town, draft).ok, 'the transformer is built');
+  // stage 5b: the moment Build is pressed, before any hour has run
+  if (C.gridKeyOf(town, 'power', homeNear.id) === C.gridKeyOf(town, 'power', C.transformers(town)[0].id)) {
+    check(C.connectionOf(town, 'power', homeNear.id) === 'on', 'as soon as it is built, the home is on');
+    check(!C.causesOf(town, homeNear).some(found => found.cause === 'powerShort'), 'and its icon clears at once');
+  }
   check(C.gridCapacity(town) === first.capacity, `it brings ${first.capacity} kW`);
   for (let round = 0; round < 8; round++) C.runRound(town);
-  check(C.townSatisfaction(town, 'power') > 0, `with a transformer the town gets power (${C.townSatisfaction(town, 'power')})`);
   const key = C.gridKeyOf(town, 'power', C.transformers(town)[0].id);
+  check(C.gridNow(town, 'power', key).got > 0, `with a transformer the town gets power (${C.gridNow(town, 'power', key).got})`);
   const most = Math.max(...C.gridHours(town, 'power', key).map(hour => hour.imported));
   check(most <= first.capacity * C.flowHours() + 1e-9, `no more than its kW goes through it in an hour (${most})`);
   const second = C.newDraft();
@@ -104,7 +113,7 @@ function checkTransformerLever() {
   check(C.commitDraft(town, demolish).ok, 'the transformer is demolished');
   check(C.gridCapacity(town) === 0, 'with it gone, there is no grid');
   for (let round = 0; round < 8; round++) C.runRound(town);
-  check(C.townSatisfaction(town, 'power') < 1, 'and the town is short of power again');
+  check(C.currentShare(town, 'power', homeNear.id) < 1, 'and the home is short of power again');
 }
 
 /**

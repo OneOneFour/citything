@@ -1,5 +1,15 @@
 # Stage 6: construction
 
+**Changed on 24 Dec 2026** (the owner's comments after stage 5; these win over the text below where they differ):
+- **Projects.** A committed draft is a **project** (stage 5c): a named list of improvements with one budget. It shows its progress, its spending against the budget and when it should finish. With several projects, builders work down the player's list, which can be reordered or paused.
+- **Faster with more builders:** a site moves as fast as the building work bought for it allows, up to a limit a site. Local builders first, then the outside contractor at a higher price, so a new town can still build its first road.
+- **Roads open in sections,** not tile by tile: a section runs from one junction to the next, or to the road's end. It is one building site and opens all at once; a project's sections open one after another. This replaces "a stretch of road is one job that finishes tile by tile".
+- **A sawmill:** timber → planks, beside the quarry; buildings take planks in place of timber.
+- **No truck limit** (stage 5b): stone comes as fast as the roads carry it. 60 tiles of road take 120 loads of stone, 12 trucks.
+- **Settlers can't pay for a house yet:** they arrive with $250 and pay $200. A house at this stage's prices costs well over $1,000. Settle this with the owner first.
+- **Homes are cottage, house and large house** (2×2, 2×3, 3×3), small flats 3×3 and blocks 4×4 (stage 5b): each needs its own `build` entry, and so do the wind farm and the town's works.
+- **Zoning stays outside projects:** free and at once.
+
 **Changed on 21 Dec 2026** (after stage 5): materials come as loads that land when their truck arrives (stage 5's freight rule), not × a delivery share through the trip table's freight; a building site is a place loads can go to, so its door must be a point on the network (its entrance tile); a jam holding up stone shows through stage 5's "deliveries held up" cause on the site. The hourly flows count a worker's lateness by hours missed on the streets, which applies to builders too.
 
 **Changed on 19 Dec 2026** (after an independent review, and the owner's decisions of that day):

@@ -4,7 +4,7 @@
 // fresh water and a road, follows the market (the private pricing rule) or charges the price the player sets, has no
 // cash of its own (stage 3j: its takings and costs are the fund's as they happen), never closes or shows as losing
 // money, and counts with the private works when the town decides whether to open more; money is conserved throughout.
-//   node tests/town-water.js
+//   node tests/town-works.js
 import * as C from '../src/engine-node.js';
 
 let failures = 0;
@@ -62,7 +62,7 @@ function buildTownWater(town) {
   draft.items.push({ kind: 'townWater', x: RIVERSIDE_LOT.x, y: RIVERSIDE_LOT.y });
   const result = C.commitDraft(town, draft);
   check(result.ok, `the town water works is built (${result.why})`);
-  return C.townWaterWorks(town)[0];
+  return C.townWorks(town, 'water')[0];
 }
 
 /**
@@ -189,7 +189,7 @@ function checkDrafting() {
   const works = buildTownWater(town);
   check(Math.abs(fundBefore - C.townFund(town).cash - cost) < 1e-9, 'the fund paid its cost');
   check(works && works.owner === C.TOWN_FUND_ID && C.isTownOwned(works), 'it is owned by the town fund');
-  check(works && C.townWaterPrice(town) === works.lines[0].price && works.lines[0].price > 0, 'it charges the town\'s water price');
+  check(works && C.townPrice(town, 'water') === works.lines[0].price && works.lines[0].price > 0, 'it charges the town\'s water price');
   check(C.actions.open(town, 'townWater') === null, 'the debug tool can\'t open one; it is built in build mode');
 }
 
@@ -204,9 +204,9 @@ function checkPriceLever() {
   const town = settledTown(9, 8);
   const works = buildTownWater(town);
   const line = works.lines[0];
-  const opening = C.townWaterPrice(town);
-  check(C.townWaterPriceMode(town) === 'market', `a new town water works follows the market (got ${C.townWaterPriceMode(town)})`);
-  check(Math.abs(opening - C.townWaterCostPrice(town, line)) < 1e-9, `it starts at its cost price ($${opening.toFixed(2)})`);
+  const opening = C.townPrice(town, 'water');
+  check(C.townPriceMode(town, 'water') === 'market', `a new town water works follows the market (got ${C.townPriceMode(town, 'water')})`);
+  check(Math.abs(opening - C.townCostPrice(town, line)) < 1e-9, `it starts at its cost price ($${opening.toFixed(2)})`);
   check(opening < line.wage / 10, `a town using little water yet doesn't start at a wage's worth a unit ($${opening.toFixed(2)})`);
 
   // Follow the market: the private rule, the same function, with the private works' markup
@@ -239,17 +239,17 @@ function checkPriceLever() {
     `it prices as a private works in its place would ($${line.price.toFixed(3)} against $${privatePrice.toFixed(3)})`);
 
   // Set price: the player's lever
-  C.setTownWaterPrice(town, 9);
-  check(line.price === 9 && C.townWaterPriceMode(town) === 'set', 'the lever sets its price at once, in Set price mode');
+  C.setTownPrice(town, 'water', 9);
+  check(line.price === 9 && C.townPriceMode(town, 'water') === 'set', 'the lever sets its price at once, in Set price mode');
   C.runRounds(town, 8);
   check(line.price === 9, `after two days it still charges the lever's price (got ${line.price})`);
   check(/town sets/.test(line.priceWhy || ''), 'its card says the town sets its price');
-  C.setTownWaterPrice(town, opening);
+  C.setTownPrice(town, 'water', opening);
   C.runRounds(town, 2);
   check(Math.abs(line.price - opening) < 1e-9, 'setting the lever back puts the price back');
   let refused = false;
   try {
-    C.setTownWaterPrice(town, 0);
+    C.setTownPrice(town, 'water', 0);
   } catch (error) {
     refused = true;
   }
@@ -258,16 +258,16 @@ function checkPriceLever() {
   const second = C.newDraft();
   second.items.push({ kind: 'townWater', x: 100, y: 61 });
   check(C.commitDraft(town, second).ok, 'a second town water works is built below the road');
-  check(C.townWaterWorks(town).every(each => each.lines[0].price === opening), 'it charges the price already set');
+  check(C.townWorks(town, 'water').every(each => each.lines[0].price === opening), 'it charges the price already set');
   // back to the market: its price moves by the rule again
-  C.setTownWaterPriceMode(town, 'market');
+  C.setTownPriceMode(town, 'water', 'market');
   C.runRounds(town, 4);
-  check(C.townWaterPriceMode(town) === 'market' && !/town sets/.test(line.priceWhy || ''),
+  check(C.townPriceMode(town, 'water') === 'market' && !/town sets/.test(line.priceWhy || ''),
     'switched back, it follows the market again');
   // Set price starts from what it charges now
-  const charging = C.townWaterCharged(town);
-  C.setTownWaterPriceMode(town, 'set');
-  check(Math.abs(C.townWaterPrice(town) - Math.round(charging * 100) / 100) < 1e-9,
+  const charging = C.townCharged(town, 'water');
+  C.setTownPriceMode(town, 'water', 'set');
+  check(Math.abs(C.townPrice(town, 'water') - Math.round(charging * 100) / 100) < 1e-9,
     `Set price starts from what it charges now ($${charging.toFixed(2)})`);
 }
 
@@ -284,7 +284,7 @@ function checkPublicUtilityMoney() {
   const works = buildTownWater(town);
   check(works.cash === 0, `it opens with no cash of its own (got $${works.cash})`);
   // priced far below cost: it loses money, all of it the fund's
-  C.setTownWaterPrice(town, 0.01);
+  C.setTownPrice(town, 'water', 0.01);
   for (let round = 0; round < 40; round++) {
     C.runRound(town);
     check(works.cash === 0, `it never holds cash (round ${round}: $${works.cash})`);
@@ -313,7 +313,7 @@ function checkPublicUtilityMoney() {
   check(Math.abs(C.townFund(town).cash - fundBefore - 5) < 1e-9 && works.cash === 0, 'money paid to it goes to the fund at once');
 
   // priced well above cost: its takings go to the fund
-  C.setTownWaterPrice(town, 30);
+  C.setTownPrice(town, 'water', 30);
   C.runRounds(town, 8);
   check(C.publicUtilityDay(works).net > 0, `priced above cost, it makes the fund money ($${C.publicUtilityDay(works).net.toFixed(2)} yesterday)`);
   check(Math.abs(town.conservationError) < 1e-6, `money is conserved (${town.conservationError})`);
@@ -323,7 +323,7 @@ function checkPublicUtilityMoney() {
   demolish.items.push({ kind: 'demolish', buildingId: works.id });
   check(C.estimateDraft(town, demolish).total === 0, 'demolishing it costs nothing');
   check(C.commitDraft(town, demolish).ok && works.gone, 'it is demolished');
-  check(C.townWaterWorks(town).length === 0, 'and no town water works stands');
+  check(C.townWorks(town, 'water').length === 0, 'and no town water works stands');
   check(Math.abs(town.conservationError) < 1e-6, `money is conserved after the demolition (${town.conservationError})`);
 }
 
@@ -339,7 +339,7 @@ function checkCountsForMore() {
   const works = buildTownWater(town);
   // held at its cost price (Set price), so the check is about counting it, not its price: following the market it
   // charges its cost and the private markup, which can make room for a private works beside it (stage 3j)
-  C.setTownWaterPrice(town, C.townWaterPrice(town));
+  C.setTownPrice(town, 'water', C.townPrice(town, 'water'));
   C.runRounds(town, 6);
   const line = works.lines[0];
   const capacity = (works.days || 0) < C.checkInsPerDay() ? line.profile.maxOutput : line.capDay;
@@ -380,13 +380,13 @@ function checkSaved() {
   const town = C.createTown(5, 'riverside');
   const spot = C.findLot(town, C.BUSINESS_TYPES.townWater.footprint, undefined, true);
   check(spot !== null, 'Riverside has a lot beside fresh water and a road for a town water works');
-  C.addTownWater(town, spot.x, spot.y);
-  C.setTownWaterPrice(town, 1.7);
+  C.addTownWorks(town, 'townWater', spot.x, spot.y);
+  C.setTownPrice(town, 'water', 1.7);
   C.runRounds(town, 6);
   const loaded = C.loadTown(C.saveTown(town));
-  check(C.townWaterPrice(loaded) === 1.7 && C.townWaterWorks(loaded).length === 1, 'the loaded town has its town water works and its price');
-  check(C.townWaterPriceMode(loaded) === 'set', 'and its price mode');
-  check(C.isTownOwned(C.townWaterWorks(loaded)[0]), 'still owned by the town');
+  check(C.townPrice(loaded, 'water') === 1.7 && C.townWorks(loaded, 'water').length === 1, 'the loaded town has its town water works and its price');
+  check(C.townPriceMode(loaded, 'water') === 'set', 'and its price mode');
+  check(C.isTownOwned(C.townWorks(loaded, 'water')[0]), 'still owned by the town');
   C.runRounds(town, 6);
   C.runRounds(loaded, 6);
   check(C.fingerprintOf(town) === C.fingerprintOf(loaded), 'and carries on exactly as the town it was saved from');

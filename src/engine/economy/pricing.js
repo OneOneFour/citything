@@ -18,7 +18,7 @@ import {
 import { wouldBuyInADay } from './shopping.js';
 import { propertyTaxPerDay } from './treasury.js';
 import { expectedWage, qualitiesOpenNow } from './business.js';
-import { chargeTownPrice, followsMarket, isTownOwned, marketMarkup } from './town-water.js';
+import { chargeTownPrice, followsMarket, isTownOwned, marketMarkup } from './town-works.js';
 import { claimRules } from '../world/claims.js';
 import { fitFor } from '../world/fit.js';
 

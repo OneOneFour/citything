@@ -4,12 +4,12 @@
 // Its "Power and water" section (stage 3c, engine grid.js) shows each power grid and water network in a line (stage 3d:
 // power stays within its grid; stage 3i: water within its network; grid-report.js), with a button to the overlays for
 // the full figures; the transformers' last hour, the pylons' and pipes' upkeep, and what would help; with a town water works
-// standing (stage 3d, engine town-water.js), the price of the town's water, with a control to change it.
+// standing (stage 3d, engine town-works.js), the price of the town's water, with a control to change it.
 
 import {
   SETTINGS, buildingValue, buildings, countPipes, countPylons, gridCapacity, gridReport, isTownOwned,
-  linesMaking, roadKindCounts, roadUpkeepPerDay, setTaxRate, setTownWaterPrice, setTownWaterPriceMode, taxRate, townFund, townWaterCharged,
-  townWaterPrice, townWaterPriceMode, townWaterWorks, transformers, treasuryYesterday, whatHoldsTownBack,
+  linesMaking, roadKindCounts, roadUpkeepPerDay, setTaxRate, setTownPrice, setTownPriceMode, taxRate, townFund, townCharged,
+  townPrice, townPriceMode, townWorks, transformers, treasuryYesterday, whatHoldsTownBack,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { closeFlyout, onFlyout, openTool } from './controls.js';
@@ -47,7 +47,7 @@ const CATEGORY_LABELS = {
   'pylon removal': 'Taking up pylons',
   'pylon upkeep': 'Pylon upkeep',
   'town wages': 'Town jobs’ wages',
-  'town water works': 'Building town water works',
+  'town works': 'Building power and water works',
 };
 
 const hooks = {
@@ -125,10 +125,10 @@ export function initTreasuryPanel(options) {
     });
   }
   element('#water-price-down').addEventListener('click', function () {
-    changeWaterPrice(Math.max(WATER_PRICE_LOWEST, (townWaterPrice(app.town) || 0) - WATER_PRICE_STEP));
+    changeWaterPrice(Math.max(WATER_PRICE_LOWEST, (townPrice(app.town, 'water') || 0) - WATER_PRICE_STEP));
   });
   element('#water-price-up').addEventListener('click', function () {
-    changeWaterPrice((townWaterPrice(app.town) || 0) + WATER_PRICE_STEP);
+    changeWaterPrice((townPrice(app.town, 'water') || 0) + WATER_PRICE_STEP);
   });
   element('#s-fund-box').addEventListener('click', function () {
     openTool('fly-treasury');
@@ -180,7 +180,7 @@ function changeTaxRate(percent) {
  */
 function changeWaterPrice(price) {
   const cents = Math.max(WATER_PRICE_LOWEST, Math.round(price * 100) / 100);
-  setTownWaterPrice(app.town, cents);
+  setTownPrice(app.town, 'water', cents);
   element('#water-price').value = cents.toFixed(2);
   renderTreasuryPanel();
   if (hooks.onAction) {
@@ -219,10 +219,10 @@ function townWaterNote(standing) {
     costText = `; water costs about <b>${unitPriceText('water', costTotal / costCount)}</b> to make now`;
   }
   let how = 'priced each review like a private works in its place';
-  if (townWaterPriceMode(app.town) === 'set') {
+  if (townPriceMode(app.town, 'water') === 'set') {
     how = 'the price you set';
   }
-  return `<p class="facts">${count} <b>${unitPriceText('water', townWaterCharged(app.town))}</b>, ${how}${costText}. It sold ${amountText('water', sold)} yesterday.</p>`;
+  return `<p class="facts">${count} <b>${unitPriceText('water', townCharged(app.town, 'water'))}</b>, ${how}${costText}. It sold ${amountText('water', sold)} yesterday.</p>`;
 }
 
 /**
@@ -233,20 +233,20 @@ function townWaterNote(standing) {
  * @returns {void}
  */
 function renderTownWaterControl() {
-  const standing = townWaterWorks(app.town);
+  const standing = townWorks(app.town, 'water');
   const control = element('#town-water-control');
   control.hidden = standing.length === 0;
   if (!standing.length) {
     return;
   }
-  const mode = townWaterPriceMode(app.town);
+  const mode = townPriceMode(app.town, 'water');
   for (const button of control.querySelectorAll('[data-water-mode]')) {
     button.setAttribute('aria-pressed', String(button.dataset.waterMode === mode));
   }
   element('#water-price-set').hidden = mode !== 'set';
   const input = element('#water-price');
   if (document.activeElement !== input) {
-    const shown = (townWaterPrice(app.town) || 0).toFixed(2);
+    const shown = (townPrice(app.town, 'water') || 0).toFixed(2);
     if (input.value !== shown) {
       input.value = shown;
     }
@@ -261,7 +261,7 @@ function renderTownWaterControl() {
  * @returns {void}
  */
 function changeWaterPriceMode(mode) {
-  setTownWaterPriceMode(app.town, mode);
+  setTownPriceMode(app.town, 'water', mode);
   renderTreasuryPanel();
   if (hooks.onAction) {
     hooks.onAction();

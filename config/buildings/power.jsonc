@@ -1,14 +1,14 @@
-// A power plant: makes power from oil for its grid (1,200 kWh a day with a full crew of 3: 50 kW round the clock).
+// An oil power plant: makes power from oil for its grid (1,200 kWh a day with a full crew of 3: 50 kW round the clock).
 // The fields are explained in economy.jsonc, next to the list of buildings.
 {
-  "label": "Power",
+  "label": "Oil power plant",
   "footprint": [4, 4],
   // the zone a new one is built on: its whole lot must be zoned industrial
   "zone": "industrial",
   // what the building is worth ($; property tax and demolition are worked out from it)
   "value": 12000,
-  "names": ["Power Co.", "Riverside Power", "Hilltop Solar"],
-  "icons": ["⚡", "🔌", "☀️"],
+  "names": ["Power Co.", "Riverside Power", "Hilltop Power"],
+  "icons": ["🏭"],
   "opensBySelf": true,
   "lines": [
     {

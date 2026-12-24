@@ -1,0 +1,23 @@
+// The town's wind farm (stage 5b): a wind farm the town owns, placed by the player in build mode beside a road. It runs as
+// a private one does (wind.jsonc): 20 kW at full wind, no fuel, one worker.
+// The fields are explained in economy.jsonc, next to the list of buildings.
+{
+  "label": "Town wind farm",
+  "footprint": [3, 3],
+  // placed by the player and owned by the town fund: a public utility, like the town water works (townWater.jsonc says
+  // how: no cash of its own, never closes, its price follows the market or is set by the player)
+  "builtByTown": true,
+  // what the town fund pays to build one ($)
+  "cost": 4000,
+  "value": 4000,
+  "names": ["Town Wind Farm"],
+  "icons": ["🌬️"],
+  "opensBySelf": false,
+  "lines": [
+    {
+      "key": "plant", "label": "Turbines", "role": "operator", "recipe": "windPower", "wind": true,
+      "maxCrew": 1, "maxOutput": 480, "baseWage": 100, "markup": 0,
+      "hours": [9, 17]
+    }
+  ]
+}

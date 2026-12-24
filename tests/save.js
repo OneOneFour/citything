@@ -1,7 +1,9 @@
 // Save and load: a town saved at round 40, loaded and run to round 90 is the same as one run straight to round 90
 // (fingerprints), also part-way through a round and on the street clock; a loaded town passes the money check; a
 // save from another format, or a file that isn't a save, is refused with a plain message.
+// The minified engine, whose classes have lost their names, writes the same save as the readable one.
 //   node tests/save.js
+import * as esbuild from 'esbuild';
 import * as C from '../src/engine-node.js';
 
 let failures = 0;
@@ -137,14 +139,39 @@ function checkRefusals() {
   check(/isn't a saved town/.test(message), `unreadable text is refused plainly (got "${message}")`);
 }
 
+/**
+ * Rule: the minified page can save. Minifying shortens the names of classes, so a save that asked a class for its name
+ * failed there and nowhere else (24 Dec 2026). The same town must give the same save from both.
+ *
+ * @returns {Promise<void>}
+ */
+async function checkMinifiedSave() {
+  const built = await esbuild.build({
+    entryPoints: ['src/engine/index.js'], bundle: true, format: 'esm', write: false, minify: true, charset: 'utf8',
+  });
+  const minified = await import('data:text/javascript;base64,' + Buffer.from(built.outputFiles[0].text).toString('base64'));
+  const texts = [];
+  for (const engine of [C, minified]) {
+    const town = engine.createTown(5, 'riverside');
+    engine.runRounds(town, 10);
+    try {
+      texts.push(engine.saveTown(town));
+    } catch (error) {
+      texts.push(error.message);
+    }
+  }
+  check(texts[0] === texts[1], `the minified engine writes the same save (it gave "${texts[1].slice(0, 120)}")`);
+}
+
 checkCarriesOn('riverside', () => C.createTown(5, 'riverside'));
 checkCarriesOn('a built empty town', () => builtEmptyTown(5));
 checkMidRound();
 checkStreet();
 checkRefusals();
+await checkMinifiedSave();
 
 if (failures) {
   console.log(`${failures} save checks failed`);
   process.exit(1);
 }
-console.log('OK: a town saved and loaded carries on exactly (between rounds, part-way through one, and on the street clock), passes the money check, and a save of another format is refused.');
+console.log('OK: a town saved and loaded carries on exactly (between rounds, part-way through one, and on the street clock), passes the money check, a save of another format is refused, and the minified page saves the same.');

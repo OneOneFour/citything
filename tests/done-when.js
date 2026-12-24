@@ -175,7 +175,24 @@ function runWithTraffic(town, hours) {
   const average = took.length ? took.reduce((sum, minutes) => sum + minutes, 0) / took.length : Infinity;
   // a truck that couldn't get there sends its load back (it would also leave orderedAt): none may
   const failed = C.trafficOf(town).today.failed - failedBefore;
-  return { averageMinutes: average, mostHeld, landed: took.length, sent: hours, heldText, heldRoute, failed };
+  const holdsBack = triesToExport(town, exporter);
+  return {
+    holdsBack, averageMinutes: average, mostHeld, landed: took.length, sent: hours, heldText, heldRoute, failed };
+}
+
+/**
+ * What the workshop does with a day's chairs in stock, an hour after its last load set off (stage 5b, the road is the
+ * limit): it sends them, or holds them back while a day's worth is still stuck on the way.
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} exporter - the workshop's line
+ * @returns {boolean} true if it held them back
+ */
+function triesToExport(town, exporter) {
+  C.setUnits(exporter.outputStock, 'furniture', exporter.quality, 4);
+  exporter.cost = null;
+  const sent = C.exportLeftover(town, exporter);
+  return sent.length === 0;
 }
 
 /**
@@ -230,6 +247,10 @@ function checkNarrowingTheRoadOut() {
   check(narrow.averageMinutes > 2 * wide.averageMinutes, `narrowed, exports should take much longer to reach the road out (${narrow.averageMinutes.toFixed(0)} against ${wide.averageMinutes.toFixed(0)} minutes)`);
   check(Boolean(narrow.heldText) && /^Deliveries held up: .* still on the way/.test(narrow.heldText), `the workshop's card should say why (${narrow.heldText})`);
   check(narrow.heldRoute.includes(`${SIDE_X},${ROAD_OUT_Y}`), 'its held truck should be on its way through the junction with the stop sign (where Show me frames)');
+  // stage 5b: the jam is what limits exports, with no number of trucks a day
+  check(!wide.holdsBack, 'on the clear avenue the workshop keeps exporting');
+  check(narrow.holdsBack, 'with a day\'s exports stuck behind the stop sign, the workshop sends no more');
+  check(!upgraded.holdsBack, 'with the road upgraded, it exports again');
   check(upgraded.averageMinutes < narrow.averageMinutes / 2, `upgraded again, exports should get through quickly (${upgraded.averageMinutes.toFixed(0)} minutes)`);
 }
 

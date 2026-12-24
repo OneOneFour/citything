@@ -10,9 +10,8 @@
 //   shop prices  each shop (a business on commercial land) by its price against the usual price for the same good,
 //                quality and cuisine: the middle price of every shop in town selling it (a shop that is the only one
 //                selling what it sells has a band of its own)
-//   power        (stage 3d; reworked in 3f) each building tinted by its own share of the power it asked for since
-//                yesterday (engine servedShare): green from status.okShare, amber down to status.amberShareFrom, red
-//                below; each power grid outlined thinly in its own colour with a name chip on the map (map.js); the key
+//   power        (stage 3d; reworked in 3f and 5b) each building tinted by how it stands this minute (engine
+//                connectionOf): green on, amber on a grid that can't meet this hour, red not connected to any supply; each power grid outlined thinly in its own colour with a name chip on the map (map.js); the key
 //                lists the grids with a small ring each and shows one's dial in kW (grid-report.js): the one under the
 //                pointer, else the one clicked (on the map or in the list), else the grid with the most buildings
 //   water        (stage 3f; stage 3i: a network each) the same tints for water; each water network (its roads and pipes)
@@ -26,7 +25,7 @@
 
 import {
   BUSINESS_TYPES, NO_GRID, SETTINGS, TRAFFIC, ZONE_LABELS, ZONE_NAMES, buildingAt, buildings, gridKeyOf, gridOfTile,
-  gridReport, laneSpeedShares, linesOfKind, membersOf, productOf, rentals, residences, residentsOf, servedShare,
+  gridReport, laneSpeedShares, linesOfKind, membersOf, productOf, rentals, residences, residentsOf, connectionOf,
   waterNetworkOfTile, zoneCounts,
 } from '../engine/index.js';
 import { app } from './state.js';
@@ -787,59 +786,32 @@ function describeZones() {
 }
 
 /**
- * Power or water: each home and business by its own share of what it asked for since yesterday (engine servedShare):
- * green from status.okShare, amber down to status.amberShareFrom, red below; those that asked for none are faded.
+ * Power or water: each home and business by how it stands this minute (engine connectionOf):
+ * green on, amber on a grid that can't meet this hour, red not connected; closed businesses are faded.
  * Power also keeps the grids' report, for the key and the map's chips.
  *
  * @param {string} good - 'power' or 'water'
  * @returns {void}
  */
 function measureUtility(good) {
-  const status = SETTINGS.status;
   overlay.report = gridReport(app.town);
   let label = 'Power';
   if (good === 'water') {
     label = 'Water';
   }
-  overlay.title = `${label}: each building by what it got of what it asked for`;
+  overlay.title = `${label} now`;
   overlay.bands = [
-    band('got it all', 'good'),
-    band('went short now and then', 'warn'),
-    band(`got under ${shareInWords(status.amberShareFrom)} of it`, 'bad'),
+    band('on', 'good'),
+    band('short: its grid can’t meet this hour', 'warn'),
+    band('not connected to any supply', 'bad'),
   ];
+  const order = ['on', 'short', 'none'];
   for (const building of buildings(app.town)) {
-    const share = servedShare(app.town, building, good);
-    if (share === null) {
+    if (building.kind === 'firm' && !building.open) {
       continue;
     }
-    let bandIndex = 2;
-    if (share >= status.okShare) {
-      bandIndex = 0;
-    } else if (share >= status.amberShareFrom) {
-      bandIndex = 1;
-    }
-    mark(building, bandIndex, '');
+    mark(building, order.indexOf(connectionOf(app.town, good, building.id)), '');
   }
-}
-
-/**
- * A share in words, for the power and water overlays' bands (never a percentage there): "half", "a quarter", "three
- * quarters", or "4 in 10".
- *
- * @param {number} share - from 0 to 1
- * @returns {string} the text
- */
-function shareInWords(share) {
-  if (Math.abs(share - 0.5) < 1e-9) {
-    return 'half';
-  }
-  if (Math.abs(share - 0.25) < 1e-9) {
-    return 'a quarter';
-  }
-  if (Math.abs(share - 0.75) < 1e-9) {
-    return 'three quarters';
-  }
-  return `${Math.round(share * 10)} in 10`;
 }
 
 /**

@@ -23,7 +23,7 @@ import {
   isUtility, lateToday, materialOf, staffWork, stopsToday, buildingValue, isCutOff, propertyTaxPerDay, taxRate,
   causeText, gridKeyOf, gridName, gridReport, minuteOfDay, placePrice, plantPerHour, transformerCapacity, isRoadOut,
   claimRules,
-  isTownOwned, publicUtilityDay, setTownWaterPrice, setTownWaterPriceMode, townWaterPrice, townWaterPriceMode,
+  isTownOwned, publicUtilityDay, setTownPrice, setTownPriceMode, townPrice, townPriceMode,
   flowMinutes, flowsPerCheckIn, lastFlows, drivePreferenceOf, freeFlowMinutes, engineOf,
 } from '../engine/index.js';
 import { app } from './state.js';
@@ -439,7 +439,7 @@ function lineSections(business, renderLine) {
 }
 
 /**
- * A public utility's price control, for its Overview (stage 3j: the town water works): that the town runs it from
+ * A public utility's price control, for its Overview (stage 3j: the town's works): that the town runs it from
  * public funds, its two price modes (Follow the market: the private works' pricing rule; Set price: the player's price,
  * typed in), and what it charges against what a unit costs it to make.
  *
@@ -449,22 +449,23 @@ function lineSections(business, renderLine) {
 function townPriceControl(business) {
   const line = business.lines[0];
   const good = productOf(line);
-  const mode = townWaterPriceMode(app.town);
+  const mode = townPriceMode(app.town, good);
   let costText = '';
   if (line.cost) {
     costText = ` · costs ${unitPriceText(good, line.cost.total)} to make`;
   }
   let setBox = '';
   if (mode === 'set') {
-    const shown = (townWaterPrice(app.town) || line.price).toFixed(2);
-    setBox = ` <label class="price-box">$ <input data-water-price type="number" min="0.01" step="0.01" inputmode="decimal" value="${shown}" aria-label="The town's water price, dollars per ${SETTINGS.display.litresPerWaterUnit} litres"> per ${SETTINGS.display.litresPerWaterUnit} L</label>`;
+    const shown = (townPrice(app.town, good) || line.price).toFixed(2);
+    const unit = good === 'power' ? 'kWh' : `${SETTINGS.display.litresPerWaterUnit} L`;
+    setBox = ` <label class="price-box">$ <input data-town-price="${good}" type="number" min="0.01" step="0.01" inputmode="decimal" value="${shown}" aria-label="The town's ${good} price, dollars per ${unit}"> per ${unit}</label>`;
   }
-  const marketTitle = 'Each review it prices like a private water works in its place: its cost plus a margin that moves with demand';
-  const setTitle = 'You choose the price; every town water works charges it';
+  const marketTitle = 'Each review it prices like a private works in its place: its cost plus a margin that moves with demand';
+  const setTitle = `You choose the price; all the town’s ${good} is sold at it`;
   return '<h3>Price</h3>' +
-    `<div class="price-mode" role="group" aria-label="How its water is priced">` +
-    `<button data-water-mode="market" aria-pressed="${mode === 'market'}" title="${marketTitle}">Follow the market</button>` +
-    `<button data-water-mode="set" aria-pressed="${mode === 'set'}" title="${setTitle}">Set price</button>${setBox}</div>` +
+    `<div class="price-mode" role="group" aria-label="How its ${good} is priced">` +
+    `<button data-price-good="${good}" data-water-mode="market" aria-pressed="${mode === 'market'}" title="${marketTitle}">Follow the market</button>` +
+    `<button data-price-good="${good}" data-water-mode="set" aria-pressed="${mode === 'set'}" title="${setTitle}">Set price</button>${setBox}</div>` +
     facts([`Charging <b>${unitPriceText(good, line.price)}</b>${costText}`]);
 }
 
@@ -1170,7 +1171,7 @@ function plantOfferText(line) {
   const town = app.town;
   const good = productOf(line);
   const key = gridKeyOf(town, good, line.business.id);
-  const offer = hourlyRate(good, plantPerHour(line));
+  const offer = hourlyRate(good, plantPerHour(app.town, line));
   const gave = flowRate(good, line.lastHourSupplied || 0);
   let text = `Offers ${rateText(good, offer)} to ${gridName(good, key).toLowerCase()}, round the clock (a 24th of what it can make in a day), at ${unitPriceText(good, line.price)}; it gave <b>${rateText(good, gave)}</b> in the last hour`;
   if ((line.lastHourExported || 0) > 0) {
@@ -3084,17 +3085,17 @@ export function bindInspector(container, redraw, afterAction) {
   }
   for (const button of container.querySelectorAll('[data-water-mode]')) {
     button.addEventListener('click', function () {
-      setTownWaterPriceMode(app.town, button.dataset.waterMode);
+      setTownPriceMode(app.town, button.dataset.priceGood, button.dataset.waterMode);
       afterAction();
       redraw();
     });
   }
-  const priceBox = container.querySelector('[data-water-price]');
+  const priceBox = container.querySelector('[data-town-price]');
   if (priceBox) {
     priceBox.addEventListener('change', function () {
       const price = Number(priceBox.value);
       if (priceBox.value !== '' && price > 0) {
-        setTownWaterPrice(app.town, Math.round(price * 100) / 100);
+        setTownPrice(app.town, priceBox.dataset.townPrice, Math.round(price * 100) / 100);
         afterAction();
       }
       redraw();

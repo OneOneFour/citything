@@ -212,6 +212,8 @@ function checkEveningPeak() {
  */
 function checkRoundTheClockAndPowerFirst() {
   const town = C.createTown(5, 'riverside');
+  // no wind farm comes to fill the evenings here
+  C.SELF_OPENING_TYPES.splice(C.SELF_OPENING_TYPES.indexOf('wind'), 1);
   C.runRounds(town, 2);
   let nightOffer = 0;
   // Riverside's power plant closes after a few days (its 10 kW transformer is cheaper per kWh than it is at its
@@ -239,6 +241,7 @@ function checkRoundTheClockAndPowerFirst() {
   check(nightOffer > 0, `a power plant offers power between 00:00 and 06:00, though its staff work 9–17 (${nightOffer.toFixed(1)})`);
   check(worstOver < 1e-9, `a water works never pumps more than its offer × its power grid's satisfaction (worst over ${worstOver})`);
   check(sawPartPower, 'set-up: Riverside\'s water works saw hours with part of its power');
+  C.SELF_OPENING_TYPES.push('wind');
 }
 
 /**
@@ -466,10 +469,11 @@ function checkEntry() {
   C.SETTINGS.utilities.entryMargin = 0.05;
   check(C.gridsWantingPlant(town, 'water').some(entry => entry.key === key), 'with entryMargin 0.05, 10% over is enough');
   C.SETTINGS.utilities.entryMargin = margin;
-  // short at its busiest hour two days running: a works that would cover its costs is wanted
+  // short at its busiest hour two days running isn't reason enough while the network has a works (stage 5b): a new one
+  // must pay
   town.grid.peaks = C.emptyByGood();
   town.grid.peaks.water[key] = { day: 0, demand: at10, short: true, shortDays: C.SETTINGS.utilities.peakShortDays };
-  check(C.gridsWantingPlant(town, 'water').some(entry => entry.key === key && entry.peakShort), 'a network short at its busiest hour 2 days running wants one that covers its costs');
+  check(!C.gridsWantingPlant(town, 'water').some(entry => entry.key === key), 'a network short at its busiest hour 2 days running doesn\'t want one that wouldn\'t pay');
   town.grid.peaks = peaks;
   // not twice within daysBetweenOpenings
   askEveryHour(town, 'water', key, at20);
@@ -578,7 +582,7 @@ function joiningPipes() {
  */
 function checkWaterNetworks() {
   const town = twoNetworkTown();
-  const works = C.townWaterWorks(town)[0];
+  const works = C.townWorks(town, 'water')[0];
   const worksKey = C.gridKeyOf(town, 'water', works.id);
   const streetKey = 'w' + C.waterNetworkOfTile(town, 45, 40);
   check(C.waterNetworkMap(town).count === 2, `two road networks are two water networks (${C.waterNetworkMap(town).count})`);

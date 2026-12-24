@@ -1,0 +1,25 @@
+// The town's oil power plant (stage 5b): an oil power plant the town owns, placed by the player in build mode beside a
+// road. It runs as a private one does (power.jsonc): up to 50 kW round the clock with a crew of 3, burning oil that comes
+// by truck.
+// The fields are explained in economy.jsonc, next to the list of buildings.
+{
+  "label": "Town oil power plant",
+  "footprint": [4, 4],
+  // placed by the player and owned by the town fund: a public utility, like the town water works (townWater.jsonc says
+  // how: no cash of its own, never closes, its price follows the market or is set by the player)
+  "builtByTown": true,
+  // what the town fund pays to build one ($)
+  "cost": 9000,
+  "value": 9000,
+  "names": ["Town Power Plant"],
+  "icons": ["🏭"],
+  "opensBySelf": false,
+  "lines": [
+    {
+      "key": "plant", "label": "Plant", "role": "operator", "recipe": "power",
+      "maxCrew": 3, "maxOutput": 1200, "baseWage": 100, "markup": 0,
+      "hours": [9, 17],
+      "storage": {"oil": 10}
+    }
+  ]
+}

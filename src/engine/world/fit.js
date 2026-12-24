@@ -243,6 +243,19 @@ const UNWATERED_TEXT = 'would fit, but no water reaches the land: lay pipes to i
   'works (Build)';
 
 /**
+ * A kind of building with its article: "A grocery", "An oil power plant".
+ *
+ * @param {string} name - its label, in lower case
+ * @param {boolean} [midSentence] - whether it comes inside a sentence ("a grocery")
+ * @returns {string} the words
+ */
+function withArticle(name, midSentence) {
+  const article = /^[aeiou]/.test(name) ? 'an' : 'a';
+  const words = `${article} ${name}`;
+  return midSentence ? words : words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
  * The kinds of building that stand on a zone of their own (every business and home type with a "zone", except those
  * the town builds), by zone.
  *
@@ -585,11 +598,11 @@ function lotFitFor(town, kind, view) {
     // reaches, once the town has power (or water) somewhere
     const reach = reachFor(town, rules);
     if (!reach) {
-      return { fits: true, place: { x: spot.x, y: spot.y, w, h }, largest: null, text: `fits a ${name}` };
+      return { fits: true, place: { x: spot.x, y: spot.y, w, h }, largest: null, text: `fits ${withArticle(name, true)}` };
     }
     const reached = nearestFittingBlock(view, totals, w, h, rules.needsFreshWater, reach);
     if (reached) {
-      return { fits: true, place: { x: reached.x, y: reached.y, w, h }, largest: null, text: `fits a ${name}` };
+      return { fits: true, place: { x: reached.x, y: reached.y, w, h }, largest: null, text: `fits ${withArticle(name, true)}` };
     }
     let powered = spot;
     if (reach.power) {
@@ -598,12 +611,12 @@ function lotFitFor(town, kind, view) {
     if (!powered) {
       return {
         fits: false, place: { x: spot.x, y: spot.y, w, h }, largest: null, unpowered: true,
-        text: `A ${name} ${UNPOWERED_TEXT}`,
+        text: `${withArticle(name)} ${UNPOWERED_TEXT}`,
       };
     }
     return {
       fits: false, place: { x: powered.x, y: powered.y, w, h }, largest: null, unwatered: true,
-      text: `A ${name} ${UNWATERED_TEXT}`,
+      text: `${withArticle(name)} ${UNWATERED_TEXT}`,
     };
   }
   const zoneName = rules.zone ? ZONE_LABELS[rules.zone].toLowerCase() : 'free';
@@ -611,7 +624,7 @@ function lotFitFor(town, kind, view) {
   if (rules.needsFreshWater) {
     beside = 'beside a road and the river or a lake';
   }
-  return noLotAnswer(view, rules, totals, `A ${name} needs ${w}×${h} of ${zoneName} land ${beside}`);
+  return noLotAnswer(view, rules, totals, `${withArticle(name)} needs ${w}×${h} of ${zoneName} land ${beside}`);
 }
 
 /**
@@ -644,7 +657,7 @@ function noLotAnswer(view, rules, totals, lead) {
     text += '; none of yours has a road beside it';
   }
   if (!rules.standsInForest && counts.forest > counts.land) {
-    text += `. Your ${zoneName} zone is mostly forest; a ${name} needs clear land`;
+    text += `. Your ${zoneName} zone is mostly forest; ${withArticle(name, true)} needs clear land`;
   }
   let place = null;
   if (largest) {
@@ -738,27 +751,27 @@ function claimFitFor(town, kind, view) {
   if (best) {
     return {
       fits: true, place: { x: best.x, y: best.y, w, h }, largest: null, claimTiles: best.tiles,
-      patch: patchBox(patches, best.patches, best.x, best.y, w, h), text: `fits a ${name} (${best.tiles} tiles)`,
+      patch: patchBox(patches, best.patches, best.x, best.y, w, h), text: `fits ${withArticle(name, true)} (${best.tiles} tiles)`,
     };
   }
   if (unwatered) {
     return {
       fits: false, place: { x: unwatered.x, y: unwatered.y, w, h }, largest: null, unwatered: true,
-      text: `A ${name} ${UNWATERED_TEXT}`,
+      text: `${withArticle(name)} ${UNWATERED_TEXT}`,
     };
   }
   if (unpowered) {
     return {
       fits: false, place: { x: unpowered.x, y: unpowered.y, w, h }, largest: null, unpowered: true,
-      text: `A ${name} ${UNPOWERED_TEXT}`,
+      text: `${withArticle(name)} ${UNPOWERED_TEXT}`,
     };
   }
   if (!anyYard) {
-    const lead = `A ${name} needs a ${w}×${h} yard of ${zoneName} land beside a road, with ${claim.min} joined tiles ` +
+    const lead = `${withArticle(name)} needs a ${w}×${h} yard of ${zoneName} land beside a road, with ${claim.min} joined tiles ` +
       `of ${landWords} beside it`;
     return noLotAnswer(view, rules, totals, lead);
   }
-  let text = `A ${name} needs ${claim.min} joined tiles of ${landWords} beside its yard; `;
+  let text = `${withArticle(name)} needs ${claim.min} joined tiles of ${landWords} beside its yard; `;
   const counts = freeZoneTiles(view, rules.zone);
   if (largest.tiles > 0) {
     text += `the largest patch has ${largest.tiles}`;
@@ -768,7 +781,7 @@ function claimFitFor(town, kind, view) {
     text += `none is free beside a place for its ${w}×${h} yard`;
   }
   if (claim.tileName === 'land' && counts.forest > counts.land) {
-    text += `. Your ${zoneName} zone is mostly forest; a ${name} needs clear land`;
+    text += `. Your ${zoneName} zone is mostly forest; ${withArticle(name, true)} needs clear land`;
   }
   const box = patchBox(patches, largest.patches, largest.x, largest.y, w, h);
   return { fits: false, place: box, largest: { tiles: largest.tiles, x: largest.x, y: largest.y }, patch: box, text };

@@ -48,6 +48,7 @@
 //   npm run build && node tests/page-smoke.js [seconds=4]
 // With SMOKE_SHOTS set to a folder, some checks save screenshots there (the town water bill and treasury; stage 3i: the
 // Power and Water overlays, a pipe drafted, the water networks with pipes, in light and dark).
+// SMOKE_PAGE names another built page to check (the readable and the minified one, say).
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
 
 import { spawn } from 'node:child_process';
@@ -57,7 +58,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const PAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'city-game-exp.html');
+const PAGE = process.env.SMOKE_PAGE || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'city-game-exp.html');
 const SECONDS = Number(process.argv[2]) || 4;
 const PORT = 9300 + Math.floor(Math.random() * 500);
 
@@ -98,6 +99,9 @@ function connect(url, onEvent) {
   socket.onmessage = function (message) {
     const data = JSON.parse(message.data);
     if (data.id && waiting.has(data.id)) {
+      // an error thrown in the page comes back as an ordinary result: say so here, or the reader trips over it later
+      const thrown = data.result && data.result.exceptionDetails;
+      if (thrown) console.log('ERROR IN THE PAGE: ' + ((thrown.exception && thrown.exception.description) || thrown.text));
       waiting.get(data.id)(data.result);
       waiting.delete(data.id);
     } else if (data.method) {
@@ -1544,24 +1548,24 @@ async function checkTownWater(client) {
     await wait(400);
     const control = document.querySelector('#town-water-control');
     const input = document.querySelector('#water-price');
-    const modeBefore = town.treasury.townWaterPriceMode || 'market';
+    const modeBefore = (town.treasury.townPriceModes || {}).water || 'market';
     const setBoxHidden = document.querySelector('#water-price-set').hidden;
     const treasuryText = document.querySelector('#treasury-numbers').textContent;
     const utilityLine = treasuryText.includes(works.name + ': takings');
     document.querySelector('#town-water-control [data-water-mode="set"]').click();
     await wait(200);
-    const modeAfter = town.treasury.townWaterPriceMode;
+    const modeAfter = (town.treasury.townPriceModes || {}).water;
     const setBoxShown = !document.querySelector('#water-price-set').hidden;
-    const start = town.treasury.townWaterPrice;
+    const start = town.treasury.townPrices.water;
     const shown = input.value;
     document.querySelector('#water-price-up').click();
     await wait(100);
-    const raised = town.treasury.townWaterPrice;
+    const raised = town.treasury.townPrices.water;
     const lineAfterRaise = works.lines[0].price;
     input.value = '5';
     input.dispatchEvent(new Event('change'));
     await wait(100);
-    const typed = town.treasury.townWaterPrice;
+    const typed = town.treasury.townPrices.water;
     const lineAfterTyped = works.lines[0].price;
     const text = document.querySelector('#fly-treasury').textContent;
     return JSON.stringify({ card, shownControl: !control.hidden, start, shown, raised, lineAfterRaise, typed, lineAfterTyped,

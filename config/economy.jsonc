@@ -115,6 +115,11 @@
     // So a Standard house's 6 kWh and 600 litres a day cost about $4.50 at cost and $5.50 with the markup: 7–9% of the
     // median wage.
     "power":     {"makes": "power",     "labour": 1, "output": 400, "inputs": {"oil": 2}},
+    // wind needs no fuel (stage 5b): one worker looks after a wind farm of 20 kW, which makes that × the wind of the
+    // hour (settings.jsonc utilities.wind: a little over half on average), about 270 kWh a day. At a $100 wage that is
+    // about $0.37 a kWh, below oil's $0.44 and imports' $0.60, but it can't be called on when the wind drops. (600 a
+    // worker-day, over the farm's cap of 480, so a slow worker doesn't slow the turbines.)
+    "windPower": {"makes": "power",     "labour": 1, "output": 600, "inputs": {}},
     "water":     {"makes": "water",     "labour": 1, "output": 300, "inputs": {"power": 10}}
   },
 
@@ -183,7 +188,7 @@
   // plus one. The rebalance (2c-4e) changes them in the files.
   "buildings": {
     "homes": ["cottage", "house", "largeHouse", "smallFlats", "block"],
-    "businesses": ["cafe", "diner", "bistro", "noodle", "grocery", "farm", "logging", "workshop", "power", "water", "townWater"],
+    "businesses": ["cafe", "diner", "bistro", "noodle", "grocery", "farm", "logging", "workshop", "wind", "power", "water", "townWater", "townWind", "townPower"],
     // buildings the town owns and the player places (stage 3c)
     "civic": ["transformer"]
   },

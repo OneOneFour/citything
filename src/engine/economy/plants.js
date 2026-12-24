@@ -3,11 +3,11 @@
 //   - HIRE when a plant supplied all it could offer at its grid's busiest hour hireAfterFullDays days running (its
 //     staff set how much it makes, not when). No wage cuts for losses;
 //   - LAY OFF one worker at a time while losing money and not used to the full at the busiest hour;
-//   - A NEW PRIVATE PLANT opens on a grid only when every plant on it is fully staffed and either yesterday's hours
-//     would have paid a new one entryMargin over its costs (offering at the price the pricing rule would set it, at the
-//     town's actual staff speed, behind the cheaper offers), or the grid's busiest hour was short peakShortDays days
-//     running and a new one would at least cover its costs (a water network with no works at all: whatever its costs,
-//     since water comes from nowhere else). At most one opening of a kind per grid every daysBetweenOpenings days
+//   - A NEW PRIVATE PLANT opens on a grid only when every plant on it is fully staffed and yesterday's hours would have
+//     paid a new one entryMargin over its costs (offering at the price the pricing rule would set it, at the town's
+//     actual staff speed, behind the cheaper offers, wind plants' at the wind's average); a water network with
+//     no works at all wants one once it has been short peakShortDays days running, whatever its costs, since water comes
+//     from nowhere else. At most one opening of a kind per grid every daysBetweenOpenings days
 //     (kept by place, since grid numbers change with the layout);
 //   - CLOSE after closeAfterDays days running at a loss, never in the first graceDays days (laying its staff off).
 // The flows note each grid's and each plant's busiest hour of the day (notePeaks).
@@ -15,15 +15,16 @@
 import { BUSINESS_TYPES, RECIPES, SETTINGS, maxWorkersOf, qualityRecipe, staffSpeed } from '../core/config.js';
 import { decide, people, staffCount } from '../core/queries.js';
 import { chanceThisCheckIn, checkInsInDays } from '../core/time.js';
-import { emptyByGood, flowHours, gridName, gridOf, gridHours, gridKeyOf, plantPerHour, plantsOn, gridCapacity } from './grid.js';
+import { emptyByGood, flowHours, gridName, gridOf, gridHours, gridKeyOf, plantsOn, gridCapacity } from './grid.js';
 import { importPrice } from './market.js';
+import { averageWind } from './wind.js';
 import { otherInputsPerUnit } from './production.js';
 import { closeBusiness, expectedWage, wantAndMaybeOpen } from './business.js';
 import { fitFor } from '../world/fit.js';
 import { coverTiles, gridOfTile } from '../world/coverage.js';
 import { waterNetworkTouching } from '../world/water-networks.js';
 import { formatPrice } from '../core/util.js';
-import { isTownOwned } from './town-water.js';
+import { isTownOwned } from './town-works.js';
 
 // --- the busiest hours
 
@@ -223,27 +224,30 @@ export function entryEstimate(town, type, key) {
   const nonLabour = otherInputsPerUnit(town, recipe);
   const perWorker = speed / recipe.labour;
   const scale = 24 / (hours.length * flowHours());
+  const wind = averageWind();
 
   /**
-   * What the plant would sell a day at a price, with a crew's capacity, behind the cheaper offers.
+   * What the plant would sell a day at a price, with a crew's capacity, behind the cheaper offers (a wind plant's, its
+   * own or a rival's, at the wind's average, so one still or blustery day opens nothing).
    *
    * @param {number} price - its price, $ a unit
-   * @param {number} perFlow - what it offers in a flow
+   * @param {number} perFlow - what it offers in a flow (at full wind)
    * @returns {number} units a day
    */
   function unitsAt(price, perFlow) {
-    let cheaper = 0;
-    for (const line of plantsOn(town, good, key)) {
-      if (line.price < price) {
-        cheaper += plantPerHour(line) * flowHours();
-      }
-    }
+    const cheaperPlants = plantsOn(town, good, key).filter(line => line.price < price);
+    let imports = 0;
     if (good === 'power' && importPrice(town, good) < price) {
-      cheaper += gridCapacity(town, key) * flowHours();
+      imports = gridCapacity(town, key) * flowHours();
     }
     let units = 0;
     for (const hour of hours) {
-      units += Math.max(0, Math.min(perFlow, hour.asked - cheaper));
+      let cheaper = imports;
+      for (const line of cheaperPlants) {
+        cheaper += (line.capDay || 0) / 24 * (line.profile.wind ? wind : 1) * flowHours();
+      }
+      const offers = lineSetup.wind ? perFlow * wind : perFlow;
+      units += Math.max(0, Math.min(offers, hour.asked - cheaper));
     }
     return units * scale;
   }
@@ -320,7 +324,8 @@ function lotKeys(town, good, lot) {
  *
  * @param {Town} town - the simulation state
  * @param {string} type - the kind of plant
- * @returns {Array<{key: string, estimate: object, peakShort: boolean}>} the grids
+ * @returns {Array<{key: string, estimate: object, nothingElse: boolean}>} the grids (nothingElse: a water network with
+ *   no works, wanted whatever it would earn)
  */
 export function gridsWantingPlant(town, type) {
   const lineSetup = BUSINESS_TYPES[type].lines[0];
@@ -339,16 +344,15 @@ export function gridsWantingPlant(town, type) {
     if (!fullyStaffed || openedLately(town, good, key)) continue;
     const estimate = entryEstimate(town, type, key);
     if (!estimate || !(estimate.cost > 0)) continue;
-    const peak = grid.peaks && grid.peaks[good] && grid.peaks[good][key];
-    const peakShort = Boolean(peak) && peak.shortDays >= rules.peakShortDays;
     const pays = estimate.revenue >= (1 + rules.entryMargin) * estimate.cost;
     // a water network with no works at all can get water nowhere else (it never comes from outside), so its first
     // works opens once it has been short 2 days, before it would pay: its first days' grace (graceDays) is for the
-    // town to grow into it; anywhere else a shortage wants a plant that would at least cover its costs
-    const nothingElse = good === 'water' && plants.length === 0;
-    const covers = estimate.revenue >= estimate.cost || nothingElse;
-    if (pays || (peakShort && covers)) {
-      wanting.push({ key, estimate, peakShort });
+    // town to grow into it. Anywhere else a plant opens only when it would pay (stage 5b: plants that opened because a
+    // peak was short sold only at that peak, and closed again)
+    const peak = grid.peaks && grid.peaks[good] && grid.peaks[good][key];
+    const nothingElse = good === 'water' && plants.length === 0 && Boolean(peak) && peak.shortDays >= rules.peakShortDays;
+    if (pays || nothingElse) {
+      wanting.push({ key, estimate, nothingElse: nothingElse && !pays });
     }
   }
   return wanting;
@@ -383,8 +387,8 @@ export function considerPlantOpening(town, type) {
   const name = gridName(good, chosen.key);
   let why = `because ${name} would pay a new one: about ${Math.round(estimate.units)} a day at ` +
     `${formatPrice(estimate.price)}, ${Math.round(100 * (estimate.revenue / estimate.cost - 1))}% over its costs`;
-  if (chosen.peakShort) {
-    why = `because ${name} has been short at its busiest hour ${SETTINGS.utilities.peakShortDays} days running`;
+  if (chosen.nothingElse) {
+    why = `because ${name} has no works and has been short ${SETTINGS.utilities.peakShortDays} days running`;
   }
   const opened = wantAndMaybeOpen(town, type, null, why, SETTINGS.entry.chancePerDay);
   if (opened && opened.lot) {

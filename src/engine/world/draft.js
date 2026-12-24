@@ -9,8 +9,9 @@
 //   {kind: 'removePylon', x, y}    take up a pylon
 //   {kind: 'addPipe', x, y}        lay a water pipe on a tile (stage 3i: it joins water networks, water-networks.js)
 //   {kind: 'removePipe', x, y}     take up a pipe
-//   {kind: 'townWater', x, y}      place a town water works (stage 3d) with its top-left tile there: beside a road and
-//                                  touching fresh water (the river or a lake); zoning doesn't matter
+//   {kind: 'townWater', x, y}      place a town works (stage 3d; or 'townWind', 'townPower': stage 5b) with its top-left
+//                                  tile there: beside a road, and for a water works touching fresh water (the river or
+//                                  a lake); zoning doesn't matter
 //   {kind: 'zone', x, y, w, h, zone} paint a rectangle one zone (stage 3j: zones joined build mode; free)
 //   {kind: 'dezone', x, y, w, h}   take the zone off a rectangle (stage 3j): a private building standing on any of it
 //                                  is bought back and demolished (build.js), and claimed land there is let go
@@ -34,7 +35,7 @@ import {
 } from './space.js';
 import { ZONES, ZONE_LABELS, paintZone, takeUpWire, wireLot } from './zones.js';
 import { claimCutBy, claimRules, releaseClaimTile } from './claims.js';
-import { BUSINESS_TYPES, CIVIC_TYPES } from '../core/config.js';
+import { BUSINESS_TYPES, CIVIC_TYPES, TOWN_BUILT_TYPES } from '../core/config.js';
 import { isCutOff, roadGraphOf, tileKey } from './roadgraph.js';
 import {
   JUNCTION_CONTROLS, clearRoadKind, roadKindAt, roadKindProblem, setJunctionControl, setRoadKind,
@@ -225,21 +226,6 @@ export const DRAFT_KINDS = {
       }
     },
   },
-  townWater: {
-    label: 'Town water works',
-    problem(view, item) {
-      const typeEntry = BUSINESS_TYPES.townWater;
-      return lotProblem(view, item.x, item.y, typeEntry.footprint, undefined, typeEntry.needsFreshWater);
-    },
-    apply(view, item) {
-      const [w, h] = BUSINESS_TYPES.townWater.footprint;
-      for (let y = item.y; y < item.y + h; y++) {
-        for (let x = item.x; x < item.x + w; x++) {
-          view.map.buildingIds[y * view.map.width + x] = 'draft:townWater';
-        }
-      }
-    },
-  },
   zone: {
     label: 'Zoned',
     problem(view, item) {
@@ -292,6 +278,26 @@ export const DRAFT_KINDS = {
   },
 };
 
+// the town's own works, one kind of item for each file that says "builtByTown" (a water works, wind turbines, an oil power
+// plant): placed with its top-left tile at x and y, beside a road, and beside fresh water if its file needs it
+for (const type of TOWN_BUILT_TYPES) {
+  DRAFT_KINDS[type] = {
+    label: BUSINESS_TYPES[type].label,
+    problem(view, item) {
+      const typeEntry = BUSINESS_TYPES[type];
+      return lotProblem(view, item.x, item.y, typeEntry.footprint, undefined, typeEntry.needsFreshWater);
+    },
+    apply(view, item) {
+      const [w, h] = BUSINESS_TYPES[type].footprint;
+      for (let y = item.y; y < item.y + h; y++) {
+        for (let x = item.x; x < item.x + w; x++) {
+          view.map.buildingIds[y * view.map.width + x] = 'draft:' + type;
+        }
+      }
+    },
+  };
+}
+
 /**
  * Checks that an item is a known kind with the fields it needs.
  *
@@ -307,9 +313,6 @@ function formProblem(item) {
   }
   if (item.kind === 'transformer' && !CIVIC_TYPES.transformer) {
     return 'no transformer file in config/buildings';
-  }
-  if (item.kind === 'townWater' && !BUSINESS_TYPES.townWater) {
-    return 'no town water works file in config/buildings';
   }
   if (item.kind === 'zone' || item.kind === 'dezone') {
     const whole = [item.x, item.y, item.w, item.h].every(Number.isInteger);

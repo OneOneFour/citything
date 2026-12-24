@@ -15,7 +15,7 @@ import { BUSINESS_TYPES, HOME_TYPES, SETTINGS } from '../core/config.js';
 import { TOWN_FUND_ID, pay, spend, updateAverages } from '../core/ledger.js';
 import { decide, log } from '../core/queries.js';
 import { dayShare } from '../core/time.js';
-import { publicUtilitiesDay } from './town-water.js';
+import { publicUtilitiesDay } from './town-works.js';
 
 // the town's own id (its fund) is kept with pay() in ledger.js, which moves a public utility's money in and out of it
 export { TOWN_FUND_ID };

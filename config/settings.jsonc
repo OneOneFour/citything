@@ -175,12 +175,13 @@
   //                        one charges more than this × its cost a unit (stage 3e)
   //   hireAfterFullDays    a plant hires when it supplied all it could offer at its grid's busiest hour this many days
   //                        running (its staff set how much it makes, not when)
-  //   entryMargin          a new private plant opens on a grid only when every plant on it is fully staffed and either
+  //   entryMargin          a new private plant opens on a grid only when every plant on it is fully staffed and
   //                        yesterday's hours would have paid a new one (at the town's actual staff speed, offering at
-  //                        cost plus its markup behind the cheaper offers) this much over its costs, or the grid's
-  //                        busiest hour was short peakShortDays days running and a new one would at least cover its
-  //                        costs
-  //   peakShortDays        see entryMargin
+  //                        cost plus its markup behind the cheaper offers) this much over its costs
+  //   peakShortDays        a water network with no works at all wants one after this many days running short at its
+  //                        busiest hour, whatever it would earn
+  //   wind                 a wind plant makes its full output × the wind, one figure for the town each hour (stage 5b:
+  //                        economy/wind.js): it drifts to a fresh value every changeHours, from least to 1
   //   daysBetweenOpenings  at most one private plant of a kind opens on a grid in this many days (counted by place,
   //                        since grid numbers can change when the layout does)
   //   closeAfterDays       a private plant closes after this many days running at a loss (laying its staff off), never
@@ -197,6 +198,7 @@
     "hireAfterFullDays": 2,
     "entryMargin": 0.15,
     "peakShortDays": 2,
+    "wind": {"least": 0.15, "changeHours": 5},
     "daysBetweenOpenings": 3,
     "closeAfterDays": 5,
     "graceDays": 5,
@@ -206,10 +208,9 @@
   // WHAT HOLDS A BUILDING BACK (stage 3f: src/engine/status.js causesOf). One function says what's wrong with each
   // building, for its icon on the map, its card's status pill and why line, and the economy graph. Each cause reads
   // the town's smoothed figures and the day's tallies, so none flickers.
-  //   okShare             a building that got at least this share of the power (or water) it asked for, over today and
-  //                       yesterday, is fine; under it, "power short" (or "water short"). The Power and Water overlays
-  //                       tint a building green from here, amber down to amberShareFrom, red below.
-  //   amberShareFrom      see okShare
+  //   okShare             a grid that delivers at least this share of what it is asked for this hour is fine (green on
+  //                       the Power and Water overlays); under it, "power short" (or "water short") if a building also
+  //                       got under it over today and yesterday
   //   slowBelow           "staff slow" when a line's staff work at under this speed (staff.speedAt…: their happiness)
   //   lateLostShareAbove  "staff late" when getting to work late cost a line more than this share of its staff's hours
   //   heldUpMinutes       "deliveries held up" when a load to a business (or its export) has been on the way this many
@@ -223,7 +224,7 @@
   //   vacantDays          "staff are the limit" once labour limits a line's output and one of its jobs has stayed
   //                       open this long
   "status": {
-    "okShare": 0.98, "amberShareFrom": 0.5, "slowBelow": 0.9, "lateLostShareAbove": 0.05, "fewCustomersBelow": 0.33,
+    "okShare": 0.98, "slowBelow": 0.9, "lateLostShareAbove": 0.05, "fewCustomersBelow": 0.33,
     "losingDays": 2, "outOfWorkDays": 2, "vacantDays": 1, "heldUpMinutes": 30
   },
 

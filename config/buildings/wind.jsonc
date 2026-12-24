@@ -1,0 +1,24 @@
+// A wind farm: makes power from the wind (stage 5b), 20 kW at full wind and less as it drops (settings.jsonc
+// utilities.wind), with no fuel and one worker. It opens by itself on industrial land when it would pay.
+// The fields are explained in economy.jsonc, next to the list of buildings.
+{
+  "label": "Wind farm",
+  "footprint": [3, 3],
+  // the zone a new one is built on: its whole lot must be zoned industrial
+  "zone": "industrial",
+  // what the building is worth ($; property tax and demolition are worked out from it)
+  "value": 5000,
+  "names": ["Breezy Hill", "Windy Ridge", "Skylark Wind"],
+  "icons": ["🌬️"],
+  "opensBySelf": true,
+  "lines": [
+    {
+      "key": "plant", "label": "Turbines", "role": "operator", "recipe": "windPower",
+      // wind: what it can make in an hour is a 24th of its day × the wind in that hour
+      "wind": true,
+      "maxCrew": 1, "maxOutput": 480, "baseWage": 100, "markup": 0.25,
+      // its worker's hours: the turbines turn round the clock
+      "hours": [9, 17]
+    }
+  ]
+}

@@ -31,7 +31,7 @@ import {
 } from './production.js';
 import { payPropertyTax } from './treasury.js';
 import { tradesOutside } from './grid.js';
-import { isTownOwned } from './town-water.js';
+import { isTownOwned } from './town-works.js';
 import { spreadClaim } from '../world/claims.js';
 
 // a line's tallies for a check-in that add up over a day into yesterday's (line.lastRound, for the card)

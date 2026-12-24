@@ -20,7 +20,8 @@
 import { BUSINESS_TYPES, HOME_TYPES, SETTINGS } from '../core/config.js';
 import { bestPaid, jobsForNewcomers } from './households.js';
 import { decide, households, linesMaking, localInvestor, log, openJobCount, outOfWorkCount, roomForNewcomers, vacancies } from '../core/queries.js';
-import { townHasSupply, townSatisfaction } from './grid.js';
+import { flowHours, gridKeys, gridName, shortHoursRunning, townHasSupply } from './grid.js';
+import { gridNow } from './grid-now.js';
 import { pay, spend } from '../core/ledger.js';
 import { newHome, newHousehold } from '../town.js';
 import { unitCost } from './pricing.js';
@@ -29,7 +30,7 @@ import { graphPosition, placeBuilding } from '../world/space.js';
 import { findLot, findLots, fitFor } from '../world/fit.js';
 import { ZONE_LABELS } from '../world/zones.js';
 import { buildingValue } from './treasury.js';
-import { isTownOwned } from './town-water.js';
+import { isTownOwned } from './town-works.js';
 
 // home types from the most homes to the fewest: developers build the biggest that fits
 const HOME_TYPES_BIGGEST_FIRST = Object.keys(HOME_TYPES).sort(function (a, b) {
@@ -363,30 +364,61 @@ export function whatHoldsTownBack(town) {
   if (outOfWork > 0 && outOfWork >= prospect) {
     reasons.push(`${outOfWork} ${outOfWork === 1 ? 'person is' : 'people are'} out of work: the town needs more jobs`);
   }
-  // power and water (stage 3c; by the hour since stage 3i): none at all, or short over the last day, and what would
-  // end it
+  // power and water (stage 3c; by the hour since stage 3i): none at all, or a grid short now, as it has been for hours
+  // (stage 5b: so building what it needs ends it at once), and what would end it
   if (town.grid && everyone > 0) {
-    const power = townSatisfaction(town, 'power');
-    const water = townSatisfaction(town, 'water');
+    const power = shortNow(town, 'power');
+    const water = shortNow(town, 'water');
     if (!townHasSupply(town, 'power')) {
-      reasons.unshift('No power: build a transformer beside a road (Build), or a power plant will open on industrial land');
-    } else if (power !== null && power < SETTINGS.status.okShare) {
-      reasons.push(`Short of power: the town got about ${Math.round(power * 100)}% of what it asked for over the last day; build another transformer, or zone industrial land for a power plant`);
+      reasons.unshift('No power: build a transformer, a wind farm or an oil power plant beside a road (Build)');
+    } else if (power) {
+      reasons.push(`Short of power: ${power.name} is asked for ${power.asked} and can supply ${power.supply}; build a transformer, a wind farm or an oil power plant on it (Build), or zone industrial land for a private one`);
     }
     if (!townHasSupply(town, 'water')) {
       reasons.push('No water: water never comes from outside; a water works needs power, then opens on industrial land beside the river or the lake, or the town can build its own (Build)');
-    } else if (water !== null && water < SETTINGS.status.okShare) {
+    } else if (water) {
       let townWorks = 'a town water works';
       if (linesMaking(town, 'water').some(line => isTownOwned(line))) {
         townWorks = 'another town water works';
       }
-      reasons.push(`Short of water: the town got about ${Math.round(water * 100)}% of what it asked for over the last day; zone industrial land beside the river or the lake for another water works, build ${townWorks} (Build), or lay pipes to a network that has one`);
+      reasons.push(`Short of water: ${water.name} is asked for ${water.asked} and can supply ${water.supply}; zone industrial land beside the river or the lake for another water works, build ${townWorks} (Build), or lay pipes to a network that has one`);
     }
   }
   if (town.byId.town && town.byId.town.cash < 0) {
     reasons.push('The town fund is below zero: nothing new can be built until it recovers');
   }
   return reasons;
+}
+
+/**
+ * The grid most short of power or water now, if one is and has been for utilities.shortHoursToWarn hours running.
+ *
+ * @param {Town} town - the simulation state
+ * @param {string} good - 'power' or 'water'
+ * @returns {{name: string, asked: string, supply: string}|null} the grid, and what it is asked for and can supply an
+ *   hour, in kW or litres an hour
+ */
+function shortNow(town, good) {
+  let worst = null;
+  for (const key of gridKeys(town, good)) {
+    if (shortHoursRunning(town, good, key) < SETTINGS.utilities.shortHoursToWarn) continue;
+    const now = gridNow(town, good, key);
+    if (!(now.supply > 0) || now.s >= SETTINGS.status.okShare) continue;
+    if (!worst || now.asked - now.supply > worst.gap) {
+      worst = { key, gap: now.asked - now.supply, now };
+    }
+  }
+  if (!worst) {
+    return null;
+  }
+  const inWords = function (units) {
+    const anHour = units / flowHours();
+    if (good === 'power') {
+      return `${(anHour * SETTINGS.display.kWhPerPowerUnit).toFixed(1)} kW`;
+    }
+    return `${Math.round(anHour * SETTINGS.display.litresPerWaterUnit)} litres an hour`;
+  };
+  return { name: gridName(good, worst.key), asked: inWords(worst.now.asked), supply: inWords(worst.now.supply) };
 }
 
 /**

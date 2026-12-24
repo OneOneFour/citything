@@ -50,7 +50,9 @@ export * from './economy/grid-till.js';
 export * from './economy/plants.js';
 export * from './world/coverage.js';
 export * from './world/water-networks.js';
-export * from './economy/town-water.js';
+export * from './economy/town-works.js';
+export * from './economy/wind.js';
+export * from './economy/grid-now.js';
 
 export * from './world/space.js';
 export * from './world/fit.js';

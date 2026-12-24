@@ -18,7 +18,8 @@
 // business selling out wears a small green arrow at its corner, a sign of opportunity. Both are drawn over the night
 // tint so they read at any hour. While any overlay is on, each business has an activity bar under its block: how busy
 // it is (line.util, smoothed, so a café shut for the night doesn't go grey).
-// Stage 3d: pylons are always drawn, a small tower on their tile with wires to the pylons beside it. With the pylon
+// Stage 3d: pylons are always drawn, a small tower on their tile; stage 5b: with wires to the next pylons and drops to
+// the buildings they cover, lit while the grid has supply. With the pylon
 // tools, each power grid of the draft's map is tinted in its own colour and outlined where it ends. With the Power
 // overlay (stage 3f), each grid is outlined thinly in its colour over a faint tint (the grid whose report the key shows a
 // little stronger), with a chip at its top-left corner: a small ring and "Grid 2 · 19 of 23 kW".
@@ -27,7 +28,7 @@
 // round each claim (in the selection colour when its business is selected). Clicking claimed land selects its business.
 
 import {
-  CAUSES, HOME_TYPES, TILES, TRAFFIC, ZONE_NAMES, buildingAt, buildings, claimAt, engineOf, households, mainCause, minuteOfDay,
+  CAUSES, HOME_TYPES, SETTINGS, TILES, TRAFFIC, ZONE_NAMES, buildingAt, buildings, claimAt, coverTiles, gridOfTile, engineOf, households, mainCause, minuteOfDay,
   qualityIndex, residentOf, tileAt, transformers, trucksAt,
 } from '../engine/index.js';
 import { app } from './state.js';
@@ -40,10 +41,10 @@ import {
   clickOverlayTile, currentOverlay, hoverOverlayTile, overlayGridChips, overlayGridGood, overlayGridShown, overlayHoverText,
   overlayMark, overlayShowsZones, overlayTrafficLanes, unmeasuredAlpha,
 } from './overlays.js';
-import { gridBoxes, gridColorToken, gridTilesOf } from './grid-report.js';
+import { gridBoxes, gridColorToken, gridNumberOf, gridTilesOf } from './grid-report.js';
 import { unusableFlags } from './zone-hatch.js';
 import { builtShare, constructionProgress, noteBuildings } from './construction.js';
-import { CAUSE_ICONS, causesNow, severityTone } from './status-view.js';
+import { CAUSE_ICONS, causesNow, gridReportNow, severityTone } from './status-view.js';
 import { truckNode, vehicleById, vehicleTile } from './traffic-view.js';
 import { addOneWayArrow, drawJunctionSign, roadMarks } from './road-marks.js';
 
@@ -80,6 +81,8 @@ const OVERLAY_LABEL_FROM_PIXELS = 22;
 const ROAD_LINES_FROM_SCALE = 16;
 const ROAD_ARROWS_FROM_SCALE = 9;
 const JUNCTION_SIGNS_FROM_SCALE = 6;
+// the wires' drops to buildings, and the pulse along lit ones, are drawn from this many pixels a tile
+const WIRE_DROPS_FROM_SCALE = 7;
 // pylons are drawn as a small tower from this zoom (pixels per tile), and as a dot below it
 const PYLON_TOWER_FROM_SCALE = 7;
 // how strongly a power grid's land is tinted, and the grid the key shows: with the pylon tools, and (fainter) with the
@@ -995,7 +998,7 @@ export function drawMap() {
   drawTrafficLanes(range);
   let scene = null;
   if (mapTool) {
-    scene = mapTool.scene();
+    scene = mapTool.scene(view.hoverTile);
   }
   const gridGood = overlayGridGood();
   if (scene && scene.powerGrids) {
@@ -3065,50 +3068,135 @@ function drawPylonTower(centreX, centreY, scale, color) {
 }
 
 /**
- * Draws every visible pylon: wires between pylons side by side, then a small tower on each (a dot when zoomed out).
- * Notes which were drawn (drawnPylons).
+ * How each power grid stands now, by its number: 'on', 'short', or 'none' with nothing supplying it (from the figures
+ * the page last refreshed; a grid of pylons alone has none).
+ *
+ * @returns {Map<number, string>} the states
+ */
+function gridStates() {
+  const states = new Map();
+  for (const entry of gridReportNow()) {
+    if (entry.good !== 'power') {
+      continue;
+    }
+    let state = 'on';
+    if (entry.noSupply) {
+      state = 'none';
+    } else if (entry.now.s < SETTINGS.status.okShare) {
+      state = 'short';
+    }
+    states.set(gridNumberOf(entry.key), state);
+  }
+  return states;
+}
+
+/**
+ * The next pylon along a row or column that a pylon's wire runs to: the nearest one whose cover touches its own.
+ *
+ * @param {TownMap} map - the map
+ * @param {number} x - the pylon's column
+ * @param {number} y - its row
+ * @param {number} stepX - 1 to look along the row, or 0
+ * @param {number} stepY - 1 to look down the column, or 0
+ * @returns {{x: number, y: number}|null} the pylon, or null
+ */
+function nextPylon(map, x, y, stepX, stepY) {
+  const reach = coverTiles() * 2 + 1;
+  for (let along = 1; along <= reach; along++) {
+    const nextX = x + stepX * along;
+    const nextY = y + stepY * along;
+    if (nextX >= map.width || nextY >= map.height) {
+      return null;
+    }
+    if (map.pylons[nextY * map.width + nextX] === 1) {
+      return { x: nextX, y: nextY };
+    }
+  }
+  return null;
+}
+
+/**
+ * Draws the power lines (stage 5b): a wire from each visible pylon to the next along its row and column, and a drop to
+ * each building within its cover (from its nearest pylon). A grid's wires are lit while something supplies it, with a
+ * pulse running along them; red and dashed while it can't meet the hour; dull grey with no supply, so what is
+ * connected, and what isn't, shows on the map without an overlay. Then a small tower on each pylon (a dot when zoomed
+ * out). Notes which were drawn (drawnPylons).
  *
  * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
  * @returns {void}
  */
 function drawPylons(range) {
   view.drawnPylons = [];
-  const map = app.town.map;
+  const town = app.town;
+  const map = town.map;
   if (!map.pylons) {
     return;
   }
   const context = view.context;
   const scale = view.camera.scale;
-  const color = app.colors['map-pylon'];
   const found = [];
-  const wires = new Path2D();
-  for (let y = range.top; y <= range.bottom; y++) {
-    for (let x = range.left; x <= range.right; x++) {
+  const paths = { on: new Path2D(), short: new Path2D(), none: new Path2D() };
+  const states = gridStates();
+  const stateAt = (x, y) => states.get(gridOfTile(town, x, y)) || 'none';
+  const lift = scale * 0.2;
+  // pylons a little off the screen too, for the wires that come in from them
+  const margin = coverTiles() * 2 + 1;
+  const nearest = new Map();
+  for (let y = Math.max(0, range.top - margin); y <= range.bottom; y++) {
+    for (let x = Math.max(0, range.left - margin); x <= range.right; x++) {
       if (map.pylons[y * map.width + x] !== 1) {
         continue;
       }
-      found.push({ x, y });
-      const centreX = screenX(x + 0.5);
-      const centreY = screenY(y + 0.5);
-      if (x + 1 < map.width && map.pylons[y * map.width + x + 1] === 1) {
-        wires.moveTo(centreX, centreY - scale * 0.2);
-        wires.lineTo(centreX + scale, centreY - scale * 0.2);
+      if (x >= range.left && y >= range.top) {
+        found.push({ x, y });
       }
-      if (y + 1 < map.height && map.pylons[(y + 1) * map.width + x] === 1) {
-        wires.moveTo(centreX, centreY - scale * 0.2);
-        wires.lineTo(centreX, centreY + scale * 0.8);
+      const path = paths[stateAt(x, y)];
+      const across = nextPylon(map, x, y, 1, 0);
+      const down = nextPylon(map, x, y, 0, 1);
+      for (const next of [across, down]) {
+        if (next) {
+          path.moveTo(screenX(x + 0.5), screenY(y + 0.5) - lift);
+          path.lineTo(screenX(next.x + 0.5), screenY(next.y + 0.5) - lift);
+        }
       }
+      noteDrops(map, x, y, nearest);
     }
   }
   if (!found.length) {
     return;
   }
+  if (scale >= WIRE_DROPS_FROM_SCALE) {
+    for (const drop of nearest.values()) {
+      const path = paths[stateAt(drop.x, drop.y)];
+      path.moveTo(screenX(drop.x + 0.5), screenY(drop.y + 0.5) - lift);
+      path.lineTo(screenX(drop.toX), screenY(drop.toY));
+    }
+  }
   context.save();
-  context.globalAlpha = 0.75;
-  context.strokeStyle = color;
-  context.lineWidth = Math.max(1, Math.min(1.6, scale * 0.04));
-  context.stroke(wires);
+  const width = Math.max(1.2, Math.min(2.4, scale * 0.07));
+  context.lineWidth = width;
+  context.globalAlpha = 0.6;
+  context.strokeStyle = app.colors['map-pylon'];
+  context.setLineDash([3, 3]);
+  context.stroke(paths.none);
+  context.globalAlpha = 0.95;
+  context.strokeStyle = app.colors.bad;
+  context.setLineDash([6, 4]);
+  context.stroke(paths.short);
+  context.setLineDash([]);
+  context.strokeStyle = app.colors['map-wire-on'];
+  context.stroke(paths.on);
+  if (!app.reduceMotion && scale >= WIRE_DROPS_FROM_SCALE) {
+    // the pulse: short bright dashes moving along the lit wires
+    context.strokeStyle = app.colors['map-wire-pulse'];
+    context.lineWidth = width * 1.3;
+    context.setLineDash([scale * 0.3, scale * 2.7]);
+    context.lineDashOffset = -(performance.now() / 1000 * scale * 2) % (scale * 3);
+    context.stroke(paths.on);
+    context.setLineDash([]);
+  }
   context.globalAlpha = 1;
+  const color = app.colors['map-pylon'];
   for (const pylon of found) {
     const centreX = screenX(pylon.x + 0.5);
     const centreY = screenY(pylon.y + 0.5);
@@ -3123,6 +3211,37 @@ function drawPylons(range) {
   }
   context.restore();
   view.drawnPylons = found;
+}
+
+/**
+ * Notes the buildings within a pylon's cover, each with its nearest pylon so far and the point on the building's edge
+ * its wire drops to.
+ *
+ * @param {TownMap} map - the map
+ * @param {number} x - the pylon's column
+ * @param {number} y - its row
+ * @param {Map<string, {x: number, y: number, toX: number, toY: number, distance: number}>} nearest - by building id;
+ *   added to
+ * @returns {void}
+ */
+function noteDrops(map, x, y, nearest) {
+  const reach = coverTiles();
+  for (let tileY = Math.max(0, y - reach); tileY <= Math.min(map.height - 1, y + reach); tileY++) {
+    for (let tileX = Math.max(0, x - reach); tileX <= Math.min(map.width - 1, x + reach); tileX++) {
+      const id = map.buildingIds[tileY * map.width + tileX];
+      if (id === null) {
+        continue;
+      }
+      const distance = Math.abs(tileX - x) + Math.abs(tileY - y);
+      const before = nearest.get(id);
+      if (before && before.distance <= distance) {
+        continue;
+      }
+      nearest.set(id, {
+        x, y, distance, toX: Math.max(tileX, Math.min(tileX + 1, x + 0.5)), toY: Math.max(tileY, Math.min(tileY + 1, y + 0.5)),
+      });
+    }
+  }
 }
 
 /**
@@ -3341,8 +3460,16 @@ function drawToolScene(scene) {
   for (const pipe of scene.pipes || []) {
     drawPipeGhost(pipe);
   }
+  for (const lot of scene.reached || []) {
+    drawReached(lot);
+  }
   for (const transformer of scene.transformers || []) {
     drawBuildingGhost(transformer);
+    if (transformer.label) {
+      const scale = view.camera.scale;
+      drawHaloLabel(transformer.label, screenX(transformer.lot.x) + transformer.lot.w * scale / 2,
+        screenY(transformer.lot.y + transformer.lot.h) + 14, 12);
+    }
   }
   for (const demolition of scene.demolitions || []) {
     drawDemolitionGhost(demolition);
@@ -3355,6 +3482,27 @@ function drawToolScene(scene) {
   if (scene.rectangle) {
     drawPaintRectangle(scene.rectangle);
   }
+}
+
+/**
+ * A building a drafted plant or transformer would supply: ringed in the colour of a lit wire (stage 5b).
+ *
+ * @param {{x: number, y: number, w: number, h: number}} lot - its lot
+ * @returns {void}
+ */
+function drawReached(lot) {
+  const context = view.context;
+  const scale = view.camera.scale;
+  context.save();
+  context.strokeStyle = app.colors['map-wire-on'];
+  context.lineWidth = Math.max(2, Math.min(4, scale * 0.14));
+  context.beginPath();
+  context.roundRect(screenX(lot.x) - 1, screenY(lot.y) - 1, lot.w * scale + 2, lot.h * scale + 2, Math.min(10, scale * 0.25));
+  context.stroke();
+  context.globalAlpha = 0.18;
+  context.fillStyle = app.colors['map-wire-on'];
+  context.fill();
+  context.restore();
 }
 
 /**

@@ -40,6 +40,8 @@ import { isReachable, placeOfAgent } from './travel.js';
 import { dayShare, flowMinutes } from '../core/time.js';
 import { TOWN_FUND_ID } from './treasury.js';
 import { importPrice } from './market.js';
+import { stepNow, windAt } from './wind.js';
+import { currentShare, gridNow } from './grid-now.js';
 
 /** The grid key of a place on no power grid or water network (no lot, or touching no road or pipe). */
 export const NO_GRID = 'none';
@@ -47,9 +49,14 @@ export const NO_GRID = 'none';
 /**
  * The town's grid record (plain data on the town; see the top of this file):
  *   transformersBuilt  how many transformers have been built (for their names)
+ *   solvedVersion      the map's layout and roads when the grids were last solved (grid-now.js: the latest hour's
+ *                      figures hold while they haven't changed)
+ *   draws              what each business drew in the latest flow ({power: {id: units}, water: ...})
+ *   keyOf, keyOfVersion which grid each building is on, and for which layout, so the hours follow their grid when
+ *                      grids are renumbered (grid-now.js rekeyGridRecord)
  *   hours              each grid's figures in each of the last time.flowsKept flows, oldest first: {step, power: {key:
  *                      figures}, water: {key: figures}}, figures = {asked, homes, got, supply, price, s, imported,
- *                      exported} (units, and $ a unit; homes is the part of asked that homes asked)
+ *                      exported} (units, and $ a unit; homes, shops, farms and industry are the parts of asked each asked)
  *   homeLoad           what the homes on each grid draw a day ({power: {key: units}, water: ...}), kept as each
  *                      household is reviewed (grid-till.js)
  *   loadVersion        the map's layout and roads when homeLoad's keys were last worked out (keys renumber)
@@ -294,13 +301,20 @@ export function plantsOn(town, good, key) {
 
 /**
  * What a plant can offer its grid in an hour: its day's capacity (its staff's work, at most its output cap) ÷ 24,
- * round the clock (stage 3i: its staff set how much, not when).
+ * round the clock (stage 3i: its staff set how much, not when); a wind plant's × the wind in that hour (stage 5b:
+ * wind.js).
  *
+ * @param {Town} town - the simulation state
  * @param {ProductionLine} line - a line making power or water
+ * @param {number} [step] - which hour, as a flow step (now, if not given)
  * @returns {number} units an hour
  */
-export function plantPerHour(line) {
-  return (line.capDay || 0) / 24;
+export function plantPerHour(town, line, step) {
+  const steady = (line.capDay || 0) / 24;
+  if (!line.profile.wind) {
+    return steady;
+  }
+  return steady * windAt(town, step ?? stepNow(town));
 }
 
 /**
@@ -315,7 +329,7 @@ export function plantPerHour(line) {
 export function supplyPerHour(town, good, key) {
   let total = 0;
   for (const line of plantsOn(town, good, key)) {
-    total += plantPerHour(line);
+    total += plantPerHour(town, line);
   }
   if (good === 'power') {
     total += gridCapacity(town, key);
@@ -407,7 +421,9 @@ export function hourFigures(hour, good, key) {
   if (figures) {
     return figures;
   }
-  return { asked: 0, homes: 0, got: 0, supply: 0, price: null, s: 0, imported: 0, exported: 0 };
+  return {
+    asked: 0, homes: 0, shops: 0, farms: 0, industry: 0, got: 0, supply: 0, price: null, s: 0, imported: 0, exported: 0,
+  };
 }
 
 /**
@@ -507,52 +523,6 @@ export function townDemandADay(town, good) {
     }
   }
   return asked * 24 / (grid.hours.length * flowHours());
-}
-
-/**
- * The share of what the town asked for of a utility over the last day that it got (every grid together), or null
- * when nothing was asked.
- *
- * @param {Town} town - the simulation state
- * @param {string} good - 'power' or 'water'
- * @returns {number|null} from 0 to 1
- */
-export function townSatisfaction(town, good) {
-  let asked = 0;
-  let got = 0;
-  for (const hour of gridOf(town).hours) {
-    for (const key in hour[good] || {}) {
-      asked += hour[good][key].asked;
-      got += hour[good][key].got;
-    }
-  }
-  if (!(asked > 0)) {
-    return null;
-  }
-  return Math.min(1, got / asked);
-}
-
-/**
- * A grid's satisfaction now: its latest flow's (the same for every building on it); for a grid not yet solved, 1 if it
- * has supply and 0 if not. Null when the layout has changed since the latest flow (keys may have been renumbered),
- * so a read never changes the town.
- *
- * @param {Town} town - the simulation state
- * @param {string} good - 'power' or 'water'
- * @param {string} id - a building's or agent's id
- * @returns {number|null} from 0 to 1, or null
- */
-export function currentShare(town, good, id) {
-  const grid = gridOf(town);
-  if (grid.hours.length && grid.hours[grid.hours.length - 1].version !== keysVersion(town)) {
-    return null;
-  }
-  const key = gridKeyOf(town, good, id);
-  const last = lastHourOf(town, good, key);
-  if (last) {
-    return last.s;
-  }
-  return hasSupply(town, good, key) ? 1 : 0;
 }
 
 /**
@@ -869,7 +839,7 @@ export function gridReport(town) {
         key, good, name: gridName(good, key), number: gridNumber(key), tiles: gridTiles(town, good, key),
         buildings: [], plants: [], transformers: [], sources: [], perHour: 0, mostPerHour: 0,
         today: emptyTally(), yesterday: emptyTally(), lastHour: lastHourOf(town, good, key),
-        hours: gridHours(town, good, key), price: gridPrice(town, good, key),
+        hours: gridHours(town, good, key), now: gridNow(town, good, key), price: gridPrice(town, good, key),
         importPrice: good === 'power' ? importPrice(town, good) : null,
       };
     }
@@ -885,7 +855,7 @@ export function gridReport(town) {
     for (const line of plantsOn(town, good)) {
       const entry = entryFor(good, gridKeyOf(town, good, line.business.id));
       entry.plants.push(line.id);
-      entry.perHour += plantPerHour(line);
+      entry.perHour += plantPerHour(town, line);
       entry.mostPerHour += line.profile.maxOutput / 24;
       let powerShare = null;
       if (good === 'water') {
@@ -893,7 +863,7 @@ export function gridReport(town) {
       }
       entry.sources.push({
         id: line.business.id, lineId: line.id, name: line.business.name, kind: 'plant', crew: staffCount(town, line),
-        wanted: line.wanted || 0, maxCrew: line.profile.maxCrew, perHour: plantPerHour(line),
+        wanted: line.wanted || 0, maxCrew: line.profile.maxCrew, perHour: plantPerHour(town, line), wind: Boolean(line.profile.wind),
         mostPerHour: line.profile.maxOutput / 24, price: line.price, lastSupplied: line.lastHourSupplied || 0,
         lastExported: line.lastHourExported || 0, powerShare,
       });

@@ -42,11 +42,19 @@ export const SAVE_FORMAT = 13;
 // fields of a town that aren't data: rebuilt on load (attachTownFunctions, and the index from its own saved lists)
 const NOT_SAVED = ['rng', 'add', 'newName', 'travelEstimate', 'index'];
 
-// the classes a saved object can be, by name
-const CLASSES = { ProductionLine };
-for (const kind in ENTITY_CLASSES) {
-  CLASSES[ENTITY_CLASSES[kind].name] = ENTITY_CLASSES[kind];
-}
+// the classes a saved object can be, by the name written in the save. The names are written out here, not read from the
+// classes, because the minified page shortens every class's own name
+const CLASSES = {
+  ProductionLine,
+  Person: ENTITY_CLASSES.person,
+  Household: ENTITY_CLASSES.household,
+  Business: ENTITY_CLASSES.firm,
+  Home: ENTITY_CLASSES.residence,
+  Outside: ENTITY_CLASSES.world,
+  TownFund: ENTITY_CLASSES.town,
+  GridTill: ENTITY_CLASSES.till,
+  Civic: ENTITY_CLASSES.civic,
+};
 
 let configPaths = null;
 
@@ -281,9 +289,9 @@ export function saveTown(town) {
     }
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) {
-      const className = prototype.constructor.name;
-      if (!CLASSES[className]) {
-        throw new Error(`Can't save ${where}: a ${className} isn't a kind of node the save knows`);
+      const className = Object.keys(CLASSES).find(name => CLASSES[name].prototype === prototype);
+      if (!className) {
+        throw new Error(`Can't save ${where}: a ${prototype.constructor.name} isn't a kind of node the save knows`);
       }
       written.$class = className;
     }

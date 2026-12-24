@@ -34,7 +34,7 @@ import {
 } from '../core/config.js';
 import { decide, inputPrice, isUtility, linesMaking, staffOf } from '../core/queries.js';
 import { usualPrice } from './history.js';
-import { isTownOwned } from './town-water.js';
+import { isTownOwned } from './town-works.js';
 import { sell } from '../core/ledger.js';
 import {
   countThroughGateway, exportPrice, gatewayFor, importGoods, importPrice, localHaulagePerUnit, payLocalHaulage,

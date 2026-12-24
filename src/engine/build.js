@@ -24,7 +24,8 @@ import { TOWN_FUND_ID, buildingValue, roadUpkeepPerDay, townFund } from './econo
 import { DRAFT_KINDS, applyRoadItem, buildingsDezonedBy, checkDraft, zoneTilesChanged } from './world/draft.js';
 import { ZONES } from './world/zones.js';
 import { addTransformer, checkGridSupply, removeTransformer, transformerTier, transformers } from './economy/grid.js';
-import { addTownWater, isTownOwned } from './economy/town-water.js';
+import { rekeyGridRecord } from './economy/grid-now.js';
+import { addTownWorks, isTownBuiltType, isTownOwned } from './economy/town-works.js';
 import { countPylons } from './world/coverage.js';
 import { countPipes } from './world/water-networks.js';
 import { ROAD_KINDS, junctionControlAt, roadKindCounts, roadTypeAt } from './world/road-kinds.js';
@@ -43,8 +44,8 @@ export function estimateItem(town, item, transformersBefore) {
     // the town's next tier, counting the ones earlier in the draft
     return { cost: transformerTier(transformers(town).length + (transformersBefore || 0)).cost, upkeepPerDay: 0 };
   }
-  if (item.kind === 'townWater') {
-    return { cost: BUSINESS_TYPES.townWater.cost, upkeepPerDay: 0 };
+  if (isTownBuiltType(item.kind)) {
+    return { cost: BUSINESS_TYPES[item.kind].cost, upkeepPerDay: 0 };
   }
   if (item.kind === 'addRoad') {
     return { cost: prices.roadBuildPerTile, upkeepPerDay: prices.roadUpkeepPerTilePerDay };
@@ -363,9 +364,9 @@ export function commitDraft(town, draft) {
     } else if (item.kind === 'transformer') {
       pay(town, TOWN_FUND_ID, 'world', price.cost, 'transformer');
       addTransformer(town, item.x, item.y);
-    } else if (item.kind === 'townWater') {
-      pay(town, TOWN_FUND_ID, 'world', price.cost, 'town water works');
-      addTownWater(town, item.x, item.y);
+    } else if (isTownBuiltType(item.kind)) {
+      pay(town, TOWN_FUND_ID, 'world', price.cost, 'town works');
+      addTownWorks(town, item.kind, item.x, item.y);
     } else {
       const labels = {
         addRoad: 'road building', removeRoad: 'road removal', addPylon: 'pylons', removePylon: 'pylon removal',
@@ -377,6 +378,8 @@ export function commitDraft(town, draft) {
       applyRoadItem(town, item);
     }
   });
+  // the grids' record follows them to their new numbers, so the page reads each grid as it stands now (grid-now.js)
+  rekeyGridRecord(town);
   checkGridSupply(town);
   const parts = bill.rows.map(row => `${row.label.toLowerCase()} ×${row.count}`);
   decide(town, townFund(town), `Built ${parts.join(', ')} for $${Math.round(bill.total)}`);

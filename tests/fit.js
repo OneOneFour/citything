@@ -192,7 +192,7 @@ function checkFitForAgrees(name, town) {
       }
       const said = fit.largest ? fit.largest.side : 0;
       check(said === largest, `${name}: ${kind}'s largest square is ${said}, the brute force's ${largest}`);
-      check(new RegExp(`^A ${rules.label.toLowerCase()} needs ${w}×${h} of `).test(fit.text), `${name}: ${kind} says its size: ${fit.text}`);
+      check(new RegExp(`^An? ${rules.label.toLowerCase()} needs ${w}×${h} of `).test(fit.text), `${name}: ${kind} says its size: ${fit.text}`);
       if (largest > 0) {
         check(fit.text.includes(`your largest is ${largest}×${largest}`), `${name}: ${kind} says the largest: ${fit.text}`);
       }
@@ -289,7 +289,7 @@ function checkClaimFitAgrees(name, town, kind) {
   }
   const label = rules.label.toLowerCase();
   if (!lots.length) {
-    check(new RegExp(`^A ${label} needs a ${w}×${h} yard of `).test(fit.text), `${name}: ${kind} says its yard's size: ${fit.text}`);
+    check(new RegExp(`^An? ${label} needs a ${w}×${h} yard of `).test(fit.text), `${name}: ${kind} says its yard's size: ${fit.text}`);
     return;
   }
   check(fit.largest && fit.largest.tiles === largest, `${name}: ${kind}'s largest patch is ${fit.largest && fit.largest.tiles}, the brute force's ${largest}`);
