@@ -91,7 +91,7 @@ function checkDevelopers() {
   C.developHomes(noLand);
   check(noLand.wants.homes && noLand.wants.homes.noLand === 'residential', 'with no residential land, homes are wanted but stopped by no zoned land');
   // the news says so, with the size it needs (stage 3e: fit.js fitFor)
-  check(noLand.log.some(entry => /needs 1×1 of residential land beside a road; none is zoned yet/.test(entry.msg || entry.text || '')),
+  check(noLand.log.some(entry => /needs 2×2 of residential land beside a road; none is zoned yet/.test(entry.msg || entry.text || '')),
     'the news says so, with the size it needs');
   check(/none is zoned yet/.test(noLand.wants.homes.landText || ''), `the want carries the fit check's sentence: ${noLand.wants.homes.landText}`);
   C.SETTINGS.earlyGame.untilHouseholds = early;
@@ -115,7 +115,7 @@ function checkSettlers() {
   check(stopped, 'they came until the check-in\'s limit, or until as many people were looking for work as there were jobs');
   for (const settler of came) {
     const home = town.byId[settler.home];
-    check(home.homeType === 'house' && home.tenure === 'own' && home.landlord === settler.id, `${settler.name} owns the house they built`);
+    check(C.SETTINGS.earlyGame.houseTypes.includes(home.homeType) && home.tenure === 'own' && home.landlord === settler.id, `${settler.name} owns the house they built`);
     check(Math.abs(settler.cash - (C.SETTINGS.migration.arriveCash - C.SETTINGS.earlyGame.housePrice)) < 1e-9,
       `${settler.name} paid the starter price from their arrival cash`);
   }

@@ -1,10 +1,10 @@
-// A block of flats: eight flats of one bedroom on a 3×3 lot.
+// A block of flats: eight flats of one bedroom on a 4×4 lot.
 // The fields are explained in economy.jsonc, next to the list of buildings. Every number is written out; the building's
 // quality (Poor to Enhanced) is set where it is placed, and picks the column. Flats in one building may differ: list
 // each kind with its own count, e.g. six 1-bedroom flats and then two 2-bedroom ones.
 {
   "label": "Block of flats",
-  "footprint": [3, 3],
+  "footprint": [4, 4],
   // the zone a new one is built on: its whole lot must be zoned residential
   "zone": "residential",
   "icon": "🏢",

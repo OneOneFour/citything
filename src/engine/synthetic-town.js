@@ -87,7 +87,12 @@ function ruralCell(side, n) {
  * @returns {object} the description
  */
 function townDescription(plan) {
-  const urbanLots = plan.businesses.filter(entry => !isRural(entry.type)).length + plan.blocks;
+  // a building wider than a street lot takes a whole block of two (a power plant, and since stage 5b a block of flats)
+  const lotsTaken = footprint => (footprint[0] > 3 ? 2 : 1);
+  let urbanLots = plan.blocks * lotsTaken(HOME_TYPES.block.footprint);
+  for (const entry of plan.businesses.filter(each => !isRural(each.type))) {
+    urbanLots += lotsTaken(BUSINESS_TYPES[entry.type].footprint);
+  }
   const ruralLots = plan.businesses.filter(entry => isRural(entry.type)).length;
   // each street block holds two lots; leave a tenth spare
   const blocksNeeded = Math.ceil(urbanLots / 2 * 1.1);

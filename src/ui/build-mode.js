@@ -74,7 +74,7 @@ const BUY_BACKS_SHOWN = 6;
 // the toolbar's categories, in order, and the tools in each one's tray (Demolish has one tool: no tray)
 const TOOLBAR = [
   { key: 'roads', icon: '🛣️', label: 'Roads', tools: ['road', 'move', 'roadType', 'junctionControl'] },
-  { key: 'zones', icon: '🖌️', label: 'Zones', tools: ['residential', 'commercial', 'industrial', 'agricultural', 'dezone'] },
+  { key: 'zones', icon: '🖌️', label: 'Zones', tools: ['residential', 'lowDensity', 'commercial', 'industrial', 'agricultural', 'dezone'] },
   { key: 'power', icon: '⚡', label: 'Power', tools: ['pylon', 'transformer'] },
   { key: 'water', icon: '💧', label: 'Water', tools: ['pipe', 'townWater'] },
   { key: 'demolish', icon: '🚜', label: 'Demolish', tools: ['demolish'] },
@@ -87,6 +87,7 @@ const TOOL_BUTTONS = {
   roadType: { icon: '🚗', label: 'Road type' },
   junctionControl: { icon: '🚦', label: 'Junction' },
   residential: { label: 'Residential' },
+  lowDensity: { label: 'Low density' },
   commercial: { label: 'Commercial' },
   industrial: { label: 'Industrial' },
   agricultural: { label: 'Agricultural' },
@@ -105,7 +106,7 @@ const CONTROL_WORDS = { priority: 'Priority (yield signs)', allWayStop: 'All-way
 const DIRECTION_ARROWS = { E: '→', W: '←', N: '↑', S: '↓' };
 
 // the zone tools: each paints its zone
-const ZONE_TOOLS = ['residential', 'commercial', 'industrial', 'agricultural'];
+const ZONE_TOOLS = ['residential', 'lowDensity', 'commercial', 'industrial', 'agricultural'];
 
 // the draft item kinds the Demolish tool makes: the bill shows them as one row (engine bill.demolition)
 const DEMOLISH_KINDS = ['removeRoad', 'removePylon', 'removePipe', 'demolish'];
@@ -120,6 +121,7 @@ const TOOL_HINTS = {
   roadType: 'Choose a road type above, then click or drag along a road to make it that type. A one-way street goes the way you drag (a click uses the arrow chosen). An avenue or highway is two tiles wide and runs the way you drag: the tile beside it (south of a road running across, east of one running down) becomes road too. Street makes it a plain street again. Click a drafted one to take it out.',
   junctionControl: 'Choose a control above, then click a junction of three or four roads: yield signs on the side roads (priority), a stop sign on every road (all-way stop), or lights. Click a drafted one again to take it out.',
   residential: 'Drag a rectangle to zone it residential: houses and flats go up on it beside a road. Zoning is free and happens when you press Build.',
+  lowDensity: 'Drag a rectangle to zone it low-density residential: only houses with gardens go up on it, never flats. Zoning is free and happens when you press Build.',
   commercial: 'Drag a rectangle to zone it commercial: shops and cafés open on it beside a road. Zoning is free and happens when you press Build.',
   industrial: 'Drag a rectangle to zone it industrial: workshops, and power and water works by the river. Zoning is free and happens when you press Build.',
   agricultural: 'Drag a rectangle to zone it agricultural: farms on clear land, logging camps in the woods. Zoning is free and happens when you press Build.',

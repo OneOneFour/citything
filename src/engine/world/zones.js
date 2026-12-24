@@ -1,6 +1,7 @@
-// zones.js: The zone painted on each tile of the map: none, residential, commercial, industrial or agricultural. The
+// zones.js: The zone painted on each tile of the map: none, residential, low-density residential (houses only: stage
+// 5b), commercial, industrial or agricultural. The
 // player paints zones (a live tool: it takes effect at once and costs nothing), and the simulation builds on them: a new
-// building's whole lot must lie on tiles of its own zone (each building file names its "zone"). Zones are kept beside
+// building's whole lot must lie on tiles of its own zone (each building file names its "zone", and any other it may go on, "alsoOn"). Zones are kept beside
 // the tile codes in the map, one small number per tile (map.zones), and a zone stays on its tile whatever is built
 // there, so a road laid over zoned land and later removed gives the zone back.
 //
@@ -10,15 +11,15 @@
 // it, takes its wire up.
 
 /** The zones, as the small whole numbers stored in town.map.zones. */
-export const ZONES = { none: 0, residential: 1, commercial: 2, industrial: 3, agricultural: 4 };
+export const ZONES = { none: 0, residential: 1, commercial: 2, industrial: 3, agricultural: 4, lowDensity: 5 };
 
 /** Each zone code's name: ZONE_NAMES[ZONES.commercial] is 'commercial'. */
-export const ZONE_NAMES = ['none', 'residential', 'commercial', 'industrial', 'agricultural'];
+export const ZONE_NAMES = ['none', 'residential', 'commercial', 'industrial', 'agricultural', 'lowDensity'];
 
 /** Each zone's label for the page, by its name. */
 export const ZONE_LABELS = {
   none: 'No zone', residential: 'Residential', commercial: 'Commercial', industrial: 'Industrial',
-  agricultural: 'Agricultural',
+  agricultural: 'Agricultural', lowDensity: 'Low-density residential',
 };
 
 /**
@@ -34,6 +35,18 @@ export function zoneCode(name, where) {
     throw new Error(`${prefix}"${name}" isn't a zone; use one of ${ZONE_NAMES.join(', ')}`);
   }
   return ZONES[name];
+}
+
+/**
+ * The codes of the zones a building may stand on: one zone, or a list of them (a house goes on residential land and on
+ * low-density residential land alike).
+ *
+ * @param {string|Array<string>} zones - a zone's name, or a list of names
+ * @returns {Array<number>} their codes
+ */
+export function zoneCodes(zones) {
+  const names = Array.isArray(zones) ? zones : [zones];
+  return names.map(name => zoneCode(name));
 }
 
 /**
@@ -176,24 +189,24 @@ export function paintZone(map, left, top, w, h, name) {
 }
 
 /**
- * Whether every tile of a rectangle is in one zone.
+ * Whether every tile of a rectangle is in a zone (or in any of a list of them).
  *
  * @param {TownMap} map - the town's map
  * @param {number} left - the column of its top-left tile
  * @param {number} top - the row of its top-left tile
  * @param {number} w - tiles across
  * @param {number} h - tiles down
- * @param {string} name - the zone's name
- * @returns {boolean} true if all of it is that zone
+ * @param {string|Array<string>} name - the zone's name, or a list of names
+ * @returns {boolean} true if all of it is
  */
 export function wholeLotInZone(map, left, top, w, h, name) {
-  const code = zoneCode(name);
+  const codes = zoneCodes(name);
   for (let y = top; y < top + h; y++) {
     for (let x = left; x < left + w; x++) {
       if (x < 0 || y < 0 || x >= map.width || y >= map.height) {
         return false;
       }
-      if (map.zones[y * map.width + x] !== code) {
+      if (!codes.includes(map.zones[y * map.width + x])) {
         return false;
       }
     }

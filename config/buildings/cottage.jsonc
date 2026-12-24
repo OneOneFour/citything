@@ -1,0 +1,28 @@
+// A cottage: one home of two bedrooms on a 2×2 lot, the smallest of the three houses (stage 5b).
+// The fields are explained in economy.jsonc, next to the list of buildings. Every number is written out; the building's
+// quality (Poor to Enhanced) is set where it is placed, and picks the column.
+{
+  "label": "Cottage",
+  "footprint": [2, 2],
+  // the zone a new one is built on: its whole lot must be zoned residential, or low-density residential (stage 5b)
+  "zone": "residential",
+  "alsoOn": ["lowDensity"],
+  "icon": "🏡",
+  // the page only: the house itself as drawn, in tiles; the rest of its lot is garden
+  "drawn": [1.4, 1.3],
+  // the whole building's upkeep a day, what it costs to build, and a full repair from 0% condition
+  "upkeep":     {"poor": 2, "standard": 4, "good": 6, "enhanced": 8},
+  "buildCost":  {"poor": 600, "standard": 1000, "good": 1600, "enhanced": 2300},
+  // what the building is worth, by the quality it was built to ($; property tax and demolition are worked out
+  // from it; no wear). It starts at the build cost; stage 6 changes what building costs and leaves this alone.
+  "value":      {"poor": 600, "standard": 1000, "good": 1600, "enhanced": 2300},
+  "repairCost": {"poor": 3750, "standard": 3750, "good": 3750, "enhanced": 3750},
+  "units": [
+    {
+      "count": 1, "bedrooms": 2,
+      // power and water a day at Poor, Standard, Good and Enhanced
+      "power":     {"poor": 2, "standard": 4, "good": 6, "enhanced": 8},
+      "water":     {"poor": 2, "standard": 4, "good": 6, "enhanced": 8}
+    }
+  ]
+}

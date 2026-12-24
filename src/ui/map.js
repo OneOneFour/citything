@@ -27,7 +27,7 @@
 // round each claim (in the selection colour when its business is selected). Clicking claimed land selects its business.
 
 import {
-  CAUSES, TILES, TRAFFIC, ZONE_NAMES, buildingAt, buildings, claimAt, engineOf, households, mainCause, minuteOfDay,
+  CAUSES, HOME_TYPES, TILES, TRAFFIC, ZONE_NAMES, buildingAt, buildings, claimAt, engineOf, households, mainCause, minuteOfDay,
   qualityIndex, residentOf, tileAt, transformers, trucksAt,
 } from '../engine/index.js';
 import { app } from './state.js';
@@ -1737,7 +1737,8 @@ function occupancyByHome() {
 
 /**
  * The block a building draws within its lot: the whole lot, or for a farm or logging camp a yard building a little in
- * from its yard's edge (stage 3g: the yard is the lot; its fields or woods are its claim).
+ * from its yard's edge (stage 3g: the yard is the lot; its fields or woods are its claim), or for a house the house in
+ * its garden.
  *
  * @param {object} building - the business or home
  * @returns {{x: number, y: number, w: number, h: number}} the block, in tiles
@@ -1748,7 +1749,26 @@ function blockOf(building) {
     const margin = Math.min(0.4, lot.w / 6);
     return { x: lot.x + margin, y: lot.y + margin, w: lot.w - margin * 2, h: lot.h - margin * 2 };
   }
+  const house = houseSize(building);
+  if (house) {
+    // the house stands towards the top of its lot, in the middle, its garden round it and below
+    const above = Math.min(0.25, (lot.h - house[1]) / 2);
+    return { x: lot.x + (lot.w - house[0]) / 2, y: lot.y + above, w: house[0], h: house[1] };
+  }
   return lot;
+}
+
+/**
+ * How big a house is drawn on its lot, in tiles (its home file's "drawn"): the rest of the lot is its garden (stage 5b).
+ *
+ * @param {object} building - a business or home
+ * @returns {Array<number>|null} [across, down], or null for a building that fills its lot
+ */
+function houseSize(building) {
+  if (building.kind !== 'residence') {
+    return null;
+  }
+  return HOME_TYPES[building.homeType].drawn || null;
 }
 
 /**
@@ -1810,6 +1830,9 @@ function drawBuilding(building, related, occupancy, inside, badges) {
     // the yard's ground under its building (its fields or woods are drawn with the claims)
     context.fillStyle = colors['map-rural-yard'];
     context.fillRect(lotLeft, lotTop, lotWidth, lotHeight);
+  }
+  if (houseSize(building)) {
+    drawGarden(building, lotLeft, lotTop, lotWidth, lotHeight);
   }
   const block = blockOf(building);
   const inset = Math.max(1, scale * 0.09);
@@ -1876,6 +1899,43 @@ function drawBuilding(building, related, occupancy, inside, badges) {
     badges.push({ count, block: { left, top, width, height } });
   }
   return { left, top, width, height };
+}
+
+/**
+ * A house's garden: its lot in lawn green with a hedge round it and, zoomed in, a few shrubs along its foot (always in
+ * the same places for a house).
+ *
+ * @param {Home} building - the house
+ * @param {number} left - its lot's left edge, in pixels
+ * @param {number} top - its top edge
+ * @param {number} width - its width
+ * @param {number} height - its height
+ * @returns {void}
+ */
+function drawGarden(building, left, top, width, height) {
+  const context = view.context;
+  const colors = app.colors;
+  const scale = view.camera.scale;
+  const inset = Math.max(0.5, scale * 0.05);
+  context.fillStyle = colors['map-garden'];
+  context.beginPath();
+  context.roundRect(left + inset, top + inset, width - inset * 2, height - inset * 2, Math.min(5, scale * 0.2));
+  context.fill();
+  if (scale < 9) {
+    return;
+  }
+  context.strokeStyle = colors['zone-residential'];
+  context.lineWidth = Math.max(1, scale * 0.06);
+  context.stroke();
+  context.fillStyle = colors['zone-residential'];
+  const shrubs = building.lot.w * 2;
+  for (let index = 0; index < shrubs; index++) {
+    const across = (index + 0.5) / shrubs * width;
+    const wobble = ((building.lot.x * 7 + building.lot.y * 13 + index * 5) % 10) / 10;
+    context.beginPath();
+    context.arc(left + across, top + height - scale * (0.22 + wobble * 0.12), scale * (0.07 + wobble * 0.05), 0, Math.PI * 2);
+    context.fill();
+  }
 }
 
 /**

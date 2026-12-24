@@ -84,6 +84,13 @@ function checkProfileAddsUp() {
  */
 function checkLoadFollowsGrid() {
   const town = C.createTown(5, 'riverside');
+  // one household lives over the river, joined to the rest only by the pylons along the main street
+  const far = C.newHome(town, { name: 'Far house', homeType: 'house', tenure: 'own' });
+  C.placeBuilding(town, far, 92, 61);
+  const mover = C.households(town)[0];
+  mover.unit = null;
+  mover.home = far.id;
+  mover.unit = 0;
   C.runRounds(town, 4);
   const sumLoads = function (good) {
     const byKey = {};

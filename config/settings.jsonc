@@ -371,16 +371,17 @@
   // THE EARLY GAME (stage 3b, owner 19 Dec 2026: newcomers and businesses are artificially eager to come at first). The
   // town is in its early game while it has fewer than untilHouseholds households. Then: SETTLERS arrive (up to settlersPerPass at each of the town's building passes) while there is free residential land with a road and work in prospect (fewer
   // people out of work than the jobs open plus the jobs of the businesses the town wants); each builds its own house
-  // (houseType, at houseQuality) on the free residential lot nearest the centre for housePrice, paid to the outside
+  // (one of houseTypes that a free lot fits, drawn at random, at houseQuality) on the free residential lot nearest the centre for housePrice, paid to the outside
   // world, and owns it (the price stands in for construction until stage 6; the house is worth its full value for tax
   // and demolition). A business the town wants opens at the next check-in when it has a lot, and a kind nobody runs
   // opens on any expected profit (minProfitShareOfWage, against entry.newQualityMinProfitShareOfWage later). Developers build flats to
   // let only once the early game is over.
-  "earlyGame": {"untilHouseholds": 30, "settlersPerPass": 3, "housePrice": 200, "houseType": "house", "houseQuality": "standard",
+  "earlyGame": {"untilHouseholds": 30, "settlersPerPass": 3, "housePrice": 200, "houseTypes": ["cottage", "house", "largeHouse"], "houseQuality": "standard",
                 "minProfitShareOfWage": 0},
 
   // DEVELOPERS (economy/developers.js): while a job is open and every rented home is full, developers build the
-  // biggest home type a free residential lot fits, at most mostPerPass buildings at each of the town's building passes, built to quality, to
+  // biggest home type a free residential lot fits, or, where low-density residential land is free too, as often a house
+  // on it (one of earlyGame.houseTypes; no flats go there: stage 5b), at most mostPerPass buildings at each of the town's building passes, built to quality, to
   // let. A local household with investorWealthMultiple × the building's value pays and is the landlord; otherwise an
   // outside developer pays and the rent leaves town.
   "developers": {"mostPerPass": 1, "quality": "standard", "investorWealthMultiple": 1.2},

@@ -10,7 +10,7 @@
 // charts, news and prices without "undefined" or "NaN". The Economy graph tab draws, its layout settles with every
 // node at least the minimum gap apart and framed inside the canvas, the wheel zooms it, Fit frames it again, and a
 // click on a business opens its card (stage 3b). Stage 3 task 9, still on Riverside: each map overlay draws and
-// its key shows no "undefined" or "NaN"; "What the town wants" renders the same way; taking up the one road tile
+// its key shows no "undefined" or "NaN"; "What the town wants" renders the same way; taking up the road tiles
 // beside a building in build mode puts it in the alerts as cut off; Download gives a text loadTown accepts; a file
 // with a wrong format number is refused with its message and the town is kept; and after the automatic save (on
 // leaving build mode) a reload finds the town as it was (the same street minute and households). Then build mode, on
@@ -2383,8 +2383,8 @@ async function checkDemolishAndDezone(client) {
            group: demolished.group, house: demolished.house, dezoneEmpty, dezoneHouse };
 }
 
-// Build mode on a test town: finds a building that touches the road at one tile only (shown on the screen, not under
-// the build flyout), drafts taking that tile up with the Demolish tool (and the mouse), builds it and leaves build mode; the building should
+// Build mode on a test town: finds a building that touches the road on one side only (shown on the screen, not under
+// the build flyout), drafts taking those road tiles up with the Demolish tool (and the mouse), builds it and leaves build mode; the building should
 // then be in the alerts as cut off.
 async function checkCutOffAlert(client) {
   const evaluate = async expression => {
@@ -2418,10 +2418,13 @@ async function checkCutOffAlert(client) {
         if (isRoad(lot.x - 1, y)) touching.push({ x: lot.x - 1, y });
         if (isRoad(lot.x + lot.w, y)) touching.push({ x: lot.x + lot.w, y });
       }
-      const tile = touching[0];
-      if (touching.length === 1 && !(tile.x === map.outside.x && tile.y === map.outside.y) && shows(tile.x, tile.y)
-          && !page.cutOffBuildings().includes(building)) {
-        return JSON.stringify({ id: building.id, name: building.name, tile });
+      const first = touching[0];
+      const last = touching[touching.length - 1];
+      // on one side only, so one drag takes them all up
+      const oneSide = touching.length && (touching.every(tile => tile.y === first.y) || touching.every(tile => tile.x === first.x));
+      if (oneSide && touching.length <= 3 && touching.every(tile => shows(tile.x, tile.y)
+          && !(tile.x === map.outside.x && tile.y === map.outside.y)) && !page.cutOffBuildings().includes(building)) {
+        return JSON.stringify({ id: building.id, name: building.name, first, last, tiles: touching.length });
       }
     }
     return JSON.stringify(null);
@@ -2430,7 +2433,7 @@ async function checkCutOffAlert(client) {
     await evaluate(`(() => { document.querySelector('#build-leave').click(); return '""'; })()`);
     return { target: null };
   }
-  await dragTiles(client, target.tile, target.tile);
+  await dragTiles(client, target.first, target.last);
   const result = await evaluate(`(async () => {
     const page = window.tinyTown;
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -2454,6 +2457,15 @@ async function checkCutOffAlert(client) {
     return JSON.stringify({ items, canCommit: bill && bill.canCommit, alert: Boolean(button), selected,
                             mentions: text.includes(${JSON.stringify(target.name)}) && text.includes('cut off'),
                             bad: /undefined|NaN/.test(text), text: text.slice(0, 300) });
+  })()`);
+  // the road goes back, so the checks after this one still have trucks on their way
+  await evaluate(`(() => {
+    const page = window.tinyTown;
+    const [first, last] = [${JSON.stringify(target.first)}, ${JSON.stringify(target.last)}];
+    for (let y = first.y; y <= last.y; y++) {
+      for (let x = first.x; x <= last.x; x++) page.buildRoad(page.app.town, x, y);
+    }
+    return '""';
   })()`);
   return Object.assign({ target }, result);
 }
@@ -2810,9 +2822,9 @@ try {
     console.log('"What the town wants" did not show its "What’s holding the town back" section.');
     process.exitCode = 1;
   } else if (!cutOff.target) {
-    console.log('No building touching the road at one tile only was found on screen for the cut-off alert check.');
+    console.log('No building touching the road on one side only was found on screen for the cut-off alert check.');
     process.exitCode = 1;
-  } else if (cutOff.items !== 1 || !cutOff.canCommit || !cutOff.alert || !cutOff.mentions || cutOff.bad
+  } else if (cutOff.items !== cutOff.target.tiles || !cutOff.canCommit || !cutOff.alert || !cutOff.mentions || cutOff.bad
     || cutOff.selected !== cutOff.target.id) {
     console.log('Taking up the road by a building in build mode did not put it in the alerts as cut off (selectable).');
     process.exitCode = 1;

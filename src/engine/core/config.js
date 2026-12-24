@@ -168,7 +168,7 @@ function checkFootprint(footprint, where) {
 }
 
 // the zones a building file may name (world/zones.js has the same list; the config is read before the world)
-const ZONE_NAMES_IN_CONFIG = ['residential', 'commercial', 'industrial', 'agricultural'];
+const ZONE_NAMES_IN_CONFIG = ['residential', 'commercial', 'industrial', 'agricultural', 'lowDensity'];
 
 /**
  * Checks a building file's zone: the zone a new one of it is built on.
@@ -319,6 +319,9 @@ for (const homeType in HOME_TYPES) {
   const where = `Home type "${homeType}" (config/buildings/${homeType}.jsonc)`;
   checkFootprint(typeEntry.footprint, where);
   checkZone(typeEntry.zone, where);
+  for (const zone of typeEntry.alsoOn || []) {
+    checkZone(zone, where);
+  }
   checkAmountByQuality(typeEntry.upkeep, `${where}, upkeep`);
   checkAmountByQuality(typeEntry.buildCost, `${where}, buildCost`);
   checkAmountByQuality(typeEntry.value, `${where}, value`);
@@ -335,6 +338,12 @@ for (const homeType in HOME_TYPES) {
   });
   typeEntry.layout = layout;
   typeEntry.homes = layout.length;
+}
+
+for (const houseType of SETTINGS.earlyGame.houseTypes) {
+  if (!HOME_TYPES[houseType] || HOME_TYPES[houseType].homes !== 1) {
+    throw new Error(`settings.jsonc earlyGame.houseTypes: "${houseType}" isn't a home file of one home (config/buildings)`);
+  }
 }
 
 /**

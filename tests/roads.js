@@ -53,14 +53,15 @@ function checkLayingAndRemoving() {
   check(C.tileAt(town, 10, 30) === 'land', 'a road taken up leaves land');
 
   // a new road beside a lot gives it a route out
-  C.paintZone(town.map, 28, 40, 1, 1, 'residential');
-  check(/no road/.test(C.lotProblem(town, 28, 40, [1, 1], 'residential') || ''), 'a zoned tile with no road beside it is no lot');
+  const house = C.newHome(town, { name: 'Test house', homeType: 'house', tenure: 'rent' });
+  const footprint = C.HOME_TYPES.house.footprint;
+  C.paintZone(town.map, 28, 38, footprint[0], footprint[1], 'residential');
+  check(/no road/.test(C.lotProblem(town, 28, 38, footprint, 'residential') || ''), 'zoned land with no road beside it is no lot');
   for (let y = 41; y <= 59; y++) {
     C.buildRoad(town, 28, y);
   }
-  check(C.lotProblem(town, 28, 40, [1, 1], 'residential') === null, 'once a road reaches it, the zoned tile is a lot');
-  const house = C.newHome(town, { name: 'Test house', homeType: 'house', tenure: 'rent' });
-  C.placeBuilding(town, house, 28, 40);
+  check(C.lotProblem(town, 28, 38, footprint, 'residential') === null, 'once a road reaches it, the zoned land is a lot');
+  C.placeBuilding(town, house, 28, 38);
   check(!C.isCutOff(town, house), 'a house on the new road is not cut off');
 }
 
@@ -148,14 +149,14 @@ function checkWideMap() {
   description.map.roads[0] = [28, 60, 255, 60];
   description.map.outside = [255, 60];
   // only this residential zone; the farms' and logging camp's land stays theirs (stage 3g)
-  description.map.zones = { residential: [[201, 50, 1, 1]], agricultural: description.map.zones.agricultural };
+  description.map.zones = { residential: [[201, 50, 2, 3]], agricultural: description.map.zones.agricultural };
   const town = C.createTown(5, description);
   for (let y = 50; y <= 59; y++) {
     C.buildRoad(town, 200, y);
   }
   const house = C.newHome(town, { name: 'Far house', homeType: 'house', tenure: 'rent' });
-  const spot = C.findLot(town, [1, 1], 'residential');
-  check(spot && spot.x === 201 && spot.y === 50, 'the zoned tile past x 128 has a lot by the new road');
+  const spot = C.findLot(town, C.HOME_TYPES.house.footprint, 'residential');
+  check(spot && spot.x === 201 && spot.y === 50, 'the zoned land past x 128 has a lot by the new road');
   C.placeBuilding(town, house, 201, 50);
   check(!C.isCutOff(town, house), 'a house past x 128 reaches the road out');
   C.removeRoad(town, 200, 55);

@@ -14,7 +14,7 @@ import { app } from './state.js';
 import { unusableText } from './zone-hatch.js';
 
 // the zones the notes count, in order
-const ZONES_COUNTED = ['residential', 'commercial', 'industrial', 'agricultural'];
+const ZONES_COUNTED = ['residential', 'lowDensity', 'commercial', 'industrial', 'agricultural'];
 
 // the ghost worked out last, and the rectangle and zone it was for (it is worked out again only when they change)
 const ghostCache = { key: '', ghost: null };

@@ -1,25 +1,28 @@
-// A house: one home of three bedrooms on a single tile, usually lived in by its owner.
+// A house: one home of three bedrooms with a garden, on a 2×3 lot (stage 5b; it was a single tile).
 // The fields are explained in economy.jsonc, next to the list of buildings. Every number is written out; the building's
 // quality (Poor to Enhanced) is set where it is placed, and picks the column.
 {
   "label": "House",
-  "footprint": [1, 1],
-  // the zone a new one is built on: its whole lot must be zoned residential
+  "footprint": [2, 3],
+  // the zone a new one is built on: its whole lot must be zoned residential, or low-density residential (stage 5b)
   "zone": "residential",
+  "alsoOn": ["lowDensity"],
   "icon": "🏠",
+  // the page only: the house itself as drawn, in tiles; the rest of its lot is garden
+  "drawn": [1.6, 1.5],
   // the whole building's upkeep a day, what it costs to build, and a full repair from 0% condition
-  "upkeep":    {"poor": 2.75, "standard": 5.5,  "good": 8.25, "enhanced": 11},
-  "buildCost": {"poor": 800,  "standard": 1400, "good": 2200, "enhanced": 3200},
+  "upkeep":     {"poor": 2.75, "standard": 5.5, "good": 8.25, "enhanced": 11},
+  "buildCost":  {"poor": 800, "standard": 1400, "good": 2200, "enhanced": 3200},
   // what the building is worth, by the quality it was built to ($; property tax and demolition are worked out
   // from it; no wear). It starts at the build cost; stage 6 changes what building costs and leaves this alone.
-  "value":     {"poor": 800,  "standard": 1400, "good": 2200, "enhanced": 3200},
+  "value":      {"poor": 800, "standard": 1400, "good": 2200, "enhanced": 3200},
   "repairCost": {"poor": 5000, "standard": 5000, "good": 5000, "enhanced": 5000},
   "units": [
     {
       "count": 1, "bedrooms": 3,
-      // power and water a day: 1, 2, 3 and 4 units a bedroom at Poor, Standard, Good and Enhanced
-      "power":     {"poor": 3,    "standard": 6,    "good": 9,    "enhanced": 12},
-      "water":     {"poor": 3,    "standard": 6,    "good": 9,    "enhanced": 12}
+      // power and water a day at Poor, Standard, Good and Enhanced
+      "power":     {"poor": 3, "standard": 6, "good": 9, "enhanced": 12},
+      "water":     {"poor": 3, "standard": 6, "good": 9, "enhanced": 12}
     }
   ]
 }

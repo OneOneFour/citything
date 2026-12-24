@@ -3,14 +3,14 @@
 //
 // THE EARLY GAME (stage 3b): while the town has fewer than earlyGame.untilHouseholds households, newcomers and
 // businesses are artificially eager. SETTLERS arrive at each of the town's building passes (up to earlyGame.settlersPerPass) while there
-// is free residential land with a road and work in prospect (fewer people out of work than the jobs open plus the jobs
-// of the businesses the town wanted at its last check-in); each builds its own house on the free residential lot
-// nearest the centre, for earlyGame.housePrice, and owns it. They take the best-paid open job, or look for work like
+// is free residential land (of either density) with a road and work in prospect (fewer people out of work than the jobs open plus the jobs
+// of the businesses the town wanted at its last check-in); each builds its own house (one of three sizes, at random
+// from those that fit: stage 5b) on the free residential lot nearest the centre, for earlyGame.housePrice, and owns it. They take the best-paid open job, or look for work like
 // anyone else. Developers wait for the early game to end.
 //
 // DEVELOPERS build homes on residential land: when homes are short (a job is open and every rented home is full), one
 // home building goes up at a building pass (developers.mostPerPass), the biggest home type that a free residential lot
-// fits, at developers.quality, to be let. A local household with developers.investorWealthMultiple × its value pays and
+// fits, or as often a house where low-density residential land is free (no flats go there: stage 5b), at developers.quality, to be let. A local household with developers.investorWealthMultiple × its value pays and
 // becomes the landlord; otherwise an outside developer pays and the rent leaves town. Lots are free until stage 9.
 //
 // WHAT THE TOWN WANTS (town.wants, plain data, made afresh at each check-in by the town's review): one entry for homes
@@ -26,7 +26,7 @@ import { newHome, newHousehold } from '../town.js';
 import { unitCost } from './pricing.js';
 import { writePeopleRows } from './trip-table.js';
 import { graphPosition, placeBuilding } from '../world/space.js';
-import { findLot, fitFor } from '../world/fit.js';
+import { findLot, findLots, fitFor } from '../world/fit.js';
 import { ZONE_LABELS } from '../world/zones.js';
 import { buildingValue } from './treasury.js';
 import { isTownOwned } from './town-water.js';
@@ -43,7 +43,7 @@ const HOME_TYPES_BIGGEST_FIRST = Object.keys(HOME_TYPES).sort(function (a, b) {
  * @param {Town} town - the simulation state
  * @param {string} homeType - a home file in config/buildings, e.g. 'smallFlats'
  * @param {string} quality - how well it is built, e.g. 'standard'
- * @param {string|null} zone - the zone its lot must be in, or null for any land (debug tools)
+ * @param {string|Array<string>|null} zone - the zone (or zones) its lot must be in, or null for any land (debug tools)
  * @param {number} investorWealthMultiple - how many times its value a local investor must have to pay for it
  * @returns {Home|null} the new building, or null if there's no lot for it
  */
@@ -90,24 +90,76 @@ export function buildHomeBuilding(town, homeType, quality, zone, investorWealthM
 }
 
 /**
- * The home type developers would build next: the one with the most homes that a free residential lot fits.
+ * The houses that fit a free lot now, of the three sizes (earlyGame.houseTypes), on some zones.
  *
  * @param {Town} town - the simulation state
- * @returns {string|null} the home type, or null if no residential lot is free
+ * @param {Array<string>} [zones] - the zones to look on (every zone houses may go on if not given)
+ * @returns {Array<{homeType: string, zones: Array<string>, lot: {x: number, y: number}}>} what could be built and where,
+ *   smallest house first
  */
-export function nextHomeType(town) {
+export function housesThatFit(town, zones) {
+  const houseTypes = SETTINGS.earlyGame.houseTypes;
+  const smallest = HOME_TYPES[houseTypes[0]];
+  const allowed = zones || [smallest.zone, ...(smallest.alsoOn || [])];
+  const lots = findLots(town, houseTypes.map(homeType => HOME_TYPES[homeType].footprint), allowed);
+  const found = [];
+  houseTypes.forEach(function (homeType, index) {
+    if (lots[index]) {
+      found.push({ homeType, zones: allowed, lot: lots[index] });
+    }
+  });
+  return found;
+}
+
+/**
+ * What developers could build next (stage 5b): the home type with the most homes that a free residential lot fits, and,
+ * where low-density residential land is free, a house there (one of the sizes that fit, at random).
+ *
+ * @param {Town} town - the simulation state
+ * @returns {Array<Array<{homeType: string, zones: Array<string>}>>} each choice, as the types to draw one from; empty
+ *   with no free residential lot of either kind
+ */
+export function developerChoices(town) {
+  const choices = [];
   for (const homeType of HOME_TYPES_BIGGEST_FIRST) {
     const typeEntry = HOME_TYPES[homeType];
+    if (typeEntry.homes === 1) {
+      break;
+    }
     if (findLot(town, typeEntry.footprint, typeEntry.zone)) {
-      return homeType;
+      choices.push([{ homeType, zones: [typeEntry.zone] }]);
+      break;
     }
   }
-  return null;
+  if (!choices.length) {
+    // no lot for flats: houses on whatever residential land is left
+    const houses = housesThatFit(town);
+    return houses.length ? [houses] : [];
+  }
+  const houses = housesThatFit(town, ['lowDensity']);
+  if (houses.length) {
+    choices.push(houses);
+  }
+  return choices;
+}
+
+/**
+ * One of a list's items, drawn with the town's random numbers (none drawn for a list of one).
+ *
+ * @param {Town} town - the simulation state
+ * @param {Array<object>} items - the items, at least one
+ * @returns {object} one of them
+ */
+function drawOne(town, items) {
+  if (items.length === 1) {
+    return items[0];
+  }
+  return items[Math.floor(town.rng() * items.length)];
 }
 
 /**
  * How many households could be housed next: in the early game, the settlers the early game still has room for (if a
- * house lot is free); after it, the homes in the building developers would build. 0 with no free residential lot.
+ * house lot is free); after it, the most homes in a building developers could build. 0 with no free residential lot.
  * Business entry counts it as room for newcomers.
  *
  * @param {Town} town - the simulation state
@@ -116,17 +168,18 @@ export function nextHomeType(town) {
 export function developerRoom(town) {
   if (isEarlyGame(town)) {
     // settlers build their own houses: as many households as the early game still has room for, if a lot is free
-    const house = HOME_TYPES[SETTINGS.earlyGame.houseType];
-    if (!findLot(town, house.footprint, house.zone)) {
+    if (!housesThatFit(town).length) {
       return 0;
     }
     return SETTINGS.earlyGame.untilHouseholds - households(town).length;
   }
-  const homeType = nextHomeType(town);
-  if (!homeType) {
-    return 0;
+  let most = 0;
+  for (const choice of developerChoices(town)) {
+    for (const option of choice) {
+      most = Math.max(most, HOME_TYPES[option.homeType].homes);
+    }
   }
-  return HOME_TYPES[homeType].homes;
+  return most;
 }
 
 /**
@@ -149,14 +202,15 @@ export function developHomes(town) {
     if (openJobs === 0 || roomForNewcomers(town) > 0) {
       break;
     }
-    const homeType = nextHomeType(town);
-    if (!homeType) {
+    const choices = developerChoices(town);
+    if (!choices.length) {
       recordWant(town, 'homes', `${openJobs} jobs open and every home is full`, 'residential', 0,
-        fitFor(town, SETTINGS.earlyGame.houseType));
+        fitFor(town, SETTINGS.earlyGame.houseTypes[0]));
       break;
     }
     recordWant(town, 'homes', `${openJobs} jobs open and every home is full`, null);
-    built.push(buildHomeBuilding(town, homeType, settings.quality, HOME_TYPES[homeType].zone, settings.investorWealthMultiple));
+    const choice = drawOne(town, drawOne(town, choices));
+    built.push(buildHomeBuilding(town, choice.homeType, settings.quality, choice.zones, settings.investorWealthMultiple));
   }
   return built;
 }
@@ -203,14 +257,15 @@ export function settle(town) {
     if (!isEarlyGame(town) || outOfWorkCount(town) >= jobsInProspect(town)) {
       break;
     }
-    const house = HOME_TYPES[early.houseType];
-    const spot = findLot(town, house.footprint, house.zone);
-    if (!spot) {
-      recordWant(town, 'homes', 'settlers would come for the work in prospect', house.zone, 0,
-        fitFor(town, early.houseType));
+    const houses = housesThatFit(town);
+    if (!houses.length) {
+      const smallest = early.houseTypes[0];
+      recordWant(town, 'homes', 'settlers would come for the work in prospect', HOME_TYPES[smallest].zone, 0,
+        fitFor(town, smallest));
       break;
     }
-    came.push(settleOne(town, spot));
+    const house = drawOne(town, houses);
+    came.push(settleOne(town, house.homeType, house.lot));
   }
   return came;
 }
@@ -220,16 +275,17 @@ export function settle(town) {
  * it, and takes the best-paid open job if there is one.
  *
  * @param {Town} town - the simulation state
+ * @param {string} houseType - which of the three houses it builds
  * @param {{x: number, y: number}} spot - the house's lot
  * @returns {Household} the settler
  */
-function settleOne(town, spot) {
+function settleOne(town, houseType, spot) {
   const early = SETTINGS.earlyGame;
-  const house = HOME_TYPES[early.houseType];
+  const house = HOME_TYPES[houseType];
   town.homeBuildings = (town.homeBuildings || 0) + 1;
   const place = graphPosition(town, spot.x, spot.y, house.footprint);
   const home = newHome(town, {
-    name: 'New house ' + town.homeBuildings, homeType: early.houseType, x: place.x, y: place.y, tenure: 'own',
+    name: 'New house ' + town.homeBuildings, homeType: houseType, x: place.x, y: place.y, tenure: 'own',
     built: early.houseQuality, condition: 1,
   });
   placeBuilding(town, home, spot.x, spot.y);

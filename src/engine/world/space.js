@@ -498,7 +498,7 @@ export function lotProblem(town, left, top, footprint, zone, needsFreshWater, st
     }
   }
   if (zone && !wholeLotInZone(map, left, top, w, h, zone)) {
-    return `its ${w}×${h} lot at [${left}, ${top}] isn't all zoned ${zone}`;
+    return `its ${w}×${h} lot at [${left}, ${top}] isn't all zoned ${Array.isArray(zone) ? zone.join(' or ') : zone}`;
   }
   if (!touchesRoad(map, left, top, w, h)) {
     return `no road touches its ${w}×${h} lot at [${left}, ${top}]`;

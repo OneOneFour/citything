@@ -168,7 +168,8 @@
   // centre.
   //
   // A HOME file (a house, small flats or a block of flats) gives its label, footprint ([width, height] in tiles) and
-  // icon, and its units: the homes (flats) it holds, one household each. Each kind of unit lists how many there are
+  // icon, the zone a new one is built on and any other zone it may go on (alsoOn: houses may stand on low-density
+  // residential land too, stage 5b), and its units: the homes (flats) it holds, one household each. Each kind of unit lists how many there are
   // (count), its bedrooms (1 to 3: a household needs enough of them, see households.mix in needs.jsonc), its pantry
   // (how many bags of groceries its household can keep at home; phase-2 plan §11), and for each quality: the power and
   // water it uses a day (in the small units above; the home needs in needs.jsonc take them from here), its upkeep
@@ -181,7 +182,7 @@
   // build cost what a 1-bedroom home cost before 2c-1 for each bedroom plus one, and a repair $1,250 for each bedroom
   // plus one. The rebalance (2c-4e) changes them in the files.
   "buildings": {
-    "homes": ["house", "smallFlats", "block"],
+    "homes": ["cottage", "house", "largeHouse", "smallFlats", "block"],
     "businesses": ["cafe", "diner", "bistro", "noodle", "grocery", "farm", "logging", "workshop", "power", "water", "townWater"],
     // buildings the town owns and the player places (stage 3c)
     "civic": ["transformer"]

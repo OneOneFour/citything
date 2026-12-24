@@ -102,9 +102,9 @@ function checkFindLot() {
   check(opened === null, 'openBusiness opens no café with no commercial land');
 
   // zone a 2×2 by a road: the café goes exactly there
-  C.paintZone(map, 43, 61, 2, 2, 'commercial');
+  C.paintZone(map, 45, 61, 2, 2, 'commercial');
   const cafe = C.openBusiness(town, 'cafe', 'for the test', 'standard');
-  check(cafe && cafe.lot.x === 43 && cafe.lot.y === 61, 'a café opens on the one commercial lot');
+  check(cafe && cafe.lot.x === 45 && cafe.lot.y === 61, 'a café opens on the one commercial lot');
 }
 
 /**
@@ -126,10 +126,53 @@ function checkWideMap() {
   check(spot && spot.x >= 201 && spot.x <= 206, `a house goes on the zone past x 128 (got ${spot && spot.x})`);
 }
 
+/**
+ * Rule (stage 5b): only houses stand on low-density residential land (every size of house, and no flats); houses go on
+ * ordinary residential land too.
+ *
+ * @returns {void}
+ */
+function checkLowDensity() {
+  const early = C.SETTINGS.earlyGame.untilHouseholds;
+  C.SETTINGS.earlyGame.untilHouseholds = 0;
+  const town = C.createTown(5, 'empty');
+  for (let x = 40; x < 64; x++) C.buildRoad(town, x, 60);
+  C.paintZone(town.map, 41, 52, 20, 8, 'lowDensity');
+  check(C.zoneAt(town.map, 41, 52) === 'lowDensity', 'land can be zoned low density');
+  const kinds = C.kindsByZone().lowDensity;
+  check(kinds.join() === C.SETTINGS.earlyGame.houseTypes.join(), `only houses go on low-density land (got ${kinds.join()})`);
+  for (const homeType in C.HOME_TYPES) {
+    const isHouse = C.HOME_TYPES[homeType].homes === 1;
+    check(C.fitFor(town, homeType).fits === isHouse, `${homeType} ${isHouse ? 'fits' : 'doesn\'t fit'} on low-density land`);
+  }
+  // developers build there, houses of more than one size over time
+  C.paintZone(town.map, 41, 61, 10, 10, 'industrial');
+  const workshop = C.openBusiness(town, 'workshop', 'for the test', 'standard');
+  const sizes = new Set();
+  for (let count = 0; count < 12; count++) {
+    for (const home of C.residences(town)) home.tenure = 'own';
+    workshop.lines[0].wanted = 2;
+    C.startWants(town);
+    for (const home of C.developHomes(town)) {
+      sizes.add(home.homeType);
+      check(C.HOME_TYPES[home.homeType].homes === 1, `developers build houses on low-density land (got ${home.homeType})`);
+    }
+  }
+  check(sizes.size > 1, `houses vary in size (got ${[...sizes].join(', ')})`);
+  // with both kinds of land free, some of what goes up is flats and some houses
+  C.paintZone(town.map, 41, 40, 20, 12, 'residential');
+  for (let x = 40; x < 64; x++) C.buildRoad(town, x, 51);
+  const both = C.developerChoices(town);
+  check(both.length === 2 && both[0][0].homeType === 'block' && both[1].every(option => C.HOME_TYPES[option.homeType].homes === 1),
+    'with both kinds of residential land free, developers choose between flats on one and houses on the other');
+  C.SETTINGS.earlyGame.untilHouseholds = early;
+}
+
 checkPainting();
 checkStartingTowns();
 checkFindLot();
 checkWideMap();
+checkLowDensity();
 
 if (failures) {
   console.log(`${failures} zone checks failed`);

@@ -216,7 +216,11 @@ function checkPriceLever() {
   check(line.cost && Math.abs(line.target - line.cost.total * (1 + privateMarkup)) < 1e-9,
     `its target is its cost plus the private markup ($${line.target} for a cost of $${line.cost && line.cost.total})`);
   check(!/town sets/.test(line.priceWhy || ''), `following the market, its card gives the rule's reason (${line.priceWhy})`);
-  check(line.price >= line.cost.total - 1e-9, 'following the market, it never charges below its cost');
+  // (a jump in its cost is caught up a step at a time: pricing.belowCostStepPerDay)
+  for (let round = 0; round < C.checkInsPerDay() && line.price < line.cost.total - 1e-9; round++) {
+    C.runRounds(town, 1);
+  }
+  check(line.price >= line.cost.total - 1e-9, `following the market, it charges at least its cost, or is back to it within a day ($${line.price.toFixed(3)} for a cost of $${line.cost.total.toFixed(3)})`);
   // the same rule as a private works in its place: the price it would set next is what setPrice gives a private line
   // (the works is made private for a moment, with the private works' markup, and its price put back)
   const before = line.price;
