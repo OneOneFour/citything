@@ -12,7 +12,7 @@
 // If the village doesn't grow, report what stopped it (the "What the town wants" records and the town's figures) to
 // the owner; rules aren't tuned until it passes.
 //   node tests/bot.js [seed=5] [days=80]
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 const SEED = Number(process.argv[2]) || 5;
 const DAYS = Number(process.argv[3]) || 80;

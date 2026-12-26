@@ -22,10 +22,10 @@
 // run in a Web Worker. It never reads the economy.
 
 import { beginPass, createControl, record, whyNot } from './control.js';
-import { entryLanesOf, exitLanesOf, nextLanes } from './network.js';
+import { entryLanesOf, exitLanesOf } from './network.js';
 import { findBestRoute } from './routing.js';
 import { advance, decide, decisionDistance, makeVehicle } from './vehicle.js';
-import { buildWalkGraph, crosswalkUse, giveUpSeconds, replaceWalkGraph, startWalk, stepWalkers } from './walk.js';
+import { buildWalkGraph, crosswalkUse, replaceWalkGraph, startWalk, stepWalkers } from './walk.js';
 import { stoppingDistance } from './carfollow.js';
 import { nearestAlong, pointAlong } from './geometry.js';
 
@@ -149,7 +149,7 @@ function stepOnce(traffic, seconds) {
  * @param {object} traffic - the traffic
  * @returns {void}
  */
-function buildSnapshot(traffic) {
+export function buildSnapshot(traffic) {
   const occupancy = traffic.occupancy;
   // emptied whole: it holds only lanes with vehicles on them (a town has thousands of lanes, most of them empty)
   occupancy.clear();
@@ -659,7 +659,7 @@ function promise(traffic, promised, vehicle, connection) {
 
 /**
  * Moves every vehicle by its decision, on to its next lanes as it passes their ends; takes off those that reached a
- * terminal, stopped at their kerb, or have been on the road longer than giveUpSeconds (a failed trip).
+ * terminal or stopped at their kerb. No trip is given up after a fixed time: one fails only when there is no way.
  *
  * @param {object} traffic - the traffic
  * @param {number} seconds - the step
@@ -668,7 +668,6 @@ function promise(traffic, promised, vehicle, connection) {
 function moveVehicles(traffic, seconds) {
   const network = traffic.network;
   const junctions = traffic.config.junctions;
-  const giveUp = giveUpSeconds(traffic);
   const kept = [];
   for (const vehicle of traffic.vehicles) {
     advance(vehicle, seconds);
@@ -706,10 +705,6 @@ function moveVehicles(traffic, seconds) {
     }
     if (done) {
       finishTrip(traffic, vehicle.trip, true);
-      continue;
-    }
-    if (traffic.time + seconds - vehicle.departAt > giveUp) {
-      finishTrip(traffic, vehicle.trip, false, `still on the road after ${Math.round(giveUp / 60)} minutes`);
       continue;
     }
     if (vehicle.speed < junctions.stoppedSpeed) {
@@ -833,38 +828,4 @@ function nearestLaneAt(network, oldNetwork, vehicle) {
     }
   }
   return best;
-}
-
-/**
- * The lanes a vehicle could go to next from where it is (for the view and tests).
- *
- * @param {object} traffic - the traffic
- * @param {object} vehicle - the vehicle
- * @returns {Array<string>} lane ids
- */
-export function nextChoices(traffic, vehicle) {
-  return nextLanes(traffic.network, traffic.network.lanes.get(vehicle.route[vehicle.index]));
-}
-
-/**
- * Every pair of vehicles that overlap on a lane now (a back behind the front of the vehicle behind it), as text; empty
- * if none do. For the tests' invariants.
- *
- * @param {object} traffic - the traffic
- * @returns {Array<string>} one line per overlap
- */
-export function findOverlaps(traffic) {
-  buildSnapshot(traffic);
-  const found = [];
-  for (const [laneId, entries] of traffic.occupancy) {
-    for (let i = 1; i < entries.length; i++) {
-      const behind = entries[i - 1];
-      const ahead = entries[i];
-      const aheadBack = ahead.front - ahead.vehicle.length;
-      if (behind.front > aheadBack + 0.01) {
-        found.push(`on ${laneId}: vehicle ${behind.vehicle.id} (front ${behind.front.toFixed(2)}) overlaps vehicle ${ahead.vehicle.id} (back ${aheadBack.toFixed(2)})`);
-      }
-    }
-  }
-  return found;
 }

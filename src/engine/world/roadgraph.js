@@ -10,14 +10,14 @@
 // their tiles' x and y, never from an index into the map's arrays, so they keep their names when land is added.
 //
 // Every building has an ENTRANCE: the road tile beside its lot nearest the lot's centre, where people go in and out.
-// An entrance is a junction or a tile on a link. A route runs from one entrance (or the road out) to another along the
-// roads, the shortest way: a shortest-path search over the junctions, from the two ends of the starting link. Distances
+// An entrance is a junction or a tile on a link. The way from one entrance (or the road out) to another is the
+// shortest along the roads: a shortest-path search over the junctions, from the two ends of the starting link. Distances
 // are in steps, so they are exactly what a tile-by-tile search would give, however ties are broken.
 //
-// The graph, the entrances and the routes are caches kept on the map (not enumerable, so not part of the town's state):
+// The graph, the entrances and the distances are caches kept on the map (not enumerable, so not part of the town's state):
 // they can always be rebuilt from the tiles. When roads change, space.js notes the changed tiles (roadsChanged); the
-// next time the graph is asked for, only the junctions and links touching them are rebuilt. Every cached route and
-// distance is dropped then, because a new road can make a shortcut for a route that never touched it.
+// next time the graph is asked for, only the junctions and links touching them are rebuilt. Every cached
+// distance is dropped then, because a new road can make a shortcut for a journey that never touched it.
 
 import { SETTINGS, TRAFFIC } from '../core/config.js';
 import { TILES, isOnMap, tileCodeAt } from './space.js';
@@ -37,9 +37,9 @@ const NEIGHBOURS = [
   { x: -1, y: 0 },
 ];
 
-// how many junctions' shortest-path trees are kept before the oldest half is dropped (each is two small arrays the
+// how many junctions' distances are kept before the oldest half is dropped (each is a small array the
 // size of the junction count)
-const MOST_TREES_KEPT = 4000;
+const MOST_DISTANCES_KEPT = 4000;
 
 /**
  * A tile's key in the graph's lookups: made from its x and y (not the map's width), so it stays the same when the map
@@ -213,9 +213,8 @@ function isJunctionShape(map, x, y) {
  * @property {Array<Junction>|null} order - the junctions in a fixed order for the shortest-path search (rebuilt after
  *   a change)
  * @property {Map<number, number>|null} orderIndex - each junction's place in that order, by tile key
- * @property {Map<number, {distance: Int32Array, previous: Int32Array, via: Array<Link>}>} trees - shortest-path trees
- *   from junctions, by the junction's place in the order
- * @property {Map<string, Array<number>|null>} routes - cached routes, by "fromKey>toKey" (null if there's no way)
+ * @property {Map<string, Float64Array>} distances - the steps from a junction to every other, by the way of travelling
+ *   and the junction's place in the order (distancesFrom)
  * @property {Map<string, number>} entrances - each building's entrance tile key (−1 for none), by building id
  * @property {Array<{x: number, y: number}>} pendingTiles - tiles whose roads changed since the graph was last brought
  *   up to date (space.js roadsChanged adds to it)
@@ -251,8 +250,8 @@ export function roadGraphOf(map) {
  */
 function emptyGraph() {
   return {
-    junctions: new Map(), links: new Map(), onLink: new Map(), order: null, orderIndex: null, trees: new Map(),
-    routes: new Map(), entrances: new Map(), pendingTiles: [],
+    junctions: new Map(), links: new Map(), onLink: new Map(), order: null, orderIndex: null, distances: new Map(),
+    entrances: new Map(), pendingTiles: [],
   };
 }
 
@@ -630,7 +629,7 @@ function rebuildAround(map, graph, changed) {
 }
 
 /**
- * Drops every cached route, distance and entrance (the roads changed).
+ * Drops every cached distance and entrance (the roads changed).
  *
  * @param {RoadGraph} graph - the graph
  * @returns {void}
@@ -638,21 +637,8 @@ function rebuildAround(map, graph, changed) {
 function forgetRoutes(graph) {
   graph.order = null;
   graph.orderIndex = null;
-  graph.trees = new Map();
-  graph.routes = new Map();
+  graph.distances = new Map();
   graph.entrances = new Map();
-}
-
-/**
- * The graph written out in a fixed form, for comparing two builds: every junction, then every link with its tiles.
- *
- * @param {RoadGraph} graph - the graph
- * @returns {string} the text
- */
-export function describeRoadGraph(graph) {
-  const junctions = [...graph.junctions.keys()].sort((a, b) => a - b).map(keyText);
-  const links = [...graph.links.values()].map(link => link.id + ':' + link.tiles.map(keyText).join(' ')).sort();
-  return 'junctions ' + junctions.join(' ') + '\nlinks\n' + links.join('\n');
 }
 
 // --- places and entrances
@@ -797,23 +783,21 @@ function ensureOrder(graph) {
 }
 
 /**
- * The shortest-path tree from one junction: the steps to every junction, and for each the junction and link it is
- * reached by. Cached until the roads change.
+ * The steps from one junction to every other, the shortest way. Cached until the roads change.
  *
  * @param {RoadGraph} graph - the graph
  * @param {number} source - the starting junction's place in the order
- * @returns {{distance: Int32Array, previous: Int32Array, via: Array<Link|null>}} the tree (distance −1: unreachable)
+ * @param {string} mode - 'any', 'walk' or 'drive'
+ * @returns {Float64Array} the steps to each junction, by its place in the order (−1: unreachable)
  */
-function treeFrom(graph, source, mode) {
-  const treeKey = mode + source;
-  const known = graph.trees.get(treeKey);
+function distancesFrom(graph, source, mode) {
+  const cacheKey = mode + source;
+  const known = graph.distances.get(cacheKey);
   if (known) {
     return known;
   }
   const count = graph.order.length;
   const distance = new Float64Array(count).fill(-1);
-  const previous = new Int32Array(count).fill(-1);
-  const via = new Array(count).fill(null);
   const done = new Uint8Array(count);
   const heap = new MinHeap();
   distance[source] = 0;
@@ -833,24 +817,21 @@ function treeFrom(graph, source, mode) {
       const reach = distance[index] + end.link.length * perStep;
       if (distance[other] === -1 || reach < distance[other]) {
         distance[other] = reach;
-        previous[other] = index;
-        via[other] = end.link;
         heap.push(reach, other);
       }
     }
   }
-  const tree = { distance, previous, via };
-  if (graph.trees.size >= MOST_TREES_KEPT) {
+  if (graph.distances.size >= MOST_DISTANCES_KEPT) {
     // drop the oldest half
-    let toDrop = Math.floor(MOST_TREES_KEPT / 2);
-    for (const key of graph.trees.keys()) {
-      graph.trees.delete(key);
+    let toDrop = Math.floor(MOST_DISTANCES_KEPT / 2);
+    for (const key of graph.distances.keys()) {
+      graph.distances.delete(key);
       toDrop--;
       if (toDrop <= 0) break;
     }
   }
-  graph.trees.set(treeKey, tree);
-  return tree;
+  graph.distances.set(cacheKey, distance);
+  return distance;
 }
 
 /**
@@ -1020,42 +1001,41 @@ function positionOf(graph, key, mode, leaving) {
 }
 
 /**
- * The shortest way between two road tiles: the steps, and how to rebuild the route (the junction it leaves the first
- * tile by and the one it reaches the last tile by, or that both are on one link and it goes straight along it).
+ * The steps of the shortest way between two road tiles: straight along the link both are on, or by the junctions at the
+ * ends of their links.
  *
  * @param {RoadGraph} graph - the graph
  * @param {number} fromKey - the first tile's key
  * @param {number} toKey - the last tile's key
  * @param {string} mode - 'any' (steps along any road), 'walk' or 'drive' (costPerStep, canTravel)
- * @returns {{steps: number, direct: boolean, leave: object|null, reach: object|null}|null} the way (steps: its cost),
- *   or null if none
+ * @returns {number|null} the steps (its cost), or null if there's no way
  */
-function shortestWay(graph, fromKey, toKey, mode) {
+function shortestSteps(graph, fromKey, toKey, mode) {
   ensureOrder(graph);
   const from = positionOf(graph, fromKey, mode, true);
   const to = positionOf(graph, toKey, mode, false);
   if (!from || !to) {
     return null;
   }
-  let best = null;
   if (fromKey === toKey) {
-    return { steps: 0, direct: true, leave: null, reach: null };
+    return 0;
   }
+  let best = null;
   if (from.link && from.link === to.link) {
     const forward = to.offset > from.offset;
     const perStep = costPerStep(from.link, mode);
     if (canTravel(from.link, forward, mode) && Number.isFinite(perStep)) {
-      best = { steps: Math.abs(from.offset - to.offset) * perStep, direct: true, leave: null, reach: null };
+      best = Math.abs(from.offset - to.offset) * perStep;
     }
   }
   for (const leave of from.ends) {
-    const tree = treeFrom(graph, leave.junction, mode);
+    const distances = distancesFrom(graph, leave.junction, mode);
     for (const reach of to.ends) {
-      const between = tree.distance[reach.junction];
+      const between = distances[reach.junction];
       if (between < 0) continue;
       const steps = leave.steps + between + reach.steps;
-      if (!best || steps < best.steps) {
-        best = { steps, direct: false, leave, reach, tree };
+      if (best === null || steps < best) {
+        best = steps;
       }
     }
   }
@@ -1082,147 +1062,7 @@ export function stepsBetweenPlaces(town, fromPlace, toPlace, mode = 'any') {
   if (fromKey < 0 || toKey < 0) {
     return null;
   }
-  const way = shortestWay(roadGraphOf(town.map), fromKey, toKey, mode);
-  if (!way) {
-    return null;
-  }
-  return way.steps;
-}
-
-/**
- * The tiles of a link between two of its offsets, in order (both included).
- *
- * @param {Link} link - the link
- * @param {number} fromOffset - where to start, in steps from its start
- * @param {number} toOffset - where to finish
- * @returns {Array<number>} tile keys
- */
-function linkTiles(link, fromOffset, toOffset) {
-  const tiles = [];
-  if (fromOffset <= toOffset) {
-    for (let offset = fromOffset; offset <= toOffset; offset++) {
-      tiles.push(link.tiles[offset]);
-    }
-  } else {
-    for (let offset = fromOffset; offset >= toOffset; offset--) {
-      tiles.push(link.tiles[offset]);
-    }
-  }
-  return tiles;
-}
-
-/**
- * Appends tiles to a route, leaving out the first if it is the route's last tile already.
- *
- * @param {Array<number>} route - the route so far
- * @param {Array<number>} tiles - the tiles to add
- * @returns {void}
- */
-function appendTiles(route, tiles) {
-  for (let i = 0; i < tiles.length; i++) {
-    if (i === 0 && route.length && route[route.length - 1] === tiles[0]) continue;
-    route.push(tiles[i]);
-  }
-}
-
-/**
- * The shortest route between two road tiles, as the tile keys stepped on in order (both ends included). Cached until
- * the roads change.
- *
- * @param {RoadGraph} graph - the graph
- * @param {number} fromKey - the first tile's key
- * @param {number} toKey - the last tile's key
- * @returns {Array<number>|null} the tile keys, or null if there's no way (shared; don't edit)
- */
-function routeBetweenTiles(graph, fromKey, toKey) {
-  const cacheKey = fromKey + '>' + toKey;
-  if (graph.routes.has(cacheKey)) {
-    return graph.routes.get(cacheKey);
-  }
-  const way = shortestWay(graph, fromKey, toKey, 'any');
-  let route = null;
-  if (way && way.direct) {
-    route = [fromKey];
-    if (fromKey !== toKey) {
-      const onFrom = graph.onLink.get(fromKey);
-      const onTo = graph.onLink.get(toKey);
-      route = linkTiles(onFrom.link, onFrom.offset, onTo.offset);
-    }
-  } else if (way) {
-    route = [];
-    const from = positionOf(graph, fromKey, 'any', true);
-    const to = positionOf(graph, toKey, 'any', false);
-    const leaveJunction = graph.order[way.leave.junction];
-    // along the first link to the junction it leaves by
-    if (from.link) {
-      let endOffset = 0;
-      if (leaveJunction.key === from.link.end && !(from.link.start === from.link.end && way.leave.steps === from.offset)) {
-        endOffset = from.link.length;
-      }
-      appendTiles(route, linkTiles(from.link, from.offset, endOffset));
-    } else {
-      route.push(fromKey);
-    }
-    // the junctions between, from the tree
-    const chain = [];
-    let index = way.reach.junction;
-    while (index !== way.leave.junction) {
-      chain.push({ link: way.tree.via[index], to: graph.order[index].key });
-      index = way.tree.previous[index];
-    }
-    chain.reverse();
-    for (const step of chain) {
-      if (step.link.end === step.to) {
-        appendTiles(route, linkTiles(step.link, 0, step.link.length));
-      } else {
-        appendTiles(route, linkTiles(step.link, step.link.length, 0));
-      }
-    }
-    // along the last link from the junction it reaches by
-    if (to.link) {
-      const reachJunction = graph.order[way.reach.junction];
-      let startOffset = 0;
-      if (reachJunction.key === to.link.end && !(to.link.start === to.link.end && way.reach.steps === to.offset)) {
-        startOffset = to.link.length;
-      }
-      appendTiles(route, linkTiles(to.link, startOffset, to.offset));
-    }
-  }
-  graph.routes.set(cacheKey, route);
-  return route;
-}
-
-/**
- * The shortest route between two places along the roads, entrance to entrance, as the tiles to travel along.
- *
- * @param {Town} town - the simulation state
- * @param {string} fromPlace - a building's id, a gateway's id or OUTSIDE_PLACE
- * @param {string} toPlace - a building's id, a gateway's id or OUTSIDE_PLACE
- * @returns {Array<{x: number, y: number}>|null} the tiles in order (both ends included), or null if there's no way
- */
-export function routeBetween(town, fromPlace, toPlace) {
-  const keys = routeKeysBetween(town, fromPlace, toPlace);
-  if (!keys) {
-    return null;
-  }
-  return keys.map(key => ({ x: keyX(key), y: keyY(key) }));
-}
-
-/**
- * The shortest route between two places as tile keys (shared and cached; don't edit). The movers use this form.
- *
- * @param {Town} town - the simulation state
- * @param {string} fromPlace - a building's id, a gateway's id or OUTSIDE_PLACE
- * @param {string} toPlace - a building's id, a gateway's id or OUTSIDE_PLACE
- * @returns {Array<number>|null} the tile keys in order, or null if there's no way
- */
-export function routeKeysBetween(town, fromPlace, toPlace) {
-  const fromKey = placeTile(town, fromPlace);
-  const toKey = placeTile(town, toPlace);
-  if (fromKey < 0 || toKey < 0) {
-    return null;
-  }
-  return routeBetweenTiles(roadGraphOf(town.map), fromKey, toKey);
+  return shortestSteps(roadGraphOf(town.map), fromKey, toKey, mode);
 }
 
 // --- travel times

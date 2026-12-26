@@ -3,7 +3,7 @@
 // out a check-in at a time add up to their daily rates. (Whole units of goods, every check-in of every starting town,
 // are checked in tests/invariants.js.)
 //   node tests/units.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

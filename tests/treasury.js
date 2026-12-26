@@ -3,7 +3,7 @@
 // or is below zero; a tax rise reaches a landlord's rent; and the tax rate is a lever (raising it raises the fund's
 // income by exactly what owners paid, and putting it back undoes that).
 //   node tests/treasury.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 

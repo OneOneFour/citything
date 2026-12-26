@@ -5,7 +5,7 @@
 // portions fall at three eating times in equal thirds, and meals out lean away from breakfast by its eatOutFactor;
 // coffee falls in the hours after the first coffee bar opens; meals out wanted with nowhere open are noted.
 //   node tests/mealtimes.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

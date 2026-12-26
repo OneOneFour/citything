@@ -138,7 +138,7 @@ const TOOL_HINTS = {
   erase: 'Drag a rectangle: every drafted item inside it leaves the draft.',
 };
 
-const build = {
+export const build = {
   /** the draft being edited: {items: [...]} */
   draft: newDraft(),
   /** earlier items lists, newest last, for undo */
@@ -263,7 +263,7 @@ function renderToolbar() {
  *
  * @returns {void}
  */
-function renderToolOptions() {
+export function renderToolOptions() {
   const box = element('#build-options');
   if (!box) {
     return;
@@ -323,25 +323,6 @@ function onOptionClick(event) {
   if (canvas && app.buildMode) {
     canvas.focus({ preventScroll: true });
   }
-}
-
-/**
- * Chooses the road type tool's road type (for the smoke test and the console), or the junction tool's control.
- *
- * @param {{roadType?: string, oneWayDir?: string, junctionControl?: string}} choices - what to choose
- * @returns {void}
- */
-export function chooseBuildOptions(choices) {
-  if (choices.roadType) {
-    build.roadType = choices.roadType;
-  }
-  if (choices.oneWayDir) {
-    build.oneWayDir = choices.oneWayDir;
-  }
-  if (choices.junctionControl) {
-    build.junctionControl = choices.junctionControl;
-  }
-  renderToolOptions();
 }
 
 /**
@@ -456,33 +437,6 @@ export function resetBuildMode() {
   if (app.buildMode) {
     draftChanged();
   }
-}
-
-/**
- * The draft as it stands (for the smoke test and the browser console).
- *
- * @returns {{items: Array<object>}} the draft
- */
-export function currentDraft() {
-  return build.draft;
-}
-
-/**
- * The bill for the draft as it stands, or null before build mode has opened (for the smoke test and the console).
- *
- * @returns {object|null} the bill (engine build.js estimateDraft)
- */
-export function currentBill() {
-  return build.bill;
-}
-
-/**
- * The tool chosen now, or null (for the smoke test and the console).
- *
- * @returns {string|null} the tool
- */
-export function currentTool() {
-  return build.tool;
 }
 
 // ----- The toolbar and the chosen tool ----------------------------------------------------------------------------------
@@ -746,7 +700,7 @@ function onBuildKey(event) {
  * @param {Array<object>} items - the items
  * @returns {Array<object>} new item objects with the same fields
  */
-function copyItems(items) {
+export function copyItems(items) {
   return items.map(function (item) {
     return Object.assign({}, item);
   });
@@ -758,22 +712,12 @@ function copyItems(items) {
  * @param {Array<object>} items - the new items list
  * @returns {void}
  */
-function changeDraft(items) {
+export function changeDraft(items) {
   build.undoStack.push(copyItems(build.draft.items));
   build.redoStack = [];
   build.draft.items = items;
   build.lastBuilt = null;
   draftChanged();
-}
-
-/**
- * Replaces the draft's items, as one step that undo takes back (for the smoke test and the browser console).
- *
- * @param {Array<object>} items - draft items, e.g. [{kind: 'addRoad', x: 40, y: 82}]
- * @returns {void}
- */
-export function draftItems(items) {
-  changeDraft(copyItems(items));
 }
 
 /**

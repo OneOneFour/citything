@@ -2,7 +2,7 @@
 //   node tests/report.js [town=riverside] [seed=5] [days=125] [every=10]
 // Every `every` days it prints households, people, people out of work, businesses open, the median wage, each
 // tradable good's cheapest local price next to its import and export price at the gateway, and the money check.
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 const townKey = process.argv[2] || 'riverside';
 const seed = Number(process.argv[3]) || 5;

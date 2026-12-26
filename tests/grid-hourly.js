@@ -10,7 +10,7 @@
 //      days; the hire rule; closing after days of losses, never in the first days;
 //   5. water networks: along roads, pipes join them, a works supplies only its own, the fit check says to lay pipes.
 //   node tests/grid-hourly.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

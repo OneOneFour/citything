@@ -4,7 +4,7 @@
 // The minified engine, whose classes have lost their names, writes the same save as the readable one.
 //   node tests/save.js
 import * as esbuild from 'esbuild';
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 
@@ -147,7 +147,7 @@ function checkRefusals() {
  */
 async function checkMinifiedSave() {
   const built = await esbuild.build({
-    entryPoints: ['src/engine/index.js'], bundle: true, format: 'esm', write: false, minify: true, charset: 'utf8',
+    stdin: { contents: "export * from './src/engine/index.js'; export * from './tests/town-tools.js';", resolveDir: '.' }, bundle: true, format: 'esm', write: false, minify: true, charset: 'utf8',
   });
   const minified = await import('data:text/javascript;base64,' + Buffer.from(built.outputFiles[0].text).toString('base64'));
   const texts = [];

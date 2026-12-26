@@ -113,102 +113,7 @@ export function laneCost(network, lane, fullness) {
 }
 
 /**
- * The cheapest route from a place on one lane to a place on another: the lanes to drive, in order, starting with the
- * first. On the same lane, with the end ahead of the start, the route is that one lane.
- *
- * @param {object} network - the network
- * @param {string} fromLane - the lane it starts on
- * @param {number} fromDistance - metres along it
- * @param {string} toLane - the lane it ends on
- * @param {number} toDistance - metres along that (the lane's length to leave by its end)
- * @param {object} [options] - fullness: a snapshot, lane id → 0 to 1; cache: a Map to keep routes in (used only
- *   without a snapshot)
- * @returns {Array<string>|null} the lane ids, or null if there is no way
- */
-export function findRoute(network, fromLane, fromDistance, toLane, toDistance, options) {
-  const settings = options || {};
-  if (fromLane === toLane && toDistance >= fromDistance) {
-    return [fromLane];
-  }
-  const fullness = settings.fullness || null;
-  const key = `${network.version}|${fromLane}|${toLane}`;
-  if (!fullness && settings.cache && settings.cache.has(key)) {
-    return settings.cache.get(key);
-  }
-  const best = new Map();
-  const previous = new Map();
-  const heap = makeHeap();
-  best.set(fromLane, 0);
-  heap.push(0, fromLane);
-  // the end lane is reached by a step onto it from another lane (so a route back round to the lane it starts on works)
-  let bestToEnd = Infinity;
-  let beforeEnd = null;
-  while (heap.size()) {
-    const [cost, laneId] = heap.pop();
-    if (cost >= bestToEnd) {
-      break;
-    }
-    if (cost > best.get(laneId)) {
-      continue;
-    }
-    const lane = network.lanes.get(laneId);
-    for (const nextId of nextLanes(network, lane)) {
-      const nextCost = cost + laneCost(network, network.lanes.get(nextId), fullness);
-      if (nextId === toLane && nextCost < bestToEnd) {
-        bestToEnd = nextCost;
-        beforeEnd = laneId;
-      }
-      const known = best.get(nextId);
-      if (known === undefined || nextCost < known) {
-        best.set(nextId, nextCost);
-        previous.set(nextId, laneId);
-        heap.push(nextCost, nextId);
-      }
-    }
-  }
-  let route = null;
-  if (beforeEnd !== null) {
-    route = [toLane];
-    let at = beforeEnd;
-    for (;;) {
-      route.push(at);
-      if (at === fromLane) {
-        break;
-      }
-      at = previous.get(at);
-    }
-    route.reverse();
-  }
-  if (!fullness && settings.cache) {
-    settings.cache.set(key, route);
-  }
-  return route;
-}
-
-/**
- * Every lane that can be reached from a lane by driving (itself included).
- *
- * @param {object} network - the network
- * @param {string} fromLane - the lane to start from
- * @returns {Set<string>} lane ids
- */
-export function reachableFrom(network, fromLane) {
-  const seen = new Set([fromLane]);
-  const queue = [fromLane];
-  while (queue.length) {
-    const laneId = queue.pop();
-    for (const nextId of nextLanes(network, network.lanes.get(laneId))) {
-      if (!seen.has(nextId)) {
-        seen.add(nextId);
-        queue.push(nextId);
-      }
-    }
-  }
-  return seen;
-}
-
-/**
- * The seconds a route costs (its lanes after the first, as findRoute counts them).
+ * The seconds a route costs (its lanes after the first).
  *
  * @param {object} network - the network
  * @param {Array<string>} route - lane ids
@@ -225,7 +130,7 @@ export function routeCost(network, route) {
 /**
  * The cheapest route between any of some starting places and any of some ending places (a terminal offers each of its
  * lanes; a building's door every lane of its road), in one search from all the starts at once: the cost of a route is
- * its lanes after the first, as findRoute counts it. Without a fullness snapshot it is kept in the cache, by the two
+ * its lanes after the first. Without a fullness snapshot it is kept in the cache, by the two
  * sets of places. Ties go to the start and end listed first.
  *
  * @param {object} network - the network

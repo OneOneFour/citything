@@ -190,42 +190,6 @@ export function layoutBounds(layout) {
 }
 
 /**
- * The smallest gap between any two nodes' boxes (negative if two overlap), for checking the layout.
- *
- * @param {object} layout - the layout
- * @returns {number|null} in graph units, or null with fewer than two nodes
- */
-export function smallestGap(layout) {
-  const items = [...layout.items.values()];
-  let smallest = null;
-  for (let i = 0; i < items.length; i++) {
-    for (let j = i + 1; j < items.length; j++) {
-      const gap = gapBetween(items[i], items[j]);
-      if (smallest === null || gap < smallest) {
-        smallest = gap;
-      }
-    }
-  }
-  return smallest;
-}
-
-/**
- * The gap between two items' boxes: how far apart they are along the axis they are furthest apart on (negative if
- * they overlap).
- *
- * @param {object} first - an item
- * @param {object} second - another
- * @returns {number} in graph units
- */
-function gapBetween(first, second) {
-  const gapX = Math.max(first.x - first.box.left, second.x - second.box.left)
-    - Math.min(first.x + first.box.right, second.x + second.box.right);
-  const gapY = Math.max(first.y - first.box.top, second.y - second.box.top)
-    - Math.min(first.y + first.box.bottom, second.y + second.box.bottom);
-  return Math.max(gapX, gapY);
-}
-
-/**
  * Whether a node's box got bigger on any side (by more than a unit): its labels may now overlap a neighbour's.
  *
  * @param {object} before - the old box

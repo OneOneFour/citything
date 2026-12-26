@@ -84,7 +84,7 @@ const MARKUP = `<div class="lab">
   </div>
 </div>`;
 
-const lab = {
+export const lab = {
   ready: false,
   open: false,
   /** the engine the view was last fitted to (a new town has a new engine) */
@@ -126,7 +126,7 @@ function escapeHtml(value) {
  *
  * @returns {object|null} the engine (sim.js traffic), or null before a town is open
  */
-function townTraffic() {
+export function townTraffic() {
   if (!app.town) {
     return null;
   }
@@ -155,8 +155,6 @@ export function initLab() {
     }
   });
   lab.ready = true;
-  // for the smoke test and the browser console
-  window.trafficLab = { firstStopped, select, panelText, screenPointOf, state: lab, traffic: townTraffic };
 }
 
 /**
@@ -477,54 +475,16 @@ function onQueueClick(event) {
 }
 
 /**
- * The panel's text (for the smoke test).
- *
- * @returns {string} the text
- */
-function panelText() {
-  return element('.lab-side').innerText;
-}
-
-/**
- * The first vehicle standing still, or null.
- *
- * @returns {number|null} its id
- */
-function firstStopped() {
-  const traffic = townTraffic();
-  const found = traffic.vehicles.find(vehicle => vehicle.stoppedSince !== null);
-  return found ? found.id : null;
-}
-
-/**
  * Selects something and shows its details.
  *
  * @param {{kind: string, id: *}|null} selection - a vehicle, walker or junction, or null
  * @returns {void}
  */
-function select(selection) {
+export function select(selection) {
   lab.selected = selection;
   lab.highlight = null;
   renderPanel();
   draw();
-}
-
-/**
- * Where a vehicle is drawn on the screen, in client pixels (for the smoke test, which clicks it).
- *
- * @param {number} vehicleId - the vehicle
- * @returns {{x: number, y: number}|null} the point, or null if it isn't on the road
- */
-function screenPointOf(vehicleId) {
-  const view = vehicleViews(townTraffic()).find(each => each.id === vehicleId);
-  if (!view) {
-    return null;
-  }
-  const box = lab.canvas.getBoundingClientRect();
-  return {
-    x: box.left + box.width / 2 + (view.x - lab.camera.x) * lab.camera.scale,
-    y: box.top + box.height / 2 + (view.y - lab.camera.y) * lab.camera.scale,
-  };
 }
 
 // ----- The canvas -----------------------------------------------------------------------------------------------------

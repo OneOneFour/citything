@@ -3,11 +3,10 @@
 // up road tiles and rebuilding only around them gives the same network as building it from scratch, keeping the rest
 // of the network (and the vehicles on it) as it was.
 //   node tests/lab-tiles.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 import { buildFromTiles, rebuildTiles } from '../src/engine/traffic/builder-tiles.js';
-import { describeNetwork, entryLaneOf } from '../src/engine/traffic/network.js';
-import { reachableFrom } from '../src/engine/traffic/routing.js';
 import { addTrip, createTraffic, replaceNetwork, step } from '../src/engine/traffic/sim.js';
+import { describeNetwork, entryLaneOf, reachableFrom } from './traffic-lab/network-tools.js';
 
 const CONFIG = globalThis.TOWN_CONFIG.traffic;
 

@@ -1,4 +1,4 @@
-// index.js: Everything the simulation exports, for the page (src/ui/) and Node (src/engine-node.js, the tests).
+// index.js: Everything the simulation exports, for the page (src/ui/) and the tests (tests/engine-node.js).
 //
 // The simulation is split into engines with narrow interfaces between them:
 //   core/      foundations every engine shares: config, the node classes, the town's indexes and queries, money (pay)
@@ -20,7 +20,6 @@ export * from './core/entities.js';
 export * from './core/town-index.js';
 export * from './core/queries.js';
 export * from './core/ledger.js';
-export * from './core/fingerprint.js';
 export * from './core/time.js';
 
 export * from './economy/market.js';

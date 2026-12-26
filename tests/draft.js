@@ -2,7 +2,7 @@
 // items and paying its bill; a draft that cuts off a building says so; items are checked in order (a tile drafted twice
 // is a problem; a road may follow a demolition on the same tiles); a draft with a problem can't be committed.
 //   node tests/draft.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 

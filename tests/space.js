@@ -1,7 +1,7 @@
 // The map: checks each starting town's lots, that findLot only ever offers a usable lot, and that buildingAt agrees
 // with every lot. The lot rules are checked here from the tiles themselves, not with space.js's own checks.
 //   node tests/space.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 

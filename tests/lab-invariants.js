@@ -7,14 +7,15 @@
 import { readConfig } from '../src/config-files.js';
 import { buildNetwork } from '../src/engine/traffic/network.js';
 import { gridSpec, tJunctionSpec } from './traffic-lab/builder-test.js';
-import { addTrip, createTraffic, findOverlaps, step } from '../src/engine/traffic/sim.js';
+import { addTrip, createTraffic, step } from '../src/engine/traffic/sim.js';
+import { findOverlaps } from './traffic-lab/network-tools.js';
 import { addDemand } from './traffic-lab/demand.js';
 import { detailOf, queues } from '../src/engine/traffic/view.js';
 
 const CONFIG = readConfig().traffic;
 const HOUR = 3600;
 const LONGEST_STOP = 300;
-// vehicles an hour from each road in: all under what the grid's signals carry (traffic.jsonc lab.demandLevels)
+// vehicles an hour from each road in: all under what the grid's signals carry (about 100)
 const LEVELS = [40, 60, 80];
 
 let failures = 0;

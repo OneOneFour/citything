@@ -1,4 +1,5 @@
-// Page smoke test: opens city-game-exp.html in headless Chrome at 1400×900 (a fresh Chrome profile each run, so the
+// Page smoke test: builds the page with the test's hooks (tests/page-hooks.js, which read and drive it), opens it in
+// headless Chrome at 1400×900 (a fresh Chrome profile each run, so the
 // browser's storage starts empty), lets it run for a few seconds, and checks: the page loads with no JavaScript errors
 // and opens on the empty map; then, on Riverside (started from the page's newGame helper): people walk at 1× (the
 // street is moved on to a time when walkers are drawn, and at least one of them is somewhere else a couple of seconds
@@ -6,7 +7,7 @@
 // renders without "undefined" or "NaN"; a person's card lists their stops today; the top bar's "Day N · hh:mm" goes up
 // by one at midnight on the street clock (and N is the street day + 1); the word "round" appears nowhere a player can
 // see (the debug tool aside); none of the removed screens can be reached (no "How it works" tab, no price board, no
-// shocks tool, no Tiny in the town picker); the Economy graph and Recipe book tabs draw; and the Town tab shows its
+// shocks tool); the Economy graph and Recipe book tabs draw; and the Town tab shows its
 // charts, news and prices without "undefined" or "NaN". The Economy graph tab draws, its layout settles with every
 // node at least the minimum gap apart and framed inside the canvas, the wheel zooms it, Fit frames it again, and a
 // click on a business opens its card (stage 3b). Stage 3 task 9, still on Riverside: each map overlay draws and
@@ -44,11 +45,11 @@
 // junction lists its movements; the town's clock runs it); and, on Riverside after the reload, the Traffic overlay draws
 // lanes and its key in km/h (last hour, then yesterday), a truck clicked opens its card and a car its driver's, and in
 // build mode the Road type tool drafts and bills one-way tiles and the Junction tool lights, which once built the map
-// signs.
-//   npm run build && node tests/page-smoke.js [seconds=4]
+// signs. Last, the game's own page, city-game-exp.html as built, opens, draws, runs its clock and has no test hooks.
+//   npm run build && node tests/page-smoke.js [seconds=4] [--minify]
 // With SMOKE_SHOTS set to a folder, some checks save screenshots there (the town water bill and treasury; stage 3i: the
 // Power and Water overlays, a pipe drafted, the water networks with pipes, in light and dark).
-// SMOKE_PAGE names another built page to check (the readable and the minified one, say).
+// --minify checks a minified page (the readable one otherwise).
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.
 
 import { spawn } from 'node:child_process';
@@ -56,10 +57,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildPage } from '../build-page.js';
 
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const PAGE = process.env.SMOKE_PAGE || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'city-game-exp.html');
-const SECONDS = Number(process.argv[2]) || 4;
+const GAME_PAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'city-game-exp.html');
+const MINIFY = process.argv.includes('--minify');
+const SECONDS = Number(process.argv.slice(2).find(argument => argument !== '--minify')) || 4;
 const PORT = 9300 + Math.floor(Math.random() * 500);
 
 // A price as the page writes it: "$1.25".
@@ -301,8 +304,8 @@ async function findRound(client) {
   return JSON.parse(read.result.value);
 }
 
-// Looks for the screens that were removed in stage 3: a "How it works" tab, the price board, the shocks tool, and Tiny
-// in the town picker. Lists any it finds.
+// Looks for the screens that were removed in stage 3: a "How it works" tab, the price board and the shocks tool. Lists
+// any it finds.
 async function findRemovedScreens(client) {
   const read = await client.send('Runtime.evaluate', {
     expression: `(() => {
@@ -313,7 +316,6 @@ async function findRemovedScreens(client) {
       const tools = [...document.querySelectorAll('.palette .tool')].map(tool => tool.textContent.trim());
       if (tools.some(label => /shock/i.test(label)) || document.querySelector('#fly-shocks, .shock')) found.push('the shocks tool');
       const towns = [...document.querySelectorAll('#town option')].map(option => option.value);
-      if (towns.includes('tiny')) found.push('Tiny in the town picker');
       if (!towns.length) found.push('no towns in the picker');
       return JSON.stringify({ found, tabs, tools, towns });
     })()`,
@@ -377,7 +379,7 @@ async function checkTabs(client) {
 }
 
 // The Economy graph's own layout and view (stage 3b): on the graph tab, waits for the layout to settle and reads its
-// report (the canvas's graphReport): the canvas has something drawn on it, no two nodes' boxes are closer than the
+// report (page-hooks.js graphReport): the canvas has something drawn on it, no two nodes' boxes are closer than the
 // layout's minimum gap, and framing puts every node inside the canvas. Then the wheel over the graph zooms it in (the
 // scale goes up and it stops framing), Fit frames everything again, and clicking a business on the graph selects it
 // and opens its card.
@@ -386,7 +388,7 @@ async function checkGraph(client) {
     const read = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     return JSON.parse(read.result.value);
   };
-  const report = () => evaluate(`JSON.stringify(document.querySelector('#graph').graphReport())`);
+  const report = () => evaluate(`JSON.stringify(window.tinyTown.graphReport())`);
   await evaluate(`(async () => { window.tinyTown.showView('graph'); return 'null'; })()`);
   let settled = null;
   for (let attempt = 0; attempt < 40; attempt++) {
@@ -419,7 +421,7 @@ async function checkGraph(client) {
   // click the first business's centre on the graph, as a mouse would
   const target = await evaluate(`(() => {
     const town = window.tinyTown.app.town;
-    const report = document.querySelector('#graph').graphReport();
+    const report = window.tinyTown.graphReport();
     const box = document.querySelector('#graph').getBoundingClientRect();
     const places = new Map(report.places.map(place => [place[0], place]));
     const firm = town.nodes.find(node => node.kind === 'firm' && !node.gone && places.has(node.id));
@@ -2557,12 +2559,37 @@ async function checkReload(client) {
   return { saved, after: JSON.parse(after.result.value) };
 }
 
+// Opens the game's own page, as built, and reads whether it runs: the clock's text a second apart (at 5×), how many
+// different colours the map has, and whether any of the test's hooks are in it.
+async function checkGamePage(client) {
+  await client.send('Page.navigate', { url: 'file://' + GAME_PAGE });
+  await sleep(SECONDS * 1000);
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const clock = () => document.querySelector('#s-time').textContent;
+      document.querySelector('.speeds button[data-speed="5"]').click();
+      const before = clock();
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const map = document.querySelector('#map');
+      const pixels = map.getContext('2d').getImageData(0, 0, map.width, map.height).data;
+      const colours = new Set();
+      for (let at = 0; at < pixels.length; at += 4 * 97) colours.add(pixels[at] + ',' + pixels[at + 1] + ',' + pixels[at + 2]);
+      return JSON.stringify({ before, after: clock(), colours: colours.size, hooks: 'tinyTown' in window || 'trafficLab' in window });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
 const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'city-game-exp-chrome-'));
 const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', `--remote-debugging-port=${PORT}`,
   `--user-data-dir=${profileDir}`, 'about:blank'], { stdio: 'ignore' });
 
 const errors = [];
 try {
+  const testPage = path.join(profileDir, 'page-under-test.html');
+  fs.writeFileSync(testPage, await buildPage('tests/page-hooks.js', MINIFY));
   const client = await connect(await findPageSocket(), function (method, params) {
     if (method === 'Runtime.exceptionThrown') {
       const details = params.exceptionDetails;
@@ -2575,7 +2602,7 @@ try {
   await client.send('Runtime.enable');
   await client.send('Page.enable');
   await client.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
-  await client.send('Page.navigate', { url: 'file://' + PAGE });
+  await client.send('Page.navigate', { url: 'file://' + testPage });
   await sleep(SECONDS * 1000);
   const read = await client.send('Runtime.evaluate', {
     expression: `JSON.stringify({ clock: document.querySelector('#s-time')?.textContent,
@@ -2702,11 +2729,16 @@ try {
   console.log('treasury:', treasury);
   const site = await checkConstructionSite(client);
   console.log('building site:', site);
+  const gamePage = await checkGamePage(client);
+  console.log('the game’s own page:', JSON.stringify(gamePage));
   client.close();
   const badTabs = tabs.filter(tab => tab.bad);
   const kindsChecked = new Set(tabs.map(tab => tab.kind));
   if (errors.length) {
     console.log('JavaScript errors:\n  ' + errors.join('\n  '));
+    process.exitCode = 1;
+  } else if (gamePage.hooks || gamePage.before === gamePage.after || !/^Day \d+ · \d\d:\d\d/.test(gamePage.after) || gamePage.colours < 5) {
+    console.log('The game’s own page (city-game-exp.html) did not run, or has the test’s hooks in it: ' + JSON.stringify(gamePage));
     process.exitCode = 1;
   } else if (opened.picker !== 'empty' || opened.households !== 0 || opened.firstTown !== 'empty') {
     console.log('The page did not open on the empty map, or the New game picker does not offer it first.');
@@ -3046,7 +3078,7 @@ try {
     console.log('On the empty town at 3×, no building site showed within 75 seconds of zoning, or its card did not say when it was built.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round", "check-in" or "wellbeing" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Traffic tab drew the town’s ${labView.page.lanes} lanes with no lab controls, a stopped vehicle clicked said “${labView.vehicle.why}”, junction ${labView.junction.id} listed ${labView.junction.moves} movements and the town’s clock ran on under it, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their status pill and show ${whyAndTrends.why.map(entry => entry.bigNumbers).join('/')} big numbers and no "yesterday", their "last hour" changed within a street hour and the bars read “${whyAndTrends.barsTitle}”, after ${whyAndTrends.days} days every price row has a trend, ${finances.cards.length} Finances tabs start with money left, profit a day and profit yesterday (no reserve on top, at most ${FINANCES_GREY_MOST} grey paragraphs a one-line business), a business losing money says “${finances.why[0]}”, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; the Traffic overlay drew ${roadTools.overlay.lastHour.lanes} lanes with its key in km/h (last hour, then yesterday), a truck clicked opened its card and a car its driver’s, the Road type tool billed three one-way tiles $${Math.round(roadTools.roadType.total)} and the Junction tool lights $${Math.round(roadTools.control.total)} (upkeep $${roadTools.control.upkeep[0]} → $${roadTools.control.upkeep[1]} a day), built and signed on the map; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; build mode opened with no tool, a drag panned the map ${Math.round(moving.panned)} px and a click opened a card, the wheel zoomed ×${moving.zoomedBy.toFixed(2)} with the road tool, and Escape dropped the tool then left; the commercial zone tool drafted ${zoning.zones.length} tiles for $0, zoned once built; one Demolish drag drafted “${demolishing.group}”, a house clicked billed its buy-back of $${demolishing.house.buyBack}, Dezone freed an empty tile for $0 and billed $${demolishing.dezoneHouse.buyBack} under a house; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up by ${growth.when}; a settler’s home showed the "power short" disc before the town had power (${transformer.before.homes} homes short) and an alert said “${transformer.before.alert}”, a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after a grid had power in its last hour; a town water works drafted beside the river billed $8,000, was built for the town as a public utility following the market (its Finances a town utility's takings and costs, nothing red), the treasury gave it a line of its own and Set price showed the price box, and the lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and ${power.hovered.chips.length} grid chips, and hovering over grid ${power.spot.grid + 1} showed its dial (“${power.hovered.chips[0] ? power.hovered.chips[0].text : ''}”, using ${power.hovered.using.join(' of ')} kW, as gridReport says), and the Water overlay its dial in litres an hour; a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; two road stubs were ${pipes.spot.after - pipes.spot.before} more water networks until 3 pipes drafted with the mouse ($${Math.round(pipes.built.fall)}) joined them, drawn in build mode and on the Water overlay; before any water works an alert said “${transformer.before.water.alert}” and its Show me opened the Water overlay; the Power overlay’s dial read the last hour (${power.hovered.using ? power.hovered.using.join(' of ') : ''} kW), with its 24-hour chart (${power.hovered.chart} hours) and offer stack (${power.hovered.stack ? power.hovered.stack.blocks : 0} blocks); on Riverside ${riversideBadges.discs} status discs were drawn, ${claims.claimers} farms and logging camps drew their land, a click on ${claims.name}’s field opened its card (“${claims.card.landTile}”) and a road across it billed “${claims.bill.cuts[0]}”, and ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore the causes the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”).`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round", "check-in" or "wellbeing" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Traffic tab drew the town’s ${labView.page.lanes} lanes with no lab controls, a stopped vehicle clicked said “${labView.vehicle.why}”, junction ${labView.junction.id} listed ${labView.junction.moves} movements and the town’s clock ran on under it, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their status pill and show ${whyAndTrends.why.map(entry => entry.bigNumbers).join('/')} big numbers and no "yesterday", their "last hour" changed within a street hour and the bars read “${whyAndTrends.barsTitle}”, after ${whyAndTrends.days} days every price row has a trend, ${finances.cards.length} Finances tabs start with money left, profit a day and profit yesterday (no reserve on top, at most ${FINANCES_GREY_MOST} grey paragraphs a one-line business), a business losing money says “${finances.why[0]}”, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; the Traffic overlay drew ${roadTools.overlay.lastHour.lanes} lanes with its key in km/h (last hour, then yesterday), a truck clicked opened its card and a car its driver’s, the Road type tool billed three one-way tiles $${Math.round(roadTools.roadType.total)} and the Junction tool lights $${Math.round(roadTools.control.total)} (upkeep $${roadTools.control.upkeep[0]} → $${roadTools.control.upkeep[1]} a day), built and signed on the map; in build mode a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in build mode and ran after; build mode opened with no tool, a drag panned the map ${Math.round(moving.panned)} px and a click opened a card, the wheel zoomed ×${moving.zoomedBy.toFixed(2)} with the road tool, and Escape dropped the tool then left; the commercial zone tool drafted ${zoning.zones.length} tiles for $0, zoned once built; one Demolish drag drafted “${demolishing.group}”, a house clicked billed its buy-back of $${demolishing.house.buyBack}, Dezone freed an empty tile for $0 and billed $${demolishing.dezoneHouse.buyBack} under a house; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up by ${growth.when}; a settler’s home showed the "power short" disc before the town had power (${transformer.before.homes} homes short) and an alert said “${transformer.before.alert}”, a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after a grid had power in its last hour; a town water works drafted beside the river billed $8,000, was built for the town as a public utility following the market (its Finances a town utility's takings and costs, nothing red), the treasury gave it a line of its own and Set price showed the price box, and the lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and ${power.hovered.chips.length} grid chips, and hovering over grid ${power.spot.grid + 1} showed its dial (“${power.hovered.chips[0] ? power.hovered.chips[0].text : ''}”, using ${power.hovered.using.join(' of ')} kW, as gridReport says), and the Water overlay its dial in litres an hour; a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; two road stubs were ${pipes.spot.after - pipes.spot.before} more water networks until 3 pipes drafted with the mouse ($${Math.round(pipes.built.fall)}) joined them, drawn in build mode and on the Water overlay; before any water works an alert said “${transformer.before.water.alert}” and its Show me opened the Water overlay; the Power overlay’s dial read the last hour (${power.hovered.using ? power.hovered.using.join(' of ') : ''} kW), with its 24-hour chart (${power.hovered.chart} hours) and offer stack (${power.hovered.stack ? power.hovered.stack.blocks : 0} blocks); on Riverside ${riversideBadges.discs} status discs were drawn, ${claims.claimers} farms and logging camps drew their land, a click on ${claims.name}’s field opened its card (“${claims.card.landTile}”) and a road across it billed “${claims.bill.cuts[0]}”, and ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore the causes the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”); and the game’s own page opens, runs and has none of the test’s hooks.`);
   }
 } finally {
   // wait for Chrome to exit before removing its profile, which it writes to until the end

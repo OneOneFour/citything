@@ -81,22 +81,6 @@ export function buildWalkGraph(network) {
 }
 
 /**
- * The shortest walking path between two kerb nodes: the paths to take, each with the way it is walked.
- *
- * @param {object} graph - the walk graph
- * @param {string} from - a kerb node
- * @param {string} to - another
- * @returns {Array<{edgeId: string, forward: boolean}>|null} the path, or null if there is no way
- */
-export function findWalk(graph, from, to) {
-  const found = findWalkBetween(graph, { kerb: from }, { kerb: to });
-  if (!found) {
-    return null;
-  }
-  return found.path;
-}
-
-/**
  * The ways a walk can leave or reach a place on the walk graph. A kerb is a node itself; a point part-way along a
  * pavement ({edge, distance}: a building's door, stage 5) is reached from either end of that pavement.
  *
@@ -364,7 +348,6 @@ function arrivingFor(traffic, connectionId, seconds) {
 export function stepWalkers(traffic, seconds) {
   const graph = traffic.walkGraph;
   const speed = traffic.config.walking.speed;
-  const giveUp = giveUpSeconds(traffic);
   const kept = [];
   for (const walker of traffic.walkers) {
     let edge = graph.edges.get(walker.path[walker.index].edgeId);
@@ -397,10 +380,6 @@ export function stepWalkers(traffic, seconds) {
       traffic.finished.push({ id: walker.trip.id, mode: 'walk', seconds: traffic.time + seconds - walker.trip.departAt, gotThrough: true });
       continue;
     }
-    if (traffic.time + seconds - walker.trip.departAt > giveUp) {
-      traffic.finished.push({ id: walker.trip.id, mode: 'walk', seconds: traffic.time + seconds - walker.trip.departAt, gotThrough: false, why: `still walking after ${Math.round(giveUp / 60)} minutes` });
-      continue;
-    }
     placeWalker(walker, edge);
     if (walker.held) {
       if (walker.stoppedSince === null) {
@@ -426,20 +405,6 @@ function stepLength(walker, edge) {
     return walker.endAlong;
   }
   return edge.length;
-}
-
-/**
- * How long a trip may last before it is given up as failed: the traffic's own giveUpSeconds if set (the town sets
- * none: a trip there fails only when there is no way), otherwise traffic.jsonc lab.giveUpSeconds.
- *
- * @param {object} traffic - the traffic
- * @returns {number} seconds
- */
-export function giveUpSeconds(traffic) {
-  if (traffic.giveUpSeconds !== undefined) {
-    return traffic.giveUpSeconds;
-  }
-  return traffic.config.lab.giveUpSeconds;
 }
 
 /**

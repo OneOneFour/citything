@@ -3,8 +3,9 @@
 // the driving side (a setting); and a signal's phases never hold two conflicting movements with right of way.
 //   node tests/lab-network.js
 import { readConfig } from '../src/config-files.js';
-import { buildNetwork, describeNetwork } from '../src/engine/traffic/network.js';
+import { buildNetwork } from '../src/engine/traffic/network.js';
 import { avenueSpec, crossSpec, gridSpec, tJunctionSpec } from './traffic-lab/builder-test.js';
+import { describeNetwork } from './traffic-lab/network-tools.js';
 
 const CONFIG = readConfig().traffic;
 

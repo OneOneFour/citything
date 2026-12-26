@@ -3,7 +3,7 @@
 // flows before they arrive, and what they missed isn't made up; a delivery held up in traffic arrives short, and an
 // goods, and their payment, change hands when the truck arrives (a load that can't get there goes back unpaid).
 //   node tests/travel-uses.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

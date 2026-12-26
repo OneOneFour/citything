@@ -4,8 +4,8 @@
 // gets its drives between kerbs and its road out instead: four sources at the same rate, each trip between two random
 // places of those. Seeded, so the same seed gives the same trips. In stage 5 the town's trip table takes its place.
 
-import { makeRng } from '../../src/engine/core/util.js';
 import { addTrip } from '../../src/engine/traffic/sim.js';
+import { makeRng } from './network-tools.js';
 
 /**
  * Adds a stretch of random trips: from each terminal, vehicles at a steady rate (evenly spaced, starting at a random

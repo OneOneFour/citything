@@ -12,7 +12,7 @@
 //      building passes and stage 3h's hourly flows).
 //
 // From stage 5 the economy's result depends on the streets: travel messages carry measured minutes, so a town on the
-// streets and the same town run headless (runRound, which never steps traffic and uses free-flow figures) differ, on
+// streets and the same town run headless (whole rounds of reviews, which never step traffic and uses free-flow figures) differ, on
 // purpose. The same seed and the same player actions still give the same town, however the minutes are split into
 // calls. The street's own draws (which visits happen today, walk or drive) come from hashes, never from the town's
 // random numbers.

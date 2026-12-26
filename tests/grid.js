@@ -6,7 +6,7 @@
 // Stage 3f: the wires stay (a closed building's zoned lot still carries cover, until it is unzoned or a road is laid on
 // it), a grid that loses its supply gets a news line. (Each grid's hourly record, for the page's kW, is in tests/flows.js.)
 //   node tests/grid.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 

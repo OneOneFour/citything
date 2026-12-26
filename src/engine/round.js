@@ -12,10 +12,10 @@
 // shops exactly once in that time; a business buying from another finds what that one has made so far (goods made in
 // later flows reach it at the next check-in).
 //
-// runReviews(town, count) runs the next count reviews, starting a new round whenever the queue is empty; runRound(town)
-// runs to the end of the current round. Running a round's queue in one go gives exactly the same town as running it in
-// chunks. Agents created during a round (a newcomer, a new business) join the queue from the next round; an agent that
-// has gone by the time its turn comes is skipped.
+// runReviews(town, count) runs the next count reviews, starting a new round whenever the queue is empty.
+// Running a round's queue in one go gives exactly the same town as running it in chunks. Agents created during a round (a
+// newcomer, a new business) join the queue from the next round; an agent that has gone by the time its turn comes is
+// skipped.
 
 import { hashText } from './core/util.js';
 import { BUSINESS_TYPES, RECIPES, SETTINGS } from './core/config.js';
@@ -391,32 +391,6 @@ export function runReviews(town, count) {
     const id = town.queue.ids[town.queue.next];
     town.queue.next++;
     runReview(town, id);
-  }
-}
-
-/**
- * Runs to the end of the current round (a whole new round if the last one has finished).
- *
- * @param {Town} town - the simulation state
- * @returns {void}
- */
-export function runRound(town) {
-  if (roundFinished(town)) {
-    startRound(town);
-  }
-  runReviews(town, town.queue.ids.length - town.queue.next);
-}
-
-/**
- * Runs whole rounds.
- *
- * @param {Town} town - the simulation state
- * @param {number} count - how many rounds
- * @returns {void}
- */
-export function runRounds(town, count) {
-  for (let i = 0; i < count; i++) {
-    runRound(town);
   }
 }
 

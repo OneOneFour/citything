@@ -13,7 +13,7 @@
 // workshop, its trucks wait in it and its loads land late; made an avenue again, with the side road giving way, they get
 // through.
 //   node tests/done-when.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 import { addTrip } from '../src/engine/traffic/sim.js';
 import { drivePlacesAtTile } from '../src/engine/traffic/builder-tiles.js';
 

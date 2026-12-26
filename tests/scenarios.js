@@ -1,7 +1,7 @@
 // The money check under each scenario: runs a town for 200 rounds under each plan of debug actions (world events,
 // new businesses, new housing) and checks that money is conserved every round.
 //   node tests/scenarios.js [seed=5] [scenario]
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 // on which round the plan does what
 const PLANS = {

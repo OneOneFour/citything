@@ -1,7 +1,7 @@
 // The price history (stage 3b): once a day the town keeps each good and quality's cheapest price in town and its
 // import and export price, for the last 30 days; the trend reads them back oldest first; and it is saved with the town.
 //   node tests/prices.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 

@@ -2,7 +2,7 @@
 // building's one quality sets every flat's power, water and rent; and moves, newcomers, new housing and demolition
 // keep exactly one household to a unit, with the index of who lives where agreeing with the households themselves.
 //   node tests/buildings.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

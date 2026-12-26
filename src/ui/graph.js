@@ -17,7 +17,7 @@ import { priceText, qualityMarkOf } from './format.js';
 import { causesNow } from './status-view.js';
 import { hourlyRate, rateText } from './grid-report.js';
 import { selectNode } from './selection.js';
-import { MIN_GAP, createLayout, layoutBounds, layoutPlace, settleLayout, smallestGap, syncLayout } from './graph-layout.js';
+import { createLayout, layoutBounds, layoutPlace, settleLayout, syncLayout } from './graph-layout.js';
 
 const HAND_FONT = '"Patrick Hand", "Comic Sans MS", cursive';
 const MAX_PARTICLES = 900;
@@ -41,7 +41,7 @@ const FIT_EASING_PER_SECOND = 6;
 // a pointer that moves less than this (CSS pixels) between press and release is a click, not a drag
 const CLICK_SLOP = 5;
 
-const graph = {
+export const graph = {
   canvas: null,
   context: null,
   width: 0,
@@ -94,8 +94,6 @@ export function initGraph(canvas) {
   if (fit) {
     fit.addEventListener('click', frameGraph);
   }
-  // for the page smoke test: how the graph is laid out and viewed
-  canvas.graphReport = graphReport;
   new ResizeObserver(resizeGraph).observe(canvas.parentElement);
 }
 
@@ -156,42 +154,6 @@ function frameGraph() {
 }
 
 /**
- * How the graph is laid out and viewed, for the page smoke test: the view (zoom, and where graph point 0,0 is on the
- * canvas), how many nodes are laid out, whether the layout has settled, the smallest gap between two nodes' boxes (and
- * the least it should be), whether every node's box is inside the canvas, and each node's place.
- *
- * @returns {{scale: number, x: number, y: number, framing: boolean, nodes: number, settled: boolean,
- *   smallestGap: number|null, minimumGap: number, allInside: boolean, places: Array<Array>}} the report; places are
- *   [id, x, y] in graph units
- */
-function graphReport() {
-  let allInside = true;
-  const places = [];
-  for (const item of graph.layout.items.values()) {
-    places.push([item.id, Math.round(item.x), Math.round(item.y)]);
-    const left = toScreenX(item.x - item.box.left);
-    const right = toScreenX(item.x + item.box.right);
-    const top = toScreenY(item.y - item.box.top);
-    const bottom = toScreenY(item.y + item.box.bottom);
-    if (left < -1 || top < -1 || right > graph.width + 1 || bottom > graph.height + 1) {
-      allInside = false;
-    }
-  }
-  return {
-    scale: graph.view.scale,
-    x: graph.view.x,
-    y: graph.view.y,
-    framing: graph.view.framing,
-    nodes: graph.layout.items.size,
-    settled: graph.layout.settled,
-    smallestGap: smallestGap(graph.layout),
-    minimumGap: MIN_GAP,
-    allInside,
-    places,
-  };
-}
-
-/**
  * Where a mouse or pointer event is, in CSS pixels from the canvas's top-left.
  *
  * @param {MouseEvent} event - the event
@@ -208,7 +170,7 @@ function canvasPoint(event) {
  * @param {number} x - in graph units
  * @returns {number} in CSS pixels from the canvas's left
  */
-function toScreenX(x) {
+export function toScreenX(x) {
   return graph.view.x + x * graph.view.scale;
 }
 
@@ -218,7 +180,7 @@ function toScreenX(x) {
  * @param {number} y - in graph units
  * @returns {number} in CSS pixels from the canvas's top
  */
-function toScreenY(y) {
+export function toScreenY(y) {
   return graph.view.y + y * graph.view.scale;
 }
 

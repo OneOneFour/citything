@@ -2,7 +2,7 @@
 // and changes nothing else; a grid's record follows it when grids are renumbered or joined; who uses the power adds up;
 // and the reasons given for low or high use are true.
 //   node tests/grid-now.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

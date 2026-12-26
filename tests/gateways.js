@@ -3,7 +3,7 @@
 // trucks as loads; local haulage is one flat price a truckload,
 // rounded up, wherever the goods go; and households can't buy at a gateway.
 //   node tests/gateways.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

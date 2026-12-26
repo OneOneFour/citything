@@ -2,7 +2,7 @@
 // job changes during the household's own review or between reviews); rent is paid a whole round at a time or not at
 // all, and a household that can't pay moves somewhere it can or leaves: rent never becomes a debt.
 //   node tests/households.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

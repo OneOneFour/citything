@@ -6,12 +6,12 @@
 import { readConfig } from '../src/config-files.js';
 import { buildNetwork } from '../src/engine/traffic/network.js';
 import { avenueSpec, crossSpec, gridSpec, parallelRoadsSpec, tJunctionSpec } from './traffic-lab/builder-test.js';
-import { addTrip, createTraffic, findOverlaps, onLane, step } from '../src/engine/traffic/sim.js';
+import { addTrip, createTraffic, onLane, step } from '../src/engine/traffic/sim.js';
 import { addDemand } from './traffic-lab/demand.js';
-import { findBestRoute, findRoute } from '../src/engine/traffic/routing.js';
+import { findBestRoute } from '../src/engine/traffic/routing.js';
 import { signalState } from '../src/engine/traffic/control.js';
-import { findWalk } from '../src/engine/traffic/walk.js';
-import { entryLaneOf, entryLanesOf, exitLaneOf, exitLanesOf } from '../src/engine/traffic/network.js';
+import { entryLanesOf, exitLanesOf } from '../src/engine/traffic/network.js';
+import { entryLaneOf, exitLaneOf, findOverlaps, findWalk, routeAcross } from './traffic-lab/network-tools.js';
 
 const CONFIG = readConfig().traffic;
 
@@ -267,7 +267,7 @@ function checkRouting() {
   const from = entryLaneOf(network, 'TW0');
   const to = exitLaneOf(network, 'TE0');
   const cache = new Map();
-  const plain = findRoute(network, from, 0, to, network.lanes.get(to).length, { cache });
+  const plain = routeAcross(network, from, to, { cache });
   const fullLane = 'J10-J20:f0';
   check(plain && plain.includes(fullLane), `the route west to east along the top row should use ${fullLane}`);
   check(plain.every((laneId, index) => index === 0 || network.lanes.get(plain[index - 1]) && laneId), 'a route is a list of lanes');
@@ -284,13 +284,13 @@ function checkRouting() {
     }
   }
   check(joined, 'each lane of a route should lead into the next');
-  const avoided = findRoute(network, from, 0, to, network.lanes.get(to).length, { fullness: { [fullLane]: 1 } });
+  const avoided = routeAcross(network, from, to, { fullness: { [fullLane]: 1 } });
   check(avoided && !avoided.includes(fullLane), `with ${fullLane} marked full, the route should go round it`);
   check(cache.size === 1, 'a route without a snapshot should be cached');
-  const again = findRoute(network, from, 0, to, network.lanes.get(to).length, { cache });
+  const again = routeAcross(network, from, to, { cache });
   check(again === plain, 'the same route asked again should come from the cache');
   // with a lighter fullness the detour isn't worth it
-  const slight = findRoute(network, from, 0, to, network.lanes.get(to).length, { fullness: { [fullLane]: 0.05 } });
+  const slight = routeAcross(network, from, to, { fullness: { [fullLane]: 0.05 } });
   check(slight.includes(fullLane), 'a lane only a little full should still be used');
 }
 

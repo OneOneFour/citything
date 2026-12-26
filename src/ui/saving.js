@@ -21,11 +21,9 @@ const LEAST_SECONDS_BETWEEN_SAVES = 3;
 // how long the page waits for the browser's storage on load before giving up and opening a new town, in milliseconds
 const OPEN_TIMEOUT_MS = 3000;
 
-const saving = {
+export const saving = {
   /** the database, once opened: a promise of an IDBDatabase, or of null when storage is blocked */
   database: null,
-  /** whether this town is saved automatically (not a synthetic town from the debug tool) */
-  enabled: true,
   /** the check-in (town.round) of the last automatic save, or when this town started */
   lastRound: 0,
   /** when the last automatic save was written, in performance.now() milliseconds */
@@ -218,26 +216,22 @@ export async function continueSavedTown() {
 }
 
 /**
- * Tells saving that a town is now on the page: it counts check-ins from here. A synthetic town (the debug tool) isn't
- * saved automatically.
+ * Tells saving that a town is now on the page: it counts check-ins from here.
  *
- * @param {{synthetic?: boolean}} [options] - synthetic: don't save this town automatically
  * @returns {void}
  */
-export function townStarted(options) {
-  saving.enabled = !(options && options.synthetic);
+export function townStarted() {
   saving.lastRound = app.town.round;
   renderSaveStatus();
 }
 
 /**
- * Writes the automatic save now (unless this town isn't saved automatically). The town is turned into text at once;
- * the browser writes it a moment later.
+ * Writes the automatic save now. The town is turned into text at once; the browser writes it a moment later.
  *
  * @returns {Promise<boolean>} true once written
  */
 export function autosaveNow() {
-  if (!saving.enabled || !app.town) {
+  if (!app.town) {
     return Promise.resolve(false);
   }
   const town = app.town;
@@ -258,22 +252,13 @@ export function autosaveNow() {
 }
 
 /**
- * The automatic save being written, if any (for the smoke test: wait for it before reloading the page).
- *
- * @returns {Promise<boolean>} true once written
- */
-export function autosaveSettled() {
-  return saving.pending;
-}
-
-/**
  * Writes the automatic save if AUTOSAVE_CHECK_INS check-ins have passed since the last one (not in build mode, and not
  * more often than every LEAST_SECONDS_BETWEEN_SAVES real seconds). Called whenever the page refreshes its numbers.
  *
  * @returns {void}
  */
 export function checkAutosave() {
-  if (!saving.enabled || !app.town || app.buildMode) {
+  if (!app.town || app.buildMode) {
     return;
   }
   if (app.town.round - saving.lastRound < AUTOSAVE_CHECK_INS) {
@@ -299,9 +284,7 @@ function renderSaveStatus() {
   if (saving.lastSaved) {
     text = `Saved in this browser at day ${saving.lastSaved.day}, ${clockText(saving.lastSaved.minute)}. It is saved again every two and a half days on the clock and when you leave build mode, and continued when you come back.`;
   }
-  if (!saving.enabled) {
-    text = 'This synthetic town isn’t saved in the browser. Start a new game to go back to saving.';
-  } else if (saving.blocked) {
+  if (saving.blocked) {
     text = 'This browser won’t let the page keep anything, so nothing is saved between visits. Download your town to keep it.';
   }
   status.textContent = text;

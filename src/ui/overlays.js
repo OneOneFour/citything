@@ -313,7 +313,7 @@ export function shownGridKey() {
 }
 
 /**
- * Which grid the power or water overlay shows, for the map (drawn stronger) and the smoke test.
+ * Which grid the power or water overlay shows, for the map (drawn stronger).
  *
  * @returns {{key: (string|null), good: (string|null), number: number, hovered: boolean}} its key, its utility, its
  *   number (−1 for none), and whether it is the one under the pointer

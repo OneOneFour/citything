@@ -1,7 +1,7 @@
 // Rule tests: each rule of the reviews (docs/stages/stage-1-round-economy.md, "What each review does") does what its
 // sentence says, checked in a small set-up in a starting town with everything else held still.
 //   node tests/rules.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

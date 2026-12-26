@@ -111,8 +111,6 @@ export function engineOf(town) {
   let engine = town.trafficEngine;
   if (!engine) {
     engine = createTraffic(buildFromTiles(town.map, TRAFFIC), TRAFFIC);
-    // no trip is given up after a fixed time: one fails only when there is no way (owner, 21 Dec 2026)
-    engine.giveUpSeconds = Infinity;
     engine.roadsVersion = town.map.roadsVersion;
     engine.places = new Map();
     const state = trafficOf(town);

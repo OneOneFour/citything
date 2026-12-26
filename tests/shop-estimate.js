@@ -1,7 +1,7 @@
 // What a would-be shop expects to sell (stage 5b): a whole day's sales, at the check-ins it would be open, so the
 // estimate is about the same whatever time of day the town asks, and never zero for being asked at night.
 //   node tests/shop-estimate.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

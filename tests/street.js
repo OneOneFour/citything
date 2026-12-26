@@ -3,8 +3,8 @@
 // clock counts the time of day; and the same seed and actions give the same town however the street's minutes are split
 // into calls (stage 5: a town on the streets and one run headless differ, on purpose).
 //   node tests/street.js
-import * as C from '../src/engine-node.js';
-import { createSyntheticTown } from '../src/engine/synthetic-town.js';
+import * as C from './engine-node.js';
+import { createSyntheticTown } from './synthetic-town.js';
 
 let failures = 0;
 let checks = 0;

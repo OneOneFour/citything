@@ -5,8 +5,8 @@
 // for work, and someone let go walks home; a newcomer walks in from the road out; and a road laid mid-day rebuilds the
 // network with the trips on it carrying on.
 //   node tests/town-traffic.js
-import * as C from '../src/engine-node.js';
-import { createSyntheticTown } from '../src/engine/synthetic-town.js';
+import * as C from './engine-node.js';
+import { createSyntheticTown } from './synthetic-town.js';
 import { detailOf } from '../src/engine/traffic/view.js';
 
 let failures = 0;

@@ -1,7 +1,7 @@
 // Zones: each tile has one zone, painting and clearing work, a starting town's buildings stand on their own zone, and a
 // new building only goes on a lot that is wholly zoned for it (findLot by zone).
 //   node tests/zones.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 
@@ -53,7 +53,7 @@ function checkPainting() {
  * @returns {void}
  */
 function checkStartingTowns() {
-  for (const townKey of ['riverside', 'millbrook', 'tiny']) {
+  for (const townKey of ['riverside', 'millbrook']) {
     const town = C.createTown(5, townKey);
     let wrong = 0;
     for (const node of C.buildings(town)) {

@@ -400,7 +400,9 @@ The player gains finer control as the town grows, through buildings.
 **Tools that are not tests.**
 - **The fingerprint** (`npm run fingerprint`) hashes a town's whole state. Its only use is to show that a refactor changed no behaviour. After a rule change it is expected to differ; reset the baseline in the same commit and say why. A matching fingerprint is never evidence that a rule is right.
 - **The report** (`tests/report.js`, from stage 1) prints a town's figures for a person to read. It never passes or fails.
-- **The speed measure** (`tests/big-town.js`, with its town builder in `src/engine/synthetic-town.js`) builds a large synthetic town to time the code. Its town isn't meant to be healthy.
+- **The speed measure** (`tests/big-town.js`, with its town builder in `tests/synthetic-town.js`) builds a large synthetic town to time the code. Its town isn't meant to be healthy.
+
+**Test code stays in `tests/`** (owner, 26 Dec 2026). Nothing in `src/` or `config/` exists only for a test or a measurement: no made-up towns, no functions only a test calls, no hooks for the page test, no button to load them.
 
 **Changing numbers.**
 - Starting numbers in the stage documents are first guesses.

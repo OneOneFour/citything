@@ -166,24 +166,6 @@ export function personPosition(town, person) {
 }
 
 /**
- * Everyone on a leg now, with where they are.
- *
- * @param {Town} town - the simulation state
- * @param {Array<Person>} [everyone] - the people to look at (people(town) if left out)
- * @returns {Array<{person: Person, position: PersonPosition}>} the people on the move
- */
-export function walkersAt(town, everyone) {
-  const list = [];
-  for (const person of everyone || people(town)) {
-    const position = personPosition(town, person);
-    if (position.moving) {
-      list.push({ person, position });
-    }
-  }
-  return list;
-}
-
-/**
  * Who is inside a building now, and why.
  *
  * @param {Town} town - the simulation state

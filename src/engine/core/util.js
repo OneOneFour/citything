@@ -1,17 +1,6 @@
 // util.js: Small generic helpers: the random number generator, the JSONC parser, sums and number formatting.
 
 /**
- * A seeded random number generator (xorshift32), so a run with the same seed plays out the same way every time.
- * The bit operations here are the algorithm itself, working on a 32-bit unsigned state.
- *
- * @param {number} seed - any number; it is turned into a 32-bit unsigned integer (0 becomes 1)
- * @returns {function(): number} a function returning the next random number in [0, 1) each time it is called
- */
-export function makeRng(seed) {
-  return rngFrom(rngState(seed));
-}
-
-/**
  * The starting state of the random number generator for a seed: plain data, so it can be saved with the town.
  *
  * @param {number} seed - any number (0 counts as 1)

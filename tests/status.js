@@ -5,7 +5,7 @@
 // closed business its closing reason). Also the engine fields the causes read: a line short of inputs says so
 // (line.inputShort). (A line's hourly record is in tests/flows.js.)
 //   node tests/status.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 

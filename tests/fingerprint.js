@@ -1,10 +1,10 @@
 // The fingerprint: runs each scenario plan (as in tests/scenarios.js) for a few seeds and prints a hash of the town's
-// whole state at the end (src/engine/core/fingerprint.js). Its only use is to show that a refactor changed no
+// whole state at the end (fingerprintOf, tests/town-tools.js). Its only use is to show that a refactor changed no
 // behaviour: compare with tests/fingerprint-baseline.txt. After a rule change it is expected to differ; reset the
 // baseline in the same commit and say why. A matching fingerprint is never evidence that a rule is right.
 // (Riverside only: Tiny was dropped on 24 Dec 2026, when half its plans had come to change nothing.)
 //   node tests/fingerprint.js [rounds=200] [seeds=5,9,13]
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 const rounds = Number(process.argv[2]) || 200;
 const seeds = (process.argv[3] || '5,9,13').split(',').map(Number);

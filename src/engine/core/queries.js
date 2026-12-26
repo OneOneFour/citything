@@ -9,10 +9,10 @@
 // cached for the round (roundCached).
 
 import { placePrice, townUtilityPrice } from '../economy/grid.js';
-import { GOODS, QUALITY_KEYS, isUtilityGood, productOf } from './config.js';
+import { isUtilityGood, productOf } from './config.js';
 import { hashText } from './util.js';
 import { unitKey } from './town-index.js';
-import { exportPrice, importPrice } from '../economy/market.js';
+import { importPrice } from '../economy/market.js';
 
 export const NO_NODES = Object.freeze([]);
 
@@ -544,16 +544,6 @@ export function roomForNewcomers(town) {
 }
 
 /**
- * The people in town without a job (looking for work), in the order they lost or never had one.
- *
- * @param {Town} town - the simulation state
- * @returns {Array<Person>} people with no job (a new list)
- */
-export function peopleOutOfWork(town) {
-  return [...town.index.outOfWork];
-}
-
-/**
  * How many people in town are without a job.
  *
  * @param {Town} town - the simulation state
@@ -733,31 +723,3 @@ export function inputPrice(town, good, placeId) {
   }
   return importPrice(town, good);
 }
-
-/**
- * Every price list for a good, quality by quality: who sells it in town (cheapest first; a business by its line), and
- * what the outside world charges and pays at the gateway. Qualities that nobody trades are left out.
- *
- * @param {Town} town - the simulation state
- * @param {string} good - a good's key, e.g. 'groceries'
- * @returns {Array<object>} one row per quality: {quality, sellers: [{id, price}], world, worldBuys}
- */
-export function priceLadder(town, good) {
-  const qualities = GOODS[good].hasQuality ? QUALITY_KEYS : [null];
-  const ladder = [];
-  for (const quality of qualities) {
-    const sellersOfThis = linesMaking(town, good)
-      .filter(node => node.quality === quality)
-      .map(node => ({ id: node.id, price: node.price }))
-      .sort((a, b) => a.price - b.price);
-    const row = {
-      quality: quality,
-      sellers: sellersOfThis,
-      world: importPrice(town, good, quality),
-      worldBuys: exportPrice(town, good, quality),
-    };
-    if (row.sellers.length || row.world != null || row.worldBuys != null) ladder.push(row);
-  }
-  return ladder;
-}
-

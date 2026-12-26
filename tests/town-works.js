@@ -5,7 +5,7 @@
 // cash of its own (stage 3j: its takings and costs are the fund's as they happen), never closes or shows as losing
 // money, and counts with the private works when the town decides whether to open more; money is conserved throughout.
 //   node tests/town-works.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 

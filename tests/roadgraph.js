@@ -1,9 +1,8 @@
 // The road graph (world/roadgraph.js): junctions and links come out where their rule says; free-flow minutes between
-// every pair of Riverside's buildings equal a tile-by-tile search along the roads; a building off the road has no
-// route; a route steps from tile to neighbouring tile along road only; and laying a road and rebuilding the graph
-// around it gives the same graph as building it from scratch.
+// every pair of Riverside's buildings equal a tile-by-tile search along the roads; a building off the road can't be
+// reached; and laying a road and rebuilding the graph around it gives the same graph as building it from scratch.
 //   node tests/roadgraph.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;
@@ -117,8 +116,7 @@ function checkRing() {
 
 /**
  * Rule: free-flow minutes between places are the steps along the roads × the minutes a tile takes, the same as a
- * tile-by-tile search, for every pair of Riverside's buildings and the road out; and each route steps between
- * neighbouring road tiles, as long as its steps.
+ * tile-by-tile search, for every pair of Riverside's buildings and the road out.
  *
  * @returns {void}
  */
@@ -128,7 +126,6 @@ function checkRiverside() {
   const tileMinutes = C.minutesPerTile('walk');
   let pairs = 0;
   let mismatches = 0;
-  let badRoutes = 0;
   for (const from of places) {
     for (const to of places) {
       pairs++;
@@ -150,30 +147,15 @@ function checkRiverside() {
           console.log(`  ${from} → ${to}: the graph gives ${minutes}, a tile search ${expected}`);
         }
       }
-      const route = C.routeBetween(town, from, to);
-      if (from !== to && expected !== null) {
-        let fine = route && route.length - 1 === Math.round(expected / tileMinutes);
-        for (let i = 0; fine && i < route.length; i++) {
-          if (!C.isRoad(town.map, route[i].x, route[i].y)) fine = false;
-          if (i > 0 && Math.abs(route[i].x - route[i - 1].x) + Math.abs(route[i].y - route[i - 1].y) !== 1) fine = false;
-        }
-        if (fine) {
-          fine = C.tileKey(route[0].x, route[0].y) === fromKey && C.tileKey(route[route.length - 1].x, route[route.length - 1].y) === toKey;
-        }
-        if (!fine) {
-          badRoutes++;
-        }
-      }
     }
   }
   check(mismatches === 0, `free-flow minutes should equal a tile-by-tile search for every pair; ${mismatches} of ${pairs} don't`);
-  check(badRoutes === 0, `every route should step between neighbouring road tiles from entrance to entrance; ${badRoutes} don't`);
   const graph = C.roadGraphOf(town.map);
   console.log(`riverside: ${graph.junctions.size} junctions, ${graph.links.size} links; ${pairs} pairs of places agree with a tile search`);
 }
 
 /**
- * Rule: a building with no road beside its lot can't be reached: no route, no minutes, and the economy's estimate
+ * Rule: a building with no road beside its lot can't be reached: no minutes, and the economy's estimate
  * says Infinity.
  *
  * @returns {void}
@@ -181,7 +163,6 @@ function checkRiverside() {
 function checkOffTheRoad() {
   const town = C.createTown(5, 'riverside');
   const home = C.residences(town)[0];
-  const shop = C.businesses(town)[0];
   // pretend a building stands on a tile with no road within two tiles
   let lost = null;
   for (let y = 2; y < town.map.height - 2 && !lost; y++) {
@@ -199,7 +180,6 @@ function checkOffTheRoad() {
   }
   town.byId.lost = lost;
   check(C.placeTile(town, 'lost') === -1, 'a building with no road beside it should have no entrance');
-  check(C.routeBetween(town, 'lost', shop.id) === null, 'a building off the road should have no route');
   check(C.travelMinutes(town, home.id, 'lost', 3.5) === null, 'a building off the road should have no travel minutes');
   check(town.travelEstimate.walk(town, home.id, 'lost') === Infinity, 'the economy should see a building off the road as unreachable');
   delete town.byId.lost;
@@ -273,8 +253,8 @@ function checkRebuildAround() {
 }
 
 /**
- * Rule: after the roads change, routes and minutes are worked out on the new roads (a new shortcut is used even by a
- * route that was cached before it was built).
+ * Rule: after the roads change, distances and minutes are worked out on the new roads (a new shortcut is used even by a
+ * journey whose distance was cached before it was built).
  *
  * @returns {void}
  */
@@ -305,4 +285,4 @@ if (failures) {
   process.exit(1);
 }
 console.log(`OK: ${checks} road graph checks: junctions and links where their rule says, free-flow minutes equal to a tile search, ` +
-  'no route for a building off the road, and rebuilding around a change matches a build from scratch.');
+  'no way to a building off the road, and rebuilding around a change matches a build from scratch.');

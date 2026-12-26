@@ -5,7 +5,7 @@
 // closed farm keeps its claim until it has gone and a demolished one frees it at once; no tile is in two claims; the
 // estimate before opening uses the claim; a save keeps the claims.
 //   node tests/claims.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;
@@ -192,10 +192,10 @@ function checkClosedAndDemolished() {
   check(layerCount(second, other) === 0 && other.claim.length === 0, 'a demolished farm frees its land at once');
   check(C.fitFor(second, 'farm').fits, 'and a new farm would fit there');
 
-  const tiny = C.createTown(5, 'tiny');
-  const camp = C.businesses(tiny).find(business => business.type === 'logging');
-  C.closeBusiness(tiny, camp, 'for the test');
-  C.runRounds(tiny, C.checkInsPerDay() * 3);
+  const third = C.createTown(5, 'riverside');
+  const camp = C.businesses(third).find(business => business.type === 'logging');
+  C.closeBusiness(third, camp, 'for the test');
+  C.runRounds(third, C.checkInsPerDay() * 3);
   check(camp.gone && !camp.open, 'a closed logging camp is gone a day later, not reopened by an outside company');
 }
 

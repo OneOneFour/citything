@@ -2,7 +2,7 @@
 // the day at home; each walk starts where the last stop was; a visit of 0.5 a round happens on about half of the
 // street days; a stop that doesn't fit is dropped and nothing else changes; and the same town gives the same days.
 //   node tests/demand.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 import { planStreetDay, visitsToday } from '../src/engine/traffic/demand.js';
 
 let failures = 0;

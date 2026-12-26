@@ -2,7 +2,7 @@
 // its road goes (nobody can shop or work there and nothing is delivered, from the next review on), putting the road
 // back undoes it, and demolition closes a business or moves a home's households out. One check runs on a 256×128 map.
 //   node tests/roads.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 

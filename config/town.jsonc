@@ -132,10 +132,9 @@
    ]
   },
   "millbrook": {
-   "label": "Millbrook (72 households, the benchmark town)",
+   "label": "Millbrook (72 households, a fuller town)",
    "welcome": "Welcome to Millbrook: 72 households, four logging camps, three workshops, five farms and a high street.",
-   // The benchmark town (step 2c-4a): about 100 people once it settles, with a fuller set of businesses than Riverside,
-   // used with Riverside for the balance guardrails (tests/balance.js). See Riverside for the map format.
+   // About 100 people once it settles, with a fuller set of businesses than Riverside. See Riverside for the map format.
    // Millbrook: a grid of streets west of a river; the high street (y 60) runs east over a bridge to the edge of the
    // map, the road to the outside world. Shops and eateries line the high street, flats fill the northern blocks and
    // houses Mill Lane to the south; a farm lane runs south to the farms, two tracks run into the forest across the
@@ -334,60 +333,6 @@
     {"home": "Poplar flats", "job": null, "cash": 600},
     {"home": "Poplar flats", "job": null, "cash": 600},
     {"home": "Poplar flats", "job": null, "cash": 600}
-   ]
-  },
-  "tiny": {
-   "label": "Tiny town (13 households, one sawmill)",
-   "welcome": "Welcome to town: thirteen households, one sawmill-scented economy.",
-   // Tiny: a few streets round a crossroads, with the main street running south over the river to the edge of the map
-   // (the road to the outside world), and the logging camp in the woods to the west. See Riverside for the map format.
-   "map": {
-    "size": [128, 128],
-    "centre": [60, 60],
-    "water": [[0, 84, 128, 3]],
-    "forest": [[8, 32, 36, 12], [8, 44, 13, 24], [33, 44, 11, 12], [8, 57, 36, 11], [96, 20, 24, 30]],
-    "roads": [
-     [60, 44, 60, 127],                   // main street, out to the south edge
-     [20, 56, 76, 56], [48, 64, 72, 64],  // cross streets (the first runs west to the logging camp)
-     [52, 52, 52, 68], [68, 52, 68, 68]   // side streets
-    ],
-    // the woods west of the logging camp's yard, which it works (stage 3g)
-    "zones": {"agricultural": [[8, 44, 13, 12]]},
-    "outside": [60, 127]
-   },
-   "firms": [
-    {"ref": "power",     "type": "power", "lot": [61, 70], "x": 0.3,  "y": 0.08, "cash": 1600, "owner": "world"},
-    {"ref": "water",     "type": "water", "lot": [56, 70], "x": 0.5,  "y": 0.08, "cash": 1600, "owner": "household:3"},
-    {"ref": "logging",   "type": "logging", "lot": [21, 53], "quality": "standard", "x": 0.78, "y": 0.28, "cash": 1000, "owner": "world"},
-    {"ref": "diner",     "type": "diner", "lot": [57, 57], "quality": "good",     "x": 0.5,  "y": 0.5,  "cash": 1000, "taste": 0.25, "owner": "household:0"},
-    {"ref": "grocery",   "type": "grocery", "lot": [61, 57], "quality": "standard", "x": 0.5,  "y": 0.87, "cash": 1000, "taste": 0,    "owner": "household:2"}
-   ],
-   "homes": [
-    {"name": "Elm block",     "homeType": "block",      "lot": [53, 57], "x": 0.1,  "y": 0.28, "tenure": "rent", "built": "standard", "condition": 0.9,  "landlord": "household:0"},
-    {"name": "Harbour flats", "homeType": "smallFlats", "lot": [61, 65], "x": 0.28, "y": 0.42, "tenure": "rent", "built": "standard", "condition": 0.6,  "landlord": "world"},
-    {"name": "Maple flats",   "homeType": "smallFlats", "lot": [57, 65], "x": 0.1,  "y": 0.63, "tenure": "rent", "built": "good",     "condition": 0.9,  "landlord": "household:3"},
-    {"name": "House 1",       "homeType": "cottage",      "lot": [53, 65], "x": 0.07, "y": 0.89, "tenure": "own",  "built": "good",     "condition": 0.9,  "landlord": "occupant"},
-    {"name": "House 2",       "homeType": "cottage",      "lot": [55, 65], "x": 0.21, "y": 0.9,  "tenure": "own",  "built": "standard", "condition": 0.9,  "landlord": "occupant"},
-    {"name": "House 3",       "homeType": "cottage",      "lot": [64, 65], "x": 0.33, "y": 0.8,  "tenure": "own",  "built": "enhanced", "condition": 0.95, "landlord": "occupant"},
-    {"name": "House 4",       "homeType": "house",      "lot": [66, 65], "x": 0.3,  "y": 0.63, "tenure": "own",  "built": "standard", "condition": 0.65, "landlord": "occupant"},
-    {"name": "House 5",       "homeType": "house",      "lot": [65, 57], "x": 0.07, "y": 0.08, "tenure": "own",  "built": "good",     "condition": 0.95, "landlord": "occupant"}
-   ],
-   "householdNames": ["Ada", "Ben", "Cleo", "Dev", "Edie", "Finn", "Gus", "Hana", "Ivo", "Jun", "Kit", "Lola", "Milo",
-                      "Nia", "Oren", "Pia", "Quin", "Rosa", "Sol", "Tess", "Uma", "Vic", "Wren", "Xan", "Yuri", "Zoe"],
-   "households": [
-    {"home": "House 1",       "job": "logging",   "cash": 400},
-    {"home": "House 2",       "job": "logging",   "cash": 400},
-    {"home": "House 3",       "job": "logging",   "cash": 400},
-    {"home": "House 4",       "job": "logging",   "cash": 400},
-    {"home": "House 5",       "job": "logging",   "cash": 400},
-    {"home": "Elm block",     "job": "logging",   "cash": 400},
-    {"home": "Elm block",     "job": "logging",   "cash": 400},
-    {"home": "Elm block",     "job": "diner",     "cash": 400},
-    {"home": "Elm block",     "job": "grocery",   "cash": 400},
-    {"home": "Elm block",     "job": "grocery",   "cash": 400},
-    {"home": "Harbour flats", "job": "power",     "cash": 400},
-    {"home": "Harbour flats", "job": "water",     "cash": 400},
-    {"home": "Harbour flats", "job": "diner",     "cash": 400}
    ]
   }
  }

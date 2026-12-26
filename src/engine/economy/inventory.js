@@ -72,20 +72,6 @@ export function goodTotal(inventory, good) {
 }
 
 /**
- * How many units an inventory holds, every good and quality together.
- *
- * @param {Object<string, number>|null|undefined} inventory - the inventory
- * @returns {number} units, 0 or more
- */
-export function inventoryTotal(inventory) {
-  let total = 0;
-  for (const key in inventory || {}) {
-    total += inventory[key];
-  }
-  return total;
-}
-
-/**
  * Puts units of a good of one quality into an inventory (the caller keeps within any cap, or trims after).
  *
  * @param {Object<string, number>} inventory - the inventory

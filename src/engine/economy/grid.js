@@ -468,31 +468,6 @@ export function flowHours() {
 }
 
 /**
- * What a grid was asked for and delivered over its record, a day: its totals scaled to 24 hours (the record covers
- * time.flowsKept flows, fewer while the town is young).
- *
- * @param {Town} town - the simulation state
- * @param {string} good - 'power' or 'water'
- * @param {string} key - the grid's key
- * @returns {{asked: number, got: number, hours: number}} units a day, and the street hours the record covers
- */
-export function gridDay(town, good, key) {
-  const hours = gridOf(town).hours;
-  let asked = 0;
-  let got = 0;
-  for (const hour of hours) {
-    const figures = hourFigures(hour, good, key);
-    asked += figures.asked;
-    got += figures.got;
-  }
-  const covered = hours.length * flowHours();
-  if (covered <= 0) {
-    return { asked: 0, got: 0, hours: 0 };
-  }
-  return { asked: asked * 24 / covered, got: got * 24 / covered, hours: covered };
-}
-
-/**
  * What the whole town asks for of a utility a day: every grid's record (gridDay) added up; before the first flow, what
  * its households' homes use a day (a starting town's first guess).
  *

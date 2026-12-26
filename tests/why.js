@@ -3,7 +3,7 @@
 // with the one cause function that replaced businessWhy.) Counts say what they count (stage 3e): a crew as staff / jobs
 // wanted (crew cap), and homes by their bedrooms.
 //   node tests/why.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 import { homeKindsText, staffCountText } from '../src/ui/format.js';
 
 let failures = 0;

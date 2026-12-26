@@ -12,7 +12,7 @@
 //   - each grid's record counts what was delivered since the last flow;
 //   - money is conserved through the flows, and a save made between flows carries on exactly.
 //   node tests/flows.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

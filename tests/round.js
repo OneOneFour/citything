@@ -3,7 +3,7 @@
 // and then the town; the same town, seed and round give the same queue; and running a round in chunks of reviews gives
 // the same town as running it whole.
 //   node tests/round.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

@@ -1,5 +1,5 @@
-// synthetic-town.js: A big town built in code, for measuring speed (tests/big-town.js) and, from stage 2, for loading
-// on the page. It is not a balanced town: it exists to time the code at 1,000, 5,000 or 20,000 people.
+// synthetic-town.js: A big town built in code, for measuring speed (tests/big-town.js)
+// and for the street tests. It is not a balanced town: it exists to time the code at 1,000, 5,000 or 20,000 people.
 //
 // Its map is sized to fit: a street grid (a road across every 5 rows and down every 7 columns) whose blocks of land hold
 // the businesses and blocks of flats, two lots of 3 tiles a block (or one lot of 4 for a wider building), and a band of
@@ -7,13 +7,13 @@
 // 3×3 yard in the cell's corner by the road and the rest its claimed land (stage 3g). One gateway, with trucks enough that trade isn't the limit. The
 // economy is handed the same free-flow estimate as any town, from the road graph.
 
-import { BUSINESS_TYPES, HOME_TYPES, SETTINGS, maxWorkersOf } from './core/config.js';
-import { runningCostPerDay } from './economy/business.js';
-import { writePeopleRows } from './economy/trip-table.js';
-import { createTown, newBusiness, newHome, newHousehold, openingPrice, seedStartingClaim } from './town.js';
-import { placeBuilding } from './world/space.js';
-import { unitCost } from './economy/pricing.js';
-import { stockStartingLine } from './economy/production.js';
+import { BUSINESS_TYPES, HOME_TYPES, SETTINGS, maxWorkersOf } from '../src/engine/core/config.js';
+import { runningCostPerDay } from '../src/engine/economy/business.js';
+import { writePeopleRows } from '../src/engine/economy/trip-table.js';
+import { createTown, newBusiness, newHome, newHousehold, openingPrice, seedStartingClaim } from '../src/engine/town.js';
+import { placeBuilding } from '../src/engine/world/space.js';
+import { unitCost } from '../src/engine/economy/pricing.js';
+import { stockStartingLine } from '../src/engine/economy/production.js';
 
 // how many of each kind of business, per 100 people, and at which quality
 const BUSINESSES_PER_100_PEOPLE = [

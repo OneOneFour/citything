@@ -36,7 +36,7 @@ import { checkInsPerDay, firstRound } from './core/time.js';
  *
  * @param {number} [seed] - the seed for the town's random numbers (7 if not given)
  * @param {string|object} [townKey] - which starting town to build (the file's default if not given), or a town's
- *   description in the same form, built in code (src/engine/synthetic-town.js)
+ *   description in the same form, built in code
  * @returns {Town} the new simulation state
  */
 export function createTown(seed, townKey) {

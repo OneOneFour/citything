@@ -5,7 +5,7 @@
 // reaches the traffic network, with its price and upkeep on the bill; and taking up a wide road's tile makes the rest a
 // street again.
 //   node tests/road-types.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

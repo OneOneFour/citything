@@ -2,7 +2,7 @@
 // for every wind farm; a wind farm makes its full output × the wind, with no fuel; the player can place the town's own
 // wind farm and oil plant, public utilities like the town water works; and a private plant opens only when it would pay.
 //   node tests/wind-and-oil.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

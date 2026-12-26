@@ -114,7 +114,7 @@ const DUSK_FROM_HOUR = 18;
 const DARKEST_FROM_HOUR = 23;
 const DARKEST_UNTIL_HOUR = 4;
 const DAWN_DONE_HOUR = 7;
-const view = {
+export const view = {
   canvas: null,
   context: null,
   width: 0,
@@ -140,8 +140,6 @@ const view = {
   // shown, all: every cause the building has, opportunity: whether it wears the selling-out arrow; x and y the disc's
   // centre, in canvas pixels)
   drawnStatus: [],
-  // the activity bars drawn in the last frame: [{id, util}]
-  drawnActivity: [],
   // the Power or Water overlay's grid chips drawn in the last frame: [{key, text, x, y, width, height}] (canvas pixels)
   drawnChips: [],
   // the ids of the town's own buildings (transformers) drawn in the last frame
@@ -747,18 +745,6 @@ export function tileAtScreen(pointX, pointY) {
 }
 
 /**
- * Where a tile's centre is on the screen, in client (viewport) pixels (for the smoke test, to press on a tile).
- *
- * @param {number} x - the tile's column
- * @param {number} y - the tile's row
- * @returns {{x: number, y: number}} the point
- */
-export function tileClientPoint(x, y) {
-  const box = view.canvas.getBoundingClientRect();
-  return { x: box.left + screenX(x + 0.5), y: box.top + screenY(y + 0.5) };
-}
-
-/**
  * Opens a map tool, or closes it (null). While a tool is open, a left-button press (or one finger) on the map is the
  * tool's, not a pan or a click on a building (unless its takesPresses() says false, or the space bar is held), and the
  * map draws the tool's scene. A tool is an object with:
@@ -861,7 +847,7 @@ export function showPlace(place) {
 }
 
 /**
- * The place Show me is outlining now, if any (for the smoke test).
+ * The place Show me is outlining now, if any.
  *
  * @returns {{x: number, y: number, w: number, h: number}|null} the tiles, or null
  */
@@ -1035,7 +1021,6 @@ export function drawMap() {
   const badges = [];
   const statusDiscs = [];
   view.drawnCivic = [];
-  view.drawnActivity = [];
   const showActivity = currentOverlay() !== 'none';
   for (const building of buildings(town).concat(transformers(town))) {
     const block = drawBuilding(building, related, occupancy, positions.inside, badges);
@@ -1355,92 +1340,12 @@ function truckAtScreen(pointX, pointY) {
 }
 
 /**
- * The walkers drawn in the last frame and where on the screen, in client pixels (for the smoke test and the browser
- * console).
- *
- * @returns {Array<{id: string, name: string, activity: string, x: number, y: number}>} one entry per walker
- */
-export function drawnPeople() {
-  const box = view.canvas.getBoundingClientRect();
-  return view.drawnPeople.map(function (drawn) {
-    return { id: drawn.person.id, name: drawn.person.name, activity: drawn.position.activity, x: box.left + drawn.x, y: box.top + drawn.y };
-  });
-}
-
-/**
- * The trucks drawn in the last frame and where on the screen, in client pixels (for the smoke test and the browser
- * console).
- *
- * @returns {Array<{id: string, vehicleId: number, loaded: boolean, x: number, y: number}>} one entry per truck
- */
-export function drawnTrucks() {
-  const box = view.canvas.getBoundingClientRect();
-  return view.drawnTrucks.map(function (drawn) {
-    return { id: drawn.truck.id, vehicleId: drawn.vehicleId, loaded: drawn.loaded, x: box.left + drawn.x, y: box.top + drawn.y };
-  });
-}
-
-/**
- * The status discs drawn in the last frame, each building's with where it is on the screen (for the smoke test and the
- * browser console).
- *
- * @returns {Array<{id: string, cause: (string|null), severity: (string|null), all: Array<string>, opportunity: boolean,
- *   x: number, y: number}>} one entry per building with a disc or the selling-out arrow: its main cause (null with only
- *   the arrow), every cause it has, and x and y in client pixels
- */
-export function drawnStatus() {
-  const box = view.canvas.getBoundingClientRect();
-  return view.drawnStatus.map(function (drawn) {
-    return {
-      id: drawn.id, cause: drawn.cause, severity: drawn.severity, all: drawn.all.slice(), opportunity: drawn.opportunity,
-      x: box.left + drawn.x, y: box.top + drawn.y,
-    };
-  });
-}
-
-/**
- * The activity bars drawn in the last frame (for the smoke test).
- *
- * @returns {Array<{id: string, util: number}>} each business's id and the share busy its bar shows
- */
-export function drawnActivity() {
-  return view.drawnActivity.slice();
-}
-
-/**
- * The pylons drawn in the last frame (for the smoke test).
- *
- * @returns {Array<{x: number, y: number}>} their tiles
- */
-export function drawnPylons() {
-  return view.drawnPylons;
-}
-
-/**
- * The pipes drawn in the last frame (for the smoke test).
- *
- * @returns {Array<{x: number, y: number}>} their tiles
- */
-export function drawnPipes() {
-  return view.drawnPipes;
-}
-
-/**
- * The ids of the town's own buildings (transformers) drawn in the last frame (for the smoke test and the console).
- *
- * @returns {Array<string>} their ids
- */
-export function drawnCivic() {
-  return view.drawnCivic.slice();
-}
-
-/**
  * A tile column's left edge on the screen.
  *
  * @param {number} tileX - the column (may be fractional)
  * @returns {number} CSS pixels from the canvas's left
  */
-function screenX(tileX) {
+export function screenX(tileX) {
   return (tileX - view.camera.x) * view.camera.scale;
 }
 
@@ -1450,7 +1355,7 @@ function screenX(tileX) {
  * @param {number} tileY - the row (may be fractional)
  * @returns {number} CSS pixels from the canvas's top
  */
-function screenY(tileY) {
+export function screenY(tileY) {
   return (tileY - view.camera.y) * view.camera.scale;
 }
 
@@ -1625,7 +1530,7 @@ function drawRoadLines(range) {
 /**
  * With the Traffic overlay (stage 5), draws each lane driven over the stretch it shows in its band's colour (overlays.js
  * overlayTrafficLanes): the town's engine lanes, on the side of the road they run, a little wider for the slower
- * bands. Remembers how many lanes it drew (for the smoke test).
+ * bands. Notes how many lanes it drew (view.drawnTrafficLanes).
  *
  * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
  * @returns {void}
@@ -1680,15 +1585,6 @@ function drawTrafficLanes(range) {
 }
 
 /**
- * How many lanes the Traffic overlay drew in the last frame (for the smoke test).
- *
- * @returns {number} the lanes
- */
-export function drawnTrafficLanes() {
-  return view.drawnTrafficLanes || 0;
-}
-
-/**
  * Draws a small sign at each junction in view with a control set (road-marks.js drawJunctionSign), at its tile's
  * top-right corner, from a middling zoom.
  *
@@ -1713,16 +1609,6 @@ function drawJunctionSigns(range, controls) {
     drawJunctionSign(view.context, controls[key], screenX(x + 1) - size * 0.2, screenY(y) + size * 0.2, size, app.colors);
     view.drawnRoadMarks.signs++;
   }
-}
-
-/**
- * The road marks drawn in the last frame (for the smoke test): how many one-way arrows, wide-road median pieces and
- * junction signs.
- *
- * @returns {{arrows: number, wide: number, signs: number}} the counts
- */
-export function drawnRoadMarks() {
-  return Object.assign({}, view.drawnRoadMarks || { arrows: 0, wide: 0, signs: 0 });
 }
 
 /**
@@ -1965,7 +1851,7 @@ function activityOf(business) {
 
 /**
  * A business's activity bar, under its block while an overlay is on: a thin track filled to its share busy, green from
- * ACTIVITY_GOOD_FROM and grey under it. Notes it for the smoke test (drawnActivity).
+ * ACTIVITY_GOOD_FROM and grey under it.
  *
  * @param {Business} business - the business
  * @param {{left: number, top: number, width: number, height: number}} block - its block on the screen
@@ -1993,14 +1879,13 @@ function drawActivityBar(business, block) {
   context.roundRect(block.left, top, Math.max(ACTIVITY_BAR_PIXELS, block.width * util), ACTIVITY_BAR_PIXELS, ACTIVITY_BAR_PIXELS / 2);
   context.fill();
   context.restore();
-  view.drawnActivity.push({ id: business.id, util });
 }
 
 /**
  * A building's status disc (status-view.js), centred on its block's top edge: a round disc in its main cause's colour
  * (red when it stops the building working, amber when it holds it back) with the cause's icon; and, for a business
- * selling out, a small green arrow at its top-right corner. Drawn over the night tint. Notes where it drew them, for the
- * smoke test (drawnStatus).
+ * selling out, a small green arrow at its top-right corner. Drawn over the night tint. Notes where it drew them
+ * (view.drawnStatus).
  *
  * @param {{building: object, block: object, causes: Array<{cause: string, severity: string}>}} entry - the building,
  *   its block on the screen and its causes
@@ -2537,25 +2422,6 @@ function drawClaims(range) {
 }
 
 /**
- * The claimed tiles on the map, by business id (for the smoke test).
- *
- * @returns {Object<string, number>} tiles by the claiming business's id
- */
-export function drawnClaims() {
-  const town = app.town;
-  const counts = {};
-  if (!town || !town.map.claims) {
-    return counts;
-  }
-  for (const id of town.map.claims) {
-    if (id !== null) {
-      counts[id] = (counts[id] || 0) + 1;
-    }
-  }
-  return counts;
-}
-
-/**
  * The selected node's connections on the map, each to another building's lot: for a business, where its staff and
  * customers live, its suppliers and owner; for a home, its residents' workplaces and shops, and its landlord; for a
  * household, its home, work and shops; for the outside world, who trades with it (a person has none: their dot is
@@ -2931,8 +2797,8 @@ function drawGridTints(range, grids, shownNumber, look) {
 /**
  * The Power or Water overlay's chips (overlays.js overlayGridChips), one per grid with buildings, at its top-left
  * corner (kept on the screen): a panel-coloured pill outlined in the grid's colour (red when it has no supply or has
- * been short long enough to warn), a small ring filled to its use, and its text. Notes them for the smoke test and for
- * clicks (drawnChips).
+ * been short long enough to warn), a small ring filled to its use, and its text. Notes them
+ * (view.drawnChips).
  *
  * @param {string} good - 'power' or 'water'
  * @returns {void}
@@ -3019,17 +2885,6 @@ function overlayKeyBox() {
   const box = key.getBoundingClientRect();
   const canvas = view.canvas.getBoundingClientRect();
   return { left: box.left - canvas.left, top: box.top - canvas.top, right: box.right - canvas.left, bottom: box.bottom - canvas.top };
-}
-
-/**
- * The Power or Water overlay's chips drawn in the last frame (for the smoke test and the console).
- *
- * @returns {Array<{key: string, text: string}>} each chip's grid key and text
- */
-export function drawnChips() {
-  return view.drawnChips.map(function (chip) {
-    return { key: chip.key, text: chip.text };
-  });
 }
 
 /**
@@ -3120,7 +2975,7 @@ function nextPylon(map, x, y, stepX, stepY) {
  * each building within its cover (from its nearest pylon). A grid's wires are lit while something supplies it, with a
  * pulse running along them; red and dashed while it can't meet the hour; dull grey with no supply, so what is
  * connected, and what isn't, shows on the map without an overlay. Then a small tower on each pylon (a dot when zoomed
- * out). Notes which were drawn (drawnPylons).
+ * out). Notes which were drawn (view.drawnPylons).
  *
  * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
  * @returns {void}
@@ -3247,7 +3102,7 @@ function noteDrops(map, x, y, nearest) {
 /**
  * Draws every visible pipe (the Water overlay and build mode; pipes are underground otherwise): a thick rounded line
  * from each pipe tile's centre to each pipe or road tile beside it (so where pipes join a road shows), over a pale
- * halo, with a dot on each pipe tile. Notes which were drawn (drawnPipes).
+ * halo, with a dot on each pipe tile. Notes which were drawn (view.drawnPipes).
  *
  * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
  * @returns {void}

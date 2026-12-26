@@ -3,7 +3,7 @@
 // no stock is negative and no service is held as stock; no number a card shows is NaN or undefined; and the same seed
 // gives the same town, whether run round by round or in chunks of reviews.
 //   node tests/invariants.js [rounds=200] [seed=5]
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 const ROUNDS = Number(process.argv[2]) || 200;
 const SEED = Number(process.argv[3]) || 5;
@@ -125,7 +125,7 @@ function startTown(label) {
   return town;
 }
 
-for (const townKey of ['tiny', 'riverside', 'millbrook', 'riverside+townWater']) {
+for (const townKey of ['riverside', 'millbrook', 'riverside+townWater']) {
   const town = startTown(townKey);
   const twin = startTown(townKey);
   const chunked = startTown(townKey);

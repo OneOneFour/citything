@@ -4,11 +4,11 @@
 
 // The config files, parsed: {economy, settings, needs, town, behaviour, buildings}, where buildings holds each
 // building file of config/buildings, {homes: {...}, businesses: {...}} by key, in the order economy.jsonc lists them.
-// In the page, build.js puts them in at build time; in Node, src/engine-node.js reads them (src/config-files.js) and
+// In the page, build-page.js puts them in at build time; in Node, tests/engine-node.js reads them (src/config-files.js) and
 // sets globalThis.TOWN_CONFIG before this module loads.
 export const CONFIG = globalThis.TOWN_CONFIG;
 if (!CONFIG) {
-  throw new Error('No config: in Node, import src/engine-node.js rather than src/engine/index.js');
+  throw new Error('No config: in Node, import tests/engine-node.js rather than src/engine/index.js');
 }
 export const ECONOMY = CONFIG.economy;
 export const SETTINGS = CONFIG.settings;

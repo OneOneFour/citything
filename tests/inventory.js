@@ -2,7 +2,7 @@
 // the list by quality), and the rule that a business changing quality throws away all its stock, output and input (a
 // cost of the upgrade), with no money moving.
 //   node tests/inventory.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

@@ -3,7 +3,7 @@
 // with each person at most one portion apart (round-robin); a unit bought for one person counts only for them; the
 // household's record names the person who went without; and each person draws their own attitudes.
 //   node tests/needs.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

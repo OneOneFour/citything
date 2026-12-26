@@ -4,7 +4,7 @@
 // the town wants" panel, with "no zoned land" when that is what stops it; and an exporter opens on the empty map when
 // exporting pays.
 //   node tests/entry.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 

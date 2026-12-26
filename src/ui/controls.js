@@ -1,8 +1,8 @@
 // controls.js: The top bar (play and pause, the speeds, the street clock's day and time, the town's key numbers), the
-// tabs, and the tool palette docked beside the map: find anything, the new game (the empty map first, then the test
+// tabs, and the tool palette docked beside the map: find anything, the new game (the empty map first, then the ready-made
 // towns; it asks first when a town is in progress, and its flyout also holds Download and Load from file, which
 // saving.js runs) and the debug tool. The debug
-// tool holds the frame rate, the economy's check-in counter, a big synthetic town to measure it on, actions on the
+// tool holds the frame rate, the economy's check-in counter, actions on the
 // selected business, opening a business, building homes, triggers for the world events, the outside market and "All
 // the numbers". Each tool opens a small panel (a flyout) next to the palette. The player's tools (build mode, zones,
 // the treasury, what the town wants) live in files of their own and are told when their flyout opens and closes (onFlyout); a flyout marked
@@ -32,7 +32,6 @@ const MOST_BUSINESSES = 15;
 const hooks = {
   onReset: null,
   inProgress: null,
-  onSynthetic: null,
   onBuilt: null,
   onAction: null,
   onView: null,
@@ -57,7 +56,6 @@ function element(selector) {
  * @param {object} options - what the controls call back
  * @param {function(): void} options.onReset - start over with the chosen town
  * @param {function(): boolean} options.inProgress - whether a town is in progress (a new game asks first)
- * @param {function(number): void} options.onSynthetic - start over with a synthetic town of about this many people
  * @param {function(object): void} options.onBuilt - a business opened or homes built (to select and pan to)
  * @param {function(): void} options.onAction - after any action (to refresh the news and buttons)
  * @param {function(string): void} options.onView - a tab was chosen
@@ -66,7 +64,6 @@ function element(selector) {
 export function initControls(options) {
   hooks.onReset = options.onReset;
   hooks.inProgress = options.inProgress;
-  hooks.onSynthetic = options.onSynthetic;
   hooks.onBuilt = options.onBuilt;
   hooks.onAction = options.onAction;
   hooks.onView = options.onView;
@@ -641,12 +638,8 @@ function initWorldEventsTool() {
   });
 }
 
-// starting towns kept in config/town.jsonc for the tests but not offered on the page
-const TOWNS_NOT_OFFERED = ['tiny'];
-
 /**
- * Sets up the new-game picker (every starting town in config/town.jsonc but the ones kept for the tests, the empty map
- * first) and "Start a new game", which asks first when a town is in progress (onReset's inProgress).
+ * Sets up the new-game picker (every starting town in config/town.jsonc, the empty map first) and "Start a new game", which asks first when a town is in progress (onReset's inProgress).
  *
  * @returns {void}
  */
@@ -654,9 +647,6 @@ function initNewGameTool() {
   const select = element('#town');
   let options = '';
   for (const [key, town] of Object.entries(STARTING_TOWNS.towns)) {
-    if (TOWNS_NOT_OFFERED.includes(key)) {
-      continue;
-    }
     let selected = '';
     if (key === STARTING_TOWNS.default) {
       selected = ' selected';
@@ -815,23 +805,12 @@ export function syncFind() {
 }
 
 /**
- * Sets up the debug tool: the actions on the selected business (force it closed, or bring in a worker), loading a
- * synthetic town of a chosen size (building a big one takes a few seconds, so the note says so first), and "All the
+ * Sets up the debug tool: the actions on the selected business (force it closed, or bring in a worker), and "All the
  * numbers", drawn the first time it is opened.
  *
  * @returns {void}
  */
 function initDebugTool() {
-  element('#a-synthetic').addEventListener('click', function () {
-    const size = Number(element('#synthetic-size').value);
-    const note = element('#synthetic-note');
-    note.textContent = `Building a town of about ${size.toLocaleString('en')} people…`;
-    // let the note show before the page is busy building
-    setTimeout(function () {
-      hooks.onSynthetic(size);
-      note.textContent = `Loaded a synthetic town of ${people(app.town).length.toLocaleString('en')} people. Start over from the New game tool to go back.`;
-    }, 50);
-  });
   for (const button of document.querySelectorAll('#fly-debug [data-debug]')) {
     button.addEventListener('click', function () {
       const selected = app.selected;

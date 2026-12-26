@@ -3,7 +3,7 @@
 // preference towards walking and a long walk towards driving; a household's free-flow minutes mix the walk and the
 // drive by that chance; and on the streets long legs are driven more often than short ones.
 //   node tests/modes.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

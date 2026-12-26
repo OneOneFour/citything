@@ -1,4 +1,4 @@
-// The speed measure: builds synthetic towns of about 1,000, 5,000 and 20,000 people (src/engine/synthetic-town.js),
+// The speed measure: builds synthetic towns of about 1,000, 5,000 and 20,000 people (tests/synthetic-town.js),
 // lets each settle for a few rounds, then times whole rounds and reports the average time a review takes (and how
 // long a round takes, and the slowest kind of review). Stage 1's gate: under 0.3 ms a review at 5,000 people, and no
 // more than 1.5 times as long at 20,000 as at 1,000.
@@ -8,8 +8,8 @@
 // real second spent running the town, on average and in the busiest second. Stage 2's gate: one street minute under
 // 80 ms at 5,000 people. It is a measuring tool, not a test of a healthy town.
 //   node --expose-gc tests/big-town.js [rounds=10] [sizes=1000,5000,20000]
-import * as C from '../src/engine-node.js';
-import { createSyntheticTown } from '../src/engine/synthetic-town.js';
+import * as C from './engine-node.js';
+import { createSyntheticTown } from './synthetic-town.js';
 
 const ROUNDS = Number(process.argv[2]) || 8;
 const SIZES = (process.argv[3] || '1000,5000,20000').split(',').map(Number);

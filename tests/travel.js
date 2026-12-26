@@ -3,7 +3,7 @@
 // unchanged; a place with no route is unreachable; and
 // the trip table's rows are written by the agent's own review and removed when it goes.
 //   node tests/travel.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

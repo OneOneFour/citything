@@ -2,7 +2,7 @@
 // set of wants (keyed by need) and every unit counted for the household as a whole. Kept, unchanged, only so
 // tests/needs.js can check that the per-person planner plans a single exactly as the merged one did.
 
-import { countsTowards, curveOf } from '../../src/engine-node.js';
+import { countsTowards, curveOf } from '../engine-node.js';
 
 /**
  * The must-meet want an option fills a slot of: the first must-meet want (in order) it counts towards.

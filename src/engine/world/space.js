@@ -5,9 +5,8 @@
 
 import { BUSINESS_TYPES, CIVIC_TYPES, HOME_TYPES } from '../core/config.js';
 import { businesses, cachedQuery, residences } from '../core/queries.js';
-import { addWireLayer, addZoneLayer, paintZone, takeUpWire, wholeLotInZone, wireLot, zoneCode } from './zones.js';
-import { addClaimLayer, claimAt, releaseClaim, releaseClaimTile } from './claims.js';
-import { clearRoadKind, roadKindAt, setJunctionControl } from './road-kinds.js';
+import { addWireLayer, addZoneLayer, paintZone, wholeLotInZone, wireLot, zoneCode } from './zones.js';
+import { addClaimLayer, claimAt, releaseClaim } from './claims.js';
 
 /**
  * The town's map, made by createMap() from the town's "map" in town.jsonc.
@@ -233,70 +232,6 @@ export function removeRoadProblem(town, x, y) {
     return 'the road out of town can\'t be removed';
   }
   return null;
-}
-
-/**
- * How many road tiles the map has (for their upkeep).
- *
- * @param {TownMap} map - the town's map
- * @returns {number} road tiles
- */
-export function countRoadTiles(map) {
-  let count = 0;
-  for (let index = 0; index < map.tiles.length; index++) {
-    if (map.tiles[index] === TILES.road) {
-      count++;
-    }
-  }
-  return count;
-}
-
-/**
- * Lays a road on a tile (see addRoadProblem) and has the road graph rebuilt around it. A wire left in the ground there is
- * taken up (zones.js), and a farm's or logging camp's claim on it released (claims.js).
- *
- * @param {Town} town - the simulation state
- * @param {number} x - the tile's column
- * @param {number} y - the tile's row
- * @returns {void}
- * @throws {Error} if a road can't go there
- */
-export function buildRoad(town, x, y) {
-  const problem = addRoadProblem(town, x, y);
-  if (problem) {
-    throw new Error(`No road at [${x}, ${y}]: ${problem}`);
-  }
-  town.map.tiles[y * town.map.width + x] = TILES.road;
-  if (takeUpWire(town.map, x, y)) {
-    layoutChanged(town.map);
-  }
-  // a road across a farm's fields takes the tile; the rest is re-spread at the farm's next review (claims.js)
-  releaseClaimTile(town.map, x, y);
-  roadsChanged(town.map, [{ x, y }]);
-}
-
-/**
- * Takes up the road on a tile, leaving land (its zone, if any, is still there), and has the road graph rebuilt around
- * it. A building whose lot no longer touches a road, or whose road no longer leads out of town, is cut off
- * (roadgraph.js isCutOff).
- *
- * @param {Town} town - the simulation state
- * @param {number} x - the tile's column
- * @param {number} y - the tile's row
- * @returns {void}
- * @throws {Error} if the tile can't be removed (see removeRoadProblem)
- */
-export function removeRoad(town, x, y) {
-  const problem = removeRoadProblem(town, x, y);
-  if (problem) {
-    throw new Error(`Can't remove the road at [${x}, ${y}]: ${problem}`);
-  }
-  town.map.tiles[y * town.map.width + x] = TILES.land;
-  // its road type (a wide road's other tile goes back to a street) and any junction control go with it (stage 5)
-  const hadKind = Boolean(roadKindAt(town.map, x, y));
-  clearRoadKind(town.map, x, y);
-  setJunctionControl(town.map, x, y, null);
-  roadsChanged(town.map, hadKind ? null : [{ x, y }]);
 }
 
 /**

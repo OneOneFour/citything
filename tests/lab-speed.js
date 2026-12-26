@@ -8,8 +8,7 @@ import { readConfig } from '../src/config-files.js';
 import { buildNetwork } from '../src/engine/traffic/network.js';
 import { gridSpec, parallelRoadsSpec } from './traffic-lab/builder-test.js';
 import { addTrip, createTraffic, step } from '../src/engine/traffic/sim.js';
-import { entryLaneOf, exitLaneOf } from '../src/engine/traffic/network.js';
-import { findRoute } from '../src/engine/traffic/routing.js';
+import { entryLaneOf, exitLaneOf, routeAcross } from './traffic-lab/network-tools.js';
 
 const CONFIG = readConfig().traffic;
 const SPEEDS = [{ name: '1×', steps: 24 }, { name: '2×', steps: 48 }, { name: '3×', steps: 72 }, { name: '5×', steps: 120 }];
@@ -135,7 +134,7 @@ function timeRouting(size) {
   for (let i = 0; i < 50; i++) {
     const from = entryLaneOf(network, terminals[i % terminals.length]);
     const to = exitLaneOf(network, terminals[(i * 7 + 3) % terminals.length]);
-    findRoute(network, from, 0, to, network.lanes.get(to).length);
+    routeAcross(network, from, to);
     count++;
   }
   console.log(`a route across the ${size}×${size} grid (${network.lanes.size} lanes), not cached: ${((performance.now() - started) / count).toFixed(1)} ms`);

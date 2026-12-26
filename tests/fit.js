@@ -6,7 +6,7 @@
 // 3g: a yard and claimed land) are checked against a brute force of their own: every yard spot, with the land a walk
 // from it reaches.
 //   node tests/fit.js
-import * as C from '../src/engine-node.js';
+import * as C from './engine-node.js';
 
 let failures = 0;
 let checks = 0;

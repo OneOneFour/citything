@@ -101,26 +101,6 @@ export function builtShare(progress) {
 }
 
 /**
- * The buildings showing as sites now (for the smoke test and the browser console).
- *
- * @returns {Array<{id: string, name: string, progress: number}>} the sites
- */
-export function constructionSites() {
-  const sites = [];
-  if (!app.town) {
-    return sites;
-  }
-  noteBuildings();
-  for (const building of buildings(app.town)) {
-    const progress = constructionProgress(building);
-    if (progress < 1) {
-      sites.push({ id: building.id, name: building.name, progress });
-    }
-  }
-  return sites;
-}
-
-/**
  * When the page saw a building go up, for its card: "Built today at 14:20", "Built yesterday at 09:00" or "Built on
  * day 3 at 14:20", and while its site still shows, until when; '' for a building standing from the start.
  *
