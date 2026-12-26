@@ -12,7 +12,7 @@ import {
 } from '../engine/index.js';
 import { app } from './state.js';
 import {
-  goodIcon, hourText, link, money, percentPrecise, perUnit, plural, priceText, qualityChip,
+  goodIcon, hourText, money, percentPrecise, perUnit, plural, priceText, qualityChip,
   shortNumber, unitsOf, whenText,
 } from './format.js';
 import { sparklineSvg } from './sparkline.js';

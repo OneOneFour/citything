@@ -24,6 +24,7 @@ import {
   causeText, gridKeyOf, gridName, gridReport, minuteOfDay, placePrice, plantPerHour, transformerCapacity, isRoadOut,
   claimRules,
   isTownOwned, publicUtilityDay, setTownPrice, setTownPriceMode, townPrice, townPriceMode,
+  CAUSES, lineLimit, scarcestInput,
   flowMinutes, flowsPerCheckIn, lastFlows, drivePreferenceOf, freeFlowMinutes, engineOf,
 } from '../engine/index.js';
 import { app } from './state.js';
@@ -38,14 +39,18 @@ import { bindTabs, tabbedCard } from './tabs.js';
 import { sparklineSvg } from './sparkline.js';
 import { builtText } from './construction.js';
 import { clockText, doingText, insidePlaceNow, placeName, positionOfPerson, stayText } from './street-view.js';
-import { causeList, causePlace, causesNow, householdCausesNow, otherCauses, statusPill } from './status-view.js';
+import {
+  CAUSE_ICONS, causeList, causePlace, causesNow, householdCausesNow, otherCauses, severityTone, statusPill,
+} from './status-view.js';
+import { recipeStrip } from './recipe-strip.js';
 import { showPlace } from './map.js';
 import {
   carOfPosition, loadWords, loadsOnTruck, minutesOnTheWay, streetMinutesOf, vehicleFacts,
 } from './traffic-view.js';
 import { describeWalker } from '../engine/traffic/view.js';
 import {
-  amountText, buildingGridLine, displayPerUnit, flowRate, hourlyRate, rateText, transformerUseLine, unitPriceText,
+  amountText, amountWords, buildingGridLine, displayPerUnit, flowRate, hourlyRate, rateText, shortAmount,
+  transformerUseLine, unitPriceText,
 } from './grid-report.js';
 
 // a worker is "new" for this many days after starting
@@ -694,8 +699,8 @@ function shortTile(found) {
 /**
  * A business's Overview, now first (stage 3f): its status pill (its main cause, or "Running well"); a strip of big
  * numbers (open or closed now and staff on shift, what each line sold in the last hour, staff as 1/1 (3 max),
- * a farm's or logging camp's land in tiles, profit a day, and power or water only when short); bars for each line's last
- * hours (stage 3h); its other causes; for the town's
+ * a farm's or logging camp's land in tiles, profit a day, and power or water only when short); each working line's recipe,
+ * what it made today and what holds it back (stage 5c); bars for each line's last hours (stage 3h); its other causes; for the town's
  * works its price lever; and its latest decisions. Who is inside now is on Workers + Visitors; yesterday's totals on
  * Finances.
  *
@@ -751,7 +756,8 @@ function businessOverview(business) {
     townOwned = townPriceControl(business);
   }
   const decisions = decisionList(business, 3) || '<p class="facts">None yet.</p>';
-  return statusPill(causes, business) + tiles(numbers, 'now') + bars + otherCauses(causes, business) + townOwned + '<h3>Latest decisions</h3>' + decisions + debugButtons(business);
+  const working = business.lines.map(workingLine).join('');
+  return statusPill(causes, business) + tiles(numbers, 'now') + working + bars + otherCauses(causes, business) + townOwned + '<h3>Latest decisions</h3>' + decisions + debugButtons(business);
 }
 
 /**
@@ -1078,6 +1084,87 @@ function recipeFlow(line) {
 }
 
 /**
+ * What a line has made so far today (a service: sold, since it is made to order).
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {number} units
+ */
+function doneToday(line) {
+  // a new day's first check-in hasn't reached this business yet: the day's tallies still hold yesterday's
+  if (checkInOfDay(app.town.round) === 0 && !reviewedThisCheckIn(line.business)) {
+    return 0;
+  }
+  // made (a meal or coffee line: sold) at the day's earlier check-ins, and since its last review
+  return ((line.dayTally && line.dayTally.made) || 0) + (line.made || 0);
+}
+
+/**
+ * The one thing holding a line back, in a few words with its icon (engine lineLimit); the whole sentence on hover.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML
+ */
+function lineLimitText(line) {
+  const found = lineLimit(app.town, line);
+  const product = productOf(line);
+  const numbers = found.numbers;
+  if (found.cause) {
+    let words = CAUSES[found.cause].label;
+    if (found.cause === 'inputsShort' && numbers.good) {
+      words = `short of ${GOODS[numbers.good].label.toLowerCase()}`;
+    } else if (found.cause === 'staffSlow') {
+      words = `staff at ${percentText(numbers.speed)} speed`;
+    } else if (found.cause === 'staffLimit') {
+      words = `${numbers.open} ${numbers.open === 1 ? 'job' : 'jobs'} not filled`;
+    } else if (found.cause === 'fewCustomers') {
+      words = `customers: ${percentText(numbers.util)} busy`;
+    }
+    return `<p class="held ${severityTone(found.severity)}" title="${causeText(found)}"><span aria-hidden="true">${CAUSE_ICONS[found.cause]}</span> Held back by: <b>${words}</b></p>`;
+  }
+  if (found.limit === 'sales') {
+    let expects = amountWords(product, numbers.expects);
+    if (isUtilityGood(product)) {
+      expects = shortAmount(product, numbers.expects);
+    }
+    return `<p class="held good"><span aria-hidden="true">✓</span> Makes what it sells: <b>about ${expects}</b> a day</p>`;
+  }
+  if (found.limit === 'building') {
+    return `<p class="held"><span aria-hidden="true">🏠</span> Held back by: <b>the building’s size</b>, ${amountWords(product, numbers.couldMake)} a day at most</p>`;
+  }
+  const staffWord = numbers.staff === 1 ? roleName(line) : plural(roleName(line));
+  return `<p class="held"><span aria-hidden="true">👷</span> Held back by: <b>its ${numbers.staff} ${staffWord}</b>, ${amountWords(product, numbers.couldMake)} a day at most</p>`;
+}
+
+/**
+ * A working line on the Overview (stage 5c): its recipe (inputs with amounts → workers → output), what it has made today
+ * of what it can make in a day, and the one thing holding it back.
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {string} the HTML
+ */
+function workingLine(line) {
+  const product = productOf(line);
+  const done = doneToday(line);
+  const couldMake = line.capDay || 0;
+  let shortOf = null;
+  if (line.inputShort) {
+    shortOf = scarcestInput(line);
+  }
+  let doneWord = 'made today';
+  if (!isStorable(product)) {
+    doneWord = 'made and sold today';
+  }
+  let width = 0;
+  if (couldMake > 0) {
+    width = Math.min(100, done / couldMake * 100);
+  }
+  return `<section class="wline"><h4>${line.profile.label}</h4>${recipeStrip(recipeOf(line), product, line.quality, shortOf)}
+    <div class="wmade"><b>${shortAmount(product, done)}</b> ${doneWord}<span class="muted"> of ${shortAmount(product, couldMake)} it can make in a day</span></div>
+    <div class="wbar" aria-hidden="true"><span style="width:${width}%"></span></div>
+    ${lineLimitText(line)}</section>`;
+}
+
+/**
  * The capacity bar for today: what the line has made so far today (a service: sold, made to order), what it can make
  * in a day and its output cap; underneath, the chain from its staff to what it can make in a day (staff at 100% ×
  * speed × time at work after commutes × input quality), and how it plans.
@@ -1091,16 +1178,10 @@ function capacityBar(line) {
   const product = productOf(line);
   const staff = staffOf(town, line);
   const outputCap = maxOutputOf(line);
-  // a new day's first check-in hasn't reached this business yet: the day's tallies still hold yesterday's
-  const newDayNotYetReviewed = checkInOfDay(town.round) === 0 && !reviewedThisCheckIn(line.business);
-  let done = 0;
+  const done = doneToday(line);
   let doneWord = 'sold so far today (made to order)';
   if (isStorable(product)) {
     doneWord = 'made so far today';
-  }
-  if (!newDayNotYetReviewed) {
-    // made (a meal or coffee line: sold) at the day's earlier check-ins, and since its last review
-    done = ((line.dayTally && line.dayTally.made) || 0) + (line.made || 0);
   }
   const couldMake = line.capDay || 0;
   /**

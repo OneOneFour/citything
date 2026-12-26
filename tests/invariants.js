@@ -2,11 +2,18 @@
 // money is conserved; goods change hands, are made and are held in whole units (input stock may hold part of a unit);
 // no stock is negative and no service is held as stock; no number a card shows is NaN or undefined; and the same seed
 // gives the same town, whether run round by round or in chunks of reviews.
-//   node tests/invariants.js [rounds=200] [seed=5]
+//   node tests/invariants.js [rounds=200] [seed=5] [town]      one town only (to run them side by side), or all three
 import * as C from './engine-node.js';
 
 const ROUNDS = Number(process.argv[2]) || 200;
 const SEED = Number(process.argv[3]) || 5;
+const TOWNS = ['riverside', 'millbrook', 'riverside+townWater'];
+const ONLY = process.argv[4];
+
+if (ONLY && !TOWNS.includes(ONLY)) {
+  console.log(`No town called ${ONLY}: choose from ${TOWNS.join(', ')}`);
+  process.exit(1);
+}
 
 let failures = 0;
 let checks = 0;
@@ -125,7 +132,7 @@ function startTown(label) {
   return town;
 }
 
-for (const townKey of ['riverside', 'millbrook', 'riverside+townWater']) {
+for (const townKey of ONLY ? [ONLY] : TOWNS) {
   const town = startTown(townKey);
   const twin = startTown(townKey);
   const chunked = startTown(townKey);

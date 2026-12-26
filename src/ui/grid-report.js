@@ -20,9 +20,9 @@
 
 import {
   DRAW_KINDS, NO_GRID, SETTINGS, buildingCountWords, flowHours, gridKeyOf, gridMap, gridName as engineGridName, gridReport,
-  shortHoursRunning, transformersOn, waterNetworkMap, whyDemand,
+  isUtilityGood, shortHoursRunning, transformersOn, waterNetworkMap, whyDemand,
 } from '../engine/index.js';
-import { hourText, link, priceText, shortNumber, staffCountText } from './format.js';
+import { hourText, link, priceText, shortNumber, staffCountText, unitsOf } from './format.js';
 
 /** How many grid colours the page has (--grid-1 … --grid-6); grid numbers beyond that reuse them in turn. */
 export const GRID_COLOR_COUNT = 6;
@@ -338,6 +338,36 @@ export function amountText(good, units) {
     return `${shortNumber(shown)} kWh`;
   }
   return `${Math.round(shown).toLocaleString('en-US')} L`;
+}
+
+/**
+ * An amount of a good a day in few characters: "84", "1.2", "142 kWh", "56k L".
+ *
+ * @param {string} good - the good
+ * @param {number} units - units
+ * @returns {string} the text
+ */
+export function shortAmount(good, units) {
+  if (!isUtilityGood(good)) {
+    return units >= 10 ? Math.round(units).toLocaleString('en-US') : shortNumber(units);
+  }
+  const shown = units * displayPerUnit(good);
+  const text = shown >= 10000 ? `${Math.round(shown / 1000)}k` : Math.round(shown).toLocaleString('en-US');
+  return `${text} ${good === 'power' ? 'kWh' : 'L'}`;
+}
+
+/**
+ * An amount of a good in words: "84 baskets", "142 kWh".
+ *
+ * @param {string} good - the good
+ * @param {number} units - units
+ * @returns {string} the text
+ */
+export function amountWords(good, units) {
+  if (isUtilityGood(good)) {
+    return amountText(good, units);
+  }
+  return unitsOf(units >= 10 ? Math.round(units) : units, good);
 }
 
 /**

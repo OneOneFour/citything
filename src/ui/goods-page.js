@@ -13,8 +13,10 @@ import {
   lastFlows, linesMaking, qualityRecipe, recipeQualities, worldQualities, RECIPES, SETTINGS,
 } from '../engine/index.js';
 import { app } from './state.js';
-import { goodBadge, priceText, qualityChip, quantity, shortNumber, unitsOf } from './format.js';
-import { amountText, displayPerUnit, unitPriceText } from './grid-report.js';
+import { priceText, qualityChip } from './format.js';
+import { showView } from './controls.js';
+import { amountWords, shortAmount, unitPriceText } from './grid-report.js';
+import { recipeStrip } from './recipe-strip.js';
 import { setHtml } from './panels.js';
 import { selectById } from './selection.js';
 
@@ -52,7 +54,8 @@ function element(selector) {
 }
 
 /**
- * Sets up the page: a click (or Enter) on a good chooses it, and again lets it go; names in the panel open cards.
+ * Sets up the page: a click (or Enter) on a good chooses it, and again lets it go; names in the panel open cards. An input
+ * in a working line's recipe, on a business's card, opens the page at that good.
  *
  * @returns {void}
  */
@@ -66,6 +69,13 @@ export function initGoodsPage() {
         event.preventDefault();
         choose(card.dataset.good);
       }
+    }
+  });
+  document.addEventListener('click', function (event) {
+    const input = event.target.closest('#card .recipe-line [data-good]');
+    if (input) {
+      page.chosen = input.dataset.good;
+      showView('goods');
     }
   });
 }
@@ -155,36 +165,6 @@ function placesOfGoods() {
 }
 
 // ----- The map ----------------------------------------------------------------------------------------------------------
-
-/**
- * An amount of a good a day in few characters: "84", "1.2", "142 kWh", "56k L".
- *
- * @param {string} good - the good
- * @param {number} units - units
- * @returns {string} the text
- */
-function shortAmount(good, units) {
-  if (!isUtilityGood(good)) {
-    return units >= 10 ? Math.round(units).toLocaleString('en-US') : shortNumber(units);
-  }
-  const shown = units * displayPerUnit(good);
-  const text = shown >= 10000 ? `${Math.round(shown / 1000)}k` : Math.round(shown).toLocaleString('en-US');
-  return `${text} ${good === 'power' ? 'kWh' : 'L'}`;
-}
-
-/**
- * An amount of a good in words: "84 baskets", "142 kWh".
- *
- * @param {string} good - the good
- * @param {number} units - units
- * @returns {string} the text
- */
-function amountWords(good, units) {
-  if (isUtilityGood(good)) {
-    return amountText(good, units);
-  }
-  return unitsOf(units >= 10 ? Math.round(units) : units, good);
-}
 
 /**
  * A line between two goods' cards (or a card and the households), curving across.
@@ -371,28 +351,6 @@ function priceOf(good, price) {
 }
 
 /**
- * One recipe as a line: what a batch takes (the good's icon and how many) → workers → what it makes.
- *
- * @param {string} recipeKey - the recipe
- * @param {string|null} quality - at which quality
- * @returns {string} the HTML
- */
-function recipeLine(recipeKey, quality) {
-  const recipe = qualityRecipe(recipeKey, quality);
-  const batch = recipe.batch;
-  const product = RECIPES[recipeKey].makes;
-  const boxes = [];
-  for (const good of Object.keys(batch.inputs)) {
-    const amounts = typeof batch.inputs[good] === 'object' ? Object.entries(batch.inputs[good]) : [[null, batch.inputs[good]]];
-    for (const [inputQuality, amount] of amounts) {
-      boxes.push(`<button class="rbox" data-good="${good}" title="${amountWords(good, amount)} of ${GOODS[good].label.toLowerCase()}">${goodBadge(good, inputQuality)}<b>${quantity(amount)}</b></button>`);
-    }
-  }
-  return `<li class="recipe-line">${boxes.join('')}${boxes.length ? '<span class="rarr">→</span>' : ''}<span class="rbox worker" title="${unitsOf(batch.labour, 'labour')}">👷<b>${quantity(batch.labour)}</b></span>` +
-    `<span class="rarr">→</span><span class="rout-line">${goodBadge(product, quality)}<b>${quantity(batch.output)}</b></span></li>`;
-}
-
-/**
  * Who makes a good in town now, and, with nobody making it, which kinds of business could and where they go.
  *
  * @param {object} place - the good's place
@@ -474,7 +432,7 @@ function goodPanel(place, day) {
   html += makersHtml(place) + pricesHtml(place);
   const recipes = Object.keys(RECIPES).filter(key => RECIPES[key].makes === place.good);
   if (recipes.length) {
-    const lines = recipes.flatMap(key => recipeQualities(key).map(quality => recipeLine(key, quality)));
+    const lines = recipes.flatMap(key => recipeQualities(key).map(quality => `<li>${recipeStrip(qualityRecipe(key, quality), RECIPES[key].makes, quality)}</li>`));
     html += `<h4>${recipes.length > 1 || lines.length > 1 ? 'Recipes' : 'Recipe'}: takes → workers → makes</h4><ul class="recipe-lines">${lines.join('')}</ul>`;
   }
   const into = place.feeds.map(other => `<button class="small" data-good="${other}">${GOODS[other].icon} ${GOODS[other].label}</button>`);

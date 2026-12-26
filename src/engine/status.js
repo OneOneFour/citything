@@ -41,7 +41,7 @@
 // Red ("block") causes stop a building working: closed, cut off, power, water, no staff, short of inputs. The rest are
 // amber ("warn"); selling out is "opportunity".
 
-import { GOODS, SETTINGS, isExporter, isUtilityGood, productOf } from './core/config.js';
+import { GOODS, SETTINGS, isExporter, isUtilityGood, maxOutputOf, productOf, recipeOf } from './core/config.js';
 import { isOwner, residentsOf, staffCount, staffOf } from './core/queries.js';
 import { checkInsInDays, checkInsPerDay } from './core/time.js';
 import { TOWN_FUND_ID, averagingCheckIns } from './core/ledger.js';
@@ -51,7 +51,7 @@ import {
 } from './economy/grid.js';
 import { connectionOf } from './economy/grid-now.js';
 import { moneyToDrawOn, overchargeText, overcharging } from './economy/business.js';
-import { scarcestInput } from './economy/production.js';
+import { expectedSales, scarcestInput } from './economy/production.js';
 import { clockMinute, loadsFor, minutesLate } from './economy/loads.js';
 import { lateToday } from './economy/travel.js';
 
@@ -575,6 +575,50 @@ function lineCauses(town, business, line, reviewedADay, found) {
 }
 
 // --- in words
+
+// the causes that say nothing about how much a line makes: money, prices, and signs of opportunity
+const NOT_A_LINE_LIMIT = ['losingMoney', 'overcharging', 'openedToday', 'sellingOut'];
+
+/**
+ * The one thing holding a production line back, for its recipe on the card (stage 5c): the first of the business's
+ * causes that is this line's own or the whole building's (cut off, power, water, deliveries of what it uses or makes).
+ * With none of those, what sets how much it makes: 'sales' (it could make more than it expects to sell), 'building'
+ * (its output cap) or 'staff' (what its staff can make in a day).
+ *
+ * @param {Town} town - the simulation state
+ * @param {ProductionLine} line - one of an open business's production lines
+ * @returns {{cause: string|null, severity: string|null, limit: string|null, numbers: object}} a cause of CAUSES with its
+ *   numbers, or a limit with {expects, couldMake, staff}, a day
+ */
+export function lineLimit(town, line) {
+  const business = line.business;
+  const staff = staffCount(town, line);
+  const own = [];
+  if (!staff) {
+    own.push(entry('noStaff', { jobs: line.wanted || 0, wage: line.wage }));
+  }
+  lineCauses(town, business, line, (business.days || 0) >= checkInsPerDay(), own);
+  const uses = Object.keys(recipeOf(line).inputs).concat(productOf(line));
+  for (const found of businessCauses(town, business)) {
+    const wholeBuilding = ['cutOff', 'powerShort', 'waterShort'].includes(found.cause);
+    if (wholeBuilding || (found.cause === 'heldUp' && uses.includes(found.numbers.good))) {
+      own.push(found);
+    }
+  }
+  const holding = inPriorityOrder(own).find(found => !NOT_A_LINE_LIMIT.includes(found.cause));
+  if (holding) {
+    return { cause: holding.cause, severity: holding.severity, limit: null, numbers: holding.numbers };
+  }
+  const numbers = { expects: expectedSales(line), couldMake: line.capDay || 0, staff };
+  let limit = 'staff';
+  const makesAllItCan = isExporter(line) && line.exportPays !== false;
+  if (!makesAllItCan && numbers.expects < numbers.couldMake) {
+    limit = 'sales';
+  } else if (numbers.couldMake >= maxOutputOf(line)) {
+    limit = 'building';
+  }
+  return { cause: null, severity: null, limit, numbers };
+}
 
 /**
  * A utility amount in the units people feel: power in kWh, water in litres (settings.jsonc display).

@@ -387,6 +387,44 @@ function checkInputShort() {
 }
 
 /**
+ * The one thing holding a line back (stage 5c, lineLimit): with nothing wrong, the lowest of what it expects to sell,
+ * what its staff can make and its output cap; a cause of its own or of its building comes before those; money and customers
+ * turned away are never it.
+ *
+ * @returns {void}
+ */
+function checkLineLimit() {
+  const town = riverside();
+  const shop = staffedBusiness(town, 'grocery');
+  const line = shop.lines[0];
+  const cap = C.maxOutputOf(line);
+  makeHealthy(town, shop);
+  line.days = 40;
+  line.exportEMA = 0;
+  line.askedEMA = 0;
+  line.servedEMA = 5;
+  line.capDay = 10;
+  check(C.lineLimit(town, line).limit === 'sales', 'a line that could make more than it sells is held by its sales');
+  line.askedEMA = cap * 3;
+  line.capDay = cap / 2;
+  check(C.lineLimit(town, line).limit === 'staff', 'one that sells all its staff can make is held by its staff');
+  line.capDay = cap;
+  check(C.lineLimit(town, line).limit === 'building', 'one making its output cap is held by the building');
+  shop.profitEMA = -50;
+  line.unmetEMA = cap;
+  check(C.lineLimit(town, line).cause === null, 'losing money and selling out are not what holds a line back');
+  line.speed = 0.6;
+  check(C.lineLimit(town, line).cause === 'staffSlow', 'slow staff come before the cap');
+  line.inputShort = true;
+  line.speed = 1;
+  check(C.lineLimit(town, line).cause === 'inputsShort', 'a line short of inputs is held by them');
+  for (const person of C.staffOf(town, line)) {
+    person.job = null;
+  }
+  check(C.lineLimit(town, line).cause === 'noStaff', 'a line with nobody employed is held by that first');
+}
+
+/**
  * Rule (the top bar, stage 3f): out of work is a rate, people out of work ÷ people of working age; the average wage is
  * over the people in work.
  *
@@ -462,10 +500,11 @@ checkTransformerCauses();
 checkSentences();
 checkNoSupplyNamesGrid();
 checkInputShort();
+checkLineLimit();
 checkPowerShortClears();
 
 if (failures) {
   console.log(`${failures} status checks failed`);
   process.exit(1);
 }
-console.log('OK: the top bar\'s out of work is out of work ÷ working-age people, and its wage the average of those in work; each cause fires from its own state and not otherwise, in priority order (water before no staff; selling out last and never the main cause); a café busy by day shows no "few customers" at night; homes, households and transformers have their own causes; every sentence names the town\'s figures, power in kWh and water in litres, and a grid with no supply by its number; a line short of inputs says so; power short clears as soon as the grid can serve the building again.');
+console.log('OK: the top bar\'s out of work is out of work ÷ working-age people, and its wage the average of those in work; each cause fires from its own state and not otherwise, in priority order (water before no staff; selling out last and never the main cause); a café busy by day shows no "few customers" at night; homes, households and transformers have their own causes; every sentence names the town\'s figures, power in kWh and water in litres, and a grid with no supply by its number; a line short of inputs says so; a line is held back by its own cause or its building\'s, else by its sales, staff or cap; power short clears as soon as the grid can serve the building again.');

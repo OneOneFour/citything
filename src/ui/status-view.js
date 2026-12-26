@@ -6,7 +6,7 @@
 // amber ones hold it back, and selling out is a green sign of opportunity.
 
 import {
-  CAUSES, buildings, causeText, causesOf, claimBox, gridReport, householdCauses, mainCause, transformers,
+  buildings, causeText, causesOf, claimBox, gridReport, householdCauses, mainCause, transformers,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { heldPlaceOf, vehicleCarrying } from './traffic-view.js';
