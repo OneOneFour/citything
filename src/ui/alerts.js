@@ -1,7 +1,7 @@
 // alerts.js: The standing alerts (stage 3), a count on the bar's Alerts button and a list in its panel: what needs the
 // player now, worked out
 // from the town as it is (the news log already has a one-off line for each when it happens):
-//   - the town fund below zero (nothing new can be built): opens the treasury;
+//   - the town fund below zero (nothing new can be built): opens the Budget page;
 //   - each building cut off from the road out (engine isCutOff): selects it on the map. The list is worked out again
 //     only when the roads or the buildings change (map.roadsVersion, and the town's list of buildings);
 //   - each private power plant or water works charging more than utilities.warnAboveCostShare × its cost (engine
@@ -20,7 +20,7 @@ import {
   ZONE_LABELS, buildings, isCutOff, overchargeText, overchargingLines, townFund, whatHoldsTownBack,
 } from '../engine/index.js';
 import { app } from './state.js';
-import { closeFlyout, openTool } from './controls.js';
+import { closeFlyout, openTool, showView } from './controls.js';
 import { money } from './format.js';
 import { setHtml } from './panels.js';
 import { selectNode } from './selection.js';
@@ -74,7 +74,7 @@ export function initAlerts() {
         selectNode(node, { pan: true });
       }
     } else if (kind === 'treasury') {
-      openTool('fly-treasury');
+      showView('budget');
     } else if (kind === 'zone') {
       openZoneTool(button.dataset.zone);
       if (button.dataset.place) {

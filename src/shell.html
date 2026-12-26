@@ -25,6 +25,7 @@
   --zone-residential:#1E9E50; --map-garden:#CFE3B4; --zone-commercial:#2F6FD6; --zone-industrial:#E09A12; --zone-agricultural:#8E5B2C;
   --grid-1:#7A55C8; --grid-2:#E08A1E; --grid-3:#C2477F; --grid-4:#16929F; --grid-5:#B89200; --grid-6:#2F6FD6;
   --map-pylon:#3E4A5E; --map-wire-on:#D99100; --map-wire-pulse:#FFE27A; --map-pipe:#1C7FA6;
+  --money-in:#2F6FD6; --money-out:#E08A1E;
   --shadow:0 10px 30px rgba(20,30,50,.18);
   --hand:"Patrick Hand","Comic Sans MS",cursive; --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
   box-sizing:border-box;
@@ -46,6 +47,7 @@
     --zone-residential:#4FD685; --map-garden:#3A5A2C; --zone-commercial:#6FA3FF; --zone-industrial:#FFC24A; --zone-agricultural:#D19A62;
     --grid-1:#B597FF; --grid-2:#FFB052; --grid-3:#F07AB0; --grid-4:#4FD1DD; --grid-5:#E8C53A; --grid-6:#6FA3FF;
     --map-pylon:#D4DCEA; --map-wire-on:#F5B62E; --map-wire-pulse:#FFF3B8; --map-pipe:#5CC8F0;
+    --money-in:#5088EC; --money-out:#C6762A;
     --shadow:0 10px 30px rgba(0,0,0,.5);
   }
 }
@@ -65,6 +67,7 @@
   --zone-residential:#4FD685; --map-garden:#3A5A2C; --zone-commercial:#6FA3FF; --zone-industrial:#FFC24A; --zone-agricultural:#D19A62;
   --grid-1:#B597FF; --grid-2:#FFB052; --grid-3:#F07AB0; --grid-4:#4FD1DD; --grid-5:#E8C53A; --grid-6:#6FA3FF;
   --map-pylon:#D4DCEA; --map-wire-on:#F5B62E; --map-wire-pulse:#FFF3B8; --map-pipe:#5CC8F0;
+  --money-in:#5088EC; --money-out:#C6762A;
   --shadow:0 10px 30px rgba(0,0,0,.5);
 }
 *,*::before,*::after{box-sizing:inherit}
@@ -176,7 +179,6 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .cp.crossed{background-image:repeating-linear-gradient(135deg,currentColor 0 1.2px,transparent 1.2px 5px),repeating-linear-gradient(45deg,currentColor 0 1.2px,transparent 1.2px 5px)}
 .cp.checks{background-image:conic-gradient(currentColor 25%,transparent 0 50%,currentColor 0 75%,transparent 0);background-size:7px 7px}
 /* the Power overlay's key (overlays.js, grid-report.js): a row per grid to choose, and the chosen grid's figures */
-#treasury-numbers .sw{display:inline-block;width:12px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-.05em;background:color-mix(in srgb,var(--sc) calc(var(--sa) * 100%),var(--map-building));border:1.5px solid var(--sc)}
 .overlay-key.power{max-height:calc(100% - 20px);overflow-y:auto}
 .overlay-key .grid-list button{display:flex;align-items:center;gap:6px;width:100%;font:inherit;text-align:left;color:var(--text);background:none;border:1px solid transparent;border-radius:6px;padding:1px 4px;margin:0 -4px}
 .overlay-key .grid-list button:hover{background:var(--paper)}
@@ -273,8 +275,7 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .noland p{margin:0;font-weight:700}
 .noland .zs{display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--zc);margin-right:5px;vertical-align:-1px}
 .noland button{font-size:.78rem;padding:1px 9px;margin-top:4px;border-color:var(--zc);color:var(--text)}
-/* the player's tools: projects (and their bill), the treasury */
-#fly-treasury{width:min(340px,calc(100vw - 16px))}
+/* the player's tools: projects and their bill */
 .flyout .note{font-size:.8rem;color:var(--muted);margin:4px 0 8px}
 .flyout .row button.small{font-size:.82rem;padding:3px 9px}
 .flyout .row button.small[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--sheet)}
@@ -313,7 +314,6 @@ table.bill td{border-bottom:1px dashed var(--line);font-size:.86rem;padding:3px 
 table.bill tr.tot td{font-weight:700;border-top:1.5px solid var(--text);border-bottom:0}
 table.bill tr.sub td{font-size:.8rem;color:var(--muted);padding-top:1px;padding-bottom:1px}
 table.bill tr.sub td:first-child{padding-left:1.2em}
-#treasury-numbers .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
 table.bill td.none{color:var(--muted)}
 .bill-list{list-style:none;margin:2px 0 6px;padding:0;font-size:.84rem}
 .bill-list li{padding:2px 0 2px 10px;border-left:3px solid var(--line);margin:3px 0}
@@ -321,9 +321,6 @@ table.bill td.none{color:var(--muted)}
 .bill-list li.warn{border-left-color:var(--warn)}
 .flyout h4{font:700 .9rem var(--body);color:var(--text);margin:10px 0 2px}
 .why-not{font-size:.85rem;border-left:3px solid var(--bad);padding-left:8px;margin:6px 0}
-.tax-control{display:flex;align-items:center;gap:6px;margin:4px 0 6px;font-size:.88rem}
-.tax-control input{width:6em;font:inherit;font-size:.95rem;padding:4px 6px;border:1.6px solid var(--ink);border-radius:8px;background:var(--sheet);color:var(--text);font-variant-numeric:tabular-nums}
-.tax-control button{padding:2px 10px}
 
 /* the floating inspector card */
 .card{position:fixed;z-index:20;left:0;top:0;width:min(400px,calc(100vw - 24px));max-height:80vh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
@@ -369,6 +366,55 @@ table.ledger.kept tr.kq.note td{white-space:normal;font-size:.76rem;color:var(--
 .page h2{font:400 1.8rem/1.1 var(--hand);color:var(--ink);margin:6px 0 4px}
 .page p{max-width:78ch}
 .twocol{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}
+
+/* the Budget page (budget-page.js) */
+.panel-box,.lever{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px 14px;min-width:0}
+.panel-box h3,.lever h3{margin:0 0 8px;font-size:1rem}
+.panel-box h4{font:700 .88rem var(--body);color:var(--text);margin:12px 0 2px}
+.row-title{margin:18px 0 8px;font:400 1.35rem/1.1 var(--hand);color:var(--ink)}
+.row-title small{font:.82rem var(--body);color:var(--muted)}
+.budget-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+.budget-hero{display:flex;flex-wrap:wrap;align-items:center;gap:6px 30px;margin:4px 0 0}
+.budget-hero>div{display:flex;flex-direction:column}
+.budget-hero b{font:400 2.7rem/1 var(--hand);color:var(--ink)}
+.budget-hero b.bad,.per-tile b.bad{color:var(--bad)} .budget-hero b.good,.per-tile b.good{color:var(--good)}
+.budget-hero span{font-size:.82rem;color:var(--muted)}
+.budget-hero p{flex:1 1 300px;margin:0;font-size:1.05rem;line-height:1.4}
+.flow-side+.flow-side{margin-top:12px}
+.flow-total{display:flex;justify-content:space-between;margin:0 0 4px;font-weight:700;border-bottom:1px solid var(--line)}
+.flow-bars{list-style:none;margin:0;padding:0}
+.flow-bars li{display:grid;grid-template-columns:minmax(110px,34%) 1fr 5em;align-items:center;gap:10px;font-size:.88rem;padding:3px 0}
+.flow-bars .fb i{display:block;height:16px;border-radius:0 4px 4px 0}
+.flow-bars i.in{background:var(--money-in)} .flow-bars i.out{background:var(--money-out)}
+.flow-bars .fv{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+.flow-bars .none{color:var(--muted)}
+.course{display:block;width:100%;height:auto}
+.course .gl{stroke:var(--line);stroke-width:1} .course .zero{stroke:var(--text);stroke-width:1.5}
+.course .now{stroke:var(--line);stroke-width:1}
+.course .behind,.course .ahead{fill:none;stroke:var(--money-in);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.course .ahead{stroke-dasharray:5 5}
+.course .dot{fill:var(--money-in);stroke:var(--panel);stroke-width:2}
+.course text{font:11px var(--body);fill:var(--muted)} .course .end{font-weight:700;fill:var(--text)} .course .out{font-weight:700;fill:var(--bad)}
+.chart-read{min-height:1.3em;margin:2px 0 0;font-size:.84rem;color:var(--text);text-align:center}
+.levers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.lever h3{font-size:.95rem;font-weight:700}
+.lever h3 b{float:right;font-weight:400;font-size:.86rem;color:var(--muted)} .lever h3 b b{float:none;font-weight:700;color:var(--text)}
+.lever.off{opacity:.75}
+.lever b.then{color:var(--ink)!important}
+.lever-slider{display:flex;align-items:center;gap:8px;margin:4px 0 8px}
+.lever-slider button{width:32px;height:32px;padding:0;flex:none}
+.lever-track{position:relative;flex:1;display:block}
+.lever-track input{width:100%;margin:0;height:24px;accent-color:var(--ink)}
+.lever-mark{position:absolute;top:-4px;width:2px;height:8px;margin-left:-1px;background:var(--good)}
+.lever-mark::before{content:"";position:absolute;left:-4px;top:-6px;border:5px solid transparent;border-top-color:var(--good);border-bottom:0}
+.lever-effect p{margin:3px 0;font-size:.9rem} .lever-effect .who{font-size:.82rem;color:var(--muted)} .lever-effect .who b{color:var(--text)}
+.lever-effect .small{font-size:.82rem;padding:3px 10px;border-color:var(--good);color:var(--text)}
+.per-tile{margin:8px 0 2px;font-size:.95rem} .per-tile b{font-size:1.05rem}
+table.projects td:first-child{color:var(--muted);white-space:nowrap;width:5em}
+.locked{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.locked li{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px dashed var(--line);border-radius:10px;color:var(--muted);font-size:.88rem}
+.locked .lk{margin-left:auto}
+@media (max-width:860px){ .budget-row,.levers,.locked{grid-template-columns:minmax(0,1fr)} }
 
 *,*::before,*::after{box-sizing:inherit}
 body{margin:0;background:var(--paper);color:var(--text);font:16px/1.5 var(--body)}
@@ -634,6 +680,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     <section class="flyout" id="fly-menu" aria-label="Menu" hidden>
       <nav class="menu">
         <button data-view="map" aria-current="page"><span aria-hidden="true">🗺️</span>Map</button>
+        <button data-view="budget"><span aria-hidden="true">🏛️</span>Budget</button>
         <button data-view="graph"><span aria-hidden="true">🕸️</span>Economy graph</button>
         <button data-view="lab"><span aria-hidden="true">🚦</span>Traffic</button>
         <button data-view="recipes"><span aria-hidden="true">📖</span>Recipe book</button>
@@ -644,10 +691,6 @@ ul.workers span{color:var(--muted);font-size:.8rem}
         <button data-open-tool="fly-new-game"><span aria-hidden="true">💾</span>New game and save</button>
         <button data-open-tool="fly-debug"><span aria-hidden="true">🐞</span>Debug</button>
       </nav>
-    </section>
-    <section class="flyout" id="fly-treasury" aria-label="Treasury" hidden>
-      <h3>Treasury</h3>
-      <div id="treasury-body"></div>
     </section>
     <section class="flyout" id="fly-wants" aria-label="What the town wants" hidden>
       <h3>What the town wants</h3>
@@ -743,6 +786,11 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     <p id="notice" class="notice" role="status" hidden><span></span><button aria-label="Close">×</button></p>
   </div>
 
+  <section id="view-budget" class="page" aria-label="Budget" hidden><button class="page-close" data-view="map" aria-label="Close, back to the map">×</button><div class="page-inner">
+    <h2>Budget</h2>
+    <div id="budget-body"></div>
+  </div></section>
+
   <section id="view-lab" class="page lab-page" aria-label="Traffic" hidden></section>
 
   <section id="view-recipes" class="page" aria-label="Recipe book" hidden><button class="page-close" data-view="map" aria-label="Close, back to the map">×</button><div class="page-inner">
@@ -780,7 +828,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     <div class="stat" id="s-people-box"><b id="s-people">0</b><span>people</span></div>
     <button class="stat" id="s-unemp-box" data-chip="outOfWork" title="People without a job, of everyone of working age"><b id="s-unemp">0%</b><span>out of work</span></button>
     <button class="stat" id="s-happy-box" data-chip="happiness" title="Everyone’s average happiness, out of 100. Shows it home by home"><b id="s-happy">0</b><span>happiness</span></button>
-    <button class="stat tool" id="s-fund-box" aria-expanded="false" aria-controls="fly-treasury" title="The town’s own money"><b id="s-fund">$0</b><span>town fund</span></button>
+    <button class="stat" id="s-fund-box" data-view="budget" aria-pressed="false" title="The town’s own money. Opens the budget"><b id="s-fund">$0</b><span>town fund</span></button>
     <button class="stat" id="s-power" data-chip="power" title="Power in use now, of what can be supplied. Shows the grids"><b id="s-power-text">0 kW</b><span>⚡ power</span></button>
     <button class="stat" id="s-water" data-chip="water" title="Water in use now, of what can be supplied. Shows the networks"><b id="s-water-text">0 L/h</b><span>💧 water</span></button>
     <div class="stat alarm" id="s-check-box" hidden><b id="s-check">error</b><span>Money check failed</span></div>

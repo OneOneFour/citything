@@ -2,6 +2,7 @@
 // the price trends (stage 3b).
 
 import { sum } from '../core/util.js';
+import { TOWN_FUND_ID } from '../core/ledger.js';
 import { GOODS, QUALITY_KEYS, WORLD, productOf } from '../core/config.js';
 import { households, householdsOutOfWork, outOfWorkCount, people, sellers, townMoney } from '../core/queries.js';
 import { exportPrice, importPrice } from './market.js';
@@ -164,6 +165,7 @@ export function recordHistory(town, moneyBefore) {
     exports,
     receipts,
     wb: totalWellbeing / Math.max(1, allHouseholds.length),
+    fund: town.byId[TOWN_FUND_ID].cash,
   });
   if (town.history.length > 1000) {
     town.history.shift();

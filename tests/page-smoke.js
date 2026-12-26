@@ -991,17 +991,47 @@ async function checkConstructionSite(client) {
   return JSON.parse(read.result.value);
 }
 
-// The treasury: opened from the top bar's "Town fund", it shows the fund, road upkeep and the tax rate as a percent.
-async function checkTreasury(client) {
+// The Budget page (stage 5c): opened from the bar's "town fund", it is a full page over the map with the bar under it. It
+// shows the fund, the net a day as the engine works it out, and why; moving the tax slider shows what it would do (the tax,
+// the fund's net and its course) with nothing set; letting go sets it; "Balance the budget" brings the net to 0 or a little
+// over; the levers of stage 8 show locked; and the bar's button closes it again.
+async function checkBudget(client) {
   const read = await client.send('Runtime.evaluate', {
     expression: `(async () => {
+      const page = window.tinyTown;
+      const town = page.app.town;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const text = selector => document.querySelector(selector).textContent;
+      const wasPlaying = page.app.playing;
+      if (wasPlaying) document.querySelector('#play').click();
       document.querySelector('#s-fund-box').click();
-      await new Promise(resolve => setTimeout(resolve, 400));
-      const flyout = document.querySelector('#fly-treasury');
-      const text = flyout.textContent;
-      const result = { open: !flyout.hidden, rate: document.querySelector('#tax-rate').value,
-                       upkeep: text.includes('road upkeep a day'), bad: /undefined|NaN/.test(text) };
-      window.tinyTown.closeFlyout();
+      await wait(400);
+      const view = document.querySelector('#view-budget');
+      const box = view.getBoundingClientRect();
+      const result = { open: !view.hidden, full: box.width === window.innerWidth && Math.abs(box.bottom - document.querySelector('#bar').getBoundingClientRect().top) < 1,
+                       rate: document.querySelector('#lever-tax').value, net: page.budgetNow(town).net,
+                       head: text('#budget-head'), out: text('#budget-flows'), locked: document.querySelectorAll('.locked li').length };
+      const slider = document.querySelector('#lever-tax');
+      const courseBefore = document.querySelector('#budget-course .ahead').getAttribute('d');
+      slider.value = '0.4';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      result.preview = text('#lever-effect-tax');
+      result.previewRate = town.treasury.taxRatePerDay;
+      result.courseMoved = document.querySelector('#budget-course .ahead').getAttribute('d') !== courseBefore;
+      slider.dispatchEvent(new Event('change', { bubbles: true }));
+      result.setRate = town.treasury.taxRatePerDay;
+      page.setTaxRate(town, 0);
+      await wait(400);
+      const balance = document.querySelector('[data-balance="tax"]');
+      if (balance) balance.click();
+      result.balanced = page.budgetNow(town).net;
+      result.taxed = page.budgetNow(town).tax.base.value;
+      page.setTaxRate(town, page.settings.treasury.taxRatePerDay);
+      result.bad = /undefined|NaN/.test(text('#budget-body'));
+      document.querySelector('#s-fund-box').click();
+      await wait(200);
+      result.closed = view.hidden && page.app.view === 'map';
+      if (wasPlaying) document.querySelector('#play').click();
       return JSON.stringify(result);
     })()`,
     awaitPromise: true,
@@ -1560,7 +1590,7 @@ async function checkTownWater(client) {
   if (!drafted.built || drafted.built.length !== 1) {
     return { spot, drafted };
   }
-  // 3. its card, and the treasury's price lever
+  // 3. its card, and the Budget page's price lever
   const lever = await evaluate(`(async () => {
     const page = window.tinyTown;
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -1590,33 +1620,32 @@ async function checkTownWater(client) {
     page.selectNode(null);
     document.querySelector('#s-fund-box').click();
     await wait(400);
-    const control = document.querySelector('#town-water-control');
-    const input = document.querySelector('#water-price');
+    const control = document.querySelector('#lever-controls-water');
+    const slider = document.querySelector('#lever-water');
     const modeBefore = (town.treasury.townPriceModes || {}).water || 'market';
-    const setBoxHidden = document.querySelector('#water-price-set').hidden;
-    const treasuryText = document.querySelector('#treasury-numbers').textContent;
-    const utilityLine = treasuryText.includes(works.name + ': takings');
-    document.querySelector('#town-water-control [data-water-mode="set"]').click();
+    const setBoxHidden = document.querySelector('#lever-slider-water').hidden;
+    const utilityLine = /It takes .* and costs/.test(document.querySelector('#lever-effect-water').textContent);
+    document.querySelector('#lever-controls-water [data-price-mode="set"]').click();
     await wait(200);
     const modeAfter = (town.treasury.townPriceModes || {}).water;
-    const setBoxShown = !document.querySelector('#water-price-set').hidden;
+    const setBoxShown = !document.querySelector('#lever-slider-water').hidden;
     const start = town.treasury.townPrices.water;
-    const shown = input.value;
-    document.querySelector('#water-price-up').click();
+    const shown = Number(slider.value).toFixed(2);
+    document.querySelector('[data-lever-step="1"][data-lever="water"]').click();
     await wait(100);
     const raised = town.treasury.townPrices.water;
     const lineAfterRaise = works.lines[0].price;
-    input.value = '5';
-    input.dispatchEvent(new Event('change'));
+    slider.value = '2.5';
+    slider.dispatchEvent(new Event('change', { bubbles: true }));
     await wait(100);
     const typed = town.treasury.townPrices.water;
     const lineAfterTyped = works.lines[0].price;
-    const text = document.querySelector('#fly-treasury').textContent;
+    const text = document.querySelector('#budget-body').textContent;
     return JSON.stringify({ card, shownControl: !control.hidden, start, shown, raised, lineAfterRaise, typed, lineAfterTyped,
                             modeBefore, modeAfter, setBoxHidden, setBoxShown, utilityLine,
-                            says: text.includes('Town water price') && text.includes('Follow the market'), bad: /undefined|NaN/.test(text) });
+                            says: text.includes('The town’s water price') && text.includes('Follow the market'), bad: /undefined|NaN/.test(text) });
   })()`);
-  await saveShotBothThemes(client, 'town-water-treasury');
+  await saveShotBothThemes(client, 'town-water-budget');
   await client.send('Runtime.evaluate', { expression: `(async () => {
     const page = window.tinyTown;
     page.app.inspectorTabs.business = 'overview';
@@ -1626,7 +1655,7 @@ async function checkTownWater(client) {
   })()`, awaitPromise: true });
   await saveShotBothThemes(client, 'town-water-card');
   await client.send('Runtime.evaluate', { expression: 'window.tinyTown.selectNode(null)' });
-  await evaluate(`(() => { window.tinyTown.closeFlyout(); return 'null'; })()`);
+  await evaluate(`(() => { window.tinyTown.showView('map'); return 'null'; })()`);
   return { spot, drafted, lever };
 }
 
@@ -2798,13 +2827,13 @@ async function checkEmptyTown(client) {
     demolishing = await checkDemolishAndDezone(client);
     console.log('demolish and dezone:', JSON.stringify(demolishing));
   }
-  const treasury = await checkTreasury(client);
-  console.log('treasury:', treasury);
+  const budget = await checkBudget(client);
+  console.log('budget:', budget);
   const site = await checkConstructionSite(client);
   console.log('building site:', site);
   const gamePage = await checkGamePage(client);
   console.log('the game’s own page:', JSON.stringify(gamePage));
-  return { empty, building, zoning, growth, noRoad, ghost, transformer, townWater, pylons, pipes, demolishing, treasury, site, gamePage };
+  return { empty, building, zoning, growth, noRoad, ghost, transformer, townWater, pylons, pipes, demolishing, budget, site, gamePage };
 }
 
 // The two halves share nothing, so each has a browser of its own and they run at the same time.
@@ -2818,7 +2847,7 @@ try {
     riversideBadges, claims, overlays, power, wants, cutOff, moving, files, reload, roadTools, speeds,
   } = riverside;
   const {
-    empty, building, zoning, growth, noRoad, ghost, transformer, townWater, pylons, pipes, demolishing, treasury, site, gamePage,
+    empty, building, zoning, growth, noRoad, ghost, transformer, townWater, pylons, pipes, demolishing, budget, site, gamePage,
   } = emptyTown;
   for (const browser of browsers) browser.client.close();
   const badTabs = tabs.filter(tab => tab.bad);
@@ -3113,13 +3142,13 @@ try {
     process.exitCode = 1;
   } else if (townWater.lever.modeBefore !== 'market' || !townWater.lever.setBoxHidden || !townWater.lever.utilityLine
     || townWater.lever.modeAfter !== 'set' || !townWater.lever.setBoxShown) {
-    console.log('The treasury did not start the town water in Follow the market with no price box and a line of its own in the money, or Set price did not show the box: ' + JSON.stringify(townWater.lever));
+    console.log('The Budget page did not start the town water in Follow the market with no slider and its own line in the money, or Set price did not show the slider: ' + JSON.stringify(townWater.lever));
     process.exitCode = 1;
   } else if (!townWater.lever.shownControl || !townWater.lever.says || townWater.lever.bad
     || townWater.lever.shown !== townWater.lever.start.toFixed(2)
-    || Math.abs(townWater.lever.raised - (townWater.lever.start + 0.1)) > 0.006 || townWater.lever.lineAfterRaise !== townWater.lever.raised
-    || townWater.lever.typed !== 5 || townWater.lever.lineAfterTyped !== 5) {
-    console.log('The treasury’s town water price control did not show the price, or its + button or a typed price did not change the works’ price.');
+    || Math.abs(townWater.lever.raised - (townWater.lever.start + 0.05)) > 0.006 || townWater.lever.lineAfterRaise !== townWater.lever.raised
+    || townWater.lever.typed !== 2.5 || townWater.lever.lineAfterTyped !== 2.5) {
+    console.log('The Budget page’s town water price did not show the price, or its + button or its slider did not change the works’ price.');
     process.exitCode = 1;
   } else if (!pylons.spot || pylons.spot.error) {
     console.log('No clear 4-tile line of land away from the village was found on the screen for the pylon check.');
@@ -3178,14 +3207,19 @@ try {
   } else if (riversideBadges.cards.some(card => !card.says || card.bad)) {
     console.log('On Riverside, a struggling business’s or out-of-work home’s card did not show its cause, or showed "undefined" or "NaN".');
     process.exitCode = 1;
-  } else if (!treasury.open || treasury.bad || !treasury.upkeep || treasury.rate !== '0.1') {
-    console.log('The treasury panel did not open from the top bar with the fund, road upkeep and a 0.1% tax rate.');
+  } else if (!budget.open || !budget.full || budget.bad || budget.rate !== '0.1' || !budget.head.includes('in the town fund')
+    || !/The fund is (rising|falling)/.test(budget.head) || !/Roads/.test(budget.out) || budget.locked < 4 || !budget.closed) {
+    console.log('The Budget page did not open over the map from the bar with the fund, why it moves, its roads, a 0.1% tax and the locked levers, or did not close: ' + JSON.stringify(budget));
+    process.exitCode = 1;
+  } else if (!/→/.test(budget.preview) || budget.previewRate !== 0.001 || !budget.courseMoved || Math.abs(budget.setRate - 0.004) > 1e-9
+    || !(budget.taxed > 0) || budget.balanced < -0.01 || budget.balanced > budget.taxed * 0.0001 + 0.01) {
+    console.log('Moving the tax slider did not preview its effect before setting it, or Balance the budget did not balance it: ' + JSON.stringify(budget));
     process.exitCode = 1;
   } else if (site.before !== 0 || !site.sites || !/^🚧 Built today at \d\d:\d\d/.test(site.built)) {
     console.log('On the empty town at 3×, no building site showed within 75 seconds of zoning, or its card did not say when it was built.');
     process.exitCode = 1;
   } else {
-    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round", "check-in" or "wellbeing" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Traffic tab drew the town’s ${labView.page.lanes} lanes with no lab controls, a stopped vehicle clicked said “${labView.vehicle.why}”, junction ${labView.junction.id} listed ${labView.junction.moves} movements and the town’s clock ran on under it, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their status pill and show ${whyAndTrends.why.map(entry => entry.bigNumbers).join('/')} big numbers and no "yesterday", their "last hour" changed within a street hour and the bars read “${whyAndTrends.barsTitle}”, after ${whyAndTrends.days} days every price row has a trend, ${finances.cards.length} Finances tabs start with money left, profit a day and profit yesterday (no reserve on top, at most ${FINANCES_GREY_MOST} grey paragraphs a one-line business), a business losing money says “${finances.why[0]}”, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; the Traffic overlay drew ${roadTools.overlay.lastHour.lanes} lanes with its key in km/h (last hour, then yesterday), a truck clicked opened its card and a car its driver’s, the Road type tool billed three one-way tiles $${Math.round(roadTools.roadType.total)} and the Junction tool lights $${Math.round(roadTools.control.total)} (upkeep $${roadTools.control.upkeep[0]} → $${roadTools.control.upkeep[1]} a day), built and signed on the map; in a project a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in a project and ran while it was set aside and after; with no tool a drag panned the map ${Math.round(moving.panned)} px and a click opened a card, the wheel zoomed ×${moving.zoomedBy.toFixed(2)} with the road tool, and Escape dropped the tool and closed the empty project; the commercial zone tool zoned ${zoning.zoned.zones.length} tiles at once with the town running, and low density went over them and off again; one Demolish drag drafted “${demolishing.group}”, a house clicked billed its buy-back of $${demolishing.house.buyBack}, taking a zone off an empty tile was free and at once, and billed $${demolishing.dezoneHouse.buyBack} under a house; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up by ${growth.when}; a settler’s home showed the "power short" disc before the town had power (${transformer.before.homes} homes short) and an alert said “${transformer.before.alert}”, a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after a grid had power in its last hour; a town water works drafted beside the river billed $8,000, was built for the town as a public utility following the market (its Finances a town utility's takings and costs, nothing red), the treasury gave it a line of its own and Set price showed the price box, and the lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and ${power.hovered.chips.length} grid chips, and hovering over grid ${power.spot.grid + 1} showed its dial (“${power.hovered.chips[0] ? power.hovered.chips[0].text : ''}”, using ${power.hovered.using.join(' of ')} kW, as gridReport says), and the Water overlay its dial in litres an hour; a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; two road stubs were ${pipes.spot.after - pipes.spot.before} more water networks until 3 pipes drafted with the mouse ($${Math.round(pipes.built.fall)}) joined them, drawn in a project and on the Water overlay; before any water works an alert said “${transformer.before.water.alert}” and its Show me opened the Water overlay; the Power overlay’s dial read the last hour (${power.hovered.using ? power.hovered.using.join(' of ') : ''} kW), with its 24-hour chart (${power.hovered.chart} hours) and offer stack (${power.hovered.stack ? power.hovered.stack.blocks : 0} blocks); on Riverside ${riversideBadges.discs} status discs were drawn, ${claims.claimers} farms and logging camps drew their land, a click on ${claims.name}’s field opened its card (“${claims.card.landTile}”) and a road across it billed “${claims.bill.cuts[0]}”, and ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore the causes the engine’s figures say' : ' (none qualified)'}; the treasury shows a ${treasury.rate}% tax rate; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”); and the game’s own page opens, runs and has none of the test’s hooks.`);
+    console.log(`OK: no errors, ${walking.walkersFirst} walkers drawn at ${walking.time} and ${walking.moved} moved at 1×, a building’s card opens, ${tabs.length} card tabs render without undefined or NaN, ${stops.name}’s card lists ${stops.rows.length} stops, the day goes up at midnight (${days.shownBefore} → ${days.shownAfter}), no "round", "check-in" or "wellbeing" on the page, no removed screen, the graph and ${views.recipeCards} recipe cards draw, the Traffic tab drew the town’s ${labView.page.lanes} lanes with no lab controls, a stopped vehicle clicked said “${labView.vehicle.why}”, junction ${labView.junction.id} listed ${labView.junction.moves} movements and the town’s clock ran on under it, the graph's ${graphView.framed.nodes} nodes settle at least ${Math.floor(graphView.framed.smallestGap)} apart, the wheel zooms it (${graphView.framed.scale.toFixed(2)} → ${graphView.zoomed.scale.toFixed(2)}), Fit frames it again and a click on ${graphView.target.name} opens its card, the Town tab shows ${views.town.priceRows} prices and ${views.town.news} news items, ${whyAndTrends.why.length} business cards start with their status pill and show ${whyAndTrends.why.map(entry => entry.bigNumbers).join('/')} big numbers and no "yesterday", their "last hour" changed within a street hour and the bars read “${whyAndTrends.barsTitle}”, after ${whyAndTrends.days} days every price row has a trend, ${finances.cards.length} Finances tabs start with money left, profit a day and profit yesterday (no reserve on top, at most ${FINANCES_GREY_MOST} grey paragraphs a one-line business), a business losing money says “${finances.why[0]}”, ${staffText.cards.length} business cards show the same staff text on the Overview and the Workers tab (“${staffText.sample}”), the debug tool has its tools, and the speeds are ${speeds.labels.join(' ')}; the page opened on the empty map; ${overlays.length} overlays drew their keys; the town wants ${wants.rows} things; ${cutOff.target.name} showed in the alerts once cut off; ${files.name} (${Math.round(files.length / 1024)} kB) loads, a wrong format is refused and the town kept; a reload continued the town at ${reload.after.day} with ${reload.after.households} households; the Traffic overlay drew ${roadTools.overlay.lastHour.lanes} lanes with its key in km/h (last hour, then yesterday), a truck clicked opened its card and a car its driver’s, the Road type tool billed three one-way tiles $${Math.round(roadTools.roadType.total)} and the Junction tool lights $${Math.round(roadTools.control.total)} (upkeep $${roadTools.control.upkeep[0]} → $${roadTools.control.upkeep[1]} a day), built and signed on the map; in a project a 3-tile road drafted with the mouse billed $300, undo and redo worked, Build laid it and took $300 from the fund, the clock stood still in a project and ran while it was set aside and after; with no tool a drag panned the map ${Math.round(moving.panned)} px and a click opened a card, the wheel zoomed ×${moving.zoomedBy.toFixed(2)} with the road tool, and Escape dropped the tool and closed the empty project; the commercial zone tool zoned ${zoning.zoned.zones.length} tiles at once with the town running, and low density went over them and off again; one Demolish drag drafted “${demolishing.group}”, a house clicked billed its buy-back of $${demolishing.house.buyBack}, taking a zone off an empty tile was free and at once, and billed $${demolishing.dezoneHouse.buyBack} under a house; 12 tiles zoned far from a road were flagged (${noRoad.after.shown ? 'fewer' : 'none'} once a road reached them); while zoning, a 10×2 commercial strip ${ghost.wide} and a 10×1 strip is ${ghost.thin}, and Show me outlined its place; with farmland and homes zoned, ${growth.first} went up by ${growth.when}; a settler’s home showed the "power short" disc before the town had power (${transformer.before.homes} homes short) and an alert said “${transformer.before.alert}”, a transformer drafted with the mouse billed $500, was built, drawn and its card opened, and the day after a grid had power in its last hour; a town water works drafted beside the river billed $8,000, was built for the town as a public utility following the market (its Finances a town utility's takings and costs, nothing red), the Budget page showed what it takes and costs and Set price showed its slider, and the lever took its price from ${priceDollars(townWater.lever.start)} to ${priceDollars(townWater.lever.raised)} (+) and to $5 (typed); the Power overlay drew its key and ${power.hovered.chips.length} grid chips, and hovering over grid ${power.spot.grid + 1} showed its dial (“${power.hovered.chips[0] ? power.hovered.chips[0].text : ''}”, using ${power.hovered.using.join(' of ')} kW, as gridReport says), and the Water overlay its dial in litres an hour; a 4-pylon line apart from the village billed $160, took the grids from ${pylons.drafted.gridsBefore} to ${pylons.drafted.gridsAfter} on the bill, was built and drawn; two road stubs were ${pipes.spot.after - pipes.spot.before} more water networks until 3 pipes drafted with the mouse ($${Math.round(pipes.built.fall)}) joined them, drawn in a project and on the Water overlay; before any water works an alert said “${transformer.before.water.alert}” and its Show me opened the Water overlay; the Power overlay’s dial read the last hour (${power.hovered.using ? power.hovered.using.join(' of ') : ''} kW), with its 24-hour chart (${power.hovered.chart} hours) and offer stack (${power.hovered.stack ? power.hovered.stack.blocks : 0} blocks); on Riverside ${riversideBadges.discs} status discs were drawn, ${claims.claimers} farms and logging camps drew their land, a click on ${claims.name}’s field opened its card (“${claims.card.landTile}”) and a road across it billed “${claims.bill.cuts[0]}”, and ${riversideBadges.struggle} struggling businesses and ${riversideBadges.work} out-of-work homes in view${riversideBadges.struggle + riversideBadges.work ? ' wore the causes the engine’s figures say' : ' (none qualified)'}; the Budget page opened over the map with a ${budget.rate}% tax rate, previewed a new one and balanced the budget; at 3× on a fresh empty town ${site.first} showed as a building site ${site.seconds} s after zoning (“${site.built}”); and the game’s own page opens, runs and has none of the test’s hooks.`);
   }
 } finally {
   await Promise.all(browsers.map(browser => browser.stop()));

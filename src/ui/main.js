@@ -28,7 +28,7 @@ import {
 import { initRecipeBook, renderChart, renderLog, renderRecipes, renderTownPrices } from './panels.js';
 import { isSelectable } from './relations.js';
 import { initBuildMode, renderHint, resetBuildMode } from './build-mode.js';
-import { initTreasuryPanel, renderTreasuryPanel } from './treasury-panel.js';
+import { initBudgetPage, renderBudgetPage } from './budget-page.js';
 import { initOverlays, refreshOverlay } from './overlays.js';
 import { initWantsPanel, renderWantsPanel } from './wants-panel.js';
 import { initAlerts, renderAlerts, showNotice } from './alerts.js';
@@ -263,7 +263,7 @@ function refreshPanels() {
     positionCard();
   }
   renderDebugTool();
-  renderTreasuryPanel();
+  renderBudgetPage();
   renderWantsPanel();
   renderHint();
   renderAlerts();
@@ -443,7 +443,7 @@ function start() {
     afterPaint: playerActed,
     afterLeave: autosaveNow,
   });
-  initTreasuryPanel({ onAction: playerActed });
+  initBudgetPage({ onAction: playerActed });
   initOverlays();
   initWantsPanel();
   initAlerts();

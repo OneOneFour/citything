@@ -302,7 +302,9 @@ function initViews() {
   document.addEventListener('click', function (event) {
     const button = event.target.closest('button[data-view]');
     if (button) {
-      showView(button.dataset.view);
+      // the bar's own button for a page closes it again
+      const closing = app.view === button.dataset.view && button.closest('#bar');
+      showView(closing ? 'map' : button.dataset.view);
     }
   });
 }
@@ -310,7 +312,7 @@ function initViews() {
 /**
  * Shows one view: the map, the graph, or a full-screen page over the map. The bar stays.
  *
- * @param {string} view - 'map', 'graph', or a page: 'lab', 'recipes' or 'town'
+ * @param {string} view - 'map', 'graph', or a page: 'budget', 'lab', 'recipes' or 'town'
  * @returns {void}
  */
 export function showView(view) {
@@ -321,6 +323,9 @@ export function showView(view) {
     } else {
       button.removeAttribute('aria-current');
     }
+  }
+  for (const button of document.querySelectorAll('#bar button[data-view]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.view === view));
   }
   const onWorkspace = view === 'map' || view === 'graph';
   element('#view-map').hidden = view === 'graph';
