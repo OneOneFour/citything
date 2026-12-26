@@ -81,7 +81,7 @@ function checkDevelopers() {
   const built = C.residences(town)[0];
   check(built && C.HOME_TYPES[built.homeType].homes === Math.max(...Object.values(C.HOME_TYPES).map(type => type.homes)),
     'the biggest home type that fits was built');
-  check(built && C.wholeLotInZone(town.map, built.lot.x, built.lot.y, built.lot.w, built.lot.h, 'residential'), 'on residential land');
+  check(built && C.wholeLotTakes(town.map, built.lot.x, built.lot.y, built.lot.w, built.lot.h, 'residential'), 'on residential land');
   check(C.developHomes(town).length === 0, 'with a free home, developers build nothing more');
 
   const noLand = streetTown(5, ['industrial']);

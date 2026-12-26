@@ -66,6 +66,17 @@ function handMadeTowns() {
       zones: { agricultural: [[0, 0, 14, 14], [16, 15, 14, 13]] },
     }),
   };
+  // conditions painted in patches over homes and shops: some meet one density, some two, some take both uses
+  const painted = smallTown({
+    size: [30, 24], roads: [[0, 10, 29, 10]], outside: [0, 10],
+    zones: { residential: [[1, 2, 14, 8], [1, 11, 9, 7]], commercial: [[15, 2, 13, 8], [10, 11, 12, 7]] },
+  });
+  C.paintCondition(painted.map, 1, 2, 5, 8, 'lowDensity');
+  C.paintCondition(painted.map, 4, 2, 6, 8, 'highDensity');
+  C.paintCondition(painted.map, 1, 11, 9, 3, 'mediumDensity');
+  C.paintCondition(painted.map, 6, 11, 10, 7, 'mixedUse');
+  C.paintCondition(painted.map, 20, 2, 8, 8, 'highDensity');
+  towns['conditions in patches'] = painted;
   // a lot already built on: a 3×3 in the middle of the L's top arm
   const built = towns['an L shape'];
   for (let y = 11; y < 14; y++) {
@@ -175,7 +186,7 @@ function checkFitForAgrees(name, town) {
       }
       const rules = C.lotRules(kind);
       const [w, h] = rules.footprint;
-      const lots = bruteForceLots(town, w, h, rules.zone, rules.needsFreshWater, rules.standsInForest);
+      const lots = bruteForceLots(town, w, h, rules.use, rules.needsFreshWater, rules.standsInForest);
       const fit = C.fitFor(town, kind);
       check(fit.fits === (lots.length > 0), `${name}: ${kind} fits is ${fit.fits}, but the brute force found ${lots.length} lots`);
       if (fit.fits) {
@@ -186,7 +197,7 @@ function checkFitForAgrees(name, town) {
       }
       let largest = 0;
       for (let side = 1; side <= Math.max(w, h); side++) {
-        if (bruteForceLots(town, side, side, rules.zone, rules.needsFreshWater, rules.standsInForest).length) {
+        if (bruteForceLots(town, side, side, rules.use, rules.needsFreshWater, rules.standsInForest).length) {
           largest = side;
         }
       }
@@ -265,7 +276,7 @@ function checkClaimFitAgrees(name, town, kind) {
   const rules = C.lotRules(kind);
   const claim = C.claimRules(kind);
   const [w, h] = rules.footprint;
-  const lots = bruteForceLots(town, w, h, rules.zone, rules.needsFreshWater, rules.standsInForest);
+  const lots = bruteForceLots(town, w, h, rules.use, rules.needsFreshWater, rules.standsInForest);
   let best = null;
   let largest = 0;
   for (const lot of lots) {
@@ -316,7 +327,7 @@ function checkHatchAgrees(name, town) {
       const rules = C.lotRules(kind);
       const claim = C.claimRules(kind);
       const [w, h] = rules.footprint;
-      for (const lot of bruteForceLots(town, w, h, rules.zone, rules.needsFreshWater, rules.standsInForest)) {
+      for (const lot of bruteForceLots(town, w, h, rules.use, rules.needsFreshWater, rules.standsInForest)) {
         // a farm's or logging camp's yard counts only with enough land, and then all the land it reaches does too
         if (claim) {
           const reach = bruteForceReach(map, claim, lot, w, h);
@@ -433,4 +444,4 @@ if (failures) {
   console.log(`${failures} of ${checks} fit checks failed`);
   process.exit(1);
 }
-console.log(`OK: ${checks} fit checks: findLot agrees with a brute-force search in ${cases} cases (every size to 13×13, every zone, with and without fresh water and forest, on an L shape, a strip, a block cut by a road, land beside water and forest under a zone); fitFor's fits, place and largest square agree too; the hatch flags exactly the tiles no lot covers (${flagged.join(', ')}); a farm on forest, a water works away from water and an unzoned grocery each say why, and a logging camp stands in forest; a business that uses power waits for land a powered grid reaches (once the town has power), and fits once pylons reach it.`);
+console.log(`OK: ${checks} fit checks: findLot agrees with a brute-force search in ${cases} cases (every size to 13×13, every zone, with and without fresh water and forest, on an L shape, a strip, a block cut by a road, land beside water, forest under a zone and conditions in patches); fitFor's fits, place and largest square agree too; the hatch flags exactly the tiles no lot covers (${flagged.join(', ')}); a farm on forest, a water works away from water and an unzoned grocery each say why, and a logging camp stands in forest; a business that uses power waits for land a powered grid reaches (once the town has power), and fits once pylons reach it.`);

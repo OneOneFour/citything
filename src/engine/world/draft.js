@@ -67,6 +67,7 @@ export function draftView(town) {
     height: real.height,
     tiles: real.tiles.slice(),
     zones: real.zones.slice(),
+    conditions: real.conditions.slice(),
     outside: real.outside,
     centre: real.centre,
     buildingIds: real.buildingIds.slice(),

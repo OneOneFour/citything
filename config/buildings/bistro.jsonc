@@ -3,8 +3,9 @@
 {
   "label": "Bistro",
   "footprint": [2, 2],
-  // the zone a new one is built on: its whole lot must be zoned commercial
+  // the zone a new one is built on, and its density (conditions painted on the land can ask for one: zoning.jsonc)
   "zone": "commercial",
+  "density": "low",
   // what the building is worth, by the quality it makes ($; property tax and demolition are worked out from it)
   "value": {"poor": 2400, "standard": 4000, "good": 6000, "enhanced": 8800},
   "names": ["Bistro", "Le Petit Coin", "Chez Marie"],

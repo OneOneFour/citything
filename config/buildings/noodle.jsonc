@@ -3,8 +3,9 @@
 {
   "label": "Noodle bar",
   "footprint": [2, 2],
-  // the zone a new one is built on: its whole lot must be zoned commercial
+  // the zone a new one is built on, and its density (conditions painted on the land can ask for one: zoning.jsonc)
   "zone": "commercial",
+  "density": "low",
   // what the building is worth, by the quality it makes ($; property tax and demolition are worked out from it)
   "value": {"poor": 1800, "standard": 3000, "good": 4500, "enhanced": 6600},
   "names": ["Noodle bar", "Wok & Roll", "Pho House"],

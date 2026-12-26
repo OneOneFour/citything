@@ -18,7 +18,7 @@
 //     in needs.jsonc, and so on. Saved as {"$config": path} and linked to the same config object on load.
 //   - objects shared within the state (a purchase listed in two places, a node in town.nodes and town.byId). Saved once
 //     with an id ($id) and elsewhere as {"$ref": id}, so they are still one object after loading.
-//   - the map's tile and zone layers are Uint8Arrays: saved as lists of numbers. Its road graph and routes are caches,
+//   - the map's layers are Uint8Arrays, and its conditions a Uint32Array: saved as lists of numbers. Its road graph and routes are caches,
 //     not enumerable, so not saved; they are rebuilt when first asked for. Its claim layer (stage 3g: who claims each
 //     tile) isn't saved either: it is rebuilt from each farm's and logging camp's own list of tiles (business.claim).
 //   - figures cached for the round (town.roundCache, the median wage) are a Map: saved as {"$map": [[key, value], ...]}
@@ -36,8 +36,8 @@ import { attachTownFunctions } from './town.js';
 import { rebuildClaimLayer } from './world/claims.js';
 import { engineSnapshot } from './traffic/town-traffic.js';
 
-/** The save format. Raise it whenever a town's state gains or changes a field (2: stage 3b, the price history and the settlers; 3: stage 3c, the grid and transformers; 4: stage 3d, pylons, each grid's shares, the counts of asks, and the town water works and its price; 5: stage 3e, what each line was asked for and the fit check's wants; 6: stage 3f, the wires left in the ground (map.wires), each line's recent steps, inputs running short and time lost to commutes, each grid's last 6 hours, and who was on a supplied grid; 7: stage 3g, farms' and logging camps' claimed land, a purchase's check-in and meals out wanted with nowhere open; 8: stage 3h, the flows: what each line plans to make in a check-in and has made of it, each line's and each grid's hourly record in place of the 6-hour steps, the flows run in the current check-in, and each household's last ask for power and water; 9: stage 3i, power and water by the hour: the grid till, each grid's hourly figures and homes' load, households' paid-ahead accounts, plants' busiest hours, pipes (map.pipes) and the lines' and businesses' new fields, with the old allowances, meters and shares gone; 10: stage 3j, the town water price's mode, a public utility with no till of its own, and each line's inputs it couldn't afford; 11: stage 5, the town's traffic: the day's plan and legs under way, the engine's vehicles and walkers, households' drive preferences, workers' arrivals at work, and lines' time lost to lateness; 12: stage 5, goods on the way: the loads, the outbox of loads to carry, each line's count on the way and each business's amount owed on them, with the delivery and export shares and freight rows gone; 13: stage 5b, gateways with no trucks a day, each exporter's count on the way, every business's losing days running, the three houses and bigger flats, low-density land, and wind and oil plants with the wind). */
-export const SAVE_FORMAT = 13;
+/** The save format. Raise it whenever a town's state gains or changes a field (2: stage 3b, the price history and the settlers; 3: stage 3c, the grid and transformers; 4: stage 3d, pylons, each grid's shares, the counts of asks, and the town water works and its price; 5: stage 3e, what each line was asked for and the fit check's wants; 6: stage 3f, the wires left in the ground (map.wires), each line's recent steps, inputs running short and time lost to commutes, each grid's last 6 hours, and who was on a supplied grid; 7: stage 3g, farms' and logging camps' claimed land, a purchase's check-in and meals out wanted with nowhere open; 8: stage 3h, the flows: what each line plans to make in a check-in and has made of it, each line's and each grid's hourly record in place of the 6-hour steps, the flows run in the current check-in, and each household's last ask for power and water; 9: stage 3i, power and water by the hour: the grid till, each grid's hourly figures and homes' load, households' paid-ahead accounts, plants' busiest hours, pipes (map.pipes) and the lines' and businesses' new fields, with the old allowances, meters and shares gone; 10: stage 3j, the town water price's mode, a public utility with no till of its own, and each line's inputs it couldn't afford; 11: stage 5, the town's traffic: the day's plan and legs under way, the engine's vehicles and walkers, households' drive preferences, workers' arrivals at work, and lines' time lost to lateness; 12: stage 5, goods on the way: the loads, the outbox of loads to carry, each line's count on the way and each business's amount owed on them, with the delivery and export shares and freight rows gone; 13: stage 5b, gateways with no trucks a day, each exporter's count on the way, every business's losing days running, the three houses and bigger flats, low-density land, and wind and oil plants with the wind; 14: stage 5c, the conditions painted on zoned land (map.conditions), with the low-density zone gone). */
+export const SAVE_FORMAT = 14;
 
 // fields of a town that aren't data: rebuilt on load (attachTownFunctions, and the index from its own saved lists)
 const NOT_SAVED = ['rng', 'add', 'newName', 'travelEstimate', 'index'];
@@ -263,6 +263,9 @@ export function saveTown(town) {
     if (value instanceof Uint8Array) {
       return { $u8: Array.from(value) };
     }
+    if (value instanceof Uint32Array) {
+      return { $u32: Array.from(value) };
+    }
     if (ArrayBuffer.isView(value)) {
       throw new Error(`Can't save ${where}: a ${value.constructor.name} isn't plain data`);
     }
@@ -346,6 +349,7 @@ export function loadTown(text) {
     if (value.$num !== undefined) return Number(value.$num);
     if (value.$config !== undefined) return configObjectAt(value.$config);
     if (value.$u8) return Uint8Array.from(value.$u8);
+    if (value.$u32) return Uint32Array.from(value.$u32);
     if (value.$map) return new Map(value.$map.map(entry => [decode(entry[0]), decode(entry[1])]));
     if (value.$set) return new Set(value.$set.map(decode));
     if (value.$ref !== undefined) {

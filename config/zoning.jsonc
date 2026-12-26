@@ -1,0 +1,37 @@
+// zoning.jsonc: The CONDITIONS a player can paint on zoned land (stage 5c). A zone says what land is for (residential,
+// commercial, industrial or agricultural: world/zones.js); a condition says more about what may go up there. They are a
+// layer of their own on the map, any number to a tile, drawn as a pattern over the zone's colour.
+//
+// One rule: a building goes up only where its whole lot allows its use and meets every condition painted on it. Land
+// with no condition takes anything of its zone. Conditions change only what is built next. Taking the zone off land
+// takes its conditions off with it.
+{
+  // Each condition:
+  //   key        its name in the code. Saves hold conditions by their place in this list, so add new ones at the end
+  //              (at most 31)
+  //   label, icon, says   what the page calls it, and its tooltip
+  //   on         the zones it can be painted on; land of any other zone is left as it is
+  //   density    only buildings of this density meet it ("low", "medium" or "high": each home and shop file says which
+  //              it is). Two densities painted on one tile are met by nothing, so nothing goes up there
+  //   alsoAllows uses it adds to a zone, by zone (without one, it adds none)
+  //   pattern    how the map draws it: "dots", "lines", "crossed" or "checks"
+  "conditions": [
+    {
+      "key": "lowDensity", "label": "Low density", "icon": "🏡", "says": "Only houses and small shops",
+      "on": ["residential", "commercial"], "density": "low", "pattern": "dots"
+    },
+    {
+      "key": "mediumDensity", "label": "Medium density", "icon": "🏘️", "says": "Only small flats, for now",
+      "on": ["residential", "commercial"], "density": "medium", "pattern": "lines"
+    },
+    {
+      "key": "highDensity", "label": "High density", "icon": "🏢", "says": "Only blocks of flats, for now",
+      "on": ["residential", "commercial"], "density": "high", "pattern": "crossed"
+    },
+    {
+      "key": "mixedUse", "label": "Mixed use", "icon": "🔀", "says": "Homes and shops side by side",
+      "on": ["residential", "commercial"],
+      "alsoAllows": {"residential": ["commercial"], "commercial": ["residential"]}, "pattern": "checks"
+    }
+  ]
+}

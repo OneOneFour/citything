@@ -5,8 +5,9 @@
 {
   "label": "Grocery",
   "footprint": [3, 3],
-  // the zone a new one is built on: its whole lot must be zoned commercial
+  // the zone a new one is built on, and its density (conditions painted on the land can ask for one: zoning.jsonc)
   "zone": "commercial",
+  "density": "low",
   // what the building is worth, by the quality it makes ($; property tax and demolition are worked out from it)
   "value": {"poor": 3000, "standard": 5000, "good": 7500, "enhanced": 11000},
   "names": ["Grocery", "Corner shop", "Market hall", "Food co-op"],

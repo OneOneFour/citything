@@ -5,8 +5,9 @@
 {
   "label": "Block of flats",
   "footprint": [4, 4],
-  // the zone a new one is built on: its whole lot must be zoned residential
+  // the zone a new one is built on, and its density (conditions painted on the land can ask for one: zoning.jsonc)
   "zone": "residential",
+  "density": "high",
   "icon": "🏢",
   // the whole building's upkeep a day, what it costs to build, and a full repair from 0% condition
   "upkeep":    {"poor": 11,   "standard": 22,   "good": 33,   "enhanced": 44},

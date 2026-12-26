@@ -68,7 +68,7 @@ function readBuildings(lists) {
  * Read and parse the config files and the building files.
  *
  * @returns {{economy: object, settings: object, needs: object, town: object, behaviour: object, traffic: object,
- *   buildings: object}}
+ *   zoning: object, buildings: object}}
  *   each file, parsed; buildings holds the building files, {homes: {...}, businesses: {...}}, by key
  */
 export function readConfig() {
@@ -89,6 +89,7 @@ export function readConfig() {
     town: read('town'),
     behaviour: read('behaviour'),
     traffic: read('traffic'),
+    zoning: read('zoning'),
     buildings: readBuildings(economy.buildings),
   };
 }

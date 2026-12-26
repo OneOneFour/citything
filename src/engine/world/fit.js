@@ -5,7 +5,8 @@
 // with what would actually open. Stage 3g swaps only the rule for farms and logging camps (fields of any shape).
 //
 // A lot is good when every tile is on the map, buildable (land; for a kind that stands in forest, land or forest), free
-// of other buildings and (when a zone is given) in that zone; a road touches one of its four sides (not diagonally off
+// of other buildings and (when a use is given) takes it: allows its zone's use and meets every condition painted there
+// (zones.js landCheck); a road touches one of its four sides (not diagonally off
 // a corner); and, for a kind that needs fresh water, the river or a lake touches a side too (space.js lotProblem says
 // the same for one lot, with the reason).
 //
@@ -33,7 +34,7 @@ import { BUSINESS_TYPES, HOME_TYPES, RECIPES } from '../core/config.js';
 import { linesMaking } from '../core/queries.js';
 import { waterNetworkOfPlace, waterNetworkTouching } from './water-networks.js';
 import { TILES } from './space.js';
-import { ZONE_LABELS, zoneCodes } from './zones.js';
+import { ZONE_LABELS, ZONE_NAMES, landCheck } from './zones.js';
 import { coverTiles, gridMap, gridOfPlace } from './coverage.js';
 import { transformers } from '../economy/grid.js';
 import { claimAt, claimPatches, claimRules, yardReach } from './claims.js';
@@ -78,12 +79,12 @@ function recipeUses(recipeKey, good) {
 }
 
 /**
- * What a kind of building needs of its lot, from its building file: its footprint, its zone (and the list of every zone it may go on), whether it needs fresh
- * water beside it, whether it may stand in forest, and (for a business) whether it uses power and water.
+ * What a kind of building needs of its lot, from its building file: its footprint, its zone, its use (that zone and its
+ * density, for zones.js landCheck; undefined for a kind that needs no zone), whether it needs fresh water beside it, whether it may stand in forest, and (for a business) whether it uses power and water.
  *
  * @param {string} kind - a business or home type, e.g. 'grocery' or 'house'
  * @returns {{kind: string, label: string, footprint: number[], zone: (string|undefined),
- *   zones: (Array<string>|undefined), needsFreshWater: boolean,
+ *   use: ({zone: string, density: (string|undefined)}|undefined), needsFreshWater: boolean,
  *   standsInForest: boolean, needsPower: boolean, needsWater: boolean}} its lot rules
  */
 export function lotRules(kind) {
@@ -96,7 +97,7 @@ export function lotRules(kind) {
     label: entry.label,
     footprint: entry.footprint,
     zone: entry.zone,
-    zones: entry.zone ? [entry.zone, ...(entry.alsoOn || [])] : undefined,
+    use: entry.zone ? { zone: entry.zone, density: entry.density } : undefined,
     needsFreshWater: Boolean(entry.needsFreshWater),
     standsInForest: Boolean(entry.standsInForest),
     needsPower: Boolean(BUSINESS_TYPES[kind] && entry.lines.some(line => recipeUses(line.recipe, 'power'))),
@@ -272,36 +273,30 @@ export function kindsByZone() {
   }
   for (const [kind, entry] of entries) {
     if (!entry.zone || !entry.footprint) continue;
-    for (const zone of [entry.zone, ...(entry.alsoOn || [])]) {
-      if (!byZone[zone]) byZone[zone] = [];
-      byZone[zone].push(kind);
-    }
+    if (!byZone[entry.zone]) byZone[entry.zone] = [];
+    byZone[entry.zone].push(kind);
   }
   return byZone;
 }
 
 /**
- * The running totals for one zone and one kind of tile rule, from one pass over the map.
+ * The running totals for one use of land and one kind of tile rule, from one pass over the map.
  *   blocked: a 2D running total, (width + 1) × (height + 1): blocked[(y) * (width + 1) + x] counts the blocked tiles
- *     above and to the left of (x, y). A tile is blocked when it is in the wrong zone, not buildable, built on, or
+ *     above and to the left of (x, y). A tile is blocked when it doesn't take the use, not buildable, built on, or
  *     claimed by a farm or logging camp.
  *   roadAlongRow / roadAlongColumn: running totals of road tiles along each row (width + 1 a row) and down each column
  *     (height + 1 a column); waterAlongRow / waterAlongColumn the same for water tiles.
  *
  * @param {object} map - the map (or a view of it): width, height, tiles, zones, buildingIds
- * @param {string|Array<string>|undefined} zone - the zone (or any of the zones) every tile must be in, or undefined for
- *   any zone
+ * @param {string|object|undefined} use - what every tile must take (zones.js landCheck), or undefined for any land
  * @param {boolean} standsInForest - whether forest counts as buildable
  * @returns {object} the totals, with the map's width and height
  */
-export function runningTotals(map, zone, standsInForest) {
+export function runningTotals(map, use, standsInForest) {
   const width = map.width;
   const height = map.height;
   const stride = width + 1;
-  let zonesWanted = null;
-  if (zone) {
-    zonesWanted = zoneCodes(zone);
-  }
+  const takes = use ? landCheck(use) : null;
   const blocked = new Int32Array(stride * (height + 1));
   const roadAlongRow = new Int32Array(stride * height);
   const waterAlongRow = new Int32Array(stride * height);
@@ -313,8 +308,8 @@ export function runningTotals(map, zone, standsInForest) {
       const index = y * width + x;
       const tile = map.tiles[index];
       const buildable = tile === TILES.land || (standsInForest && tile === TILES.forest);
-      const wrongZone = zonesWanted !== null && !zonesWanted.includes(map.zones[index]);
-      if (!buildable || wrongZone || map.buildingIds[index] !== null || claimAt(map, index) !== null) {
+      const wrongLand = takes !== null && !takes(map, index);
+      if (!buildable || wrongLand || map.buildingIds[index] !== null || claimAt(map, index) !== null) {
         blockedInRow++;
       }
       blocked[(y + 1) * stride + (x + 1)] = blocked[y * stride + (x + 1)] + blockedInRow;
@@ -443,33 +438,33 @@ export function nearestFittingBlock(map, totals, w, h, needsFreshWater, reach) {
 
 /**
  * The free lot for a new building of this footprint: on land (or forest, for a kind that stands in forest), clear of
- * other buildings, inside the map, with at least one edge tile next to a road, (when a zone is given) wholly on tiles of
- * that zone, and (when it needs fresh water) beside the river or a lake. The one nearest the town centre wins.
+ * other buildings, inside the map, with at least one edge tile next to a road, (when a use is given) wholly on tiles
+ * that take it, and (when it needs fresh water) beside the river or a lake. The one nearest the town centre wins.
  * Deterministic (no random numbers); ties go to the top row, then the left.
  *
  * @param {Town} town - the simulation state
  * @param {Array<number>} footprint - [w, h] in tiles
- * @param {string|Array<string>} [zone] - the zone (or any of the zones) the lot must be in (a building file's "zone" and
- *   "alsoOn"); any land if not given (debug tools)
+ * @param {string|object} [use] - what its land must take: a kind's zone and density (lotRules use) or a zone's name
+ *   (zones.js landCheck); any land if not given (debug tools)
  * @param {boolean} [needsFreshWater] - true if the lot must touch fresh water (a building file's "needsFreshWater")
  * @param {boolean} [standsInForest] - true if its tiles may be forest (a building file's "standsInForest")
  * @returns {{x: number, y: number}|null} the top-left tile of the lot, or null if there's no room
  */
-export function findLot(town, footprint, zone, needsFreshWater, standsInForest) {
-  const totals = runningTotals(town.map, zone, Boolean(standsInForest));
+export function findLot(town, footprint, use, needsFreshWater, standsInForest) {
+  const totals = runningTotals(town.map, use, Boolean(standsInForest));
   return nearestFittingBlock(town.map, totals, footprint[0], footprint[1], Boolean(needsFreshWater));
 }
 
 /**
- * The free lots for several footprints on the same zones (findLot for each, from one pass over the map).
+ * The free lots for several footprints of the same use (findLot for each, from one pass over the map).
  *
  * @param {Town} town - the simulation state
  * @param {Array<Array<number>>} footprints - each [w, h] in tiles
- * @param {string|Array<string>} zone - the zone (or any of the zones) the lots must be in
+ * @param {string|object} use - what their land must take (zones.js landCheck)
  * @returns {Array<{x: number, y: number}|null>} each one's lot, or null, in the same order
  */
-export function findLots(town, footprints, zone) {
-  const totals = runningTotals(town.map, zone, false);
+export function findLots(town, footprints, use) {
+  const totals = runningTotals(town.map, use, false);
   return footprints.map(footprint => nearestFittingBlock(town.map, totals, footprint[0], footprint[1], false));
 }
 
@@ -501,18 +496,18 @@ export function largestFittingSquare(map, totals, upTo, needsFreshWater) {
 }
 
 /**
- * How a zone's free tiles split: buildable land, forest, and tiles nothing can stand on (water), not counting roads or
- * tiles under buildings.
+ * How the free tiles that take a use split: buildable land, forest, and tiles nothing can stand on (water), not counting
+ * roads or tiles under buildings.
  *
  * @param {object} map - the map
- * @param {string|Array<string>} zone - the zone (or zones)
+ * @param {string|object} use - the use (zones.js landCheck)
  * @returns {{land: number, forest: number, water: number}} tiles of each
  */
-export function freeZoneTiles(map, zone) {
-  const codes = zoneCodes(zone);
+export function freeZoneTiles(map, use) {
+  const takes = landCheck(use);
   const counts = { land: 0, forest: 0, water: 0 };
   for (let index = 0; index < map.width * map.height; index++) {
-    if (!codes.includes(map.zones[index]) || map.buildingIds[index] !== null) continue;
+    if (!takes(map, index) || map.buildingIds[index] !== null) continue;
     const tile = map.tiles[index];
     if (tile === TILES.land) counts.land++;
     else if (tile === TILES.forest) counts.forest++;
@@ -522,18 +517,29 @@ export function freeZoneTiles(map, zone) {
 }
 
 /**
- * Whether any tile of the map is in a zone (built on or not).
+ * Whether any tile of the map takes a use (built on or not).
  *
  * @param {object} map - the map
- * @param {string|Array<string>} zone - the zone (or zones)
- * @returns {boolean} true if some tile is zoned that way
+ * @param {string|object} use - the use (zones.js landCheck)
+ * @returns {boolean} true if some tile does
  */
-function zoneHasTiles(map, zone) {
-  const codes = zoneCodes(zone);
+function landHasTiles(map, use) {
+  const takes = landCheck(use);
   for (let index = 0; index < map.width * map.height; index++) {
-    if (codes.includes(map.zones[index])) return true;
+    if (takes(map, index)) return true;
   }
   return false;
+}
+
+/**
+ * Whether any tile of the map is zoned one way, whatever its conditions.
+ *
+ * @param {object} map - the map
+ * @param {string} zone - the zone's name
+ * @returns {boolean} true if some tile is
+ */
+function anyZoned(map, zone) {
+  return map.zones.includes(ZONE_NAMES.indexOf(zone));
 }
 
 /**
@@ -541,7 +547,7 @@ function zoneHasTiles(map, zone) {
  *   fits: true if a lot exists; place: that lot ({x, y, w, h}, the one nearest the centre), for Show me.
  *   largest: the largest square of its zone that would be a good lot ({side, x, y}), or null if none.
  *   text: "fits a grocery", or what's wrong: "A grocery needs 3×3 of commercial land beside a road; your largest is
- *     1×1" (or "none is zoned yet", "all of yours is built on or can't be built on", "none of yours with a road is
+ *     1×1" (or "none is zoned yet", "the conditions painted on yours don't allow it", "all of yours is built on or can't be built on", "none of yours with a road is
  *     beside the river or a lake", "none of yours has a road beside it"), and when the zone is mostly forest, "Your
  *     agricultural zone is mostly forest; a farm needs clear land".
  * A farm or logging camp answers in claims (claimFitFor): fits = a yard spot with at least minClaimTiles claimable
@@ -590,7 +596,7 @@ export function fitFor(town, kind, map) {
 function lotFitFor(town, kind, view) {
   const rules = lotRules(kind);
   const [w, h] = rules.footprint;
-  const totals = runningTotals(view, rules.zones, rules.standsInForest);
+  const totals = runningTotals(view, rules.use, rules.standsInForest);
   const spot = nearestFittingBlock(view, totals, w, h, rules.needsFreshWater);
   const name = rules.label.toLowerCase();
   if (spot) {
@@ -643,10 +649,10 @@ function noLotAnswer(view, rules, totals, lead) {
   const largest = largestFittingSquare(view, totals, Math.max(w, h), rules.needsFreshWater);
   const zoneName = rules.zone ? ZONE_LABELS[rules.zone].toLowerCase() : 'free';
   let text = lead;
-  const counts = rules.zone ? freeZoneTiles(view, rules.zones) : { land: 0, forest: 0, water: 0 };
+  const counts = rules.zone ? freeZoneTiles(view, rules.use) : { land: 0, forest: 0, water: 0 };
   const buildable = counts.land + (rules.standsInForest ? counts.forest : 0);
-  if (rules.zone && !zoneHasTiles(view, rules.zones)) {
-    text += '; none is zoned yet';
+  if (rules.use && !landHasTiles(view, rules.use)) {
+    text += anyZoned(view, rules.zone) ? '; the conditions painted on yours don\'t allow it' : '; none is zoned yet';
   } else if (largest) {
     text += `; your largest is ${largest.side}×${largest.side}`;
   } else if (buildable === 0) {
@@ -712,7 +718,7 @@ function claimFitFor(town, kind, view) {
   if (claim.tileName === 'forest') {
     landWords = `${zoneName} forest`;
   }
-  const totals = runningTotals(view, rules.zone, rules.standsInForest);
+  const totals = runningTotals(view, rules.use, rules.standsInForest);
   const patches = claimPatches(view, claim);
   const reach = reachFor(town, rules);
   const centreX = view.centre.x + 0.5;
@@ -772,7 +778,7 @@ function claimFitFor(town, kind, view) {
     return noLotAnswer(view, rules, totals, lead);
   }
   let text = `${withArticle(name)} needs ${claim.min} joined tiles of ${landWords} beside its yard; `;
-  const counts = freeZoneTiles(view, rules.zone);
+  const counts = freeZoneTiles(view, rules.use);
   if (largest.tiles > 0) {
     text += `the largest patch has ${largest.tiles}`;
   } else if (claim.tileName === 'forest' && counts.forest === 0) {
@@ -789,7 +795,7 @@ function claimFitFor(town, kind, view) {
 
 /**
  * The zoned tiles no new building could use: a free zoned tile (not a road, not under a building, not claimed) is
- * flagged when no good lot of any kind of building of its zone covers it (for a farm or logging camp: no yard, and no
+ * flagged when no good lot of any kind of building its land takes covers it (for a farm or logging camp: no yard, and no
  * patch of land a yard with enough land would claim). For each kind, every good lot's tiles are marked through a 2D
  * running total of the lots' corners, so the whole map takes one pass a kind.
  *
@@ -837,7 +843,7 @@ function markUsable(map, rules, usable) {
   const width = map.width;
   const height = map.height;
   const [w, h] = rules.footprint;
-  const totals = runningTotals(map, rules.zones, rules.standsInForest);
+  const totals = runningTotals(map, rules.use, rules.standsInForest);
   const stride = width + 1;
   const corners = new Int32Array(stride * (height + 1));
   let any = false;
@@ -879,7 +885,7 @@ function markClaimUsable(map, rules, claim, usable) {
   const width = map.width;
   const height = map.height;
   const [w, h] = rules.footprint;
-  const totals = runningTotals(map, rules.zone, rules.standsInForest);
+  const totals = runningTotals(map, rules.use, rules.standsInForest);
   const patches = claimPatches(map, claim);
   const reachedPatches = new Set();
   for (let y = 0; y + h <= height; y++) {

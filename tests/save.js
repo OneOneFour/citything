@@ -23,7 +23,7 @@ function check(condition, message) {
 }
 
 /**
- * An empty town with a street, some zones and a commit, so the save covers zones, the fund and a built road.
+ * An empty town with a street, some zones and a commit, so the save covers zones, their conditions, the fund and a built road.
  *
  * @param {number} seed - the town's seed
  * @returns {Town} the town
@@ -34,7 +34,9 @@ function builtEmptyTown(seed) {
   for (let x = 40; x < 64; x++) draft.items.push({ kind: 'addRoad', x, y: 60 });
   C.commitDraft(town, draft);
   C.paintZone(town.map, 41, 52, 10, 8, 'residential');
+  C.paintCondition(town.map, 41, 52, 5, 8, 'lowDensity');
   C.paintZone(town.map, 52, 52, 11, 8, 'commercial');
+  C.paintCondition(town.map, 52, 52, 11, 8, 'mixedUse');
   C.paintZone(town.map, 51, 61, 13, 13, 'agricultural');
   return town;
 }

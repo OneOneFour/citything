@@ -173,8 +173,9 @@
   // centre.
   //
   // A HOME file (a house, small flats or a block of flats) gives its label, footprint ([width, height] in tiles) and
-  // icon, the zone a new one is built on and any other zone it may go on (alsoOn: houses may stand on low-density
-  // residential land too, stage 5b), and its units: the homes (flats) it holds, one household each. Each kind of unit lists how many there are
+  // icon, the zone a new one is built on, its density ("low", "medium" or "high", as shops give theirs too: a condition
+  // painted on the land can ask for one, zoning.jsonc), and its units: the homes (flats) it holds, one household each.
+  // Each kind of unit lists how many there are
   // (count), its bedrooms (1 to 3: a household needs enough of them, see households.mix in needs.jsonc), its pantry
   // (how many bags of groceries its household can keep at home; phase-2 plan §11), and for each quality: the power and
   // water it uses a day (in the small units above; the home needs in needs.jsonc take them from here), its upkeep

@@ -381,8 +381,8 @@
                 "minProfitShareOfWage": 0},
 
   // DEVELOPERS (economy/developers.js): while a job is open and every rented home is full, developers build the
-  // biggest home type a free residential lot fits, or, where low-density residential land is free too, as often a house
-  // on it (one of earlyGame.houseTypes; no flats go there: stage 5b), at most mostPerPass buildings at each of the town's building passes, built to quality, to
+  // biggest home type any free lot takes; where land painted for a lower density is free too, a building of that density
+  // as often (zoning.jsonc; of the houses, one of those that fit), at most mostPerPass buildings at each of the town's building passes, built to quality, to
   // let. A local household with investorWealthMultiple × the building's value pays and is the landlord; otherwise an
   // outside developer pays and the rent leaves town.
   "developers": {"mostPerPass": 1, "quality": "standard", "investorWealthMultiple": 1.2},

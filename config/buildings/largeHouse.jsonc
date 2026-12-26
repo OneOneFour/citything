@@ -4,9 +4,9 @@
 {
   "label": "Large house",
   "footprint": [3, 3],
-  // the zone a new one is built on: its whole lot must be zoned residential, or low-density residential (stage 5b)
+  // the zone a new one is built on, and its density (conditions painted on the land can ask for one: zoning.jsonc)
   "zone": "residential",
-  "alsoOn": ["lowDensity"],
+  "density": "low",
   "icon": "🏠",
   // the page only: the house itself as drawn, in tiles; the rest of its lot is garden
   "drawn": [2.2, 1.9],

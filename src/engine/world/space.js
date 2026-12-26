@@ -5,7 +5,7 @@
 
 import { BUSINESS_TYPES, CIVIC_TYPES, HOME_TYPES } from '../core/config.js';
 import { businesses, cachedQuery, residences } from '../core/queries.js';
-import { addWireLayer, addZoneLayer, paintZone, wholeLotInZone, wireLot, zoneCode } from './zones.js';
+import { addWireLayer, addZoneLayer, paintZone, wholeLotTakes, wireLot, zoneCode } from './zones.js';
 import { addClaimLayer, claimAt, releaseClaim } from './claims.js';
 
 /**
@@ -16,6 +16,7 @@ import { addClaimLayer, claimAt, releaseClaim } from './claims.js';
  * @property {number} height - tiles down
  * @property {Uint8Array} tiles - each tile's kind (a TILES code), row by row: tile (x, y) is tiles[y * width + x]
  * @property {Uint8Array} zones - each tile's zone (a ZONES code, zones.js), in the same order
+ * @property {Uint32Array} conditions - the conditions painted on each tile, a bit each (zones.js), in the same order
  * @property {{x: number, y: number}} outside - the edge tile where the road to the outside world leaves the map
  * @property {{x: number, y: number}} centre - the town centre, which new buildings go as near to as they can
  * @property {Array<string|null>} buildingIds - the id of the building covering each tile (null for none), in the same
@@ -395,19 +396,20 @@ export function touchesFreshWater(map, left, top, w, h) {
  * Why a building of a footprint can't stand with its top-left tile at a position, or null if it can: every tile must
  * be on the map, land (or forest, for a kind that stands in forest: a logging camp), free of other buildings and of
  * land a farm or logging camp claims (stage 3g), and (when
- * a zone is given) in that zone, a road must touch its edge, and (when it needs fresh water: a water works) the river
+ * a use is given) take it (zones.js landCheck), a road must touch its edge, and (when it needs fresh water: a water works) the river
  * or a lake must touch it too. (fit.js answers the same for every place on the map at once.)
  *
  * @param {Town} town - the simulation state
  * @param {number} left - the column of its top-left tile
  * @param {number} top - the row of its top-left tile
  * @param {number[]} footprint - [w, h]
- * @param {string} [zone] - the zone every tile must be in (any zone if not given)
+ * @param {string|object} [use] - what every tile must take: a kind's zone and density, or a zone's name (any land if
+ *   not given)
  * @param {boolean} [needsFreshWater] - true if the lot must touch fresh water (a building file's "needsFreshWater")
  * @param {boolean} [standsInForest] - true if its tiles may be forest (a building file's "standsInForest")
  * @returns {string|null} what's wrong, in plain words, or null if the lot is fine
  */
-export function lotProblem(town, left, top, footprint, zone, needsFreshWater, standsInForest) {
+export function lotProblem(town, left, top, footprint, use, needsFreshWater, standsInForest) {
   const map = town.map;
   const [w, h] = footprint;
   if (!isOnMap(map, left, top) || !isOnMap(map, left + w - 1, top + h - 1)) {
@@ -432,8 +434,8 @@ export function lotProblem(town, left, top, footprint, zone, needsFreshWater, st
       }
     }
   }
-  if (zone && !wholeLotInZone(map, left, top, w, h, zone)) {
-    return `its ${w}×${h} lot at [${left}, ${top}] isn't all zoned ${Array.isArray(zone) ? zone.join(' or ') : zone}`;
+  if (use && !wholeLotTakes(map, left, top, w, h, use)) {
+    return `its ${w}×${h} lot at [${left}, ${top}] isn't all ${use.zone || use} land that allows it`;
   }
   if (!touchesRoad(map, left, top, w, h)) {
     return `no road touches its ${w}×${h} lot at [${left}, ${top}]`;

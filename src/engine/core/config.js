@@ -2,7 +2,7 @@
 // to per-unit amounts, checks the business catalogue and the home types, and builds the derived tables (qualities,
 // utilities, local materials, each home type's list of units).
 
-// The config files, parsed: {economy, settings, needs, town, behaviour, buildings}, where buildings holds each
+// The config files, parsed: {economy, settings, needs, town, behaviour, traffic, zoning, buildings}, where buildings holds each
 // building file of config/buildings, {homes: {...}, businesses: {...}} by key, in the order economy.jsonc lists them.
 // In the page, build-page.js puts them in at build time; in Node, tests/engine-node.js reads them (src/config-files.js) and
 // sets globalThis.TOWN_CONFIG before this module loads.
@@ -18,6 +18,8 @@ export const STARTING_TOWNS = CONFIG.town;
 export const BEHAVIOUR = CONFIG.behaviour;
 // the traffic engine's numbers (traffic.jsonc): lanes, vehicles, junctions, walking
 export const TRAFFIC = CONFIG.traffic;
+// the conditions a player can paint on zoned land (zoning.jsonc), in the order the map's layer keeps them
+export const CONDITIONS = CONFIG.zoning.conditions;
 export const GOODS = ECONOMY.goods;
 export const RECIPES = ECONOMY.recipes;
 // the business catalogue: one entry per business file (config/buildings), by key
@@ -168,7 +170,13 @@ function checkFootprint(footprint, where) {
 }
 
 // the zones a building file may name (world/zones.js has the same list; the config is read before the world)
-const ZONE_NAMES_IN_CONFIG = ['residential', 'commercial', 'industrial', 'agricultural', 'lowDensity'];
+const ZONE_NAMES_IN_CONFIG = ['residential', 'commercial', 'industrial', 'agricultural'];
+
+// how densely a building uses its land, the least dense first. A home or shop file says which it is
+export const DENSITIES = ['low', 'medium', 'high'];
+
+// the most conditions the map's layer can hold: one bit each of a tile's whole number
+const MOST_CONDITIONS = 31;
 
 /**
  * Checks a building file's zone: the zone a new one of it is built on.
@@ -182,6 +190,59 @@ function checkZone(zone, where) {
     throw new Error(`${where}: "zone" must be one of ${ZONE_NAMES_IN_CONFIG.join(', ')}, not ${JSON.stringify(zone)}`);
   }
 }
+
+/**
+ * Checks a building file's density: one of DENSITIES, given by every building of a zone that conditions can be painted
+ * on (so a density painted there is met or not, never unknown).
+ *
+ * @param {object} typeEntry - the building file
+ * @param {string} where - which file, for the error message
+ * @returns {void}
+ */
+function checkDensity(typeEntry, where) {
+  const needed = CONDITIONS.some(condition => condition.density && condition.on.includes(typeEntry.zone));
+  if (typeEntry.density === undefined && !needed) {
+    return;
+  }
+  if (!DENSITIES.includes(typeEntry.density)) {
+    throw new Error(`${where}: "density" must be one of ${DENSITIES.join(', ')}, not ${JSON.stringify(typeEntry.density)}`);
+  }
+}
+
+/**
+ * Checks the conditions of zoning.jsonc: no more than the map's layer holds, each with a key of its own, the zones it
+ * can be painted on, and a density or uses that exist.
+ *
+ * @returns {void}
+ */
+function checkConditions() {
+  if (CONDITIONS.length > MOST_CONDITIONS) {
+    throw new Error(`zoning.jsonc: at most ${MOST_CONDITIONS} conditions, not ${CONDITIONS.length}`);
+  }
+  const keys = new Set();
+  for (const condition of CONDITIONS) {
+    const where = `Condition "${condition.key}" (config/zoning.jsonc)`;
+    if (!condition.key || keys.has(condition.key)) {
+      throw new Error(`${where}: every condition needs a "key" of its own`);
+    }
+    keys.add(condition.key);
+    if (!Array.isArray(condition.on) || !condition.on.length) {
+      throw new Error(`${where}: "on" must list the zones it can be painted on`);
+    }
+    for (const zone of condition.on) {
+      checkZone(zone, where);
+    }
+    if (condition.density !== undefined && !DENSITIES.includes(condition.density)) {
+      throw new Error(`${where}: "density" must be one of ${DENSITIES.join(', ')}, not ${JSON.stringify(condition.density)}`);
+    }
+    for (const zone in condition.alsoAllows || {}) {
+      checkZone(zone, where);
+      condition.alsoAllows[zone].forEach(use => checkZone(use, where));
+    }
+  }
+}
+
+checkConditions();
 
 /**
  * Checks a business file's fields for where it may stand and who builds it (stage 3d): "needsFreshWater", if given,
@@ -204,6 +265,7 @@ function checkWhereItStands(typeEntry, where) {
   }
   if (!typeEntry.builtByTown) {
     checkZone(typeEntry.zone, where);
+    checkDensity(typeEntry, where);
     return;
   }
   if (typeof typeEntry.cost !== 'number' || !(typeEntry.cost >= 0)) {
@@ -319,9 +381,7 @@ for (const homeType in HOME_TYPES) {
   const where = `Home type "${homeType}" (config/buildings/${homeType}.jsonc)`;
   checkFootprint(typeEntry.footprint, where);
   checkZone(typeEntry.zone, where);
-  for (const zone of typeEntry.alsoOn || []) {
-    checkZone(zone, where);
-  }
+  checkDensity(typeEntry, where);
   checkAmountByQuality(typeEntry.upkeep, `${where}, upkeep`);
   checkAmountByQuality(typeEntry.buildCost, `${where}, buildCost`);
   checkAmountByQuality(typeEntry.value, `${where}, value`);

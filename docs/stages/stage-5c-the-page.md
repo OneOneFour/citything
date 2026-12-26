@@ -26,8 +26,11 @@ Put to the owner on 24 Dec 2026, who chose the direction but hasn't confirmed th
 - **Conditions are a layer of their own** on the map, any number to a tile, shown as a pattern over the zone's colour. Each is an entry in the config.
 - **One rule:** a building goes up only where its whole lot allows its use and meets every condition painted on it.
 - No condition means anything goes. Conditions affect only what is built next. Taking a zone off takes its conditions off.
-- **First: low and high density.** Each home and shop file says which it is: houses low and flats high; shops by size. Commercial density has little to act on until there is a bigger shop.
-- **Ask the owner before starting:** is side-by-side mixed use (shops allowed on residential land, homes on commercial) in this task too? One building with homes above a shop is for later.
+- **Settled by the owner (26 Dec 2026):**
+  - Mixed use is in this task: painted on residential land it also lets shops open there; on commercial land it also lets homes go up. One building with homes above a shop is for later.
+  - Three densities. Every house and every shop there is today is low, small flats medium, a block of flats high.
+  - Any conditions can share a tile. Two densities on one tile are met by nothing, so nothing goes up there.
+- **The owner's thought, not built:** finer conditions for one kind of business ("just a supermarket"). It would be one more entry in `config/zoning.jsonc` and one more thing for a building to meet. It still opens only if there is demand, so land that sits empty for long for want of demand should then give a warning.
 - The map gains a layer, so `SAVE_FORMAT` goes up and older saves won't load.
 
 ## Tasks

@@ -1,5 +1,6 @@
 // Zones: each tile has one zone, painting and clearing work, a starting town's buildings stand on their own zone, and a
-// new building only goes on a lot that is wholly zoned for it (findLot by zone).
+// new building only goes on a lot that is wholly zoned for it (findLot by zone). Conditions painted on zoned land (density,
+// mixed use: stage 5c) decide what goes up there, and developers follow them.
 //   node tests/zones.js
 import * as C from './engine-node.js';
 
@@ -58,7 +59,7 @@ function checkStartingTowns() {
     let wrong = 0;
     for (const node of C.buildings(town)) {
       const lot = node.lot;
-      if (!C.wholeLotInZone(town.map, lot.x, lot.y, lot.w, lot.h, C.zoneOfBuilding(node))) {
+      if (!C.wholeLotTakes(town.map, lot.x, lot.y, lot.w, lot.h, C.zoneOfBuilding(node))) {
         wrong++;
       }
     }
@@ -85,7 +86,7 @@ function checkFindLot() {
     const spot = C.findLot(town, entry.footprint, entry.zone);
     check(spot !== null, `riverside: no ${entry.zone} lot for a ${type}`);
     if (!spot) continue;
-    check(C.wholeLotInZone(town.map, spot.x, spot.y, w, h, entry.zone), `riverside: a ${type}'s lot isn't all ${entry.zone}`);
+    check(C.wholeLotTakes(town.map, spot.x, spot.y, w, h, entry.zone), `riverside: a ${type}'s lot isn't all ${entry.zone}`);
     check(C.lotProblem(town, spot.x, spot.y, entry.footprint, entry.zone) === null, `riverside: a ${type}'s lot has a problem`);
   }
 
@@ -127,25 +128,126 @@ function checkWideMap() {
 }
 
 /**
- * Rule (stage 5b): only houses stand on low-density residential land (every size of house, and no flats); houses go on
- * ordinary residential land too.
+ * An empty town with a street, no early game, and residential land along the street's north side.
+ *
+ * @returns {Town} the town
+ */
+function streetTown() {
+  const town = C.createTown(5, 'empty');
+  for (let x = 40; x < 64; x++) C.buildRoad(town, x, 60);
+  C.paintZone(town.map, 41, 52, 20, 8, 'residential');
+  return town;
+}
+
+/**
+ * Checks which kinds of building fit somewhere in a town, of the homes and shops: exactly those expected.
+ *
+ * @param {Town} town - the town
+ * @param {Array<string>} expected - the kinds that should fit
+ * @param {string} where - the land, for messages
+ * @returns {void}
+ */
+function checkWhatFits(town, expected, where) {
+  const byZone = C.kindsByZone();
+  for (const kind of byZone.residential.concat(byZone.commercial)) {
+    const should = expected.includes(kind);
+    check(C.fitFor(town, kind).fits === should, `${kind} ${should ? 'fits' : 'doesn\'t fit'} on ${where}`);
+  }
+}
+
+/**
+ * Rule (stage 5c): conditions are a layer of their own. They go only on land of a zone they can be painted on, any
+ * number to a tile, and leave the zone as it is; repainting the zone keeps those the new zone can have, and taking the
+ * zone off takes them all off.
  *
  * @returns {void}
  */
-function checkLowDensity() {
+function checkPaintingConditions() {
+  const map = streetTown().map;
+  check(C.paintCondition(map, 40, 51, 4, 3, 'lowDensity') === 6, 'a condition goes only on the zoned tiles of its rectangle');
+  check(C.paintCondition(map, 41, 52, 1, 1, 'lowDensity') === 0, 'painting it again changes nothing');
+  C.paintCondition(map, 41, 52, 1, 1, 'highDensity');
+  C.paintCondition(map, 41, 52, 1, 1, 'mixedUse');
+  check(C.conditionsAt(map, 41, 52).join() === 'lowDensity,highDensity,mixedUse', 'a tile holds any number of conditions');
+  check(C.zoneAt(map, 41, 52) === 'residential', 'its zone is as it was');
+  check(C.conditionsAt(map, 40, 51).length === 0 && C.conditionsAt(map, -1, 0).length === 0, 'unzoned land and off the map have none');
+  C.setZone(map, 41, 52, 'commercial');
+  check(C.conditionsAt(map, 41, 52).length === 3, 'residential land made commercial keeps its conditions');
+  C.setZone(map, 41, 52, 'industrial');
+  check(C.conditionsAt(map, 41, 52).length === 0, 'made industrial, which can\'t have them, it loses them');
+  check(C.paintCondition(map, 41, 52, 1, 1, 'lowDensity') === 0, 'and they can\'t be painted there');
+  C.setZone(map, 42, 52, 'none');
+  C.setZone(map, 42, 52, 'residential');
+  check(C.conditionsAt(map, 42, 52).length === 0, 'taking the zone off takes the conditions off');
+  check(C.clearConditions(map, 40, 51, 10, 10) === 4 && C.zoneAt(map, 43, 52) === 'residential', 'conditions come off with the zone left');
+  let refused = false;
+  try {
+    C.paintCondition(map, 0, 0, 1, 1, 'noSuchCondition');
+  } catch (error) {
+    refused = true;
+  }
+  check(refused, 'a name that isn\'t a condition is refused');
+}
+
+/**
+ * Rule (stage 5c): a building goes up only where its whole lot allows its use and meets every condition painted on it.
+ * Low density takes houses, medium small flats, high blocks of flats; unpainted land any of them; two densities at once
+ * nothing at all. Mixed use lets shops onto residential land and homes onto commercial land.
+ *
+ * @returns {void}
+ */
+function checkConditionsRule() {
+  const houses = C.SETTINGS.earlyGame.houseTypes;
+  const homes = Object.keys(C.HOME_TYPES);
+  const shops = C.kindsByZone().commercial;
+  const cases = [
+    [[], homes],
+    [['lowDensity'], houses],
+    [['mediumDensity'], ['smallFlats']],
+    [['highDensity'], ['block']],
+    [['lowDensity', 'highDensity'], []],
+    [['mixedUse'], homes.concat(shops)],
+    [['mixedUse', 'lowDensity'], houses.concat(shops)],
+    [['mixedUse', 'highDensity'], ['block']],
+  ];
+  for (const [conditions, expected] of cases) {
+    const town = streetTown();
+    for (const condition of conditions) C.paintCondition(town.map, 41, 52, 20, 8, condition);
+    checkWhatFits(town, expected, `residential land with ${conditions.join(' and ') || 'no condition'}`);
+    if (!expected.length) {
+      check(C.unusableZonedTiles(town.map).count === 20 * 8, 'land nothing can meet is all marked unusable');
+      check(C.fitFor(town, 'house').text.includes('conditions painted on yours don\'t allow it'), 'and the reason names the conditions');
+    }
+  }
+  const commercial = streetTown();
+  C.paintZone(commercial.map, 41, 52, 20, 8, 'commercial');
+  checkWhatFits(commercial, shops, 'commercial land with no condition');
+  C.paintCondition(commercial.map, 41, 52, 20, 8, 'mixedUse');
+  checkWhatFits(commercial, homes.concat(shops), 'commercial land with mixed use');
+
+  // the whole lot: one tile that doesn't allow it is enough to stop a building, and a lot may cross from land with no
+  // condition onto land whose condition it meets
+  const strip = C.createTown(5, 'empty');
+  for (let x = 40; x < 64; x++) C.buildRoad(strip, x, 60);
+  C.paintZone(strip.map, 41, 56, 4, 4, 'residential');
+  check(C.fitFor(strip, 'block').fits, 'a block fits a 4×4 of residential land');
+  C.paintCondition(strip.map, 44, 56, 1, 1, 'highDensity');
+  check(C.fitFor(strip, 'block').fits, 'and still does with one tile painted high density');
+  C.paintCondition(strip.map, 41, 56, 1, 1, 'lowDensity');
+  check(!C.fitFor(strip, 'block').fits, 'but not with one tile painted low density');
+}
+
+/**
+ * Rule (stage 5c): developers build the densest homes that fit any free land, and as often homes of a lower density where
+ * land is painted for it. What stands stays when a condition is painted under it.
+ *
+ * @returns {void}
+ */
+function checkDevelopersFollowConditions() {
   const early = C.SETTINGS.earlyGame.untilHouseholds;
   C.SETTINGS.earlyGame.untilHouseholds = 0;
-  const town = C.createTown(5, 'empty');
-  for (let x = 40; x < 64; x++) C.buildRoad(town, x, 60);
-  C.paintZone(town.map, 41, 52, 20, 8, 'lowDensity');
-  check(C.zoneAt(town.map, 41, 52) === 'lowDensity', 'land can be zoned low density');
-  const kinds = C.kindsByZone().lowDensity;
-  check(kinds.join() === C.SETTINGS.earlyGame.houseTypes.join(), `only houses go on low-density land (got ${kinds.join()})`);
-  for (const homeType in C.HOME_TYPES) {
-    const isHouse = C.HOME_TYPES[homeType].homes === 1;
-    check(C.fitFor(town, homeType).fits === isHouse, `${homeType} ${isHouse ? 'fits' : 'doesn\'t fit'} on low-density land`);
-  }
-  // developers build there, houses of more than one size over time
+  const town = streetTown();
+  C.paintCondition(town.map, 41, 52, 20, 8, 'lowDensity');
   C.paintZone(town.map, 41, 61, 10, 10, 'industrial');
   const workshop = C.openBusiness(town, 'workshop', 'for the test', 'standard');
   const sizes = new Set();
@@ -155,16 +257,24 @@ function checkLowDensity() {
     C.startWants(town);
     for (const home of C.developHomes(town)) {
       sizes.add(home.homeType);
-      check(C.HOME_TYPES[home.homeType].homes === 1, `developers build houses on low-density land (got ${home.homeType})`);
+      check(C.HOME_TYPES[home.homeType].density === 'low', `developers build houses on low-density land (got ${home.homeType})`);
     }
   }
   check(sizes.size > 1, `houses vary in size (got ${[...sizes].join(', ')})`);
-  // with both kinds of land free, some of what goes up is flats and some houses
-  C.paintZone(town.map, 41, 40, 20, 12, 'residential');
+  const standing = C.residences(town).length;
+  C.paintCondition(town.map, 41, 52, 20, 8, 'highDensity');
+  C.runRounds(town, 4);
+  check(C.residences(town).length === standing && standing > 0, 'a condition painted under a house leaves it standing');
+
+  // unpainted land beside it: blocks go there, and houses as often on the land painted for them, never medium
+  C.clearConditions(town.map, 41, 52, 20, 8);
+  C.paintCondition(town.map, 41, 52, 20, 8, 'lowDensity');
+  C.paintZone(town.map, 41, 40, 20, 11, 'residential');
   for (let x = 40; x < 64; x++) C.buildRoad(town, x, 51);
   const both = C.developerChoices(town);
-  check(both.length === 2 && both[0][0].homeType === 'block' && both[1].every(option => C.HOME_TYPES[option.homeType].homes === 1),
-    'with both kinds of residential land free, developers choose between flats on one and houses on the other');
+  check(both.length === 2 && both[0].length === 1 && both[0][0].homeType === 'block' &&
+    both[1].every(option => C.HOME_TYPES[option.homeType].density === 'low'),
+    'developers choose between a block on unpainted land and a house on land painted low density');
   C.SETTINGS.earlyGame.untilHouseholds = early;
 }
 
@@ -172,10 +282,12 @@ checkPainting();
 checkStartingTowns();
 checkFindLot();
 checkWideMap();
-checkLowDensity();
+checkPaintingConditions();
+checkConditionsRule();
+checkDevelopersFollowConditions();
 
 if (failures) {
   console.log(`${failures} zone checks failed`);
   process.exit(1);
 }
-console.log('OK: zones paint and clear, starting buildings stand on their own zone, and new buildings go only on land zoned for them (a 256×128 map too).');
+console.log('OK: zones paint and clear, starting buildings stand on their own zone, and new buildings go only on land zoned for them (a 256×128 map too), meeting every condition painted on it.');
