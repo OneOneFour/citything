@@ -1,4 +1,4 @@
-// The town's oil power plant (stage 5b): an oil power plant the town owns, placed by the player in build mode beside a
+// The town's oil power plant (stage 5b): an oil power plant the town owns, placed by the player in a project beside a
 // road. It runs as a private one does (power.jsonc): up to 50 kW round the clock with a crew of 3, burning oil that comes
 // by truck.
 // The fields are explained in economy.jsonc, next to the list of buildings.

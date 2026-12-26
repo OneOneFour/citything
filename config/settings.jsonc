@@ -91,7 +91,7 @@
 
   // WATER NETWORKS (stage 3i, owner 19 Dec 2026: "connected via roads if present; if no road connection, may use pipes
   // to join the gap"): water flows along joined-up road tiles and pipes (world/water-networks.js), so two road networks
-  // with no road between them are two water networks until pipes join them. A pipe is laid in build mode on land or
+  // with no road between them are two water networks until pipes join them. A pipe is laid in a project on land or
   // forest like a pylon: pipeCost to lay (about a pylon's: a short trench and a pipe), pipeUpkeepPerDay a day from the
   // town fund, pipeRemoveCost to take up.
   "water": {

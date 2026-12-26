@@ -6,7 +6,7 @@
 // tiles. Lanes and junctions are named from their tiles' x and y.
 //
 // rebuildTiles builds only what lies around a rectangle of changed tiles, keeping the rest of the network (and so the
-// vehicles on it) as it was (plan, section 3.6: build mode and a growing map both need it).
+// vehicles on it) as it was (plan, section 3.6: projects and a growing map both need it).
 
 import { keyX, keyY, roadGraphOf } from '../world/roadgraph.js';
 import { partnerOf, roadKindAt } from '../world/road-kinds.js';
@@ -97,7 +97,7 @@ function junctionGroups(graph) {
 /**
  * The network spec of a map's roads, from its road graph: a node for each junction (side-by-side junctions are one
  * node, at their middle; a node on the map's edge with one road is a TERMINAL; its control the one set for it in
- * build mode, map.junctionControls by "x,y", if any), a link for each link of the graph through its tiles' road points,
+ * a project, map.junctionControls by "x,y", if any), a link for each link of the graph through its tiles' road points,
  * of the link's road type (a one-way street written in the way it is driven). Each spec link keeps its tiles' keys,
  * and each node its tiles, so rebuildTiles can tell what a change touches.
  *

@@ -4,11 +4,11 @@
 // and the selected building's connections. Everyone's position comes from street-view.js, worked out once a frame.
 // The camera pans by dragging, zooms with the wheel, a pinch or a double-click (around the pointer), and can follow a
 // person (any manual pan stops it); only what is in view is drawn. Clicking a walker opens their card.
-// A MAP TOOL (build mode) can take over the left button and one finger (setMapTool): then a press and drag on the map
+// A MAP TOOL (build-mode.js) can take over the left button and one finger (setMapTool): then a press and drag on the map
 // belongs to the tool, panning is by the right or middle button, a left drag with the space bar held, two fingers or the
 // keys (arrows or WASD), the wheel still zooms, and the map draws the tool's scene over the town: zone tints, the draft's
-// ghosts and the rectangle being painted. A tool whose takesPresses() says false (build mode with no tool chosen: stage
-// 3j) only draws its scene: the map pans, zooms and selects as it does outside build mode. With the
+// ghosts and the rectangle being painted. A tool whose takesPresses() says false (a project with no tool chosen: stage
+// 3j) only draws its scene: the map pans, zooms and selects as usual. With the
 // zone tints showing (a zone tool or the zones overlay), zoned land no lot could use for want of a road near enough
 // (zone-hatch.js) is hatched red under the buildings. A building the page has just seen go up shows as a building site
 // for its first few street hours (construction.js), the finished building easing in over it.
@@ -159,7 +159,7 @@ export const view = {
   hoverTile: null,
 };
 
-// the map tool, if one is open (build mode or the zone tool): see setMapTool
+// the map tool, if one is open (a project's or the zone tool): see setMapTool
 let mapTool = null;
 
 /**
@@ -367,7 +367,7 @@ function panBy(dx, dy) {
 }
 
 /**
- * Whether the open map tool takes the left button now: a tool is open, it takes presses (build mode with a tool
+ * Whether the open map tool takes the left button now: a tool is open, it takes presses (a project with a tool
  * chosen), and the space bar isn't held (space-drag pans).
  *
  * @returns {boolean} true if a left press belongs to the tool
@@ -776,7 +776,7 @@ export function setMapTool(tool) {
 }
 
 /**
- * Brings the pointer's look up to date after the map tool starts or stops taking presses (build mode chose or dropped
+ * Brings the pointer's look up to date after the map tool starts or stops taking presses (build-mode.js chose or dropped
  * a tool).
  *
  * @returns {void}
@@ -3183,7 +3183,7 @@ function noteDrops(map, x, y, nearest) {
 }
 
 /**
- * Draws every visible pipe (the Water overlay and build mode; pipes are underground otherwise): a thick rounded line
+ * Draws every visible pipe (the Water overlay and the Water tools; pipes are underground otherwise): a thick rounded line
  * from each pipe tile's centre to each pipe or road tile beside it (so where pipes join a road shows), over a pale
  * halo, with a dot on each pipe tile. Notes which were drawn (view.drawnPipes).
  *

@@ -10,7 +10,7 @@
 //     (stage 3f: a grid with no supply is never silent; grid-report.js gridsWithoutSupply): Show me frames the grid on
 //     the Power or Water overlay;
 //   - the wants stopped by no free zoned land (town.wants, as the Businesses page shows), one line for each
-//     zone they need: opens build mode with that zone tool chosen;
+//     zone they need: chooses that zone tool;
 //   - the first of what's holding the town back (engine whatHoldsTownBack, stage 3b), when it isn't one of the alerts
 //     above already (the land-stopped wants come first in that list, and the fund below zero last): opens the
 //     Businesses page, which has them all.

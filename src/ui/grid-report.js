@@ -528,7 +528,7 @@ export function gridChip(town, entry) {
 }
 
 /**
- * The whole town's power and water in the last hour, for the top bar's chips: in use against what could be supplied,
+ * The whole town's power and water in the last hour, for the bar's figures: in use against what could be supplied,
  * over every power grid and every water network; and a tone: 'bad' when a grid with homes or open businesses has no
  * supply, 'warn' when one has been short long enough to warn, '' when all is well.
  *

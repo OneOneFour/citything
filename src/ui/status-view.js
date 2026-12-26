@@ -65,7 +65,7 @@ export function refreshStatus() {
 }
 
 /**
- * The grids' figures (engine gridReport) as of the last refresh, so the top bar and the alerts share one.
+ * The grids' figures (engine gridReport) as of the last refresh, so the bar and the alerts share one.
  *
  * @returns {Array<object>} the report's entries
  */

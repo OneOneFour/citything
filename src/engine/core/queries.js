@@ -565,7 +565,7 @@ export function peopleOfWorkingAge(town) {
 }
 
 /**
- * The share of people of working age who are out of work (the top bar's rate): people without a job ÷ people of
+ * The share of people of working age who are out of work (the bar's rate): people without a job ÷ people of
  * working age; 0 in a town with nobody.
  *
  * @param {Town} town - the simulation state

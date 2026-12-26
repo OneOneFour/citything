@@ -4,7 +4,7 @@
 // coloured by their reason and walkers. It never builds or steps a network: the town's clock runs it. Beside the canvas,
 // the figures (vehicles moving and stopped, walkers), the longest queues, and the detail of what was clicked: a
 // vehicle's sentence and route (linking to its driver or its truck's businesses), a walker's, or a junction's control
-// and its movements with their conflicts. A junction's control is changed in Build mode (Roads → Junction), not here.
+// and its movements with their conflicts. A junction's control is changed from the bar (Roads → Junction), not here.
 //
 // Its styles are here, not in shell.html, so the shared page files only gain the tab itself.
 

@@ -241,7 +241,7 @@ export function payPipeUpkeep(town, pipes) {
 /**
  * The town's review of its fund, at the end of each check-in: road, pylon and pipe upkeep are paid, the transformers' upkeep and
  * operators' wages (grid.js), the fund's flows fold into its
- * averages and yesterday's totals (for the treasury panel), and the news says when the fund goes below zero.
+ * averages and yesterday's totals (for the Budget page), and the news says when the fund goes below zero.
  *
  * @param {Town} town - the simulation state
  * @param {number} roadTiles - how many road tiles the town has

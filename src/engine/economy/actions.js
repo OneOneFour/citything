@@ -1,5 +1,5 @@
 // actions.js: Debug actions: world events on demand, opening a business, building homes, demolishing, closing a
-// business, bringing in a worker, changing a business's quality. (The player's own tools come with build mode, stage 3.)
+// business, bringing in a worker, changing a business's quality. (The player's own tools are in build.js.)
 
 import { BUSINESS_TYPES, HOME_TYPES, SETTINGS, typeHasQuality } from '../core/config.js';
 import { drawHouseholdMakeup, newHousehold } from '../town.js';

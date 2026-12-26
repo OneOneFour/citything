@@ -1,53 +1,41 @@
-// Page smoke test: builds the page with the test's hooks (tests/page-hooks.js, which read and drive it), opens it in
-// headless Chrome at 1400×900 (a fresh Chrome profile each run, so the
-// browser's storage starts empty), lets it run for a few seconds, and checks: the page loads with no JavaScript errors
-// and opens on the empty map; then, on Riverside (started from the page's newGame helper): people walk at 1× (the
-// street is moved on to a time when walkers are drawn, and at least one of them is somewhere else a couple of seconds
-// later); clicking a building on the map opens its card; every tab of a business, a household, a person and a home card
-// renders without "undefined" or "NaN"; a person's card lists their stops today; the top bar's "Day N · hh:mm" goes up
-// by one at midnight on the street clock (and N is the street day + 1); the word "round" appears nowhere a player can
-// see (the debug tool aside); none of the removed screens can be reached (no "How it works" tab, no price board, no
-// shocks tool); the Economy graph and Recipe book tabs draw; and the Town tab shows its
-// charts, news and prices without "undefined" or "NaN". The Economy graph tab draws, its layout settles with every
-// node at least the minimum gap apart and framed inside the canvas, the wheel zooms it, Fit frames it again, and a
-// click on a business opens its card (stage 3b). Stage 3 task 9, still on Riverside: each map overlay draws and
-// its key shows no "undefined" or "NaN"; "What the town wants" renders the same way; taking up the road tiles
-// beside a building in a project puts it in the alerts as cut off; Download gives a text loadTown accepts; a file
-// with a wrong format number is refused with its message and the town is kept; and after the automatic save (on
-// leaving build mode) a reload finds the town as it was (the same street minute and households). Then build mode, on
-// the empty town: a short road drafted with the mouse next to the road out shows the right count and cost on the bill
-// (no "undefined" or "NaN"), undo and redo change the draft, Build lays the road and takes the bill from the fund, the
-// street clock stands still while build mode is open and runs again after; the zone tool paints a dragged rectangle
-// (read back with zoneAt); and the treasury panel shows its numbers. Stage 3b: on Riverside, each business card's
-// Overview starts with its why line, "What the town wants" shows "What's holding the town back", and after a few
-// days skipped every row of the price table has a trend line; on the empty town, land zoned far from any road is
-// counted in the zone tool's warning, which clears once a road reaches it; and on a fresh empty town at 3×, a building
-// site shows soon after zoning, its card saying when it was built. Stage 3c: on Riverside, the struggling and
-// out-of-work badges on the map match the engine's figures; on the empty town, before any transformer a settler's home
-// shows the no-power badge, a transformer drafted with the mouse bills $500, is built, draws and opens its card, and
-// the day after the town's share of power is above 0. Stage 3d, on the same empty town: a town water works drafted with
-// the mouse beside the river and the road out bills $8,000 and is built, owned by the town; its card says so; and the
-// treasury's water price lever changes its price (the + button, and a price typed in).
-// Stage 3j: build mode opens with no tool chosen; with none, a drag pans the map and a click on a building opens its
-// card, with a tool the wheel still zooms, Escape drops the tool and a second Escape leaves build mode; the zone tools
-// draft zones (built with Build); one drag of the Demolish tool takes up a road and a pylon, and a click on a house
-// bills its buy-back; Dezone frees empty land for $0 and bills a buy-back under a house.
-// Also stage 3d: on Riverside, the Power overlay draws its key, and
-// hovering over a grid's land shows that grid's report with its numbers (the most a day, what it can supply now,
-// yesterday's asks, the prices and a row per plant); on the empty town, a 4-pylon line dragged with the pylon tool
-// away from the village bills $160 and adds a grid on the bill's count, Build lays the pylons, and they are drawn.
-// Stage 3i: the Power overlay's dial reads the grid's last hour, and its 24-hour chart and offer stack draw; the Water
-// overlay draws a chip per water network; before any water works an alert names a water network with no water and its
-// Show me opens the Water overlay; on the empty town, two road stubs are two water networks until pipes drafted with
-// the mouse join them (bill rows, cost, upkeep, the count of networks), and the pipes are drawn.
-// Stage 5 task 7: the Traffic tab is a viewer of the town's own traffic (it draws the town's lanes, from the engine the
-// map draws; it has no test networks, demand picker or Run an hour; a stopped vehicle clicked explains itself; a
-// junction lists its movements; the town's clock runs it); and, on Riverside after the reload, the Traffic overlay draws
-// lanes and its key in km/h (last hour, then yesterday), a truck clicked opens its card and a car its driver's, and in
-// build mode the Road type tool drafts and bills one-way tiles and the Junction tool lights, which once built the map
-// signs. Last, the game's own page, city-game-exp.html as built, opens, draws, runs its clock and has no test hooks.
+// Page smoke test: builds the page with the test's hooks (tests/page-hooks.js, which read and drive it) and opens it in two
+// headless Chromes side by side at 1400×900, each with a fresh profile (so the browser's storage starts empty). One plays
+// Riverside, the other the empty town. No JavaScript error may be logged, and no card, page, key or bill may show
+// "undefined" or "NaN".
+//
+// On Riverside:
+// - The clock and the streets: walkers move at 1×; "Day N" goes up by one at midnight; the speeds are the config's.
+// - Cards: a click on a building opens its card; every tab of a business, household, person and home draws; a business's
+//   Overview starts with its status pill, shows 4 to 8 big numbers and no "yesterday", and draws every working line with
+//   its recipe, what it made today and the one thing holding it back (stage 5c); an input there opens the goods map;
+//   Finances starts with money left, profit a day and profit yesterday; staff text is the same on every tab.
+// - Words: no "round", "check-in" or "wellbeing" on the page (the debug tool aside), and no removed screen.
+// - The full-screen pages (stage 5c): each opens over the map with the bar still there and closes again. Budget shows the
+//   engine's figures, and a lever says what it would do before it is applied. Work's groups add up to the bar's figure.
+//   Businesses puts each under the main cause the engine gives it. The goods map's bars match the engine's, and its goods
+//   are in the same places as in the empty town. The Economy graph settles and can be zoomed and clicked. Traffic shows the
+//   town's own lanes. History and prices has its chart, news and a trend for every price.
+// - The map: every overlay draws with its key; status discs match the engine's causes; farms draw their land; the Power
+//   and Water overlays show a dial, a 24-hour chart and an offer stack for a grid or network.
+// - Alerts: a building whose road is taken up is listed as cut off.
+// - Saving: Download gives a text loadTown accepts; a file of another format is refused and the town kept; a reload
+//   carries the town on at the same minute.
+// - Traffic tools: road types and junction controls are drafted, billed, built and signed.
+//
+// On the empty town (the page opens on it):
+// - Projects: a road drafted with the mouse shows its count and cost; undo and redo work; the clock stands still in a
+//   project and runs while it is set aside; Build lays it and takes the bill from the fund. With no tool a drag pans and a
+//   click opens a card; Escape drops the tool.
+// - Zones and conditions paint at once with the town running; land too far from a road is flagged; the ghost says what
+//   would fit. One Demolish drag takes up a road and a pylon; a house shows its buy-back; taking a zone off empty land is
+//   free and at once.
+// - Power and water: before a transformer a home is short of power and an alert says so; a transformer, a town water works,
+//   pylons and pipes are drafted, billed, built and drawn, and join their grids or networks.
+// - A building site shows soon after zoning at 3×.
+//
+// Last, the game's own page, city-game-exp.html as built, opens, draws, runs its clock and has no test hooks.
 //   npm run build && node tests/page-smoke.js [seconds=4] [--minify]
-// With SMOKE_SHOTS set to a folder, some checks save screenshots there (the town water bill and treasury; stage 3i: the
+// With SMOKE_SHOTS set to a folder, some checks save screenshots there (the town water bill and the budget; stage 3i: the
 // Power and Water overlays, a pipe drafted, the water networks with pipes, in light and dark).
 // --minify checks a minified page (the readable one otherwise).
 // Needs Google Chrome installed. Talks to it over the DevTools protocol with Node's built-in WebSocket.

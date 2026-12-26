@@ -9,7 +9,7 @@
 // down unless the player closes it"):
 //   - it has NO CASH OF ITS OWN: every payment to or from it moves the town fund's cash at the moment it happens
 //     (ledger.js purseOf), while its flows are still recorded on it, so its takings and costs can be read
-//     (publicUtilityDay) and the Town screen shows them as their own line; it has no reserve and pays no dividends;
+//     (publicUtilityDay) and the Budget page shows them as their own line; it has no reserve and pays no dividends;
 //   - it never closes (business.js considerClosing) and never shows as losing money (status.js);
 //   - ITS PRICE HAS TWO MODES, one for all the town's power and one for all its water (town.treasury):
 //       "market" (Follow the market, the default): each review its price is set by the pricing rule every private
@@ -338,7 +338,7 @@ export function publicUtilityDay(business) {
 }
 
 /**
- * Each public utility's day, for the Town screen's line per utility (stage 3j).
+ * Each public utility's day, for the Budget page's line per utility (stage 3j).
  *
  * @param {Town} town - the simulation state
  * @returns {Array<{id: string, name: string, takings: number, costs: number, net: number, wholeDay: boolean}>} one

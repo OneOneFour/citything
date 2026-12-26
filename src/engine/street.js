@@ -185,7 +185,7 @@ function postMessage(town, message) {
 }
 
 /**
- * How far through the current round the street is, from 0 to 1 (for the top bar).
+ * How far through the current round the street is, from 0 to 1 (for the page).
  *
  * @param {Town} town - the simulation state
  * @returns {number} the share of the round's street minutes gone

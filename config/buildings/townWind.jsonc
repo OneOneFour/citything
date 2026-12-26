@@ -1,4 +1,4 @@
-// The town's wind farm (stage 5b): a wind farm the town owns, placed by the player in build mode beside a road. It runs as
+// The town's wind farm (stage 5b): a wind farm the town owns, placed by the player in a project beside a road. It runs as
 // a private one does (wind.jsonc): 20 kW at full wind, no fuel, one worker.
 // The fields are explained in economy.jsonc, next to the list of buildings.
 {

@@ -1,5 +1,10 @@
 # Stage 7: household levels
 
+**Changed on 26 Dec 2026** (after stage 5c):
+- **Read for the old screens:** "the bar" for the top bar, "a project" for build mode, "the Businesses page" for the "what the town wants" panel. The town chart of households by level goes on History and prices, or on the Work page if it reads better there.
+- **New goods join the goods map by themselves:** their places come from the recipes. Beer and work clothes add two goods and two makers, so look at the map with them on it: it has three columns today and room for about four goods in each.
+- **A pub or workwear shop needs a `"density"`** in its file (stage 5c's conditions).
+
 **Added on 24 Dec 2026** (the owner's comments after stage 5):
 - **Two blue-collar chains,** so rising levels make local jobs that need few trucks: a **brewery** (produce → beer) supplying a **pub**, and a **textile mill** supplying a **workwear shop**. Beer at the pub and work clothes are two new wants on the ladder. Bring recipes and numbers to the owner first.
 - **Owners work in their business.** Whoever opens one leaves their old job and takes its first job, on a wage. (On 24 Dec one Riverside household owned 15 of its 22 locally owned businesses, and an owner worked in 1 of the 22.)

@@ -27,7 +27,7 @@ Written 18 December 2026. This is the project's one plan. It is meant to be read
 | 4. Traffic lab | `docs/stages/stage-4-traffic-lab.md` | accepted 20 Dec 2026 on branch `stage-4` (see its hand-off) |
 | 5. Traffic in town | `docs/stages/stage-5-traffic-in-town.md` | accepted 21 Dec 2026 on branch `stage-5` (see its hand-off; the scale figure not met as written) |
 | 5b. Growth | `docs/stages/stage-5b-growth.md` | accepted 26 Dec 2026 on branch `stage-5b` (see its hand-off), except the low-density zone, which stage 5c replaces with conditions |
-| 5c. The page | `docs/stages/stage-5c-the-page.md` | not started; next |
+| 5c. The page | `docs/stages/stage-5c-the-page.md` | built 26 Dec 2026 on branch `stage-5c` (see its hand-off); waiting for the owner's play-test |
 | 6. Construction | `docs/stages/stage-6-construction.md` | not started (after 7) |
 | 7. Household levels | `docs/stages/stage-7-household-levels.md` | not started |
 | 9. Land value | `docs/stages/stage-9-land-value.md` | written early, 24 Dec 2026; not started |
@@ -289,7 +289,7 @@ The player gains finer control as the town grows, through buildings.
 | Public works department | Avenues and signals; then highways and signal timing |
 | School, police, fire, health (each with levels) | Capacity (service is town-wide, as decided earlier), and the cap on household levels |
 
-- **Before the town hall exists,** stage 3 gives the player a treasury panel and stage 5 gives every road type and junction control. When stage 8 is designed, the ladder decides which of those move behind a department. Nothing is taken away before then.
+- **Before the town hall exists,** the player has the Budget page (stage 5c, in place of stage 3's treasury panel) and stage 5 gives every road type and junction control. When stage 8 is designed, the ladder decides which of those move behind a department. Nothing is taken away before then.
 - **Other buildings sit behind milestones** (stage 10), in the manner of SimCity 4's reward buildings: population, education (once there is a school), what the town specialises in, and features of the town; household levels can count too. Quest-like goals can come later.
 
 ### 7.5 The player's role after each stage

@@ -1,5 +1,11 @@
 # Stage 6: construction
 
+**Changed on 26 Dec 2026** (after stage 5c):
+- **"Build mode" is gone.** Read "a project" for it below, and "the Budget page" for the treasury panel. A project being drafted, or set aside, lives on the page only (`src/ui/build-mode.js`): one at a time, not saved. Built ones are in `town.projects` (`{name, day, cost, what}`, saved), which only the Budget page reads. This stage's list of several projects, reordered or paused, has to move them into the town and the save.
+- **A new building's homes or shops need a `"density"`** in their file (stage 5c's conditions).
+- **A site waiting for materials or builders** goes on the Businesses page and in `causesOf` like any other cause.
+- **Running costs only:** the Budget page's net leaves one-off project spending out. Once a project spends over days, show that spending beside the net, not in it.
+
 **Changed on 24 Dec 2026** (the owner's comments after stage 5; these win over the text below where they differ):
 - **Projects.** A committed draft is a **project** (stage 5c): a named list of improvements with one budget. It shows its progress, its spending against the budget and when it should finish. With several projects, builders work down the player's list, which can be reordered or paused.
 - **Faster with more builders:** a site moves as fast as the building work bought for it allows, up to a limit a site. Local builders first, then the outside contractor at a higher price, so a new town can still build its first road.

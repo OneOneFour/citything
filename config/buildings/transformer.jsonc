@@ -1,4 +1,4 @@
-// A transformer: the town's link to the outside power grid (stage 3c). The player places one in build mode on any
+// A transformer: the town's link to the outside power grid (stage 3c). The player places one in a project on any
 // land beside a road; there is no grid link until the first is built. It brings power in (and lets the town's surplus
 // out) up to its capacity in kW, every hour, imports and exports together (stage 3i). The town owns it: no property
 // tax, nothing to an owner when it is demolished.
