@@ -147,24 +147,47 @@ function checkOrderAndProblems() {
 }
 
 /**
- * Rule (stage 3j: zones joined build mode): a zone rectangle is a draft item like any other: free, nothing changes
- * until it is committed, then the land is that zone; painting land that is all that zone already is a problem.
+ * Rule (stage 5c): zoning is free and takes effect at once, outside any draft: zones and conditions are painted and
+ * taken off with no money moving. Taking the zone off land with a private building on it changes nothing: that costs
+ * money, so it takes a dezone item in a draft.
  *
  * @returns {void}
  */
-function checkZoneItems() {
+function checkZoningAtOnce() {
+  const town = C.createTown(5, 'empty');
+  const fund = C.townFund(town).cash;
+  const area = { x: 41, y: 47, w: 10, h: 4 };
+  check(C.zoneLand(town, area, 'residential') === 40, 'zoning a 10×4 changes 40 tiles');
+  check(C.zoneAt(town.map, 41, 47) === 'residential' && C.zoneAt(town.map, 50, 50) === 'residential', 'the land is residential at once');
+  check(C.paintLandCondition(town, area, 'mixedUse') === 40, 'a condition goes on all of it');
+  check(C.paintLandCondition(town, { x: 41, y: 47, w: 1, h: 1 }, null) === 1 && C.conditionsAt(town.map, 41, 47).length === 0, 'and comes off');
+  check(C.dezoneLand(town, area).changed === 40 && C.zoneAt(town.map, 41, 47) === 'none', 'and so does the zone');
+  check(C.townFund(town).cash === fund, 'none of it costs anything');
+
+  const riverside = C.createTown(5, 'riverside');
+  const house = C.residences(riverside).find(home => home.name === 'House 5');
+  const refused = C.dezoneLand(riverside, { x: house.lot.x, y: house.lot.y, w: house.lot.w + 4, h: 1 });
+  check(refused.changed === 0 && refused.buildings.includes(house.id), 'the zone doesn\'t come off under a house at once');
+  check(!house.gone && C.zoneAt(riverside.map, house.lot.x, house.lot.y) === 'residential', 'and the house and its zone stay');
+}
+
+/**
+ * Rule (stage 5c): what a project built is kept under its name, with its day and cost.
+ *
+ * @returns {void}
+ */
+function checkProjectKept() {
   const town = C.createTown(5, 'empty');
   const draft = C.newDraft();
-  draft.items.push({ kind: 'zone', x: 41, y: 47, w: 10, h: 4, zone: 'residential' });
-  const bill = C.estimateDraft(town, draft);
-  check(bill.canCommit && bill.total === 0, `painting a zone is free (got $${bill.total}, ${bill.whyNot})`);
-  check(bill.rows.length === 1 && bill.rows[0].tiles === 40, `the bill counts the 40 tiles zoned (got ${bill.rows[0] && bill.rows[0].tiles})`);
-  check(C.zoneAt(town.map, 41, 47) === 'none', 'nothing is zoned until the draft is built');
-  check(C.commitDraft(town, draft).ok, 'the zone draft is built');
-  check(C.zoneAt(town.map, 41, 47) === 'residential' && C.zoneAt(town.map, 50, 50) === 'residential', 'then the land is residential');
-  const again = C.newDraft();
-  again.items.push({ kind: 'zone', x: 41, y: 47, w: 10, h: 4, zone: 'residential' });
-  check(/already/.test(C.estimateDraft(town, again).problems[0] || ''), 'painting land already that zone is a problem');
+  draft.name = 'Mill Lane';
+  for (let x = 40; x < 45; x++) draft.items.push({ kind: 'addRoad', x, y: 60 });
+  const bill = C.commitDraft(town, draft).bill;
+  const kept = town.projects[0];
+  check(town.projects.length === 1 && kept.name === 'Mill Lane' && kept.cost === bill.total && kept.day === 0,
+    `the project is kept with its name, cost and day (got ${JSON.stringify(kept)})`);
+  const refused = C.newDraft();
+  C.commitDraft(town, refused);
+  check(town.projects.length === 1, 'one that can\'t be built isn\'t');
 }
 
 /**
@@ -278,7 +301,8 @@ checkDiscardChangesNothing();
 checkCommitEqualsApplying();
 checkCutOffReported();
 checkOrderAndProblems();
-checkZoneItems();
+checkZoningAtOnce();
+checkProjectKept();
 checkDezoneBuysBack();
 checkDemolitionGrouped();
 

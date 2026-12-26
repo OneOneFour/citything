@@ -238,10 +238,10 @@ function reachFor(town, rules) {
 }
 
 /** The fit check's sentence when no power reaches a lot that fits. */
-const UNPOWERED_TEXT = 'would fit, but no power reaches the land: lay pylons to it from a powered grid (Build)';
+const UNPOWERED_TEXT = 'would fit, but no power reaches the land: lay pylons to it from a powered grid (Power)';
 /** The fit check's sentence when no water reaches a lot that fits (stage 3i). */
 const UNWATERED_TEXT = 'would fit, but no water reaches the land: lay pipes to it from a water network with a water ' +
-  'works (Build)';
+  'works (Water)';
 
 /**
  * A kind of building with its article: "A grocery", "An oil power plant".

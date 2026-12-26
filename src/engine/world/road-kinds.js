@@ -211,12 +211,12 @@ export function clearRoadKind(map, x, y) {
   }
 }
 
-// the controls a junction can be given in build mode (traffic.jsonc junctions; a junction with none set gets
+// the controls a junction can be given in a project (traffic.jsonc junctions; a junction with none set gets
 // junctions.defaultControl)
 export const JUNCTION_CONTROLS = ['priority', 'allWayStop', 'signal'];
 
 /**
- * The control set for a junction in build mode, or null for the default (map.junctionControls, by the junction tile's
+ * The control set for a junction in a project, or null for the default (map.junctionControls, by the junction tile's
  * "x,y").
  *
  * @param {TownMap} map - the town's map

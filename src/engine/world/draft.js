@@ -1,5 +1,5 @@
-// draft.js: The player's DRAFT in build mode, as the world sees it (stage 3). A draft is plain data: an ordered list of
-// proposed changes, {items: [{kind, ...}]}. Nothing in it touches the town until it is committed (build.js
+// draft.js: The player's DRAFT in a project, as the world sees it (stage 3). A draft is plain data: an ordered list of
+// proposed changes, {items: [{kind, ...}], name}: a project (stage 5c), with the name the player gave it. Nothing in it touches the town until it is committed (build.js
 // commitDraft). The kinds in this stage:
 //   {kind: 'addRoad', x, y}        lay a road on a tile
 //   {kind: 'removeRoad', x, y}     take up a road tile
@@ -12,9 +12,10 @@
 //   {kind: 'townWater', x, y}      place a town works (stage 3d; or 'townWind', 'townPower': stage 5b) with its top-left
 //                                  tile there: beside a road, and for a water works touching fresh water (the river or
 //                                  a lake); zoning doesn't matter
-//   {kind: 'zone', x, y, w, h, zone} paint a rectangle one zone (stage 3j: zones joined build mode; free)
 //   {kind: 'dezone', x, y, w, h}   take the zone off a rectangle (stage 3j): a private building standing on any of it
-//                                  is bought back and demolished (build.js), and claimed land there is let go
+//                                  is bought back and demolished (build.js), and claimed land there is let go. (Painting
+//                                  zones and conditions, and taking the zone off land with no building on it, is free
+//                                  and takes effect at once: build.js zoneLand. Only this one costs money: stage 5c)
 //   {kind: 'roadType', x, y, type, dir?, axis?} make a road tile a street, one-way street (dir), avenue or highway (axis;
 //                                  two tiles wide: road-kinds.js) (stage 5)
 //   {kind: 'junctionControl', x, y, control} give a junction of three or more roads priority, all-way stops or lights
@@ -33,7 +34,7 @@
 import {
   TILES, addRoadProblem, layoutChanged, lotProblem, removeRoadProblem, roadsChanged, tileCodeAt, touchesRoad,
 } from './space.js';
-import { ZONES, ZONE_LABELS, paintZone, takeUpWire, wireLot } from './zones.js';
+import { ZONES, paintZone, takeUpWire, wireLot } from './zones.js';
 import { claimCutBy, claimRules, releaseClaimTile } from './claims.js';
 import { BUSINESS_TYPES, CIVIC_TYPES, TOWN_BUILT_TYPES } from '../core/config.js';
 import { isCutOff, roadGraphOf, tileKey } from './roadgraph.js';
@@ -227,18 +228,6 @@ export const DRAFT_KINDS = {
       }
     },
   },
-  zone: {
-    label: 'Zoned',
-    problem(view, item) {
-      if (zoneTilesChanged(view.map, item, ZONES[item.zone]) === 0) {
-        return `all of it is ${ZONE_LABELS[item.zone].toLowerCase()} already`;
-      }
-      return null;
-    },
-    apply(view, item) {
-      paintZone(view.map, item.x, item.y, item.w, item.h, item.zone);
-    },
-  },
   dezone: {
     label: 'Dezoned',
     problem(view, item) {
@@ -315,13 +304,10 @@ function formProblem(item) {
   if (item.kind === 'transformer' && !CIVIC_TYPES.transformer) {
     return 'no transformer file in config/buildings';
   }
-  if (item.kind === 'zone' || item.kind === 'dezone') {
+  if (item.kind === 'dezone') {
     const whole = [item.x, item.y, item.w, item.h].every(Number.isInteger);
     if (!whole || item.w < 1 || item.h < 1) {
       return 'a zone rectangle needs whole-number x, y, w and h, at least 1 across and down';
-    }
-    if (item.kind === 'zone' && (!(item.zone in ZONES) || item.zone === 'none')) {
-      return `"${item.zone}" isn't a zone to paint (take a zone off with dezone)`;
     }
     return null;
   }
@@ -363,7 +349,7 @@ export function checkDraft(town, draft) {
     if (item.kind === 'addRoad' || item.kind === 'removeRoad' || item.kind === 'roadType' || item.kind === 'junctionControl') {
       changedTiles.push({ x: item.x, y: item.y });
     }
-    if (item.kind === 'zone' || item.kind === 'dezone') {
+    if (item.kind === 'dezone') {
       zonesChanged = true;
     }
   }
@@ -371,7 +357,7 @@ export function checkDraft(town, draft) {
 }
 
 /**
- * How many tiles of a zone rectangle (the parts on the map) aren't the zone already: what painting it would change.
+ * How many tiles of a rectangle (the parts on the map) aren't a zone already: what painting it would change.
  *
  * @param {TownMap} map - a map (the town's or a draft's copy)
  * @param {{x: number, y: number, w: number, h: number}} item - the rectangle
@@ -438,7 +424,7 @@ export function buildingsDezonedBy(view, item) {
  * @param {Town} town - the simulation state
  * @param {object} view - the draft's view of the map, with every item applied
  * @param {Array<{x: number, y: number}>} changedTiles - the road tiles the draft changes
- * @param {boolean} zonesChanged - whether the draft paints or takes off zones (claimed land may go with them)
+ * @param {boolean} zonesChanged - whether the draft takes off zones (claimed land may go with them)
  * @returns {{cutOff: Array<string>, demolished: Array<string>, zonedWithoutRoad: number}} the consequences
  */
 function consequencesOf(town, view, changedTiles, zonesChanged) {
@@ -534,12 +520,12 @@ function zonedTilesLosingRoad(before, after, changedTiles) {
 }
 
 /**
- * Applies a road, pylon, pipe or zone item to the town's own map (a committed draft: build.js). Demolition isn't
+ * Applies a road, pylon, pipe or dezone item to the town's own map (a committed draft: build.js). Demolition isn't
  * applied here: the economy has to close the business or move the households out first (build.js does both, and for a
  * dezone item before its zones are taken off).
  *
  * @param {Town} town - the simulation state
- * @param {object} item - an 'addRoad', 'removeRoad', 'addPylon', 'removePylon', 'addPipe', 'removePipe', 'zone' or
+ * @param {object} item - an 'addRoad', 'removeRoad', 'addPylon', 'removePylon', 'addPipe', 'removePipe' or
  *   'dezone' item
  * @returns {void}
  */

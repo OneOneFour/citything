@@ -393,3 +393,23 @@ export function zoneCounts(map) {
   }
   return counts;
 }
+
+/**
+ * How many tiles of the map have each condition painted on them.
+ *
+ * @param {TownMap} map - the town's map
+ * @returns {Object<string, number>} tiles by condition key
+ */
+export function conditionCounts(map) {
+  const counts = {};
+  for (const condition of CONDITIONS) {
+    const bit = conditionBit(condition.key);
+    counts[condition.key] = 0;
+    for (let index = 0; index < map.conditions.length; index++) {
+      if ((map.conditions[index] & bit) !== 0) {
+        counts[condition.key]++;
+      }
+    }
+  }
+  return counts;
+}

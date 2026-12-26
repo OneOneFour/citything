@@ -246,7 +246,7 @@ checkConditions();
 
 /**
  * Checks a business file's fields for where it may stand and who builds it (stage 3d): "needsFreshWater", if given,
- * is true or false; a business the town builds ("builtByTown": true, placed by the player in build mode) has a "cost"
+ * is true or false; a business the town builds ("builtByTown": true, placed by the player in a project) has a "cost"
  * of 0 or more, needs no zone and never opens by itself; any other business names its zone.
  *
  * @param {object} typeEntry - the business file
@@ -314,7 +314,7 @@ for (const type in BUSINESS_TYPES) {
   checkValue(BUSINESS_TYPES[type], `Business "${type}" (config/buildings/${type}.jsonc)`);
 }
 
-// the kinds of business the town builds (stage 3d: the town water works), placed by the player in build mode
+// the kinds of business the town builds (stage 3d: the town water works), placed by the player in a project
 export const TOWN_BUILT_TYPES = Object.keys(BUSINESS_TYPES).filter(type => BUSINESS_TYPES[type].builtByTown);
 
 /**

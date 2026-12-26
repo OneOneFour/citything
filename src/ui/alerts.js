@@ -1,4 +1,5 @@
-// alerts.js: The standing alerts under the news strip on the map (stage 3): what needs the player now, worked out
+// alerts.js: The standing alerts (stage 3), a count on the bar's Alerts button and a list in its panel: what needs the
+// player now, worked out
 // from the town as it is (the news log already has a one-off line for each when it happens):
 //   - the town fund below zero (nothing new can be built): opens the treasury;
 //   - each building cut off from the road out (engine isCutOff): selects it on the map. The list is worked out again
@@ -13,13 +14,13 @@
 //   - the first of what's holding the town back (engine whatHoldsTownBack, stage 3b), when it isn't one of the alerts
 //     above already (the land-stopped wants come first in that list, and the fund below zero last): opens "What the
 //     town wants".
-// A passing notice (such as "Continued your saved town from day 4") shows above them for a while, with a close button.
+// A passing notice (such as "Continued your saved town from day 4") shows over the map for a while, with a close button.
 
 import {
   ZONE_LABELS, buildings, isCutOff, overchargeText, overchargingLines, townFund, whatHoldsTownBack,
 } from '../engine/index.js';
 import { app } from './state.js';
-import { openTool } from './controls.js';
+import { closeFlyout, openTool } from './controls.js';
 import { money } from './format.js';
 import { setHtml } from './panels.js';
 import { selectNode } from './selection.js';
@@ -34,7 +35,7 @@ import { gridReportNow } from './status-view.js';
 const CUT_OFF_SHOWN = 3;
 const GRIDS_SHOWN = 3;
 // how long a passing notice shows, in milliseconds
-const NOTICE_MS = 30000;
+const NOTICE_MS = 12000;
 
 const alerts = {
   /** the cut-off buildings found last, and what they were found for: the town, its roads' version and its buildings */
@@ -66,6 +67,7 @@ export function initAlerts() {
       return;
     }
     const kind = button.dataset.alert;
+    closeFlyout();
     if (kind === 'select') {
       const node = app.town.byId[button.dataset.id];
       if (node) {
@@ -83,22 +85,38 @@ export function initAlerts() {
       showPlace(JSON.parse(button.dataset.place));
     } else if (kind === 'wants') {
       openTool('fly-wants');
-    } else if (kind === 'dismiss') {
-      alerts.notice = null;
-      renderAlerts();
     }
+  });
+  element('#notice button').addEventListener('click', function () {
+    alerts.notice = null;
+    renderNotice();
   });
 }
 
 /**
- * Shows a passing notice above the alerts for a while.
+ * Shows a passing notice over the map for a while.
  *
  * @param {string} text - the notice, in plain words
  * @returns {void}
  */
 export function showNotice(text) {
   alerts.notice = { text, until: performance.now() + NOTICE_MS };
-  renderAlerts();
+  renderNotice();
+}
+
+/**
+ * Draws the passing notice, or hides it once its time is up.
+ *
+ * @returns {void}
+ */
+function renderNotice() {
+  if (alerts.notice && performance.now() > alerts.notice.until) {
+    alerts.notice = null;
+  }
+  element('#notice').hidden = !alerts.notice;
+  if (alerts.notice) {
+    element('#notice span').textContent = alerts.notice.text;
+  }
 }
 
 /**
@@ -127,7 +145,7 @@ export function cutOffBuildings() {
  * @returns {string} the HTML
  */
 function alertItem(tone, text, data) {
-  return `<li><button ${data} style="--tone:var(--${tone})"><span class="at">${text}</span></button></li>`;
+  return `<li><button ${data} data-tone="${tone}" style="--tone:var(--${tone})"><span class="at">${text}</span></button></li>`;
 }
 
 /**
@@ -189,7 +207,7 @@ function firstReasonNotShown(town, landShown, fundShown, goodsShown) {
 }
 
 /**
- * Draws the alerts (and the passing notice) as they stand now.
+ * Draws the alerts as they stand now, and their count on the bar's button, red when one of them is.
  *
  * @returns {void}
  */
@@ -200,15 +218,9 @@ export function renderAlerts() {
   }
   const town = app.town;
   let html = '';
-  if (alerts.notice && performance.now() > alerts.notice.until) {
-    alerts.notice = null;
-  }
-  if (alerts.notice) {
-    html += `<li class="notice"><span class="at">${alerts.notice.text}</span><button data-alert="dismiss" aria-label="Close">×</button></li>`;
-  }
   const fund = townFund(town).cash;
   if (fund < 0) {
-    html += alertItem('bad', `⚠️ The town fund is below zero (${money(fund)}): nothing new can be built. Open the treasury`, 'data-alert="treasury"');
+    html += alertItem('bad', `⚠️ The town fund is below zero (${money(fund)}): nothing new can be built. Open the budget`, 'data-alert="treasury"');
   }
   const cutOff = cutOffBuildings();
   for (const building of cutOff.slice(0, CUT_OFF_SHOWN)) {
@@ -269,5 +281,14 @@ export function renderAlerts() {
   if (holding) {
     html += alertItem('warn', `🔎 ${holding}`, 'data-alert="wants"');
   }
+  if (!html) {
+    html = '<li class="none">Nothing needs you right now.</li>';
+  }
   setHtml(list, html);
+  const count = list.querySelectorAll('button').length;
+  const badge = element('#alert-count');
+  badge.hidden = count === 0;
+  badge.textContent = String(count);
+  badge.className = `count ${list.querySelector('[data-tone="bad"]') ? 'bad' : 'warn'}`;
+  renderNotice();
 }

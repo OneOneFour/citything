@@ -1,7 +1,7 @@
 // Road types and junction controls (src/engine/world/road-kinds.js, roadgraph.js, traffic/builder-tiles.js; stage 5):
 // an avenue is quicker to drive than a street and is two tiles wide but one road (a street meeting it from its far
 // side joins it, and its lanes run between its two tiles); a one-way street can be driven one way only and walked both;
-// a highway can't be walked; a one-tile one-way street is a link of its own; a junction's control set in build mode
+// a highway can't be walked; a one-tile one-way street is a link of its own; a junction's control set in a project
 // reaches the traffic network, with its price and upkeep on the bill; and taking up a wide road's tile makes the rest a
 // street again.
 //   node tests/road-types.js
@@ -120,7 +120,7 @@ function checkHighway() {
 }
 
 /**
- * Rule: a junction control drafted in build mode costs its price, adds its upkeep, and reaches the traffic network;
+ * Rule: a junction control drafted in a project costs its price, adds its upkeep, and reaches the traffic network;
  * a road type is billed for each of its tiles; and the town's road upkeep counts each tile at its type's upkeep.
  *
  * @returns {void}

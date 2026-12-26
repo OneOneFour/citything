@@ -1,14 +1,16 @@
-// controls.js: The top bar (play and pause, the speeds, the street clock's day and time, the town's key numbers), the
-// tabs, and the tool palette docked beside the map: find anything, the new game (the empty map first, then the ready-made
-// towns; it asks first when a town is in progress, and its flyout also holds Download and Load from file, which
-// saving.js runs) and the debug tool. The debug
-// tool holds the frame rate, the economy's check-in counter, actions on the
-// selected business, opening a business, building homes, triggers for the world events, the outside market and "All
-// the numbers". Each tool opens a small panel (a flyout) next to the palette. The player's tools (build mode, zones,
-// the treasury, what the town wants) live in files of their own and are told when their flyout opens and closes (onFlyout); a flyout marked
-// data-sticky stays open while the map is clicked, since its tool works on the map. There is one kind of day, the
-// street clock's; the economy takes stock (a check-in, a "round" in the code) four times in it, which only the debug
-// tool shows.
+// controls.js: The bar along the bottom of the page (stage 5c: the one bar, always there) and what opens from it. It holds
+// the clock (play and pause, the speeds, the day and time), the build tools (build-mode.js), the map's overlays
+// (overlays.js), the town's key numbers, the alerts (alerts.js) and the menu. A button with class "tool" opens a panel (a
+// "flyout") upwards from itself; the menu leads to the other views (the graph and the full-screen pages) and to the
+// panels with no button of their own: what the town wants, Find, New game and save, and Debug. Panels that live in files
+// of their own are told when they open and close (onFlyout). Every page has a close button, and Escape goes back to the
+// map.
+//
+// The new game picker lists the empty map first, then the ready-made towns, and asks first when a town is in progress.
+// The debug tool holds the frame rate, the economy's check-in counter, actions on the selected business, opening a
+// business, building homes, triggers for the world events, the outside market and "All the numbers". There is one kind of
+// day, the street clock's; the economy takes stock (a check-in, a "round" in the code) four times in it, which only the
+// debug tool shows.
 
 import {
   BUSINESS_TYPES, HOME_TYPES, NEED_BY_KEY, QUALITY_KEYS, SETTINGS, STARTING_TOWNS, actions, buildCost, businesses,
@@ -37,7 +39,7 @@ const hooks = {
   onView: null,
 };
 
-// what to call when a flyout opens or closes, by the flyout's id: {opened, closed} (see onFlyout)
+// what to call when a panel opens or closes, by the panel's id: {opened, closed} (see onFlyout)
 const flyoutHooks = {};
 
 /**
@@ -68,8 +70,8 @@ export function initControls(options) {
   hooks.onAction = options.onAction;
   hooks.onView = options.onView;
   initClock();
-  initTabs();
-  initPalette();
+  initViews();
+  initFlyouts();
   initOpenTool();
   initBuildTool();
   initWorldEventsTool();
@@ -78,7 +80,7 @@ export function initControls(options) {
   initDebugTool();
 }
 
-// ----- Top bar ----------------------------------------------------------------------------------------------------------
+// ----- The clock and the numbers ------------------------------------------------------------------------------------------
 
 /**
  * Sets up play and pause and the speed buttons (settings.jsonc time.speeds: 1×, 2×, 3× and 5×).
@@ -95,8 +97,8 @@ function initClock() {
       label = 'Play';
       icon = '▶';
     }
-    play.querySelector('.pl').textContent = label;
-    play.querySelector('.pi').textContent = icon;
+    play.textContent = icon;
+    play.setAttribute('aria-label', label);
     play.setAttribute('aria-pressed', String(!app.playing));
   });
   buildSpeedButtons();
@@ -135,7 +137,7 @@ function realTimeText(minutes) {
 }
 
 /**
- * Puts the speed buttons in the top bar: one for each of settings.jsonc time.speeds, each with a tooltip saying how
+ * Puts the speed buttons in the bar: one for each of settings.jsonc time.speeds, each with a tooltip saying how
  * long a day takes at it and how often the town takes stock.
  *
  * @returns {void}
@@ -175,7 +177,7 @@ export function setSpeed(speed) {
 }
 
 /**
- * Puts text into an element, only if it changed (the top bar is redrawn every frame).
+ * Puts text into an element, only if it changed (the clock is redrawn every frame).
  *
  * @param {string} selector - the element's CSS selector
  * @param {string} text - the text
@@ -189,28 +191,28 @@ function setText(selector, text) {
 }
 
 /**
- * Shows the street clock's day and time ("Day 3 · 14:20"; the page counts days from 1) every frame, and that the clock
- * is paused while build mode is open.
+ * Shows the street clock's time and day (the page counts days from 1) every frame, or that the town is paused while a
+ * project is being drafted.
  *
  * @returns {void}
  */
 export function renderClock() {
-  const town = app.town;
-  const day = streetDayOf(streetOf(town).minute) + 1;
-  setText('#s-time', `Day ${day} · ${clockText(app.streetTime)}`);
-  let timeNote = 'on the streets';
+  const day = streetDayOf(streetOf(app.town).minute) + 1;
+  setText('#s-time', clockText(app.streetTime));
+  let note = `Day ${day}`;
   if (app.buildMode) {
-    timeNote = 'paused: build mode';
+    note = `Day ${day} · paused`;
   }
-  setText('#s-time-note', timeNote);
+  setText('#s-time-note', note);
+  element('.time').classList.toggle('paused', app.buildMode);
 }
 
 /**
- * Shows the town's key numbers in the top bar, the economy first (stage 3f, the owner): people, out of work as a rate
- * (out of work ÷ people of working age), the average wage a day, happiness (average wellbeing over the last two days of
- * check-ins, out of 100) and the town fund; then two small chips, power in use against what can be supplied (kW, over
- * every grid) and water in use (litres an hour), amber or red only when some grid is short. Households, money in town
- * and net from outside go to the Town tab. A warning shows if the money check failed.
+ * Shows the town's key numbers in the bar: people, out of work as a rate (out of work ÷ people of working age), happiness
+ * (average wellbeing over the last two days of check-ins, out of 100), the town fund, and power and water in use of what
+ * can be supplied (kW over every grid, litres an hour over every network; amber or red only when one is short). A warning
+ * shows if the money check failed. Households, the average wage, money in town and net from outside are on the History and
+ * prices page.
  *
  * @returns {void}
  */
@@ -240,12 +242,6 @@ export function renderStats() {
     rateTone = 'warn';
   }
   element('#s-unemp').className = rateTone;
-  const wage = averageWage(town);
-  let wageText = '—';
-  if (wage !== null) {
-    wageText = money(wage);
-  }
-  setText('#s-wage', wageText);
   const happiness = Math.round(average('wb') * 100);
   setText('#s-happy', String(happiness));
   const fund = townFund(town).cash;
@@ -253,16 +249,16 @@ export function renderStats() {
   element('#s-fund-box').classList.toggle('alarm', fund < 0);
   const totals = townUtilityTotals(town, gridReportNow());
   setText('#s-power-text', `${shortNumber(totals.power.inUse)} of ${rateText('power', totals.power.supply)}`);
-  element('#s-power').className = `chip ${totals.power.tone}`;
+  element('#s-power').className = `stat ${totals.power.tone}`;
   setText('#s-water-text', `${Math.round(totals.water.inUse).toLocaleString('en-US')} of ${rateText('water', totals.water.supply)}`);
-  element('#s-water').className = `chip ${totals.water.tone}`;
+  element('#s-water').className = `stat ${totals.water.tone}`;
   element('#s-check-box').hidden = Math.abs(town.conservationError || 0) < 1e-6;
   renderTownFigures(average);
 }
 
 /**
- * The Town tab's figures (moved from the top bar in stage 3f): households, money in town, and net from outside a day
- * over the last two days of check-ins.
+ * The History and prices page's figures: households, the average wage, money in town, and net from outside a day over the
+ * last two days of check-ins.
  *
  * @param {function(string): number} average - the average of a history column over the last two days
  * @returns {void}
@@ -279,8 +275,14 @@ function renderTownFigures(average) {
   if (net < 0) {
     sign = '−';
   }
+  const wage = averageWage(town);
+  let wageText = '—';
+  if (wage !== null) {
+    wageText = money(wage);
+  }
   const html = tiles([
     [String(households(town).length), 'households'],
+    [wageText, 'average wage a day'],
     [money(townMoney(town)), 'money in town'],
     [sign + money(Math.abs(net)), 'net from outside, a day'],
   ]);
@@ -289,99 +291,90 @@ function renderTownFigures(average) {
   }
 }
 
-// ----- Tabs -------------------------------------------------------------------------------------------------------------
-
-// the view tabs in the bar under the top bar (not the inspector card's own section tabs)
-const VIEW_TABS = 'nav.tabs [role="tab"]';
+// ----- Views ------------------------------------------------------------------------------------------------------------
 
 /**
- * Sets up the tabs: a click or the arrow keys choose one.
+ * Sets up everything that leads to another view: the menu's entries and each page's close button (data-view).
  *
  * @returns {void}
  */
-function initTabs() {
-  const tabs = [...document.querySelectorAll(VIEW_TABS)];
-  for (const tab of tabs) {
-    tab.addEventListener('click', function () {
-      showView(tab.dataset.view);
-    });
-    tab.addEventListener('keydown', function (event) {
-      let step = 0;
-      if (event.key === 'ArrowRight') {
-        step = 1;
-      } else if (event.key === 'ArrowLeft') {
-        step = -1;
-      }
-      if (!step) {
-        return;
-      }
-      event.preventDefault();
-      const next = tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length];
-      next.focus();
-      showView(next.dataset.view);
-    });
-  }
-}
-
-/**
- * Shows one tab: the map and the graph share the workspace (with the palette); the other tabs are pages.
- *
- * @param {string} view - 'map', 'graph', 'recipes' or 'town'
- * @returns {void}
- */
-export function showView(view) {
-  app.view = view;
-  for (const tab of document.querySelectorAll(VIEW_TABS)) {
-    const selected = tab.dataset.view === view;
-    tab.setAttribute('aria-selected', String(selected));
-    tab.tabIndex = -1;
-    if (selected) {
-      tab.tabIndex = 0;
-    }
-  }
-  const inWorkspace = view === 'map' || view === 'graph';
-  element('#workspace').hidden = !inWorkspace;
-  element('#view-map').hidden = view !== 'map';
-  element('#view-graph').hidden = view !== 'graph';
-  for (const page of document.querySelectorAll('.page')) {
-    page.hidden = page.id !== 'view-' + view;
-  }
-  if (!inWorkspace) {
-    closeFlyout();
-  }
-  hooks.onView(view);
-}
-
-// ----- The palette ------------------------------------------------------------------------------------------------------
-
-/**
- * Sets up the palette: each tool button opens its flyout (and closes any other); clicking elsewhere closes it.
- *
- * @returns {void}
- */
-function initPalette() {
-  for (const button of document.querySelectorAll('.tool')) {
-    button.addEventListener('click', function () {
-      const flyout = element('#' + button.getAttribute('aria-controls'));
-      const opening = flyout.hidden;
-      closeFlyout();
-      if (opening) {
-        openFlyout(button, flyout);
-      }
-    });
-  }
-  document.addEventListener('pointerdown', function (event) {
-    const inside = event.target.closest('.flyout') || event.target.closest('.tool');
-    if (!inside) {
-      closeFlyout({ keepSticky: true });
+function initViews() {
+  document.addEventListener('click', function (event) {
+    const button = event.target.closest('button[data-view]');
+    if (button) {
+      showView(button.dataset.view);
     }
   });
 }
 
 /**
- * Asks to be told when a flyout opens or closes (a player's tool that lives in its own file).
+ * Shows one view: the map, the graph, or a full-screen page over the map. The bar stays.
  *
- * @param {string} flyoutId - the flyout's id, e.g. 'fly-build'
+ * @param {string} view - 'map', 'graph', or a page: 'lab', 'recipes' or 'town'
+ * @returns {void}
+ */
+export function showView(view) {
+  app.view = view;
+  for (const button of document.querySelectorAll('#fly-menu button[data-view]')) {
+    if (button.dataset.view === view) {
+      button.setAttribute('aria-current', 'page');
+    } else {
+      button.removeAttribute('aria-current');
+    }
+  }
+  const onWorkspace = view === 'map' || view === 'graph';
+  element('#view-map').hidden = view === 'graph';
+  element('#view-graph').hidden = view !== 'graph';
+  for (const page of document.querySelectorAll('.page')) {
+    page.hidden = page.id !== 'view-' + view;
+  }
+  closeFlyout();
+  if (!onWorkspace) {
+    const close = element(`#view-${view} .page-close`);
+    if (close) {
+      close.focus({ preventScroll: true });
+    }
+  }
+  hooks.onView(view);
+}
+
+// ----- Panels that open from the bar --------------------------------------------------------------------------------------
+
+/**
+ * Sets up the panels: each "tool" button in the bar opens its own (and closes any other), the menu's entries open theirs,
+ * and a press anywhere else closes the open one.
+ *
+ * @returns {void}
+ */
+function initFlyouts() {
+  for (const button of document.querySelectorAll('.tool')) {
+    button.addEventListener('click', function () {
+      const flyoutId = button.getAttribute('aria-controls');
+      const opening = element('#' + flyoutId).hidden;
+      closeFlyout();
+      if (opening) {
+        openTool(flyoutId);
+      }
+    });
+  }
+  for (const button of document.querySelectorAll('[data-open-tool]')) {
+    button.addEventListener('click', function () {
+      closeFlyout();
+      openTool(button.dataset.openTool);
+    });
+  }
+  document.addEventListener('pointerdown', function (event) {
+    const inside = event.target.closest('.flyout') || event.target.closest('.tool');
+    if (!inside) {
+      closeFlyout();
+    }
+  });
+}
+
+/**
+ * Asks to be told when a panel opens or closes (one that lives in its own file).
+ *
+ * @param {string} flyoutId - the panel's id, e.g. 'fly-wants'
  * @param {{opened?: function(): void, closed?: function(): void}} calls - what to call
  * @returns {void}
  */
@@ -390,96 +383,85 @@ export function onFlyout(flyoutId, calls) {
 }
 
 /**
- * Opens a tool's flyout by its id, closing any other (as a click on its palette button does), on the map tab.
+ * The bar's button a panel opens from: its own, or the menu's for a panel the menu leads to.
  *
- * @param {string} flyoutId - the flyout's id
+ * @param {string} flyoutId - the panel's id
+ * @returns {HTMLElement} the button
+ */
+function barButtonOf(flyoutId) {
+  return element(`.tool[aria-controls="${flyoutId}"]`) || element('#menu-button');
+}
+
+/**
+ * Opens a panel by its id, closing any other, over the map or the graph (a page is closed first), and moves focus into
+ * it.
+ *
+ * @param {string} flyoutId - the panel's id
  * @returns {void}
  */
 export function openTool(flyoutId) {
   if (app.view !== 'map' && app.view !== 'graph') {
     showView('map');
   }
-  const button = element(`.tool[aria-controls="${flyoutId}"]`);
   const flyout = element('#' + flyoutId);
   if (!flyout.hidden) {
     return;
   }
   closeFlyout();
-  openFlyout(button, flyout);
-}
-
-/**
- * Opens a tool's flyout beside its button and moves focus into it.
- *
- * @param {HTMLElement} button - the tool's button
- * @param {HTMLElement} flyout - its flyout
- * @returns {void}
- */
-function openFlyout(button, flyout) {
-  button.setAttribute('aria-expanded', 'true');
+  barButtonOf(flyoutId).setAttribute('aria-expanded', 'true');
   flyout.hidden = false;
   placeFlyout(flyout);
-  if (flyout.id === 'fly-debug') {
+  if (flyoutId === 'fly-debug') {
     renderDebugTool();
   }
-  if (flyout.id === 'fly-find') {
+  if (flyoutId === 'fly-find') {
     syncFind();
   }
-  const calls = flyoutHooks[flyout.id];
+  const calls = flyoutHooks[flyoutId];
   if (calls && calls.opened) {
     calls.opened();
   }
   const first = flyout.querySelector('select, button, input');
   if (first) {
-    first.focus();
+    first.focus({ preventScroll: true });
   }
 }
 
 /**
- * Puts an open flyout beside its tool's button, moved up as far as it needs to fit in the workspace (on a phone, the
- * page's CSS places it). Called again when a flyout grows (the new game's question).
+ * Puts an open panel over its button in the bar, kept inside the page (on a phone the page's CSS places it).
  *
- * @param {HTMLElement} flyout - the open flyout
+ * @param {HTMLElement} flyout - the open panel
  * @returns {void}
  */
-export function placeFlyout(flyout) {
-  const button = element(`.tool[aria-controls="${flyout.id}"]`);
-  const workspace = element('#workspace').getBoundingClientRect();
-  const buttonBox = button.getBoundingClientRect();
-  if (window.matchMedia('(max-width: 720px)').matches) {
-    flyout.style.top = '';
-  } else {
-    const top = Math.min(buttonBox.top - workspace.top, workspace.height - flyout.offsetHeight - 8);
-    flyout.style.top = Math.max(8, top) + 'px';
-  }
+function placeFlyout(flyout) {
+  const button = barButtonOf(flyout.id).getBoundingClientRect();
+  const middle = button.left + button.width / 2 - flyout.offsetWidth / 2;
+  const furthest = document.documentElement.clientWidth - flyout.offsetWidth - 8;
+  flyout.style.left = Math.max(8, Math.min(middle, furthest)) + 'px';
 }
 
 /**
- * Closes the open flyout, if any, returning focus to its tool if focus was inside it, and tells its tool.
+ * Closes the open panel, if any, returning focus to its button in the bar if focus was inside it, and tells its file.
  *
- * @param {{keepSticky?: boolean}} [options] - keepSticky: leave a sticky flyout (a tool that works on the map) open
  * @returns {boolean} true if one was closed
  */
-export function closeFlyout(options) {
-  let closed = false;
-  for (const button of document.querySelectorAll('.tool[aria-expanded="true"]')) {
-    const flyout = element('#' + button.getAttribute('aria-controls'));
-    if (options && options.keepSticky && flyout.hasAttribute('data-sticky')) {
-      continue;
-    }
-    const hadFocus = flyout.contains(document.activeElement);
-    flyout.hidden = true;
-    button.setAttribute('aria-expanded', 'false');
-    if (hadFocus) {
-      button.focus();
-    }
-    closed = true;
-    const calls = flyoutHooks[flyout.id];
-    if (calls && calls.closed) {
-      calls.closed();
-    }
+export function closeFlyout() {
+  const flyout = element('.flyout:not([hidden])');
+  if (!flyout) {
+    return false;
   }
-  return closed;
+  const button = barButtonOf(flyout.id);
+  const hadFocus = flyout.contains(document.activeElement);
+  flyout.hidden = true;
+  button.setAttribute('aria-expanded', 'false');
+  if (hadFocus) {
+    button.focus({ preventScroll: true });
+  }
+  const calls = flyoutHooks[flyout.id];
+  if (calls && calls.closed) {
+    calls.closed();
+  }
+  return true;
 }
 
 /**
@@ -506,7 +488,7 @@ function initOpenTool() {
   const kind = element('#open-kind');
   let options = '';
   for (const [type, entry] of Object.entries(BUSINESS_TYPES)) {
-    // a business the town builds (the town water works) is placed in build mode instead
+    // a business the town builds (the town water works) is placed in a project instead
     if (entry.builtByTown) {
       continue;
     }
@@ -666,7 +648,6 @@ function initNewGameTool() {
     }
     element('#new-game-question').textContent = newGameQuestion();
     element('#new-game-confirm').hidden = false;
-    placeFlyout(element('#fly-new-game'));
     element('#a-reset-no').focus();
   });
   element('#a-reset-yes').addEventListener('click', startNewGame);

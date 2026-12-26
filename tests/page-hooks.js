@@ -4,14 +4,14 @@
 
 import {
   advanceStreet, buildings, engineOf, flowHours, gridOfTile, gridReport, loadTown, paintZone, streetNow,
-  streetOf, waterNetworkMap, zoneAt, SETTINGS,
+  conditionsAt, streetOf, waterNetworkMap, zoneAt, SETTINGS,
 } from '../src/engine/index.js';
 import { vehicleViews } from '../src/engine/traffic/view.js';
 import { loop, startOver } from '../src/ui/main.js';
 import { cutOffBuildings } from '../src/ui/alerts.js';
 import { build, changeDraft, copyItems, renderToolOptions } from '../src/ui/build-mode.js';
 import { constructionProgress, noteBuildings } from '../src/ui/construction.js';
-import { setSpeed, showChosenTown, showView } from '../src/ui/controls.js';
+import { closeFlyout, openTool, setSpeed, showChosenTown, showView } from '../src/ui/controls.js';
 import { graph, toScreenX, toScreenY } from '../src/ui/graph.js';
 import { MIN_GAP } from '../src/ui/graph-layout.js';
 import { entryOf, gridFigures } from '../src/ui/grid-report.js';
@@ -57,8 +57,42 @@ function newGame(key) {
 }
 
 /**
- * Paints a rectangle of zones at once (not drafted: build mode's zone tools
- * draft zones since stage 3j; the map's no-road hatch is worked out again).
+ * Starts a project with the Road tool in hand, as a player does (which pauses the town).
+ *
+ * @returns {void}
+ */
+function startProject() {
+  if (!app.buildMode) {
+    showView('map');
+    document.querySelector('[data-build-tool="road"]').click();
+  }
+}
+
+/**
+ * Drops the build tool in hand, and sets an open project aside, so the town runs on (its items are kept).
+ *
+ * @returns {void}
+ */
+function leaveProject() {
+  if (app.buildMode) {
+    document.querySelector('#build-aside').click();
+  } else if (build.tool) {
+    document.querySelector(`[data-build-tool="${build.tool}"]`).click();
+  }
+}
+
+/**
+ * The day and time as the bar shows them.
+ *
+ * @returns {string} e.g. "Day 3 · 14:20"
+ */
+function clockShown() {
+  const day = document.querySelector('#s-time-note').textContent.split(' · ')[0];
+  return `${day} · ${document.querySelector('#s-time').textContent}`;
+}
+
+/**
+ * Paints a rectangle of zones at once, without the mouse (the map's no-road hatch is worked out again).
  *
  * @param {TownMap} map - the town's map
  * @param {number} x - the column of its top-left tile
@@ -417,12 +451,14 @@ function autosaveSettled() {
 window.tinyTown = {
   app, settings: SETTINGS, continued,
   // the engine's own (and one road tile laid at once: town-tools.js)
-  buildRoad, engineOf, flowHours, gridOfTile, gridReport, loadTown, waterNetworkMap, zoneAt,
+  buildRoad, engineOf, flowHours, gridOfTile, gridReport, loadTown, waterNetworkMap, zoneAt, conditionsAt,
   // starting and running a town
   newGame, skipStreet, setSpeed, paintZone: paintZoneAtOnce, autosaveSettled,
   // moving about the page
   anchorRect, chooseOverlay, frameVillage, selectNode, showPlace, shownPlace, showView, tileClientPoint, zoomBy,
-  // build mode
+  openTool, closeFlyout, clockShown,
+  // projects and the build tools
+  startProject, leaveProject,
   chooseBuildOptions, currentBill, currentDraft, currentTool, draftItems, zoneGhost,
   // what the page shows
   constructionSites, cutOffBuildings, drawnChips, drawnCivic, drawnClaims, drawnPeople, drawnPipes, drawnPylons,

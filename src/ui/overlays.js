@@ -1,8 +1,9 @@
-// overlays.js: The map's overlays (stage 3), one at a time, chosen from a row of buttons on the map. Each colours
+// overlays.js: The map's overlays (stage 3), one at a time, chosen from the bar's Show panel (happiness, out of work, power
+// and water by their numbers in the bar too, which turn theirs on and off). Each colours
 // buildings or tiles from a number the cards already show, and a small key says what the colours mean, in plain
 // numbers, with how many buildings fall in each band:
-//   zones        every zoned tile tinted its zone's colour (map.js drawZoneTints), and zoned land no building of its zone
-//                could use hatched red (zone-hatch.js), with its count in the key
+//   zones        every zoned tile tinted its zone's colour, with the pattern of each condition painted on it (map.js
+//                drawZoneTints), and zoned land no building it allows could use hatched red (zone-hatch.js), with its count in the key
 //   happiness    each home by its households' average happiness (household.wb, the engine's wellbeing), in the bands the
 //                cards' faces use
 //   out of work  each home by the share of its people without a job
@@ -24,7 +25,7 @@
 // whenever the page refreshes its numbers (refreshOverlay), not every frame.
 
 import {
-  BUSINESS_TYPES, NO_GRID, SETTINGS, TRAFFIC, ZONE_LABELS, ZONE_NAMES, buildingAt, buildings, gridKeyOf, gridOfTile,
+  BUSINESS_TYPES, CONDITIONS, NO_GRID, SETTINGS, TRAFFIC, ZONE_LABELS, ZONE_NAMES, buildingAt, buildings, conditionCounts, gridKeyOf, gridOfTile,
   gridReport, laneSpeedShares, linesOfKind, membersOf, productOf, rentals, residences, residentsOf, connectionOf,
   waterNetworkOfTile, zoneCounts,
 } from '../engine/index.js';
@@ -33,6 +34,7 @@ import { percentText, priceText, shortNumber } from './format.js';
 import { setHtml } from './panels.js';
 import { unusableCount } from './zone-hatch.js';
 import { selectById } from './selection.js';
+import { showView } from './controls.js';
 import {
   coverText, entryOf, goodOfKey, gridChip, gridName, gridNumberOf, gridReportHtml, gridSwatch, gridTilesOf, largestGrid,
   ringSvg, supplySummary, waterCoverText,
@@ -40,15 +42,15 @@ import {
 
 // the overlays, in the order of their buttons
 const OVERLAYS = [
-  { key: 'none', label: 'None' },
-  { key: 'zones', label: 'Zones' },
-  { key: 'happiness', label: 'Happiness' },
-  { key: 'outOfWork', label: 'Out of work' },
-  { key: 'rent', label: 'Rent' },
-  { key: 'prices', label: 'Shop prices' },
-  { key: 'power', label: 'Power' },
-  { key: 'water', label: 'Water' },
-  { key: 'traffic', label: 'Traffic' },
+  { key: 'none', icon: '🗺️', label: 'Nothing' },
+  { key: 'zones', icon: '🖌️', label: 'Zones' },
+  { key: 'happiness', icon: '🙂', label: 'Happiness' },
+  { key: 'outOfWork', icon: '💼', label: 'Out of work' },
+  { key: 'rent', icon: '🏠', label: 'Rent' },
+  { key: 'prices', icon: '🏷️', label: 'Shop prices' },
+  { key: 'power', icon: '⚡', label: 'Power' },
+  { key: 'water', icon: '💧', label: 'Water' },
+  { key: 'traffic', icon: '🚗', label: 'Traffic' },
 ];
 // traffic: the bands of a lane's speed as a share of its free speed (engine laneSpeedShares), fastest first, each with
 // its colour token; a lane at or over a band's share is in it
@@ -89,6 +91,8 @@ const overlay = {
   note: '',
   /** the zones overlay's tiles zoned for each kind (engine zoneCounts) */
   zoneCounts: null,
+  /** the zones overlay's tiles with each condition painted on them (engine conditionCounts) */
+  conditionCounts: null,
   /** the zones overlay's zoned tiles no building of their zone could use (zone-hatch.js) */
   unusableCount: 0,
   /** the power and water overlays' figures: the engine's gridReport, worked out at each refresh */
@@ -116,25 +120,26 @@ function element(selector) {
 }
 
 /**
- * Sets up the overlay buttons on the map.
+ * Sets up the overlay buttons in the Show panel, and the bar's numbers that turn an overlay on and off.
  *
  * @returns {void}
  */
 export function initOverlays() {
   const buttons = OVERLAYS.map(function (choice) {
-    return `<button data-overlay="${choice.key}" aria-pressed="false">${choice.label}</button>`;
+    return `<button data-overlay="${choice.key}" aria-pressed="false"><span class="ti" aria-hidden="true">${choice.icon}</span>${choice.label}</button>`;
   });
-  element('#overlay-choices').innerHTML = '<span class="ol">Show</span>' + buttons.join('');
+  element('#overlay-choices').innerHTML = buttons.join('');
   for (const button of document.querySelectorAll('[data-overlay]')) {
     button.addEventListener('click', function () {
       chooseOverlay(button.dataset.overlay);
     });
   }
   element('#overlay-key').addEventListener('click', onKeyClick);
-  // the top bar's power and water chips show their overlay (stage 3f)
   for (const chip of document.querySelectorAll('[data-chip]')) {
     chip.addEventListener('click', function () {
-      chooseOverlay(chip.dataset.chip);
+      const showing = app.view === 'map' && overlay.kind === chip.dataset.chip;
+      showView('map');
+      chooseOverlay(showing ? 'none' : chip.dataset.chip);
     });
   }
   chooseOverlay('none');
@@ -182,6 +187,12 @@ export function chooseOverlay(kind) {
   for (const button of document.querySelectorAll('[data-overlay]')) {
     button.setAttribute('aria-pressed', String(button.dataset.overlay === kind));
   }
+  for (const chip of document.querySelectorAll('[data-chip]')) {
+    chip.setAttribute('aria-pressed', String(chip.dataset.chip === kind));
+  }
+  const chosen = OVERLAYS.find(choice => choice.key === kind);
+  element('#show-label').textContent = kind === 'none' ? 'Show' : chosen.label;
+  element('#show-button').setAttribute('aria-pressed', String(kind !== 'none'));
   refreshOverlay();
 }
 
@@ -778,10 +789,11 @@ function measureTraffic() {
 function describeZones() {
   overlay.title = 'Zones: what may be built where';
   overlay.zoneCounts = zoneCounts(app.town.map);
+  overlay.conditionCounts = conditionCounts(app.town.map);
   overlay.unusableCount = unusableCount();
-  overlay.note = 'Paint zones in Build mode (the Zones tray).';
+  overlay.note = '';
   if (overlay.unusableCount) {
-    overlay.note = 'Hatched red: zoned land no building of its zone fits on beside a road. Paint zones in Build mode (the Zones tray).';
+    overlay.note = 'Hatched red: nothing the land allows fits there beside a road.';
   }
 }
 
@@ -874,23 +886,20 @@ function trafficWhenButtons() {
 }
 
 /**
- * Draws the overlay's key in the map's corner, in place of the usual legend (or hides it with no overlay).
+ * Draws the overlay's key in the map's corner (or hides it with no overlay).
  *
  * @returns {void}
  */
 function renderKey() {
   const key = element('#overlay-key');
-  const legend = element('.map-legend');
   if (!key) {
     return;
   }
   if (overlay.kind === 'none') {
     key.hidden = true;
-    legend.classList.remove('covered');
     return;
   }
   key.hidden = false;
-  legend.classList.add('covered');
   key.classList.toggle('power', overlay.kind === 'power' || overlay.kind === 'water');
   if (overlay.kind === 'power' || overlay.kind === 'water') {
     setHtml(key, utilityKeyHtml());
@@ -906,6 +915,11 @@ function renderKey() {
         continue;
       }
       html += `<li><span class="sw" style="--sc:var(--zone-${zone});--sa:0.6"></span>${ZONE_LABELS[zone]}<span class="ct">${overlay.zoneCounts[zone]} tiles</span></li>`;
+    }
+    for (const condition of CONDITIONS) {
+      if (overlay.conditionCounts[condition.key]) {
+        html += `<li><span class="cp ${condition.pattern}"></span>${condition.label}<span class="ct">${overlay.conditionCounts[condition.key]} tiles</span></li>`;
+      }
     }
     if (overlay.unusableCount) {
       let tiles = `${overlay.unusableCount} tiles`;

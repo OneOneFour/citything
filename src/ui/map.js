@@ -28,7 +28,7 @@
 // round each claim (in the selection colour when its business is selected). Clicking claimed land selects its business.
 
 import {
-  CAUSES, HOME_TYPES, SETTINGS, TILES, TRAFFIC, ZONE_NAMES, buildingAt, buildings, claimAt, coverTiles, gridOfTile, engineOf, households, mainCause, minuteOfDay,
+  CAUSES, CONDITIONS, HOME_TYPES, SETTINGS, TILES, TRAFFIC, ZONE_NAMES, buildingAt, buildings, claimAt, conditionsAt, coverTiles, gridOfTile, engineOf, households, mainCause, minuteOfDay,
   qualityIndex, residentOf, tileAt, transformers, trucksAt,
 } from '../engine/index.js';
 import { app } from './state.js';
@@ -752,11 +752,11 @@ export function tileAtScreen(pointX, pointY) {
  *   press(tile), drag(tile), release(tile)  the left button went down, moved and came up, over these tiles
  *   cancel()                               the press was taken over (a second finger, a cancelled touch)
  *   hoverText(tile)                        text for the pointer's label over a tile, or '' for the usual label
- *   scene()                                what to draw: {zoneTints: boolean or a zone layer (one code a tile:
- *                                          the draft's zones) to tint, roads: [{x, y, remove, problem,
+ *   scene()                                what to draw: {land: the map whose zones and conditions to show (the
+ *                                          town's, or a draft's view of it) or null, roads: [{x, y, remove, problem,
  *                                          pending}], pylons: [{x, y, remove, problem, pending}], pipes: [the same],
  *                                          demolitions: [{lot, problem}], transformers: [{lot, icon, problem}],
- *                                          rectangle: {x, y, w, h, zone} or null, powerGrids: the grids to tint
+ *                                          rectangle: {x, y, w, h, zone, pattern, note} or null, powerGrids: the grids to tint
  *                                          (engine gridMap's result, e.g. for the draft) or null, waterNetworks: the
  *                                          water networks to tint ({gridOfTile, count}) or null, showPipes: whether
  *                                          to draw the pipes laid}; any of them may be left out
@@ -996,12 +996,12 @@ export function drawMap() {
   } else if (gridGood === 'water') {
     drawGridTints(range, gridTilesOf(town, 'water'), overlayGridShown().number, 'water');
   }
-  if ((scene && scene.zoneTints) || overlayShowsZones()) {
-    let zones = town.map.zones;
-    if (scene && scene.zoneTints && scene.zoneTints !== true) {
-      zones = scene.zoneTints;
+  if ((scene && scene.land) || overlayShowsZones()) {
+    let land = town.map;
+    if (scene && scene.land) {
+      land = scene.land;
     }
-    drawZoneTints(range, zones);
+    drawZoneTints(range, land);
     drawUnusableHatch(range);
   }
   drawClaims(range);
@@ -2669,23 +2669,25 @@ export function zoneColor(zone) {
 }
 
 /**
- * Tints every visible zoned tile its zone's colour (not roads or water: a zone under a road comes back if the road is
- * taken up). Buildings are drawn over the tint, so their zone shows as a rim around them.
+ * Tints every visible zoned tile its zone's colour, and draws the pattern of each condition painted on it (not on roads
+ * or water: a zone under a road comes back if the road is taken up). Buildings are drawn over the tint, so their zone
+ * shows as a rim around them.
  *
  * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
- * @param {Uint8Array} zones - the zone layer to tint (the town's, or the draft's in build mode)
+ * @param {object} land - the map whose zones and conditions to show (the town's, or a project's view of it)
  * @returns {void}
  */
-function drawZoneTints(range, zones) {
+function drawZoneTints(range, land) {
   const map = app.town.map;
   const context = view.context;
   const scale = view.camera.scale;
   const size = Math.ceil(scale) + 0.5;
+  const patterned = new Map();
   context.save();
   context.globalAlpha = 0.36;
   for (let y = range.top; y <= range.bottom; y++) {
     for (let x = range.left; x <= range.right; x++) {
-      const code = zones[y * map.width + x];
+      const code = land.zones[y * map.width + x];
       if (!code) {
         continue;
       }
@@ -2695,9 +2697,90 @@ function drawZoneTints(range, zones) {
       }
       context.fillStyle = zoneColor(ZONE_NAMES[code]);
       context.fillRect(Math.floor(screenX(x)), Math.floor(screenY(y)), size, size);
+      if (land.conditions[y * map.width + x] !== 0) {
+        for (const condition of CONDITIONS) {
+          if (conditionsAt(land, x, y).includes(condition.key)) {
+            if (!patterned.has(condition.pattern)) {
+              patterned.set(condition.pattern, new Path2D());
+            }
+            patterned.get(condition.pattern).rect(Math.floor(screenX(x)), Math.floor(screenY(y)), size, size);
+          }
+        }
+      }
     }
   }
   context.restore();
+  for (const [pattern, area] of patterned) {
+    fillWithPattern(area, pattern);
+  }
+}
+
+// each condition pattern as a small repeating picture, by pattern and colour (made once)
+const patternTiles = new Map();
+// the side of a pattern's repeating picture, in pixels
+const PATTERN_SIZE = 12;
+
+/**
+ * Fills an area of the map with a condition's pattern: dots, lines, crossed lines or checks. The pattern is fixed to the
+ * map, so it moves with it.
+ *
+ * @param {Path2D} area - the area, in screen pixels
+ * @param {string} pattern - the pattern's name in zoning.jsonc
+ * @returns {void}
+ */
+function fillWithPattern(area, pattern) {
+  const context = view.context;
+  const key = pattern + app.colors.text;
+  if (!patternTiles.has(key)) {
+    patternTiles.set(key, patternPicture(pattern));
+  }
+  const fill = context.createPattern(patternTiles.get(key), 'repeat');
+  fill.setTransform(new DOMMatrix().translate(screenX(0), screenY(0)));
+  context.save();
+  context.globalAlpha = 0.5;
+  context.fillStyle = fill;
+  context.fill(area);
+  context.restore();
+}
+
+/**
+ * Draws one repeat of a condition's pattern.
+ *
+ * @param {string} pattern - 'dots', 'lines', 'crossed' or 'checks'
+ * @returns {HTMLCanvasElement} the picture
+ */
+function patternPicture(pattern) {
+  const picture = document.createElement('canvas');
+  const size = PATTERN_SIZE;
+  picture.width = size;
+  picture.height = size;
+  const pen = picture.getContext('2d');
+  pen.fillStyle = app.colors.text;
+  pen.strokeStyle = app.colors.text;
+  pen.lineWidth = 1.3;
+  if (pattern === 'dots') {
+    pen.beginPath();
+    pen.arc(size / 2, size / 2, 1.7, 0, Math.PI * 2);
+    pen.fill();
+    return picture;
+  }
+  if (pattern === 'checks') {
+    pen.fillRect(0, 0, size / 3, size / 3);
+    pen.fillRect(size / 2, size / 2, size / 3, size / 3);
+    return picture;
+  }
+  // a diagonal, with its ends carried into the corners so the repeats join up
+  pen.beginPath();
+  for (const shift of [-size, 0, size]) {
+    pen.moveTo(shift, size);
+    pen.lineTo(shift + size, 0);
+    if (pattern === 'crossed') {
+      pen.moveTo(shift, 0);
+      pen.lineTo(shift + size, size);
+    }
+  }
+  pen.stroke();
+  return picture;
 }
 
 /**
@@ -3675,9 +3758,11 @@ function drawDemolitionGhost(demolition) {
 }
 
 /**
- * The rectangle the zone tool is painting: filled in the zone's colour (or outlined only, for clearing).
+ * The rectangle a land tool is painting: filled in the zone's colour or the condition's pattern (or outlined only, for
+ * clearing), with its size and the tool's note over it.
  *
- * @param {{x: number, y: number, w: number, h: number, zone: string}} rectangle - tiles, and the zone's name or 'none'
+ * @param {{x: number, y: number, w: number, h: number, zone: string, pattern: (string|null|undefined),
+ *   note: (string|undefined)}} rectangle - tiles, the zone's name or 'none', and the condition's pattern if it is one
  * @returns {void}
  */
 function drawPaintRectangle(rectangle) {
@@ -3699,17 +3784,18 @@ function drawPaintRectangle(rectangle) {
     context.fillRect(left, top, width, height);
     context.globalAlpha = 1;
   }
+  if (rectangle.pattern) {
+    const area = new Path2D();
+    area.rect(left, top, width, height);
+    fillWithPattern(area, rectangle.pattern);
+  }
   context.strokeStyle = color;
   context.lineWidth = 2;
   context.setLineDash([6, 4]);
   context.strokeRect(left, top, width, height);
   context.restore();
   let label = `${rectangle.w} × ${rectangle.h}`;
-  // the zone tool's ghost says when the patch is too small for anything (stage 3e)
-  if (rectangle.fitText && rectangle.fitText.startsWith('too small')) {
-    label += ` · ${rectangle.fitText}`;
-  }
-  // the dezone tool says what it would buy back (stage 3j)
+  // too small for anything, the land it takes from a farm, what it would buy back
   if (rectangle.note) {
     label += ` · ${rectangle.note}`;
   }

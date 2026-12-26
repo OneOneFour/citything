@@ -19,6 +19,9 @@ import {
 import { selectById } from './selection.js';
 import { sparklineSvg } from './sparkline.js';
 
+// how many of the latest news messages the alerts panel shows
+const LATEST_NEWS = 5;
+
 /**
  * Sets an element's HTML only when it changed (so focus, scroll and open menus survive the redraws).
  *
@@ -877,7 +880,7 @@ export function renderChart() {
 }
 
 /**
- * Draws the town news (the latest 14 messages), and the latest message in the map's news strip.
+ * Draws the town news: the latest 14 messages on the History and prices page, and the latest few under the alerts.
  *
  * @returns {void}
  */
@@ -885,12 +888,6 @@ export function renderLog() {
   const log = app.town.log;
   const items = log.slice(0, 14).map(entry => `<li class="t-${entry.tone}"><span class="d">${whenText(entry.round)}</span> ${entry.msg}</li>`).join('');
   setHtml(document.querySelector('#log'), items);
-  const strip = document.querySelector('#news-strip');
-  if (strip) {
-    let latest = '';
-    if (log[0]) {
-      latest = `<span class="dot t-${log[0].tone}" aria-hidden="true"></span><span class="d">${whenText(log[0].round)}</span> ${log[0].msg}`;
-    }
-    setHtml(strip, latest);
-  }
+  const latest = log.slice(0, LATEST_NEWS).map(entry => `<li class="t-${entry.tone}"><span class="d">${whenText(entry.round)}</span> ${entry.msg}</li>`).join('');
+  setHtml(document.querySelector('#latest-news'), latest);
 }

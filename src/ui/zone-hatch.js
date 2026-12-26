@@ -1,6 +1,6 @@
 // zone-hatch.js: Zoned land no new building could use (stage 3e, replacing stage 3b's distance-from-a-road rule). A
-// free zoned tile (not a road, not under a building) is flagged when no good lot of any kind of building of its zone
-// covers it (engine fit.js unusableZonedTiles, the same fit check the town uses to open businesses): too far from a
+// free zoned tile (not a road, not under a building) is flagged when no good lot of any kind of building it allows (its
+// zone, and the conditions painted on it) covers it (engine fit.js unusableZonedTiles, the same fit check the town uses to open businesses): too far from a
 // road, in a patch too small for anything of that zone, forest where only clear land will do, or water.
 // The flags are worked out once for each change of the roads (map.roadsVersion), of the buildings (map.layoutVersion),
 // of the zones (noteZonesPainted) or of the town, not every frame. The map draws them as a red hatch (map.js
@@ -31,6 +31,15 @@ const hatch = {
  */
 export function noteZonesPainted() {
   hatch.paints++;
+}
+
+/**
+ * How many times land has been painted in the page, for what else is kept until the next time (the zone tool's ghost).
+ *
+ * @returns {number} the count
+ */
+export function timesPainted() {
+  return hatch.paints;
 }
 
 /**
@@ -95,5 +104,5 @@ export function unusableText() {
   if (count === 1) {
     tiles = '1 zoned tile';
   }
-  return `${tiles} can’t be built on yet: no building of their zone fits there beside a road (hatched red on the map).`;
+  return `${tiles} can’t be built on yet: nothing they allow fits there beside a road (hatched red).`;
 }

@@ -1,7 +1,7 @@
 // water-networks.js: Where water can flow (stage 3i, owner 19 Dec 2026): "connected via roads if present; if no road
 // connection, may use pipes to join the gap".
 //
-// A WATER NETWORK is a joined-up set of road tiles and PIPE tiles (map.pipes, one flag a tile, laid in build mode),
+// A WATER NETWORK is a joined-up set of road tiles and PIPE tiles (map.pipes, one flag a tile, laid in a project),
 // side by side, not corner to corner. A building is on the network of a road or pipe tile touching one of its lot's
 // sides (every building touches a road by the lot rule, so every building is on one); a lot touching two networks is
 // on the lower-numbered one (a building doesn't join them: only roads and pipes do). Two road networks with no road

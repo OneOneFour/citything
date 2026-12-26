@@ -2,7 +2,7 @@
 // (status.js causesOf) is asked for every building once per refresh of the page's numbers, not every frame, and kept in
 // a map by id; the map's icon above each building, the cards' status pill and why line, the economy graph's warning and
 // the map's key all read it from here, so they always agree. The grids' figures (gridReport) are kept with them, once per
-// refresh, for the top bar and the alerts. Each cause has an icon; red causes stop a building working,
+// refresh, for the bar and the alerts. Each cause has an icon; red causes stop a building working,
 // amber ones hold it back, and selling out is a green sign of opportunity.
 
 import {
@@ -41,7 +41,7 @@ const status = {
   byId: new Map(),
   /** the town they were worked out for */
   town: null,
-  /** the engine's gridReport as of the last refresh, shared by the top bar and the alerts */
+  /** the engine's gridReport as of the last refresh, shared by the bar and the alerts */
   report: [],
 };
 
@@ -242,22 +242,6 @@ export function causeCounts() {
     }
   }
   return rows;
-}
-
-/**
- * Fills the map's key with the causes shown on the map now (causeLegendHtml).
- *
- * @returns {void}
- */
-export function renderStatusLegend() {
-  const legend = document.querySelector('#status-legend');
-  if (!legend) {
-    return;
-  }
-  const html = causeLegendHtml();
-  if (legend.innerHTML !== html) {
-    legend.innerHTML = html;
-  }
 }
 
 /**

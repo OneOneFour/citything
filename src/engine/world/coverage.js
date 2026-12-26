@@ -2,7 +2,7 @@
 // developed +/- say 2/3 tile buffer window around developed tiles. everything else needs to be connected with pylons."
 //
 // A tile is COVERED if it is within settings.jsonc grid.coverTiles of a building's lot (any building standing on the
-// map), of a PYLON (map.pylons, one per tile, laid in build mode), or of WIRES left in the ground (stage 3f: the lot of a
+// map), of a PYLON (map.pylons, one per tile, laid in a project), or of WIRES left in the ground (stage 3f: the lot of a
 // building that has gone, while its tiles are still zoned; zones.js wireLot). Distance is counted in tiles across or down,
 // whichever is more, so the cover around a lot is a square ring. A GRID is a joined-up area of covered tiles (side by
 // side, not corner to corner); each building belongs to the grid its lot is in. Zoned land with nothing ever built on

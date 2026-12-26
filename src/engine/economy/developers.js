@@ -372,18 +372,18 @@ export function whatHoldsTownBack(town) {
     const power = shortNow(town, 'power');
     const water = shortNow(town, 'water');
     if (!townHasSupply(town, 'power')) {
-      reasons.unshift('No power: build a transformer, a wind farm or an oil power plant beside a road (Build)');
+      reasons.unshift('No power: build a transformer, a wind farm or an oil power plant beside a road (Power)');
     } else if (power) {
-      reasons.push(`Short of power: ${power.name} is asked for ${power.asked} and can supply ${power.supply}; build a transformer, a wind farm or an oil power plant on it (Build), or zone industrial land for a private one`);
+      reasons.push(`Short of power: ${power.name} is asked for ${power.asked} and can supply ${power.supply}; build a transformer, a wind farm or an oil power plant on it (Power), or zone industrial land for a private one`);
     }
     if (!townHasSupply(town, 'water')) {
-      reasons.push('No water: water never comes from outside; a water works needs power, then opens on industrial land beside the river or the lake, or the town can build its own (Build)');
+      reasons.push('No water: water never comes from outside; a water works needs power, then opens on industrial land beside the river or the lake, or the town can build its own (Water)');
     } else if (water) {
       let townWorks = 'a town water works';
       if (linesMaking(town, 'water').some(line => isTownOwned(line))) {
         townWorks = 'another town water works';
       }
-      reasons.push(`Short of water: ${water.name} is asked for ${water.asked} and can supply ${water.supply}; zone industrial land beside the river or the lake for another water works, build ${townWorks} (Build), or lay pipes to a network that has one`);
+      reasons.push(`Short of water: ${water.name} is asked for ${water.asked} and can supply ${water.supply}; zone industrial land beside the river or the lake for another water works, build ${townWorks} (Water), or lay pipes to a network that has one`);
     }
   }
   if (town.byId.town && town.byId.town.cash < 0) {

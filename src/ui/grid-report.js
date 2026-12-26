@@ -945,9 +945,9 @@ function sourceRowHtml(source, good) {
 function helpLine(entry, figures) {
   if (figures.noSupply) {
     if (entry.good === 'water') {
-      return '<p class="gr-help bad">Lay a road or pipes (Build) to a network with a water works, build a town water works on it, or zone industrial land beside the river or the lake.</p>';
+      return '<p class="gr-help bad">Lay a road or pipes to a network with a water works, build a town water works on it, or zone industrial land beside the river or the lake.</p>';
     }
-    return '<p class="gr-help bad">Lay pylons (Build) to a powered grid, or build a transformer, wind farm or oil power plant on it.</p>';
+    return '<p class="gr-help bad">Lay pylons to a powered grid, or build a transformer, wind farm or oil power plant on it.</p>';
   }
   if (!wasShort(figures) || !figures.warned) {
     return '';

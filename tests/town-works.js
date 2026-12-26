@@ -190,7 +190,7 @@ function checkDrafting() {
   check(Math.abs(fundBefore - C.townFund(town).cash - cost) < 1e-9, 'the fund paid its cost');
   check(works && works.owner === C.TOWN_FUND_ID && C.isTownOwned(works), 'it is owned by the town fund');
   check(works && C.townPrice(town, 'water') === works.lines[0].price && works.lines[0].price > 0, 'it charges the town\'s water price');
-  check(C.actions.open(town, 'townWater') === null, 'the debug tool can\'t open one; it is built in build mode');
+  check(C.actions.open(town, 'townWater') === null, 'the debug tool can\'t open one; it is built in a project');
 }
 
 /**

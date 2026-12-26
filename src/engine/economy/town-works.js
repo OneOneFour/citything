@@ -1,5 +1,5 @@
 // town-works.js: The town's own works (stage 3d, the town water works; since stage 5b, wind turbines and an oil power
-// plant too). The player places one in build mode (build.js: a draft kind for each file that says "builtByTown") on a
+// plant too). The player places one in a project (build.js: a draft kind for each file that says "builtByTown") on a
 // lot beside a road, where zoning doesn't matter; a water works needs fresh water beside it as well. It costs its file's
 // "cost" from the town fund (config/buildings).
 //
@@ -46,7 +46,7 @@ export function isTownOwned(node) {
 }
 
 /**
- * Whether a kind of business is one the town builds (its file says "builtByTown": placed by the player in build mode).
+ * Whether a kind of business is one the town builds (its file says "builtByTown": placed by the player in a project).
  *
  * @param {string} type - an entry of the business catalogue
  * @returns {boolean} true if the town builds it
@@ -243,7 +243,7 @@ export function chargeTownPrice(town, line) {
   if (price !== null) {
     line.price = price;
   }
-  line.priceWhy = 'The town sets this price (Town screen, or its card)';
+  line.priceWhy = 'The town sets this price (the Budget page, or its card)';
 }
 
 /**

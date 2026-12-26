@@ -21,7 +21,7 @@ export const app = {
   fps: 0,
   /** the average time each frame spent running the town and drawing, in milliseconds, over the same second */
   frameWorkMs: 0,
-  /** 'map', 'graph', 'recipes' or 'town' */
+  /** the view showing: 'map', 'graph', or a page: 'lab', 'recipes' or 'town' */
   view: 'map',
   /** the tab showing in the inspector card, by kind of card ('business', 'household', 'home', 'person'), so the next
    * card of the same kind opens on the same tab; kept while the page is open */
@@ -30,7 +30,7 @@ export const app = {
   colors: {},
   /** whether the reader asked for less motion (no moving goods then) */
   reduceMotion: false,
-  /** whether build mode is open (build-mode.js): the street clock and the reviews are paused while it is */
+  /** whether a project is being drafted (build-mode.js): the street clock and the reviews are paused while it is */
   buildMode: false,
   /** whether the player has changed this town (zoned, built, set the tax) or loaded it from a save: a new game asks
    * first */
@@ -45,7 +45,7 @@ const COLOR_TOKENS = [
   'map-tree', 'map-field', 'map-field-alt', 'map-building', 'map-building-edge', 'map-home', 'map-home-edge', 'map-label',
   'map-label-halo', 'map-select', 'map-rural-yard', 'map-night',
   'person-towork', 'person-working', 'person-lunch', 'person-shopping', 'person-walking', 'person-home', 'person-edge',
-  'zone-residential', 'zone-lowDensity', 'map-garden', 'zone-commercial', 'zone-industrial', 'zone-agricultural',
+  'zone-residential', 'map-garden', 'zone-commercial', 'zone-industrial', 'zone-agricultural',
   'grid-1', 'grid-2', 'grid-3', 'grid-4', 'grid-5', 'grid-6', 'map-pylon', 'map-wire-on', 'map-wire-pulse', 'map-pipe',
 ];
 

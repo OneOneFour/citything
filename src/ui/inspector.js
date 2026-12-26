@@ -2947,7 +2947,7 @@ function renderWorldNode(world) {
   let html = '<h2><span class="em">🌍</span>Outside world</h2><p class="sub">Trades with the town’s businesses through its gateways; households buy only in town</p>';
   const gateways = town.gateways.map(gateway => `${gateway.name}: ${shortNumber(gateway.spacesUsed / WORLD.truckSpaces)} truckloads today`);
   if (!anyDay) {
-    return html + facts([NO_WHOLE_DAY, ...gateways, 'Today’s import and export price of every good is on the Town tab.']);
+    return html + facts([NO_WHOLE_DAY, ...gateways, 'Today’s import and export price of every good is under Menu → History and prices.']);
   }
   html += tiles([
     [money(exports), 'town exported yesterday'],
@@ -2958,7 +2958,7 @@ function renderWorldNode(world) {
   html += facts([
     ...gateways,
     `Out of town yesterday: profits, rent, upkeep and savings ${money(leaks)}.`,
-    'Today’s import and export price of every good is on the Town tab.',
+    'Today’s import and export price of every good is under Menu → History and prices.',
   ]);
   return html;
 }

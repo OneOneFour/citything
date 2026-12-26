@@ -1,4 +1,4 @@
-// wants-panel.js: "What the town wants" (stage 3), a palette tool. Straight from town.wants, which the town's review
+// wants-panel.js: "What the town wants" (stage 3), a panel the menu opens. Straight from town.wants, which the town's review
 // makes afresh at each check-in (engine developers.js recordWant, and the entry rules in business.js): one row for
 // homes or for each kind of business wanted, with the reason in the town's own words and, when what stops it is having
 // no free zoned land beside a road, a note in that zone's colour with a button to zone some. The alerts (alerts.js)

@@ -80,7 +80,7 @@ function checkFindLot() {
     if (!entry) {
       entry = C.HOME_TYPES[type];
     }
-    // a business the town builds (the town water works) is placed in build mode, on any zone
+    // a business the town builds (the town water works) is placed in a project, on any zone
     if (entry.builtByTown) continue;
     const [w, h] = entry.footprint;
     const spot = C.findLot(town, entry.footprint, entry.zone);

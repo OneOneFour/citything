@@ -3,6 +3,12 @@
 // economy knows who pays and who moves out (treasury.js, business.js, homes.js), and this file carries one to the
 // other.
 //
+// PROJECTS (stage 5c): a draft is a project, a named list of improvements budgeted and built together (draft.name). What
+// was built is kept in town.projects, newest last: its name, day, cost and what it was.
+//
+// ZONING IS NOT A PROJECT (stage 5c, owner 24 Dec 2026): painting zones and conditions, and taking them off land with no
+// building on it, is free and takes effect at once, with the town running (zoneLand, paintLandCondition, dezoneLand).
+//
 // In this stage a committed draft is built at once at fixed prices (settings.jsonc treasury), paid from the town fund:
 // a road tile to the outside world, a demolition to the building's owner (its value). Stage 6 replaces commitDraft
 // with construction jobs that take labour, materials and time; everything else here stays.
@@ -17,12 +23,13 @@
 import { BUSINESS_TYPES, SETTINGS } from './core/config.js';
 import { pay } from './core/ledger.js';
 import { decide, log, residentsOf, staffOf } from './core/queries.js';
+import { streetDayOf, streetOf } from './street.js';
 import { demolishBusiness } from './economy/business.js';
 import { demolishHome } from './economy/homes.js';
 import { rehouseOrLeave } from './economy/households.js';
 import { TOWN_FUND_ID, buildingValue, roadUpkeepPerDay, townFund } from './economy/treasury.js';
 import { DRAFT_KINDS, applyRoadItem, buildingsDezonedBy, checkDraft, zoneTilesChanged } from './world/draft.js';
-import { ZONES } from './world/zones.js';
+import { ZONES, clearConditions, paintCondition, paintZone } from './world/zones.js';
 import { addTransformer, checkGridSupply, removeTransformer, transformerTier, transformers } from './economy/grid.js';
 import { rekeyGridRecord } from './economy/grid-now.js';
 import { addTownWorks, isTownBuiltType, isTownOwned } from './economy/town-works.js';
@@ -87,9 +94,6 @@ export function estimateItem(town, item, transformersBefore) {
   }
   if (item.kind === 'demolish') {
     return { cost: buyBackOf(town.byId[item.buildingId]), upkeepPerDay: 0 };
-  }
-  if (item.kind === 'zone') {
-    return { cost: 0, upkeepPerDay: 0 };
   }
   if (item.kind === 'dezone') {
     // empty zoned land costs nothing to dezone; a private building on it is bought back (estimateDraft counts only the
@@ -215,7 +219,7 @@ export function estimateDraft(town, draft) {
   let total = 0;
   let problemCount = 0;
   let transformersBefore = 0;
-  // zone rectangles count the tiles they change, on the map as the items before them leave it
+  // dezone rectangles count the tiles they change, on the map as the items before them leave it
   const zoneTiles = zoneTilesByItem(town, draft, checked.problems);
   draft.items.forEach(function (item, index) {
     if (checked.problems[index]) {
@@ -303,7 +307,7 @@ export function estimateDraft(town, draft) {
 }
 
 /**
- * How many tiles each zone or dezone item changes, in the draft's order, on the map as the items before it leave it (0
+ * How many tiles each dezone item changes, in the draft's order, on the map as the items before it leave it (0
  * for other items and items with a problem).
  *
  * @param {Town} town - the simulation state
@@ -313,23 +317,19 @@ export function estimateDraft(town, draft) {
  */
 function zoneTilesByItem(town, draft, problems) {
   const counts = draft.items.map(() => 0);
-  if (!draft.items.some(item => item.kind === 'zone' || item.kind === 'dezone')) {
+  if (!draft.items.some(item => item.kind === 'dezone')) {
     return counts;
   }
   const zones = town.map.zones.slice();
   const map = { width: town.map.width, height: town.map.height, zones };
   draft.items.forEach(function (item, index) {
-    if (problems[index] || (item.kind !== 'zone' && item.kind !== 'dezone')) {
+    if (problems[index] || item.kind !== 'dezone') {
       return;
     }
-    let code = ZONES.none;
-    if (item.kind === 'zone') {
-      code = ZONES[item.zone];
-    }
-    counts[index] = zoneTilesChanged(map, item, code);
+    counts[index] = zoneTilesChanged(map, item, ZONES.none);
     for (let y = Math.max(0, item.y); y < Math.min(map.height, item.y + item.h); y++) {
       for (let x = Math.max(0, item.x); x < Math.min(map.width, item.x + item.w); x++) {
-        zones[y * map.width + x] = code;
+        zones[y * map.width + x] = ZONES.none;
       }
     }
   });
@@ -337,9 +337,59 @@ function zoneTilesByItem(town, draft, problems) {
 }
 
 /**
+ * Paints a rectangle of land one zone, at once and free. Repainting land under a building leaves the building.
+ *
+ * @param {Town} town - the simulation state
+ * @param {{x: number, y: number, w: number, h: number}} area - in tiles (the parts off the map are left out)
+ * @param {string} zone - the zone's name (dezoneLand takes a zone off)
+ * @returns {number} how many tiles changed
+ */
+export function zoneLand(town, area, zone) {
+  if (zone === 'none') {
+    throw new Error('Take a zone off with dezoneLand, which leaves land under buildings to a draft');
+  }
+  return paintZone(town.map, area.x, area.y, area.w, area.h, zone);
+}
+
+/**
+ * Paints a rectangle of land with a condition (zoning.jsonc), or takes every condition off it, at once and free.
+ *
+ * @param {Town} town - the simulation state
+ * @param {{x: number, y: number, w: number, h: number}} area - in tiles
+ * @param {string|null} key - the condition, or null to take them all off
+ * @returns {number} how many tiles changed
+ */
+export function paintLandCondition(town, area, key) {
+  if (key === null) {
+    return clearConditions(town.map, area.x, area.y, area.w, area.h);
+  }
+  return paintCondition(town.map, area.x, area.y, area.w, area.h, key);
+}
+
+/**
+ * Takes the zone (and its conditions) off a rectangle of land, at once and free, if no private building stands on any
+ * of it. One that does would have to be bought back, so then nothing changes: it takes a 'dezone' item in a draft.
+ *
+ * @param {Town} town - the simulation state
+ * @param {{x: number, y: number, w: number, h: number}} area - in tiles
+ * @returns {{changed: number, buildings: Array<string>}} how many tiles changed, and the ids of the buildings in the way
+ */
+export function dezoneLand(town, area) {
+  const buildings = buildingsDezonedBy(town, area);
+  if (buildings.length) {
+    return { changed: 0, buildings };
+  }
+  const changed = paintZone(town.map, area.x, area.y, area.w, area.h, 'none');
+  // wires left in the ground go with the zone, so a grid may be split: its record follows it to its new number
+  rekeyGridRecord(town);
+  checkGridSupply(town);
+  return { changed, buildings };
+}
+
+/**
  * Commits a draft ("Build"): if nothing in it has a problem and the fund covers the bill, every item is built at once,
  * in order, and paid for from the town fund: a road tile to the outside world, a demolition to the building's owner (its
- * value). Buildings the draft cuts off are named in the news. In stage 6 this becomes construction jobs.
+ * value). Buildings the draft cuts off are named in the news, and the project is added to town.projects. In stage 6 this becomes construction jobs.
  *
  * @param {Town} town - the simulation state
  * @param {{items: Array<object>}} draft - the draft (left as it is; the page starts a new one)
@@ -382,9 +432,14 @@ export function commitDraft(town, draft) {
   rekeyGridRecord(town);
   checkGridSupply(town);
   const parts = bill.rows.map(row => `${row.label.toLowerCase()} ×${row.count}`);
-  decide(town, townFund(town), `Built ${parts.join(', ')} for $${Math.round(bill.total)}`);
-  for (const name of bill.consequences.cutOff) {
-    log(town, `${name} is cut off from the road: nobody can get there and nothing is delivered.`, 'bad');
+  const name = draft.name || 'Project';
+  if (!town.projects) {
+    town.projects = [];
+  }
+  town.projects.push({ name, day: streetDayOf(streetOf(town).minute), cost: bill.total, what: parts.join(', ') });
+  decide(town, townFund(town), `Built ${name} (${parts.join(', ')}) for $${Math.round(bill.total)}`);
+  for (const building of bill.consequences.cutOff) {
+    log(town, `${building} is cut off from the road: nobody can get there and nothing is delivered.`, 'bad');
   }
   return { ok: true, why: null, bill };
 }

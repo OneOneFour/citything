@@ -6,7 +6,7 @@
 // smoothly. At 1× a street minute
 // passes each real second: a day takes 24 real minutes and the town takes stock (a check-in, 360 street minutes) every
 // 6; at 2×, a day in 12 minutes; at 3×, in 8; at 5×, in 4.8 (settings.jsonc time.speeds: every speed runs the
-// streets). While build mode is open
+// streets). While a project is being drafted
 // (build-mode.js) nothing runs: the street clock and the reviews wait until it closes. The active view draws every
 // frame, and the numbers, card, panels, overlay, alerts and the automatic save's count of check-ins refresh four
 // times a second.
@@ -27,13 +27,12 @@ import {
 } from './controls.js';
 import { initRecipeBook, renderChart, renderLog, renderRecipes, renderTownPrices } from './panels.js';
 import { isSelectable } from './relations.js';
-import { initBuildMode, resetBuildMode } from './build-mode.js';
-import { renderZoneTool } from './zone-tool.js';
+import { initBuildMode, renderHint, resetBuildMode } from './build-mode.js';
 import { initTreasuryPanel, renderTreasuryPanel } from './treasury-panel.js';
 import { initOverlays, refreshOverlay } from './overlays.js';
 import { initWantsPanel, renderWantsPanel } from './wants-panel.js';
 import { initAlerts, renderAlerts, showNotice } from './alerts.js';
-import { refreshStatus, renderStatusLegend } from './status-view.js';
+import { refreshStatus } from './status-view.js';
 import { autosaveNow, checkAutosave, continueSavedTown, initSaving, townStarted } from './saving.js';
 import { clockText } from './street-view.js';
 import { initLab, labViewChanged } from './lab.js';
@@ -60,9 +59,9 @@ export const loop = {
 };
 
 /**
- * Whether the active tab is the map or the graph (the workspace, where the card floats).
+ * Whether the view is the map or the graph (the workspace, where the card floats).
  *
- * @returns {boolean} true on the map or graph tab
+ * @returns {boolean} true on the map or the graph
  */
 function inWorkspace() {
   return app.view === 'map' || app.view === 'graph';
@@ -197,7 +196,7 @@ function cardBounds() {
 
 /**
  * Opens the card on the selection, panning the map to it when asked (a link, a find, a new building). A link followed
- * from a page tab goes back to the map.
+ * from a page goes back to the map.
  *
  * @param {object|null} node - the selected node
  * @param {{pan?: boolean, focus?: boolean}} options - what else to do
@@ -221,7 +220,7 @@ function onSelectionChange(node, options) {
 }
 
 /**
- * Shows the card on the map and graph tabs; hides it on the page tabs (the selection is kept).
+ * Shows the card over the map and the graph; hides it on a full-screen page (the selection is kept).
  *
  * @param {{focus?: boolean}} [options] - focus: move keyboard focus into the card
  * @returns {void}
@@ -236,7 +235,7 @@ function showCardIfInWorkspace(options) {
 }
 
 /**
- * After choosing a tab: show or hide the card and draw that tab's panels straight away.
+ * After choosing a view: show or hide the card and draw that view's panels straight away.
  *
  * @returns {void}
  */
@@ -247,14 +246,13 @@ function onViewChange() {
 }
 
 /**
- * Refreshes the numbers, the news, the buttons, the card, and whichever page tab is showing.
+ * Refreshes the numbers, the news, the buttons, the card, and whichever page is showing.
  *
  * @returns {void}
  */
 function refreshPanels() {
   const town = app.town;
   refreshStatus();
-  renderStatusLegend();
   renderStats();
   renderLog();
   updateButtons();
@@ -267,7 +265,7 @@ function refreshPanels() {
   renderDebugTool();
   renderTreasuryPanel();
   renderWantsPanel();
-  renderZoneTool();
+  renderHint();
   renderAlerts();
   refreshOverlay();
   checkAutosave();
@@ -294,7 +292,7 @@ function refreshPanels() {
 function runTown(seconds) {
   const town = app.town;
   if (app.buildMode) {
-    // build mode pauses the town: no street minutes are owed while it is open
+    // a project pauses the town: no street minutes are owed while it is being drafted
   } else if (app.playing) {
     // the street runs every fraction of a minute owed, so vehicles and walkers move smoothly each frame
     advanceStreet(town, seconds * app.speed * SETTINGS.time.streetMinutesPerSecond);
@@ -390,7 +388,8 @@ function frame(now) {
 }
 
 /**
- * Escape closes the open tool panel first, then the card.
+ * Escape closes the open panel first, then the page over the map, then the card (the build tools' own Escape comes before
+ * these: build-mode.js).
  *
  * @param {KeyboardEvent} event - the event
  * @returns {void}
@@ -400,6 +399,10 @@ function onKeyDown(event) {
     return;
   }
   if (closeFlyout()) {
+    return;
+  }
+  if (app.view !== 'map') {
+    showView('map');
     return;
   }
   if (app.selected) {
@@ -432,7 +435,14 @@ function start() {
   });
   initRecipeBook();
   initLab();
-  initBuildMode({ afterBuild: playerActed, afterLeave: autosaveNow });
+  initBuildMode({
+    afterBuild(text) {
+      playerActed();
+      showNotice(text);
+    },
+    afterPaint: playerActed,
+    afterLeave: autosaveNow,
+  });
   initTreasuryPanel({ onAction: playerActed });
   initOverlays();
   initWantsPanel();

@@ -73,9 +73,9 @@ export const actions = {
    * @returns {Business|null} the new business, or null if there's no space for it
    */
   open(town, type, quality) {
-    // a business the town builds (the town water works) is placed in build mode, not opened like this
+    // a business the town builds (the town water works) is placed in a project, not opened like this
     if (BUSINESS_TYPES[type] && BUSINESS_TYPES[type].builtByTown) {
-      log(town, `A ${BUSINESS_TYPES[type].label.toLowerCase()} is built by the town in build mode.`, 'warn');
+      log(town, `A ${BUSINESS_TYPES[type].label.toLowerCase()} is built by the town: use the Power and Water tools.`, 'warn');
       return null;
     }
     let chosenQuality = quality;

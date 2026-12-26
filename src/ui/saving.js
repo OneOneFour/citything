@@ -1,6 +1,6 @@
 // saving.js: Keeping the town (stage 3). The page keeps one automatic save in the browser's IndexedDB (not
 // localStorage: a big town's save is several MB, past its limit), written every AUTOSAVE_CHECK_INS check-ins (two and
-// a half days on the clock), on leaving build mode, when a new game starts or a file is loaded, and, as best the
+// a half days on the clock), on closing a project or dropping a zone tool that painted, when a new game starts or a file is loaded, and, as best the
 // browser allows, when the page is hidden or closed. On page load main.js continues it if there is one. The New game
 // tool's flyout offers Download (the save as a .json file named after the town and the day) and Load from file (a
 // refused file shows loadTown's plain message, and the town in play is kept). The save itself is the engine's
@@ -252,7 +252,7 @@ export function autosaveNow() {
 }
 
 /**
- * Writes the automatic save if AUTOSAVE_CHECK_INS check-ins have passed since the last one (not in build mode, and not
+ * Writes the automatic save if AUTOSAVE_CHECK_INS check-ins have passed since the last one (not in a project, and not
  * more often than every LEAST_SECONDS_BETWEEN_SAVES real seconds). Called whenever the page refreshes its numbers.
  *
  * @returns {void}
@@ -280,9 +280,9 @@ function renderSaveStatus() {
   if (!status) {
     return;
   }
-  let text = 'Your town is saved in this browser now and then (every two and a half days on the clock, and when you leave build mode), and continued when you come back.';
+  let text = 'Your town is saved in this browser now and then (every two and a half days on the clock, and when you close a project), and continued when you come back.';
   if (saving.lastSaved) {
-    text = `Saved in this browser at day ${saving.lastSaved.day}, ${clockText(saving.lastSaved.minute)}. It is saved again every two and a half days on the clock and when you leave build mode, and continued when you come back.`;
+    text = `Saved in this browser at day ${saving.lastSaved.day}, ${clockText(saving.lastSaved.minute)}. It is saved again every two and a half days on the clock and when you close a project, and continued when you come back.`;
   }
   if (saving.blocked) {
     text = 'This browser won’t let the page keep anything, so nothing is saved between visits. Download your town to keep it.';

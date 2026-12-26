@@ -60,13 +60,14 @@ const STYLE = `
 .lab-key i{display:inline-block;width:14px;height:7px;border-radius:2px;margin-right:4px;vertical-align:middle}
 .lab-stage{position:relative;min-width:0;min-height:0}
 .lab-stage canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
-.lab-fit{position:absolute;right:12px;top:8px}
+.lab-close{position:absolute;right:0;top:0}
+.lab-fit{position:absolute;right:64px;top:12px}
 .lab-note{color:var(--muted);font-size:.8rem;margin:6px 0 0}
 @media (max-width:720px){.lab{grid-template-columns:1fr;grid-template-rows:minmax(0,45%) minmax(0,1fr)}.lab-side{border-right:0;border-bottom:1px solid var(--line)}}
 `;
 
 // the tab's markup, put into its section (shell.html holds only the empty section)
-const MARKUP = `<div class="lab">
+const MARKUP = `<button class="page-close lab-close" data-view="map" aria-label="Close, back to the map">×</button><div class="lab">
   <div class="lab-side">
     <h2>Traffic</h2>
     <p class="lab-note" id="lab-clock"></p>
@@ -76,7 +77,7 @@ const MARKUP = `<div class="lab">
     <div class="lab-detail" id="lab-detail"></div>
     <h3>Vehicle colours</h3>
     <div class="lab-key" id="lab-key"></div>
-    <p class="lab-note">A junction’s stop signs or lights are set in Build mode (Roads → Junction).</p>
+    <p class="lab-note">A junction’s stop signs or lights are set with Roads → Junction.</p>
   </div>
   <div class="lab-stage">
     <canvas id="lab-canvas" aria-label="The town's traffic. Click a vehicle, a walker or a junction to see it; drag to move, scroll to zoom."></canvas>
@@ -230,7 +231,7 @@ function renderPanel() {
   }
   let paused = '';
   if (app.buildMode) {
-    paused = ' · the town is paused in Build mode';
+    paused = ' · the town is paused for a project';
   } else if (!app.playing) {
     paused = ' · the town is paused';
   }

@@ -12,7 +12,7 @@ import {
   townPrice, townPriceMode, townWorks, transformers, treasuryYesterday, whatHoldsTownBack,
 } from '../engine/index.js';
 import { app } from './state.js';
-import { closeFlyout, onFlyout, openTool } from './controls.js';
+import { closeFlyout, onFlyout } from './controls.js';
 import { chooseOverlay } from './overlays.js';
 import {
   amountText, flowRate, gridName, gridNumberOf, gridSwatch, hourlyRate, rateText, supplySummary, townUtilityTotals,
@@ -129,9 +129,6 @@ export function initTreasuryPanel(options) {
   });
   element('#water-price-up').addEventListener('click', function () {
     changeWaterPrice((townPrice(app.town, 'water') || 0) + WATER_PRICE_STEP);
-  });
-  element('#s-fund-box').addEventListener('click', function () {
-    openTool('fly-treasury');
   });
   element('#treasury-numbers').addEventListener('click', function (event) {
     if (event.target.closest('[data-show-power]')) {
