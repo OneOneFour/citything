@@ -337,7 +337,8 @@
   //   - a must-meet need nobody sells anything for (food), once at least minHouseholds households are here or on their
   //     way (one for each open job): the kind selling its cheapest form opens (a grocery), noneChancePerDay;
   //   - every business of a kind and quality keeps selling out on one of its lines (customers turned away above
-  //     soldOutShare of what it can make) with a full crew: another opens, chancePerDay;
+  //     soldOutShare of what it can make), fully staffed (at its crew cap, or making all its output cap allows):
+  //     another opens, chancePerDay;
   //   - every exporter of a kind and quality is fully staffed and exporting still pays enough (below): another opens,
   //     chancePerDay;
   //   - a quality of a kind nobody runs would make more than newQualityMinProfitShareOfWage × its wage a day, its lines'

@@ -476,6 +476,10 @@ function checkNewcomerRule() {
   while (C.outOfWorkCount(town) === 0) {
     C.membersOf(town, C.households(town)[0])[0].job = null;
   }
+  // (the jobs they left are closed, so this line's are the only ones open)
+  for (const open of C.vacancies(town)) {
+    open.wanted = C.staffCount(town, open);
+  }
   line.wanted = C.staffCount(town, line) + C.outOfWorkCount(town);
   check(C.jobsForNewcomers(town) === 0 && C.arrivals(town) === null, 'with someone in town looking for every open job, nobody should arrive');
   line.wanted++;

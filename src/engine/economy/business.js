@@ -795,7 +795,7 @@ function settleLeftoverCash(town, business) {
 //   - a must-meet need nobody in town sells anything for (food): the kind selling its cheapest form opens (a grocery:
 //     groceries are the budget floor of hunger), once households are here or on their way (the open jobs will draw
 //     them), so an early town wants a grocery;
-//   - every business of a kind and quality keeps selling out at full crew: another opens;
+//   - every business of a kind and quality keeps selling out, fully staffed (fullyStaffed): another opens;
 //   - a kind and quality nobody runs would make a profit (households' own rules say what they'd buy; exporters sell
 //     all they make at the gateway): it opens;
 //   - every exporter of a kind and quality is fully staffed and exporting still pays: another opens.
@@ -1093,6 +1093,17 @@ function openWhereNeedUnsold(town, need) {
 }
 
 /**
+ * Whether a line is fully staffed: at its crew cap, or with staff who already make all its output cap allows (so it
+ * would never hire more: a Standard farm makes its most with 3 of the 6 farm hands an Enhanced one needs).
+ *
+ * @param {ProductionLine} line - the production line
+ * @returns {boolean} true if another worker would make it no more
+ */
+function fullyStaffed(line) {
+  return line.wanted >= maxWorkersOf(line) || line.limitBy === 'outputCap';
+}
+
+/**
  * Businesses that sell only in town: when, for one of its lines, every business of a kind and quality keeps selling
  * out on that line with a full crew, another business of that kind is wanted (chancePerDay).
  *
@@ -1111,7 +1122,7 @@ function openWhereSoldOut(town, type, existing) {
       const lines = sameKind.map(business => business.lines.find(line => line.key === lineSetup.key));
       const turnedAway = lines.reduce((total, line) => total + line.unmetEMA, 0);
       const capacity = lines.reduce((total, line) => total + line.capEMA, 0);
-      const fullCrews = lines.every(line => line.wanted >= maxWorkersOf(line));
+      const fullCrews = lines.every(fullyStaffed);
       return turnedAway > entry.soldOutShare * Math.max(capacity, 1) && fullCrews;
     });
     if (soldOut) {
@@ -1139,7 +1150,7 @@ function openMoreExporters(town, type, existing) {
   const qualities = new Set(exporters.map(business => business.quality));
   for (const quality of qualities) {
     const sameKind = exporters.filter(business => business.quality === quality);
-    const fullCrews = sameKind.every(business => business.lines.every(line => line.wanted >= maxWorkersOf(line)));
+    const fullCrews = sameKind.every(business => business.lines.every(fullyStaffed));
     if (!fullCrews) continue;
     const estimate = expectedProfit(town, type, quality);
     const firstLine = BUSINESS_TYPES[type].lines[0];

@@ -184,6 +184,33 @@ function checkExportersFirst() {
   check(C.businesses(bare).length === 0, 'with only residential land, nothing opens');
 }
 
+/**
+ * Rule (fully staffed): a line whose staff already make all its output cap allows counts as fully staffed, though its
+ * crew cap is higher, so a second business of a kind that exports is wanted while exporting pays; one still short of
+ * staff isn't. (A Standard farm reaches its cap with 3 of 6 farm hands, a Standard workshop with 4 of 7 joiners.)
+ *
+ * @returns {void}
+ */
+function checkAnotherExporter() {
+  for (const type of ['farm', 'workshop']) {
+    const town = streetTown(5, ['residential', 'agricultural', 'industrial']);
+    const first = C.openBusiness(town, type, 'for the test', 'standard');
+    const line = first.lines[0];
+    line.limitBy = 'labour';
+    line.wanted = 1;
+    C.startWants(town);
+    C.openNewBusinesses(town);
+    check(!(town.wants[type] || (town.considered || {})[type]), `with its first one short of staff, no second ${type} is looked at`);
+    // enough staff to make all it can, and no more
+    line.wanted = Math.min(C.maxWorkersOf(line), Math.ceil(C.maxOutputOf(line) * C.recipeOf(line).labour - 1e-9));
+    line.limitBy = 'outputCap';
+    C.startWants(town);
+    C.openNewBusinesses(town);
+    const seen = town.wants[type] || (town.considered || {})[type];
+    check(Boolean(seen), `with its first one making all it can on ${line.wanted} of ${C.maxWorkersOf(line)} staff, a second ${type} is looked at`);
+  }
+}
+
 // power plants' and water works' entry rule (stage 3i, grid by grid) is tested in tests/grid.js
 
 checkQualityGate();
@@ -192,6 +219,7 @@ checkSettlers();
 checkCrewsAndEagerness();
 checkFoodWanted();
 checkExportersFirst();
+checkAnotherExporter();
 
 if (failures) {
   console.log(`${failures} entry checks failed`);

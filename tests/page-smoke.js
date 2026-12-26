@@ -854,7 +854,10 @@ async function checkFinances(client) {
                      reserveOnTop: /reserve/i.test(topText),
                      bad: !panel || /undefined|NaN/.test(panel.textContent) });
       }
-      // a struggling one: losing money on its averages, open long enough to count
+      // a struggling one: losing money on its averages, open long enough to count (the clock stopped, so that no
+      // review works its average out again before the card is read)
+      const playing = page.app.playing;
+      page.app.playing = false;
       const grocery = town.nodes.find(node => node.kind === 'firm' && node.open && !node.gone && node.type === 'grocery') || firms[0];
       grocery.profitEMA = -13;
       grocery.days = Math.max(grocery.days || 0, 40);
@@ -862,6 +865,7 @@ async function checkFinances(client) {
       page.selectNode(grocery);
       await wait(250);
       const why = [...document.querySelectorAll('#card .card-panel .status.why')].map(line => line.textContent);
+      page.app.playing = playing;
       return JSON.stringify({ cards, why, struggling: grocery.id });
     })()`,
     awaitPromise: true,

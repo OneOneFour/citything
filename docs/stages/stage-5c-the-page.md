@@ -94,6 +94,17 @@ Branch `stage-5c`, from `main` after stage 5b. Save format 14: **a town saved be
 - **Every placed building shows the same ghost.** The water works had none, and its button was greyed out instead when no lot would do.
 - **Fixed on the way:** an avenue or highway that crossed or stopped at another road often made several tiny junctions, or lost a lane just before it. They now meet in one junction with every lane.
 
+### From the owner's two saved towns (26 Dec 2026)
+
+- **Fixed: a town stopped growing at one farm and one workshop.** Another of a kind opens only once those there are fully staffed, which meant at the crew cap. A Standard farm makes all it can with 3 of 6 staff and a workshop with 4 of 7, so neither ever counted. Making all the output cap allows now counts too (`business.js fullyStaffed`, `tests/entry.js`). Run on for 24 days, the day 2 town reaches about 40 households (it stuck at 22) and the day 4 town 51 (it shrank to 21). The fingerprint baseline is reset: every Riverside plan now grows.
+- **Found, not changed (waiting for the owner):**
+  - **Land with no road beside it** is what stops both towns next. The page doesn't make that plain.
+  - **No demand meter.** What the town wants is only on the Businesses page, in sentences.
+  - **Power jumps for an hour at a time.** Goods are made round the clock, not in staff hours. A line reviewed late in its open hours makes the rest of its six hours' plan in one (Corner shop: 22 bags at 19:00, about 5 kW, on top of the homes' evening peak), and a chair draws its whole 5 kWh in the hour it is finished.
+  - **A wind farm's supply moves between 3 and 20 kW** with the wind, so "can supply" moves too. A transformer's 10 kW doesn't.
+  - **A business card gives several rates for one thing:** an hour's sales, those as a day, made today, what it can make and what it sells.
+  - **Timber is most of the town's exports,** as logs and as chairs, so a timber crash puts many out of work at once.
+
 ### How to play-test
 
 1. `npm run build:min` and open `city-game-exp.html`. The map should fill the page but for the bar.
