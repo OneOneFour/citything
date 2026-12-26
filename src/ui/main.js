@@ -31,6 +31,7 @@ import { initBuildMode, renderHint, resetBuildMode } from './build-mode.js';
 import { initBudgetPage, renderBudgetPage } from './budget-page.js';
 import { initOverlays, refreshOverlay } from './overlays.js';
 import { initWantsPanel, renderWantsPanel } from './wants-panel.js';
+import { initWorkPages, renderWorkPages } from './work-page.js';
 import { initAlerts, renderAlerts, showNotice } from './alerts.js';
 import { refreshStatus } from './status-view.js';
 import { autosaveNow, checkAutosave, continueSavedTown, initSaving, townStarted } from './saving.js';
@@ -264,6 +265,7 @@ function refreshPanels() {
   }
   renderDebugTool();
   renderBudgetPage();
+  renderWorkPages();
   renderWantsPanel();
   renderHint();
   renderAlerts();
@@ -445,6 +447,7 @@ function start() {
   });
   initBudgetPage({ onAction: playerActed });
   initOverlays();
+  initWorkPages();
   initWantsPanel();
   initAlerts();
   initSaving({ onLoaded: onFileLoaded });

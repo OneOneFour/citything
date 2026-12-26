@@ -9,18 +9,18 @@
 //   - each power grid, and each water network (stage 3i), with homes or businesses on it and nothing able to supply it
 //     (stage 3f: a grid with no supply is never silent; grid-report.js gridsWithoutSupply): Show me frames the grid on
 //     the Power or Water overlay;
-//   - the wants stopped by no free zoned land (town.wants, as the "What the town wants" panel shows), one line for each
+//   - the wants stopped by no free zoned land (town.wants, as the Businesses page shows), one line for each
 //     zone they need: opens build mode with that zone tool chosen;
 //   - the first of what's holding the town back (engine whatHoldsTownBack, stage 3b), when it isn't one of the alerts
-//     above already (the land-stopped wants come first in that list, and the fund below zero last): opens "What the
-//     town wants".
+//     above already (the land-stopped wants come first in that list, and the fund below zero last): opens the
+//     Businesses page, which has them all.
 // A passing notice (such as "Continued your saved town from day 4") shows over the map for a while, with a close button.
 
 import {
   ZONE_LABELS, buildings, isCutOff, overchargeText, overchargingLines, townFund, whatHoldsTownBack,
 } from '../engine/index.js';
 import { app } from './state.js';
-import { closeFlyout, openTool, showView } from './controls.js';
+import { closeFlyout, showView } from './controls.js';
 import { money } from './format.js';
 import { setHtml } from './panels.js';
 import { selectNode } from './selection.js';
@@ -84,7 +84,7 @@ export function initAlerts() {
       showGrid(button.dataset.grid);
       showPlace(JSON.parse(button.dataset.place));
     } else if (kind === 'wants') {
-      openTool('fly-wants');
+      showView('business');
     }
   });
   element('#notice button').addEventListener('click', function () {

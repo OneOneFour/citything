@@ -3,7 +3,7 @@
 // own page, city-game-exp.html, has none of this.
 
 import {
-  advanceStreet, budgetNow, buildings, engineOf, flowHours, gridOfTile, gridReport, loadTown, paintZone, setTaxRate, streetNow,
+  advanceStreet, budgetNow, buildings, businesses, causesOf, mainCause, outOfWorkCount, engineOf, flowHours, gridOfTile, gridReport, loadTown, paintZone, setTaxRate, streetNow,
   conditionsAt, streetOf, waterNetworkMap, zoneAt, SETTINGS,
 } from '../src/engine/index.js';
 import { vehicleViews } from '../src/engine/traffic/view.js';
@@ -452,6 +452,7 @@ window.tinyTown = {
   app, settings: SETTINGS, continued,
   // the engine's own (and one road tile laid at once: town-tools.js)
   buildRoad, engineOf, flowHours, gridOfTile, gridReport, loadTown, waterNetworkMap, zoneAt, conditionsAt, budgetNow, setTaxRate,
+  businesses, causesOf, mainCause, outOfWorkCount,
   // starting and running a town
   newGame, skipStreet, setSpeed, paintZone: paintZoneAtOnce, autosaveSettled,
   // moving about the page

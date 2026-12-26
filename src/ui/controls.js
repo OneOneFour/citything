@@ -2,7 +2,7 @@
 // the clock (play and pause, the speeds, the day and time), the build tools (build-mode.js), the map's overlays
 // (overlays.js), the town's key numbers, the alerts (alerts.js) and the menu. A button with class "tool" opens a panel (a
 // "flyout") upwards from itself; the menu leads to the other views (the graph and the full-screen pages) and to the
-// panels with no button of their own: what the town wants, Find, New game and save, and Debug. Panels that live in files
+// panels with no button of their own: Find, New game and save, and Debug. Panels that live in files
 // of their own are told when they open and close (onFlyout). Every page has a close button, and Escape goes back to the
 // map.
 //
@@ -312,7 +312,7 @@ function initViews() {
 /**
  * Shows one view: the map, the graph, or a full-screen page over the map. The bar stays.
  *
- * @param {string} view - 'map', 'graph', or a page: 'budget', 'lab', 'recipes' or 'town'
+ * @param {string} view - 'map', 'graph', or a page: 'budget', 'work', 'business', 'lab', 'recipes' or 'town'
  * @returns {void}
  */
 export function showView(view) {
@@ -379,7 +379,7 @@ function initFlyouts() {
 /**
  * Asks to be told when a panel opens or closes (one that lives in its own file).
  *
- * @param {string} flyoutId - the panel's id, e.g. 'fly-wants'
+ * @param {string} flyoutId - the panel's id, e.g. 'fly-find'
  * @param {{opened?: function(): void, closed?: function(): void}} calls - what to call
  * @returns {void}
  */

@@ -1,29 +1,21 @@
-// wants-panel.js: "What the town wants" (stage 3), a panel the menu opens. Straight from town.wants, which the town's review
-// makes afresh at each check-in (engine developers.js recordWant, and the entry rules in business.js): one row for
-// homes or for each kind of business wanted, with the reason in the town's own words and, when what stops it is having
-// no free zoned land beside a road, a note in that zone's colour with a button to zone some. The alerts (alerts.js)
-// list the same land-stopped wants. At the top, "What's holding the town back" (stage 3b, engine developers.js
-// whatHoldsTownBack): the town's reasons in plain sentences, the most pressing first. Each want is an icon and one line
-// (stage 3f), with Show me where it has a place. Under the wants, "Needs attention" (stage 3f): each power grid (and water network, 3i) with no
-// supply or gone short, and each business something stops working (a red cause, status-view.js), one line each with
-// a Show me that frames the grid or the business's lot. Stage 3g: an eating time when meals out were wanted and nowhere
-// selling meals was open is a want of its own ("Breakfast out: nowhere open"), so a café open early is worth having.
+// wants-panel.js: "What the town wants" (stage 3), on the Businesses page (stage 5c; it was a panel of its own). Straight
+// from town.wants, which the town's review makes afresh at each check-in (engine developers.js recordWant, and the entry
+// rules in business.js): one row for homes or for each kind of business wanted, with the reason in the town's own words
+// and, when what stops it is having no free zoned land beside a road, a note in that zone's colour with a button to zone
+// some and Show me for the largest patch. The alerts (alerts.js) list the same land-stopped wants. At the top, "What's
+// holding the town back" (stage 3b, engine developers.js whatHoldsTownBack): the town's reasons in plain sentences, the
+// most pressing first. Stage 3g: an eating time when meals out were wanted and nowhere selling meals was open is a want of
+// its own ("Breakfast out: nowhere open"), so a café open early is worth having. Last, the kinds the town considered that
+// wouldn't pay.
 
 import {
-  BUSINESS_TYPES, EATING_TIMES, ZONE_LABELS, businesses, causeText, claimBox, gridReport, mainCause, mealsNowhereOpen,
-  whatHoldsTownBack,
+  BUSINESS_TYPES, EATING_TIMES, ZONE_LABELS, mealsNowhereOpen, whatHoldsTownBack,
 } from '../engine/index.js';
 import { app } from './state.js';
-import { onFlyout } from './controls.js';
+import { showView } from './controls.js';
 import { setHtml } from './panels.js';
 import { openZoneTool } from './build-mode.js';
 import { showPlace } from './map.js';
-import { CAUSE_ICONS, causesNow } from './status-view.js';
-import { gridBoxes, gridFigures, gridHeadline, gridName, gridNumberOf, lowerFirst } from './grid-report.js';
-import { showGrid } from './overlays.js';
-
-// how many businesses "Needs attention" names before "and N more"
-const ATTENTION_SHOWN = 6;
 
 /**
  * Finds an element by CSS selector.
@@ -36,12 +28,11 @@ function element(selector) {
 }
 
 /**
- * Sets up the panel: drawn when its flyout opens, and its "zone some" buttons open build mode with that zone tool.
+ * Sets up the section: its "zone some" buttons take up that zone's tool, and Show me frames a place on the map.
  *
  * @returns {void}
  */
 export function initWantsPanel() {
-  onFlyout('fly-wants', { opened: renderWantsPanel });
   element('#wants-body').addEventListener('click', function (event) {
     const button = event.target.closest('[data-zone-some]');
     if (button) {
@@ -49,9 +40,7 @@ export function initWantsPanel() {
     }
     const show = event.target.closest('[data-show-place]');
     if (show) {
-      if (show.dataset.grid) {
-        showGrid(show.dataset.grid);
-      }
+      showView('map');
       showPlace(JSON.parse(show.dataset.showPlace));
     }
   });
@@ -175,13 +164,13 @@ export function holdingBackHtml(town) {
 }
 
 /**
- * Draws the panel (when its flyout is open): what's holding the town back, then one row per want, or a plain line
+ * Draws the section (when the Businesses page is showing): what's holding the town back, then one row per want, or a plain line
  * when nothing is wanted.
  *
  * @returns {void}
  */
 export function renderWantsPanel() {
-  if (element('#fly-wants').hidden || !app.town) {
+  if (app.view !== 'business' || !app.town) {
     return;
   }
   const town = app.town;
@@ -210,69 +199,7 @@ export function renderWantsPanel() {
     html += `<li data-want="${row.key}"><p class="wl"><span class="wi" aria-hidden="true">${row.icon}</span><span><b>${row.label}</b>: ${row.why}</span></p>${after}</li>`;
   }
   html += '</ul>';
-  setHtml(element('#wants-body'), html + attentionHtml(town) + considered);
-}
-
-/**
- * One line of "Needs attention": an icon, a sentence and a Show me that frames a place on the map.
- *
- * @param {string} icon - the icon
- * @param {string} text - the line
- * @param {object} place - {x, y, w, h} in tiles
- * @param {string} [gridKey] - a grid's key, to show it on the Power or Water overlay too
- * @returns {string} the HTML
- */
-function attentionRow(icon, text, place, gridKey) {
-  let grid = '';
-  if (gridKey) {
-    grid = ` data-grid="${gridKey}"`;
-  }
-  return `<li><p class="wl"><span class="wi" aria-hidden="true">${icon}</span><span>${text}</span>` +
-    `<button class="small" data-show-place='${JSON.stringify(place)}'${grid}>Show me</button></p></li>`;
-}
-
-/**
- * "Needs attention": each power grid and water network with no supply, or short utilities.shortHoursToWarn hours
- * running (a red headline: grid-report.js gridHeadline), then each open business whose
- * main cause stops it working (red), one line each with Show me. '' when nothing needs attention.
- *
- * @param {Town} town - the simulation state
- * @returns {string} the HTML
- */
-function attentionHtml(town) {
-  const rows = [];
-  for (const entry of gridReport(town)) {
-    const number = gridNumberOf(entry.key);
-    if (number < 0 || !entry.buildings.length) {
-      continue;
-    }
-    const headline = gridHeadline(gridFigures(town, entry));
-    if (headline.tone !== 'bad') {
-      continue;
-    }
-    let icon = '⚡';
-    if (entry.good === 'water') {
-      icon = '💧';
-    }
-    const box = gridBoxes(town, entry.good)[number];
-    rows.push(attentionRow(icon, `<b>${gridName(town, entry)}</b>: ${lowerFirst(headline.big)}`, box, entry.key));
-  }
-  const stopped = businesses(town).filter(function (business) {
-    const main = mainCause(causesNow(business));
-    return business.open && main && main.severity === 'block';
-  });
-  for (const business of stopped.slice(0, ATTENTION_SHOWN)) {
-    const main = mainCause(causesNow(business));
-    // a farm or logging camp is framed with its land (stage 3g: claimBox), anything else by its lot
-    rows.push(attentionRow(CAUSE_ICONS[main.cause], `<b>${business.name}</b>: ${causeText(main)}`, claimBox(business)));
-  }
-  if (stopped.length > ATTENTION_SHOWN) {
-    rows.push(`<li><p class="facts">and ${stopped.length - ATTENTION_SHOWN} more businesses</p></li>`);
-  }
-  if (!rows.length) {
-    return '';
-  }
-  return `<h4>Needs attention</h4><ul class="wants attention">${rows.join('')}</ul>`;
+  setHtml(element('#wants-body'), html + considered);
 }
 
 /**

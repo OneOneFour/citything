@@ -2181,13 +2181,69 @@ async function checkOverlays(client) {
   return JSON.parse(read.result.value);
 }
 
+// The Work and Businesses pages (stage 5c), on Riverside. Work, opened from the bar's "out of work": its groups add up to the
+// engine's count, a name opens that person's card on the map. Businesses, from the link beside its title: every business is
+// in one group, under the main cause the engine gives it, and Show me goes to the map and frames a place.
+async function checkWorkPages(client) {
+  const read = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const page = window.tinyTown;
+      const town = page.app.town;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const wasPlaying = page.app.playing;
+      if (wasPlaying) document.querySelector('#play').click();
+      await wait(300);
+      document.querySelector('#s-unemp-box').click();
+      await wait(300);
+      const result = { open: !document.querySelector('#view-work').hidden, out: page.outOfWorkCount(town),
+                       groups: [...document.querySelectorAll('#work-body .why-group')].map(group => [group.dataset.reason, Number(group.querySelector('.wg-count').textContent)]),
+                       bad: /undefined|NaN/.test(document.querySelector('#work-body').textContent) };
+      const name = document.querySelector('#work-body .wg-names .lnk');
+      if (name) {
+        const id = name.dataset.id;
+        name.click();
+        await wait(300);
+        result.person = { asked: id, selected: page.app.selected && page.app.selected.id, view: page.app.view };
+        page.selectNode(null);
+        document.querySelector('#s-unemp-box').click();
+        await wait(200);
+      }
+      document.querySelector('#view-work .page-switch').click();
+      await wait(300);
+      const wrong = [];
+      let listed = 0;
+      for (const group of document.querySelectorAll('#business-body .cause-group')) {
+        for (const link of group.querySelectorAll('.lnk')) {
+          listed++;
+          const main = page.mainCause(page.causesOf(town, town.byId[link.dataset.id]));
+          if ((main ? main.cause : undefined) !== group.dataset.cause) wrong.push(link.textContent);
+        }
+      }
+      result.businesses = { listed, standing: page.businesses(town).length, wrong,
+                            bad: /undefined|NaN/.test(document.querySelector('#business-body').textContent) };
+      const show = document.querySelector('#business-body [data-cause-show]');
+      if (show) {
+        show.click();
+        await wait(300);
+        result.shown = { view: page.app.view, place: page.shownPlace() };
+      }
+      page.showView('map');
+      if (wasPlaying) document.querySelector('#play').click();
+      return JSON.stringify(result);
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return JSON.parse(read.result.value);
+}
+
 // Opens "What the town wants" and reads it (after a day or more of a test town, something is usually wanted).
 async function checkWants(client) {
   const read = await client.send('Runtime.evaluate', {
     expression: `(async () => {
-      window.tinyTown.openTool('fly-wants');
+      window.tinyTown.showView('business');
       await new Promise(resolve => setTimeout(resolve, 400));
-      const flyout = document.querySelector('#fly-wants');
+      const flyout = document.querySelector('#view-business');
       const text = document.querySelector('#wants-body').textContent;
       const heldBack = document.querySelector('#wants-body .held-back');
       // one row per want, as the panel counted them when it drew (the town keeps running during the wait, so a want
@@ -2199,7 +2255,7 @@ async function checkWants(client) {
                        heldBack: heldBack ? heldBack.textContent.slice(0, 160) : null,
                        wants: Object.keys(window.tinyTown.app.town.wants || {}), bad: /undefined|NaN/.test(text),
                        length: text.trim().length, sample: text.slice(0, 200) };
-      window.tinyTown.closeFlyout();
+      window.tinyTown.showView('map');
       return JSON.stringify(result);
     })()`,
     awaitPromise: true,
@@ -2759,6 +2815,8 @@ async function checkRiverside(client) {
   }
   const power = await checkPowerOverlay(client);
   console.log('power overlay:', JSON.stringify(power));
+  const work = await checkWorkPages(client);
+  console.log('work and businesses:', JSON.stringify(work));
   const wants = await checkWants(client);
   console.log('wants:', wants);
   const cutOff = await checkCutOffAlert(client);
@@ -2788,7 +2846,7 @@ async function checkRiverside(client) {
   const speeds = JSON.parse(speedRead.result.value);
   console.log('speeds:', speeds);
   return { numbers, opened, walking, card, tabs, stops, days, rounds, removed, views, graphView, labView, whyAndTrends, staffText,
-    finances, riversideBadges, claims, overlays, power, wants, cutOff, moving, files, reload, roadTools, speeds };
+    finances, riversideBadges, claims, overlays, power, work, wants, cutOff, moving, files, reload, roadTools, speeds };
 }
 
 // The checks on the empty town: projects, zones and the first buildings, then the game's own page.
@@ -2844,7 +2902,7 @@ try {
   const [riverside, emptyTown] = await Promise.all([checkRiverside(browsers[0].client), checkEmptyTown(browsers[1].client)]);
   const {
     opened, walking, card, tabs, stops, days, rounds, removed, views, graphView, labView, whyAndTrends, staffText, finances,
-    riversideBadges, claims, overlays, power, wants, cutOff, moving, files, reload, roadTools, speeds,
+    riversideBadges, claims, overlays, power, work, wants, cutOff, moving, files, reload, roadTools, speeds,
   } = riverside;
   const {
     empty, building, zoning, growth, noRoad, ghost, transformer, townWater, pylons, pipes, demolishing, budget, site, gamePage,
@@ -2971,6 +3029,14 @@ try {
   } else if (!power.hovered.water.chips.length
     || !power.hovered.water.chips.every(text => /^Water network \d+ · ([\d,]+ of [\d,]+ litres an hour|no supply|short by .+)$/.test(text))) {
     console.log('On Riverside, the Water overlay did not draw a chip per water network, as "Water network N · X of Y litres an hour": ' + JSON.stringify(power.hovered.water.chips));
+    process.exitCode = 1;
+  } else if (!work.open || work.bad || !(work.out > 0) || work.groups.reduce((sum, group) => sum + group[1], 0) !== work.out
+    || !work.person || work.person.selected !== work.person.asked || work.person.view !== 'map') {
+    console.log('The Work page’s groups did not add up to the people out of work, or a name did not open its card on the map: ' + JSON.stringify(work));
+    process.exitCode = 1;
+  } else if (work.businesses.bad || work.businesses.wrong.length || work.businesses.listed !== work.businesses.standing
+    || (work.shown && (work.shown.view !== 'map' || !work.shown.place))) {
+    console.log('The Businesses page did not list every business once under its main cause, or Show me did not frame a place on the map: ' + JSON.stringify(work));
     process.exitCode = 1;
   } else if (!wants.open || wants.bad || wants.length < 20 || wants.rows !== wants.meant) {
     console.log('"What the town wants" did not render one row per want without "undefined" or "NaN".');

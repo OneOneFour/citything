@@ -268,9 +268,6 @@ canvas#graph{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .wants .wi{font-size:1.1rem}
 .wants .why{margin:2px 0 0;font-size:.84rem}
 .wants .facts{margin:2px 0 0}
-.wants.attention .wl{font-size:.86rem;align-items:flex-start}
-.wants.attention .wl span:not(.wi){flex:1}
-.wants.attention button{flex:none}
 .noland{margin:4px 0 0;padding:4px 8px;font-size:.82rem;color:var(--text);border-left:4px solid var(--zc);background:color-mix(in srgb,var(--zc) 14%,transparent);border-radius:0 6px 6px 0}
 .noland p{margin:0;font-weight:700}
 .noland .zs{display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--zc);margin-right:5px;vertical-align:-1px}
@@ -414,6 +411,29 @@ table.projects td:first-child{color:var(--muted);white-space:nowrap;width:5em}
 .locked{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .locked li{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px dashed var(--line);border-radius:10px;color:var(--muted);font-size:.88rem}
 .locked .lk{margin-left:auto}
+/* the Work and Businesses pages (work-page.js) */
+.page-switch{font:.85rem var(--body);padding:2px 12px;margin-left:10px;vertical-align:.3em;border-color:var(--line)}
+.budget-hero b.warn{color:var(--warn)}
+.parts{display:flex;gap:2px;height:28px;margin:14px 0}
+.parts span{display:flex;align-items:center;min-width:4px;padding-left:8px;border-radius:4px;background:var(--pc);color:#fff;font-weight:700;font-size:.9rem;overflow:hidden}
+:root[data-theme="dark"] .parts span{color:#10131a}
+@media (prefers-color-scheme:dark){ :root:not([data-theme="light"]) .parts span{color:#10131a} }
+.why-groups{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr));gap:12px;margin-bottom:12px}
+.why-group{display:flex;gap:14px;padding:12px 16px;background:var(--panel);border:1px solid var(--line);border-left:6px solid var(--pc);border-radius:12px}
+.why-group .wg-count{margin:0;min-width:.8em;font:400 2.5rem/1 var(--hand);color:var(--ink)}
+.why-group h3{margin:2px 0;font-size:1rem} .why-group p{margin:2px 0;font-size:.88rem;line-height:1.4}
+.why-group .wg-names{color:var(--muted);font-size:.84rem}
+table.open-jobs{max-width:720px}
+.cause-groups{columns:2 420px;column-gap:14px}
+.cause-group{color:var(--text)!important;break-inside:avoid;margin:0 0 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.cause-group h3{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:1rem} .cause-group h3 b{margin-left:auto;font:400 1.5rem/1 var(--hand);color:var(--ink)}
+.cg-icon{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--tone);color:var(--panel);font-size:15px}
+.cause-group.bad{--tone:var(--bad)} .cause-group.warn{--tone:var(--warn)} .cause-group.good{--tone:var(--good)}
+.cause-group p{margin:4px 0;font-size:.88rem}
+.cause-group ul{list-style:none;margin:0;padding:0}
+.cause-group li{display:grid;grid-template-columns:1.6em 1fr auto;align-items:start;gap:6px;padding:6px 0;border-top:1px dashed var(--line);font-size:.92rem}
+.cause-group li small{display:block;color:var(--muted);font-size:.82rem;line-height:1.35}
+.cause-group li button.small{font-size:.8rem;padding:2px 9px;border-color:var(--line);color:var(--text)}
 @media (max-width:860px){ .budget-row,.levers,.locked{grid-template-columns:minmax(0,1fr)} }
 
 *,*::before,*::after{box-sizing:inherit}
@@ -681,21 +701,17 @@ ul.workers span{color:var(--muted);font-size:.8rem}
       <nav class="menu">
         <button data-view="map" aria-current="page"><span aria-hidden="true">🗺️</span>Map</button>
         <button data-view="budget"><span aria-hidden="true">🏛️</span>Budget</button>
+        <button data-view="work"><span aria-hidden="true">💼</span>Work</button>
+        <button data-view="business"><span aria-hidden="true">🏪</span>Businesses</button>
         <button data-view="graph"><span aria-hidden="true">🕸️</span>Economy graph</button>
         <button data-view="lab"><span aria-hidden="true">🚦</span>Traffic</button>
         <button data-view="recipes"><span aria-hidden="true">📖</span>Recipe book</button>
         <button data-view="town"><span aria-hidden="true">📈</span>History and prices</button>
         <hr>
-        <button data-open-tool="fly-wants"><span aria-hidden="true">📋</span>What the town wants</button>
         <button data-open-tool="fly-find"><span aria-hidden="true">🔍</span>Find</button>
         <button data-open-tool="fly-new-game"><span aria-hidden="true">💾</span>New game and save</button>
         <button data-open-tool="fly-debug"><span aria-hidden="true">🐞</span>Debug</button>
       </nav>
-    </section>
-    <section class="flyout" id="fly-wants" aria-label="What the town wants" hidden>
-      <h3>What the town wants</h3>
-      <p class="note">What would be built next, and why, as the town found when it last looked (every hour on the clock). It builds by itself on free zoned land beside a road.</p>
-      <div id="wants-body"></div>
     </section>
     <section class="flyout" id="fly-find" aria-label="Find" hidden>
       <h3>Find</h3>
@@ -791,6 +807,18 @@ ul.workers span{color:var(--muted);font-size:.8rem}
     <div id="budget-body"></div>
   </div></section>
 
+  <section id="view-work" class="page" aria-label="Work" hidden><button class="page-close" data-view="map" aria-label="Close, back to the map">×</button><div class="page-inner">
+    <h2>Work <button class="page-switch" data-view="business">Businesses →</button></h2>
+    <div id="work-body"></div>
+  </div></section>
+
+  <section id="view-business" class="page" aria-label="Businesses" hidden><button class="page-close" data-view="map" aria-label="Close, back to the map">×</button><div class="page-inner">
+    <h2>Businesses <button class="page-switch" data-view="work">Work →</button></h2>
+    <div id="business-body"></div>
+    <h3 class="row-title">What the town wants next</h3>
+    <div id="wants-body" class="panel-box"></div>
+  </div></section>
+
   <section id="view-lab" class="page lab-page" aria-label="Traffic" hidden></section>
 
   <section id="view-recipes" class="page" aria-label="Recipe book" hidden><button class="page-close" data-view="map" aria-label="Close, back to the map">×</button><div class="page-inner">
@@ -826,7 +854,7 @@ ul.workers span{color:var(--muted);font-size:.8rem}
   </div>
   <div class="group stats" aria-label="The town now">
     <div class="stat" id="s-people-box"><b id="s-people">0</b><span>people</span></div>
-    <button class="stat" id="s-unemp-box" data-chip="outOfWork" title="People without a job, of everyone of working age"><b id="s-unemp">0%</b><span>out of work</span></button>
+    <button class="stat" id="s-unemp-box" data-view="work" aria-pressed="false" title="People without a job, of everyone of working age. Shows who and why"><b id="s-unemp">0%</b><span>out of work</span></button>
     <button class="stat" id="s-happy-box" data-chip="happiness" title="Everyone’s average happiness, out of 100. Shows it home by home"><b id="s-happy">0</b><span>happiness</span></button>
     <button class="stat" id="s-fund-box" data-view="budget" aria-pressed="false" title="The town’s own money. Opens the budget"><b id="s-fund">$0</b><span>town fund</span></button>
     <button class="stat" id="s-power" data-chip="power" title="Power in use now, of what can be supplied. Shows the grids"><b id="s-power-text">0 kW</b><span>⚡ power</span></button>

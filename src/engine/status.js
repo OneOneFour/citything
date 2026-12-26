@@ -41,7 +41,7 @@
 // Red ("block") causes stop a building working: closed, cut off, power, water, no staff, short of inputs. The rest are
 // amber ("warn"); selling out is "opportunity".
 
-import { GOODS, SETTINGS, isExporter, productOf } from './core/config.js';
+import { GOODS, SETTINGS, isExporter, isUtilityGood, productOf } from './core/config.js';
 import { isOwner, residentsOf, staffCount, staffOf } from './core/queries.js';
 import { checkInsInDays, checkInsPerDay } from './core/time.js';
 import { TOWN_FUND_ID, averagingCheckIns } from './core/ledger.js';
@@ -732,6 +732,10 @@ export function causeText(found) {
     return 'Short of inputs: it made less than it could';
   }
   if (found.cause === 'fewCustomers') {
+    if (isUtilityGood(numbers.good)) {
+      return `Few customers: ${percentOf(numbers.util)} busy, selling about ${utilityAmountText(numbers.good, numbers.sold)} a day of the ` +
+        `${utilityAmountText(numbers.good, numbers.couldMake)} it could make`;
+    }
     const unit = GOODS[numbers.good].unit;
     return `Few customers: ${percentOf(numbers.util)} busy, selling about ${counted(Math.round(numbers.sold), unit, unit + 's')} ` +
       `a day of the ${Math.round(numbers.couldMake)} it could make`;

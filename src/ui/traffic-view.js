@@ -127,21 +127,30 @@ export function vehicleCarrying(loadId) {
 }
 
 /**
- * Where a vehicle is held, as a few tiles to frame on the map: the junction its lane runs into when it is waiting at
- * or queueing for one, otherwise the vehicle itself.
+ * The junction a vehicle is held at: the one its lane runs into, when it is waiting at it or queueing for it.
+ *
+ * @param {object} vehicle - an engine vehicle
+ * @returns {{x: number, y: number}|null} the junction's tile, or null when the vehicle isn't held at one
+ */
+export function heldJunctionOf(vehicle) {
+  const engine = engineOf(app.town);
+  const lane = engine.network.lanes.get(vehicle.route[vehicle.index]);
+  const junction = engine.network.junctions.get(lane.toNode || lane.junctionId);
+  if (!junction || junction.kind !== 'junction' || vehicle.reason === 'cruising') {
+    return null;
+  }
+  return { x: Math.floor(junction.x / TRAFFIC.tileMetres), y: Math.floor(junction.y / TRAFFIC.tileMetres) };
+}
+
+/**
+ * Where a vehicle is held, as a few tiles to frame on the map: the junction it is waiting at or queueing for
+ * (heldJunctionOf), otherwise the vehicle itself.
  *
  * @param {object} vehicle - an engine vehicle
  * @returns {{x: number, y: number, w: number, h: number}} the tiles
  */
 export function heldPlaceOf(vehicle) {
-  const engine = engineOf(app.town);
-  const lane = engine.network.lanes.get(vehicle.route[vehicle.index]);
-  const junction = engine.network.junctions.get(lane.toNode || lane.junctionId);
-  const tile = TRAFFIC.tileMetres;
-  if (junction && junction.kind === 'junction' && vehicle.reason !== 'cruising') {
-    return { x: Math.floor(junction.x / tile) - 1, y: Math.floor(junction.y / tile) - 1, w: 3, h: 3 };
-  }
-  const at = vehicleTile(vehicle);
+  const at = heldJunctionOf(vehicle) || vehicleTile(vehicle);
   return { x: Math.floor(at.x) - 1, y: Math.floor(at.y) - 1, w: 3, h: 3 };
 }
 
