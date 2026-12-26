@@ -133,10 +133,18 @@ function checkStaffedTransformer() {
   worker.job = line.id;
   check(Math.abs(C.transformerCapacity(town, transformer) - tiers[1].capacity * Math.min(1, 1 / tiers[1].jobs)) < 1e-9,
     'with its operator at work, it brings its capacity');
-  const fundBefore = C.townFund(town).cash;
-  C.runRounds(town, 4);
-  check(transformer.cash >= -1e-9, 'its till is topped up from the fund for its wages');
-  check(C.townFund(town).cash < fundBefore, 'the fund paid for it');
+  const operator = C.householdOf(town, worker);
+  let wages = 0;
+  let fromFund = 0;
+  for (let round = 0; round < 4; round++) {
+    C.runRound(town);
+    for (const transfer of town.transfers) {
+      if (transfer.from === line.id && transfer.to === operator.id && transfer.cat === 'wages') wages += transfer.amt;
+      if (transfer.from === C.TOWN_FUND_ID && transfer.cat === 'town wages') fromFund += transfer.amt;
+    }
+  }
+  check(worker.job === line.id && Math.abs(wages - line.wage) < 1e-6, `its operator is paid a day's wage in a day ($${line.wage}; got $${wages})`);
+  check(Math.abs(fromFund - wages) < 1e-6 && transformer.cash >= -1e-9, `and the fund paid it all ($${fromFund})`);
   check(Math.abs(town.conservationError) < 1e-6, `money is conserved with a staffed transformer (${town.conservationError})`);
 }
 

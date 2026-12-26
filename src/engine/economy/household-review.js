@@ -137,7 +137,8 @@ export function collectWages(town, household) {
       continue;
     }
     const line = town.byId[person.job];
-    if (!isOpen(line)) {
+    // a transformer's operators hold town jobs; it is no business, so it is never "open"
+    if (!isOpen(line) && line.business.kind !== 'civic') {
       continue;
     }
     wages += pay(town, line.id, household.id, line.wage * dayShare(), 'wages');
