@@ -225,10 +225,20 @@ function drawnTrafficLanes() {
 }
 
 /**
- * The road marks drawn in the last frame: how many one-way arrows, wide-road median pieces and
- * junction signs.
+ * The placed buildings' ghosts drawn in the last frame, and how many buildings were ringed as supplied by them.
  *
- * @returns {{arrows: number, wide: number, signs: number}} the counts
+ * @returns {{ghosts: Array<object>, ringed: number}} the ghosts and the count
+ */
+function drawnGhosts() {
+  return view.drawnGhosts;
+}
+
+/**
+ * The road paint drawn in the last frame: how many one-way arrows, wide roads' centre lines, signs, stop lines, zebra
+ * crossings and pavements, and how many approaches' lights show each colour.
+ *
+ * @returns {{arrows: number, wide: number, signs: number, stopLines: number, crossings: number, pavements: number,
+ *   lights: Object<string, number>}} the counts
  */
 function drawnRoadMarks() {
   return Object.assign({}, view.drawnRoadMarks || { arrows: 0, wide: 0, signs: 0 });
@@ -285,7 +295,7 @@ function constructionSites() {
 }
 
 /**
- * Chooses the road type tool's road type, or the junction tool's control.
+ * Chooses the Road and Upgrade tools' road type, or the junction tool's control.
  *
  * @param {{roadType?: string, oneWayDir?: string, junctionControl?: string}} choices - what to choose
  * @returns {void}
@@ -293,6 +303,7 @@ function constructionSites() {
 function chooseBuildOptions(choices) {
   if (choices.roadType) {
     build.roadType = choices.roadType;
+    build.upgradeType = choices.roadType;
   }
   if (choices.oneWayDir) {
     build.oneWayDir = choices.oneWayDir;
@@ -463,7 +474,7 @@ window.tinyTown = {
   chooseBuildOptions, currentBill, currentDraft, currentTool, draftItems, zoneGhost,
   // what the page shows
   constructionSites, cutOffBuildings, drawnChips, drawnCivic, drawnClaims, drawnPeople, drawnPipes, drawnPylons,
-  drawnRoadMarks, drawnStatus, drawnTrafficLanes, drawnTrucks, graphReport, gridFiguresOf, overlayGridShown,
+  drawnGhosts, drawnRoadMarks, drawnStatus, drawnTrafficLanes, drawnTrucks, graphReport, gridFiguresOf, overlayGridShown,
 };
 window.trafficLab = { panelText, screenPointOf, select, state: lab, traffic: townTraffic };
 noteOpened();

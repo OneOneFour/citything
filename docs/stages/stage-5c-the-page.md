@@ -86,6 +86,14 @@ Branch `stage-5c`, from `main` after stage 5b. Save format 14: **a town saved be
 5. **The owner's idea, not built:** a condition for one kind of business ("just a supermarket"), and a warning when a lot stays vacant for long for want of demand.
 6. **"What would it do" stops at the first step.** The Budget page doesn't guess how people and businesses react to a new tax or price.
 
+### Added after the hand-off (26 Dec 2026, from the owner's comments)
+
+- **One Road tool.** Road and Road type were two tools. Now you choose the type and drag it; **Upgrade** changes roads that are there (`world/road-lines.js`, `tests/road-lines.js`).
+- **Junction controls cost nothing to change,** for now. Their upkeep stays: lights $3 a day, stop signs 10 cents.
+- **Roads look like roads on the normal map:** pavements, lane lines, crossings, stop lines, a sign on every approach, and lights that change with the traffic. Two things had hidden them: only junctions the player had set drew a sign, and pylons and their wires ran down the middle of the road. They now stand on the pavement.
+- **Every placed building shows the same ghost.** The water works had none, and its button was greyed out instead when no lot would do.
+- **Fixed on the way:** an avenue or highway that crossed or stopped at another road often made several tiny junctions, or lost a lane just before it. They now meet in one junction with every lane.
+
 ### How to play-test
 
 1. `npm run build:min` and open `city-game-exp.html`. The map should fill the page but for the bar.
@@ -93,7 +101,8 @@ Branch `stage-5c`, from `main` after stage 5b. Save format 14: **a town saved be
 3. **A project.** Choose a road: the clock stops. Draft a street and a transformer, name the project, **Set aside**, and let the town run. Pick a build tool to bring it back, then **Build**.
 4. **Budget** (click the town fund). Without looking elsewhere: why is the fund rising or falling? Move the tax and read what it would do before you apply it.
 5. **Work** (click out of work). Pick a group: does the page say what would help?
-6. **Businesses.** Use **Show me** on one that is struggling, then read its working line on the card: is the one thing holding it back the right one?
-7. **Menu → Goods map.** What does the town go without? Click it and see who could make it.
+6. **Roads.** Choose **Road**, then **Avenue**, and drag it across a street. Set lights where they meet (**Junction**), build, and watch them change.
+7. **Businesses.** Use **Show me** on one that is struggling, then read its working line on the card: is the one thing holding it back the right one?
+8. **Menu → Goods map.** What does the town go without? Click it and see who could make it.
 
 The three questions (plan, section 10): was there a decision worth making every few minutes? Could you find the cause when something went wrong? Did what you did change how the town turned out?

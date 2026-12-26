@@ -25,16 +25,15 @@
 //   dezone       drag a rectangle to take its zone off. Where a private building stands in it, that joins the project,
 //                since the building is bought back at its value and demolished (the rectangle says which)
 // The project's tools, each drafting while chosen:
-//   road         click a tile, or drag a straight line, to lay new road (existing road on the way is skipped); click
-//                a drafted new road to take it out of the draft
-//   move         drag a drafted road tile (new or to be taken up) to another tile
-//   roadType     choose street, one-way, avenue or highway in the options above the tray, then click or drag along road
-//                tiles to make them that type. A one-way street goes the way of the drag (a click: the arrow chosen); an
-//                avenue or highway is two tiles wide, running the way of the drag (a click: the way the road runs), and
-//                its partner tile (south of a road across, east of one down) is drafted as new road where it isn't road
-//                yet. Click a drafted one again to take it out
+//   road         choose street, one-way, avenue or highway in the options above the tray, then click or drag a straight
+//                line to lay it. Roads that stand on the way stay as they are, but an avenue or highway takes over the
+//                street it crosses or stops at, so they meet in one junction. A one-way street goes the way of the drag (a
+//                click: the arrow chosen); an avenue or highway is two tiles wide. Click a drafted road to take it out.
+//                What a drag drafts is the engine's rule (world/road-lines.js)
+//   upgradeRoad  the same choices, for roads that are there already: click or drag along them to change their type
+//   move         drag a drafted road to another tile
 //   junctionControl
-//                choose priority, all-way stop or lights in the options, then click a junction of three or more roads;
+//                choose priority, all-way stop or lights in the options (free), then click a junction of three or more roads;
 //                click a drafted one again to take it out
 //   pylon        click a tile, or drag a straight line, to lay a pylon on each tile (tiles with a pylon or a building
 //                already are skipped: a lot carries power itself); click a drafted pylon to take it out. The map tints
@@ -44,8 +43,9 @@
 //   pipe         the same as pylons, for water pipes on land or forest (roads, which carry water already, and buildings
 //                are skipped); the map tints the water networks as they would be
 //   townWater, townWind, townPower
-//                click a tile to draft one of the town's own works there; click a drafted one to take it out. The water
-//                works is disabled, with the reason, when no lot on the map would do
+//                click a tile to draft one of the town's own works there; click a drafted one to take it out
+//   Every building placed this way shows its ghost under the pointer first, in red with the reason where it can't go, and
+//   rings the buildings it would supply (buildingPlacing)
 //   demolish     click or drag a straight line, and every road, pylon and pipe on the tiles is drafted to be taken up (a
 //                drafted new one leaves the draft instead); click a building to mark it for demolition, or unmark it. A
 //                private building is bought back at its value
@@ -55,9 +55,9 @@
 import {
   BUSINESS_TYPES, CIVIC_TYPES, CONDITIONS, ROAD_KINDS, SETTINGS, TRAFFIC, ZONE_LABELS, addPipeProblem, addPylonProblem, buildingAt,
   buildingCountWords,  buildingsDezonedBy, buyBackOf, checkDraft, claimAt, commitDraft, conditionsAt, dezoneLand, estimateDraft, estimateItem, findLot, gridMap, hasPipe,
-  hasPylon, junctionControlAt, lotProblem, needsZone, newDraft, paintLandCondition, partnerOf, roadGraphOf, roadKindAt,
-  roadTypeAt, tileAt, tileKey, townPrice, townPriceMode, goodOfWorks, isTownBuiltType, transformerTier,
-  transformers, waterNetworkMap, zoneAt, zoneLand,
+  hasPylon, junctionControlAt, layRoad, lineTiles, itemOfKindAt, lotProblem, needsZone, newDraft, paintLandCondition, partnerOf, roadGraphOf, roadKindAt,
+  roadTypeAt, roadWithDraft, tidyRoads, upgradeRoad, tileAt, tileKey, townPrice, townPriceMode, goodOfWorks, isTownBuiltType, transformerTier,
+  transformers, waterNetworkMap, waterNetworkTouching, zoneAt, zoneLand,
 } from '../engine/index.js';
 import { app } from './state.js';
 import { closeFlyout, showView } from './controls.js';
@@ -93,7 +93,7 @@ function conditionTool(condition) {
 // the build tools' categories, in the bar's order, and the tools in each one's tray (Demolish has one tool: no tray)
 const TOOLBAR = [
   { key: 'zones', icon: '🖌️', label: 'Zones', tools: [...ZONE_TOOLS, ...CONDITIONS.map(conditionTool), 'clearConditions', 'dezone'] },
-  { key: 'roads', icon: '🛣️', label: 'Roads', tools: ['road', 'move', 'roadType', 'junctionControl'] },
+  { key: 'roads', icon: '🛣️', label: 'Roads', tools: ['road', 'upgradeRoad', 'junctionControl', 'move'] },
   { key: 'power', icon: '⚡', label: 'Power', tools: ['pylon', 'transformer', 'townWind', 'townPower'] },
   { key: 'water', icon: '💧', label: 'Water', tools: ['pipe', 'townWater'] },
   { key: 'demolish', icon: '🚜', label: 'Demolish', tools: ['demolish'] },
@@ -103,8 +103,8 @@ const TOOLBAR = [
 // pattern: toolButtonHtml)
 const TOOL_BUTTONS = {
   road: { icon: '🛣️', label: 'Road' },
+  upgradeRoad: { icon: '⬆️', label: 'Upgrade' },
   move: { icon: '✋', label: 'Move' },
-  roadType: { icon: '🚗', label: 'Road type' },
   junctionControl: { icon: '🚦', label: 'Junction' },
   residential: { label: 'Residential' },
   commercial: { label: 'Commercial' },
@@ -132,10 +132,10 @@ const DEMOLISH_KINDS = ['removeRoad', 'removePylon', 'removePipe', 'demolish'];
 
 // what each build tool's hint says
 const TOOL_HINTS = {
-  road: 'Click a tile, or drag a straight line, to draft new road. Click a drafted road to take it out again.',
+  road: 'Choose a road above, then drag a straight line to lay it. A one-way street goes the way you drag; an avenue or highway is two tiles wide. Roads already there stay as they are. Click a drafted road to take it out.',
+  upgradeRoad: 'Choose a road above, then drag along a road that is there already to change it. Click a drafted change to take it out.',
   move: 'Drag a drafted road tile to another tile.',
-  roadType: 'Choose a road type above, then click or drag along a road to make it that type. A one-way street goes the way you drag (a click uses the arrow chosen). An avenue or highway is two tiles wide and runs the way you drag: the tile beside it (south of a road running across, east of one running down) becomes road too. Street makes it a plain street again. Click a drafted one to take it out.',
-  junctionControl: 'Choose a control above, then click a junction of three or four roads: yield signs on the side roads (priority), a stop sign on every road (all-way stop), or lights. Click a drafted one again to take it out.',
+  junctionControl: 'Choose a control above, then click a junction of three or four roads: yield signs on the side roads (priority), a stop sign on every road (all-way stop), or lights. Changing one is free. Click a drafted one again to take it out.',
   residential: 'Drag to zone land for homes. Free, and at once.',
   commercial: 'Drag to zone land for shops and cafés. Free, and at once.',
   industrial: 'Drag to zone land for workshops, power plants and, by the river or a lake, water works. Free, and at once.',
@@ -180,8 +180,10 @@ export const build = {
   landPreview: null,
   /** a count that goes up whenever the previews are worked out again (the zone ghost's cache key) */
   previewVersion: 0,
-  /** the road type tool's choice: 'street', 'oneWay', 'avenue' or 'highway' */
-  roadType: 'avenue',
+  /** the Road tool's choice: 'street', 'oneWay', 'avenue' or 'highway' */
+  roadType: 'street',
+  /** the Upgrade tool's choice, one of the same */
+  upgradeType: 'avenue',
   /** the way a one-way street drafted with a click goes: 'E', 'W', 'N' or 'S' (a drag goes the way it is dragged) */
   oneWayDir: 'E',
   /** the junction tool's choice: 'priority', 'allWayStop' or 'signal' */
@@ -273,15 +275,16 @@ function renderToolbar() {
     return `<div class="build-tray" data-build-tray="${category.key}" role="group" aria-label="${category.label}" hidden>` +
       `${buttons.join('')}</div>`;
   });
-  // the road type and junction tools' choices, shown above the trays while one of them is chosen
+  // the road and junction tools' choices, shown above the trays while one of them is chosen
   element('#build-trays').innerHTML = '<p class="tray-hint" id="build-hint" hidden></p>' +
     '<div class="build-tray" id="build-options" role="group" aria-label="Choices" hidden></div>' + trays.join('');
   element('#build-options').addEventListener('click', onOptionClick);
 }
 
 /**
- * Draws the choices of the road type or junction tool above the trays (hidden for any other tool): each road type
- * with its price a tile (and, for a one-way street, the arrows), or each junction control with its price and upkeep.
+ * Draws the choices of the Road, Upgrade or Junction tool above the trays (hidden for any other tool): each road type
+ * with its price for a tile's length, both tiles of a wide one counted (and, for a one-way street, the arrows), or each
+ * junction control with its upkeep.
  *
  * @returns {void}
  */
@@ -292,15 +295,11 @@ export function renderToolOptions() {
   }
   const prices = SETTINGS.treasury;
   let html = '';
-  if (build.tool === 'roadType') {
+  if (choosesRoadType()) {
     for (const type of Object.keys(ROAD_KINDS)) {
-      let price = 'free';
-      if (type !== 'street') {
-        price = `${money(prices.roadTypes[type].buildPerTile)} a tile`;
-      }
-      html += `<button data-road-type="${type}" aria-pressed="${build.roadType === type}">${ROAD_TYPE_WORDS[type]} <small>${price}</small></button>`;
+      html += `<button data-road-type="${type}" aria-pressed="${chosenRoadType() === type}">${ROAD_TYPE_WORDS[type]} <small>${roadPriceText(type)}</small></button>`;
     }
-    if (build.roadType === 'oneWay') {
+    if (chosenRoadType() === 'oneWay') {
       for (const dir of Object.keys(DIRECTION_ARROWS)) {
         html += `<button data-one-way-dir="${dir}" aria-pressed="${build.oneWayDir === dir}" title="A click makes the street one-way this way">${DIRECTION_ARROWS[dir]}</button>`;
       }
@@ -308,11 +307,14 @@ export function renderToolOptions() {
   } else if (build.tool === 'junctionControl') {
     for (const control of Object.keys(CONTROL_WORDS)) {
       const price = prices.junctionControls[control];
-      let upkeep = '';
-      if (price.upkeepPerDay > 0) {
-        upkeep = ` + ${priceText(price.upkeepPerDay)} a day`;
+      let words = 'free';
+      if (price.cost > 0) {
+        words = money(price.cost);
       }
-      html += `<button data-junction-control="${control}" aria-pressed="${build.junctionControl === control}">${CONTROL_WORDS[control]} <small>${money(price.cost)}${upkeep}</small></button>`;
+      if (price.upkeepPerDay > 0) {
+        words += `, ${priceText(price.upkeepPerDay)} a day to keep`;
+      }
+      html += `<button data-junction-control="${control}" aria-pressed="${build.junctionControl === control}">${CONTROL_WORDS[control]} <small>${words}</small></button>`;
     }
   }
   box.hidden = !html;
@@ -322,7 +324,49 @@ export function renderToolOptions() {
 }
 
 /**
- * A click among the road type or junction tool's choices.
+ * Whether the chosen tool lays or upgrades roads, so a road type is chosen with it.
+ *
+ * @returns {boolean} true for the Road and Upgrade tools
+ */
+function choosesRoadType() {
+  return build.tool === 'road' || build.tool === 'upgradeRoad';
+}
+
+/**
+ * The road type chosen for the tool in hand.
+ *
+ * @returns {string} 'street', 'oneWay', 'avenue' or 'highway'
+ */
+function chosenRoadType() {
+  if (build.tool === 'upgradeRoad') {
+    return build.upgradeType;
+  }
+  return build.roadType;
+}
+
+/**
+ * What one tile's length of a road type costs with the tool in hand: laid new, or as a change to a road that is there.
+ *
+ * @param {string} type - the road type
+ * @returns {string} "$700 a tile", or "free"
+ */
+function roadPriceText(type) {
+  const prices = SETTINGS.treasury;
+  let perTile = 0;
+  if (build.tool === 'road') {
+    perTile += prices.roadBuildPerTile;
+  }
+  if (type !== 'street') {
+    perTile += prices.roadTypes[type].buildPerTile;
+  }
+  if (!perTile) {
+    return 'free';
+  }
+  return `${money(perTile * ROAD_KINDS[type])} a tile`;
+}
+
+/**
+ * A click among the road or junction tools' choices.
  *
  * @param {MouseEvent} event - the click
  * @returns {void}
@@ -331,7 +375,9 @@ function onOptionClick(event) {
   const type = event.target.closest('[data-road-type]');
   const dir = event.target.closest('[data-one-way-dir]');
   const control = event.target.closest('[data-junction-control]');
-  if (type) {
+  if (type && build.tool === 'upgradeRoad') {
+    build.upgradeType = type.dataset.roadType;
+  } else if (type) {
     build.roadType = type.dataset.roadType;
   } else if (dir) {
     build.oneWayDir = dir.dataset.oneWayDir;
@@ -407,33 +453,7 @@ function openProject() {
   element('#project-name').value = build.draft.name;
   element('#project').hidden = false;
   element('#workspace').classList.add('project-open');
-  checkTownWaterTool();
   draftChanged();
-}
-
-/**
- * Enables the town water works tool when some lot on the map would do (beside a road and the river or a lake, free
- * land), and disables it with the reason when none would. Checked when the Water tray or a project opens (it looks over
- * the whole map, so not after every change to the draft).
- *
- * @returns {void}
- */
-function checkTownWaterTool() {
-  const button = element('[data-build-tool="townWater"]');
-  if (!button || !app.town) {
-    return;
-  }
-  const spot = findLot(app.town, BUSINESS_TYPES.townWater.footprint, undefined, true);
-  if (spot) {
-    button.disabled = false;
-    button.title = 'A water works the town owns as a public utility, beside the river or a lake';
-    return;
-  }
-  button.disabled = true;
-  button.title = 'No free 4×4 lot has both a road and the river or a lake beside it: lay a road along the water first';
-  if (build.tool === 'townWater') {
-    chooseTool(null);
-  }
 }
 
 /**
@@ -519,7 +539,6 @@ function openCategory(key) {
   } else {
     build.category = key;
     if (key === 'water') {
-      checkTownWaterTool();
     }
     showTrays();
   }
@@ -989,38 +1008,6 @@ function demolitionOf(items, buildingId) {
 }
 
 /**
- * The tiles of a straight line from one tile towards another: along whichever way is further (across or down).
- *
- * @param {{x: number, y: number}} start - the first tile
- * @param {{x: number, y: number}} end - where the pointer is
- * @returns {Array<{x: number, y: number}>} the tiles, from the start
- */
-function lineTiles(start, end) {
-  const tiles = [];
-  const across = Math.abs(end.x - start.x) >= Math.abs(end.y - start.y);
-  if (across) {
-    const count = Math.abs(end.x - start.x) + 1;
-    let step = 1;
-    if (end.x < start.x) {
-      step = -1;
-    }
-    for (let i = 0; i < count; i++) {
-      tiles.push({ x: start.x + i * step, y: start.y });
-    }
-  } else {
-    const count = Math.abs(end.y - start.y) + 1;
-    let step = 1;
-    if (end.y < start.y) {
-      step = -1;
-    }
-    for (let i = 0; i < count; i++) {
-      tiles.push({ x: start.x, y: start.y + i * step });
-    }
-  }
-  return tiles;
-}
-
-/**
  * The rectangle between two tiles, inclusive.
  *
  * @param {{x: number, y: number}} first - one corner
@@ -1074,207 +1061,32 @@ function isRoadNow(tile) {
 }
 
 /**
- * The road tool's release: a click on a drafted new road takes it out; otherwise every tile of the line that isn't a
- * road already or drafted already becomes a new road item (a drafted removal on the way is taken out instead). Tiles
- * where a road can't go (water, a building) are drafted anyway and shown in red with the reason.
+ * What a drag of the Road or Upgrade tool would make the project's items (engine world/road-lines.js).
  *
- * @param {Array<{x: number, y: number}>} tiles - the line
- * @returns {void}
+ * @param {{x: number, y: number}} start - where the drag began
+ * @param {{x: number, y: number}} end - where it is, or ended
+ * @returns {Array<object>} the new items
  */
-function draftRoads(tiles) {
-  const items = copyItems(build.draft.items);
-  if (tiles.length === 1) {
-    const drafted = roadItemAt(items, tiles[0].x, tiles[0].y, 'addRoad');
-    if (drafted >= 0) {
-      items.splice(drafted, 1);
-      changeDraft(items);
-      return;
-    }
+function itemsWithRoad(start, end) {
+  const choice = { type: chosenRoadType(), dir: build.oneWayDir };
+  if (build.tool === 'upgradeRoad') {
+    return upgradeRoad(app.town.map, build.draft.items, start, end, choice);
   }
-  let changed = false;
-  for (const tile of tiles) {
-    if (roadItemAt(items, tile.x, tile.y, 'addRoad') >= 0) {
-      continue;
-    }
-    const removal = roadItemAt(items, tile.x, tile.y, 'removeRoad');
-    if (removal >= 0) {
-      items.splice(removal, 1);
-      changed = true;
-      continue;
-    }
-    if (isRoadNow(tile)) {
-      continue;
-    }
-    items.push({ kind: 'addRoad', x: tile.x, y: tile.y });
-    changed = true;
-  }
-  if (changed) {
-    changeDraft(items);
-  }
+  return layRoad(app.town.map, build.draft.items, start, end, choice);
 }
 
 /**
- * The index of the last drafted item of a kind on a tile, or −1.
- *
- * @param {Array<object>} items - the draft's items
- * @param {number} x - the tile's column
- * @param {number} y - the tile's row
- * @param {string} kind - the item kind ('roadType', 'junctionControl')
- * @returns {number} the item's index, or −1
- */
-function itemOfKindAt(items, x, y, kind) {
-  for (let index = items.length - 1; index >= 0; index--) {
-    const item = items[index];
-    if (item.kind === kind && item.x === x && item.y === y) {
-      return index;
-    }
-  }
-  return -1;
-}
-
-/**
- * Whether a tile is road now or drafted as new road.
- *
- * @param {Array<object>} items - the draft's items
- * @param {{x: number, y: number}} tile - the tile
- * @returns {boolean} true if it is, or will be, road
- */
-function isRoadOrDrafted(items, tile) {
-  return isRoadNow(tile) || roadItemAt(items, tile.x, tile.y, 'addRoad') >= 0;
-}
-
-/**
- * The way a road runs through a tile, for an avenue or highway drafted with a click: across ('x') if it has road on
- * either side across, otherwise down ('y'); a tile of a wide road already keeps its way.
- *
- * @param {{x: number, y: number}} tile - the tile
- * @returns {string} 'x' or 'y'
- */
-function axisOfRoadAt(tile) {
-  const kind = roadKindAt(app.town.map, tile.x, tile.y);
-  if (kind && kind.axis) {
-    return kind.axis;
-  }
-  if (isRoadNow({ x: tile.x - 1, y: tile.y }) || isRoadNow({ x: tile.x + 1, y: tile.y })) {
-    return 'x';
-  }
-  return 'y';
-}
-
-/**
- * Whether a tile is already the kind of road an item would make it (so drafting it would change nothing).
- *
- * @param {object} item - a roadType item
- * @returns {boolean} true if it already is
- */
-function isAlreadyKind(item) {
-  const map = app.town.map;
-  if (roadTypeAt(map, item.x, item.y) !== item.type) {
-    return false;
-  }
-  const kind = roadKindAt(map, item.x, item.y);
-  if (item.type === 'street') {
-    return !kind;
-  }
-  if (item.type === 'oneWay') {
-    return kind.dir === item.dir;
-  }
-  return Boolean(kind.axis) && kind.axis === item.axis;
-}
-
-/**
- * The road type tool's release: a click on a drafted road type of the chosen type takes it out; otherwise every road
- * tile of the line (road now or drafted) becomes a 'roadType' item of the chosen type, replacing any drafted before on
- * that tile, and skipping a tile that is that kind already. A one-way street goes the way of the drag (a click: the
- * arrow chosen); an avenue or highway runs the way of the drag (a click: the way the road runs), and its partner tile
- * is drafted as new road where it isn't road yet. A click on a tile that isn't road is drafted anyway, so its problem shows.
+ * The Road or Upgrade tool's release: drafts what the drag drew. Tiles where a road can't go (water, a building) are
+ * drafted too, and shown in red with the reason.
  *
  * @param {{x: number, y: number}} start - where the drag began
  * @param {{x: number, y: number}} end - where it ended
  * @returns {void}
  */
-function draftRoadTypes(start, end) {
-  const items = copyItems(build.draft.items);
-  const tiles = lineTiles(start, end);
-  const clicked = tiles.length === 1;
-  const type = build.roadType;
-  if (clicked) {
-    const drafted = itemOfKindAt(items, start.x, start.y, 'roadType');
-    if (drafted >= 0 && items[drafted].type === type) {
-      removeRoadType(items, drafted);
-      changeDraft(items);
-      return;
-    }
-  }
-  const across = Math.abs(end.x - start.x) >= Math.abs(end.y - start.y);
-  let dir = build.oneWayDir;
-  let axis = axisOfRoadAt(start);
-  if (!clicked && across) {
-    axis = 'x';
-    dir = 'E';
-    if (end.x < start.x) {
-      dir = 'W';
-    }
-  } else if (!clicked) {
-    axis = 'y';
-    dir = 'S';
-    if (end.y < start.y) {
-      dir = 'N';
-    }
-  }
-  let changed = false;
-  for (const tile of tiles) {
-    if (!clicked && !isRoadOrDrafted(items, tile)) {
-      continue;
-    }
-    const item = { kind: 'roadType', x: tile.x, y: tile.y, type };
-    if (type === 'oneWay') {
-      item.dir = dir;
-    } else if (ROAD_KINDS[type] === 2) {
-      item.axis = axis;
-    }
-    const drafted = itemOfKindAt(items, tile.x, tile.y, 'roadType');
-    if (drafted >= 0) {
-      removeRoadType(items, drafted);
-      changed = true;
-    }
-    if (isAlreadyKind(item)) {
-      continue;
-    }
-    if (item.axis) {
-      const partner = partnerOf(tile.x, tile.y, item.axis);
-      const onMap = partner.x >= 0 && partner.y >= 0 && partner.x < app.town.map.width && partner.y < app.town.map.height;
-      // the partner tile becomes road too (where it can't, water or a building, the new road shows why in red)
-      if (onMap && !isRoadOrDrafted(items, partner)) {
-        items.push({ kind: 'addRoad', x: partner.x, y: partner.y, forRoadType: true });
-      }
-    }
-    items.push(item);
-    changed = true;
-  }
-  if (changed) {
-    changeDraft(items);
-  }
-}
-
-/**
- * Takes a drafted road type out of a list of items, with the new road it drafted for an avenue's or highway's partner
- * tile.
- *
- * @param {Array<object>} items - the items (changed in place)
- * @param {number} index - the roadType item's index
- * @returns {void}
- */
-function removeRoadType(items, index) {
-  const item = items[index];
-  items.splice(index, 1);
-  if (!item.axis) {
-    return;
-  }
-  const partner = partnerOf(item.x, item.y, item.axis);
-  const road = roadItemAt(items, partner.x, partner.y, 'addRoad');
-  if (road >= 0 && items[road].forRoadType) {
-    items.splice(road, 1);
+function draftRoad(start, end) {
+  const items = itemsWithRoad(start, end);
+  if (JSON.stringify(items) !== JSON.stringify(build.draft.items)) {
+    changeDraft(copyItems(items));
   }
 }
 
@@ -1538,7 +1350,7 @@ function draftDemolition(press) {
     }
   }
   if (changed) {
-    changeDraft(items);
+    changeDraft(tidyRoads(app.town.map, items));
   }
 }
 
@@ -1644,30 +1456,46 @@ function eraseInside(rectangle) {
     return !overlaps(area, rectangle);
   });
   if (kept.length !== build.draft.items.length) {
-    changeDraft(copyItems(kept));
+    changeDraft(copyItems(tidyRoads(app.town.map, kept)));
   }
 }
 
 /**
- * The move tool's release: the drafted road item picked up moves to the tile it was dropped on.
+ * The project's items with a drafted road moved to another tile, with its type and, for an avenue or highway, both its
+ * tiles; the same items if something is drafted there already.
  *
- * @param {number} index - the item's index in the draft
- * @param {{x: number, y: number}} tile - where it was dropped
- * @returns {void}
+ * @param {number} index - the road item's index
+ * @param {{x: number, y: number}} tile - where its tile goes
+ * @returns {Array<object>} the new items
  */
-function moveItem(index, tile) {
-  const item = build.draft.items[index];
+function itemsWithMoved(index, tile) {
+  const items = build.draft.items;
+  const item = items[index];
   if (!item || (item.x === tile.x && item.y === tile.y)) {
-    return;
+    return items;
   }
-  if (roadItemAt(build.draft.items, tile.x, tile.y) >= 0 || transformerItemAt(build.draft.items, tile.x, tile.y) >= 0) {
-    // something is drafted there already
-    return;
+  const moving = [{ x: item.x, y: item.y }];
+  const road = roadWithDraft(app.town.map, items, item.x, item.y);
+  if (item.kind === 'addRoad' && road.axis) {
+    moving[0] = road.lead;
+    moving.push(partnerOf(road.lead.x, road.lead.y, road.axis));
   }
-  const items = copyItems(build.draft.items);
-  items[index].x = tile.x;
-  items[index].y = tile.y;
-  changeDraft(items);
+  const isMoving = each => moving.some(from => from.x === each.x && from.y === each.y);
+  const across = tile.x - item.x;
+  const down = tile.y - item.y;
+  for (const from of moving) {
+    const to = { x: from.x + across, y: from.y + down };
+    if (!isMoving(to) && (roadItemAt(items, to.x, to.y) >= 0 || transformerItemAt(items, to.x, to.y) >= 0)) {
+      return items;
+    }
+  }
+  return copyItems(items).map(function (each) {
+    if ((each.kind === item.kind || each.kind === 'roadType') && isMoving(each)) {
+      each.x += across;
+      each.y += down;
+    }
+    return each;
+  });
 }
 
 /**
@@ -1728,10 +1556,8 @@ const buildMapTool = {
     }
     press.current = tile;
     const clicked = press.start.x === tile.x && press.start.y === tile.y;
-    if (build.tool === 'road') {
-      draftRoads(lineTiles(press.start, press.current));
-    } else if (build.tool === 'roadType') {
-      draftRoadTypes(press.start, press.current);
+    if (choosesRoadType()) {
+      draftRoad(press.start, press.current);
     } else if (build.tool === 'junctionControl') {
       if (clicked) {
         draftJunctionControl(tile);
@@ -1754,7 +1580,10 @@ const buildMapTool = {
       paintLand(rectangleBetween(press.start, press.current));
     } else if (build.tool === 'move') {
       if (press.movingIndex >= 0) {
-        moveItem(press.movingIndex, press.current);
+        const moved = itemsWithMoved(press.movingIndex, press.current);
+        if (moved !== build.draft.items) {
+          changeDraft(tidyRoads(app.town.map, moved));
+        }
       }
     } else if (build.tool === 'erase') {
       eraseInside(rectangleBetween(press.start, press.current));
@@ -1784,7 +1613,7 @@ function buildHoverText(tile) {
   const items = build.draft.items;
   const problems = itemProblems();
   const typeIndex = itemOfKindAt(items, tile.x, tile.y, 'roadType');
-  if (typeIndex >= 0 && (build.tool === 'roadType' || roadItemAt(items, tile.x, tile.y) < 0)) {
+  if (typeIndex >= 0 && (build.tool === 'upgradeRoad' || roadItemAt(items, tile.x, tile.y) < 0)) {
     const item = items[typeIndex];
     if (problems[typeIndex]) {
       return `Can't make it ${roadTypeText(item).toLowerCase()}: ${problems[typeIndex]}`;
@@ -1801,7 +1630,7 @@ function buildHoverText(tile) {
     const price = estimateItem(app.town, item);
     return `${CONTROL_WORDS[item.control]} (drafted): ${money(price.cost)}, upkeep ${signedDailyText(price.upkeepPerDay)} a day`;
   }
-  if (build.tool === 'roadType') {
+  if (build.tool === 'upgradeRoad') {
     return roadTypeHereText(tile);
   }
   if (build.tool === 'junctionControl') {
@@ -1814,7 +1643,9 @@ function buildHoverText(tile) {
       return `Can't build: ${problems[roadIndex]}`;
     }
     if (item.kind === 'addRoad') {
-      return 'New road (drafted)';
+      const road = roadWithDraft(app.town.map, items, tile.x, tile.y);
+      const drafted = items[itemOfKindAt(items, road.lead.x, road.lead.y, 'roadType')] || road;
+      return `New ${roadTypeText(drafted).toLowerCase()} (drafted)`;
     }
     return 'Road to be taken up (drafted)';
   }
@@ -1921,7 +1752,7 @@ function signedDailyText(value) {
 }
 
 /**
- * What the pointer's label says over a tile with the road type tool: the road's type now and what the chosen type
+ * What the pointer's label says over a tile with the Upgrade tool: the road's type now and what the chosen type
  * would cost there, or that only a road can be given a type.
  *
  * @param {{x: number, y: number}} tile - the tile
@@ -1934,9 +1765,9 @@ function roadTypeHereText(tile) {
   const map = app.town.map;
   const kind = roadKindAt(map, tile.x, tile.y) || { type: 'street' };
   const now = roadTypeText({ type: roadTypeAt(map, tile.x, tile.y), dir: kind.dir });
-  const chosen = { kind: 'roadType', x: tile.x, y: tile.y, type: build.roadType };
+  const chosen = { kind: 'roadType', x: tile.x, y: tile.y, type: build.upgradeType };
   const price = estimateItem(app.town, chosen);
-  return `${now} now · as ${ROAD_TYPE_WORDS[build.roadType].toLowerCase()}: ${money(price.cost)}, upkeep ${signedDailyText(price.upkeepPerDay)} a day`;
+  return `${now} now · as ${ROAD_TYPE_WORDS[build.upgradeType].toLowerCase()}: ${money(price.cost)}, upkeep ${signedDailyText(price.upkeepPerDay)} a day`;
 }
 
 /**
@@ -2197,6 +2028,33 @@ function dezoneBuyBacks(rectangle) {
 }
 
 /**
+ * Whether a drafted new road is part of a road of a type other than a street, whose own ghost draws its outline.
+ *
+ * @param {Array<object>} items - the project's items
+ * @param {{x: number, y: number}} road - the new road
+ * @returns {boolean} true if it is
+ */
+function isTypedRoad(items, road) {
+  return roadWithDraft(app.town.map, items, road.x, road.y).type !== 'street';
+}
+
+/**
+ * The ghost of a drafted road type, for the map to draw.
+ *
+ * @param {Array<object>} items - the project's items
+ * @param {object} item - the roadType item
+ * @param {string|null} problem - why it can't be done, or null
+ * @param {boolean} pending - whether it is still being dragged out
+ * @returns {object} {x, y, type, dir, axis, problem, pending, laid (new road, not a change to one that stands)}
+ */
+function roadTypeGhost(items, item, problem, pending) {
+  return {
+    x: item.x, y: item.y, type: item.type, dir: item.dir, axis: item.axis, problem, pending,
+    laid: roadItemAt(items, item.x, item.y, 'addRoad') >= 0,
+  };
+}
+
+/**
  * What the map draws with a build tool or in a project: the land's zones and conditions (as the project leaves them), the pipes laid, every drafted item (red
  * where it has a problem: roads, pylons, pipes, transformers and demolitions, a dezone's buildings among them), and the
  * line, moved tile or rectangle being dragged; and a plant about to be placed, with the buildings it would supply.
@@ -2216,13 +2074,22 @@ function buildScene(hoverTile) {
   const roadTypes = [];
   const controls = [];
   let zoneGhosts = [];
+  // a road being dragged out or moved: the project's items as they would be if it were let go here
+  let after = null;
+  if (press && choosesRoadType()) {
+    after = itemsWithRoad(press.start, press.current);
+  } else if (press && build.tool === 'move' && press.movingIndex >= 0) {
+    after = itemsWithMoved(press.movingIndex, press.current);
+  }
+  const keyOf = item => JSON.stringify(item);
+  const kept = after && new Set(after.map(keyOf));
   items.forEach(function (item, index) {
-    if (press && build.tool === 'move' && press.movingIndex === index) {
+    if (kept && !kept.has(keyOf(item))) {
       return;
     }
     const problem = problems[index] || null;
     if (item.kind === 'roadType') {
-      roadTypes.push({ x: item.x, y: item.y, type: item.type, dir: item.dir, axis: item.axis, problem, pending: false });
+      roadTypes.push(roadTypeGhost(after || items, item, problem, false));
       return;
     }
     if (item.kind === 'junctionControl') {
@@ -2266,19 +2133,22 @@ function buildScene(hoverTile) {
       }
       return;
     }
-    roads.push({ x: item.x, y: item.y, remove: item.kind === 'removeRoad', problem, pending: false });
+    const typed = item.kind === 'addRoad' && isTypedRoad(after || items, item);
+    roads.push({ x: item.x, y: item.y, remove: item.kind === 'removeRoad', problem, pending: false, typed });
   });
   let rectangle = null;
-  if (press && build.tool === 'roadType') {
-    for (const ghost of pendingRoadTypes(press)) {
-      roadTypes.push(ghost);
-    }
-  } else if (press && build.tool === 'road') {
-    for (const tile of lineTiles(press.start, press.current)) {
-      if (isRoadNow(tile)) {
+  if (after) {
+    const before = new Set(items.map(keyOf));
+    for (const item of after) {
+      if (before.has(keyOf(item))) {
         continue;
       }
-      roads.push({ x: tile.x, y: tile.y, remove: false, problem: null, pending: true });
+      if (item.kind === 'roadType') {
+        roadTypes.push(roadTypeGhost(after, item, null, true));
+      } else {
+        const typed = item.kind === 'addRoad' && isTypedRoad(after, item);
+        roads.push({ x: item.x, y: item.y, remove: item.kind === 'removeRoad', problem: null, pending: true, typed });
+      }
     }
   } else if (press && lineFamilyOfTool()) {
     const family = lineFamilyOfTool();
@@ -2319,18 +2189,15 @@ function buildScene(hoverTile) {
     for (const building of painting.boughtBack) {
       demolitions.push({ lot: building.lot, problem: null });
     }
-  } else if (press && build.tool === 'move' && press.movingIndex >= 0) {
-    const item = items[press.movingIndex];
-    roads.push({ x: press.current.x, y: press.current.y, remove: item.kind === 'removeRoad', problem: null, pending: true });
   } else if (press && build.tool === 'erase') {
     rectangle = Object.assign(rectangleBetween(press.start, press.current), { zone: 'none' });
   }
-  // a plant or transformer about to be placed: its ghost under the pointer, and every building it would supply
+  // a building about to be placed: its ghost under the pointer, and every building it would supply
   let reached = [];
-  const placing = supplyPlacing(hoverTile);
+  const placing = buildingPlacing(hoverTile);
   if (placing) {
     ghosts.push({ lot: placing.lot, icon: placing.icon, problem: placing.problem, label: placing.label });
-    reached = placing.reached;
+    reached = placing.reached.map(lot => ({ lot, good: placing.good }));
   }
   let powerGrids = null;
   if (build.tool === 'pylon') {
@@ -2420,22 +2287,23 @@ function claimedLandTaken(rectangle, zone) {
   return parts.length ? `takes ${parts.join(', ')}` : '';
 }
 
-// what the plant about to be placed would supply, worked out last, and what it was for
+// what the building about to be placed would supply, worked out last, and what it was for
 const placingCache = { key: '', placing: null };
 
 /**
- * The plant or transformer about to be placed with the chosen tool, under the pointer (stage 5b): its lot, its problem
- * if it can't go there, the power it would add, and the buildings on the grid it would join (with the rest of the draft
- * built), so the player sees who it would supply before paying for it. Null with another tool, off the map, or over
- * something already drafted.
+ * The building about to be placed with the chosen tool, under the pointer: the same for every building the player places
+ * (a transformer, a power plant, a water works). Its lot, its problem if it can't go there, how much power or water it
+ * would add, and the buildings on the grid or water network it would join (with the rest of the project built), so the
+ * player sees who it would supply before paying for it. Null with another tool, off the map, or over something already
+ * drafted.
  *
  * @param {{x: number, y: number}|null} tile - the tile under the pointer
- * @returns {{lot: object, icon: string, problem: (string|null), label: string, reached: Array<object>}|null} the
- *   ghost, its label and the lots it would supply
+ * @returns {{lot: object, icon: string, problem: (string|null), label: string, good: string, reached: Array<object>}|null}
+ *   the ghost, its label, what it supplies ('power' or 'water') and the lots it would supply
  */
-function supplyPlacing(tile) {
-  const isPower = build.tool === 'transformer' || (isTownBuiltType(build.tool) && goodOfWorks(build.tool) === 'power');
-  if (!isPower || !tile || transformerItemAt(build.draft.items, tile.x, tile.y) >= 0) {
+function buildingPlacing(tile) {
+  const places = build.tool === 'transformer' || isTownBuiltType(build.tool);
+  if (!places || !tile || transformerItemAt(build.draft.items, tile.x, tile.y) >= 0) {
     return null;
   }
   const map = app.town.map;
@@ -2448,70 +2316,48 @@ function supplyPlacing(tile) {
   const checked = checkDraft(app.town, { items });
   const problem = checked.problems[items.length - 1];
   const lot = transformerLot(item);
+  let good = 'power';
   let icon = CIVIC_TYPES.transformer.icon;
   let added = 0;
   if (build.tool === 'transformer') {
     const before = transformers(app.town).length + build.draft.items.filter(each => each.kind === 'transformer').length;
     added = hourlyRate('power', transformerTier(before).capacity);
   } else {
+    good = goodOfWorks(build.tool);
     icon = BUSINESS_TYPES[build.tool].icons[0];
-    added = ratePerHour('power', BUSINESS_TYPES[build.tool].lines[0].maxOutput);
+    added = ratePerHour(good, BUSINESS_TYPES[build.tool].lines[0].maxOutput);
   }
   let label = '';
   let reached = [];
   if (!problem) {
-    const grids = gridMap({ map: checked.view.map });
-    const number = grids.gridOfTile[lot.y * map.width + lot.x];
+    const networkOf = networksWith(checked.view.map, good);
+    const number = networkOf(lot);
     const supplied = app.town.nodes.filter(node => !node.gone && node.lot && (node.kind === 'residence' || node.kind === 'firm') &&
-      grids.gridOfTile[node.lot.y * map.width + node.lot.x] === number);
+      number >= 0 && networkOf(node.lot) === number);
     reached = supplied.map(node => node.lot);
-    const upTo = build.tool === 'townWind' ? 'Up to ' : '';
-    const who = supplied.length ? `reaches ${buildingCountWords(supplied)}` : 'reaches nothing yet: lay pylons to it';
-    label = `${upTo || '+'}${rateText('power', added)} · ${who}`;
+    const upTo = build.tool === 'townWind' ? 'Up to ' : '+';
+    const joinWith = good === 'power' ? 'pylons' : 'pipes or road';
+    const who = supplied.length ? `reaches ${buildingCountWords(supplied)}` : `reaches nothing yet: lay ${joinWith} to it`;
+    label = `${upTo}${rateText(good, added)} · ${who}`;
   }
   placingCache.key = key;
-  placingCache.placing = { lot, icon, problem, label, reached };
+  placingCache.placing = { lot, icon, problem, label, good, reached };
   return placingCache.placing;
 }
 
 /**
- * The road types a drag of the road type tool would draft, as ghosts while it is dragged: each road tile of the line,
- * a one-way street the way of the drag, an avenue or highway running that way.
+ * Which power grid or water network a lot is on, on a map with the project built.
  *
- * @param {{start: {x: number, y: number}, current: {x: number, y: number}}} press - the drag
- * @returns {Array<object>} the ghosts: {x, y, type, dir, axis, problem: null, pending: true}
+ * @param {TownMap} map - the map
+ * @param {string} good - 'power' or 'water'
+ * @returns {function({x: number, y: number, w: number, h: number}): number} the number of a lot's grid or network, or −1
  */
-function pendingRoadTypes(press) {
-  const tiles = lineTiles(press.start, press.current);
-  const across = Math.abs(press.current.x - press.start.x) >= Math.abs(press.current.y - press.start.y);
-  let axis = 'y';
-  let dir = 'S';
-  if (tiles.length === 1) {
-    axis = axisOfRoadAt(press.start);
-    dir = build.oneWayDir;
-  } else if (across) {
-    axis = 'x';
-    dir = 'E';
-    if (press.current.x < press.start.x) {
-      dir = 'W';
-    }
-  } else if (press.current.y < press.start.y) {
-    dir = 'N';
+function networksWith(map, good) {
+  if (good === 'water') {
+    return lot => waterNetworkTouching({ map }, lot.x, lot.y, lot.w, lot.h);
   }
-  const ghosts = [];
-  for (const tile of tiles) {
-    if (!isRoadOrDrafted(build.draft.items, tile)) {
-      continue;
-    }
-    const ghost = { x: tile.x, y: tile.y, type: build.roadType, dir: null, axis: null, problem: null, pending: true };
-    if (build.roadType === 'oneWay') {
-      ghost.dir = dir;
-    } else if (ROAD_KINDS[build.roadType] === 2) {
-      ghost.axis = axis;
-    }
-    ghosts.push(ghost);
-  }
-  return ghosts;
+  const grids = gridMap({ map });
+  return lot => grids.gridOfTile[lot.y * map.width + lot.x];
 }
 
 // ----- The bill panel ---------------------------------------------------------------------------------------------------
@@ -2894,6 +2740,29 @@ function itemWords(item) {
 }
 
 /**
+ * Whether an item is the type of a new road that can't be built itself: that road's own problem says why, once.
+ *
+ * @param {object} bill - the bill (engine estimateDraft)
+ * @param {number} index - the item's index
+ * @returns {boolean} true if it is
+ */
+function followsBlockedRoad(bill, index) {
+  const items = build.draft.items;
+  const item = items[index];
+  if (item.kind !== 'roadType') {
+    return false;
+  }
+  const tiles = [item];
+  if (item.axis) {
+    tiles.push(partnerOf(item.x, item.y, item.axis));
+  }
+  return tiles.some(function (tile) {
+    const road = roadItemAt(items, tile.x, tile.y, 'addRoad');
+    return road >= 0 && Boolean(bill.problems[road]);
+  });
+}
+
+/**
  * The items that can't be built, each different reason once with how many items it stops: the first few, then "and N
  * more".
  *
@@ -2906,10 +2775,12 @@ function problemsHtml(bill) {
   }
   const items = build.draft.items;
   const counts = new Map();
+  let blocked = 0;
   bill.problems.forEach(function (problem, index) {
-    if (!problem) {
+    if (!problem || followsBlockedRoad(bill, index)) {
       return;
     }
+    blocked++;
     const text = `${itemWords(items[index])}: ${problem}`;
     counts.set(text, (counts.get(text) || 0) + 1);
   });
@@ -2928,8 +2799,8 @@ function problemsHtml(bill) {
     lines.push(`<li class="bad">and ${counts.size - PROBLEMS_SHOWN} more</li>`);
   }
   let heading = 'One item can\'t be built (in red on the map; take it out to build)';
-  if (bill.problemCount > 1) {
-    heading = `${bill.problemCount} items can't be built (in red on the map; take them out to build)`;
+  if (blocked > 1) {
+    heading = `${blocked} items can't be built (in red on the map; take them out to build)`;
   }
   return `<h4>${heading}</h4><ul class="bill-list">${lines.join('')}</ul>`;
 }

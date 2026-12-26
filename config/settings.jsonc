@@ -69,12 +69,12 @@
       "avenue":  { "buildPerTile": 250, "upkeepPerTilePerDay": 1.25 },
       "highway": { "buildPerTile": 500, "upkeepPerTilePerDay": 2.5 }
     },
-    // JUNCTION CONTROLS (stage 5): what giving a junction each control costs, and its upkeep a day (lights need
-    // keeping). Priority is yield signs on the side roads.
+    // JUNCTION CONTROLS (stage 5): what giving a junction each control costs (free for now: the owner, 26 Dec 2026), and
+    // its upkeep a day (lights need keeping). Priority is yield signs on the side roads.
     "junctionControls": {
-      "priority":   { "cost": 50,   "upkeepPerDay": 0 },
-      "allWayStop": { "cost": 150,  "upkeepPerDay": 0.1 },
-      "signal":     { "cost": 2500, "upkeepPerDay": 3 }
+      "priority":   { "cost": 0, "upkeepPerDay": 0 },
+      "allWayStop": { "cost": 0, "upkeepPerDay": 0.1 },
+      "signal":     { "cost": 0, "upkeepPerDay": 3 }
     }
   },
 

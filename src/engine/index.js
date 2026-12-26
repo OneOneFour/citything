@@ -61,6 +61,7 @@ export * from './world/zones.js';
 export * from './world/draft.js';
 export * from './world/roadgraph.js';
 export * from './world/road-kinds.js';
+export * from './world/road-lines.js';
 
 export * from './status.js';
 export * from './work.js';

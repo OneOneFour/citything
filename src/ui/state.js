@@ -41,7 +41,7 @@ export const app = {
 const COLOR_TOKENS = [
   'paper', 'grid', 'ink', 'text', 'muted', 'panel', 'line', 'bad', 'good', 'warn', 'best',
   'c-wages', 'c-spend', 'c-rent', 'c-fees', 'c-exports', 'c-leak', 'c-dividends', 'c-supplies', 'c-move',
-  'map-land', 'map-land-alt', 'map-road', 'map-road-edge', 'map-road-line', 'map-water', 'map-water-edge', 'map-forest',
+  'map-land', 'map-land-alt', 'map-road', 'map-road-edge', 'map-road-line', 'map-pavement', 'map-light-box', 'map-light-red', 'map-light-amber', 'map-light-green', 'map-water', 'map-water-edge', 'map-forest',
   'map-tree', 'map-field', 'map-field-alt', 'map-building', 'map-building-edge', 'map-home', 'map-home-edge', 'map-label',
   'map-label-halo', 'map-select', 'map-rural-yard', 'map-night',
   'person-towork', 'person-working', 'person-lunch', 'person-shopping', 'person-walking', 'person-home', 'person-edge',

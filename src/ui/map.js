@@ -46,7 +46,7 @@ import { unusableFlags } from './zone-hatch.js';
 import { builtShare, constructionProgress, noteBuildings } from './construction.js';
 import { CAUSE_ICONS, causesNow, gridReportNow, severityTone } from './status-view.js';
 import { truckNode, vehicleById, vehicleTile } from './traffic-view.js';
-import { addOneWayArrow, drawJunctionSign, roadMarks } from './road-marks.js';
+import { addOneWayArrow, drawJunctionSign, lightNow, roadPaint } from './road-marks.js';
 
 // pixels per tile: the camera's zoom range
 const MIN_SCALE = 3;
@@ -76,15 +76,17 @@ const ACTIVITY_BAR_GAP = 2;
 const ACTIVITY_GOOD_FROM = 0.5;
 // an overlay's number is drawn on a building once its block is at least this many pixels across
 const OVERLAY_LABEL_FROM_PIXELS = 22;
-// the roads' centre lines are drawn from this zoom (pixels per tile); one-way arrows and wide roads' medians from the
-// next; junction signs (stop signs, lights) from the last
-const ROAD_LINES_FROM_SCALE = 16;
-const ROAD_ARROWS_FROM_SCALE = 9;
+// the roads' pavements and lines are drawn from this zoom (pixels per tile); each approach's sign or lights from the next,
+// and below it one sign for each junction with a control set, from the last
+const ROAD_LINES_FROM_SCALE = 9;
+const APPROACH_SIGNS_FROM_SCALE = 13;
 const JUNCTION_SIGNS_FROM_SCALE = 6;
 // the wires' drops to buildings, and the pulse along lit ones, are drawn from this many pixels a tile
 const WIRE_DROPS_FROM_SCALE = 7;
 // pylons are drawn as a small tower from this zoom (pixels per tile), and as a dot below it
 const PYLON_TOWER_FROM_SCALE = 7;
+// on a road, a pylon stands this far into its tile, across and down: on the pavement
+const PYLON_ON_ROAD_AT = 0.12;
 // how strongly a power grid's land is tinted, and the grid the key shows: with the pylon tools, and (fainter) with the
 // Power overlay, which outlines each grid thinly instead
 const GRID_TINT_ALPHA = 0.32;
@@ -146,6 +148,8 @@ export const view = {
   drawnCivic: [],
   // the pylons drawn in the last frame: [{x, y}] (tiles)
   drawnPylons: [],
+  // the placed buildings' ghosts drawn in the last frame, and how many buildings were ringed as supplied by them
+  drawnGhosts: { ghosts: [], ringed: 0 },
   // the pipes drawn in the last frame: [{x, y}] (tiles)
   drawnPipes: [],
   hoverTruck: null,
@@ -1010,6 +1014,7 @@ export function drawMap() {
     drawPipes(range);
   }
   drawPylons(range);
+  drawJunctionSigns(range);
   const connections = selectedConnections();
   let related = null;
   if (connections) {
@@ -1461,70 +1466,136 @@ function drawTileGrid(range) {
 }
 
 /**
- * Draws the roads' marks (road-marks.js): when zoomed in, a dashed centre line along streets and a solid median down
- * the middle of each avenue (a double one for a highway), each drawn as one wide road across its two tiles; an arrow
- * on each one-way tile; and, from further out, a small sign at each junction with a control set.
+ * Adds the lines of paint in view to a path and strokes it.
+ *
+ * @param {Array<object>} lines - the lines (road-marks.js PaintLine)
+ * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
+ * @param {string} color - the colour
+ * @param {number} metres - how wide the line is, in metres on the ground
+ * @param {Array<number>} [dash] - its dashes and gaps, in metres
+ * @returns {number} how many it drew
+ */
+function strokePaint(lines, range, color, metres, dash) {
+  const context = view.context;
+  const perMetre = view.camera.scale / TRAFFIC.tileMetres;
+  let drawn = 0;
+  context.strokeStyle = color;
+  context.lineWidth = Math.max(1, metres * perMetre);
+  context.setLineDash((dash || []).map(length => length * perMetre));
+  context.beginPath();
+  for (const line of lines) {
+    if (line.right < range.left - 1 || line.left > range.right + 2 || line.bottom < range.top - 1 || line.top > range.bottom + 2) {
+      continue;
+    }
+    context.moveTo(screenX(line.points[0].x), screenY(line.points[0].y));
+    for (let index = 1; index < line.points.length; index++) {
+      context.lineTo(screenX(line.points[index].x), screenY(line.points[index].y));
+    }
+    drawn++;
+  }
+  context.stroke();
+  context.setLineDash([]);
+  return drawn;
+}
+
+/**
+ * Draws the roads' paint (road-marks.js) when zoomed in far enough: pavements, centre and lane lines, one-way arrows, zebra
+ * crossings, and stop and give-way lines. Notes how much it drew (view.drawnRoadMarks).
  *
  * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
  * @returns {void}
  */
 function drawRoadLines(range) {
   const scale = view.camera.scale;
-  const town = app.town;
+  view.drawnRoadMarks = { arrows: 0, wide: 0, signs: 0, stopLines: 0, crossings: 0, pavements: 0, lights: {} };
+  if (scale < ROAD_LINES_FROM_SCALE) {
+    return;
+  }
   const context = view.context;
   const colors = app.colors;
-  view.drawnRoadMarks = { arrows: 0, wide: 0, signs: 0 };
-  if (scale >= ROAD_ARROWS_FROM_SCALE) {
-    const marks = roadMarks(town, range);
-    view.drawnRoadMarks.arrows = marks.arrows.length;
-    view.drawnRoadMarks.wide = marks.avenue.length + marks.highway.length;
-    context.strokeStyle = colors['map-road-line'];
-    if (scale >= ROAD_LINES_FROM_SCALE) {
-      context.lineWidth = Math.max(1, scale * 0.06);
-      context.setLineDash([scale * 0.28, scale * 0.22]);
-      context.beginPath();
-      for (const line of marks.dashed) {
-        context.moveTo(screenX(line[0]), screenY(line[1]));
-        context.lineTo(screenX(line[2]), screenY(line[3]));
-      }
-      context.stroke();
-      context.setLineDash([]);
+  const drawn = view.drawnRoadMarks;
+  const paint = roadPaint(engineOf(app.town));
+  const white = colors['map-road-line'];
+  context.save();
+  context.lineCap = 'butt';
+  context.lineJoin = 'round';
+  drawn.pavements = strokePaint(paint.pavements, range, colors['map-pavement'], TRAFFIC.pavementWidth);
+  strokePaint(paint.dashed, range, white, 0.35, [2.5, 2.5]);
+  drawn.wide = strokePaint(paint.solid, range, white, 0.35);
+  drawn.crossings = strokePaint(paint.crossings, range, white, TRAFFIC.pavementWidth * 0.85, [0.75, 0.75]);
+  drawn.stopLines = strokePaint(paint.stopLines, range, white, 0.7);
+  drawn.stopLines += strokePaint(paint.giveWayLines, range, white, 0.7, [0.6, 0.5]);
+  context.lineWidth = Math.max(1, scale * 0.04);
+  context.lineCap = 'round';
+  context.strokeStyle = white;
+  context.beginPath();
+  for (const arrow of paint.arrows) {
+    if (arrow.x < range.left - 1 || arrow.x > range.right + 2 || arrow.y < range.top - 1 || arrow.y > range.bottom + 2) {
+      continue;
     }
-    // an avenue's median: one solid line; a highway's: two, a little apart
-    context.lineWidth = Math.max(1, scale * 0.07);
-    context.beginPath();
-    for (const line of marks.avenue) {
-      context.moveTo(screenX(line[0]), screenY(line[1]));
-      context.lineTo(screenX(line[2]), screenY(line[3]));
-    }
-    const apart = 0.08;
-    for (const line of marks.highway) {
-      // two lines either side of the seam: above and below it on a road running across, left and right of it on one
-      // running down
-      let acrossX = apart;
-      let acrossY = 0;
-      if (line[1] === line[3]) {
-        acrossX = 0;
-        acrossY = apart;
-      }
-      context.moveTo(screenX(line[0] - acrossX), screenY(line[1] - acrossY));
-      context.lineTo(screenX(line[2] - acrossX), screenY(line[3] - acrossY));
-      context.moveTo(screenX(line[0] + acrossX), screenY(line[1] + acrossY));
-      context.lineTo(screenX(line[2] + acrossX), screenY(line[3] + acrossY));
-    }
-    context.stroke();
-    // one-way arrows
-    context.lineWidth = Math.max(1.2, scale * 0.07);
-    context.lineCap = 'round';
-    context.lineJoin = 'round';
-    context.beginPath();
-    for (const arrow of marks.arrows) {
-      addOneWayArrow(context, screenX(arrow.x), screenY(arrow.y), arrow.dir, scale * 0.5);
-    }
-    context.stroke();
-    context.lineCap = 'butt';
+    addOneWayArrow(context, screenX(arrow.x), screenY(arrow.y), arrow.dir, scale * 0.32);
+    drawn.arrows++;
   }
-  drawJunctionSigns(range, town.map.junctionControls || {});
+  context.stroke();
+  context.restore();
+}
+
+/**
+ * Draws the junctions' signs and lights: zoomed in, one beside each approach, its lights showing what the traffic engine's
+ * signal shows now; from further out, one at the corner of each junction with a control set.
+ *
+ * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
+ * @returns {void}
+ */
+function drawJunctionSigns(range) {
+  const scale = view.camera.scale;
+  if (scale < APPROACH_SIGNS_FROM_SCALE) {
+    drawSetControls(range);
+    return;
+  }
+  const traffic = engineOf(app.town);
+  const drawn = view.drawnRoadMarks;
+  const size = Math.max(7, Math.min(20, scale * 0.4));
+  for (const approach of roadPaint(traffic).approaches) {
+    if (approach.x < range.left - 1 || approach.x > range.right + 2 || approach.y < range.top - 1 || approach.y > range.bottom + 2) {
+      continue;
+    }
+    let light;
+    let height = size;
+    if (approach.control === 'signal') {
+      light = lightNow(approach, traffic.time);
+      height = size * 1.7;
+      drawn.lights[light] = (drawn.lights[light] || 0) + 1;
+    }
+    drawJunctionSign(view.context, approach.control, screenX(approach.x), screenY(approach.y), height, app.colors, light);
+    drawn.signs++;
+  }
+}
+
+/**
+ * Draws one sign at the corner of each junction in view that has a control set in a project.
+ *
+ * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
+ * @returns {void}
+ */
+function drawSetControls(range) {
+  const scale = view.camera.scale;
+  if (scale < JUNCTION_SIGNS_FROM_SCALE) {
+    return;
+  }
+  const controls = app.town.map.junctionControls || {};
+  const size = 9;
+  for (const key in controls) {
+    const [x, y] = key.split(',').map(Number);
+    if (x < range.left - 1 || x > range.right + 1 || y < range.top - 1 || y > range.bottom + 1) {
+      continue;
+    }
+    if (tileAt(app.town, x, y) !== 'road') {
+      continue;
+    }
+    drawJunctionSign(view.context, controls[key], screenX(x + 1), screenY(y), size, app.colors);
+    view.drawnRoadMarks.signs++;
+  }
 }
 
 /**
@@ -1582,33 +1653,6 @@ function drawTrafficLanes(range) {
     view.drawnTrafficLanes += lanes.length;
   });
   context.restore();
-}
-
-/**
- * Draws a small sign at each junction in view with a control set (road-marks.js drawJunctionSign), at its tile's
- * top-right corner, from a middling zoom.
- *
- * @param {{left: number, top: number, right: number, bottom: number}} range - the visible tiles
- * @param {Object<string, string>} controls - each junction tile's control, by "x,y"
- * @returns {void}
- */
-function drawJunctionSigns(range, controls) {
-  const scale = view.camera.scale;
-  if (scale < JUNCTION_SIGNS_FROM_SCALE) {
-    return;
-  }
-  const size = Math.max(10, Math.min(16, scale * 0.42));
-  for (const key in controls) {
-    const [x, y] = key.split(',').map(Number);
-    if (x < range.left - 1 || x > range.right + 1 || y < range.top - 1 || y > range.bottom + 1) {
-      continue;
-    }
-    if (tileAt(app.town, x, y) !== 'road') {
-      continue;
-    }
-    drawJunctionSign(view.context, controls[key], screenX(x + 1) - size * 0.2, screenY(y) + size * 0.2, size, app.colors);
-    view.drawnRoadMarks.signs++;
-  }
 }
 
 /**
@@ -3054,6 +3098,21 @@ function nextPylon(map, x, y, stepX, stepY) {
 }
 
 /**
+ * Where a pylon stands in its tile: the middle, or on a road the pavement at the tile's corner, so that it and its wires
+ * run along the roadside and leave the lanes and their paint clear.
+ *
+ * @param {number} x - its tile's column
+ * @param {number} y - its tile's row
+ * @returns {{x: number, y: number}} the point, in tiles
+ */
+function pylonPoint(x, y) {
+  if (tileAt(app.town, x, y) === 'road') {
+    return { x: x + PYLON_ON_ROAD_AT, y: y + PYLON_ON_ROAD_AT };
+  }
+  return { x: x + 0.5, y: y + 0.5 };
+}
+
+/**
  * Draws the power lines (stage 5b): a wire from each visible pylon to the next along its row and column, and a drop to
  * each building within its cover (from its nearest pylon). A grid's wires are lit while something supplies it, with a
  * pulse running along them; red and dashed while it can't meet the hour; dull grey with no supply, so what is
@@ -3093,8 +3152,10 @@ function drawPylons(range) {
       const down = nextPylon(map, x, y, 0, 1);
       for (const next of [across, down]) {
         if (next) {
-          path.moveTo(screenX(x + 0.5), screenY(y + 0.5) - lift);
-          path.lineTo(screenX(next.x + 0.5), screenY(next.y + 0.5) - lift);
+          const from = pylonPoint(x, y);
+          const to = pylonPoint(next.x, next.y);
+          path.moveTo(screenX(from.x), screenY(from.y) - lift);
+          path.lineTo(screenX(to.x), screenY(to.y) - lift);
         }
       }
       noteDrops(map, x, y, nearest);
@@ -3106,7 +3167,8 @@ function drawPylons(range) {
   if (scale >= WIRE_DROPS_FROM_SCALE) {
     for (const drop of nearest.values()) {
       const path = paths[stateAt(drop.x, drop.y)];
-      path.moveTo(screenX(drop.x + 0.5), screenY(drop.y + 0.5) - lift);
+      const from = pylonPoint(drop.x, drop.y);
+      path.moveTo(screenX(from.x), screenY(from.y) - lift);
       path.lineTo(screenX(drop.toX), screenY(drop.toY));
     }
   }
@@ -3136,8 +3198,9 @@ function drawPylons(range) {
   context.globalAlpha = 1;
   const color = app.colors['map-pylon'];
   for (const pylon of found) {
-    const centreX = screenX(pylon.x + 0.5);
-    const centreY = screenY(pylon.y + 0.5);
+    const place = pylonPoint(pylon.x, pylon.y);
+    const centreX = screenX(place.x);
+    const centreY = screenY(place.y);
     if (scale >= PYLON_TOWER_FROM_SCALE) {
       drawPylonTower(centreX, centreY, scale, color);
     } else {
@@ -3398,8 +3461,9 @@ function drawToolScene(scene) {
   for (const pipe of scene.pipes || []) {
     drawPipeGhost(pipe);
   }
-  for (const lot of scene.reached || []) {
-    drawReached(lot);
+  view.drawnGhosts = { ghosts: scene.transformers || [], ringed: (scene.reached || []).length };
+  for (const { lot, good } of scene.reached || []) {
+    drawReached(lot, good);
   }
   for (const transformer of scene.transformers || []) {
     drawBuildingGhost(transformer);
@@ -3423,16 +3487,17 @@ function drawToolScene(scene) {
 }
 
 /**
- * A building a drafted plant or transformer would supply: ringed in the colour of a lit wire (stage 5b).
+ * A building that the one about to be placed would supply: ringed in the colour of a lit wire, or of a pipe for water.
  *
  * @param {{x: number, y: number, w: number, h: number}} lot - its lot
+ * @param {string} good - 'power' or 'water'
  * @returns {void}
  */
-function drawReached(lot) {
+function drawReached(lot, good) {
   const context = view.context;
   const scale = view.camera.scale;
   context.save();
-  context.strokeStyle = app.colors['map-wire-on'];
+  context.strokeStyle = app.colors[good === 'water' ? 'map-pipe' : 'map-wire-on'];
   context.lineWidth = Math.max(2, Math.min(4, scale * 0.14));
   context.beginPath();
   context.roundRect(screenX(lot.x) - 1, screenY(lot.y) - 1, lot.w * scale + 2, lot.h * scale + 2, Math.min(10, scale * 0.25));
@@ -3477,6 +3542,11 @@ function drawRoadGhost(road) {
     context.globalAlpha = alpha * 0.8;
     context.fillRect(left, top, scale, scale);
   }
+  if (road.typed && !road.problem) {
+    // its type's ghost draws the outline, round the whole width
+    context.restore();
+    return;
+  }
   context.globalAlpha = alpha;
   const inset = Math.max(1, scale * 0.08);
   context.strokeStyle = edge;
@@ -3519,18 +3589,23 @@ function drawRoadTypeGhost(ghost) {
   }
   const left = screenX(ghost.x);
   const top = screenY(ghost.y);
+  // new road is drawn as road; a change to a road that stands, in the selection colour
   let edge = colors['map-select'];
   if (ghost.problem) {
     edge = colors.bad;
+  } else if (ghost.laid) {
+    edge = colors.ink;
   }
   let alpha = 1;
   if (ghost.pending) {
     alpha = 0.7;
   }
   context.save();
-  context.fillStyle = edge;
-  context.globalAlpha = alpha * 0.22;
-  context.fillRect(left, top, width * scale, height * scale);
+  if (!ghost.laid || ghost.problem) {
+    context.fillStyle = edge;
+    context.globalAlpha = alpha * 0.22;
+    context.fillRect(left, top, width * scale, height * scale);
+  }
   context.globalAlpha = alpha;
   const inset = Math.max(1, scale * 0.06);
   context.strokeStyle = edge;
@@ -3539,6 +3614,9 @@ function drawRoadTypeGhost(ghost) {
   context.strokeRect(left + inset, top + inset, width * scale - inset * 2, height * scale - inset * 2);
   context.setLineDash([]);
   context.lineCap = 'round';
+  if (ghost.laid && !ghost.problem) {
+    context.strokeStyle = colors['map-road-line'];
+  }
   context.beginPath();
   if (ghost.axis === 'x') {
     context.moveTo(left + scale * 0.15, top + scale);

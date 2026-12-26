@@ -114,6 +114,8 @@ export function isGraphRoad(map, x, y) {
  * The graph tiles a road tile leads to, one in each direction that has road (in the order up, right, down, left).
  * Stepping onto the partner tile of a two-tile road goes on to its lead (a street meeting an avenue from the partner's
  * side joins the avenue); a lead's own partner is stepped over to the tile beyond it.
+ * At the end of a two-tile road only the tile facing its lead steps onto it, not the one facing the partner beside it, so
+ * a road across its end meets it once, not twice.
  *
  * @param {TownMap} map - the town's map
  * @param {number} x - the tile's column
@@ -138,11 +140,31 @@ export function roadSteps(map, x, y) {
       if (isGraphRoad(map, beyondX, beyondY)) {
         steps.push({ x: beyondX, y: beyondY });
       }
-    } else if (isGraphRoad(map, lead.x, lead.y)) {
+    } else if (isGraphRoad(map, lead.x, lead.y) && !meetsLeadToo(map, x, y, neighbour, lead)) {
       steps.push(lead);
     }
   }
   return steps;
+}
+
+/**
+ * Whether a tile faces the partner tile at the END of a two-tile road (stepping onto it goes along that road) while the
+ * tile beside it, facing the lead, is road too: that one makes the join.
+ *
+ * @param {TownMap} map - the town's map
+ * @param {number} x - the tile's column
+ * @param {number} y - the tile's row
+ * @param {{x: number, y: number}} step - the step onto the partner tile
+ * @param {{x: number, y: number}} lead - the partner's lead tile
+ * @returns {boolean} true if the tile beside it joins the road already
+ */
+function meetsLeadToo(map, x, y, step, lead) {
+  const kind = roadKindAt(map, lead.x, lead.y);
+  const alongX = step.x !== 0;
+  if (!kind || (kind.axis === 'x') !== alongX) {
+    return false;
+  }
+  return isGraphRoad(map, lead.x - step.x, lead.y - step.y);
 }
 
 /**
@@ -410,7 +432,8 @@ function addLink(graph, traced, map) {
  * Gives a link its kind of road, from its tiles (every tile between its ends is one kind: isJunctionShape): type
  * ('street', 'oneWay', 'avenue' or 'highway'), and for a one-way street which way it may be travelled (oneWayForward:
  * true from its start to its end, false the other way; null for two-way roads). A link of one step (two junctions
- * side by side) is a street unless both ends are the same kind.
+ * side by side) is the two-tile road that reaches the junction, if one of its ends is one running the link's way; else a
+ * street, unless both ends are the same kind.
  *
  * @param {TownMap} map - the town's map (null: a street)
  * @param {Link} link - the link
@@ -427,10 +450,13 @@ function describeKind(map, link) {
   if (link.tiles.length <= 2) {
     const first = kindName(map, keyX(link.tiles[0]), keyY(link.tiles[0]));
     const last = kindName(map, keyX(link.tiles[1]), keyY(link.tiles[1]));
-    if (first !== last) {
-      return;
-    }
     at = 0;
+    if (first !== last) {
+      at = wideEndAlong(map, link);
+      if (at < 0) {
+        return;
+      }
+    }
   }
   const key = link.tiles[at];
   const kind = roadKindAt(map, keyX(key), keyY(key));
@@ -447,6 +473,22 @@ function describeKind(map, link) {
     const way = DIRECTIONS[kind.dir];
     link.oneWayForward = stepX === way.x && stepY === way.y;
   }
+}
+
+/**
+ * Which end of a one-step link is a two-tile road running the way the link goes.
+ *
+ * @param {TownMap} map - the town's map
+ * @param {Link} link - the link, of two tiles
+ * @returns {number} the end's place in the link's tiles, or −1 for neither
+ */
+function wideEndAlong(map, link) {
+  const [first, last] = link.tiles;
+  const across = Math.abs(keyX(last) - keyX(first)) >= Math.abs(keyY(last) - keyY(first));
+  return link.tiles.findIndex(function (key) {
+    const kind = roadKindAt(map, keyX(key), keyY(key));
+    return Boolean(kind && kind.axis) && (kind.axis === 'x') === across;
+  });
 }
 
 /**
