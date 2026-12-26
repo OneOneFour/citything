@@ -25,7 +25,8 @@ import {
   chosenTown, closeFlyout, initControls, renderClock, renderDebugTool, renderStats, showChosenTown, showView,
   syncFind, updateButtons,
 } from './controls.js';
-import { initRecipeBook, renderChart, renderLog, renderRecipes, renderTownPrices } from './panels.js';
+import { renderChart, renderLog, renderTownPrices } from './panels.js';
+import { initGoodsPage, renderGoodsPage } from './goods-page.js';
 import { isSelectable } from './relations.js';
 import { initBuildMode, renderHint, resetBuildMode } from './build-mode.js';
 import { initBudgetPage, renderBudgetPage } from './budget-page.js';
@@ -276,9 +277,8 @@ function refreshPanels() {
     loop.seenNodes = nodeCount;
     syncFind();
   }
-  if (app.view === 'recipes') {
-    renderRecipes();
-  } else if (app.view === 'town') {
+  renderGoodsPage();
+  if (app.view === 'town') {
     renderChart();
     renderTownPrices();
   }
@@ -435,7 +435,7 @@ function start() {
     onAction: refreshPanels,
     onView: onViewChange,
   });
-  initRecipeBook();
+  initGoodsPage();
   initLab();
   initBuildMode({
     afterBuild(text) {

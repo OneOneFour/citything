@@ -312,7 +312,7 @@ function initViews() {
 /**
  * Shows one view: the map, the graph, or a full-screen page over the map. The bar stays.
  *
- * @param {string} view - 'map', 'graph', or a page: 'budget', 'work', 'business', 'lab', 'recipes' or 'town'
+ * @param {string} view - 'map', 'graph', or a page: 'budget', 'work', 'business', 'goods', 'lab' or 'town'
  * @returns {void}
  */
 export function showView(view) {

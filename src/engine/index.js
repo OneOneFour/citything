@@ -44,6 +44,7 @@ export * from './economy/treasury.js';
 export * from './economy/developers.js';
 export * from './economy/grid.js';
 export * from './economy/flows.js';
+export * from './economy/goods.js';
 export * from './economy/dispatch.js';
 export * from './economy/grid-till.js';
 export * from './economy/plants.js';

@@ -29,6 +29,7 @@ import { roadKindCounts } from './world/road-kinds.js';
 import { checkGridSupply, rollGridTallies } from './economy/grid.js';
 import { settleTill } from './economy/grid-till.js';
 import { runFlow } from './economy/flows.js';
+import { tallyGoods } from './economy/goods.js';
 import { countPylons } from './world/coverage.js';
 import { countPipes } from './world/water-networks.js';
 import { checkInOfDay } from './core/time.js';
@@ -305,6 +306,7 @@ function idNumber(id) {
 export function startRound(town) {
   if (town.queue) {
     town.round++;
+    tallyGoods(town);
     town.lastRoundTransfers = town.transfers;
     town.lastRoundGoods = town.goods;
   }

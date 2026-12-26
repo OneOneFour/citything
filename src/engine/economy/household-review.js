@@ -23,6 +23,7 @@ import {
   leaveUnaffordableHome, lookForWork, maybeLeaveForWork, reconsiderHome, reconsiderJob, reconsiderShops,
   justArrived, rehouseOrLeave,
 } from './households.js';
+import { tallyMissed } from './goods.js';
 import { canReachWork, foldTravelMessages, tripFeel } from './travel.js';
 import { updateHomeAndWork, writePeopleRows } from './trip-table.js';
 import { averagingCheckIns } from '../core/ledger.js';
@@ -173,6 +174,7 @@ function scoreRound(town, household, amounts, met, shopping) {
     }
   }
   const rowsByPerson = {};
+  tallyMissed(town, shopping.wants);
   for (const row of shopping.wants) {
     if (!rowsByPerson[row.person]) {
       rowsByPerson[row.person] = {};
