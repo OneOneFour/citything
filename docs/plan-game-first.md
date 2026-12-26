@@ -26,7 +26,7 @@ Written 18 December 2026. This is the project's one plan. It is meant to be read
 | 3j. Build tools, public utilities and plain money | `docs/stages/stage-3j-tools-and-money.md` | built and accepted by the owner 20 Dec 2026 (see its hand-off) |
 | 4. Traffic lab | `docs/stages/stage-4-traffic-lab.md` | accepted 20 Dec 2026 on branch `stage-4` (see its hand-off) |
 | 5. Traffic in town | `docs/stages/stage-5-traffic-in-town.md` | accepted 21 Dec 2026 on branch `stage-5` (see its hand-off; the scale figure not met as written) |
-| 5b. Growth | `docs/stages/stage-5b-growth.md` | built 24 Dec 2026 on branch `stage-5b` (see its hand-off); waiting for the owner's play-test |
+| 5b. Growth | `docs/stages/stage-5b-growth.md` | accepted 26 Dec 2026 on branch `stage-5b` (see its hand-off), except the low-density zone, which stage 5c replaces with conditions |
 | 5c. The page | `docs/stages/stage-5c-the-page.md` | not started; next |
 | 6. Construction | `docs/stages/stage-6-construction.md` | not started (after 7) |
 | 7. Household levels | `docs/stages/stage-7-household-levels.md` | not started |
@@ -496,7 +496,7 @@ These were decided before this plan and are not changed by it.
 - Power and water are private businesses. A lot touching a road is connected; there are no pipes or wires.
 
 **Building and zoning** (stage 3)
-- The player paints zones and the simulation builds. Zones: residential, commercial, industrial, agricultural (farms and logging).
+- The player paints zones and the simulation builds. Zones: residential, commercial, industrial, agricultural (farms and logging). Density, mixed use and anything more complicated are **conditions painted on a zone**, not zones of their own (owner, 24 Dec 2026; stage 5c, task 1).
 - The starting map is empty with one road to the outside.
 - Footprints are per building type. Farms and logging camps were 12×12; from stage 3g they are a 3×3 yard plus claimed land of any shape (fields; forest for camps).
 

@@ -1,5 +1,7 @@
 # Stage 5b: growth
 
+**Accepted by the owner, 26 Dec 2026,** except rule 6: low density should not be a zone of its own. Stage 5c, task 1, replaces it.
+
 Read `docs/plan-game-first.md` first, then the hand-offs of stages 3e, 3i, 3j and 5. This document is the task list.
 It was written on 24 Dec 2026 from the owner's play-test after stage 5 and a review of the code.
 
