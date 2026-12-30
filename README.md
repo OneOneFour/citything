@@ -8,6 +8,8 @@ The project's plan is `docs/plan-game-first.md`, with one task document per stag
 
 Open `city-game-exp.html` in a browser. It is a single self-contained file; the only things it loads from the internet are two Google fonts, and it works without them.
 
+It is also online at <https://www.robertcking.com/citything/>: every push to `main` builds the page and publishes it there (`.github/workflows/deploy.yml`).
+
 ## How to play
 
 Everything is on the one bar along the bottom: the clock, the build tools, **Show** for the overlays, the town's figures, **Alerts** and the **Menu**. Click a figure to see what is behind it.
